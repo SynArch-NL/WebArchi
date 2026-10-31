@@ -317,3 +317,7 @@ What HealthyData reports that it enforces, verified against the exported root (`
 ```bash
 curl --cacert .cache/pki/smoke/root_ca.crt https://localhost:3011/health
 ```
+
+## The app-api's secrets (ADR-0016)
+
+The app-api gets two Compose secrets, `session_key` (`WEBARCHI_SESSION_KEY_FILE=/run/secrets/session_key`) and `bootstrap_admin_password` (`WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE=/run/secrets/bootstrap_admin_password`), from the variables `WEBARCHI_SESSION_KEY` and `WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD` that `scripts/stack.mjs` sets (`scripts/lib/app-api-secrets.mjs`): fixed and not secret for the smoke stack (the key marked `not-secret:`, which the app-api takes only with `WEBARCHI_ALLOW_NOT_SECRET_KEYS=true`), generated once into `.cache/preview-session-key` and `.cache/preview-admin-password` for the preview. The cookie's name differs per stack (`WEBARCHI_SESSION_COOKIE_NAME`), and the smoke stack sets `WEBARCHI_BOOTSTRAP_ADMIN_MUST_CHANGE=false` for its suites. `WEBARCHI_BOOTSTRAP_ADMIN_RESET=true` in the environment of `pnpm stack:<stack>:update` passes through to the app-api for that start: the break-glass of `docs/testing.md`, "The app-api's end users".

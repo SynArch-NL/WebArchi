@@ -22,7 +22,8 @@ import { buildApp } from '../src/app.ts';
 import { HealthyDataError, type HealthyDataClient } from '../src/healthydata/client.ts';
 import { createMetamodelService } from '../src/metamodel/service.ts';
 import { createModelCatalog } from '../src/models/catalog.ts';
-import { createModelImporter, localActorIri } from '../src/models/import.ts';
+import { systemActor } from '../src/models/actor.ts';
+import { createModelImporter } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { createTemplateService } from '../src/models/templates.ts';
@@ -148,7 +149,8 @@ describe('POST /api/models/import', () => {
     expect(body.counts).toMatchObject({ views: 17, images: 0, triples: 7_082 + 3 });
 
     // The provenance of the model (ADR-0007).
-    expect(storedObjects(body.iri, PROVENANCE.attributedTo)).toEqual([localActorIri(BASE)]);
+    // Outside a session the system actor imports (ADR-0016).
+    expect(storedObjects(body.iri, PROVENANCE.attributedTo)).toEqual([systemActor(BASE)]);
     expect(storedObjects(body.iri, PROVENANCE.generatedAt)).toEqual([NOW]);
     expect(storedObjects(body.iri, PROVENANCE.source)).toEqual(['Archisurance.archimate']);
 

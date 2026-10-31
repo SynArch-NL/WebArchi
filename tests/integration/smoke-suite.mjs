@@ -68,6 +68,7 @@ import {
 } from '../../scripts/lib/healthydata-database.mjs';
 import { operationsSmoke } from './operations-smoke.mjs';
 import { readSmoke } from './read-smoke.mjs';
+import { SMOKE_ADMIN_PASSWORD, SMOKE_ADMIN_USERNAME } from '../../scripts/lib/app-api-secrets.mjs';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
 import {
   OPENAPI_SNAPSHOT_PATH,
@@ -396,8 +397,8 @@ await step("HealthyData's contract equals the snapshot of the generated client",
 const AM = 'https://synarch.nl/ns/archimate#';
 const MDL = 'https://synarch.nl/ns/modelling#';
 const SHAPES = 'https://synarch.nl/ns/shapes#';
-
 const ACC = 'https://synarch.nl/ns/access#';
+
 await step('the semantic assets are installed', async () => {
   const response = await fetch(`${HEALTHYDATA_URL}/triples/subjects/search`, {
     method: 'POST',
@@ -1067,6 +1068,235 @@ await step('app-api creates a model as Archi does, and deletes it again', async 
   assert(gone.status === 404, `the deleted model answered HTTP ${gone.status}`);
   return `create ${Math.round(createMs)} ms`;
 });
+
+// The end users (ADR-0016, iteration 20 workset 4a): the smoke stack's first admin, a session by
+// the bearer form, the actor of a change in the model and in HealthyData's audit line, the
+// refusals, and signing out everywhere. A caller without a session still passes until workset 4b.
+const SESSION = { token: undefined, user: undefined };
+const JSON_HEADERS = { 'content-type': 'application/json', accept: 'application/json' };
+
+async function postSession(url, body, headers = {}) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { ...JSON_HEADERS, ...headers },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  });
+  return { response, json: response.status === 204 ? undefined : await response.json() };
+}
+
+await step("app-api signs in the smoke stack's first admin by the bearer form", async () => {
+  // The first admin is created after the app-api listens, retried every 30 s while HealthyData
+  // is not ready yet; the suite waits for it a little.
+  const deadline = Date.now() + 90_000;
+  let login;
+  for (;;) {
+    login = await postSession(`${APP_API_URL}/api/session`, {
+      username: SMOKE_ADMIN_USERNAME,
+      password: SMOKE_ADMIN_PASSWORD,
+      bearer: true,
+    });
+    if (login.response.status === 503 && login.json.code === 'NoUsers' && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5_000));
+      continue;
+    }
+    break;
+  }
+  const { response, json } = login;
+  assert(response.status === 200, `the login answered HTTP ${response.status}: ${json.code ?? ''}`);
+  assert(
+    typeof json.token === 'string' && json.token.startsWith('v1.'),
+    'the login gave no bearer token',
+  );
+  assert(response.headers.get('set-cookie') === null, 'the bearer login set a cookie');
+  assert(
+    json.user.username === SMOKE_ADMIN_USERNAME && json.user.level === 'admin',
+    `the session is ${json.user.username} (${json.user.level})`,
+  );
+  assert(
+    json.user.mustChangePassword === false,
+    'the smoke admin must change its password (WEBARCHI_BOOTSTRAP_ADMIN_MUST_CHANGE)',
+  );
+  assert(/\/user\/[0-9a-f-]{36}$/.test(json.user.iri), `the user's IRI is ${json.user.iri}`);
+  const { json: read } = await getJson(`${APP_API_URL}/api/session`, {
+    authorization: `Bearer ${json.token}`,
+  });
+  assert(read.user.id === json.user.id, 'GET /api/session names another user');
+  SESSION.token = json.token;
+  SESSION.user = json.user;
+  return `${json.user.username} (${json.user.level}) until ${json.expiresAt}`;
+});
+
+await step(
+  'app-api attributes a change to the signed-in user, and one without a session to the system actor',
+  async () => {
+    if (SESSION.token === undefined) {
+      return skip('no session');
+    }
+    const stepStarted = Date.now();
+    const authorization = `Bearer ${SESSION.token}`;
+    const create = async (name, headers) => {
+      const response = await fetch(`${APP_API_URL}/api/models`, {
+        method: 'POST',
+        headers: { ...JSON_HEADERS, ...headers },
+        body: JSON.stringify({ name }),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      const json = await response.json();
+      assert(
+        response.status === 201,
+        `the create of "${name}" answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      return json.id;
+    };
+    const ids = [];
+    try {
+      ids.push(await create('Smoke model of the admin', { authorization }));
+      ids.push(await create('Smoke model without a session', {}));
+      const [mine, anonymous] = await Promise.all(
+        ids.map((id) => getJson(`${APP_API_URL}/api/models/${id}`)),
+      );
+      assert(
+        mine.json.lastChange?.by === SESSION.user.iri,
+        `the admin's model was last changed by ${mine.json.lastChange?.by}, not by the admin`,
+      );
+      const system = `${SESSION.user.iri.replace(/user\/[^/]+$/, '')}actor/system`;
+      assert(
+        anonymous.json.lastChange?.by === system,
+        `the model without a session was last changed by ${anonymous.json.lastChange?.by}, not ${system}`,
+      );
+      const applies = clientCertificatesApply();
+      if (applies !== true) {
+        return `the models name the actors; the audit log is not checked: ${applies}`;
+      }
+      const entries = parseAuditLines(readHealthyDataLog('test')).filter(
+        (entry) =>
+          entry.event === 'request' &&
+          entry.client === 'webarchi-app-api' &&
+          (entry.time === undefined || entry.time >= stepStarted - 1_000),
+      );
+      for (const actor of [SESSION.user.iri, system]) {
+        assert(
+          entries.some((entry) => entry.onBehalfOf === actor),
+          `no audit line of the app-api since this step names ${actor} as onBehalfOf`,
+        );
+      }
+      return 'the models and the audit log name the actors';
+    } finally {
+      for (const id of ids) {
+        const deleted = await fetch(`${APP_API_URL}/api/models/${id}`, {
+          method: 'DELETE',
+          headers: { authorization },
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        if (deleted.status !== 204) {
+          console.warn(`warning: the delete of ${id} answered HTTP ${deleted.status}`);
+        }
+      }
+    }
+  },
+);
+
+await step(
+  'app-api refuses a forged token, a missing session, a wrong password, and a cross-origin cookie mutation',
+  async () => {
+    const forged = { accept: 'application/json', authorization: 'Bearer v1.Zm9yZ2Vk.Zm9yZ2Vk' };
+    for (const path of ['/api/session', '/api/models']) {
+      const response = await fetch(`${APP_API_URL}${path}`, {
+        headers: forged,
+        signal: AbortSignal.timeout(READ_BUDGET_MS),
+      });
+      const json = await response.json();
+      assert(
+        response.status === 401 && json.code === 'Unauthenticated',
+        `${path} with a forged token answered HTTP ${response.status} ${json.code ?? ''}`,
+      );
+      assert(
+        (response.headers.get('www-authenticate') ?? '').startsWith('Bearer'),
+        `${path} answered without WWW-Authenticate: Bearer`,
+      );
+    }
+    const none = await fetch(`${APP_API_URL}/api/session`, {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(none.status === 401, `the session route without a token answered HTTP ${none.status}`);
+    const wrong = await postSession(`${APP_API_URL}/api/session`, {
+      username: SMOKE_ADMIN_USERNAME,
+      password: 'not the password',
+      bearer: true,
+    });
+    assert(
+      wrong.response.status === 401 && wrong.json.code === 'InvalidCredentials',
+      `a wrong password answered HTTP ${wrong.response.status} ${wrong.json.code ?? ''}`,
+    );
+
+    // The cookie through the web, as a browser carries it: a mutation from another origin is
+    // refused; one from the web's own origin, port included, passes with nginx's forwarded host.
+    const origin = new URL(WEB_URL).origin;
+    const login = await postSession(
+      `${WEB_URL}/api/session`,
+      { username: SMOKE_ADMIN_USERNAME, password: SMOKE_ADMIN_PASSWORD },
+      { origin },
+    );
+    assert(
+      login.response.status === 200,
+      `the cookie login through the web answered HTTP ${login.response.status}: ${login.json?.code ?? ''}`,
+    );
+    assert(login.json.token === undefined, 'the cookie login answered a token in the body');
+    const cookie = login.response.headers.get('set-cookie') ?? '';
+    assert(cookie.startsWith('webarchi_session_smoke='), `the cookie is ${cookie.split('=')[0]}`);
+    for (const attribute of ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/api']) {
+      assert(cookie.includes(attribute), `the cookie lacks ${attribute}: ${cookie}`);
+    }
+    const cookieHeader = cookie.split(';')[0];
+    const foreign = await fetch(`${WEB_URL}/api/session`, {
+      method: 'DELETE',
+      headers: { accept: 'application/json', cookie: cookieHeader, origin: 'https://evil.example' },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    const foreignJson = await foreign.json();
+    assert(
+      foreign.status === 403 && foreignJson.code === 'CrossOrigin',
+      `the logout from another origin answered HTTP ${foreign.status} ${foreignJson.code ?? ''}`,
+    );
+    const own = await fetch(`${WEB_URL}/api/session`, {
+      method: 'DELETE',
+      headers: { accept: 'application/json', cookie: cookieHeader, origin },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(own.status === 204, `the logout from the web's own origin answered HTTP ${own.status}`);
+    const cleared = own.headers.get('set-cookie') ?? '';
+    assert(
+      cleared.startsWith('webarchi_session_smoke=') && /Max-Age=0|Expires=/.test(cleared),
+      `the logout did not clear the cookie: ${cleared}`,
+    );
+    return 'two 401 Unauthenticated, 401 without a token, 401 InvalidCredentials, 403 CrossOrigin, 204';
+  },
+);
+
+await step(
+  'app-api ends every session of the user on request, after which the token is refused',
+  async () => {
+    if (SESSION.token === undefined) {
+      return skip('no session');
+    }
+    const authorization = `Bearer ${SESSION.token}`;
+    const ended = await fetch(`${APP_API_URL}/api/session/end-all`, {
+      method: 'POST',
+      headers: { accept: 'application/json', authorization },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(ended.status === 204, `end-all answered HTTP ${ended.status}`);
+    const after = await fetch(`${APP_API_URL}/api/session`, {
+      headers: { accept: 'application/json', authorization },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(after.status === 401, `the ended token still answered HTTP ${after.status}`);
+    SESSION.token = undefined;
+    return 'the credential version moved on';
+  },
+);
 
 // Templates (iteration 17): Save As Template of the demo model, the list, a thumbnail, the
 // download and upload of the .architemplate file, a new model from the template and from the

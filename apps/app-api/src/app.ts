@@ -3,6 +3,8 @@ import swagger from '@fastify/swagger';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import Fastify, { type FastifyError } from 'fastify';
 
+import type { Authentication } from './access/authentication.ts';
+import { withActorHolder } from './access/actor-context.ts';
 import type { AppInstance } from './app-instance.ts';
 import type { AppConfig } from './config.ts';
 import { errorBody } from './errors.ts';
@@ -19,6 +21,11 @@ import { registerMetamodelRoute } from './routes/metamodel.ts';
 import { registerModelRoutes } from './routes/models.ts';
 import { registerOperationRoutes } from './routes/operations.ts';
 import { registerReadModelRoutes } from './routes/read-models.ts';
+import {
+  SESSION_HEADER,
+  registerSessionRoutes,
+  type SessionRouteDependencies,
+} from './routes/session.ts';
 import { registerTemplateRoutes } from './routes/templates.ts';
 
 export interface AppDependencies {
@@ -31,6 +38,14 @@ export interface AppDependencies {
   readonly reader: ModelReader;
   readonly editor: ModelEditor;
   readonly templates: TemplateService;
+  /**
+   * The end users (ADR-0016): the authentication of every request and the session routes. Without
+   * it the app-api serves anonymous requests only, as a test of something else needs.
+   */
+  readonly access?: {
+    readonly authentication: Authentication;
+    readonly session: SessionRouteDependencies;
+  };
 }
 
 /** Codes of Fastify's own errors, in the words of the app-api. */
@@ -53,13 +68,15 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   // Another shell on another origin calls the app-api from a browser only when its origin is
   // configured (`WEBARCHI_APP_API_CORS_ORIGINS`); the web app needs no CORS through its proxy. No
   // credentials: the app-api has no cookies or user sessions yet (decision H).
+  // Another shell signs in with the bearer form (ADR-0016): the authorization header goes in, a
+  // reissued token comes back in x-webarchi-session; still no credentials, so no cookie crosses.
   const corsOrigins = deps.config.corsOrigins ?? [];
   if (corsOrigins.length > 0) {
     await app.register(cors, {
       origin: [...corsOrigins],
       methods: ['GET', 'POST', 'PATCH', 'DELETE'],
-      allowedHeaders: ['content-type', 'if-none-match'],
-      exposedHeaders: ['content-disposition', 'etag', 'location', 'server-timing'],
+      allowedHeaders: ['content-type', 'if-none-match', 'authorization'],
+      exposedHeaders: ['content-disposition', 'etag', 'location', 'server-timing', SESSION_HEADER],
       credentials: false,
       maxAge: 600,
     });
@@ -77,12 +94,30 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   });
 
   // Every request keeps a log of its HealthyData calls, which Server-Timing reports
-  // (development agreements §2, ADR-0011). A route that sets the header itself keeps its own.
+  // (development agreements §2, ADR-0011), and a holder for its actor, which the authentication
+  // fills in (ADR-0016). A route that sets the header itself keeps its own.
+  app.decorateRequest('session', undefined);
   app.addHook('onRequest', (_request, _reply, done) => {
     withCallLog(() => {
-      done();
+      withActorHolder(() => {
+        done();
+      });
     });
   });
+  if (deps.access !== undefined) {
+    const { authentication } = deps.access;
+    app.addHook('preHandler', async (request, reply) => {
+      await authentication.authenticate(request, reply);
+    });
+    // A token in use for a day is reissued by the routes that write and by GET /api/session, never
+    // by another read, so that a cached GET sets no cookie (ADR-0016).
+    app.addHook('onSend', (request, reply, payload, done) => {
+      if (request.method !== 'GET' && request.method !== 'HEAD' && reply.statusCode < 400) {
+        authentication.reissue(request, reply);
+      }
+      done(null, payload);
+    });
+  }
   app.addHook('onSend', (_request, reply, payload, done) => {
     const log = currentCallLog();
     if (log !== undefined && !reply.hasHeader('server-timing')) {
@@ -96,6 +131,9 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     healthyData: deps.healthyData,
     metamodel: deps.metamodel,
   });
+  if (deps.access !== undefined) {
+    registerSessionRoutes(app, deps.access.session);
+  }
   registerMetamodelRoute(app, { metamodel: deps.metamodel });
   registerModelRoutes(app, {
     importer: deps.models,

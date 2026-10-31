@@ -198,8 +198,11 @@ export interface HealthyDataClientOptions {
    * certificate is kept (for the log).
    */
   readonly onClientCertificateReloadFailure?: (error: Error) => void;
-  /** The actor sent as `x-on-behalf-of` with every call. */
-  readonly onBehalfOf?: string;
+  /**
+   * The actor sent as `x-on-behalf-of` with every call: a fixed one, or a function asked at every
+   * call for the actor of the request that runs (ADR-0016).
+   */
+  readonly onBehalfOf?: string | (() => string | undefined);
   readonly fetch?: typeof globalThis.fetch;
   readonly now?: () => number;
 }

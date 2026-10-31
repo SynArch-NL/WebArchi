@@ -1,0 +1,102 @@
+// The access data at start (ADR-0016): the registry, which every write of users and grants replaces,
+// is created when it is missing; the first admin is created from WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE
+// when the dataset holds no user; and WEBARCHI_BOOTSTRAP_ADMIN_RESET=1 for one start sets the
+// admin's password from the file again, enables it, and ends its sessions: the break-glass that
+// needs the host and nothing else. Nothing of the password is ever logged.
+
+import { readFileSync } from 'node:fs';
+
+import type { FastifyBaseLogger } from 'fastify';
+
+import { hashPassword } from './password.ts';
+import type { AccessStore } from './store.ts';
+
+/** The username of the first admin. */
+export const BOOTSTRAP_ADMIN_USERNAME = 'admin';
+
+export interface BootstrapOptions {
+  readonly store: Pick<
+    AccessStore,
+    'ensureRegistry' | 'hasUsers' | 'userByUsername' | 'createUser' | 'setPassword' | 'setEnabled'
+  >;
+  /** The system actor, which the registry and the first admin name. */
+  readonly systemActor: string;
+  readonly passwordFile: string | undefined;
+  readonly reset: boolean;
+  /** Whether the first admin must change the password at the first login (the preview: yes). */
+  readonly mustChangePassword: boolean;
+  readonly log: Pick<FastifyBaseLogger, 'info' | 'warn' | 'error'>;
+}
+
+function readPassword(file: string): string {
+  const password = readFileSync(file, 'utf8').replace(/\r?\n$/, '');
+  if (password === '') {
+    throw new Error(`${file} is empty`);
+  }
+  return password;
+}
+
+/**
+ * Prepares the access data. Throws when the registry cannot be written (HealthyData down, the
+ * shapes missing): an app-api without the registry cannot store users, and says so at start.
+ */
+export async function bootstrapAccess(options: BootstrapOptions): Promise<void> {
+  const { store, log } = options;
+  await store.ensureRegistry(options.systemActor);
+  if (await store.hasUsers()) {
+    if (options.reset) {
+      await resetAdmin(options);
+    } else if (options.passwordFile !== undefined) {
+      log.info(
+        { file: options.passwordFile },
+        'users exist; the bootstrap admin password file is ignored',
+      );
+    }
+    return;
+  }
+  if (options.passwordFile === undefined) {
+    log.warn(
+      'no user is stored and WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE is not set: the login answers 503 NoUsers',
+    );
+    return;
+  }
+  const hash = await hashPassword(readPassword(options.passwordFile));
+  const admin = await store.createUser(
+    {
+      username: BOOTSTRAP_ADMIN_USERNAME,
+      displayName: 'Administrator',
+      level: 'admin',
+      passwordHash: hash,
+      mustChangePassword: options.mustChangePassword,
+    },
+    options.systemActor,
+  );
+  log.info(
+    { userId: admin.id, mustChangePassword: options.mustChangePassword },
+    `the first admin "${BOOTSTRAP_ADMIN_USERNAME}" is created from the bootstrap password file`,
+  );
+}
+
+async function resetAdmin(options: BootstrapOptions): Promise<void> {
+  const { store, log } = options;
+  if (options.passwordFile === undefined) {
+    throw new Error(
+      'WEBARCHI_BOOTSTRAP_ADMIN_RESET is set, but WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE is not',
+    );
+  }
+  const admin = await store.userByUsername(BOOTSTRAP_ADMIN_USERNAME);
+  if (admin === undefined) {
+    throw new Error(
+      `WEBARCHI_BOOTSTRAP_ADMIN_RESET is set, but no user "${BOOTSTRAP_ADMIN_USERNAME}" is stored`,
+    );
+  }
+  const hash = await hashPassword(readPassword(options.passwordFile));
+  await store.setPassword(admin.id, hash, true, options.systemActor);
+  if (!admin.enabled) {
+    await store.setEnabled(admin.id, true, options.systemActor);
+  }
+  log.warn(
+    { userId: admin.id },
+    `BREAK-GLASS: the password of "${BOOTSTRAP_ADMIN_USERNAME}" is set from the bootstrap file, the account is enabled, and its sessions have ended; unset WEBARCHI_BOOTSTRAP_ADMIN_RESET`,
+  );
+}

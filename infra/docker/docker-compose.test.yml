@@ -471,6 +471,18 @@ services:
       # cannot choose the address or the host the app-api sees (ADR-0016; apps/web/nginx.conf). Not
       # the whole network: the host's requests to the published port come through its gateway.
       WEBARCHI_APP_API_TRUST_PROXY: 10.231.17.10
+      # The end users (ADR-0016): the key that signs the session tokens and the first admin's
+      # password, Compose secrets from the variables scripts/stack.mjs sets (fixed and documented for
+      # the smoke stack: the key is marked not-secret, which the app-api takes here only).
+      WEBARCHI_SESSION_KEY_FILE: /run/secrets/session_key
+      WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE: /run/secrets/bootstrap_admin_password
+      # The break-glass (docs/testing.md, "The app-api's end users"): WEBARCHI_BOOTSTRAP_ADMIN_RESET=true
+      # in the environment of one `pnpm stack:test:update` passes through for that start.
+      WEBARCHI_BOOTSTRAP_ADMIN_RESET: ${WEBARCHI_BOOTSTRAP_ADMIN_RESET:-false}
+      WEBARCHI_SESSION_COOKIE_NAME: webarchi_session_smoke
+      WEBARCHI_ALLOW_NOT_SECRET_KEYS: 'true'
+      # The suites sign in as the fixed admin on every run: no forced change of its password.
+      WEBARCHI_BOOTSTRAP_ADMIN_MUST_CHANGE: 'false'
       # The app-api's client certificate (CN webarchi-app-api, the client without shapes:write and
       # validation:audit; ADR-0015), its only credential, presented on every connection to
       # HealthyData and read again when its sidecar renews it (plan W5). Edits change and delete
@@ -479,6 +491,9 @@ services:
       HEALTHYDATA_CLIENT_KEY_FILE: /certs/tls.key
       # The root its own sidecar bootstrapped; Node's fetch honours it.
       NODE_EXTRA_CA_CERTS: /certs/root_ca.crt
+    secrets:
+      - session_key
+      - bootstrap_admin_password
     volumes:
       - app_api_certs:/certs:ro
     networks:
@@ -605,6 +620,11 @@ secrets:
   # value would silently give no secret file.
   ca_provisioner_password:
     environment: WEBARCHI_CA_PROVISIONER_PASSWORD
+  # The app-api's end users (ADR-0016; scripts/lib/app-api-secrets.mjs).
+  session_key:
+    environment: WEBARCHI_SESSION_KEY
+  bootstrap_admin_password:
+    environment: WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD
 
 volumes:
   ca_data:

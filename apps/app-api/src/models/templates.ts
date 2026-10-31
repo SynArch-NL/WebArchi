@@ -67,7 +67,7 @@ import {
   type StoredTriple,
 } from '../healthydata/client.ts';
 import { ModelCatalogError, storedExtra, type ModelCatalog } from './catalog.ts';
-import { localActorIri } from './import.ts';
+import { requestActor } from './actor.ts';
 import {
   ModelStoreError,
   toTripleInput,
@@ -402,7 +402,7 @@ export function createTemplateService(options: TemplateServiceOptions): Template
       throw error;
     }
     triples.push(
-      { subject, predicate: PROVENANCE.attributedTo, object: iri(localActorIri(options.baseIri)) },
+      { subject, predicate: PROVENANCE.attributedTo, object: iri(requestActor(options.baseIri)) },
       { subject, predicate: PROVENANCE.generatedAt, object: literal(createdAt, XSD_DATE_TIME) },
     );
     if (fileName !== undefined) {

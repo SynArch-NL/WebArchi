@@ -46,7 +46,7 @@ import {
   validateExchangeXml,
 } from '@webarchi/exchange';
 import type { HealthyDataViolation } from '../healthydata/client.ts';
-import { localActorIri } from './actor.ts';
+import { requestActor } from './actor.ts';
 import { ModelStoreError, type ModelStore, type ModelStoreErrorCode } from './model-store.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
 
@@ -185,8 +185,6 @@ export interface ModelImporterOptions {
   readonly now?: () => Date;
 }
 
-export { localActorIri };
-
 function toIssue(issue: ArchimateIssue | ModelCheckIssue): ImportIssue {
   return {
     code: issue.code,
@@ -296,7 +294,7 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
       {
         subject,
         predicate: PROVENANCE.attributedTo,
-        object: iri(localActorIri(options.baseIri)),
+        object: iri(requestActor(options.baseIri)),
       },
       {
         subject,

@@ -18,7 +18,7 @@ describe('loadConfig', () => {
     expect(config.datasetTripleBudget).toBe(200_000);
     expect(config.revision).toBe('dev');
     expect(config.healthyDataClientCertificate).toBeUndefined();
-    expect(config.healthyDataOnBehalfOf).toBe('https://synarch.nl/id/actor/local');
+    expect(config.systemActor).toBe('https://synarch.nl/id/actor/system');
     expect(config.corsOrigins).toEqual([]);
     expect(config.trustProxy).toEqual([]);
   });
@@ -185,19 +185,17 @@ describe('loadConfig', () => {
     });
   });
 
-  describe('the actor (ADR-0015)', () => {
-    it('is sent as x-on-behalf-of, under the semantic base IRI', () => {
+  describe('the system actor (ADR-0015, ADR-0016)', () => {
+    it('is sent as x-on-behalf-of outside a request, under the semantic base IRI', () => {
       expect(
-        loadConfig({ WEBARCHI_SEMANTIC_BASE_IRI: 'https://example.org/data/' })
-          .healthyDataOnBehalfOf,
-      ).toBe('https://example.org/data/actor/local');
+        loadConfig({ WEBARCHI_SEMANTIC_BASE_IRI: 'https://example.org/data/' }).systemActor,
+      ).toBe('https://example.org/data/actor/system');
     });
 
     it('sends an actor IRI beyond ASCII in its URI form', () => {
       expect(
-        loadConfig({ WEBARCHI_SEMANTIC_BASE_IRI: 'https://example.org/dätä/' })
-          .healthyDataOnBehalfOf,
-      ).toBe('https://example.org/d%C3%A4t%C3%A4/actor/local');
+        loadConfig({ WEBARCHI_SEMANTIC_BASE_IRI: 'https://example.org/dätä/' }).systemActor,
+      ).toBe('https://example.org/d%C3%A4t%C3%A4/actor/system');
     });
   });
 });

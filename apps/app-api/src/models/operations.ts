@@ -116,7 +116,7 @@ import type {
   SubjectGraph,
   TripleChange,
 } from '../healthydata/client.ts';
-import { localActorIri } from './actor.ts';
+import { requestActor } from './actor.ts';
 import {
   classOf,
   gatherDeletion,
@@ -673,7 +673,8 @@ interface Built {
 export function createModelEditor(options: ModelEditorOptions): ModelEditor {
   const { store } = options;
   const now = options.now ?? (() => new Date());
-  const actor = localActorIri(options.baseIri);
+  /** The actor of the request that runs, read at every use, as a client may serve many users. */
+  const actorNow = () => requestActor(options.baseIri);
 
   /** The builders of the operations over a client: HealthyData, or the overlay of a compound. */
   function builderFor(client: HealthyDataClient) {
@@ -1333,7 +1334,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           `The model holds another image under ${operation.path}`,
         );
       }
-      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: operation.type });
       return {
         change: {
           deleteTripleIds: last.deleteIds,
@@ -1396,7 +1397,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           `The stored image ${operation.path} has no readable bytes`,
         );
       }
-      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: operation.type });
       return {
         change: {
           deleteTripleIds: [...own.map((triple) => triple.id), ...last.deleteIds],
@@ -1659,7 +1660,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       if (lists.length === 0) {
         return { change: undefined, versions: [], inverse: nothing };
       }
-      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: operation.type });
       return {
         change: {
           deleteTripleIds: [...deleteIds, ...last.deleteIds],
@@ -1730,7 +1731,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       if (deleteIds.length === 0 && insert.length === 0) {
         return { change: undefined, versions, inverse };
       }
-      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: operation.type });
       return {
         change: {
           deleteTripleIds: [...deleteIds, ...last.deleteIds],
@@ -2023,7 +2024,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         new Map((operation.concepts ?? []).map((concept) => [concept.id, concept.expected])),
       );
       const version = objectVersion(subject, triples);
-      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: operation.type });
       const target: ProfileTarget = { kind: 'profile', id: operation.id };
       return {
         change: {
@@ -2137,7 +2138,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         return { change: undefined, versions, inverse };
       }
       const last = lastChange(model, stored.modelOwn, {
-        by: actor,
+        by: actorNow(),
         at,
         operation: operation.type,
       });
@@ -2180,7 +2181,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         : [];
       const position = stored.own.find((triple) => triple.predicate === RDF_TERMS.position)?.object;
       const last = lastChange(model, stored.modelOwn, {
-        by: actor,
+        by: actorNow(),
         at,
         operation: operation.type,
       });
@@ -2303,7 +2304,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       if (set.deleteIds.length === 0 && set.insert.length === 0) {
         return { change: undefined, versions, inverse: inverse(version) };
       }
-      const last = lastChange(model, read.modelOwn, { by: actor, at, operation: operation.type });
+      const last = lastChange(model, read.modelOwn, {
+        by: actorNow(),
+        at,
+        operation: operation.type,
+      });
       return {
         change: {
           deleteTripleIds: [...set.deleteIds, ...last.deleteIds],
@@ -2363,7 +2368,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         );
       }
       const restorable = restorableOf(model, deletion);
-      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: operation.type });
       return {
         change: {
           deleteTripleIds: [...new Set(deleted.map((triple) => triple.id)), ...last.deleteIds],
@@ -2570,7 +2575,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         target,
         version: objectVersion(subjectOf(model, target), next),
       }));
-      const last = lastChange(model, modelOwn, { by: actor, at, operation: as });
+      const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: as });
       return {
         change: {
           deleteTripleIds: last.deleteIds,
@@ -3011,7 +3016,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       );
       const target = { kind, id } as const;
       const version = objectVersion(resourceIri(model, kind, id), next);
-      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: operation.type });
       return {
         change: {
           deleteTripleIds: last.deleteIds,
@@ -3157,7 +3162,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           expected: objectVersion(resourceIri(model, copy.kind, copy.copyId), next),
         };
       });
-      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: operation.type });
       return {
         change: {
           deleteTripleIds: last.deleteIds,
@@ -3357,7 +3362,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         return { change: undefined, versions, inverse: operation };
       }
       const modelOwn = reads[0]?.modelOwn ?? [];
-      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: operation.type });
       const sets = placed.map(({ stored, next }) => tripleChange(stored, next));
       return {
         change: {
@@ -4200,7 +4205,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const last = inner.lastChange(
         model,
         await inner.read(() => overlay.client.triplesOfSubject(model)),
-        { by: actor, at, operation: operation.type },
+        { by: actorNow(), at, operation: operation.type },
       );
       overlay.apply({ deleteTripleIds: last.deleteIds, insert: last.insert.map(toTripleInput) });
       return {
@@ -4804,7 +4809,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         return { change: undefined, versions, inverse };
       }
       const last = lastChange(model, reads[0]?.modelOwn ?? [], {
-        by: actor,
+        by: actorNow(),
         at,
         operation: operation.type,
       });
@@ -5220,7 +5225,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         return { change: undefined, versions, inverse };
       }
       const modelOwn = (relationshipReads[0] ?? connectionReads[0])?.modelOwn ?? [];
-      const last = lastChange(model, modelOwn, { by: actor, at, operation: as });
+      const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: as });
       return {
         change: {
           deleteTripleIds: [...sets.flatMap((set) => set.deleteIds), ...last.deleteIds],
@@ -5527,7 +5532,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         return { change: undefined, versions: set.versions, inverse, affectedViews };
       }
       const modelOwn = await read(() => overlay.client.triplesOfSubject(model));
-      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: operation.type });
       overlay.apply({ deleteTripleIds: last.deleteIds, insert: last.insert.map(toTripleInput) });
       return { change: overlay.change(), versions: set.versions, inverse, affectedViews };
     }
@@ -5621,7 +5626,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     const replacement = modelReplacement({
       client,
       baseIri: options.baseIri,
-      actor,
+      actor: actorNow,
       read,
       isModel: (own) => classesOf(own).some((mapping) => mapping.iriKind === 'model'),
       lastChange,
@@ -5750,7 +5755,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     }
     // One last change for the compound, in place of the one of its last operation.
     const modelOwn = await builder.read(() => overlay.client.triplesOfSubject(model));
-    const last = builder.lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+    const last = builder.lastChange(model, modelOwn, {
+      by: actorNow(),
+      at,
+      operation: operation.type,
+    });
     overlay.apply({ deleteTripleIds: last.deleteIds, insert: last.insert.map(toTripleInput) });
     return { change: overlay.change(), versions: [...versions.values()], inverse };
   }
@@ -5863,7 +5872,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ...(latest.importLog === undefined ? {} : { importLog: [...latest.importLog] }),
         ...(latest.change === undefined
           ? {}
-          : { lastChange: { by: actor, at, operation: operation.type } }),
+          : { lastChange: { by: actorNow(), at, operation: operation.type } }),
       };
     },
   };

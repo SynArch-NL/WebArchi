@@ -1,5 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
+import { currentActor } from './access/actor-context.ts';
+import { createAuthentication } from './access/authentication.ts';
+import { bootstrapAccess } from './access/bootstrap.ts';
+import { createLoginLimiter } from './access/rate-limit.ts';
+import {
+  hasNotSecretKey,
+  parseSessionKeys,
+  randomSessionKeys,
+  type SessionKeys,
+} from './access/session-token.ts';
+import { createAccessStore } from './access/store.ts';
 import { buildApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { createHealthyDataClient } from './healthydata/client.ts';
@@ -24,7 +36,8 @@ const healthyData = createHealthyDataClient({
   onClientCertificateReloadFailure: (error) => {
     app.log.warn({ err: error }, 'HealthyData client certificate not reloaded');
   },
-  onBehalfOf: config.healthyDataOnBehalfOf,
+  // The signed-in user of the request that runs, or the system actor (ADR-0016).
+  onBehalfOf: () => currentActor(config.systemActor),
 });
 const metamodel = createMetamodelService(() => loadInstalledMetamodel(healthyData), {
   onLoaded: (installed, durationMs) => {
@@ -72,6 +85,19 @@ const templates = createTemplateService({
   baseIri: config.semanticBaseIri,
   newTemplateId: randomUUID,
 });
+// The end users (ADR-0016): the store over HealthyData, the keys that sign the session tokens, the
+// authentication of every request, and the limits on failed logins.
+const accessStore = createAccessStore({
+  client: healthyData,
+  store,
+  baseIri: config.semanticBaseIri,
+});
+const sessionKeys = loadSessionKeys();
+const authentication = createAuthentication({
+  store: accessStore,
+  keys: sessionKeys,
+  cookie: { name: config.sessionCookieName, secure: config.sessionCookieSecure },
+});
 const app = await buildApp({
   config,
   healthyData,
@@ -81,7 +107,37 @@ const app = await buildApp({
   reader,
   editor,
   templates,
+  access: {
+    authentication,
+    session: {
+      store: accessStore,
+      authentication,
+      keys: sessionKeys,
+      limiter: createLoginLimiter(),
+    },
+  },
 });
+
+/**
+ * The keys of WEBARCHI_SESSION_KEY_FILE; without the file a random key, so that a development
+ * server works and every restart signs everyone out. A key marked `not-secret:` (the smoke
+ * stack's documented key) needs WEBARCHI_ALLOW_NOT_SECRET_KEYS, which the preview never sets.
+ */
+function loadSessionKeys(): SessionKeys {
+  if (config.sessionKeyFile === undefined) {
+    console.warn(
+      'WEBARCHI_SESSION_KEY_FILE is not set: sessions are signed with a key of this process, and a restart signs everyone out',
+    );
+    return randomSessionKeys();
+  }
+  const text = readFileSync(config.sessionKeyFile, 'utf8');
+  if (hasNotSecretKey(text) && !config.allowNotSecretKeys) {
+    throw new Error(
+      `${config.sessionKeyFile} holds a key marked not-secret, which only the smoke stack may use (WEBARCHI_ALLOW_NOT_SECRET_KEYS)`,
+    );
+  }
+  return parseSessionKeys(text);
+}
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
@@ -95,9 +151,36 @@ app.log.info(
   {
     healthyData: config.healthyDataBaseUrl.href,
     healthyDataClientCertificate: config.healthyDataClientCertificate?.certFile ?? null,
+    sessionKeyFile: config.sessionKeyFile ?? null,
+    sessionCookie: config.sessionCookieName,
+    sessionCookieSecure: config.sessionCookieSecure,
   },
   'webarchi app-api ready',
 );
+
+// The access data at start: the registry, and the first admin from its file when no user is
+// stored (ADR-0016). HealthyData may still be coming up: tried again every 30 s until it is done,
+// as the metamodel is; until then the login answers 503.
+const BOOTSTRAP_RETRY_MS = 30_000;
+async function bootstrapUntilDone(): Promise<void> {
+  try {
+    await bootstrapAccess({
+      store: accessStore,
+      systemActor: config.systemActor,
+      passwordFile: config.bootstrapAdminPasswordFile,
+      reset: config.bootstrapAdminReset,
+      mustChangePassword: config.bootstrapAdminMustChangePassword,
+      log: app.log,
+    });
+    app.log.info('access data ready');
+  } catch (error) {
+    app.log.warn({ err: error }, 'access data not ready; retrying');
+    setTimeout(() => {
+      void bootstrapUntilDone();
+    }, BOOTSTRAP_RETRY_MS).unref();
+  }
+}
+void bootstrapUntilDone();
 
 // Load the metamodel in the background and keep retrying until it is loaded; the health
 // endpoint reports `degraded` until then, so the stack waits for it.
