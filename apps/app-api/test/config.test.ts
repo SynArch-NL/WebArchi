@@ -20,6 +20,17 @@ describe('loadConfig', () => {
     expect(config.healthyDataClientCertificate).toBeUndefined();
     expect(config.healthyDataOnBehalfOf).toBe('https://synarch.nl/id/actor/local');
     expect(config.corsOrigins).toEqual([]);
+    expect(config.trustProxy).toEqual([]);
+  });
+
+  it('reads the proxies to trust as addresses and CIDR ranges, each once', () => {
+    expect(
+      loadConfig({ WEBARCHI_APP_API_TRUST_PROXY: ' 10.231.17.0/24, 127.0.0.1,::1 ,10.231.17.0/24' })
+        .trustProxy,
+    ).toEqual(['10.231.17.0/24', '127.0.0.1', '::1']);
+    for (const value of ['nginx', '10.231.17.0/33', '10.231.17.0/24/8', '::1/129', '10.0.0.0/x']) {
+      expect(() => loadConfig({ WEBARCHI_APP_API_TRUST_PROXY: value }), value).toThrow(ConfigError);
+    }
   });
 
   it('reads values from the environment', () => {

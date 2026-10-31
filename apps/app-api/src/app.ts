@@ -23,7 +23,7 @@ import { registerTemplateRoutes } from './routes/templates.ts';
 
 export interface AppDependencies {
   readonly config: Pick<AppConfig, 'logLevel' | 'revision' | 'importMaxBytes'> &
-    Partial<Pick<AppConfig, 'corsOrigins'>>;
+    Partial<Pick<AppConfig, 'corsOrigins' | 'trustProxy'>>;
   readonly healthyData: HealthyDataClient;
   readonly metamodel: MetamodelService;
   readonly models: ModelImporter;
@@ -42,8 +42,12 @@ const FASTIFY_ERROR_CODES: Readonly<Record<string, string>> = {
 };
 
 export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
+  // The web's nginx is the one proxy the app-api trusts for the client's address and scheme
+  // (`WEBARCHI_APP_API_TRUST_PROXY`, ADR-0016); without it, a request's address is its socket's.
+  const trustProxy = deps.config.trustProxy ?? [];
   const app = Fastify({
     logger: { level: deps.config.logLevel },
+    ...(trustProxy.length > 0 ? { trustProxy: [...trustProxy] } : {}),
   }).withTypeProvider<TypeBoxTypeProvider>();
 
   // Another shell on another origin calls the app-api from a browser only when its origin is

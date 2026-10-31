@@ -19,6 +19,7 @@ Every architecture decision gets its own file `NNNN-<topic>.md` in this folder. 
 | [0013](0013-ui-language.md) | The language of the user interface: English, with an i18n structure (decision G) | Accepted |
 | [0014](0014-operations-api.md) | The operations API: one route, versions per object, the last change per model, and undo by inverse operations | Accepted |
 | [0015](0015-access-to-healthydata.md) | Access to HealthyData: one client per caller with the least scopes, the actor as `x-on-behalf-of`, the secrets per stack, and the certificates | Accepted |
+| [0016](0016-end-user-authentication-and-https.md) | End-user authentication, authorization, and HTTPS: local accounts, levels and roles as grants, stateless sessions, and TLS for the web (decision H) | Accepted |
 
 The decisions that are still open are in [development-agreements.md](../development-agreements.md) §12.
 

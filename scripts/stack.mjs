@@ -22,6 +22,9 @@
 // generated once into .cache/preview-postgres-password for the preview. Before `up` changes
 // anything, it checks that a running PostgreSQL has the database roles of W6 and their pg_hba.conf
 // lines, which an existing volume gets by a one-time step only (infra/docker/README.md).
+// The web serves over TLS (ADR-0016): the smoke stack's from the stack's CA, the preview's from
+// Let's Encrypt through its ACME sidecar, whose deSEC token and account e-mail the user keeps in
+// .cache/preview-dns-credentials (scripts/lib/preview-web.mjs); a preview start refuses without it.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -59,6 +62,7 @@ import {
   readPinnedFingerprint,
   rootFingerprint,
 } from './lib/pki.mjs';
+import { previewWebEnv } from './lib/preview-web.mjs';
 import { SCRIPTS_SIDECAR, exportScriptsCertificate } from './lib/scripts-certificate.mjs';
 
 const ACTIONS = {
@@ -104,6 +108,8 @@ function composeEnv(state, profile, { generate = false } = {}) {
     // against the one ca-fingerprint hands on; the smoke stack pins none.
     WEBARCHI_CA_FINGERPRINT:
       stackName === 'preview' ? (readPinnedFingerprint(CACHE_DIR) ?? '') : '',
+    // The preview's web: its DNS name and its ACME sidecar's credentials, required to start it.
+    ...(stackName === 'preview' ? previewWebEnv({ cacheDir: CACHE_DIR, required: generate }) : {}),
   };
 }
 
@@ -264,6 +270,13 @@ async function up() {
   if (readiness.ok) {
     console.log(
       `${stackName}: app-api loaded the metamodel (${Math.round(readiness.waitedMs / 1000)} s)`,
+    );
+    console.log(
+      stackName === 'preview'
+        ? `${stackName}: the web is at https://${env.WEBARCHI_PREVIEW_WEB_NAME}:5273 (its ACME ` +
+            'sidecar web-acme obtains the certificate for that name: docker logs ' +
+            `webarchi-preview-web-acme-1); ${stack.webUrl} answers too, with a certificate warning`
+        : `${stackName}: the web is at ${stack.webUrl} (the stack's root: .cache/pki/smoke/root_ca.crt)`,
     );
   } else {
     console.warn(

@@ -1343,15 +1343,39 @@ At the start of an iteration, the contents are refined into worksets and recorde
 
 ### Phase E: Collaboration and production (milestone M4)
 
-#### Iteration 20: Users and permissions (decision H)
+#### Iteration 20: Users, permissions, and HTTPS (decision H)
 
+- **Goal:** people sign in to WebArchi with a username and a password, an administrator creates users and sets their level, owners share their models with others as readers, editors, or co-owners, every route of the app-api is authorised, every change is attributed to a person, and the web is served over HTTPS in every environment.
 - **Contents:**
-  - authentication through OIDC;
-  - users and roles per model (reader, editor, administrator);
-  - authorisation enforced in the app-api;
-  - the actor in the provenance;
-  - share links with permissions.
-- **Size:** L.
+  - the access vocabulary `acc:` with its shapes: users, credentials, external identities, grants, and the registry, as triples in OneDB;
+  - the app-api: scrypt, the stateless signed session (a `Secure` cookie for the web, a bearer header for other shells), the actor per request in the provenance and in `x-on-behalf-of`, the bootstrap admin and its reset, the users' routes, the grants' routes, a declared requirement per route that fails closed, `GET /api/models` filtered per role;
+  - the levels `admin`, `model-admin`, and `user` as administrators of grants and users, never as invisible owners; the roles `owner`, `editor`, and `reader` per model;
+  - the web: the login with the kept route, the forced password change, the roles in the library, the "Access..." dialog, the read-only workbench of a reader, losing access while a model is open, and the administration of users;
+  - HTTPS for the web: the smoke stack from its own CA, the preview with a publicly trusted certificate for `webarchi-preview.synarch.nl` (Let's Encrypt, DNS-01 delegated to deSEC), the redirect of plain HTTP, HSTS for the preview's name only;
+  - the stacks, the scripts, the smoke suite's 401/403 matrix, the GUI tests' storage states, and two preview rollouts.
+- **Archi sources:** none. Archi has no users, no permissions, and no transport security; nothing is ported.
+- **Acceptance:**
+  - the smoke suite's matrix calls every route of the app-api as anonymous, a user without a grant, a reader, an editor, an owner, a model admin, and an admin, and every answer is the one the matrix of the plan's section 2.2 prescribes;
+  - after an edit by a signed-in user the model's last change and HealthyData's audit line name `<base>user/<id>`;
+  - a login writes nothing: the read smoke's dataset fingerprint is equal before and after its reads;
+  - the web is HTTPS on both stacks, verified against the stack's root by the smoke suite, and a plain-HTTP request is redirected; no `Strict-Transport-Security` comes from `localhost`;
+  - the Playwright flows: the login with a kept route, the forced change, a reader without edit entry points, an editor editing, an owner sharing, a grant taken away while the model is open, the administration;
+  - the preview runs with the login and the first admin, every existing model has an owner, and devices on the local network open `https://webarchi-preview.synarch.nl:5273` without a root to install.
+- **Depends on:** W0 to W6 of the HealthyData authentication plan (merged and rolled out).
+- **Size:** L in the plan; L after the refinement, with HTTPS added: fourteen worksets in three pull requests.
+- **Refinement (2026-10-29 and 2026-10-30):** the plan [end-user-authentication-plan.md](end-user-authentication-plan.md) (requirements, design, worksets, decisions, risks), reviewed by three independent lenses and reworked with the user's twenty decisions, recorded in [ADR-0016](adr/0016-end-user-authentication-and-https.md). The worksets, with their status, are in `docs/todo.md`.
+- **Deviations from this plan's earlier text, with their reasons:**
+  - **local accounts before OIDC:** the user's requirement of 2026-10-29; single sign-on is iteration 20b, designed now (the plan, section 2.9) so that nothing of 20 is redone;
+  - **HTTPS for the web now,** instead of with iteration 22's hosting: the user's requirement of 2026-10-29, so that no password crosses plain HTTP;
+  - **the levels administer grants** instead of being implicit owners: the user's reading of "the access to models" (decision 5.11);
+  - **share links with permissions and per-user template collections** move to the backlog: they need a token of their own on a view and a collection concept, after the roles exist.
+- **Not in this iteration:** single sign-on (20b); share links with permissions and per-user template collections (backlog); a grant to everyone (backlog); multi-factor authentication, a forgotten-password flow, self-registration, an audit log screen (not asked for); TLS between nginx and the app-api (one host group); the production hosting itself (iteration 22, which reuses the nginx configuration and the ACME sidecar).
+
+#### Iteration 20b: Single sign-on
+
+- **Contents:** OpenID Connect with the authorization code flow and PKCE in the app-api as a confidential client against one pinned issuer; the state, nonce, PKCE verifier, and return route in a `SameSite=Lax` cookie; external identities linked to users by an admin (`provision=none`, decision 5.20; no linking by e-mail); the local login optional per environment with the bootstrap admin as the break-glass; `GET /api/session/methods` for the web's buttons; a mock provider in the smoke stack on another host name than the web.
+- **Depends on:** 20.
+- **Size:** L, as its own iteration with its own refinement when the provider is chosen.
 
 #### Iteration 21: Concurrent work and history
 
@@ -1387,7 +1411,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
 | F | Product name | Before any publication outside the own organisation, at the latest M1 | |
 | K | Image storage | Start of iteration 15 | Measurements from iteration 4 |
 | S | Sketch and Canvas | Start of iteration 19 | Usage need |
-| H | Authentication and roles | Start of iteration 20 | Earlier if WebArchi is used outside the own environment |
+| H | Authentication and roles | **Decided** 2026-10-30 | [ADR-0016](adr/0016-end-user-authentication-and-https.md): local accounts first, the levels as administrators of grants, roles per model, stateless sessions, HTTPS in iteration 20, OpenID Connect as iteration 20b; the plan in [end-user-authentication-plan.md](end-user-authentication-plan.md) |
 | I | Location of commit summaries | **Decided** 2026-10-06 | [ADR-0004](adr/0004-commit-summaries-folder.md) |
 
 ## 6. Design direction for the domain model in RDF

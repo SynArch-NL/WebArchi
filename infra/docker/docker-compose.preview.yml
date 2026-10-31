@@ -16,7 +16,10 @@
 #   app-api + app-api-cert                              the app-api (net-api, net-web)
 #   smoke-cert                                          the test scripts' client certificate,
 #                                                       copied out to .cache/pki/preview/
-#   web                                                 nginx (net-web)
+#   web + web-acme                                      nginx over TLS (net-web), its publicly
+#                                                       trusted certificate from Let's Encrypt by
+#                                                       the ACME sidecar (DNS-01 through deSEC;
+#                                                       ADR-0016)
 #
 # The CA is persistent (the volume ca_data belongs to the preview's state, with the PostgreSQL
 # volume). scripts/stack.mjs generates its provisioner password into .cache/preview-ca-password
@@ -472,6 +475,12 @@ services:
       HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-preview.test:3000
       HEALTHYDATA_BODY_LIMIT_BYTES: 67108864
       WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}
+      # The web's nginx is the one proxy in front of the app-api: its fixed address on net-web is
+      # trusted for X-Forwarded-For, -Proto and -Host, which nginx overwrites, so that a client
+      # cannot choose the address or the host the app-api sees (ADR-0016; apps/web/nginx.conf). Not
+      # the whole network: web-acme is on it too, and the host's requests to the published port
+      # come through its gateway.
+      WEBARCHI_APP_API_TRUST_PROXY: 10.231.18.10
       # The app-api's client certificate (CN webarchi-app-api, the client without shapes:write and
       # validation:audit; ADR-0015), its only credential, presented on every connection to
       # HealthyData and read again when its sidecar renews it (plan W5). Edits change and delete
@@ -529,27 +538,75 @@ services:
       - smoke_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro
 
+  # nginx over TLS with the publicly trusted certificate of web-acme (ADR-0016). The web reloads
+  # nginx itself when the certificate changes (infra/docker/web-entrypoint.sh): the sidecar signals
+  # nothing, as BusyBox's pkill cannot find nginx by name (its argv is rewritten). init: true reaps
+  # the watcher's processes. HSTS for the preview's DNS name only, a day in the stacks.
   web:
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile
+    init: true
     depends_on:
       app-api:
         condition: service_healthy
+      web-acme:
+        condition: service_healthy
+    environment:
+      WEBARCHI_WEB_HSTS_HOST: ${WEBARCHI_PREVIEW_WEB_NAME:?start via pnpm stack:preview:update}
+    volumes:
+      - web_certs:/certs:ro
     networks:
-      - net-web
+      net-web:
+        # The address the app-api trusts as its proxy (WEBARCHI_APP_API_TRUST_PROXY).
+        ipv4_address: 10.231.18.10
     # The preview web is reachable on the local network, at the same port, on the user's request
-    # (2026-10-15). The app-api and HealthyData stay bound to the loopback interface, and
-    # PostgreSQL and the CA publish no port: the browser reaches the app-api only through this
-    # web's /api proxy.
+    # (2026-10-15), as https://<WEBARCHI_PREVIEW_WEB_NAME>:5273 whose A record points at this
+    # machine. The app-api and HealthyData stay bound to the loopback interface, and PostgreSQL and
+    # the CA publish no port: the browser reaches the app-api only through this web's /api proxy.
     ports:
-      - '5273:80'
+      - '5273:443'
     restart: unless-stopped
+    # The container's loopback listener (apps/web/nginx.conf), not the published TLS port.
     healthcheck:
       test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1/']
       interval: 5s
       timeout: 5s
+      retries: 30
+
+  # The ACME sidecar of the web (infra/docker/pki/acme-issue-and-renew.sh): a Let's Encrypt
+  # certificate for the preview's DNS name with the DNS-01 challenge, whose record is delegated by
+  # a CNAME to a deSEC zone (the zone's provider, STRATO, has no API); renewed daily when 30 days
+  # are left; the web reloads nginx itself once the installed file changes. lego's account key and
+  # certificates persist in web_acme_state, a volume of this sidecar alone (the web sees only
+  # tls.crt and tls.key), per ACME server; the deSEC token is a Compose secret from
+  # .cache/preview-dns-credentials, which scripts/stack.mjs reads. Reaches Let's Encrypt and
+  # deSEC over net-web, which is not internal. WEBARCHI_ACME_SERVER=staging rehearses against
+  # Let's Encrypt's staging CA.
+  web-acme:
+    build:
+      context: pki
+      dockerfile: ../acme-sidecar.Dockerfile
+    restart: unless-stopped
+    environment:
+      ACME_DOMAIN: ${WEBARCHI_PREVIEW_WEB_NAME:?start via pnpm stack:preview:update}
+      ACME_EMAIL: ${WEBARCHI_ACME_EMAIL:?start via pnpm stack:preview:update}
+      ACME_SERVER: ${WEBARCHI_ACME_SERVER:-}
+      ACME_DNS_PROVIDER: desec
+      DESEC_TOKEN_FILE: /run/secrets/desec_token
+    secrets:
+      - desec_token
+    volumes:
+      - web_certs:/certs
+      - web_acme_state:/acme
+    networks:
+      - net-web
+    healthcheck:
+      test: ['CMD', '/bin/sh', '/pki/acme-issue-and-renew.sh', 'health']
+      interval: 30s
+      timeout: 5s
       retries: 20
+      start_period: 180s
 
 # One network per hop, with fixed subnets from WebArchi's range 10.231.10.0/24 to 10.231.19.0/24:
 # the even ones for the preview, the odd ones for the smoke stack. The internal networks stand for
@@ -585,6 +642,9 @@ secrets:
   # value would silently give no secret file.
   ca_provisioner_password:
     environment: WEBARCHI_CA_PROVISIONER_PASSWORD
+  # The deSEC token of the ACME sidecar, from .cache/preview-dns-credentials (scripts/stack.mjs).
+  desec_token:
+    environment: WEBARCHI_DESEC_TOKEN
 
 volumes:
   ca_data:
@@ -596,3 +656,6 @@ volumes:
   semantic_install_certs:
   app_api_certs:
   smoke_certs:
+  web_certs:
+  # lego's account key and certificates, the ACME sidecar's alone; part of the preview's state.
+  web_acme_state:

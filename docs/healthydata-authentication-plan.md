@@ -266,8 +266,8 @@ Two halves, in HD's order.
 
 ### W7 `end-user-authentication` (iteration 20)
 
-- OIDC, roles per model and authorisation in the app-api, as planned. `x-on-behalf-of` then carries the OIDC subject instead of `actor/local`.
-- Until then, the preview on the local network (`5273`) lets anyone on that network read and change models (finding D1).
+- Planned and decided in [end-user-authentication-plan.md](end-user-authentication-plan.md) and [ADR-0016](adr/0016-end-user-authentication-and-https.md) (2026-10-30): local accounts first, OpenID Connect as iteration 20b; `x-on-behalf-of` carries the signed-in user's IRI instead of `actor/local`, and `actor/system` outside a request.
+- Until the second rollout of iteration 20, the preview on the local network (`5273`) lets anyone on that network read and change models (finding D1); HTTPS comes with the first.
 
 ### 4.9 Production layout: HD, PostgreSQL and the app-api on separate hosts
 
