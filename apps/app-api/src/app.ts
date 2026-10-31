@@ -5,6 +5,8 @@ import Fastify, { type FastifyError } from 'fastify';
 
 import type { Authentication } from './access/authentication.ts';
 import { withActorHolder } from './access/actor-context.ts';
+import type { Authorization } from './access/authorization.ts';
+import type { GrantStore } from './access/grants.ts';
 import type { AppInstance } from './app-instance.ts';
 import type { AppConfig } from './config.ts';
 import { errorBody } from './errors.ts';
@@ -16,6 +18,7 @@ import type { ModelImporter } from './models/import.ts';
 import type { ModelEditor } from './models/operations.ts';
 import type { ModelReader } from './models/reader.ts';
 import type { TemplateService } from './models/templates.ts';
+import { registerAccessRoutes } from './routes/access.ts';
 import { registerHealthRoute } from './routes/health.ts';
 import { registerMetamodelRoute } from './routes/metamodel.ts';
 import { registerModelRoutes } from './routes/models.ts';
@@ -45,8 +48,13 @@ export interface AppDependencies {
    */
   readonly access?: {
     readonly authentication: Authentication;
+    /** Enforces every route's declaration (`'x-access'`) after the authentication. */
+    readonly authorization: Authorization;
+    readonly grants: GrantStore;
     readonly session: SessionRouteDependencies;
-    readonly users: UserRouteDependencies;
+    readonly users: Omit<UserRouteDependencies, 'grants' | 'catalog'>;
+    /** The base of instance IRIs, for the access routes. */
+    readonly baseIri: string;
   };
 }
 
@@ -99,6 +107,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   // (development agreements §2, ADR-0011), and a holder for its actor, which the authentication
   // fills in (ADR-0016). A route that sets the header itself keeps its own.
   app.decorateRequest('session', undefined);
+  app.decorateRequest('modelAccess', undefined);
   app.addHook('onRequest', (_request, _reply, done) => {
     withCallLog(() => {
       withActorHolder(() => {
@@ -107,9 +116,12 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     });
   });
   if (deps.access !== undefined) {
-    const { authentication } = deps.access;
+    const { authentication, authorization } = deps.access;
     app.addHook('preHandler', async (request, reply) => {
       await authentication.authenticate(request, reply);
+      if (!reply.sent) {
+        await authorization.authorize(request, reply);
+      }
     });
     // A token in use for a day is reissued by the routes that write and by GET /api/session, never
     // by another read, so that a cached GET sets no cookie (ADR-0016).
@@ -128,6 +140,19 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     done(null, payload);
   });
 
+  // Every route under /api declares what it needs (ADR-0016, section 2.5); the app refuses one
+  // that does not, so that no route is ever enforced by nothing. HEAD routes mirror their GET.
+  app.addHook('onRoute', (route) => {
+    const methods = Array.isArray(route.method) ? route.method : [route.method];
+    if (
+      route.url.startsWith('/api') &&
+      !methods.every((method) => method === 'HEAD' || method === 'OPTIONS') &&
+      route.schema?.['x-access'] === undefined
+    ) {
+      throw new Error(`The route ${methods.join(',')} ${route.url} declares no x-access`);
+    }
+  });
+
   registerHealthRoute(app, {
     revision: deps.config.revision,
     healthyData: deps.healthyData,
@@ -135,18 +160,30 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   });
   if (deps.access !== undefined) {
     registerSessionRoutes(app, deps.access.session);
-    registerUserRoutes(app, deps.access.users);
+    registerUserRoutes(app, {
+      ...deps.access.users,
+      grants: deps.access.grants,
+      catalog: deps.catalog,
+    });
+    registerAccessRoutes(app, {
+      grants: deps.access.grants,
+      store: deps.access.users.store,
+      baseIri: deps.access.baseIri,
+    });
   }
   registerMetamodelRoute(app, { metamodel: deps.metamodel });
+  const grants = deps.access === undefined ? {} : { access: { grants: deps.access.grants } };
   registerModelRoutes(app, {
     importer: deps.models,
     catalog: deps.catalog,
     templates: deps.templates,
     importMaxBytes: deps.config.importMaxBytes,
+    ...grants,
   });
   registerTemplateRoutes(app, {
     templates: deps.templates,
     bodyLimit: deps.config.importMaxBytes,
+    ...grants,
   });
   registerReadModelRoutes(app, { reader: deps.reader });
   registerOperationRoutes(app, { editor: deps.editor, bodyLimit: deps.config.importMaxBytes });
@@ -176,7 +213,9 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     deps.metamodel.stop();
   });
 
-  app.get('/api/docs/openapi.json', { schema: { hide: true } }, () => app.swagger());
+  app.get('/api/docs/openapi.json', { schema: { hide: true, 'x-access': { public: true } } }, () =>
+    app.swagger(),
+  );
 
   return app;
 }

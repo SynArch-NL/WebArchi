@@ -63,6 +63,7 @@ beforeAll(async () => {
   built = await operationsApp([], { access: {} });
   await bootstrapAccess({
     store: appOf().access.store,
+    grants: appOf().access.grants,
     systemActor: SYSTEM_ACTOR,
     passwordFile: join(dir, 'admin-password'),
     reset: false,

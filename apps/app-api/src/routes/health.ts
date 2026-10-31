@@ -50,6 +50,7 @@ export function registerHealthRoute(app: AppInstance, deps: HealthRouteDependenc
     '/api/health',
     {
       schema: {
+        'x-access': { public: true },
         summary: 'Service health and dependency status',
         tags: ['system'],
         response: { 200: HealthResponse },

@@ -1523,6 +1523,160 @@ await step(
   },
 );
 
+// The access to models (ADR-0016, iteration 20 workset 6a): the owner's grant of a created model,
+// the grant administrator's view of a model without a grant, giving oneself access visibly, the
+// last owner kept, the grants that go with the model, and the cleanup.
+await step(
+  "app-api gives a model's creator its owner grant, shows the admin the grants but not the content, and keeps the last owner",
+  async () => {
+    const username = `smoke-owner-${Date.now().toString(36)}`;
+    const password = 'a smoke password for the owner';
+    const created = await fetch(`${APP_API_URL}/api/users`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        username,
+        displayName: 'Smoke owner',
+        level: 'user',
+        password,
+        mustChangePassword: false,
+      }),
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    const createdJson = await created.json();
+    assert(
+      created.status === 201,
+      `the create of the user answered HTTP ${created.status}: ${createdJson.code ?? ''}`,
+    );
+    const userId = createdJson.user.id;
+    try {
+      const login = await postSession(`${APP_API_URL}/api/session`, {
+        username,
+        password,
+        bearer: true,
+      });
+      assert(login.response.status === 200, `the login answered HTTP ${login.response.status}`);
+      const authorization = `Bearer ${login.json.token}`;
+      const model = await fetch(`${APP_API_URL}/api/models`, {
+        method: 'POST',
+        headers: { ...JSON_HEADERS, authorization },
+        body: JSON.stringify({ name: 'Smoke model with grants' }),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      const modelJson = await model.json();
+      assert(
+        model.status === 201,
+        `the create of the model answered HTTP ${model.status}: ${modelJson.code ?? ''}`,
+      );
+      const modelId = modelJson.id;
+      const accessUrl = `${APP_API_URL}/api/models/${modelId}/access`;
+      try {
+        const { json: grants } = await getJson(accessUrl, { authorization });
+        assert(
+          grants.items.length === 1 &&
+            grants.items[0].role === 'owner' &&
+            grants.items[0].user.id === userId &&
+            grants.items[0].grantedBy === login.json.user.iri,
+          `the new model's grants are ${JSON.stringify(grants.items)}`,
+        );
+        // The admin (the suite's own session) sees the model without a role, and not its content.
+        const { json: list } = await getJson(`${APP_API_URL}/api/models`);
+        const listed = list.items.find((item) => item.id === modelId);
+        assert(
+          listed?.access.role === null && listed.access.manage === true,
+          `the admin's list shows the model as ${JSON.stringify(listed?.access)}`,
+        );
+        const refused = await fetch(`${APP_API_URL}/api/models/${modelId}`, {
+          headers: { accept: 'application/json' },
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        });
+        const refusedJson = await refused.json();
+        assert(
+          refused.status === 403 &&
+            refusedJson.code === 'Forbidden' &&
+            refusedJson.required?.role === 'reader',
+          `the admin's read answered HTTP ${refused.status} ${refusedJson.code ?? ''}`,
+        );
+        const lowered = await fetch(`${accessUrl}/${userId}`, {
+          method: 'PUT',
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ role: 'reader' }),
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        const loweredJson = await lowered.json();
+        assert(
+          lowered.status === 400 && loweredJson.code === 'LastOwner',
+          `lowering the last owner answered HTTP ${lowered.status} ${loweredJson.code ?? ''}`,
+        );
+        const { json: me } = await getJson(`${APP_API_URL}/api/session`);
+        const self = await fetch(`${accessUrl}/${me.user.id}`, {
+          method: 'PUT',
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ role: 'reader' }),
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        assert(self.status === 200, `the admin's own grant answered HTTP ${self.status}`);
+        const { json: read } = await getJson(`${APP_API_URL}/api/models/${modelId}`);
+        assert(
+          read.access.role === 'reader' && read.access.manage === true,
+          `the admin reads the model as ${JSON.stringify(read.access)}`,
+        );
+        const { json: after } = await getJson(accessUrl);
+        assert(
+          after.items.length === 2 &&
+            after.items.some(
+              (item) =>
+                item.user.id === me.user.id &&
+                item.role === 'reader' &&
+                item.grantedBy === me.user.iri,
+            ),
+          `the grants after the admin's own are ${JSON.stringify(after.items)}`,
+        );
+        const adminDelete = await fetch(`${APP_API_URL}/api/models/${modelId}`, {
+          method: 'DELETE',
+          headers: { accept: 'application/json' },
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        const adminDeleteJson = await adminDelete.json();
+        assert(
+          adminDelete.status === 403 && adminDeleteJson.required?.role === 'owner',
+          `the reader's delete answered HTTP ${adminDelete.status} ${adminDeleteJson.code ?? ''}`,
+        );
+      } finally {
+        const deleted = await fetch(`${APP_API_URL}/api/models/${modelId}`, {
+          method: 'DELETE',
+          headers: { authorization },
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        assert(deleted.status === 204, `the owner's delete answered HTTP ${deleted.status}`);
+      }
+      // The grants went with the model; the cleanup finds what else is orphaned, if anything.
+      const { json: gone } = await getJson(accessUrl);
+      assert(gone.items.length === 0, `the deleted model still has ${gone.items.length} grants`);
+      const cleanup = await fetch(`${APP_API_URL}/api/access/cleanup`, {
+        method: 'POST',
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      const cleanupJson = await cleanup.json();
+      assert(
+        cleanup.status === 200 && Number.isInteger(cleanupJson.removed),
+        `the cleanup answered HTTP ${cleanup.status}: ${cleanupJson.code ?? ''}`,
+      );
+      return `owner grant, the admin's list and 403 with required, 400 LastOwner, a visible self-grant, 403 on the delete, the grants gone; cleanup removed ${cleanupJson.removed}`;
+    } finally {
+      const removed = await fetch(`${APP_API_URL}/api/users/${userId}`, {
+        method: 'DELETE',
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      if (removed.status !== 204) {
+        console.warn(`warning: the delete of ${username} answered HTTP ${removed.status}`);
+      }
+    }
+  },
+);
+
 // Templates (iteration 17): Save As Template of the demo model, the list, a thumbnail, the
 // download and upload of the .architemplate file, a new model from the template and from the
 // file, a rename, and the deletes, which leave no template behind.

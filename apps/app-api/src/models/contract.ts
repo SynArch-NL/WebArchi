@@ -199,6 +199,25 @@ export const ModelImportErrorResponse = Type.Object(
 
 export type ModelImportErrorResponse = Static<typeof ModelImportErrorResponse>;
 
+/** The caller's standing on a model (ADR-0016, section 2.2). */
+export const ModelAccess = Type.Object(
+  {
+    role: Type.Union(
+      [Type.Literal('reader'), Type.Literal('editor'), Type.Literal('owner'), Type.Null()],
+      {
+        description:
+          "The caller's role by its grant, or null without one: a grant administrator sees the " +
+          'model without reaching its content.',
+      },
+    ),
+    manage: Type.Boolean({
+      description: 'Whether the caller administers the grants: an owner or a grant administrator.',
+    }),
+  },
+  { description: "The caller's standing on the model." },
+);
+export type ModelAccess = Static<typeof ModelAccess>;
+
 /** A stored model with its provenance, as the list and `GET /api/models/:id` give it. */
 export const ModelSummary = Type.Object({
   id: Type.String(),
@@ -206,6 +225,7 @@ export const ModelSummary = Type.Object({
   name: Type.String(),
   source: Type.Optional(Type.String({ description: 'The name of the imported file.' })),
   importedAt: Type.Optional(Type.String({ format: 'date-time' })),
+  access: ModelAccess,
 });
 
 export type ModelSummary = Static<typeof ModelSummary>;

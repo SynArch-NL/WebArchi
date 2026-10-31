@@ -25,6 +25,8 @@ import { requestActor } from '../src/models/actor.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { createTemplateService } from '../src/models/templates.ts';
 import { createAuthentication, type Authentication } from '../src/access/authentication.ts';
+import { createAuthorization } from '../src/access/authorization.ts';
+import { createGrantStore, type GrantStore } from '../src/access/grants.ts';
 import { createLoginLimiter } from '../src/access/rate-limit.ts';
 import { randomSessionKeys, type SessionKeys } from '../src/access/session-token.ts';
 import { createAccessStore, type AccessStore } from '../src/access/store.ts';
@@ -53,6 +55,7 @@ export interface OperationsApp {
   /** The end users (ADR-0016), when the app was built with `access`. */
   readonly access?: {
     readonly store: AccessStore;
+    readonly grants: GrantStore;
     readonly keys: SessionKeys;
     readonly authentication: Authentication;
     readonly cookieName: string;
@@ -133,6 +136,12 @@ export async function operationsApp(
             baseIri: BASE_IRI,
             ...(now === undefined ? {} : { now }),
           });
+          const grants = createGrantStore({
+            client,
+            store,
+            baseIri: BASE_IRI,
+            ...(now === undefined ? {} : { now }),
+          });
           const keys = randomSessionKeys();
           const cookieName = 'webarchi_session_test';
           const authentication = createAuthentication({
@@ -143,12 +152,22 @@ export async function operationsApp(
           });
           return {
             store: accessStore,
+            grants,
             keys,
             authentication,
+            authorization: createAuthorization({ grants, client, baseIri: BASE_IRI }),
             cookieName,
             nowSeconds: accessOption.nowSeconds,
           };
         })();
+  // The owner's grant of a new model or template, for the request's user, as the server does.
+  const ownerGrant =
+    access === undefined
+      ? undefined
+      : (modelIri: string, at: string) => {
+          const actor = requestActor(BASE_IRI);
+          return actor === SYSTEM_ACTOR ? [] : access.grants.ownerGrantTriples(modelIri, actor, at);
+        };
   const app = await buildApp({
     config: { logLevel: 'silent', revision: 'test', importMaxBytes: 32 * 1024 * 1024 },
     healthyData: client,
@@ -157,6 +176,9 @@ export async function operationsApp(
       : {
           access: {
             authentication: access.authentication,
+            authorization: access.authorization,
+            grants: access.grants,
+            baseIri: BASE_IRI,
             session: {
               store: access.store,
               authentication: access.authentication,
@@ -172,6 +194,7 @@ export async function operationsApp(
       store,
       baseIri: BASE_IRI,
       newModelId: () => `created-${String(++created)}`,
+      ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
     }),
     catalog,
     reader: createModelReader({ client, baseIri: BASE_IRI }),
@@ -182,6 +205,9 @@ export async function operationsApp(
       rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
       viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
       ...(now === undefined ? {} : { now }),
+      ...(access === undefined
+        ? {}
+        : { relatedTripleIds: (modelIri: string) => access.grants.tripleIdsOfModel(modelIri) }),
     }),
     templates: createTemplateService({
       client,
@@ -190,6 +216,12 @@ export async function operationsApp(
       baseIri: BASE_IRI,
       newTemplateId: () => `template-${String(++created)}`,
       ...(now === undefined ? {} : { now }),
+      ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
+      ...(access === undefined
+        ? {}
+        : {
+            relatedTripleIds: (templateIri: string) => access.grants.tripleIdsOfModel(templateIri),
+          }),
     }),
   });
   return {
@@ -200,6 +232,7 @@ export async function operationsApp(
       : {
           access: {
             store: access.store,
+            grants: access.grants,
             keys: access.keys,
             authentication: access.authentication,
             cookieName: access.cookieName,

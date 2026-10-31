@@ -13,7 +13,6 @@ import {
   LEVEL_IRIS,
   credentialIri,
   levelOf,
-  registryIri,
   userIdOf,
   userIri,
   type Level,
@@ -27,13 +26,13 @@ import {
   type RdfTriple,
 } from '@webarchi/model-rdf';
 
-import {
-  HealthyDataError,
-  type HealthyDataClient,
-  type StoredTriple,
-  type TripleChange,
-} from '../healthydata/client.ts';
-import { ModelStoreError, toTripleInput, type ModelStore } from '../models/model-store.ts';
+import type { HealthyDataClient, StoredTriple, TripleChange } from '../healthydata/client.ts';
+import { toTripleInput, type ModelStore } from '../models/model-store.ts';
+import { AccessError, accessFailureOf } from './access-error.ts';
+import { grantFrom, grantTriples, newGrant } from './grant-triples.ts';
+import { createRegistry, mergeChanges } from './registry.ts';
+
+export { AccessError, type AccessErrorCode } from './access-error.ts';
 
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 /** OneDB stores `xsd:integer`; model-rdf names only the datatypes of the mapping. */
@@ -69,31 +68,6 @@ export interface NewUser {
   /** The stored hash of the password (password.ts); none for a user who signs in externally. */
   readonly passwordHash?: string;
   readonly mustChangePassword: boolean;
-}
-
-export type AccessErrorCode =
-  /** Another user that is not deleted has the username. */
-  | 'UsernameTaken'
-  | 'UserNotFound'
-  /** The change would demote, disable, or delete the last enabled admin. */
-  | 'LastAdmin'
-  /** The stored triples of a user do not form one (a defect, or a write by another client). */
-  | 'StoredUserInvalid'
-  /** The shapes refused the change. */
-  | 'ValidationFailed'
-  /** Every attempt met a competing write. */
-  | 'ConflictingChange'
-  | 'WritesDisabled'
-  | 'StorageUnavailable';
-
-export class AccessError extends Error {
-  override readonly name = 'AccessError';
-  readonly code: AccessErrorCode;
-
-  constructor(code: AccessErrorCode, message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.code = code;
-  }
 }
 
 /** The changes an admin makes to a user (`PATCH /api/users/:userId`). */
@@ -151,8 +125,8 @@ export interface AccessStore {
    * Deletes a user as a tombstone (decision 5.12): the credential goes; the user stays marked
    * deleted with its names, disabled, with its credential version raised, and its username is free
    * again. A tombstone deleted again is answered unchanged. Deleting the last enabled admin is
-   * refused (`LastAdmin`). The grants and the takeover of the models the user owned alone come with
-   * the grants (workset 6a).
+   * refused (`LastAdmin`). The user's grants go in the same transaction, and the deleting actor
+   * takes an owner grant on every model the user owned alone (decision 5.12b).
    */
   deleteUser(userId: string, actor: string): Promise<User>;
   /** Enables or disables a user; disabling ends every session. */
@@ -167,46 +141,11 @@ function values(triples: readonly StoredTriple[], predicate: string): string[] {
   return triples.filter((triple) => triple.predicate === predicate).map((triple) => triple.object);
 }
 
-function storeFailure(error: unknown, what: string): AccessError {
-  if (error instanceof ModelStoreError) {
-    switch (error.code) {
-      case 'ValidationFailed':
-        return new AccessError(
-          'ValidationFailed',
-          `The change of ${what} does not conform to the shapes`,
-          {
-            cause: error,
-          },
-        );
-      case 'ConflictingChange':
-        return new AccessError('ConflictingChange', `Another change of ${what} came in between`, {
-          cause: error,
-        });
-      case 'WritesDisabled':
-        return new AccessError('WritesDisabled', error.message, { cause: error });
-      default:
-        return new AccessError('StorageUnavailable', error.message, { cause: error });
-    }
-  }
-  if (error instanceof HealthyDataError) {
-    return new AccessError(
-      'StorageUnavailable',
-      `HealthyData could not read ${what}: ${error.message}`,
-      {
-        cause: error,
-      },
-    );
-  }
-  return error instanceof AccessError
-    ? error
-    : new AccessError('StorageUnavailable', `${what}: ${String(error)}`, { cause: error });
-}
-
 export function createAccessStore(options: AccessStoreOptions): AccessStore {
   const { client, store, baseIri } = options;
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? randomUUID;
-  const registry = registryIri(baseIri);
+  const registry = createRegistry({ client, baseIri, now });
 
   function userFrom(subject: string, triples: readonly StoredTriple[]): User {
     const id = userIdOf(baseIri, subject);
@@ -324,39 +263,6 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     ];
   }
 
-  function registryTriples(actor: string, at: string): RdfTriple[] {
-    return [
-      { subject: registry, predicate: RDF_TYPE, object: iri(ACC_TERMS.registryClass) },
-      { subject: registry, predicate: ACC_TERMS.lastChangedAt, object: literal(at, XSD_DATE_TIME) },
-      { subject: registry, predicate: ACC_TERMS.lastChangedBy, object: iri(actor) },
-    ];
-  }
-
-  /**
-   * The registry's stored triples, which every write deletes by ID and inserts anew: a competing
-   * write that replaced them makes HealthyData answer 409, and the change is built again.
-   */
-  async function registryLock(actor: string): Promise<TripleChange> {
-    const stored = await client.triplesOfSubject(registry);
-    if (stored.length === 0) {
-      throw new AccessError(
-        'StorageUnavailable',
-        'The access registry is missing; the app-api creates it at start',
-      );
-    }
-    return {
-      deleteTripleIds: stored.map((triple) => triple.id),
-      insert: registryTriples(actor, now().toISOString()).map(toTripleInput),
-    };
-  }
-
-  function merge(...changes: TripleChange[]): TripleChange {
-    return {
-      deleteTripleIds: changes.flatMap((change) => change.deleteTripleIds),
-      insert: changes.flatMap((change) => change.insert),
-    };
-  }
-
   async function readUser(
     subject: string,
   ): Promise<{ user: User; triples: StoredTriple[] } | undefined> {
@@ -380,6 +286,55 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       }))
       .filter(({ user }) => user.deletedAt === undefined);
     return candidates[0];
+  }
+
+  /**
+   * A deleted user's grants go with the user (decision 5.12); for every model where the user was
+   * the last owner, the deleting actor gets an owner grant, given by and to themselves (5.12b).
+   * Read and written under the registry's lock, in the user's own transaction.
+   */
+  async function grantsTakeover(user: User, actor: string): Promise<TripleChange> {
+    const graphs = await client.subjectGraphsMatching([
+      { predicate: RDF_TYPE, objects: [{ termType: 'iri', value: ACC_TERMS.grantClass }] },
+      { predicate: ACC_TERMS.user, objects: [{ termType: 'iri', value: user.iri }] },
+    ]);
+    const deleteTripleIds: string[] = [];
+    const insert: RdfTriple[] = [];
+    const at = now().toISOString();
+    for (const graph of graphs) {
+      const grant = grantFrom(baseIri, graph.subject, graph.triples);
+      if (grant === undefined) {
+        continue;
+      }
+      deleteTripleIds.push(...graph.triples.map((triple) => triple.id));
+      if (grant.role !== 'owner' || actor === user.iri) {
+        continue;
+      }
+      const others = await client.subjectGraphsMatching([
+        { predicate: RDF_TYPE, objects: [{ termType: 'iri', value: ACC_TERMS.grantClass }] },
+        { predicate: ACC_TERMS.model, objects: [{ termType: 'iri', value: grant.model }] },
+      ]);
+      const anotherOwner = others.some((other) => {
+        const otherGrant = grantFrom(baseIri, other.subject, other.triples);
+        return otherGrant?.role === 'owner' && otherGrant.user !== user.iri;
+      });
+      if (!anotherOwner) {
+        insert.push(
+          ...grantTriples(
+            newGrant({
+              baseIri,
+              id: newId(),
+              model: grant.model,
+              user: actor,
+              role: 'owner',
+              grantedBy: actor,
+              at,
+            }),
+          ),
+        );
+      }
+    }
+    return { deleteTripleIds, insert: insert.map(toTripleInput) };
   }
 
   /** Refuses to take the last enabled admin away; read under the registry's lock. */
@@ -418,6 +373,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     ) => { user: User; credential?: Credential; deleteCredential?: boolean } | undefined,
     actor: string,
     guard?: (user: User) => Promise<void>,
+    related?: (user: User) => Promise<TripleChange>,
   ): Promise<User> {
     const subject = userIri(baseIri, userId);
     let result: User | undefined;
@@ -435,7 +391,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           result = stored.user;
           return undefined;
         }
-        const lock = await registryLock(actor);
+        const lock = await registry.lock(actor);
         const { user, credential, deleteCredential } = change;
         result = user;
         const deleteIds = stored.triples.map((triple) => triple.id);
@@ -447,7 +403,12 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         if (credential !== undefined) {
           inserts.push(...credentialTriples(user, credential));
         }
-        return merge(lock, { deleteTripleIds: deleteIds, insert: inserts.map(toTripleInput) });
+        const extra = related === undefined ? undefined : await related(stored.user);
+        return mergeChanges(
+          lock,
+          { deleteTripleIds: deleteIds, insert: inserts.map(toTripleInput) },
+          ...(extra === undefined ? [] : [extra]),
+        );
       })
       .then(() => {
         if (result === undefined) {
@@ -456,7 +417,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         return result;
       })
       .catch((error: unknown) => {
-        throw storeFailure(error, what);
+        throw accessFailureOf(error, what);
       });
   }
 
@@ -465,7 +426,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       try {
         return (await readUser(userIri(baseIri, id)))?.user;
       } catch (error: unknown) {
-        throw storeFailure(error, `user ${id}`);
+        throw accessFailureOf(error, `user ${id}`);
       }
     },
 
@@ -473,7 +434,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       try {
         return (await readUserByUsername(username))?.user;
       } catch (error: unknown) {
-        throw storeFailure(error, `user ${username}`);
+        throw accessFailureOf(error, `user ${username}`);
       }
     },
 
@@ -495,7 +456,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           passwordChangedAt: new Date(changedAt).toISOString(),
         };
       } catch (error: unknown) {
-        throw storeFailure(error, `the credential of ${user.id}`);
+        throw accessFailureOf(error, `the credential of ${user.id}`);
       }
     },
 
@@ -507,7 +468,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           .filter((user) => listOptions.includeDeleted === true || user.deletedAt === undefined)
           .sort((a, b) => (a.username ?? a.displayName).localeCompare(b.username ?? b.displayName));
       } catch (error: unknown) {
-        throw storeFailure(error, 'the users');
+        throw accessFailureOf(error, 'the users');
       }
     },
 
@@ -519,24 +480,15 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         );
         return graphs.length > 0;
       } catch (error: unknown) {
-        throw storeFailure(error, 'the users');
+        throw accessFailureOf(error, 'the users');
       }
     },
 
     async ensureRegistry(actor) {
       try {
-        await store.change(async () => {
-          const stored = await client.triplesOfSubject(registry);
-          if (stored.length > 0) {
-            return undefined;
-          }
-          return {
-            deleteTripleIds: [],
-            insert: registryTriples(actor, now().toISOString()).map(toTripleInput),
-          };
-        });
+        await registry.ensure(store, actor);
       } catch (error: unknown) {
-        throw storeFailure(error, 'the access registry');
+        throw accessFailureOf(error, 'the access registry');
       }
     },
 
@@ -551,7 +503,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           if (existing !== undefined) {
             throw new AccessError('UsernameTaken', `A user with the username ${username} exists`);
           }
-          const lock = await registryLock(actor);
+          const lock = await registry.lock(actor);
           const at = now().toISOString();
           const user: User = {
             id,
@@ -576,10 +528,10 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
               }),
             );
           }
-          return merge(lock, { deleteTripleIds: [], insert: inserts.map(toTripleInput) });
+          return mergeChanges(lock, { deleteTripleIds: [], insert: inserts.map(toTripleInput) });
         });
       } catch (error: unknown) {
-        throw storeFailure(error, `user ${username}`);
+        throw accessFailureOf(error, `user ${username}`);
       }
       if (created === undefined) {
         throw new AccessError('StorageUnavailable', `user ${username} was not written`);
@@ -674,6 +626,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
             : undefined,
         actor,
         guardLastAdmin,
+        (user) => grantsTakeover(user, actor),
       );
     },
   };

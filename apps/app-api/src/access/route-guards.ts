@@ -1,37 +1,16 @@
-// What the routes of the end users share (ADR-0016): the guards that need a session or an admin,
-// the session a guard guaranteed, and the status of every AccessError. Workset 6a replaces the
-// guards by the declaration per route in its schema, enforced by one fail-closed preHandler.
+// What the routes of the end users share (ADR-0016): the session that the authorization
+// guaranteed (authorization.ts enforces every route's declaration), and the status of every
+// AccessError.
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { ErrorResponse, errorBody } from '../errors.ts';
 import type { Session } from './authentication.ts';
-import { AccessError } from './store.ts';
+import { AccessError } from './access-error.ts';
 
 export const AccessErrorResponse = ErrorResponse;
 
-/** A route of a signed-in user answers 401 to a request without a session before its handler runs. */
-export async function requireSession(request: FastifyRequest, reply: FastifyReply): Promise<void> {
-  if (request.session === undefined) {
-    await reply
-      .code(401)
-      .header('www-authenticate', 'Bearer')
-      .send(errorBody(request, 401, 'Sign in first', 'Unauthenticated'));
-  }
-}
-
-/** A route of admins answers 401 without a session and 403 Forbidden to every other level. */
-export async function requireAdmin(request: FastifyRequest, reply: FastifyReply): Promise<void> {
-  await requireSession(request, reply);
-  if (reply.sent) {
-    return;
-  }
-  if (request.session?.user.level !== 'admin') {
-    await reply.code(403).send(errorBody(request, 403, 'Only an admin may do this', 'Forbidden'));
-  }
-}
-
-/** The session that `requireSession` or `requireAdmin` guaranteed. */
+/** The session that the authorization guaranteed on every route that is not public. */
 export function sessionOf(request: FastifyRequest): Session {
   if (request.session === undefined) {
     throw new Error('the route runs without a session');
@@ -45,6 +24,8 @@ export const ACCESS_ERROR_STATUS: Readonly<
   UsernameTaken: 409,
   UserNotFound: 404,
   LastAdmin: 400,
+  LastOwner: 400,
+  ModelNotFound: 404,
   StoredUserInvalid: 500,
   ValidationFailed: 400,
   ConflictingChange: 409,

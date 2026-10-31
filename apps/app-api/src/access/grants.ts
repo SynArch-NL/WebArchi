@@ -1,0 +1,344 @@
+// The grant store (ADR-0016; docs/end-user-authentication-plan.md, sections 2.2 and 2.3): the
+// roles of users on models, as grants in OneDB, read and written through the HealthyData client.
+// A transactional write (give, change, or take a grant; the cleanup; the adoption at start) runs
+// under the registry's lock (registry.ts), which keeps one grant per user and model. A model never
+// loses its last owner through these writes (`LastOwner`, decision 5.17). The owner's grant of a
+// new model or template travels in the model's own batch (`ownerGrantTriples`), outside the lock:
+// the model is new, so no uniqueness is at stake. Orphan grants, whose model or user is gone, are
+// tolerated, ignored by the readers, and removed by the cleanup.
+
+import { randomUUID } from 'node:crypto';
+
+import { ACC_TERMS, RDF_TERMS, type Role } from '@webarchi/core';
+import type { RdfTriple } from '@webarchi/model-rdf';
+
+import type { HealthyDataClient, StoredTriple, SubjectGraph } from '../healthydata/client.ts';
+import { toTripleInput, type ModelStore } from '../models/model-store.ts';
+import { AccessError, accessFailureOf } from './access-error.ts';
+import { grantFrom, grantTriples, newGrant, type Grant } from './grant-triples.ts';
+import { createRegistry, mergeChanges } from './registry.ts';
+
+const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+
+export interface GrantStoreOptions {
+  readonly client: HealthyDataClient;
+  /** The model store, for its transactions (a dry run, the commit, the retry on a 409). */
+  readonly store: Pick<ModelStore, 'change'>;
+  readonly baseIri: string;
+  readonly now?: () => Date;
+  readonly newId?: () => string;
+}
+
+/** A stored grant with the IDs of its triples, for a write that replaces or deletes it. */
+interface StoredGrant {
+  readonly grant: Grant;
+  readonly tripleIds: readonly string[];
+}
+
+export interface GrantStore {
+  /** The grants on a model, orphans of a missing user included. */
+  grantsOfModel(modelIri: string): Promise<Grant[]>;
+  /** The grants of a user. */
+  grantsOfUser(userIri: string): Promise<Grant[]>;
+  /** The role of a user on a model, or `undefined` without a grant. */
+  roleOf(userIri: string, modelIri: string): Promise<Role | undefined>;
+  /** Every grant stored. */
+  listAll(): Promise<Grant[]>;
+  /** Whether a model (a template's model included) is stored under the IRI. */
+  modelExists(modelIri: string): Promise<boolean>;
+  /**
+   * Gives a role, or changes the one the user has, under the registry's lock. Refuses to lower the
+   * last owner of the model (`LastOwner`).
+   */
+  setGrant(
+    input: { readonly model: string; readonly user: string; readonly role: Role },
+    actor: string,
+  ): Promise<Grant>;
+  /**
+   * Takes a user's grant on a model away, under the registry's lock; `false` when there was none.
+   * Refuses to take the last owner's (`LastOwner`).
+   */
+  removeGrant(modelIri: string, userIri: string, actor: string): Promise<boolean>;
+  /** The IDs of the triples of every grant on a model, for the transaction that deletes the model. */
+  tripleIdsOfModel(modelIri: string): Promise<string[]>;
+  /** The owner's grant of a new model or template, given by and to the creator, for its batch. */
+  ownerGrantTriples(modelIri: string, userIri: string, at: string): RdfTriple[];
+  /** Removes the grants whose model or user is gone; answers how many. */
+  cleanupOrphans(actor: string): Promise<number>;
+  /**
+   * Gives the owner an `owner` grant on every model without one (decision 5.10: the first admin at
+   * the rollout, the demo model included), given by the actor; answers how many.
+   */
+  adoptOwnerless(ownerIri: string, actor: string): Promise<number>;
+}
+
+function iriPattern(predicate: string, value: string) {
+  return { predicate, objects: [{ termType: 'iri' as const, value }] };
+}
+
+export function createGrantStore(options: GrantStoreOptions): GrantStore {
+  const { client, store, baseIri } = options;
+  const now = options.now ?? (() => new Date());
+  const newId = options.newId ?? randomUUID;
+  const registry = createRegistry({ client, baseIri, now });
+
+  function storedGrantsOf(graphs: readonly SubjectGraph[]): StoredGrant[] {
+    return graphs.flatMap((graph) => {
+      const grant = grantFrom(baseIri, graph.subject, graph.triples);
+      return grant === undefined
+        ? []
+        : [{ grant, tripleIds: graph.triples.map((triple) => triple.id) }];
+    });
+  }
+
+  async function readGrantsOfModel(modelIri: string): Promise<StoredGrant[]> {
+    return storedGrantsOf(
+      await client.subjectGraphsMatching([
+        iriPattern(RDF_TYPE, ACC_TERMS.grantClass),
+        iriPattern(ACC_TERMS.model, modelIri),
+      ]),
+    );
+  }
+
+  async function readGrantsOfUser(userIri: string): Promise<StoredGrant[]> {
+    return storedGrantsOf(
+      await client.subjectGraphsMatching([
+        iriPattern(RDF_TYPE, ACC_TERMS.grantClass),
+        iriPattern(ACC_TERMS.user, userIri),
+      ]),
+    );
+  }
+
+  async function readAllGrants(): Promise<StoredGrant[]> {
+    return storedGrantsOf(await client.subjectGraphsOfType(ACC_TERMS.grantClass));
+  }
+
+  function isModel(triples: readonly StoredTriple[]): boolean {
+    return triples.some(
+      (triple) => triple.predicate === RDF_TYPE && triple.object === RDF_TERMS.modelClass,
+    );
+  }
+
+  /** The IRIs of every stored model, templates included. */
+  async function modelIris(): Promise<Set<string>> {
+    const graphs = await client.subjectGraphsOfType(RDF_TERMS.modelClass);
+    return new Set(graphs.map((graph) => graph.subject));
+  }
+
+  /** The IRIs of the users that are not deleted. */
+  async function liveUserIris(): Promise<Set<string>> {
+    const graphs = await client.subjectGraphsOfType(ACC_TERMS.userClass);
+    return new Set(
+      graphs
+        .filter(
+          (graph) => !graph.triples.some((triple) => triple.predicate === ACC_TERMS.deletedAt),
+        )
+        .map((graph) => graph.subject),
+    );
+  }
+
+  function otherOwners(grants: readonly StoredGrant[], userIri: string): boolean {
+    return grants.some(({ grant }) => grant.role === 'owner' && grant.user !== userIri);
+  }
+
+  return {
+    async grantsOfModel(modelIri) {
+      try {
+        return (await readGrantsOfModel(modelIri)).map(({ grant }) => grant);
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `the grants on ${modelIri}`);
+      }
+    },
+
+    async grantsOfUser(userIri) {
+      try {
+        return (await readGrantsOfUser(userIri)).map(({ grant }) => grant);
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `the grants of ${userIri}`);
+      }
+    },
+
+    async roleOf(userIri, modelIri) {
+      try {
+        const graphs = await client.subjectGraphsMatching([
+          iriPattern(RDF_TYPE, ACC_TERMS.grantClass),
+          iriPattern(ACC_TERMS.model, modelIri),
+          iriPattern(ACC_TERMS.user, userIri),
+        ]);
+        return storedGrantsOf(graphs)[0]?.grant.role;
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `the role of ${userIri} on ${modelIri}`);
+      }
+    },
+
+    async listAll() {
+      try {
+        return (await readAllGrants()).map(({ grant }) => grant);
+      } catch (error: unknown) {
+        throw accessFailureOf(error, 'the grants');
+      }
+    },
+
+    async modelExists(modelIri) {
+      try {
+        return isModel(await client.triplesOfSubject(modelIri));
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `the model ${modelIri}`);
+      }
+    },
+
+    async setGrant(input, actor) {
+      let result: Grant | undefined;
+      try {
+        await store.change(async () => {
+          const grants = await readGrantsOfModel(input.model);
+          const existing = grants.find(({ grant }) => grant.user === input.user);
+          if (
+            existing?.grant.role === 'owner' &&
+            input.role !== 'owner' &&
+            !otherOwners(grants, input.user)
+          ) {
+            throw new AccessError(
+              'LastOwner',
+              'The model keeps its last owner; give another user owner first',
+            );
+          }
+          const lock = await registry.lock(actor);
+          const grant = newGrant({
+            baseIri,
+            id: existing?.grant.id ?? newId(),
+            model: input.model,
+            user: input.user,
+            role: input.role,
+            grantedBy: actor,
+            at: now().toISOString(),
+          });
+          result = grant;
+          return mergeChanges(lock, {
+            deleteTripleIds: [...(existing?.tripleIds ?? [])],
+            insert: grantTriples(grant).map(toTripleInput),
+          });
+        });
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `the grant of ${input.user} on ${input.model}`);
+      }
+      if (result === undefined) {
+        throw new AccessError('StorageUnavailable', 'The grant was not written');
+      }
+      return result;
+    },
+
+    async removeGrant(modelIri, userIri, actor) {
+      let removed = false;
+      try {
+        await store.change(async () => {
+          const grants = await readGrantsOfModel(modelIri);
+          const existing = grants.find(({ grant }) => grant.user === userIri);
+          if (existing === undefined) {
+            return undefined;
+          }
+          if (existing.grant.role === 'owner' && !otherOwners(grants, userIri)) {
+            throw new AccessError(
+              'LastOwner',
+              'The model keeps its last owner; give another user owner first',
+            );
+          }
+          removed = true;
+          return mergeChanges(await registry.lock(actor), {
+            deleteTripleIds: [...existing.tripleIds],
+            insert: [],
+          });
+        });
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `the grant of ${userIri} on ${modelIri}`);
+      }
+      return removed;
+    },
+
+    async tripleIdsOfModel(modelIri) {
+      try {
+        return (await readGrantsOfModel(modelIri)).flatMap(({ tripleIds }) => [...tripleIds]);
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `the grants on ${modelIri}`);
+      }
+    },
+
+    ownerGrantTriples(modelIri, userIri, at) {
+      return grantTriples(
+        newGrant({
+          baseIri,
+          id: newId(),
+          model: modelIri,
+          user: userIri,
+          role: 'owner',
+          grantedBy: userIri,
+          at,
+        }),
+      );
+    },
+
+    async cleanupOrphans(actor) {
+      let removed = 0;
+      try {
+        await store.change(async () => {
+          const [grants, models, users] = await Promise.all([
+            readAllGrants(),
+            modelIris(),
+            liveUserIris(),
+          ]);
+          const orphans = grants.filter(
+            ({ grant }) => !models.has(grant.model) || !users.has(grant.user),
+          );
+          removed = orphans.length;
+          if (orphans.length === 0) {
+            return undefined;
+          }
+          return mergeChanges(await registry.lock(actor), {
+            deleteTripleIds: orphans.flatMap(({ tripleIds }) => [...tripleIds]),
+            insert: [],
+          });
+        });
+      } catch (error: unknown) {
+        throw accessFailureOf(error, 'the orphan grants');
+      }
+      return removed;
+    },
+
+    async adoptOwnerless(ownerIri, actor) {
+      let adopted = 0;
+      try {
+        await store.change(async () => {
+          const [grants, models] = await Promise.all([readAllGrants(), modelIris()]);
+          const owned = new Set(
+            grants.filter(({ grant }) => grant.role === 'owner').map(({ grant }) => grant.model),
+          );
+          const ownerless = [...models].filter((model) => !owned.has(model));
+          adopted = ownerless.length;
+          if (ownerless.length === 0) {
+            return undefined;
+          }
+          const at = now().toISOString();
+          return mergeChanges(await registry.lock(actor), {
+            deleteTripleIds: [],
+            insert: ownerless.flatMap((model) =>
+              grantTriples(
+                newGrant({
+                  baseIri,
+                  id: newId(),
+                  model,
+                  user: ownerIri,
+                  role: 'owner',
+                  grantedBy: actor,
+                  at,
+                }),
+              ).map(toTripleInput),
+            ),
+          });
+        });
+      } catch (error: unknown) {
+        throw accessFailureOf(error, 'the models without an owner');
+      }
+      return adopted;
+    },
+  };
+}

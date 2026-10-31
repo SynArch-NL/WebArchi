@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 
 import type { FastifyBaseLogger } from 'fastify';
 
+import type { GrantStore } from './grants.ts';
 import { hashPassword } from './password.ts';
 import type { AccessStore } from './store.ts';
 
@@ -17,8 +18,16 @@ export const BOOTSTRAP_ADMIN_USERNAME = 'admin';
 export interface BootstrapOptions {
   readonly store: Pick<
     AccessStore,
-    'ensureRegistry' | 'hasUsers' | 'userByUsername' | 'createUser' | 'setPassword' | 'setEnabled'
+    | 'ensureRegistry'
+    | 'hasUsers'
+    | 'userByUsername'
+    | 'listUsers'
+    | 'createUser'
+    | 'setPassword'
+    | 'setEnabled'
   >;
+  /** The grants, for the adoption of the models without an owner (decision 5.10). */
+  readonly grants?: Pick<GrantStore, 'adoptOwnerless'>;
   /** The system actor, which the registry and the first admin name. */
   readonly systemActor: string;
   readonly passwordFile: string | undefined;
@@ -41,6 +50,36 @@ function readPassword(file: string): string {
  * shapes missing): an app-api without the registry cannot store users, and says so at start.
  */
 export async function bootstrapAccess(options: BootstrapOptions): Promise<void> {
+  await prepareUsers(options);
+  await adoptModels(options);
+}
+
+/**
+ * Every model without an owner gets `admin` as its owner (decision 5.10: at the rollout the demo
+ * model and every imported model; later a model whose owners were all deleted by the installer's
+ * profile switch), or the first enabled admin when `admin` is gone. Idempotent; at every start.
+ */
+async function adoptModels(options: BootstrapOptions): Promise<void> {
+  if (options.grants === undefined) {
+    return;
+  }
+  const admin = await options.store.userByUsername(BOOTSTRAP_ADMIN_USERNAME);
+  const owner =
+    admin ??
+    (await options.store.listUsers()).find((user) => user.level === 'admin' && user.enabled);
+  if (owner === undefined) {
+    return;
+  }
+  const adopted = await options.grants.adoptOwnerless(owner.iri, options.systemActor);
+  if (adopted > 0) {
+    options.log.info(
+      { userId: owner.id, models: adopted },
+      `"${owner.username ?? owner.id}" is made the owner of the models without one`,
+    );
+  }
+}
+
+async function prepareUsers(options: BootstrapOptions): Promise<void> {
   const { store, log } = options;
   await store.ensureRegistry(options.systemActor);
   if (await store.hasUsers()) {

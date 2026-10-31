@@ -23,6 +23,7 @@ export const models: ModelList = {
       iri: 'https://synarch.nl/id/model/demo-archisurance',
       name: 'Archisurance',
       source: 'Archisurance.archimate',
+      access: { role: 'owner', manage: true },
     },
   ],
 };
@@ -31,6 +32,7 @@ export const model: ModelDetails = {
   id: 'demo-archisurance',
   iri: 'https://synarch.nl/id/model/demo-archisurance',
   name: 'Archisurance',
+  access: { role: 'owner', manage: true },
   purpose: 'An example of a fictional Insurance company.',
   properties: [],
   metadata: [],

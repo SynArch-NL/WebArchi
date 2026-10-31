@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { safeFileName } from '@webarchi/core';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
+import { accessResponse } from '../access/authorization.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, errorBody } from '../errors.ts';
 import { imageContentType } from '../models/image-types.ts';
@@ -137,6 +138,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'A stored model',
         description:
           'The model with its provenance, purpose, properties, metadata, and specializations. ' +
@@ -146,13 +148,18 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         response: { 200: ModelDetails, ...ERRORS },
       },
     },
-    (request, reply) => answer(request, reply, () => reader.model(request.params.modelId)),
+    (request, reply) =>
+      answer(request, reply, async () => ({
+        ...(await reader.model(request.params.modelId)),
+        access: accessResponse(request.modelAccess),
+      })),
   );
 
   app.get(
     '/api/models/:modelId/tree',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'The top-level folders of the model tree',
         description:
           'The folders of the model in model order. The contents of a folder follow from ' +
@@ -169,6 +176,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/tree/:folderId',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'One folder of the model tree with its contents',
         description:
           "The contents in the order of Archi's model tree: folders first, then the rest by " +
@@ -186,6 +194,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/concepts/:conceptId',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'A concept',
         description:
           'The properties, specializations, and, for a relationship, its ends and attributes.',
@@ -204,6 +213,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/concepts/:conceptId/relations',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'The relations of a concept ("Model Relations")',
         description: 'The relationships with the concept as source or target, by text.',
         tags: ['concepts'],
@@ -221,6 +231,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/concepts/:conceptId/views',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'The views that use a concept ("Used in Views")',
         description: 'The views with a component that refers to the concept, by label.',
         tags: ['concepts'],
@@ -238,6 +249,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/views/:viewId',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'The whole content of a view',
         description:
           'The view with its diagram components in one response, ready to render, with the ' +
@@ -256,6 +268,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/views/:viewId/image',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'A view as an image',
         description:
           'The view drawn as Archi\'s "Export View As Image…" draws it, as a standalone SVG ' +
@@ -303,6 +316,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/views/:viewId/snapshot',
     {
       schema: {
+        'x-access': { model: 'editor' },
         summary: 'The snapshot of a selection, for a copy',
         description:
           'What a copy of components of the view keeps (Archi: CopySnapshot): the selected ' +
@@ -327,6 +341,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/views/:viewId/label-preview',
     {
       schema: {
+        'x-access': { model: 'editor' },
         summary: 'The label of a component with a label expression',
         description:
           'The label that a component of the view would show with the expression, rendered as ' +
@@ -353,6 +368,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/tree/:folderId/label-preview',
     {
       schema: {
+        'x-access': { model: 'editor' },
         summary: 'The label of a folder’s first item with a label expression',
         description:
           "The label that the folder's first concept or view, by name, would show in the model " +
@@ -378,6 +394,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/images',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'The images of a model',
         description:
           'The path and size of every image that the model holds (ADR-0007), the smallest first, ' +
@@ -394,6 +411,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/profiles',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'The specializations of a model',
         description:
           'Every specialization (profile) of the model in its order, with its image, how many ' +
@@ -411,6 +429,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/image',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'An image of a model',
         description:
           'The bytes of an image that the model holds (ADR-0007), by its path, for the figures ' +
@@ -456,6 +475,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/search',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'Search the model tree',
         description:
           "The criteria of Archi's search filter: text in the name, documentation, or " +
@@ -478,6 +498,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/find',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: "Find in the model tree (Archi's Find/Replace)",
         description:
           "The nodes of the model tree whose name holds the text, as Archi's find in the tree " +
@@ -513,6 +534,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/tree-path/:objectId',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'Where an object is in the model tree',
         description:
           'The folders above a folder, concept, or view, to open them and show the object in ' +
@@ -532,6 +554,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/property-keys',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'The property keys of a model',
         description:
           'The keys of the user properties in the model, to choose the keys that the search ' +
@@ -548,6 +571,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/property-key-usage',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'The property keys of a model with their usage',
         description:
           "Every key of the model's user properties, with how many properties have it, for " +
@@ -565,6 +589,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/property-values',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'The values used with a property key',
         description:
           "The values of the user properties with the key in the model, which Archi's " +
@@ -585,6 +610,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/versions',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'The versions of a selection of objects',
         description:
           'The versions of folders, concepts, views, diagram components, and specializations by ' +

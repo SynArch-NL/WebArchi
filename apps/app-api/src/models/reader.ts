@@ -182,7 +182,8 @@ export interface SearchCriteria {
 
 export interface ModelReader {
   /** The model with its purpose, properties, metadata, and specializations. */
-  model(modelId: string): Promise<ModelDetails>;
+  /** The model's details; the route adds the caller's `access` (ADR-0016). */
+  model(modelId: string): Promise<Omit<ModelDetails, 'access'>>;
   /** The top-level folders. */
   tree(modelId: string): Promise<TreeResponse>;
   /** One folder and its contents, in the order of Archi's model tree. */

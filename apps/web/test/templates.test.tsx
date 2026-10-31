@@ -51,6 +51,7 @@ const TEMPLATES: TemplateList = {
       thumbnails: [1, 2, 3],
       keyThumbnail: 1,
       createdAt: '2026-10-18T10:00:00.000Z',
+      access: { owner: true, manage: true },
     },
     {
       id: 't2',
@@ -60,6 +61,7 @@ const TEMPLATES: TemplateList = {
       modelName: 'Model B',
       thumbnails: [],
       source: 'beta.architemplate',
+      access: { owner: true, manage: true },
     },
   ],
 };

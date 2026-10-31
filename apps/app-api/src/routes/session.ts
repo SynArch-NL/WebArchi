@@ -13,12 +13,7 @@ import {
   verifyPassword,
 } from '../access/password.ts';
 import type { LoginLimiter } from '../access/rate-limit.ts';
-import {
-  AccessErrorResponse,
-  accessFailure,
-  requireSession,
-  sessionOf,
-} from '../access/route-guards.ts';
+import { AccessErrorResponse, accessFailure, sessionOf } from '../access/route-guards.ts';
 import { issueToken, type SessionKeys } from '../access/session-token.ts';
 import type { AccessStore, User } from '../access/store.ts';
 import type { AppInstance } from '../app-instance.ts';
@@ -96,6 +91,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     '/api/session',
     {
       schema: {
+        'x-access': { public: true },
         summary: 'Sign in with a username and a password',
         description:
           'Verifies the password and answers the session: a Secure, HttpOnly, SameSite=Strict ' +
@@ -183,12 +179,12 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     '/api/session',
     {
       schema: {
+        'x-access': { signedIn: true },
         summary: 'The session of the caller',
         description: 'Answers the signed-in user; reissues a token that has been in use for a day.',
         tags: ['session'],
         response: { 200: SessionResponse, 401: SessionErrorResponse },
       },
-      preHandler: requireSession,
     },
     async (request, reply) => {
       const session = sessionOf(request);
@@ -204,12 +200,12 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     '/api/session',
     {
       schema: {
+        'x-access': { signedIn: true },
         summary: 'Sign out',
         description: 'Clears the cookie; a bearer client drops its token.',
         tags: ['session'],
         response: { 204: Type.Null(), 401: SessionErrorResponse },
       },
-      preHandler: requireSession,
     },
     async (request, reply) => {
       sessionOf(request);
@@ -222,6 +218,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     '/api/session/password',
     {
       schema: {
+        'x-access': { signedIn: true },
         summary: "Change one's own password",
         description:
           'Needs the current password. Raises the credential version, so every other session of ' +
@@ -235,7 +232,6 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           503: SessionErrorResponse,
         },
       },
-      preHandler: requireSession,
     },
     async (request, reply) => {
       const session = sessionOf(request);
@@ -288,13 +284,13 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     '/api/session/end-all',
     {
       schema: {
+        'x-access': { signedIn: true },
         summary: 'Sign out everywhere',
         description:
           "Raises the user's credential version: every token of the user ends, this one included.",
         tags: ['session'],
         response: { 204: Type.Null(), 401: SessionErrorResponse, 503: SessionErrorResponse },
       },
-      preHandler: requireSession,
     },
     async (request, reply) => {
       const session = sessionOf(request);

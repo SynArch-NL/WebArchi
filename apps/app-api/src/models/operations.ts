@@ -301,6 +301,11 @@ export interface ModelEditorOptions {
   readonly rules: () => Promise<RelationshipsMatrix>;
   /** The IDs of the viewpoints installed in OneDB (ADR-0006), from the metamodel. */
   readonly viewpoints: () => Promise<readonly string[]>;
+  /**
+   * The IDs of the triples outside the model's scope that go with the model when it is deleted
+   * (ADR-0016: its grants), read in the same transaction.
+   */
+  readonly relatedTripleIds?: (modelIri: string) => Promise<readonly string[]>;
 }
 
 /** The expected class of each stored reference, from the generated metamodel and mapping. */
@@ -5785,17 +5790,19 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       try {
         // Every resource of a model names it with mdl:model (ADR-0007), the model itself aside.
         await store.change(async () => {
-          const [own, graphs] = await Promise.all([
+          const [own, graphs, related] = await Promise.all([
             base.read(() => options.client.triplesOfSubject(model)),
             base.read(() => options.client.subjectGraphsWith(RDF_TERMS.model, model)),
+            options.relatedTripleIds?.(model) ?? Promise.resolve([]),
           ]);
           if (!base.classesOf(own).some((mapping) => mapping.iriKind === 'model')) {
             throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
           }
           return {
-            deleteTripleIds: [...own, ...graphs.flatMap((graph) => graph.triples)].map(
-              (triple) => triple.id,
-            ),
+            deleteTripleIds: [
+              ...[...own, ...graphs.flatMap((graph) => graph.triples)].map((triple) => triple.id),
+              ...related,
+            ],
             insert: [],
           };
         });

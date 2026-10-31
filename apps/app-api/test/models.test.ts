@@ -333,6 +333,7 @@ describe('stored models', () => {
       name: 'Archisurance',
       source: 'Archisurance.archimate',
       importedAt: NOW,
+      access: { role: 'owner', manage: true },
     });
     expect(items.every((item) => item.iri.startsWith(BASE))).toBe(true);
   });
@@ -352,6 +353,7 @@ describe('stored models', () => {
     const { version, ...details } = response.json<{ version: string }>();
     expect(version).toMatch(/^[0-9a-f]{32}$/);
     expect(details).toEqual({
+      access: { role: 'owner', manage: true },
       id,
       iri: modelIri(BASE, id),
       name: 'Archisurance',

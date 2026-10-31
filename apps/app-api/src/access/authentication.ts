@@ -2,12 +2,13 @@
 // header, verified and matched against the user as stored (the user and its credential's flag are
 // cached for 30 s per instance), the request's actor set for the provenance and `x-on-behalf-of`,
 // the Origin of a cookie-carrying mutation checked, and the forced password change enforced. A
-// request without a session is refused on every route but the public ones (`isPublicRoute`).
+// request without a session is refused on every route but the ones declared public (authorization.ts).
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { errorBody } from '../errors.ts';
 import { setActor } from './actor-context.ts';
+import { isPublic } from './requirement.ts';
 import { clearedSessionCookie, readCookie, sessionCookie, type CookieSettings } from './cookies.ts';
 import {
   isReissueDue,
@@ -66,20 +67,6 @@ export interface Authentication {
   forget(userId: string): void;
 }
 
-/**
- * The routes that need no session (decision 5.9): the health route, which the Docker health check
- * and the readiness script call, the login, the OpenAPI document, and the CORS preflight.
- */
-export function isPublicRoute(method: string, url: string): boolean {
-  const path = url.split('?')[0];
-  const read = method === 'GET' || method === 'HEAD';
-  return (
-    method === 'OPTIONS' ||
-    (read && (path === '/api/health' || path === '/api/docs/openapi.json')) ||
-    (method === 'POST' && path === '/api/session')
-  );
-}
-
 /** The routes a user with a required password change may still call. */
 export function allowedWithPasswordChange(method: string, url: string): boolean {
   const path = url.split('?')[0];
@@ -135,7 +122,7 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
       request.session = undefined;
       const found = tokenOf(request);
       if (found === undefined) {
-        if (!isPublicRoute(request.method, request.url)) {
+        if (!isPublic(request)) {
           await reply
             .code(401)
             .header('www-authenticate', 'Bearer')

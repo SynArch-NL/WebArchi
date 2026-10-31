@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
+import type { RdfTriple } from '@webarchi/model-rdf';
+
 import { currentActor } from './access/actor-context.ts';
 import { createAuthentication } from './access/authentication.ts';
+import { createAuthorization } from './access/authorization.ts';
+import { createGrantStore } from './access/grants.ts';
 import { bootstrapAccess } from './access/bootstrap.ts';
 import { createLoginLimiter } from './access/rate-limit.ts';
 import {
@@ -59,10 +63,18 @@ const store = createModelStore(healthyData, {
   maxBodyBytes: config.healthyDataBodyLimitBytes,
   tripleBudget: config.datasetTripleBudget,
 });
+// The grants (ADR-0016): the owner's grant of a new model or template travels in its batch, for
+// the request's user; nothing is granted outside a request (the installer writes no models here).
+const grants = createGrantStore({ client: healthyData, store, baseIri: config.semanticBaseIri });
+function ownerGrant(modelIri: string, at: string): RdfTriple[] {
+  const actor = currentActor(config.systemActor);
+  return actor === config.systemActor ? [] : grants.ownerGrantTriples(modelIri, actor, at);
+}
 const models = createModelImporter({
   store,
   baseIri: config.semanticBaseIri,
   newModelId: randomUUID,
+  extraTriples: ownerGrant,
 });
 const catalog = createModelCatalog({
   client: healthyData,
@@ -77,6 +89,7 @@ const editor = createModelEditor({
   baseIri: config.semanticBaseIri,
   rules: async () => (await metamodel.get()).matrix,
   viewpoints: async () => (await metamodel.get()).viewpoints.map((viewpoint) => viewpoint.id),
+  relatedTripleIds: (modelIri) => grants.tripleIdsOfModel(modelIri),
 });
 const templates = createTemplateService({
   client: healthyData,
@@ -84,6 +97,8 @@ const templates = createTemplateService({
   catalog,
   baseIri: config.semanticBaseIri,
   newTemplateId: randomUUID,
+  extraTriples: ownerGrant,
+  relatedTripleIds: (templateIri) => grants.tripleIdsOfModel(templateIri),
 });
 // The end users (ADR-0016): the store over HealthyData, the keys that sign the session tokens, the
 // authentication of every request, and the limits on failed logins.
@@ -98,6 +113,11 @@ const authentication = createAuthentication({
   keys: sessionKeys,
   cookie: { name: config.sessionCookieName, secure: config.sessionCookieSecure },
 });
+const authorization = createAuthorization({
+  grants,
+  client: healthyData,
+  baseIri: config.semanticBaseIri,
+});
 const app = await buildApp({
   config,
   healthyData,
@@ -109,6 +129,8 @@ const app = await buildApp({
   templates,
   access: {
     authentication,
+    authorization,
+    grants,
     session: {
       store: accessStore,
       authentication,
@@ -116,6 +138,7 @@ const app = await buildApp({
       limiter: createLoginLimiter(),
     },
     users: { store: accessStore, authentication },
+    baseIri: config.semanticBaseIri,
   },
 });
 
@@ -167,6 +190,7 @@ async function bootstrapUntilDone(): Promise<void> {
   try {
     await bootstrapAccess({
       store: accessStore,
+      grants,
       systemActor: config.systemActor,
       passwordFile: config.bootstrapAdminPasswordFile,
       reset: config.bootstrapAdminReset,
