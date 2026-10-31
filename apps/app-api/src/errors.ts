@@ -11,6 +11,12 @@ export const ErrorResponse = Type.Object({
   method: Type.String(),
   path: Type.String(),
   timestamp: Type.String({ format: 'date-time' }),
+  required: Type.Optional(
+    Type.Object(
+      { level: Type.Optional(Type.String()), role: Type.Optional(Type.String()) },
+      { description: 'With 403 Forbidden: the level or the role the route needs (ADR-0016).' },
+    ),
+  ),
 });
 
 export type ErrorResponse = Static<typeof ErrorResponse>;

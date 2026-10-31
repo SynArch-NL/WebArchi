@@ -174,7 +174,7 @@ describe('the operations route', { timeout: 20_000 }, () => {
       violations: [],
       versions: [{ target: actorTarget, version: after }],
       inverse: { type: 'rename', target: actorTarget, name: nameOf(actor), expected: after },
-      lastChange: { by: `${BASE_IRI}actor/local`, at: NOW.toISOString(), operation: 'rename' },
+      lastChange: { by: `${BASE_IRI}actor/system`, at: NOW.toISOString(), operation: 'rename' },
     });
     expect((await concept(app, idOf(actor))).name).toBe('Insurant');
     const details = (await app.inject({ url: '/api/models/m1' })).json<ModelDetails>();

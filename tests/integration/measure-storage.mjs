@@ -35,8 +35,11 @@ import {
 } from '../../packages/semantic-install/src/index.ts';
 import { healthyDataAccess, trustStackRoot } from '../../scripts/lib/healthydata-access.mjs';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
+import { installSession } from '../../scripts/lib/app-api-session.mjs';
 
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
+// Every call to the app-api carries the smoke stack's admin session (ADR-0016; the helper).
+installSession({ appApiUrl: APP_API_URL });
 /**
  * HealthyData of the smoke stack with the stack's root and the test scripts' client certificate,
  * their only credential since W5d (ADR-0015), taken again from the sidecar when due.

@@ -1,0 +1,652 @@
+// The access store (ADR-0016; docs/end-user-authentication-plan.md, section 2.3): users with their
+// local credentials, and the registry, as triples in OneDB under the vocabulary `acc:`
+// (packages/semantic-install/assets/access.ttl), read and written through the HealthyData client.
+// Every transactional write reads the registry's triples by ID in the same build as its uniqueness
+// read and deletes them, so that a competing write meets HealthyData's 409 and is built again
+// (ADR-0014's pattern for the model's last change); that is what keeps usernames unique, which no
+// shape can. The grants join in workset 6a.
+
+import { randomUUID } from 'node:crypto';
+
+import {
+  ACC_TERMS,
+  credentialIri,
+  type Level,
+  LEVEL_IRIS,
+  levelOf,
+  RDF_TERMS,
+  userIdOf,
+  userIri,
+} from '@webarchi/core';
+import {
+  XSD_BOOLEAN,
+  XSD_DATE_TIME,
+  XSD_STRING,
+  iri,
+  literal,
+  type RdfTriple,
+} from '@webarchi/model-rdf';
+
+import type { HealthyDataClient, StoredTriple, TripleChange } from '../healthydata/client.ts';
+import { toTripleInput, type ModelStore } from '../models/model-store.ts';
+import { AccessError, accessFailureOf } from './access-error.ts';
+import { grantFrom, grantTriples, newGrant } from './grant-triples.ts';
+import { createRegistry, mergeChanges } from './registry.ts';
+
+export { AccessError, type AccessErrorCode } from './access-error.ts';
+
+/** OneDB stores `xsd:integer`; model-rdf names only the datatypes of the mapping. */
+export const XSD_INTEGER = 'http://www.w3.org/2001/XMLSchema#integer';
+
+export interface User {
+  readonly id: string;
+  readonly iri: string;
+  /** Absent for a user with an external identity only (iteration 20b). */
+  readonly username?: string;
+  readonly displayName: string;
+  readonly email?: string;
+  readonly level: Level;
+  readonly enabled: boolean;
+  readonly credentialVersion: number;
+  readonly createdAt: string;
+  readonly createdBy: string;
+  /** The tombstone of a deleted user. */
+  readonly deletedAt?: string;
+}
+
+export interface Credential {
+  readonly passwordHash: string;
+  readonly mustChangePassword: boolean;
+  readonly passwordChangedAt: string;
+}
+
+export interface NewUser {
+  readonly username: string;
+  readonly displayName: string;
+  readonly email?: string;
+  readonly level: Level;
+  /** The stored hash of the password (password.ts); none for a user who signs in externally. */
+  readonly passwordHash?: string;
+  readonly mustChangePassword: boolean;
+}
+
+/** The changes an admin makes to a user (`PATCH /api/users/:userId`). */
+export interface UserChanges {
+  readonly displayName?: string;
+  /** `null` removes the e-mail. */
+  readonly email?: string | null;
+  readonly level?: Level;
+  readonly enabled?: boolean;
+}
+
+export interface AccessStoreOptions {
+  readonly client: HealthyDataClient;
+  /** The transactional writes of the model store: dry run, commit, and the retries on 409. */
+  readonly store: Pick<ModelStore, 'change'>;
+  readonly baseIri: string;
+  readonly now?: () => Date;
+  readonly newId?: () => string;
+}
+
+export interface AccessStore {
+  /** The user by ID, deleted or not; `undefined` when none is stored. */
+  userById(id: string): Promise<User | undefined>;
+  /** The user that is not deleted with the username (any case); `undefined` when none. */
+  userByUsername(username: string): Promise<User | undefined>;
+  /** The local credential of a user, or `undefined` for one without. */
+  credentialOf(user: User): Promise<Credential | undefined>;
+  /** Every user, the tombstones included when asked, by username. */
+  listUsers(options?: { readonly includeDeleted?: boolean }): Promise<User[]>;
+  /** Whether any user is stored, deleted or not. */
+  hasUsers(): Promise<boolean>;
+  /**
+   * Creates the registry when it is missing, so that no write of users ever meets it empty; the
+   * actor of the change is the system actor or an admin.
+   */
+  ensureRegistry(actor: string): Promise<void>;
+  /** Stores a user with its credential; `UsernameTaken` when a user that is not deleted has it. */
+  createUser(user: NewUser, actor: string): Promise<User>;
+  /** Replaces a user's password, which raises the credential version (every session ends). */
+  setPassword(
+    userId: string,
+    passwordHash: string,
+    mustChangePassword: boolean,
+    actor: string,
+  ): Promise<User>;
+  /** Raises the credential version, which ends every session of the user. */
+  endSessions(userId: string, actor: string): Promise<User>;
+  /**
+   * Changes the display name, the e-mail, the level, or the state of a user that is not deleted.
+   * Disabling raises the credential version, so every session ends. Demoting or disabling the
+   * last enabled admin is refused (`LastAdmin`), checked under the registry's lock.
+   */
+  updateUser(userId: string, changes: UserChanges, actor: string): Promise<User>;
+  /**
+   * Deletes a user as a tombstone (decision 5.12): the credential goes; the user stays marked
+   * deleted with its names, disabled, with its credential version raised, and its username is free
+   * again. A tombstone deleted again is answered unchanged. Deleting the last enabled admin is
+   * refused (`LastAdmin`). The user's grants go in the same transaction, and the deleting actor
+   * takes an owner grant on every model the user owned alone (decision 5.12b).
+   */
+  deleteUser(userId: string, actor: string): Promise<User>;
+  /** Enables or disables a user; disabling ends every session. */
+  setEnabled(userId: string, enabled: boolean, actor: string): Promise<User>;
+}
+
+function value(triples: readonly StoredTriple[], predicate: string): string | undefined {
+  return triples.find((triple) => triple.predicate === predicate)?.object;
+}
+
+function values(triples: readonly StoredTriple[], predicate: string): string[] {
+  return triples.filter((triple) => triple.predicate === predicate).map((triple) => triple.object);
+}
+
+export function createAccessStore(options: AccessStoreOptions): AccessStore {
+  const { client, store, baseIri } = options;
+  const now = options.now ?? (() => new Date());
+  const newId = options.newId ?? randomUUID;
+  const registry = createRegistry({ client, baseIri, now });
+
+  function userFrom(subject: string, triples: readonly StoredTriple[]): User {
+    const id = userIdOf(baseIri, subject);
+    const levelIri = value(triples, ACC_TERMS.level);
+    const level = levelIri === undefined ? undefined : levelOf(levelIri);
+    const displayName = value(triples, ACC_TERMS.displayName);
+    const enabled = value(triples, ACC_TERMS.enabled);
+    const version = Number(value(triples, ACC_TERMS.credentialVersion));
+    const createdAt = value(triples, ACC_TERMS.createdAt);
+    const createdBy = value(triples, ACC_TERMS.createdBy);
+    if (
+      id === undefined ||
+      level === undefined ||
+      displayName === undefined ||
+      (enabled !== 'true' && enabled !== 'false') ||
+      !Number.isInteger(version) ||
+      createdAt === undefined ||
+      createdBy === undefined ||
+      !values(triples, RDF_TERMS.type).includes(ACC_TERMS.userClass)
+    ) {
+      throw new AccessError(
+        'StoredUserInvalid',
+        `The stored triples of ${subject} do not form a user`,
+      );
+    }
+    const username = value(triples, ACC_TERMS.username);
+    const email = value(triples, ACC_TERMS.email);
+    const deletedAt = value(triples, ACC_TERMS.deletedAt);
+    return {
+      id,
+      iri: subject,
+      ...(username === undefined ? {} : { username }),
+      displayName,
+      ...(email === undefined ? {} : { email }),
+      level,
+      enabled: enabled === 'true',
+      credentialVersion: version,
+      createdAt: new Date(createdAt).toISOString(),
+      createdBy,
+      ...(deletedAt === undefined ? {} : { deletedAt: new Date(deletedAt).toISOString() }),
+    };
+  }
+
+  /** The triples of a user as the store writes them. */
+  function userTriples(user: User): RdfTriple[] {
+    const triples: RdfTriple[] = [
+      { subject: user.iri, predicate: RDF_TERMS.type, object: iri(ACC_TERMS.userClass) },
+      {
+        subject: user.iri,
+        predicate: ACC_TERMS.displayName,
+        object: literal(user.displayName, XSD_STRING),
+      },
+      { subject: user.iri, predicate: ACC_TERMS.level, object: iri(LEVEL_IRIS[user.level]) },
+      {
+        subject: user.iri,
+        predicate: ACC_TERMS.enabled,
+        object: literal(String(user.enabled), XSD_BOOLEAN),
+      },
+      {
+        subject: user.iri,
+        predicate: ACC_TERMS.credentialVersion,
+        object: literal(String(user.credentialVersion), XSD_INTEGER),
+      },
+      {
+        subject: user.iri,
+        predicate: ACC_TERMS.createdAt,
+        object: literal(user.createdAt, XSD_DATE_TIME),
+      },
+      { subject: user.iri, predicate: ACC_TERMS.createdBy, object: iri(user.createdBy) },
+    ];
+    if (user.username !== undefined) {
+      triples.push({
+        subject: user.iri,
+        predicate: ACC_TERMS.username,
+        object: literal(user.username, XSD_STRING),
+      });
+    }
+    if (user.email !== undefined) {
+      triples.push({
+        subject: user.iri,
+        predicate: ACC_TERMS.email,
+        object: literal(user.email, XSD_STRING),
+      });
+    }
+    if (user.deletedAt !== undefined) {
+      triples.push({
+        subject: user.iri,
+        predicate: ACC_TERMS.deletedAt,
+        object: literal(user.deletedAt, XSD_DATE_TIME),
+      });
+    }
+    return triples;
+  }
+
+  function credentialTriples(user: User, credential: Credential): RdfTriple[] {
+    const subject = credentialIri(user.iri);
+    return [
+      { subject, predicate: RDF_TERMS.type, object: iri(ACC_TERMS.localCredentialClass) },
+      { subject, predicate: ACC_TERMS.user, object: iri(user.iri) },
+      {
+        subject,
+        predicate: ACC_TERMS.passwordHash,
+        object: literal(credential.passwordHash, XSD_STRING),
+      },
+      {
+        subject,
+        predicate: ACC_TERMS.mustChangePassword,
+        object: literal(String(credential.mustChangePassword), XSD_BOOLEAN),
+      },
+      {
+        subject,
+        predicate: ACC_TERMS.passwordChangedAt,
+        object: literal(credential.passwordChangedAt, XSD_DATE_TIME),
+      },
+    ];
+  }
+
+  async function readUser(
+    subject: string,
+  ): Promise<{ user: User; triples: StoredTriple[] } | undefined> {
+    const triples = await client.triplesOfSubject(subject);
+    return triples.length === 0 ? undefined : { user: userFrom(subject, triples), triples };
+  }
+
+  async function readUserByUsername(
+    username: string,
+  ): Promise<{ user: User; triples: StoredTriple[] } | undefined> {
+    const graphs = await client.subjectGraphsMatching([
+      {
+        predicate: ACC_TERMS.username,
+        objects: [{ termType: 'literal', value: username.toLowerCase(), datatype: 'xsd:string' }],
+      },
+    ]);
+    const candidates = graphs
+      .map((graph) => ({
+        user: userFrom(graph.subject, graph.triples),
+        triples: [...graph.triples],
+      }))
+      .filter(({ user }) => user.deletedAt === undefined);
+    return candidates[0];
+  }
+
+  /**
+   * A deleted user's grants go with the user (decision 5.12); for every model where the user was
+   * the last owner, the deleting actor gets an owner grant, given by and to themselves (5.12b).
+   * Read and written under the registry's lock, in the user's own transaction.
+   */
+  async function grantsTakeover(user: User, actor: string): Promise<TripleChange> {
+    const graphs = await client.subjectGraphsMatching([
+      { predicate: RDF_TERMS.type, objects: [{ termType: 'iri', value: ACC_TERMS.grantClass }] },
+      { predicate: ACC_TERMS.user, objects: [{ termType: 'iri', value: user.iri }] },
+    ]);
+    const deleteTripleIds: string[] = [];
+    const insert: RdfTriple[] = [];
+    const at = now().toISOString();
+    for (const graph of graphs) {
+      const grant = grantFrom(baseIri, graph.subject, graph.triples);
+      if (grant === undefined) {
+        continue;
+      }
+      deleteTripleIds.push(...graph.triples.map((triple) => triple.id));
+      if (grant.role !== 'owner' || actor === user.iri) {
+        continue;
+      }
+      const others = await client.subjectGraphsMatching([
+        { predicate: RDF_TERMS.type, objects: [{ termType: 'iri', value: ACC_TERMS.grantClass }] },
+        { predicate: ACC_TERMS.model, objects: [{ termType: 'iri', value: grant.model }] },
+      ]);
+      const otherGrants = others.flatMap((other) => {
+        const otherGrant = grantFrom(baseIri, other.subject, other.triples);
+        return otherGrant === undefined ? [] : [{ grant: otherGrant, triples: other.triples }];
+      });
+      const anotherOwner = otherGrants.some(
+        ({ grant: otherGrant }) => otherGrant.role === 'owner' && otherGrant.user !== user.iri,
+      );
+      if (!anotherOwner) {
+        // One grant per user and model: a reader or editor grant the actor holds already becomes
+        // the owner grant, under its own ID.
+        const own = otherGrants.find(({ grant: otherGrant }) => otherGrant.user === actor);
+        if (own !== undefined) {
+          deleteTripleIds.push(...own.triples.map((triple) => triple.id));
+        }
+        insert.push(
+          ...grantTriples(
+            newGrant({
+              baseIri,
+              id: own?.grant.id ?? newId(),
+              model: grant.model,
+              user: actor,
+              role: 'owner',
+              grantedBy: actor,
+              at,
+            }),
+          ),
+        );
+      }
+    }
+    return { deleteTripleIds, insert: insert.map(toTripleInput) };
+  }
+
+  /** Refuses to take the last enabled admin away; read under the registry's lock. */
+  async function guardLastAdmin(user: User): Promise<void> {
+    if (user.level !== 'admin' || !user.enabled || user.deletedAt !== undefined) {
+      return;
+    }
+    const graphs = await client.subjectGraphsOfType(ACC_TERMS.userClass);
+    const others = graphs
+      .map((graph) => userFrom(graph.subject, graph.triples))
+      .filter(
+        (other) =>
+          other.id !== user.id &&
+          other.level === 'admin' &&
+          other.enabled &&
+          other.deletedAt === undefined,
+      );
+    if (others.length === 0) {
+      throw new AccessError(
+        'LastAdmin',
+        `${user.username ?? user.id} is the last enabled admin and stays one`,
+      );
+    }
+  }
+
+  /**
+   * Replaces the user's own triples, bumping nothing but what `next` changed, under the registry;
+   * `guard` runs first, under the same lock. `next` answers `undefined` for a change that is
+   * already the case, which writes nothing.
+   */
+  function changeUser(
+    userId: string,
+    what: string,
+    next: (
+      user: User,
+    ) => { user: User; credential?: Credential; deleteCredential?: boolean } | undefined,
+    actor: string,
+    guard?: (user: User) => Promise<void>,
+    related?: (user: User) => Promise<TripleChange>,
+  ): Promise<User> {
+    const subject = userIri(baseIri, userId);
+    let result: User | undefined;
+    return store
+      .change(async () => {
+        // The registry before the user and the guard's reads (the last admin), so that a
+        // competitor who commits meanwhile is met by the dry run's 409 and the reads are repeated.
+        const lock = await registry.lock(actor);
+        const stored = await readUser(subject);
+        if (stored === undefined) {
+          throw new AccessError('UserNotFound', `No user ${userId} is stored`);
+        }
+        if (guard !== undefined) {
+          await guard(stored.user);
+        }
+        const change = next(stored.user);
+        if (change === undefined) {
+          result = stored.user;
+          return undefined;
+        }
+        const { user, credential, deleteCredential } = change;
+        result = user;
+        const deleteIds = stored.triples.map((triple) => triple.id);
+        const inserts = userTriples(user);
+        if (credential !== undefined || deleteCredential === true) {
+          const storedCredential = await client.triplesOfSubject(credentialIri(subject));
+          deleteIds.push(...storedCredential.map((triple) => triple.id));
+        }
+        if (credential !== undefined) {
+          inserts.push(...credentialTriples(user, credential));
+        }
+        const extra = related === undefined ? undefined : await related(stored.user);
+        return mergeChanges(
+          lock,
+          { deleteTripleIds: deleteIds, insert: inserts.map(toTripleInput) },
+          ...(extra === undefined ? [] : [extra]),
+        );
+      })
+      .then(() => {
+        if (result === undefined) {
+          throw new AccessError('StorageUnavailable', `${what} wrote nothing`);
+        }
+        return result;
+      })
+      .catch((error: unknown) => {
+        throw accessFailureOf(error, what);
+      });
+  }
+
+  return {
+    async userById(id) {
+      try {
+        return (await readUser(userIri(baseIri, id)))?.user;
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `user ${id}`);
+      }
+    },
+
+    async userByUsername(username) {
+      try {
+        return (await readUserByUsername(username))?.user;
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `user ${username}`);
+      }
+    },
+
+    async credentialOf(user) {
+      try {
+        const triples = await client.triplesOfSubject(credentialIri(user.iri));
+        if (triples.length === 0) {
+          return undefined;
+        }
+        const hash = value(triples, ACC_TERMS.passwordHash);
+        const mustChange = value(triples, ACC_TERMS.mustChangePassword);
+        const changedAt = value(triples, ACC_TERMS.passwordChangedAt);
+        if (hash === undefined || mustChange === undefined || changedAt === undefined) {
+          throw new AccessError('StoredUserInvalid', `The credential of ${user.id} is incomplete`);
+        }
+        return {
+          passwordHash: hash,
+          mustChangePassword: mustChange === 'true',
+          passwordChangedAt: new Date(changedAt).toISOString(),
+        };
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `the credential of ${user.id}`);
+      }
+    },
+
+    async listUsers(listOptions = {}) {
+      try {
+        const graphs = await client.subjectGraphsOfType(ACC_TERMS.userClass);
+        return graphs
+          .map((graph) => userFrom(graph.subject, graph.triples))
+          .filter((user) => listOptions.includeDeleted === true || user.deletedAt === undefined)
+          .sort((a, b) => (a.username ?? a.displayName).localeCompare(b.username ?? b.displayName));
+      } catch (error: unknown) {
+        throw accessFailureOf(error, 'the users');
+      }
+    },
+
+    async hasUsers() {
+      try {
+        const graphs = await client.subjectGraphsMatching(
+          [
+            {
+              predicate: RDF_TERMS.type,
+              objects: [{ termType: 'iri', value: ACC_TERMS.userClass }],
+            },
+          ],
+          { firstPage: 1 },
+        );
+        return graphs.length > 0;
+      } catch (error: unknown) {
+        throw accessFailureOf(error, 'the users');
+      }
+    },
+
+    async ensureRegistry(actor) {
+      try {
+        await registry.ensure(store, actor);
+      } catch (error: unknown) {
+        throw accessFailureOf(error, 'the access registry');
+      }
+    },
+
+    async createUser(input, actor) {
+      const username = input.username.trim().toLowerCase();
+      const id = newId();
+      const subject = userIri(baseIri, id);
+      let created: User | undefined;
+      try {
+        await store.change(async () => {
+          // The registry first: a competitor that commits after this read replaces the registry,
+          // so the dry run meets a 409 and the change is built again, and the uniqueness read
+          // then sees what the competitor stored. Read after the lock, nothing is missed.
+          const lock = await registry.lock(actor);
+          const existing = await readUserByUsername(username);
+          if (existing !== undefined) {
+            throw new AccessError('UsernameTaken', `A user with the username ${username} exists`);
+          }
+          const at = now().toISOString();
+          const user: User = {
+            id,
+            iri: subject,
+            username,
+            displayName: input.displayName,
+            ...(input.email === undefined ? {} : { email: input.email }),
+            level: input.level,
+            enabled: true,
+            credentialVersion: 0,
+            createdAt: at,
+            createdBy: actor,
+          };
+          created = user;
+          const inserts = userTriples(user);
+          if (input.passwordHash !== undefined) {
+            inserts.push(
+              ...credentialTriples(user, {
+                passwordHash: input.passwordHash,
+                mustChangePassword: input.mustChangePassword,
+                passwordChangedAt: at,
+              }),
+            );
+          }
+          return mergeChanges(lock, { deleteTripleIds: [], insert: inserts.map(toTripleInput) });
+        });
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `user ${username}`);
+      }
+      if (created === undefined) {
+        throw new AccessError('StorageUnavailable', `user ${username} was not written`);
+      }
+      return created;
+    },
+
+    setPassword(userId, passwordHash, mustChangePassword, actor) {
+      return changeUser(
+        userId,
+        `the password of ${userId}`,
+        (user) => ({
+          user: { ...user, credentialVersion: user.credentialVersion + 1 },
+          credential: { passwordHash, mustChangePassword, passwordChangedAt: now().toISOString() },
+        }),
+        actor,
+      );
+    },
+
+    endSessions(userId, actor) {
+      return changeUser(
+        userId,
+        `the sessions of ${userId}`,
+        (user) => ({ user: { ...user, credentialVersion: user.credentialVersion + 1 } }),
+        actor,
+      );
+    },
+
+    setEnabled(userId, enabled, actor) {
+      return changeUser(
+        userId,
+        `the state of ${userId}`,
+        (user) => ({
+          user: {
+            ...user,
+            enabled,
+            credentialVersion: enabled ? user.credentialVersion : user.credentialVersion + 1,
+          },
+        }),
+        actor,
+      );
+    },
+
+    updateUser(userId, changes, actor) {
+      const takesAdminAway =
+        (changes.level !== undefined && changes.level !== 'admin') || changes.enabled === false;
+      return changeUser(
+        userId,
+        `user ${userId}`,
+        (user) => {
+          if (user.deletedAt !== undefined) {
+            throw new AccessError('UserNotFound', `User ${userId} is deleted`);
+          }
+          const email = changes.email === null ? undefined : (changes.email ?? user.email);
+          const enabled = changes.enabled ?? user.enabled;
+          const disabled = user.enabled && !enabled;
+          return {
+            user: {
+              id: user.id,
+              iri: user.iri,
+              ...(user.username === undefined ? {} : { username: user.username }),
+              displayName: changes.displayName ?? user.displayName,
+              ...(email === undefined ? {} : { email }),
+              level: changes.level ?? user.level,
+              enabled,
+              credentialVersion: disabled ? user.credentialVersion + 1 : user.credentialVersion,
+              createdAt: user.createdAt,
+              createdBy: user.createdBy,
+            },
+          };
+        },
+        actor,
+        takesAdminAway ? guardLastAdmin : undefined,
+      );
+    },
+
+    deleteUser(userId, actor) {
+      return changeUser(
+        userId,
+        `the deletion of ${userId}`,
+        (user) =>
+          user.deletedAt === undefined
+            ? {
+                user: {
+                  ...user,
+                  enabled: false,
+                  credentialVersion: user.credentialVersion + 1,
+                  deletedAt: now().toISOString(),
+                },
+                deleteCredential: true,
+              }
+            : undefined,
+        actor,
+        guardLastAdmin,
+        (user) => grantsTakeover(user, actor),
+      );
+    },
+  };
+}

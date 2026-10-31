@@ -47,8 +47,10 @@ export interface HealthyDataApiOptions {
   /**
    * The end user the calls are made for, sent as `x-on-behalf-of` with every call; HealthyData
    * logs it and keeps it as a session setting of its transaction. At most 256 printable characters.
+   * A fixed value, or a function asked at every call, so that a caller that serves several users
+   * names the one of the request that runs (ADR-0016); `undefined` from it sends no header.
    */
-  readonly onBehalfOf?: string;
+  readonly onBehalfOf?: string | (() => string | undefined);
 }
 
 /**
@@ -64,18 +66,25 @@ export function createHealthyDataApi(options: HealthyDataApiOptions): HealthyDat
     options.clientCertificate instanceof ClientCertificate
       ? options.clientCertificate
       : new ClientCertificate(options.clientCertificate, options.clientCertificateOptions);
-  if (onBehalfOf !== undefined && !isOnBehalfOf(onBehalfOf)) {
-    throw new Error(
-      `x-on-behalf-of must be 1 to ${String(ON_BEHALF_OF_MAX_LENGTH)} printable ASCII characters, ` +
-        `got ${JSON.stringify(onBehalfOf.slice(0, 80))}${onBehalfOf.length > 80 ? '…' : ''}`,
-    );
+  const checkOnBehalfOf = (value: string): string => {
+    if (!isOnBehalfOf(value)) {
+      throw new Error(
+        `x-on-behalf-of must be 1 to ${String(ON_BEHALF_OF_MAX_LENGTH)} printable ASCII characters, ` +
+          `got ${JSON.stringify(value.slice(0, 80))}${value.length > 80 ? '…' : ''}`,
+      );
+    }
+    return value;
+  };
+  if (typeof onBehalfOf === 'string') {
+    checkOnBehalfOf(onBehalfOf);
   }
   return createClient<paths>({
     baseUrl: String(options.baseUrl).replace(/\/+$/, ''),
     // Late binding, so that a test can replace globalThis.fetch after the client exists.
     fetch: (request) => {
-      if (onBehalfOf !== undefined) {
-        request.headers.set('x-on-behalf-of', onBehalfOf);
+      const actor = typeof onBehalfOf === 'function' ? onBehalfOf() : onBehalfOf;
+      if (actor !== undefined) {
+        request.headers.set('x-on-behalf-of', checkOnBehalfOf(actor));
       }
       // The Agent of the current certificate; a renewed one gives the next connection a new Agent.
       return certificate === undefined

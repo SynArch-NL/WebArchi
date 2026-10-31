@@ -18,6 +18,7 @@ export function registerMetamodelRoute(app: AppInstance, deps: MetamodelRouteDep
     '/api/metamodel',
     {
       schema: {
+        'x-access': { signedIn: true },
         summary: 'ArchiMate concept types, relationship rules, and viewpoints',
         tags: ['metamodel'],
         response: { 200: MetamodelResponse, 503: ErrorResponse },

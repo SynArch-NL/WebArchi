@@ -46,7 +46,7 @@ import {
   validateExchangeXml,
 } from '@webarchi/exchange';
 import type { HealthyDataViolation } from '../healthydata/client.ts';
-import { localActorIri } from './actor.ts';
+import { requestActor } from './actor.ts';
 import { ModelStoreError, type ModelStore, type ModelStoreErrorCode } from './model-store.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
 
@@ -183,9 +183,12 @@ export interface ModelImporterOptions {
   /** A new model ID for every import. */
   readonly newModelId: () => string;
   readonly now?: () => Date;
+  /**
+   * Triples that join the batch of a new model (ADR-0016: the creator's owner grant), given the
+   * model's IRI and the time of the import.
+   */
+  readonly extraTriples?: (modelIri: string, at: string) => readonly RdfTriple[];
 }
-
-export { localActorIri };
 
 function toIssue(issue: ArchimateIssue | ModelCheckIssue): ImportIssue {
   return {
@@ -296,7 +299,7 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
       {
         subject,
         predicate: PROVENANCE.attributedTo,
-        object: iri(localActorIri(options.baseIri)),
+        object: iri(requestActor(options.baseIri)),
       },
       {
         subject,
@@ -311,8 +314,9 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
         object: literal(fileName, XSD_STRING),
       });
     }
+    const extra = options.extraTriples?.(subject, importedAt) ?? [];
     try {
-      await options.store.write(triples);
+      await options.store.write([...triples, ...extra]);
     } catch (error: unknown) {
       if (error instanceof ModelStoreError) {
         throw new ModelImportError(error.code, error.message, { violations: error.violations });

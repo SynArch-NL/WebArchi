@@ -1,0 +1,81 @@
+// The two secrets of the app-api's end users (ADR-0016): the key that signs the session tokens and
+// the first admin's password, passed to the stacks as Compose secrets from the variables
+// WEBARCHI_SESSION_KEY and WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD, which scripts/stack.mjs sets. Fixed and
+// documented for the disposable smoke stack (docs/testing.md), as its other non-secrets are; the
+// key carries the marker `not-secret:`, which the app-api refuses outside the smoke stack
+// (WEBARCHI_ALLOW_NOT_SECRET_KEYS). Generated once into .cache/ for the preview, mode 0600, as the
+// CA's provisioner password and PostgreSQL's bootstrap password are.
+
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+/** The smoke stack's session key: marked, so that no other stack can take it by mistake. */
+export const SMOKE_SESSION_KEY =
+  'not-secret:' +
+  Buffer.from('webarchi-smoke-session-key-not-secret-32', 'utf8').toString('base64url');
+
+/** The smoke stack's first admin: `admin` with this password, without a forced change (the suites). */
+export const SMOKE_ADMIN_USERNAME = 'admin';
+export const SMOKE_ADMIN_PASSWORD = 'webarchi-smoke-admin-not-secret';
+
+/**
+ * The role users of the smoke suite (ADR-0016, the plan's section 2.8), created idempotently by the
+ * suite with one fixed password: a user without a grant, a reader, an editor, and an owner of the
+ * suite's matrix model, and a model admin.
+ */
+export const SMOKE_ROLE_USERS = [
+  'smoke-nobody',
+  'smoke-reader',
+  'smoke-editor',
+  'smoke-owner',
+  'smoke-modeladmin',
+];
+export const SMOKE_ROLE_PASSWORD = 'webarchi-smoke-role-not-secret';
+
+/** The preview's generated files, kept with its volumes and never committed. */
+export function sessionKeyFile(cacheDir) {
+  return join(cacheDir, 'preview-session-key');
+}
+
+export function adminPasswordFile(cacheDir) {
+  return join(cacheDir, 'preview-admin-password');
+}
+
+function generated(file, make) {
+  if (!existsSync(file)) {
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, `${make()}\n`, { mode: 0o600 });
+  }
+  const value = readFileSync(file, 'utf8').trim();
+  if (value === '') {
+    throw new Error(
+      `${file} is empty; remove it to generate a new value, or restore it from a copy`,
+    );
+  }
+  return value;
+}
+
+/**
+ * The session key of a stack: fixed for the smoke stack; for the preview generated once (32 random
+ * bytes, base64url) into .cache/preview-session-key and read back on every later call. Replacing
+ * the file signs everyone out at the next update, which is the rotation (the plan, section 2.8).
+ */
+export function sessionKey({ cacheDir, stackName }) {
+  if (stackName !== 'preview') {
+    return SMOKE_SESSION_KEY;
+  }
+  return generated(sessionKeyFile(cacheDir), () => randomBytes(32).toString('base64url'));
+}
+
+/**
+ * The first admin's password of a stack: fixed for the smoke stack; for the preview generated once
+ * into .cache/preview-admin-password, the first password only, which the admin changes at the first
+ * login. The same file serves WEBARCHI_BOOTSTRAP_ADMIN_RESET.
+ */
+export function bootstrapAdminPassword({ cacheDir, stackName }) {
+  if (stackName !== 'preview') {
+    return SMOKE_ADMIN_PASSWORD;
+  }
+  return generated(adminPasswordFile(cacheDir), () => randomBytes(18).toString('base64url'));
+}

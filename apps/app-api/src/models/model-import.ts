@@ -53,7 +53,8 @@ import { storedRdf } from './versions.ts';
 export interface ModelReplacementDeps {
   readonly client: HealthyDataClient;
   readonly baseIri: string;
-  readonly actor: string;
+  /** The actor of the request that runs, asked when the change is built (ADR-0016). */
+  readonly actor: () => string;
   read<T>(task: () => Promise<T>): Promise<T>;
   /** Whether the model's own triples are those of a stored model. */
   isModel(own: readonly StoredTriple[]): boolean;
@@ -211,7 +212,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     if (difference.deleteIds.length === 0 && difference.insert.length === 0) {
       return undefined;
     }
-    const last = deps.lastChange(model, modelOwn, { by: actor, at, operation });
+    const last = deps.lastChange(model, modelOwn, { by: actor(), at, operation });
     return {
       deleteTripleIds: [...difference.deleteIds, ...last.deleteIds],
       insert: [...difference.insert, ...last.insert].map(toTripleInput),

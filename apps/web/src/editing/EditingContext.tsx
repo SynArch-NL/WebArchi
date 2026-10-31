@@ -5,7 +5,7 @@
 // while the workbench of the model is open in the browser tab.
 
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import type { Operation, OperationResult } from '@webarchi/app-api-client';
+import { AppApiError, type Operation, type OperationResult } from '@webarchi/app-api-client';
 import {
   CommandStack,
   HistoryStepFailed,
@@ -61,6 +61,8 @@ export interface Editing {
    * changed: what holds reads of its own, such as the model tree, reads them again.
    */
   readonly revision: number;
+  /** Shows a message, as a refused edit shows its reason. */
+  readonly notice: (text: string) => void;
   readonly notices: readonly Notice[];
   readonly dismiss: (id: number) => void;
   /** Shows why an edit under its label could not start, as a refused edit shows it. */
@@ -117,7 +119,16 @@ export function failureText(label: string, error: unknown, t: TFunction): string
 
 const EditingContext = createContext<Editing | undefined>(undefined);
 
-export function EditingProvider({ modelId, children }: { modelId: string; children: ReactNode }) {
+export function EditingProvider({
+  modelId,
+  canEdit = true,
+  children,
+}: {
+  modelId: string;
+  /** Whether the user may change the model (ADR-0016); without it, no edit is sent. */
+  canEdit?: boolean;
+  children: ReactNode;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [revision, setRevision] = useState(0);
@@ -148,7 +159,9 @@ export function EditingProvider({ modelId, children }: { modelId: string; childr
         }
         return result;
       } catch (error: unknown) {
-        if (needsRereading(error)) {
+        // A refused edit that says the model is not as read, or that the user may no longer
+        // change it (ADR-0016), reads the model and its `access` again.
+        if (needsRereading(error) || (error instanceof AppApiError && error.status === 403)) {
           reread();
         }
         throw error;
@@ -173,6 +186,10 @@ export function EditingProvider({ modelId, children }: { modelId: string; childr
       hooks?: CommandHooks<OperationResult>,
       refused?: (error: unknown) => boolean,
     ) => {
+      if (!canEdit) {
+        notify(translate.current('workbench.readOnly'));
+        return undefined;
+      }
       try {
         return await stack.run(label, operation, hooks);
       } catch (error: unknown) {
@@ -182,7 +199,7 @@ export function EditingProvider({ modelId, children }: { modelId: string; childr
         return undefined;
       }
     },
-    [stack, notify],
+    [stack, notify, canEdit],
   );
   const step = useCallback(
     async (which: 'undo' | 'redo') => {
@@ -205,8 +222,8 @@ export function EditingProvider({ modelId, children }: { modelId: string; childr
   const redo = useCallback(() => step('redo'), [step]);
 
   const value = useMemo(
-    () => ({ state, run, undo, redo, settled, revision, notices, dismiss, report }),
-    [state, run, undo, redo, settled, revision, notices, dismiss, report],
+    () => ({ state, run, undo, redo, settled, revision, notice: notify, notices, dismiss, report }),
+    [state, run, undo, redo, settled, revision, notify, notices, dismiss, report],
   );
   return <EditingContext.Provider value={value}>{children}</EditingContext.Provider>;
 }

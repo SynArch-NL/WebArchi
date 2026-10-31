@@ -3,12 +3,29 @@
 
 import { http, HttpResponse } from 'msw';
 
+import { directory, grants } from '../fixtures/access.ts';
 import * as fixtures from '../fixtures/archisurance.ts';
 import { metamodel } from '../fixtures/metamodel.ts';
+import { ADMIN_PASSWORD, session } from '../fixtures/session.ts';
 import { validation } from '../fixtures/validation.ts';
+import { adminHandlers } from './adminHandlers.ts';
 
 const notFound = (code: string, message: string) =>
   HttpResponse.json({ statusCode: 404, error: 'Not Found', message, code }, { status: 404 });
+
+/** A refusal in the app-api's error shape. */
+export const refused = (status: number, code: string, message: string) =>
+  HttpResponse.json(
+    {
+      statusCode: status,
+      message,
+      code,
+      method: 'GET',
+      path: '/api',
+      timestamp: '2026-10-31T08:00:00.000Z',
+    },
+    { status },
+  );
 
 /** A resolver for a route of the model of the fixtures; any other model is not found. */
 const ofModel =
@@ -23,6 +40,65 @@ interface ModelParams {
 }
 
 export const handlers = [
+  // The administration of users (ADR-0016), with the directory every signed-in user reads.
+  ...adminHandlers,
+  // The session (ADR-0016): the admin of the fixtures is signed in; the login takes one password.
+  http.get('*/api/session', () => HttpResponse.json(session)),
+  http.post('*/api/session', async ({ request }) => {
+    const body = (await request.json()) as { username?: string; password?: string };
+    return body.username === session.user.username && body.password === ADMIN_PASSWORD
+      ? HttpResponse.json(session)
+      : refused(401, 'InvalidCredentials', 'The username or the password is wrong');
+  }),
+  http.delete('*/api/session', () => new HttpResponse(null, { status: 204 })),
+  http.post('*/api/session/end-all', () => new HttpResponse(null, { status: 204 })),
+  http.post('*/api/session/password', async ({ request }) => {
+    const body = (await request.json()) as { currentPassword?: string; newPassword?: string };
+    if (body.currentPassword !== ADMIN_PASSWORD) {
+      return refused(401, 'InvalidCredentials', 'The current password is wrong');
+    }
+    if ((body.newPassword ?? '').length < 12) {
+      return refused(400, 'WeakPassword', 'The password must have at least 12 characters');
+    }
+    return HttpResponse.json({ ...session, user: { ...session.user, mustChangePassword: false } });
+  }),
+  // The access to the model of the fixtures (ADR-0016): the grants, a role given or changed, one
+  // taken away, and the directory; the admin is the last owner, whom the app-api keeps.
+  http.get<ModelParams>(
+    '*/api/models/:modelId/access',
+    ofModel(() => HttpResponse.json(grants)),
+  ),
+  http.put<ModelParams & { userId: string }>(
+    '*/api/models/:modelId/access/:userId',
+    async ({ params, request }) => {
+      const { role } = (await request.json()) as { role: 'reader' | 'editor' | 'owner' };
+      if (params.userId === grants.items[0]?.user.id && role !== 'owner') {
+        return refused(
+          400,
+          'LastOwner',
+          'The model keeps its last owner; give another user owner first',
+        );
+      }
+      const user =
+        directory.items.find((item) => item.id === params.userId) ??
+        grants.items.find((item) => item.user.id === params.userId)?.user;
+      return user === undefined
+        ? notFound('UserNotFound', `No user ${params.userId}`)
+        : HttpResponse.json({
+            user,
+            role,
+            grantedBy: grants.items[0]?.user.iri ?? '',
+            grantedAt: '2026-10-31T09:00:00.000Z',
+          });
+    },
+  ),
+  http.delete<ModelParams & { userId: string }>(
+    '*/api/models/:modelId/access/:userId',
+    ({ params }) =>
+      params.userId === grants.items[0]?.user.id
+        ? refused(400, 'LastOwner', 'The model keeps its last owner; give another user owner first')
+        : new HttpResponse(null, { status: 204 }),
+  ),
   http.get('*/api/health', () =>
     HttpResponse.json({
       status: 'ok',

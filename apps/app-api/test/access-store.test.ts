@@ -1,0 +1,317 @@
+// The access store over HealthyData in memory (ADR-0016): the registry created once, users with
+// their credentials, the username unique also when two creates race, and the credential version
+// that a password change, ending the sessions, and disabling raise.
+
+import { ACC_TERMS, registryIri, userIri } from '@webarchi/core';
+import { describe, expect, it } from 'vitest';
+
+import { AccessError, createAccessStore, type AccessStore } from '../src/access/store.ts';
+import { createHealthyDataClient } from '../src/healthydata/client.ts';
+import { createModelStore } from '../src/models/model-store.ts';
+import {
+  memoryCertificate,
+  memoryHealthyData,
+  type MemoryHealthyData,
+  type MemoryHealthyDataOptions,
+} from './memory-healthydata.ts';
+import { APP_API_CLIENT, BASE_IRI } from './operations-app.ts';
+
+const SYSTEM = `${BASE_IRI}actor/system`;
+const NOW = new Date('2026-10-30T12:00:00.000Z');
+
+function storeOver(memoryOptions: MemoryHealthyDataOptions = {}): {
+  store: AccessStore;
+  healthyData: MemoryHealthyData;
+} {
+  const healthyData = memoryHealthyData([], { clients: [APP_API_CLIENT], ...memoryOptions });
+  const client = createHealthyDataClient({
+    baseUrl: new URL('http://healthydata.test'),
+    timeoutMs: 1000,
+    fetch: healthyData.fetch,
+    clientCertificate: memoryCertificate(APP_API_CLIENT.id),
+    onBehalfOf: SYSTEM,
+  });
+  let ids = 0;
+  const store = createAccessStore({
+    client,
+    store: createModelStore(client, {
+      writeTimeoutMs: 1000,
+      maxBodyBytes: 64 * 1024 * 1024,
+      tripleBudget: 200_000,
+    }),
+    baseIri: BASE_IRI,
+    now: () => NOW,
+    newId: () => `0f8fad5b-d9cb-469f-a165-7086772895${String(++ids).padStart(2, '0')}`,
+  });
+  return { store, healthyData };
+}
+
+const NEW_USER = {
+  username: 'Jip',
+  displayName: 'Jip',
+  level: 'user' as const,
+  passwordHash: 'scrypt$131072$8$1$c2FsdA$aGFzaA',
+  mustChangePassword: true,
+};
+
+describe('the access store', () => {
+  it('creates the registry once, with the system actor as its last change', async () => {
+    const { store, healthyData } = storeOver();
+    expect(await store.hasUsers()).toBe(false);
+    await store.ensureRegistry(SYSTEM);
+    await store.ensureRegistry(SYSTEM);
+    const registry = healthyData
+      .stored()
+      .filter((item) => item.triple.subject === registryIri(BASE_IRI));
+    expect(registry).toHaveLength(3);
+    expect(
+      registry.find((item) => item.triple.predicate === ACC_TERMS.lastChangedBy)?.triple.object,
+    ).toEqual({ termType: 'iri', value: SYSTEM });
+  });
+
+  it('refuses to write a user before the registry exists', async () => {
+    const { store } = storeOver();
+    await expect(store.createUser(NEW_USER, SYSTEM)).rejects.toThrow(/registry/);
+  });
+
+  it('stores a user with its credential, in lower case, and reads it back by ID and by username', async () => {
+    const { store } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    const created = await store.createUser({ ...NEW_USER, email: 'jip@example.org' }, SYSTEM);
+    expect(created).toEqual({
+      id: '0f8fad5b-d9cb-469f-a165-708677289501',
+      iri: userIri(BASE_IRI, '0f8fad5b-d9cb-469f-a165-708677289501'),
+      username: 'jip',
+      displayName: 'Jip',
+      email: 'jip@example.org',
+      level: 'user',
+      enabled: true,
+      credentialVersion: 0,
+      createdAt: NOW.toISOString(),
+      createdBy: SYSTEM,
+    });
+    expect(await store.userById(created.id)).toEqual(created);
+    expect(await store.userByUsername('JIP')).toEqual(created);
+    expect(await store.userByUsername('nobody')).toBeUndefined();
+    expect(await store.userById('7c9e6679-7425-40de-944b-e07fc1f90ae7')).toBeUndefined();
+    expect(await store.credentialOf(created)).toEqual({
+      passwordHash: NEW_USER.passwordHash,
+      mustChangePassword: true,
+      passwordChangedAt: NOW.toISOString(),
+    });
+    expect(await store.hasUsers()).toBe(true);
+    expect((await store.listUsers()).map((user) => user.username)).toEqual(['jip']);
+  });
+
+  it('refuses a username that another user has, in any case', async () => {
+    const { store } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    await store.createUser(NEW_USER, SYSTEM);
+    await expect(
+      store.createUser({ ...NEW_USER, username: ' jIp ' }, SYSTEM),
+    ).rejects.toMatchObject({
+      code: 'UsernameTaken',
+    });
+    expect((await store.listUsers()).length).toBe(1);
+  });
+
+  it('refuses the username when a competing create stored it between the read and the dry run', async () => {
+    // Another instance stores the same username after this one's uniqueness read: its dry run
+    // meets the replaced registry (409), the change is built again, and the read then finds it.
+    const race: { competitor: AccessStore | undefined; done: boolean } = {
+      competitor: undefined,
+      done: false,
+    };
+    const { store, healthyData } = storeOver({
+      beforeDryRun: async () => {
+        if (!race.done && race.competitor !== undefined) {
+          race.done = true;
+          await race.competitor.createUser({ ...NEW_USER, displayName: 'The other Jip' }, SYSTEM);
+        }
+      },
+    });
+    // The registry first, before the competitor exists: its own dry run must not race.
+    await store.ensureRegistry(SYSTEM);
+    const client = createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test'),
+      timeoutMs: 1000,
+      fetch: healthyData.fetch,
+      clientCertificate: memoryCertificate(APP_API_CLIENT.id),
+      onBehalfOf: SYSTEM,
+    });
+    race.competitor = createAccessStore({
+      client,
+      store: createModelStore(client, {
+        writeTimeoutMs: 1000,
+        maxBodyBytes: 64 * 1024 * 1024,
+        tripleBudget: 200_000,
+      }),
+      baseIri: BASE_IRI,
+      now: () => NOW,
+      newId: () => '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+    });
+    await expect(store.createUser(NEW_USER, SYSTEM)).rejects.toMatchObject({
+      code: 'UsernameTaken',
+    });
+    const users = await store.listUsers();
+    expect(users.map((user) => user.displayName)).toEqual(['The other Jip']);
+  });
+
+  it('raises the credential version when the password changes, the sessions end, or the user is disabled', async () => {
+    const { store } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    const created = await store.createUser(NEW_USER, SYSTEM);
+    const admin = `${BASE_IRI}user/7c9e6679-7425-40de-944b-e07fc1f90ae7`;
+    const changed = await store.setPassword(
+      created.id,
+      'scrypt$131072$8$1$bmV3$bmV3',
+      false,
+      admin,
+    );
+    expect(changed.credentialVersion).toBe(1);
+    expect(await store.credentialOf(changed)).toMatchObject({
+      passwordHash: 'scrypt$131072$8$1$bmV3$bmV3',
+      mustChangePassword: false,
+    });
+    expect((await store.endSessions(created.id, created.iri)).credentialVersion).toBe(2);
+    const disabled = await store.setEnabled(created.id, false, admin);
+    expect(disabled).toMatchObject({ enabled: false, credentialVersion: 3 });
+    // Enabling again ends no session.
+    expect(await store.setEnabled(created.id, true, admin)).toMatchObject({
+      enabled: true,
+      credentialVersion: 3,
+    });
+    await expect(
+      store.setPassword('7c9e6679-7425-40de-944b-e07fc1f90ae7', 'x', false, admin),
+    ).rejects.toMatchObject({
+      code: 'UserNotFound',
+    });
+    expect(await store.userById(created.id)).toMatchObject({ credentialVersion: 3, enabled: true });
+  });
+
+  it('changes a user, deletes one as a tombstone that frees the username, and keeps the last enabled admin', async () => {
+    const { store } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    const root = await store.createUser({ ...NEW_USER, username: 'root', level: 'admin' }, SYSTEM);
+    const jip = await store.createUser({ ...NEW_USER, email: 'jip@example.org' }, SYSTEM);
+
+    const changed = await store.updateUser(
+      jip.id,
+      { displayName: 'Jip F.', email: null, level: 'model-admin' },
+      root.iri,
+    );
+    expect(changed).toMatchObject({
+      displayName: 'Jip F.',
+      level: 'model-admin',
+      credentialVersion: 0,
+    });
+    expect(changed.email).toBeUndefined();
+    expect(await store.updateUser(jip.id, { enabled: false }, root.iri)).toMatchObject({
+      enabled: false,
+      credentialVersion: 1,
+    });
+    expect(await store.updateUser(jip.id, { enabled: true }, root.iri)).toMatchObject({
+      enabled: true,
+      credentialVersion: 1,
+    });
+
+    // The last enabled admin stays one, whatever takes the level or the state away.
+    for (const attempt of [
+      () => store.updateUser(root.id, { level: 'user' }, SYSTEM),
+      () => store.updateUser(root.id, { enabled: false }, SYSTEM),
+      () => store.deleteUser(root.id, SYSTEM),
+    ]) {
+      await expect(attempt()).rejects.toMatchObject({ code: 'LastAdmin' });
+    }
+    await store.updateUser(jip.id, { level: 'admin' }, root.iri);
+    expect((await store.updateUser(root.id, { level: 'user' }, jip.iri)).level).toBe('user');
+
+    // The tombstone: the credential gone, the names kept, the username free again.
+    const gone = await store.deleteUser(root.id, jip.iri);
+    expect(gone).toMatchObject({
+      username: 'root',
+      displayName: 'Jip',
+      enabled: false,
+      credentialVersion: 1,
+      deletedAt: NOW.toISOString(),
+    });
+    expect(await store.credentialOf(gone)).toBeUndefined();
+    expect(await store.userByUsername('root')).toBeUndefined();
+    expect(await store.userById(root.id)).toEqual(gone);
+    expect((await store.listUsers()).map((user) => user.username)).toEqual(['jip']);
+    expect((await store.listUsers({ includeDeleted: true })).map((user) => user.username)).toEqual([
+      'jip',
+      'root',
+    ]);
+    expect(await store.deleteUser(root.id, jip.iri)).toEqual(gone);
+    await expect(store.updateUser(root.id, { displayName: 'Back' }, jip.iri)).rejects.toMatchObject(
+      { code: 'UserNotFound' },
+    );
+    const again = await store.createUser({ ...NEW_USER, username: 'root' }, jip.iri);
+    expect(again.id).not.toBe(root.id);
+    await expect(
+      store.updateUser('7c9e6679-7425-40de-944b-e07fc1f90ae7', { displayName: 'x' }, SYSTEM),
+    ).rejects.toMatchObject({ code: 'UserNotFound' });
+  });
+
+  it('names the stored triples of a user that do not form one', async () => {
+    const { store, healthyData } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    const created = await store.createUser(NEW_USER, SYSTEM);
+    healthyData.remove(
+      (triple) => triple.subject === created.iri && triple.predicate === ACC_TERMS.level,
+    );
+    await expect(store.userById(created.id)).rejects.toBeInstanceOf(AccessError);
+    await expect(store.userById(created.id)).rejects.toMatchObject({ code: 'StoredUserInvalid' });
+  });
+});
+
+describe('the registry lock before the reads it protects (the review of pull request B)', () => {
+  it('refuses the username when a competing create lands between the registry read and the uniqueness read', async () => {
+    // The competitor commits while this instance reads the registry, before its uniqueness read:
+    // the registry this instance read is replaced, so its dry run meets a 409, the change is built
+    // again, and the uniqueness read then finds the competitor's user. Read in the other order, the
+    // uniqueness read would have passed and the registry read would have taken the new registry.
+    const race: { competitor: AccessStore | undefined; done: boolean } = {
+      competitor: undefined,
+      done: false,
+    };
+    const { store, healthyData } = storeOver({
+      beforeCall: async (request) => {
+        if (
+          !race.done &&
+          race.competitor !== undefined &&
+          request.method === 'GET' &&
+          decodeURIComponent(request.url).includes(registryIri(BASE_IRI))
+        ) {
+          race.done = true;
+          await race.competitor.createUser({ ...NEW_USER, displayName: 'The other Jip' }, SYSTEM);
+        }
+      },
+    });
+    await store.ensureRegistry(SYSTEM);
+    const client = createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test'),
+      timeoutMs: 1000,
+      fetch: healthyData.fetch,
+      clientCertificate: memoryCertificate(APP_API_CLIENT.id),
+      onBehalfOf: SYSTEM,
+    });
+    race.competitor = createAccessStore({
+      client,
+      store: createModelStore(client, {
+        writeTimeoutMs: 1000,
+        maxBodyBytes: 64 * 1024 * 1024,
+        tripleBudget: 200_000,
+      }),
+      baseIri: BASE_IRI,
+      now: () => NOW,
+      newId: () => '7c9e6679-7425-40de-944b-e07fc1f90ae8',
+    });
+    await expect(store.createUser(NEW_USER, SYSTEM)).rejects.toMatchObject({
+      code: 'UsernameTaken',
+    });
+    expect(race.done).toBe(true);
+    expect((await store.listUsers()).map((user) => user.displayName)).toEqual(['The other Jip']);
+  });
+});

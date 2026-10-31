@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { FRESH_FOR_MS } from './api/queries.ts';
 import { App } from './App.tsx';
 import { startI18n } from './i18n/index.ts';
+import { SessionGate } from './session/SessionGate.tsx';
 import './styles.css';
 
 const container = document.getElementById('root');
@@ -21,7 +22,9 @@ const queryClient = new QueryClient({
 createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <App />
+      <SessionGate>
+        <App />
+      </SessionGate>
     </QueryClientProvider>
   </StrictMode>,
 );

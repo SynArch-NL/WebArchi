@@ -147,7 +147,11 @@ const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
 ]);
 
 /** The entries of the menu, without separators at the ends or next to each other. */
-export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
+export function viewMenu(
+  state: ViewMenuState,
+  t: TFunction,
+  options: { readonly canEdit?: boolean } = {},
+): MenuEntry[] {
   const { selected } = state;
   const any = selected.length > 0;
   const concepts = selected.some((item) => item.concept);
@@ -334,5 +338,45 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
     }
     entries.push(...group);
   }
-  return entries;
+  return options.canEdit === false ? readOnlyEntries(entries) : entries;
+}
+
+/** What a reader's menu keeps: the reads of the view and its own settings (ADR-0016). */
+const READ_ACTIONS: ReadonlySet<string> = new Set([
+  'copy',
+  'copyAsImage',
+  'selectInTree',
+  'selectSameType',
+  'snapToGrid',
+  'gridVisible',
+  'snapToGuides',
+  'findReplace',
+  'properties',
+]);
+
+/**
+ * Whether an action of a view reads only, so that a reader may take it (ADR-0016): the menu keeps
+ * these entries, and the editor asks the same of an action a key or a menu reaches (ViewEditor).
+ */
+export function isReadAction(id: string): boolean {
+  return READ_ACTIONS.has(id);
+}
+
+function readOnlyEntries(entries: readonly MenuEntry[]): MenuEntry[] {
+  const kept = entries.flatMap((entry): MenuEntry[] => {
+    if (entry.kind === 'separator') {
+      return [entry];
+    }
+    if (entry.kind === 'submenu') {
+      const inner = readOnlyEntries(entry.entries);
+      return inner.length === 0 ? [] : [{ ...entry, entries: inner }];
+    }
+    return READ_ACTIONS.has(entry.id) ? [entry] : [];
+  });
+  // No separator at the ends or next to another.
+  return kept.filter(
+    (entry, index) =>
+      entry.kind !== 'separator' ||
+      (index > 0 && index < kept.length - 1 && kept[index - 1]?.kind !== 'separator'),
+  );
 }

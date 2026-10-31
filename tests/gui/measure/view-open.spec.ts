@@ -18,6 +18,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 import { expect, test, type Browser } from '@playwright/test';
+import { MUTATION_HEADERS } from '../auth.ts';
 
 const FILE = 'view-of-500-objects.archimate';
 const VIEW = 'id-view-500';
@@ -133,7 +134,10 @@ async function modelId(browser: Browser): Promise<string> {
       return stored.id;
     }
     const response = await page.request.post(`/api/models/import?fileName=${FILE}`, {
-      headers: { 'content-type': 'application/octet-stream' },
+      headers: {
+        ...MUTATION_HEADERS,
+        'content-type': 'application/octet-stream',
+      },
       data: Buffer.from(generatedModel(), 'utf8'),
       timeout: 120_000,
     });

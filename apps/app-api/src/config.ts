@@ -7,7 +7,7 @@ import {
   type ClientCertificateFiles,
 } from '@webarchi/healthydata-client';
 
-import { localActorIri } from './models/actor.ts';
+import { systemActor } from './models/actor.ts';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -34,10 +34,13 @@ export interface AppConfig {
    */
   readonly healthyDataClientCertificate: ClientCertificateFiles | undefined;
   /**
-   * The actor sent as `x-on-behalf-of` with every call to HealthyData: the IRI that the provenance
-   * of a change names (decision H, ADR-0015), in its URI form when it has characters beyond ASCII.
+   * The system actor, `<base>actor/system` (ADR-0016): the actor of the calls outside a request
+   * (the registry and the first admin at start, the metamodel load, the health probes), sent as
+   * `x-on-behalf-of` and named in the provenance when no user is signed in; a request's calls name
+   * the signed-in user instead. In its URI form when it has characters beyond ASCII; a user's IRI
+   * under the same base is checked the same way at the login.
    */
-  readonly healthyDataOnBehalfOf: string;
+  readonly systemActor: string;
   /** The base of instance IRIs (`SEMANTIC_BASE_IRI`, ADR-0005), ending with a slash. */
   readonly semanticBaseIri: string;
   /** The largest `.archimate` file that an import accepts, in bytes. */
@@ -61,6 +64,31 @@ export interface AppConfig {
    * `X-Forwarded-For` with the client's address, so a client cannot choose it (ADR-0016).
    */
   readonly trustProxy: readonly string[];
+  /**
+   * The file with the key that signs session tokens (`WEBARCHI_SESSION_KEY_FILE`; one key, or two
+   * during a rotation, 32 bytes or more each). Without it the app-api makes a random key at start,
+   * so a development server works and every restart signs everyone out (ADR-0016).
+   */
+  readonly sessionKeyFile: string | undefined;
+  /**
+   * Whether a key marked `not-secret:` (the smoke stack's documented key) is accepted
+   * (`WEBARCHI_ALLOW_NOT_SECRET_KEYS=true`); the preview never sets it.
+   */
+  readonly allowNotSecretKeys: boolean;
+  /** The name of the session cookie, one per stack (`WEBARCHI_SESSION_COOKIE_NAME`). */
+  readonly sessionCookieName: string;
+  /**
+   * Whether the cookie is `Secure` (`WEBARCHI_SESSION_COOKIE_SECURE`, true by default): `false`
+   * only for a development server on a loopback address that is reached over plain HTTP by
+   * another name than localhost.
+   */
+  readonly sessionCookieSecure: boolean;
+  /** The file with the first admin's password (`WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE`). */
+  readonly bootstrapAdminPasswordFile: string | undefined;
+  /** Whether the first admin must change the password at the first login (default true). */
+  readonly bootstrapAdminMustChangePassword: boolean;
+  /** `WEBARCHI_BOOTSTRAP_ADMIN_RESET=1` for one start: the break-glass (bootstrap.ts). */
+  readonly bootstrapAdminReset: boolean;
 }
 
 export type Environment = Readonly<Record<string, string | undefined>>;
@@ -91,6 +119,7 @@ const DEFAULTS = {
    */
   datasetTripleBudget: 200_000,
   revision: 'dev',
+  sessionCookieName: 'webarchi_session_dev',
 } as const;
 
 export class ConfigError extends Error {
@@ -169,12 +198,37 @@ export function loadConfig(env: Environment = process.env): AppConfig {
     revision: nonEmpty(env.WEBARCHI_REVISION) ?? DEFAULTS.revision,
     corsOrigins: parseOrigins('WEBARCHI_APP_API_CORS_ORIGINS', env.WEBARCHI_APP_API_CORS_ORIGINS),
     trustProxy: parseTrustProxy('WEBARCHI_APP_API_TRUST_PROXY', env.WEBARCHI_APP_API_TRUST_PROXY),
+    sessionKeyFile: nonEmpty(env.WEBARCHI_SESSION_KEY_FILE),
+    allowNotSecretKeys: parseBoolean(
+      'WEBARCHI_ALLOW_NOT_SECRET_KEYS',
+      env.WEBARCHI_ALLOW_NOT_SECRET_KEYS,
+      false,
+    ),
+    sessionCookieName: parseCookieName(
+      'WEBARCHI_SESSION_COOKIE_NAME',
+      nonEmpty(env.WEBARCHI_SESSION_COOKIE_NAME) ?? DEFAULTS.sessionCookieName,
+    ),
+    sessionCookieSecure: parseCookieSecure(
+      env.WEBARCHI_SESSION_COOKIE_SECURE,
+      nonEmpty(env.WEBARCHI_APP_API_HOST) ?? DEFAULTS.host,
+    ),
+    bootstrapAdminPasswordFile: nonEmpty(env.WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE),
+    bootstrapAdminMustChangePassword: parseBoolean(
+      'WEBARCHI_BOOTSTRAP_ADMIN_MUST_CHANGE',
+      env.WEBARCHI_BOOTSTRAP_ADMIN_MUST_CHANGE,
+      true,
+    ),
+    bootstrapAdminReset: parseBoolean(
+      'WEBARCHI_BOOTSTRAP_ADMIN_RESET',
+      env.WEBARCHI_BOOTSTRAP_ADMIN_RESET,
+      false,
+    ),
     // No default, so that a certificate is only ever presented when given on purpose.
     healthyDataClientCertificate: parseClientCertificate(
       nonEmpty(env.HEALTHYDATA_CLIENT_CERT_FILE),
       nonEmpty(env.HEALTHYDATA_CLIENT_KEY_FILE),
     ),
-    healthyDataOnBehalfOf: parseOnBehalfOf(localActorIri(semanticBaseIri)),
+    systemActor: parseOnBehalfOf(systemActor(semanticBaseIri)),
   };
 }
 
@@ -254,6 +308,49 @@ function parseOrigins(name: string, raw: string | undefined): readonly string[] 
     }
   }
   return origins;
+}
+
+/** `true`, `false`, `1`, `0`, `yes`, `no`, in any case; the default when unset. */
+function parseBoolean(name: string, raw: string | undefined, fallback: boolean): boolean {
+  const value = nonEmpty(raw)?.toLowerCase();
+  if (value === undefined) {
+    return fallback;
+  }
+  if (['true', '1', 'yes'].includes(value)) {
+    return true;
+  }
+  if (['false', '0', 'no'].includes(value)) {
+    return false;
+  }
+  throw new ConfigError(`${name} must be true or false, got "${value}"`);
+}
+
+/** A cookie name: letters, digits, and underscores. */
+function parseCookieName(name: string, value: string): string {
+  if (!/^[A-Za-z0-9_]{1,64}$/.test(value)) {
+    throw new ConfigError(
+      `${name} must be a cookie name of letters, digits, and underscores, got "${value}"`,
+    );
+  }
+  return value;
+}
+
+/**
+ * `Secure` is the rule; `false` is taken from a development server on a loopback address only, so
+ * that a stack can never serve the cookie over plain HTTP by mistake (ADR-0016).
+ */
+function parseCookieSecure(raw: string | undefined, host: string): boolean {
+  const secure = parseBoolean('WEBARCHI_SESSION_COOKIE_SECURE', raw, true);
+  if (!secure && !isLoopback(host)) {
+    throw new ConfigError(
+      `WEBARCHI_SESSION_COOKIE_SECURE=false is allowed on a loopback address only, not on ${host}`,
+    );
+  }
+  return secure;
+}
+
+function isLoopback(host: string): boolean {
+  return host === 'localhost' || host === '::1' || host.startsWith('127.');
 }
 
 /** Addresses or CIDR ranges (`10.231.17.0/24`, `127.0.0.1`, `::1`), each once. */

@@ -87,6 +87,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
     '/api/models/:modelId',
     {
       schema: {
+        'x-access': { model: 'owner' },
         summary: 'Delete a model',
         description:
           'Deletes the model with everything it holds, in one transaction. There is no inverse: ' +
@@ -129,6 +130,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
     {
       bodyLimit: deps.bodyLimit,
       schema: {
+        'x-access': { model: 'editor' },
         summary: 'Import another model into this model',
         description:
           'The body is an .archimate file (`application/octet-stream`). Applies the operation ' +
@@ -208,6 +210,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
     {
       bodyLimit: deps.bodyLimit,
       schema: {
+        'x-access': { model: 'editor' },
         summary: 'Edit a model',
         description:
           'Applies one operation to the model in one transaction, or only validates it with ' +

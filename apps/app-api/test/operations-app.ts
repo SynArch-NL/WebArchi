@@ -21,8 +21,15 @@ import { createModelImporter } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
 import type { Operation, Target } from '../src/models/operations-contract.ts';
 import { createModelEditor } from '../src/models/operations.ts';
+import { requestActor } from '../src/models/actor.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { createTemplateService } from '../src/models/templates.ts';
+import { createAuthentication, type Authentication } from '../src/access/authentication.ts';
+import { createAuthorization } from '../src/access/authorization.ts';
+import { createGrantStore, type GrantStore } from '../src/access/grants.ts';
+import { createLoginLimiter } from '../src/access/rate-limit.ts';
+import { randomSessionKeys, type SessionKeys } from '../src/access/session-token.ts';
+import { createAccessStore, type AccessStore } from '../src/access/store.ts';
 import {
   memoryCertificate,
   memoryHealthyData,
@@ -45,7 +52,18 @@ export const APP_API_CLIENT: MemoryClient = {
 export interface OperationsApp {
   readonly app: AppInstance;
   readonly healthyData: MemoryHealthyData;
+  /** The end users (ADR-0016), when the app was built with `access`. */
+  readonly access?: {
+    readonly store: AccessStore;
+    readonly grants: GrantStore;
+    readonly keys: SessionKeys;
+    readonly authentication: Authentication;
+    readonly cookieName: string;
+  };
 }
+
+/** The system actor of the test app, as the server names it. */
+export const SYSTEM_ACTOR = `${BASE_IRI}actor/system`;
 
 /** The app over the given models, by their WebArchi ID. */
 let created = 0;
@@ -60,9 +78,21 @@ export async function operationsApp(
     readonly rules?: () => Promise<RelationshipsMatrix>;
     /** The images of the models, by model ID and then by their path in the archive. */
     readonly images?: Readonly<Record<string, ReadonlyMap<string, Uint8Array>>>;
+    /**
+     * The end users: the authentication of every request and the session routes, over the same
+     * HealthyData; `nowSeconds` is the clock of the tokens.
+     */
+    readonly access?: { readonly nowSeconds?: () => number; readonly cookieSecure?: boolean };
   } & MemoryHealthyDataOptions = {},
 ): Promise<OperationsApp> {
-  const { clientCertificate: certificateOption, now, rules, images, ...memoryOptions } = options;
+  const {
+    clientCertificate: certificateOption,
+    now,
+    rules,
+    images,
+    access: accessOption,
+    ...memoryOptions
+  } = options;
   const healthyData = memoryHealthyData(
     models.flatMap(([modelId, model]) => {
       const modelImages = images?.[modelId];
@@ -81,7 +111,8 @@ export async function operationsApp(
     ...(certificateOption === null
       ? {}
       : { clientCertificate: memoryCertificate(APP_API_CLIENT.id) }),
-    onBehalfOf: `${BASE_IRI}actor/local`,
+    // The request's actor, or the system actor, as the server does (ADR-0016).
+    onBehalfOf: () => requestActor(BASE_IRI),
   });
   const store = createModelStore(client, {
     writeTimeoutMs: 1000,
@@ -95,14 +126,75 @@ export async function operationsApp(
     ...(rules === undefined ? {} : { rules }),
     ...(now === undefined ? {} : { now }),
   });
+  const access =
+    accessOption === undefined
+      ? undefined
+      : (() => {
+          const accessStore = createAccessStore({
+            client,
+            store,
+            baseIri: BASE_IRI,
+            ...(now === undefined ? {} : { now }),
+          });
+          const grants = createGrantStore({
+            client,
+            store,
+            baseIri: BASE_IRI,
+            ...(now === undefined ? {} : { now }),
+          });
+          const keys = randomSessionKeys();
+          const cookieName = 'webarchi_session_test';
+          const authentication = createAuthentication({
+            store: accessStore,
+            keys,
+            cookie: { name: cookieName, secure: accessOption.cookieSecure ?? true },
+            ...(accessOption.nowSeconds === undefined ? {} : { now: accessOption.nowSeconds }),
+          });
+          return {
+            store: accessStore,
+            grants,
+            keys,
+            authentication,
+            authorization: createAuthorization({ grants, client, baseIri: BASE_IRI }),
+            cookieName,
+            nowSeconds: accessOption.nowSeconds,
+          };
+        })();
+  // The owner's grant of a new model or template, for the request's user, as the server does.
+  const ownerGrant =
+    access === undefined
+      ? undefined
+      : (modelIri: string, at: string) => {
+          const actor = requestActor(BASE_IRI);
+          return actor === SYSTEM_ACTOR ? [] : access.grants.ownerGrantTriples(modelIri, actor, at);
+        };
   const app = await buildApp({
     config: { logLevel: 'silent', revision: 'test', importMaxBytes: 32 * 1024 * 1024 },
     healthyData: client,
+    ...(access === undefined
+      ? {}
+      : {
+          access: {
+            authentication: access.authentication,
+            authorization: access.authorization,
+            grants: access.grants,
+            baseIri: BASE_IRI,
+            session: {
+              store: access.store,
+              authentication: access.authentication,
+              keys: access.keys,
+              limiter: createLoginLimiter(),
+              ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
+            },
+            users: { store: access.store, authentication: access.authentication },
+          },
+        }),
     metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
     models: createModelImporter({
       store,
       baseIri: BASE_IRI,
       newModelId: () => `created-${String(++created)}`,
+      ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
     }),
     catalog,
     reader: createModelReader({ client, baseIri: BASE_IRI }),
@@ -113,6 +205,9 @@ export async function operationsApp(
       rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
       viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
       ...(now === undefined ? {} : { now }),
+      ...(access === undefined
+        ? {}
+        : { relatedTripleIds: (modelIri: string) => access.grants.tripleIdsOfModel(modelIri) }),
     }),
     templates: createTemplateService({
       client,
@@ -121,9 +216,29 @@ export async function operationsApp(
       baseIri: BASE_IRI,
       newTemplateId: () => `template-${String(++created)}`,
       ...(now === undefined ? {} : { now }),
+      ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
+      ...(access === undefined
+        ? {}
+        : {
+            relatedTripleIds: (templateIri: string) => access.grants.tripleIdsOfModel(templateIri),
+          }),
     }),
   });
-  return { app, healthyData };
+  return {
+    app,
+    healthyData,
+    ...(access === undefined
+      ? {}
+      : {
+          access: {
+            store: access.store,
+            grants: access.grants,
+            keys: access.keys,
+            authentication: access.authentication,
+            cookieName: access.cookieName,
+          },
+        }),
+  };
 }
 
 /** Sends one operation to the model, `m1` by default. */

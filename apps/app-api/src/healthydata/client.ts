@@ -26,6 +26,7 @@ import {
 } from '@webarchi/healthydata-client';
 
 import { startCall } from './call-log.ts';
+import { RDF_TERMS } from '@webarchi/core';
 
 export {
   FORBIDDEN,
@@ -168,7 +169,6 @@ export interface HealthyDataClient {
   commit(change: TripleChange, stateHash: string): Promise<Commit>;
 }
 
-const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 /** The status that HealthyData answers for a request body above its limit. */
 const PAYLOAD_TOO_LARGE = 413;
 
@@ -198,8 +198,11 @@ export interface HealthyDataClientOptions {
    * certificate is kept (for the log).
    */
   readonly onClientCertificateReloadFailure?: (error: Error) => void;
-  /** The actor sent as `x-on-behalf-of` with every call. */
-  readonly onBehalfOf?: string;
+  /**
+   * The actor sent as `x-on-behalf-of` with every call: a fixed one, or a function asked at every
+   * call for the actor of the request that runs (ADR-0016).
+   */
+  readonly onBehalfOf?: string | (() => string | undefined);
   readonly fetch?: typeof globalThis.fetch;
   readonly now?: () => number;
 }
@@ -373,7 +376,7 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
     },
 
     subjectGraphsOfType(type) {
-      return subjectGraphsWith(RDF_TYPE, type);
+      return subjectGraphsWith(RDF_TERMS.type, type);
     },
 
     subjectGraphsWith,

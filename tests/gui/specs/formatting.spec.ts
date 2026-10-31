@@ -16,6 +16,7 @@ import {
   openModel,
   treeRow,
   viewCanvas,
+  MUTATION_HEADERS,
 } from '../support.ts';
 
 const LAYERED = '4056';
@@ -282,7 +283,11 @@ test('chooses an image from the gallery, fills an object with it, and resets its
   // The kitchen sink holds images; a copy is imported beside the copy of Archisurance.
   test.setTimeout(120_000);
   const imported = await request.post('/api/models/import?fileName=kitchen-sink.archimate', {
-    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+    headers: {
+      ...MUTATION_HEADERS,
+      'content-type': 'application/octet-stream',
+      accept: 'application/json',
+    },
     data: readFileSync(KITCHEN_SINK),
     timeout: 60_000,
   });

@@ -1,0 +1,90 @@
+/* The "Access..." dialog: the grants of a model and the user to give one to. */
+
+.dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 12px;
+}
+
+.table th,
+.table td {
+  padding: 6px 8px 6px 0;
+  border-top: 1px solid var(--color-border);
+  text-align: left;
+  font-weight: normal;
+  vertical-align: middle;
+}
+
+.table thead th {
+  border-top: none;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.username,
+.muted {
+  color: var(--color-muted);
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.find {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+}
+
+.find input,
+.dialog select {
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.matches {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 160px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.matches li {
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.matches li:hover {
+  background: var(--color-hover);
+}
+
+.chosen {
+  background: var(--color-selection);
+}
+
+.give {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.error {
+  margin: 8px 0 0;
+  color: var(--color-error);
+}

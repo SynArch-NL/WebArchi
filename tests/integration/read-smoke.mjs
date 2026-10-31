@@ -29,6 +29,14 @@ import { markdownText } from '../../apps/app-api/src/models/markdown-text.ts';
 
 /** The calls of the check of a read against the model's last change: before and after (ADR-0011). */
 const READ_CHECK_CALLS = 2;
+/**
+ * The calls of the access to the model (ADR-0016): the caller's role on the model on every request,
+ * and, once per 30 s per instance, the user behind the token with its credential, which any request
+ * may happen to pay.
+ */
+const ACCESS_CALLS = 3;
+/** What every read of a model pays besides its own calls. */
+const OVERHEAD_CALLS = READ_CHECK_CALLS + ACCESS_CALLS;
 
 /** HealthyData calls that a read reports through Server-Timing. */
 export function reportedCalls(response) {
@@ -379,7 +387,7 @@ export async function readSmoke({
         'the top-level folders differ',
       );
       assert(
-        tree.calls <= 1 + model.folders.length + READ_CHECK_CALLS,
+        tree.calls <= 1 + model.folders.length + OVERHEAD_CALLS,
         `the tree took ${tree.calls} calls`,
       );
       const folders = [...index.byId.values()].filter((object) => object.eClass === 'Folder');
@@ -412,7 +420,7 @@ export async function readSmoke({
           list(folder, 'folders').length +
           3 * pages +
           2 * foldersAbove(folder.id, index) +
-          READ_CHECK_CALLS;
+          OVERHEAD_CALLS;
         assert(calls <= bound, `folder ${folder.name} took ${calls} calls, more than ${bound}`);
         maxCalls = Math.max(maxCalls, calls);
       });
@@ -452,7 +460,7 @@ export async function readSmoke({
           target: json.target?.id ?? '',
         };
         assert(same(actual, expected), `concept ${concept.id} differs: ${JSON.stringify(actual)}`);
-        assert(calls <= 3 + READ_CHECK_CALLS, `concept ${concept.id} took ${calls} calls`);
+        assert(calls <= 3 + OVERHEAD_CALLS, `concept ${concept.id} took ${calls} calls`);
         maxCalls = Math.max(maxCalls, calls);
       });
       return `${concepts.length} concepts, at most ${maxCalls} calls`;
@@ -499,7 +507,7 @@ export async function readSmoke({
           );
         }
         assert(
-          relations.calls <= 4 + READ_CHECK_CALLS,
+          relations.calls <= 4 + OVERHEAD_CALLS,
           `the relations of ${concept.id} took ${relations.calls} calls`,
         );
         // Plus two per level of the folders of the views, for their label expressions.
@@ -508,7 +516,7 @@ export async function readSmoke({
           ...[...(index.viewsOf.get(concept.id) ?? [])].map((view) => foldersAbove(view, index)),
         );
         assert(
-          used.calls <= 3 + deepest + 2 * folderLevels + READ_CHECK_CALLS,
+          used.calls <= 3 + deepest + 2 * folderLevels + OVERHEAD_CALLS,
           `the views of ${concept.id} took ${used.calls} calls`,
         );
         maxRelations = Math.max(maxRelations, relations.calls);
@@ -535,7 +543,7 @@ export async function readSmoke({
           `the tree path of ${object.id} differs: ${JSON.stringify(json)}`,
         );
         assert(
-          calls === 1 + path.length + READ_CHECK_CALLS,
+          calls <= 1 + path.length + OVERHEAD_CALLS,
           `the tree path of ${object.id} took ${calls} calls`,
         );
         maxCalls = Math.max(maxCalls, calls);
@@ -593,7 +601,7 @@ export async function readSmoke({
           4 +
           2 * (index.depthOf.get(view.id) ?? 0) +
           (Object.keys(expected).length > 0 ? 8 : 0) +
-          READ_CHECK_CALLS;
+          OVERHEAD_CALLS;
         assert(calls <= bound, `view ${view.name} took ${calls} calls, more than ${bound}`);
         slowest = Math.max(slowest, durationMs);
         maxCalls = Math.max(maxCalls, calls);
@@ -612,7 +620,7 @@ export async function readSmoke({
         const body = new Uint8Array(await response.arrayBuffer());
         assert(Buffer.compare(body, bytes) === 0, `image ${path} differs from its file`);
         const calls = reportedCalls(response);
-        assert(calls <= 1, `image ${path} took ${calls} calls`);
+        assert(calls <= 1 + ACCESS_CALLS, `image ${path} took ${calls} calls`);
         maxCalls = Math.max(maxCalls, calls);
       }
       const missing = await fetch(`${appApiUrl}/api/models/${id}/image?path=images%2Fnone.png`, {
@@ -714,7 +722,7 @@ export async function readSmoke({
           );
         }
         // The specializations, their features, and their concepts, besides the check of the read.
-        const bound = READ_CHECK_CALLS + 3;
+        const bound = OVERHEAD_CALLS + 3;
         assert(calls <= bound, `the specializations took ${calls} calls, more than ${bound}`);
         return `${json.items.length} specializations in ${calls} calls`;
       },
@@ -729,7 +737,7 @@ export async function readSmoke({
         `the property keys read ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}`,
       );
       // The properties of the model, and whether the model exists when it has none.
-      const bound = READ_CHECK_CALLS + 2;
+      const bound = OVERHEAD_CALLS + 2;
       assert(calls <= bound, `the property keys took ${calls} calls, more than ${bound}`);
       return `${json.items.length} keys in ${calls} calls`;
     });
@@ -750,7 +758,7 @@ export async function readSmoke({
           ...(images === undefined ? {} : { images }),
         }).map((triple) => triple.subject),
       ).size;
-      const bound = READ_CHECK_CALLS + Math.ceil(subjects / 1000);
+      const bound = OVERHEAD_CALLS + Math.ceil(subjects / 1000);
       assert(calls <= bound, `the validation took ${calls} calls, more than ${bound}`);
       return `${json.issues.length} issues in ${calls} calls, ${Math.round(durationMs)} ms`;
     });
@@ -897,7 +905,7 @@ export async function readSmoke({
         same([...json.keys].sort(), [...keys].sort()),
         `the property keys differ: ${JSON.stringify(json.keys)}`,
       );
-      assert(calls <= 2 + READ_CHECK_CALLS, `the property keys took ${calls} calls`);
+      assert(calls <= 2 + OVERHEAD_CALLS, `the property keys took ${calls} calls`);
       return `${json.keys.length} keys in ${calls} calls`;
     });
 
@@ -928,7 +936,7 @@ export async function readSmoke({
           same([...json.values].sort(), [...values].sort()),
           `the values of ${key} differ: ${JSON.stringify(json.values)}`,
         );
-        assert(calls <= 2 + READ_CHECK_CALLS, `the values of ${key} took ${calls} calls`);
+        assert(calls <= 2 + OVERHEAD_CALLS, `the values of ${key} took ${calls} calls`);
         maxCalls = Math.max(maxCalls, calls);
       });
       return `${byKey.size} keys, at most ${maxCalls} calls`;
@@ -957,7 +965,7 @@ export async function readSmoke({
             );
           }
           assert(json.items.length === batch.length, 'versions answers fewer objects');
-          assert(calls <= 2 + READ_CHECK_CALLS, `the versions took ${calls} calls`);
+          assert(calls <= 2 + OVERHEAD_CALLS, `the versions took ${calls} calls`);
           maxCalls = Math.max(maxCalls, calls);
         }
         return `${ids.length} objects, at most ${maxCalls} calls per 100`;

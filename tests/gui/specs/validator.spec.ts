@@ -6,7 +6,13 @@
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { deleteModel, exportPassesTheChecker, treeRow, viewCanvas } from '../support.ts';
+import {
+  MUTATION_HEADERS,
+  deleteModel,
+  exportPassesTheChecker,
+  treeRow,
+  viewCanvas,
+} from '../support.ts';
 
 /**
  * Two actors with one name, a role nested in one of them without a relationship, a node in a view
@@ -64,7 +70,11 @@ test('validates a model from the model tree, and reveals the objects of its issu
   request,
 }) => {
   const imported = await request.post('/api/models/import?fileName=Validator.archimate', {
-    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+    headers: {
+      ...MUTATION_HEADERS,
+      'content-type': 'application/octet-stream',
+      accept: 'application/json',
+    },
     data: Buffer.from(MODEL),
     timeout: 60_000,
   });
@@ -143,6 +153,7 @@ test('validates a model from the model tree, and reveals the objects of its issu
       await request.get(`/api/models/${modelId}/versions?ids=vt-empty`)
     ).json()) as { items: { version: string }[] };
     const deleted = await request.post(`/api/models/${modelId}/operations`, {
+      headers: MUTATION_HEADERS,
       data: {
         operation: {
           type: 'delete',
@@ -168,7 +179,11 @@ test('checks only the rules that are on in Preferences..., kept for this browser
   request,
 }) => {
   const imported = await request.post('/api/models/import?fileName=Validator.archimate', {
-    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+    headers: {
+      ...MUTATION_HEADERS,
+      'content-type': 'application/octet-stream',
+      accept: 'application/json',
+    },
     data: Buffer.from(MODEL),
     timeout: 60_000,
   });

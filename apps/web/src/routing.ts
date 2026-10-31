@@ -1,14 +1,19 @@
-// The two screens of the web app as hash routes: the model library (`#/`) and the workbench of a
-// model (`#/models/<id>`), optionally with a view to open (`#/models/<id>/views/<viewId>`), a link
-// to a view to share. A hash keeps the static nginx configuration as it is.
+// The screens of the web app as hash routes: the model library (`#/`), the workbench of a model
+// (`#/models/<id>`), optionally with a view to open (`#/models/<id>/views/<viewId>`), a link to a
+// view to share, and the administration of users (`#/admin/users`, ADR-0016). A hash keeps the
+// static nginx configuration as it is.
 
 import { useEffect, useState } from 'react';
 
 export type Route =
   | { readonly screen: 'library' }
+  | { readonly screen: 'admin' }
   | { readonly screen: 'workbench'; readonly modelId: string; readonly viewId?: string };
 
 export function routeOf(hash: string): Route {
+  if (/^#\/admin\/users\/?$/.test(hash)) {
+    return { screen: 'admin' };
+  }
   const match = /^#\/models\/([^/]+)(?:\/views\/([^/]+))?\/?$/.exec(hash);
   if (match?.[1] === undefined) {
     return { screen: 'library' };
@@ -22,6 +27,9 @@ export function routeOf(hash: string): Route {
 export function hrefOf(route: Route): string {
   if (route.screen === 'library') {
     return '#/';
+  }
+  if (route.screen === 'admin') {
+    return '#/admin/users';
   }
   const model = `#/models/${encodeURIComponent(route.modelId)}`;
   return route.viewId === undefined ? model : `${model}/views/${encodeURIComponent(route.viewId)}`;

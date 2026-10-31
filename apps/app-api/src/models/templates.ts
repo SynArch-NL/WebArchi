@@ -67,7 +67,7 @@ import {
   type StoredTriple,
 } from '../healthydata/client.ts';
 import { ModelCatalogError, storedExtra, type ModelCatalog } from './catalog.ts';
-import { localActorIri } from './import.ts';
+import { requestActor } from './actor.ts';
 import {
   ModelStoreError,
   toTripleInput,
@@ -196,6 +196,13 @@ export interface TemplateServiceOptions {
   /** New Archi IDs for the copy of a model. */
   readonly newArchiId?: () => string;
   readonly now?: () => Date;
+  /**
+   * Triples that join the batch of a new template (ADR-0016: the creator's owner grant), given the
+   * template's IRI and the time it was stored.
+   */
+  readonly extraTriples?: (templateIri: string, at: string) => readonly RdfTriple[];
+  /** The IDs of the triples outside the template's scope that go with it when it is deleted (its grants). */
+  readonly relatedTripleIds?: (templateIri: string) => Promise<readonly string[]>;
 }
 
 function storageFailure(error: unknown): unknown {
@@ -402,7 +409,7 @@ export function createTemplateService(options: TemplateServiceOptions): Template
       throw error;
     }
     triples.push(
-      { subject, predicate: PROVENANCE.attributedTo, object: iri(localActorIri(options.baseIri)) },
+      { subject, predicate: PROVENANCE.attributedTo, object: iri(requestActor(options.baseIri)) },
       { subject, predicate: PROVENANCE.generatedAt, object: literal(createdAt, XSD_DATE_TIME) },
     );
     if (fileName !== undefined) {
@@ -412,7 +419,8 @@ export function createTemplateService(options: TemplateServiceOptions): Template
         object: literal(fileName, XSD_STRING),
       });
     }
-    await guarded(() => options.store.write(triples));
+    const extra = options.extraTriples?.(subject, createdAt) ?? [];
+    await guarded(() => options.store.write([...triples, ...extra]));
     const thumbnails = [...images.keys()]
       .flatMap((path) => {
         const number = thumbnailNumberOf(path);
@@ -637,17 +645,19 @@ export function createTemplateService(options: TemplateServiceOptions): Template
       const subject = templateIri(id);
       await guarded(() =>
         options.store.change(async () => {
-          const [own, graphs] = await Promise.all([
+          const [own, graphs, related] = await Promise.all([
             options.client.triplesOfSubject(subject),
             options.client.subjectGraphsWith(RDF_TERMS.model, subject),
+            options.relatedTripleIds?.(subject) ?? Promise.resolve([]),
           ]);
           if (templateMarkOf(own) === undefined) {
             throw new TemplateError('TemplateNotFound', `No template ${id} is stored`);
           }
           return {
-            deleteTripleIds: [...own, ...graphs.flatMap((graph) => graph.triples)].map(
-              (triple) => triple.id,
-            ),
+            deleteTripleIds: [
+              ...[...own, ...graphs.flatMap((graph) => graph.triples)].map((triple) => triple.id),
+              ...related,
+            ],
             insert: [],
           };
         }),

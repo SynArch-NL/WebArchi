@@ -46,6 +46,36 @@ export type TreeActionId =
   | 'properties'
   | NewId;
 
+/** The actions of the tree that change the model; a reader gets none of them (ADR-0016). */
+const EDIT_ACTIONS: ReadonlySet<string> = new Set([
+  'cut',
+  'paste',
+  'delete',
+  'duplicate',
+  'rename',
+  'generateView',
+  'propertiesManager',
+  'specializationsManager',
+  'import:model',
+  'import:csv',
+  'saveAsTemplate',
+]);
+
+/**
+ * Whether an action of the tree is refused for the user's standing on the model: every edit and
+ * New ▸ for a reader, Save As Template... for anyone but an owner. The menu hides what this
+ * refuses, and the keys that reach the actions directly ask it too (TreeRows), so the two agree.
+ */
+export function refusedTreeAction(
+  action: TreeActionId,
+  options: { readonly canEdit: boolean; readonly isOwner: boolean },
+): boolean {
+  return (
+    (!options.canEdit && (action.startsWith('new:') || EDIT_ACTIONS.has(action))) ||
+    (!options.isOwner && action === 'saveAsTemplate')
+  );
+}
+
 /** What New ▸ creates: a folder, an element of a class or of a specialization, or a view. */
 export type NewId =
   | 'new:folder'
@@ -191,12 +221,19 @@ export function treeMenu(
   selection: readonly MenuItemState[],
   t: TFunction,
   place?: NewIn,
-  options: { readonly canPaste?: boolean } = {},
+  options: {
+    readonly canPaste?: boolean;
+    readonly canEdit?: boolean;
+    readonly isOwner?: boolean;
+  } = {},
 ): MenuEntry[] {
   const groups: MenuEntry[][] = [];
   const items = selection.map((state) => state.item);
+  // A reader gets the reads of the model only, an owner also Save As Template... (ADR-0016).
+  const canEdit = options.canEdit !== false;
+  const isOwner = options.isOwner !== false;
   // New ▸ is left out when it has nothing, such as for the model (NewMenuContributionItem).
-  if (place !== undefined) {
+  if (place !== undefined && canEdit) {
     groups.push([
       { kind: 'submenu', id: 'new', label: t('workbench.tree.new'), entries: newEntries(place, t) },
     ]);
@@ -214,30 +251,32 @@ export function treeMenu(
   }
   if (selection.length > 0) {
     // Cut takes what can move; Paste moves it into the selected folder (CutAction, PasteAction).
-    groups.push([
-      {
-        kind: 'action',
-        id: 'cut',
-        label: t('workbench.tree.cut'),
-        keys: 'Ctrl+X',
-        disabled: !items.some(canMove),
-      },
-      {
-        kind: 'action',
-        id: 'paste',
-        label: t('workbench.tree.paste'),
-        keys: 'Ctrl+V',
-        disabled: options.canPaste !== true,
-      },
-      // DeleteAction ignores what it cannot delete; it applies when one object can go.
-      {
-        kind: 'action',
-        id: 'delete',
-        label: t('workbench.tree.delete'),
-        keys: 'Delete',
-        disabled: !items.some(canDelete),
-      },
-    ]);
+    if (canEdit) {
+      groups.push([
+        {
+          kind: 'action',
+          id: 'cut',
+          label: t('workbench.tree.cut'),
+          keys: 'Ctrl+X',
+          disabled: !items.some(canMove),
+        },
+        {
+          kind: 'action',
+          id: 'paste',
+          label: t('workbench.tree.paste'),
+          keys: 'Ctrl+V',
+          disabled: options.canPaste !== true,
+        },
+        // DeleteAction ignores what it cannot delete; it applies when one object can go.
+        {
+          kind: 'action',
+          id: 'delete',
+          label: t('workbench.tree.delete'),
+          keys: 'Delete',
+          disabled: !items.some(canDelete),
+        },
+      ]);
+    }
     const collapse: MenuEntry[] = [];
     if (selection.some((state) => state.expandable)) {
       collapse.push({ kind: 'action', id: 'expand', label: t('workbench.tree.expand') });
@@ -249,45 +288,51 @@ export function treeMenu(
     // RenameAction is always added; it renames one object that can be renamed. Duplicate comes
     // before it, only when an element or view is selected.
     const [only] = items;
-    groups.push([
-      ...(items.some(canDuplicate)
-        ? [
-            {
-              kind: 'action' as const,
-              id: 'duplicate',
-              label: t('workbench.tree.duplicate'),
-              keys: 'Ctrl+D',
-            },
-          ]
-        : []),
-      {
-        kind: 'action',
-        id: 'rename',
-        label: t('workbench.tree.rename'),
-        keys: 'F2',
-        disabled: items.length !== 1 || only === undefined || !canRename(only),
-      },
-    ]);
+    if (canEdit) {
+      groups.push([
+        ...(items.some(canDuplicate)
+          ? [
+              {
+                kind: 'action' as const,
+                id: 'duplicate',
+                label: t('workbench.tree.duplicate'),
+                keys: 'Ctrl+D',
+              },
+            ]
+          : []),
+        {
+          kind: 'action',
+          id: 'rename',
+          label: t('workbench.tree.rename'),
+          keys: 'F2',
+          disabled: items.length !== 1 || only === undefined || !canRename(only),
+        },
+      ]);
+    }
     // GenerateViewAction is always added after them, enabled when an element is selected.
-    groups.push([
-      {
-        kind: 'action',
-        id: 'generateView',
-        label: t('workbench.tree.generateView'),
-        keys: 'Ctrl+G',
-        disabled: !items.some((item) => item.kind === 'element'),
-      },
-    ]);
+    if (canEdit) {
+      groups.push([
+        {
+          kind: 'action',
+          id: 'generateView',
+          label: t('workbench.tree.generateView'),
+          keys: 'Ctrl+G',
+          disabled: !items.some((item) => item.kind === 'element'),
+        },
+      ]);
+    }
     // Archi's Tools menu has its managers after Generate View For...; WebArchi has no menu bar
     // (refinement of iteration 15).
-    groups.push([
-      { kind: 'action', id: 'propertiesManager', label: t('managers.properties.menu') },
-      {
-        kind: 'action',
-        id: 'specializationsManager',
-        label: t('managers.specializations.menu'),
-      },
-    ]);
+    if (canEdit) {
+      groups.push([
+        { kind: 'action', id: 'propertiesManager', label: t('managers.properties.menu') },
+        {
+          kind: 'action',
+          id: 'specializationsManager',
+          label: t('managers.specializations.menu'),
+        },
+      ]);
+    }
     // Archi's model tree has Validate Model among its extensions, and its Tools menu after the
     // managers; WebArchi has no menu bar (refinement of iteration 16).
     groups.push([
@@ -295,27 +340,32 @@ export function treeMenu(
     ]);
     // Archi's File menu has Import ▸ and Export ▸; WebArchi has no menu bar (refinement of
     // iteration 17).
+    const importMenu: MenuEntry = {
+      kind: 'submenu',
+      id: 'import',
+      label: t('exchange.menu.import'),
+      entries: [
+        { kind: 'action', id: 'import:model', label: t('exchange.menu.importModel') },
+        { kind: 'action', id: 'import:csv', label: t('exchange.menu.importCsv') },
+      ],
+    };
+    const exportMenu: MenuEntry = {
+      kind: 'submenu',
+      id: 'export',
+      label: t('exchange.menu.export'),
+      entries: [
+        { kind: 'action', id: 'export:exchange', label: t('exchange.menu.exportExchange') },
+        { kind: 'action', id: 'export:csv', label: t('exchange.menu.exportCsv') },
+      ],
+    };
+    // Archi's File menu has Save As Template... after Save As... (SaveAsTemplateHandler); an
+    // owner saves a template of the model (decision 5.16).
     groups.push([
-      {
-        kind: 'submenu',
-        id: 'import',
-        label: t('exchange.menu.import'),
-        entries: [
-          { kind: 'action', id: 'import:model', label: t('exchange.menu.importModel') },
-          { kind: 'action', id: 'import:csv', label: t('exchange.menu.importCsv') },
-        ],
-      },
-      {
-        kind: 'submenu',
-        id: 'export',
-        label: t('exchange.menu.export'),
-        entries: [
-          { kind: 'action', id: 'export:exchange', label: t('exchange.menu.exportExchange') },
-          { kind: 'action', id: 'export:csv', label: t('exchange.menu.exportCsv') },
-        ],
-      },
-      // Archi's File menu has Save As Template... after Save As... (SaveAsTemplateHandler).
-      { kind: 'action', id: 'saveAsTemplate', label: t('templates.menu.saveAs') },
+      ...(canEdit ? [importMenu] : []),
+      exportMenu,
+      ...(isOwner
+        ? [{ kind: 'action' as const, id: 'saveAsTemplate', label: t('templates.menu.saveAs') }]
+        : []),
     ]);
     // Archi has Find/Replace... in its Edit menu only; WebArchi has no menu bar (refinement of
     // iteration 14).

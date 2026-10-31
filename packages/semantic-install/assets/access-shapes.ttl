@@ -1,0 +1,250 @@
+# SHACL Core shapes on the access data (ADR-0016; docs/end-user-authentication-plan.md, section
+# 2.3): what every user, credential, identity, grant, and registry must have, with the datatypes,
+# cardinalities, classes, and value lists. Text is checked as a literal, not as xsd:string, as
+# ADR-0007 requires (shacl-engine's xsd:string pattern refuses characters outside the Basic
+# Multilingual Plane). Uniqueness of the username and of a user's grant on a model cannot be a
+# shape; the app-api guards it through the registry. The ends of a grant are not required to exist:
+# a grant whose model or user is gone is an orphan that the app-api ignores and an admin removes.
+# Written by hand: nothing of it derives from Archi.
+
+@prefix acc: <https://synarch.nl/ns/access#> .
+@prefix mdl: <https://synarch.nl/ns/modelling#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shape: <https://synarch.nl/ns/shapes#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# A user: a level, enabled or not, a credential version, and names as literals. The username is
+# optional (a user of an external identity only) but, when present, one non-empty literal.
+
+shape:User
+    a sh:NodeShape ;
+    sh:targetClass acc:User ;
+    sh:property
+        shape:User-username,
+        shape:User-displayName,
+        shape:User-email,
+        shape:User-level,
+        shape:User-enabled,
+        shape:User-credentialVersion,
+        shape:User-createdAt,
+        shape:User-createdBy,
+        shape:User-deletedAt .
+
+shape:User-username
+    a sh:PropertyShape ;
+    sh:path acc:username ;
+    sh:maxCount 1 ;
+    sh:minLength 1 ;
+    sh:nodeKind sh:Literal .
+
+shape:User-displayName
+    a sh:PropertyShape ;
+    sh:path acc:displayName ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:minLength 1 ;
+    sh:nodeKind sh:Literal .
+
+shape:User-email
+    a sh:PropertyShape ;
+    sh:path acc:email ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:Literal .
+
+shape:User-level
+    a sh:PropertyShape ;
+    sh:path acc:level ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:in ( acc:Level-admin acc:Level-modelAdmin acc:Level-user ) .
+
+shape:User-enabled
+    a sh:PropertyShape ;
+    sh:path acc:enabled ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:boolean .
+
+shape:User-credentialVersion
+    a sh:PropertyShape ;
+    sh:path acc:credentialVersion ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:integer ;
+    sh:minInclusive 0 .
+
+shape:User-createdAt
+    a sh:PropertyShape ;
+    sh:path acc:createdAt ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:dateTime .
+
+shape:User-createdBy
+    a sh:PropertyShape ;
+    sh:path acc:createdBy ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:IRI .
+
+shape:User-deletedAt
+    a sh:PropertyShape ;
+    sh:path acc:deletedAt ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:dateTime .
+
+# A local credential: the hash, the flag, the user it belongs to.
+
+shape:LocalCredential
+    a sh:NodeShape ;
+    sh:targetClass acc:LocalCredential ;
+    sh:property
+        shape:LocalCredential-passwordHash,
+        shape:LocalCredential-mustChangePassword,
+        shape:LocalCredential-passwordChangedAt,
+        shape:LocalCredential-user .
+
+shape:LocalCredential-passwordHash
+    a sh:PropertyShape ;
+    sh:path acc:passwordHash ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:minLength 1 ;
+    sh:nodeKind sh:Literal .
+
+shape:LocalCredential-mustChangePassword
+    a sh:PropertyShape ;
+    sh:path acc:mustChangePassword ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:boolean .
+
+shape:LocalCredential-passwordChangedAt
+    a sh:PropertyShape ;
+    sh:path acc:passwordChangedAt ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:dateTime .
+
+shape:LocalCredential-user
+    a sh:PropertyShape ;
+    sh:path acc:user ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:class acc:User .
+
+# An external identity: the issuer and the subject, the user it belongs to.
+
+shape:ExternalIdentity
+    a sh:NodeShape ;
+    sh:targetClass acc:ExternalIdentity ;
+    sh:property
+        shape:ExternalIdentity-issuer,
+        shape:ExternalIdentity-subject,
+        shape:ExternalIdentity-linkedAt,
+        shape:ExternalIdentity-linkedBy,
+        shape:ExternalIdentity-user .
+
+shape:ExternalIdentity-issuer
+    a sh:PropertyShape ;
+    sh:path acc:issuer ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:minLength 1 ;
+    sh:nodeKind sh:Literal .
+
+shape:ExternalIdentity-subject
+    a sh:PropertyShape ;
+    sh:path acc:subject ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:minLength 1 ;
+    sh:nodeKind sh:Literal .
+
+shape:ExternalIdentity-linkedAt
+    a sh:PropertyShape ;
+    sh:path acc:linkedAt ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:dateTime .
+
+shape:ExternalIdentity-linkedBy
+    a sh:PropertyShape ;
+    sh:path acc:linkedBy ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:IRI .
+
+shape:ExternalIdentity-user
+    a sh:PropertyShape ;
+    sh:path acc:user ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:class acc:User .
+
+# A grant: one model, one user, one role, who gave it and when.
+
+shape:Grant
+    a sh:NodeShape ;
+    sh:targetClass acc:Grant ;
+    sh:property
+        shape:Grant-model,
+        shape:Grant-user,
+        shape:Grant-role,
+        shape:Grant-grantedBy,
+        shape:Grant-grantedAt .
+
+shape:Grant-model
+    a sh:PropertyShape ;
+    sh:path acc:model ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:IRI .
+
+shape:Grant-user
+    a sh:PropertyShape ;
+    sh:path acc:user ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:IRI .
+
+shape:Grant-role
+    a sh:PropertyShape ;
+    sh:path acc:role ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:in ( acc:Role-owner acc:Role-editor acc:Role-reader ) .
+
+shape:Grant-grantedBy
+    a sh:PropertyShape ;
+    sh:path acc:grantedBy ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:IRI .
+
+shape:Grant-grantedAt
+    a sh:PropertyShape ;
+    sh:path acc:grantedAt ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:dateTime .
+
+# The registry: the last change, which every write replaces.
+
+shape:Registry
+    a sh:NodeShape ;
+    sh:targetClass acc:Registry ;
+    sh:property shape:Registry-lastChangedAt, shape:Registry-lastChangedBy .
+
+shape:Registry-lastChangedAt
+    a sh:PropertyShape ;
+    sh:path acc:lastChangedAt ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:dateTime .
+
+shape:Registry-lastChangedBy
+    a sh:PropertyShape ;
+    sh:path acc:lastChangedBy ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:IRI .

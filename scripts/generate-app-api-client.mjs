@@ -47,6 +47,15 @@ async function openApiDocument() {
     models: { importFile: unused },
     catalog: { list: unused, exportFile: unused },
     reader: /** @type {never} */ ({}),
+    // The session routes (ADR-0016) belong to the contract; their handlers never run here.
+    access: /** @type {never} */ ({
+      authentication: {},
+      authorization: {},
+      grants: {},
+      session: {},
+      users: {},
+      baseIri: 'https://example.invalid/',
+    }),
   });
   await app.ready();
   const document = app.swagger();

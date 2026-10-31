@@ -3,6 +3,10 @@ import swagger from '@fastify/swagger';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import Fastify, { type FastifyError } from 'fastify';
 
+import type { Authentication } from './access/authentication.ts';
+import { withActorHolder } from './access/actor-context.ts';
+import type { Authorization } from './access/authorization.ts';
+import type { GrantStore } from './access/grants.ts';
 import type { AppInstance } from './app-instance.ts';
 import type { AppConfig } from './config.ts';
 import { errorBody } from './errors.ts';
@@ -14,12 +18,19 @@ import type { ModelImporter } from './models/import.ts';
 import type { ModelEditor } from './models/operations.ts';
 import type { ModelReader } from './models/reader.ts';
 import type { TemplateService } from './models/templates.ts';
+import { registerAccessRoutes } from './routes/access.ts';
 import { registerHealthRoute } from './routes/health.ts';
 import { registerMetamodelRoute } from './routes/metamodel.ts';
 import { registerModelRoutes } from './routes/models.ts';
 import { registerOperationRoutes } from './routes/operations.ts';
 import { registerReadModelRoutes } from './routes/read-models.ts';
+import {
+  SESSION_HEADER,
+  registerSessionRoutes,
+  type SessionRouteDependencies,
+} from './routes/session.ts';
 import { registerTemplateRoutes } from './routes/templates.ts';
+import { registerUserRoutes, type UserRouteDependencies } from './routes/users.ts';
 
 export interface AppDependencies {
   readonly config: Pick<AppConfig, 'logLevel' | 'revision' | 'importMaxBytes'> &
@@ -31,6 +42,20 @@ export interface AppDependencies {
   readonly reader: ModelReader;
   readonly editor: ModelEditor;
   readonly templates: TemplateService;
+  /**
+   * The end users (ADR-0016): the authentication of every request and the session routes. Without
+   * it the app-api serves anonymous requests only, as a test of something else needs.
+   */
+  readonly access?: {
+    readonly authentication: Authentication;
+    /** Enforces every route's declaration (`'x-access'`) after the authentication. */
+    readonly authorization: Authorization;
+    readonly grants: GrantStore;
+    readonly session: SessionRouteDependencies;
+    readonly users: Omit<UserRouteDependencies, 'grants' | 'catalog' | 'templates'>;
+    /** The base of instance IRIs, for the access routes. */
+    readonly baseIri: string;
+  };
 }
 
 /** Codes of Fastify's own errors, in the words of the app-api. */
@@ -53,13 +78,15 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   // Another shell on another origin calls the app-api from a browser only when its origin is
   // configured (`WEBARCHI_APP_API_CORS_ORIGINS`); the web app needs no CORS through its proxy. No
   // credentials: the app-api has no cookies or user sessions yet (decision H).
+  // Another shell signs in with the bearer form (ADR-0016): the authorization header goes in, a
+  // reissued token comes back in x-webarchi-session; still no credentials, so no cookie crosses.
   const corsOrigins = deps.config.corsOrigins ?? [];
   if (corsOrigins.length > 0) {
     await app.register(cors, {
       origin: [...corsOrigins],
-      methods: ['GET', 'POST', 'PATCH', 'DELETE'],
-      allowedHeaders: ['content-type', 'if-none-match'],
-      exposedHeaders: ['content-disposition', 'etag', 'location', 'server-timing'],
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+      allowedHeaders: ['content-type', 'if-none-match', 'authorization'],
+      exposedHeaders: ['content-disposition', 'etag', 'location', 'server-timing', SESSION_HEADER],
       credentials: false,
       maxAge: 600,
     });
@@ -77,12 +104,45 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   });
 
   // Every request keeps a log of its HealthyData calls, which Server-Timing reports
-  // (development agreements §2, ADR-0011). A route that sets the header itself keeps its own.
+  // (development agreements §2, ADR-0011), and a holder for its actor, which the authentication
+  // fills in (ADR-0016). A route that sets the header itself keeps its own.
+  app.decorateRequest('session', undefined);
+  app.decorateRequest('modelAccess', undefined);
   app.addHook('onRequest', (_request, _reply, done) => {
     withCallLog(() => {
-      done();
+      withActorHolder(() => {
+        done();
+      });
     });
   });
+  if (deps.access !== undefined) {
+    // Before the validation of the body and the parameters: a caller without the right to a route
+    // is refused before anything of its request is looked at, and the 401/403 matrix of the smoke
+    // suite can call every route without a body (ADR-0016).
+    const { authentication, authorization } = deps.access;
+    app.addHook('preValidation', async (request, reply) => {
+      await authentication.authenticate(request, reply);
+      if (!reply.sent) {
+        await authorization.authorize(request, reply);
+      }
+    });
+    // A token in use for a day is reissued by the routes that write and by GET /api/session, never
+    // by another read, so that a cached GET sets no cookie (ADR-0016). The session routes handle
+    // their own token (the login, the sign-out, the password change, and GET /api/session): a
+    // reissue there would set a second cookie after the cleared one, or one of the old credential
+    // version after the new one.
+    app.addHook('onSend', (request, reply, payload, done) => {
+      if (
+        request.method !== 'GET' &&
+        request.method !== 'HEAD' &&
+        reply.statusCode < 400 &&
+        !isSessionRoute(request.routeOptions.url)
+      ) {
+        authentication.reissue(request, reply);
+      }
+      done(null, payload);
+    });
+  }
   app.addHook('onSend', (_request, reply, payload, done) => {
     const log = currentCallLog();
     if (log !== undefined && !reply.hasHeader('server-timing')) {
@@ -91,21 +151,51 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     done(null, payload);
   });
 
+  // Every route under /api declares what it needs (ADR-0016, section 2.5); the app refuses one
+  // that does not, so that no route is ever enforced by nothing. HEAD routes mirror their GET.
+  app.addHook('onRoute', (route) => {
+    const methods = Array.isArray(route.method) ? route.method : [route.method];
+    if (
+      route.url.startsWith('/api') &&
+      !methods.every((method) => method === 'HEAD' || method === 'OPTIONS') &&
+      route.schema?.['x-access'] === undefined
+    ) {
+      throw new Error(`The route ${methods.join(',')} ${route.url} declares no x-access`);
+    }
+  });
+
   registerHealthRoute(app, {
     revision: deps.config.revision,
     healthyData: deps.healthyData,
     metamodel: deps.metamodel,
   });
+  if (deps.access !== undefined) {
+    registerSessionRoutes(app, deps.access.session);
+    registerUserRoutes(app, {
+      ...deps.access.users,
+      grants: deps.access.grants,
+      catalog: deps.catalog,
+      templates: deps.templates,
+    });
+    registerAccessRoutes(app, {
+      grants: deps.access.grants,
+      store: deps.access.users.store,
+      baseIri: deps.access.baseIri,
+    });
+  }
   registerMetamodelRoute(app, { metamodel: deps.metamodel });
+  const grants = deps.access === undefined ? {} : { access: { grants: deps.access.grants } };
   registerModelRoutes(app, {
     importer: deps.models,
     catalog: deps.catalog,
     templates: deps.templates,
     importMaxBytes: deps.config.importMaxBytes,
+    ...grants,
   });
   registerTemplateRoutes(app, {
     templates: deps.templates,
     bodyLimit: deps.config.importMaxBytes,
+    ...grants,
   });
   registerReadModelRoutes(app, { reader: deps.reader });
   registerOperationRoutes(app, { editor: deps.editor, bodyLimit: deps.config.importMaxBytes });
@@ -135,7 +225,14 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     deps.metamodel.stop();
   });
 
-  app.get('/api/docs/openapi.json', { schema: { hide: true } }, () => app.swagger());
+  app.get('/api/docs/openapi.json', { schema: { hide: true, 'x-access': { public: true } } }, () =>
+    app.swagger(),
+  );
 
   return app;
+}
+
+/** Whether a route is one of the session routes, which issue, reissue, and clear their own token. */
+function isSessionRoute(url: string | undefined): boolean {
+  return url === '/api/session' || (url?.startsWith('/api/session/') ?? false);
 }

@@ -31,6 +31,7 @@ import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { waitForMetamodel } from './lib/app-api-readiness.mjs';
+import { bootstrapAdminPassword, sessionKey } from './lib/app-api-secrets.mjs';
 import { chooseProfile, keepProfile } from './lib/install-profile.mjs';
 import {
   CACHE_DIR,
@@ -104,6 +105,10 @@ function composeEnv(state, profile, { generate = false } = {}) {
     WEBARCHI_REVISION: webarchiRevision(),
     WEBARCHI_CA_PROVISIONER_PASSWORD: caProvisionerPassword({ cacheDir: CACHE_DIR, stackName }),
     WEBARCHI_POSTGRES_PASSWORD: postgresPassword({ cacheDir: CACHE_DIR, stackName, generate }),
+    // The app-api's end users (ADR-0016): the key of the session tokens and the first admin's
+    // password, fixed for the smoke stack, generated once for the preview (scripts/lib/app-api-secrets.mjs).
+    WEBARCHI_SESSION_KEY: sessionKey({ cacheDir: CACHE_DIR, stackName }),
+    WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD: bootstrapAdminPassword({ cacheDir: CACHE_DIR, stackName }),
     // The preview's sidecars check the CA's root against the pinned fingerprint as well as
     // against the one ca-fingerprint hands on; the smoke stack pins none.
     WEBARCHI_CA_FINGERPRINT:
@@ -277,6 +282,13 @@ async function up() {
             'sidecar web-acme obtains the certificate for that name: docker logs ' +
             `webarchi-preview-web-acme-1); ${stack.webUrl} answers too, with a certificate warning`
         : `${stackName}: the web is at ${stack.webUrl} (the stack's root: .cache/pki/smoke/root_ca.crt)`,
+    );
+    // The first admin (ADR-0016): the password's file, never the password.
+    console.log(
+      stackName === 'preview'
+        ? `${stackName}: the first admin is "admin" with the password in .cache/preview-admin-password, ` +
+            'used only while no user exists; change it at the first login'
+        : `${stackName}: the first admin is "admin" with the documented smoke password (docs/testing.md)`,
     );
   } else {
     console.warn(

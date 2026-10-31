@@ -1,0 +1,608 @@
+// The session routes and the authentication of a request (ADR-0016), over HealthyData in memory:
+// the login as a cookie and as a bearer, its refusals, the limits, the session's read, the logout,
+// the password change, signing out everywhere, the forced password change, the Origin check of a
+// cookie-carrying mutation, and the actor of a request in HealthyData's audit line.
+
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { loadArchimateFile } from '@webarchi/archimate-io';
+import { ACC_TERMS, RDF_TERMS } from '@webarchi/core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { bootstrapAccess } from '../src/access/bootstrap.ts';
+import { SESSION_HEADER } from '../src/access/authentication.ts';
+import { SESSION_IDLE_SECONDS } from '../src/access/session-token.ts';
+import { BASE_IRI, SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
+
+const ARCHISURANCE = new URL(
+  '../../../packages/semantic-install/assets/generated/Archisurance.archimate',
+  import.meta.url,
+);
+const archisurance = () => loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
+const ADMIN_PASSWORD = 'first admin password';
+let clock = 1_800_000_000;
+let built: OperationsApp | undefined;
+let dir: string;
+const silentLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
+
+/** The value, which the test expects to be there. */
+function defined<T>(value: T | undefined | null): T {
+  if (value === undefined || value === null) {
+    throw new Error('expected a value');
+  }
+  return value;
+}
+
+function appOf(): OperationsApp & { access: NonNullable<OperationsApp['access']> } {
+  if (built?.access === undefined) {
+    throw new Error('the app was not built');
+  }
+  return built as OperationsApp & { access: NonNullable<OperationsApp['access']> };
+}
+
+async function login(body: Record<string, unknown>, headers: Record<string, string> = {}) {
+  return appOf().app.inject({ method: 'POST', url: '/api/session', payload: body, headers });
+}
+
+async function bearerToken(username: string, password: string): Promise<string> {
+  const response = await login({ username, password, bearer: true });
+  expect(response.statusCode).toBe(200);
+  return response.json<{ token: string }>().token;
+}
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'webarchi-session-'));
+  writeFileSync(join(dir, 'admin-password'), `${ADMIN_PASSWORD}\n`);
+  built = await operationsApp([['m1', archisurance()]], {
+    access: { nowSeconds: () => clock },
+    now: () => new Date(clock * 1000),
+  });
+  await bootstrapAccess({
+    store: appOf().access.store,
+    grants: appOf().access.grants,
+    systemActor: SYSTEM_ACTOR,
+    passwordFile: join(dir, 'admin-password'),
+    reset: false,
+    mustChangePassword: false,
+    log: silentLog,
+  });
+}, 60_000);
+
+afterAll(async () => {
+  await built?.app.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('the login', () => {
+  it('answers the session and a Secure, HttpOnly, SameSite=Strict cookie on /api', async () => {
+    const response = await login({ username: 'Admin', password: ADMIN_PASSWORD });
+    expect(response.statusCode).toBe(200);
+    const body = response.json<{
+      user: Record<string, unknown>;
+      expiresAt: string;
+      token?: string;
+    }>();
+    expect(body.user).toMatchObject({
+      username: 'admin',
+      level: 'admin',
+      mustChangePassword: false,
+    });
+    expect(body.user.iri).toMatch(new RegExp(`^${BASE_IRI}user/[0-9a-f-]{36}$`));
+    expect(body.token).toBeUndefined();
+    expect(body.expiresAt).toBe(new Date((clock + SESSION_IDLE_SECONDS) * 1000).toISOString());
+    const cookie = response.headers['set-cookie'];
+    expect(String(cookie)).toMatch(
+      /^webarchi_session_test=v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+; Path=\/api; HttpOnly; SameSite=Strict; Max-Age=604800; Secure$/,
+    );
+  }, 30_000);
+
+  it('answers the token in the body and no cookie for a bearer client', async () => {
+    const response = await login({ username: 'admin', password: ADMIN_PASSWORD, bearer: true });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.json<{ token: string }>().token).toMatch(/^v1\./);
+  }, 30_000);
+
+  it('refuses a wrong password and an unknown user alike, and writes nothing', async () => {
+    const before = appOf().healthyData.stored().length;
+    for (const body of [
+      { username: 'admin', password: 'not the password' },
+      { username: 'nobody', password: ADMIN_PASSWORD },
+    ]) {
+      const response = await login(body);
+      expect(response.statusCode).toBe(401);
+      expect(response.json()).toMatchObject({ code: 'InvalidCredentials' });
+      expect(response.headers['set-cookie']).toBeUndefined();
+    }
+    expect(appOf().healthyData.stored().length).toBe(before);
+  }, 30_000);
+
+  it('refuses a username for a minute after five failures, with Retry-After', async () => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      expect(
+        (await login({ username: 'throwaway', password: 'wrong wrong wrong' })).statusCode,
+      ).toBe(401);
+    }
+    const refused = await login({ username: 'throwaway', password: 'wrong wrong wrong' });
+    expect(refused.statusCode).toBe(429);
+    expect(refused.headers['retry-after']).toBe('60');
+    expect(refused.json()).toMatchObject({ code: 'TooManyAttempts' });
+    clock += 61;
+    expect((await login({ username: 'throwaway', password: 'wrong wrong wrong' })).statusCode).toBe(
+      401,
+    );
+  }, 60_000);
+});
+
+describe('a session', () => {
+  it('is read with the cookie and with the bearer header, and refused without either', async () => {
+    const cookie = String(
+      (await login({ username: 'admin', password: ADMIN_PASSWORD })).headers['set-cookie'],
+    ).split(';')[0];
+    const byCookie = await appOf().app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { cookie: String(cookie) },
+    });
+    expect(byCookie.statusCode).toBe(200);
+    expect(byCookie.json()).toMatchObject({ user: { username: 'admin' } });
+    const token = await bearerToken('admin', ADMIN_PASSWORD);
+    const byBearer = await appOf().app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(byBearer.statusCode).toBe(200);
+    const anonymous = await appOf().app.inject({ method: 'GET', url: '/api/session' });
+    expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.headers['www-authenticate']).toBe('Bearer');
+    expect(anonymous.json()).toMatchObject({ code: 'Unauthenticated' });
+    const forged = await appOf().app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { authorization: 'Bearer v1.x.y' },
+    });
+    expect(forged.statusCode).toBe(401);
+    expect(forged.headers['set-cookie']).toMatch(/Max-Age=0/);
+  }, 30_000);
+
+  it('names the signed-in user as the actor of an edit, in the provenance and in x-on-behalf-of', async () => {
+    const { app, healthyData } = appOf();
+    const token = await bearerToken('admin', ADMIN_PASSWORD);
+    const me = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/session',
+        headers: { authorization: `Bearer ${token}` },
+      })
+    ).json<{ user: { iri: string } }>();
+    const model = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/models/m1',
+        headers: { authorization: `Bearer ${token}` },
+      })
+    ).json<{
+      version: string;
+      iri: string;
+    }>();
+    const edited = await app.inject({
+      method: 'POST',
+      url: '/api/models/m1/operations',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        operation: {
+          type: 'rename',
+          target: { kind: 'model' },
+          name: 'Renamed by a user',
+          expected: model.version,
+        },
+      },
+    });
+    expect(edited.statusCode).toBe(200);
+    expect(edited.json()).toMatchObject({ lastChange: { by: me.user.iri } });
+    const writes = healthyData.audit().filter((line) => line.route === 'POST /triples/transaction');
+    expect(writes.at(-1)?.onBehalfOf).toBe(me.user.iri);
+    // Without a session nothing edits (workset 4b); the system actor acts outside requests only.
+    const anonymous = await app.inject({
+      method: 'POST',
+      url: '/api/models/m1/operations',
+      payload: {
+        operation: {
+          type: 'rename',
+          target: { kind: 'model' },
+          name: 'Renamed by nobody',
+          expected: edited.json<{ versions: { version: string }[] }>().versions[0]?.version,
+        },
+      },
+    });
+    expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.json()).toMatchObject({ code: 'Unauthenticated' });
+    expect(
+      healthyData
+        .audit()
+        .filter((line) => line.route === 'POST /triples/transaction')
+        .at(-1)?.onBehalfOf,
+    ).toBe(me.user.iri);
+  }, 30_000);
+
+  it('refuses every route without a session, but the health route, the login, and the OpenAPI document', async () => {
+    const { app } = appOf();
+    for (const [method, url] of [
+      ['GET', '/api/models'],
+      ['GET', '/api/metamodel'],
+      ['POST', '/api/models'],
+      ['GET', '/api/models/m1/tree'],
+      ['GET', '/api/templates'],
+    ] as const) {
+      const response = await app.inject({
+        method,
+        url,
+        ...(method === 'POST' ? { payload: { name: 'x' } } : {}),
+      });
+      expect(response.statusCode, `${method} ${url}`).toBe(401);
+      expect(response.headers['www-authenticate']).toBe('Bearer');
+      expect(response.json()).toMatchObject({ code: 'Unauthenticated' });
+    }
+    expect((await app.inject({ method: 'GET', url: '/api/health' })).statusCode).not.toBe(401);
+    expect((await app.inject({ method: 'GET', url: '/api/docs/openapi.json' })).statusCode).toBe(
+      200,
+    );
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/session',
+          payload: { username: 'x', password: 'y' },
+        })
+      ).statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/session',
+          payload: { username: 'x', password: 'y' },
+        })
+      ).json(),
+    ).toMatchObject({ code: 'InvalidCredentials' });
+  }, 30_000);
+
+  it('refuses a cookie-carrying mutation from another origin, and takes one from its own', async () => {
+    const { app } = appOf();
+    const cookie = String(
+      (await login({ username: 'admin', password: ADMIN_PASSWORD })).headers['set-cookie'],
+    ).split(';')[0];
+    const foreign = await app.inject({
+      method: 'POST',
+      url: '/api/session/end-all',
+      headers: { cookie: String(cookie), host: 'web.example', origin: 'https://evil.example' },
+    });
+    expect(foreign.statusCode).toBe(403);
+    expect(foreign.json()).toMatchObject({ code: 'CrossOrigin' });
+    const sameSite = await app.inject({
+      method: 'DELETE',
+      url: '/api/session',
+      headers: { cookie: String(cookie), host: 'web.example', 'sec-fetch-site': 'same-origin' },
+    });
+    expect(sameSite.statusCode).toBe(204);
+    expect(sameSite.headers['set-cookie']).toMatch(/^webarchi_session_test=; .*Max-Age=0/);
+  }, 30_000);
+
+  it('ends everywhere when the user signs out everywhere', async () => {
+    const first = await bearerToken('admin', ADMIN_PASSWORD);
+    const second = await bearerToken('admin', ADMIN_PASSWORD);
+    const ended = await appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/end-all',
+      headers: { authorization: `Bearer ${first}` },
+    });
+    expect(ended.statusCode).toBe(204);
+    appOf().access.authentication.forget(
+      (await appOf().access.store.userByUsername('admin'))?.id ?? '',
+    );
+    const after = await appOf().app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { authorization: `Bearer ${second}` },
+    });
+    expect(after.statusCode).toBe(401);
+    expect(after.json()).toMatchObject({
+      code: 'Unauthenticated',
+      message: 'The session has ended',
+    });
+  }, 30_000);
+});
+
+describe('the password change', () => {
+  it('needs the current password, keeps the policy, and gives this session a new token', async () => {
+    const { app } = appOf();
+    const token = await bearerToken('admin', ADMIN_PASSWORD);
+    const weak = await app.inject({
+      method: 'POST',
+      url: '/api/session/password',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { currentPassword: ADMIN_PASSWORD, newPassword: 'short' },
+    });
+    expect(weak.statusCode).toBe(400);
+    expect(weak.json()).toMatchObject({ code: 'WeakPassword' });
+    const wrong = await app.inject({
+      method: 'POST',
+      url: '/api/session/password',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { currentPassword: 'not it at all', newPassword: 'a brand new password' },
+    });
+    expect(wrong.statusCode).toBe(401);
+    const changed = await app.inject({
+      method: 'POST',
+      url: '/api/session/password',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { currentPassword: ADMIN_PASSWORD, newPassword: 'a brand new password' },
+    });
+    expect(changed.statusCode).toBe(200);
+    const body = changed.json<{ token: string; user: { mustChangePassword: boolean } }>();
+    expect(body.token).toMatch(/^v1\./);
+    expect(body.user.mustChangePassword).toBe(false);
+    // The old token is of the earlier credential version.
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/api/session',
+          headers: { authorization: `Bearer ${token}` },
+        })
+      ).statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/api/session',
+          headers: { authorization: `Bearer ${body.token}` },
+        })
+      ).statusCode,
+    ).toBe(200);
+    // Back, for the other tests.
+    const back = await app.inject({
+      method: 'POST',
+      url: '/api/session/password',
+      headers: { authorization: `Bearer ${body.token}` },
+      payload: { currentPassword: 'a brand new password', newPassword: ADMIN_PASSWORD },
+    });
+    expect(back.statusCode).toBe(200);
+  }, 60_000);
+
+  it('is the one thing a user with a required change may do, besides reading and ending the session', async () => {
+    const { app, access } = appOf();
+    const admin = defined(await access.store.userByUsername('admin'));
+    const user = await access.store.createUser(
+      {
+        username: 'fresh',
+        displayName: 'Fresh',
+        level: 'user',
+        passwordHash: defined(await access.store.credentialOf(admin)).passwordHash,
+        mustChangePassword: true,
+      },
+      admin.iri,
+    );
+    const token = await bearerToken('fresh', ADMIN_PASSWORD);
+    const read = await app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toMatchObject({ user: { username: 'fresh', mustChangePassword: true } });
+    const refused = await app.inject({
+      method: 'GET',
+      url: '/api/models',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ code: 'PasswordChangeRequired' });
+    const changed = await app.inject({
+      method: 'POST',
+      url: '/api/session/password',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { currentPassword: ADMIN_PASSWORD, newPassword: 'fresh and strong password' },
+    });
+    expect(changed.statusCode).toBe(200);
+    const allowed = await app.inject({
+      method: 'GET',
+      url: '/api/models',
+      headers: { authorization: `Bearer ${changed.json<{ token: string }>().token}` },
+    });
+    expect(allowed.statusCode).toBe(200);
+    expect(await access.store.userById(user.id)).toMatchObject({ credentialVersion: 1 });
+  }, 60_000);
+});
+
+describe('the reissue of a token', () => {
+  it('comes with a mutation after a day of use, as a cookie or in x-webarchi-session, never with a read', async () => {
+    const { app } = appOf();
+    const token = await bearerToken('admin', ADMIN_PASSWORD);
+    clock += 24 * 3600 + 1;
+    const read = await app.inject({
+      method: 'GET',
+      url: '/api/models',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.headers[SESSION_HEADER]).toBeUndefined();
+    const own = await app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(own.headers[SESSION_HEADER]).toMatch(/^v1\./);
+    const model = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/models/m1',
+        headers: { authorization: `Bearer ${token}` },
+      })
+    ).json<{
+      version: string;
+    }>();
+    const edited = await app.inject({
+      method: 'POST',
+      url: '/api/models/m1/operations',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        operation: {
+          type: 'rename',
+          target: { kind: 'model' },
+          name: 'Renamed again',
+          expected: model.version,
+        },
+      },
+    });
+    expect(edited.statusCode).toBe(200);
+    expect(edited.headers[SESSION_HEADER]).toMatch(/^v1\./);
+    expect(edited.headers[SESSION_HEADER]).not.toBe(token);
+  }, 30_000);
+});
+
+describe('the stored triples of a login', () => {
+  it('never include a password: the hash only', () => {
+    const stored = appOf().healthyData.stored();
+    expect(stored.some((item) => JSON.stringify(item.triple).includes(ADMIN_PASSWORD))).toBe(false);
+    expect(stored.some((item) => item.triple.predicate === ACC_TERMS.passwordHash)).toBe(true);
+    expect(stored.some((item) => item.triple.predicate === RDF_TERMS.lastChangedBy)).toBe(true);
+  });
+});
+
+describe('the session routes and the reissue (the review of pull request B)', () => {
+  /** A user of these tests alone, with the admin's password, so that the admin's stays. */
+  async function reissuedUser(username: string): Promise<void> {
+    const { access } = appOf();
+    const admin = defined(await access.store.userByUsername('admin'));
+    await access.store.createUser(
+      {
+        username,
+        displayName: username,
+        level: 'user',
+        passwordHash: defined(await access.store.credentialOf(admin)).passwordHash,
+        mustChangePassword: false,
+      },
+      admin.iri,
+    );
+  }
+  const cookieOf = (response: { headers: Record<string, unknown> }) =>
+    String(response.headers['set-cookie']).split(';')[0] ?? '';
+  const setCookies = (response: { headers: Record<string, unknown> }): string[] => {
+    const header = response.headers['set-cookie'] as string | readonly string[] | undefined;
+    return header === undefined ? [] : typeof header === 'string' ? [header] : [...header];
+  };
+  const sameSite = { host: 'web.example', 'sec-fetch-site': 'same-origin' };
+
+  it('clears the cookie on a sign-out after a day of use, without a second one', async () => {
+    await reissuedUser('leaving');
+    const cookie = cookieOf(await login({ username: 'leaving', password: ADMIN_PASSWORD }));
+    clock += 24 * 3600 + 1;
+    const out = await appOf().app.inject({
+      method: 'DELETE',
+      url: '/api/session',
+      headers: { cookie, ...sameSite },
+    });
+    expect(out.statusCode).toBe(204);
+    const cookies = setCookies(out);
+    expect(cookies).toHaveLength(1);
+    expect(cookies[0]).toMatch(/Max-Age=0/);
+    expect(cookies[0]).not.toMatch(/=v1\./);
+  }, 30_000);
+
+  it('sets one cookie of the new credential version on a password change after a day of use', async () => {
+    await reissuedUser('changing');
+    const cookie = cookieOf(await login({ username: 'changing', password: ADMIN_PASSWORD }));
+    clock += 24 * 3600 + 1;
+    const changed = await appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/password',
+      headers: { cookie, ...sameSite },
+      payload: { currentPassword: ADMIN_PASSWORD, newPassword: 'a changed strong password' },
+    });
+    expect(changed.statusCode).toBe(200);
+    const cookies = setCookies(changed);
+    expect(cookies).toHaveLength(1);
+    const next = cookies[0]?.split(';')[0] ?? '';
+    expect(next).toMatch(/=v1\./);
+    const read = await appOf().app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { cookie: next },
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toMatchObject({ user: { username: 'changing' } });
+  }, 30_000);
+
+  it('gives a bearer client the new token in the body only, never a stale one in the header', async () => {
+    await reissuedUser('bearing');
+    const token = await bearerToken('bearing', ADMIN_PASSWORD);
+    clock += 24 * 3600 + 1;
+    const changed = await appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/password',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { currentPassword: ADMIN_PASSWORD, newPassword: 'another strong password' },
+    });
+    expect(changed.statusCode).toBe(200);
+    expect(changed.headers[SESSION_HEADER]).toBeUndefined();
+    const ended = await appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/end-all',
+      headers: { authorization: `Bearer ${changed.json<{ token: string }>().token}` },
+    });
+    expect(ended.statusCode).toBe(204);
+    expect(ended.headers[SESSION_HEADER]).toBeUndefined();
+    // The route clears the cookie for every carrier; nothing sets one after it.
+    expect(setCookies(ended).map((cookie) => cookie.includes('Max-Age=0'))).toEqual([true]);
+  }, 30_000);
+});
+
+describe('a public route with a token it cannot use (the review of pull request B)', () => {
+  it('signs in despite a stale token, and answers the health route', async () => {
+    const { app } = appOf();
+    const stale = await login(
+      { username: 'admin', password: ADMIN_PASSWORD, bearer: true },
+      { authorization: 'Bearer v1.x.y' },
+    );
+    expect(stale.statusCode).toBe(200);
+    const health = await app.inject({
+      method: 'GET',
+      url: '/api/health',
+      headers: { cookie: 'webarchi_session_test=v1.not.valid' },
+    });
+    expect(health.statusCode).toBe(200);
+    // A route that needs the session still refuses it, with the cookie cleared.
+    const refused = await app.inject({
+      method: 'GET',
+      url: '/api/models',
+      headers: { cookie: 'webarchi_session_test=v1.not.valid' },
+    });
+    expect(refused.statusCode).toBe(401);
+    expect(refused.headers['set-cookie']).toMatch(/Max-Age=0/);
+  }, 30_000);
+});
+
+describe('parallel login attempts (the review of pull request B)', () => {
+  it('count towards the limit while they are under way', async () => {
+    const { app } = appOf();
+    const attempts = await Promise.all(
+      Array.from({ length: 7 }, () =>
+        app.inject({
+          method: 'POST',
+          url: '/api/session',
+          payload: { username: 'parallel', password: 'not the password' },
+        }),
+      ),
+    );
+    const statuses = attempts.map((response) => response.statusCode).sort();
+    expect(statuses.filter((status) => status === 401)).toHaveLength(5);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(2);
+    const refused = attempts.find((response) => response.statusCode === 429);
+    expect(Number(refused?.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+  }, 60_000);
+});

@@ -6,16 +6,19 @@ import type { DataFactory, Quad } from '@rdfjs/types';
 import { DataFactory as N3DataFactory, Parser } from 'n3';
 
 /**
- * The asset files in installation order, relative to `assets/`, with the shapes last. All of them
- * come from `pnpm generate:metamodel`.
+ * The asset files in installation order, relative to `assets/`, with the shapes last. Those under
+ * `generated/` come from `pnpm generate:metamodel`; the access vocabulary and its shapes
+ * (ADR-0016) are written by hand, as nothing of them derives from Archi.
  */
 export const SEMANTIC_ASSETS = [
   'generated/modelling.ttl',
   'generated/archimate.ttl',
   'generated/relationship-rules.ttl',
   'generated/viewpoints.ttl',
+  'access.ttl',
   'generated/archimate-shapes.ttl',
   'generated/modelling-shapes.ttl',
+  'access-shapes.ttl',
 ] as const;
 
 export type SemanticAsset = (typeof SEMANTIC_ASSETS)[number];

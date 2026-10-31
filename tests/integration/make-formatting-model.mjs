@@ -10,8 +10,11 @@
 // WEBARCHI_SMOKE_APP_API_URL points it elsewhere (default http://localhost:3201).
 
 import { readFileSync, writeFileSync } from 'node:fs';
+import { installSession } from '../../scripts/lib/app-api-session.mjs';
 
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
+// Every call to the app-api carries the smoke stack's admin session (ADR-0016; the helper).
+installSession({ appApiUrl: APP_API_URL });
 const FOLDER = new URL('../../packages/notation/test/fixtures/formatting/', import.meta.url);
 const BASE = new URL('formatting-base.archimate', FOLDER);
 const OUTPUT = new URL('formatting.archimate', FOLDER);

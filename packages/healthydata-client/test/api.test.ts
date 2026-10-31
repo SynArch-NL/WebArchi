@@ -164,7 +164,7 @@ describe('allPages', () => {
 });
 
 describe('the headers of every call', () => {
-  async function headersOf(options: { onBehalfOf?: string }) {
+  async function headersOf(options: { onBehalfOf?: string | (() => string | undefined) }) {
     const seen: Request[] = [];
     const api = createHealthyDataApi({
       baseUrl: 'http://healthydata.test:3000',
@@ -210,6 +210,32 @@ describe('the headers of every call', () => {
       expect(call.authorization).toBeNull();
       expect(call.onBehalfOf).toBeNull();
     }
+  });
+
+  it('ask a function for the actor at every call, and send no header when it names none', async () => {
+    const actors = [
+      'https://synarch.nl/id/user/one',
+      undefined,
+      'https://synarch.nl/id/user/two',
+      undefined,
+    ];
+    let call = 0;
+    const calls = await headersOf({ onBehalfOf: () => actors[call++] });
+    expect(calls.map((seen) => seen.onBehalfOf)).toEqual([
+      'https://synarch.nl/id/user/one',
+      null,
+      'https://synarch.nl/id/user/two',
+      null,
+    ]);
+  });
+
+  it('refuse an actor beyond HealthyData limits from the function at the call', async () => {
+    const api = createHealthyDataApi({
+      baseUrl: 'http://healthydata.test:3000',
+      fetch: () => Promise.resolve(json({ status: 'ok' })),
+      onBehalfOf: () => 'line\nbreak',
+    });
+    await expect(api.GET('/health')).rejects.toThrow(/x-on-behalf-of/);
   });
 
   it('refuse an x-on-behalf-of beyond HealthyData limits before any call', () => {

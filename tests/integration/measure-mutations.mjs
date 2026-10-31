@@ -22,8 +22,11 @@ import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-
 import { isSubtypeOf } from '../../packages/core/src/index.ts';
 import { buildLargeModel } from '../../packages/core/testing/index.ts';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
+import { installSession } from '../../scripts/lib/app-api-session.mjs';
 
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
+// Every call to the app-api carries the smoke stack's admin session (ADR-0016; the helper).
+installSession({ appApiUrl: APP_API_URL });
 const IMPORT_TIMEOUT_MS = 330_000;
 const WRITE_TIMEOUT_MS = 180_000;
 /** The editor's mutation budget (ADR-0010, development plan). */

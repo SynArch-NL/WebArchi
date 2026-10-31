@@ -32,11 +32,16 @@ export type BuildEdit = (expected: Expected, selected: Selected) => Operation | 
  * version of the first, as the panel read it.
  */
 export function useEditSelection() {
-  const { modelId, selection } = useWorkbench();
+  const { t } = useTranslation();
+  const { modelId, selection, canEdit } = useWorkbench();
   const client = useQueryClient();
-  const { run, report } = useEditing();
+  const { run, report, notice } = useEditing();
   return useCallback(
     (label: string, version: string, build: BuildEdit) => {
+      if (!canEdit) {
+        notice(t('workbench.readOnly'));
+        return;
+      }
       // The objects that an operation can name, in the order of the selection.
       const objects = selection.filter((each) => targetOf(each) !== undefined);
       const [first] = objects;
@@ -76,7 +81,7 @@ export function useEditSelection() {
         },
       );
     },
-    [modelId, client, selection, run, report],
+    [modelId, client, selection, run, report, canEdit, notice, t],
   );
 }
 

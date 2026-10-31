@@ -4,6 +4,13 @@
   padding: 40px 16px;
 }
 
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
 .header h1 {
   margin: 16px 0 4px;
   font-size: 2rem;
@@ -128,6 +135,12 @@
   color: var(--color-error);
 }
 
+.notice {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--color-selection);
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -155,6 +168,12 @@
   display: flex;
   gap: 16px;
   justify-content: flex-end;
+}
+
+/* A model a grant administrator sees without a grant: its content is out of reach (ADR-0016). */
+.noAccess th,
+.noAccess td {
+  color: var(--color-muted);
 }
 
 .hidden {

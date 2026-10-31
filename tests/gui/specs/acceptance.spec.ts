@@ -20,9 +20,11 @@ import {
 } from '@playwright/test';
 
 import {
+  closeFolders,
   deleteModel,
   exportPassesTheChecker,
   importArchisurance,
+  MUTATION_HEADERS,
   openFolders,
   openModel,
   propertiesTab,
@@ -324,6 +326,8 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   await editor.fill('Broker');
   await editor.press('Enter');
   await expect(figureIn(page, 'Broker')).toBeVisible();
+  // The Business folder's own elements come after its open Actors folder, beyond the rendered rows.
+  await closeFolders(page, ['Actors', 3]);
   await expect(treeRow(page, 'Broker', 3)).toBeVisible();
 
   // Delete from the view, undo it, and redo it; then undo the rename too.
@@ -775,6 +779,7 @@ test('two sessions change the same specialization: the later Change Specializati
   request,
 }) => {
   const created = await request.post(`/api/models/${modelId}/operations`, {
+    headers: MUTATION_HEADERS,
     data: {
       operation: {
         type: 'createProfile',

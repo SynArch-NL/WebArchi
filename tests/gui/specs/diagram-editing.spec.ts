@@ -4,6 +4,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import {
+  closeFolders,
   deleteModel,
   figure,
   importArchisurance,
@@ -374,7 +375,9 @@ test('renames in place with F2 and on a new element from the palette, and opens 
   await editor.fill('Agent');
   await editor.press('Enter');
   await expect(figure(page, LAYERED, 'Agent')).toBeVisible();
-  // A new element goes to the top-level folder of its class (the Business folder itself).
+  // A new element goes to the top-level folder of its class (the Business folder itself), whose
+  // own elements come after its open Actors folder, beyond the rendered rows.
+  await closeFolders(page, ['Actors', 3]);
   await expect(treeRow(page, 'Agent', 3)).toBeVisible();
 
   // A double click beside the label shows the Properties; Escape leaves an editor without a change.

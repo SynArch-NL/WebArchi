@@ -65,6 +65,7 @@ import {
 import styles from './ModelTree.module.css';
 import {
   menuProfiles,
+  refusedTreeAction,
   treeMenu,
   type MenuItemState,
   type MenuProfile,
@@ -72,6 +73,7 @@ import {
   type NewIn,
   type TreeActionId,
 } from './treeMenu.ts';
+import { useEditing } from '../../editing/EditingContext.tsx';
 
 export const ROW_HEIGHT = 22;
 const INDENT = 16;
@@ -436,7 +438,8 @@ export function TreeRows({
   initialRename,
 }: TreeRowsProps) {
   const { t } = useTranslation();
-  const { modelId, activeView, showPanel } = useWorkbench();
+  const { modelId, activeView, showPanel, canEdit, isOwner } = useWorkbench();
+  const { notice } = useEditing();
   const client = useQueryClient();
   const model = useModel(modelId);
   const profiles: readonly MenuProfile[] = menuProfiles(modelId, model.data?.profiles);
@@ -545,6 +548,12 @@ export function TreeRows({
 
   const act = (action: TreeActionId) => {
     const selection = selectedItems();
+    // A reader changes nothing, an owner alone saves a template (ADR-0016): the same rule that
+    // hides the entries from the menu, for the keys that reach the actions directly.
+    if (refusedTreeAction(action, { canEdit, isOwner })) {
+      notice(t('workbench.readOnly'));
+      return;
+    }
     if (action.startsWith('new:')) {
       const target = newPlace();
       if (target !== undefined) {
@@ -851,6 +860,8 @@ export function TreeRows({
           label={t('workbench.tree.menu')}
           entries={treeMenu(menuState, t, newPlace()?.place, {
             canPaste: pasteTarget() !== undefined,
+            canEdit,
+            isOwner,
           })}
           at={menuAt}
           icon={(type) => <MenuIcon icon={type} />}

@@ -21,6 +21,18 @@ export const ThumbnailParams = Type.Object({
 });
 export type ThumbnailParams = Static<typeof ThumbnailParams>;
 
+/** The caller's standing on a template (ADR-0016, decision 5.16). */
+export const TemplateAccess = Type.Object(
+  {
+    owner: Type.Boolean({ description: 'Whether the caller owns the template.' }),
+    manage: Type.Boolean({
+      description: 'Whether the caller administers its grants: the owner or a grant administrator.',
+    }),
+  },
+  { description: "The caller's standing on the template." },
+);
+export type TemplateAccess = Static<typeof TemplateAccess>;
+
 export const TemplateSummary = Type.Object({
   id: Type.String(),
   iri: Type.String(),
@@ -37,6 +49,7 @@ export const TemplateSummary = Type.Object({
   ),
   source: Type.Optional(Type.String({ description: 'The name of the file it came from.' })),
   createdAt: Type.Optional(Type.String({ format: 'date-time' })),
+  access: TemplateAccess,
 });
 export type TemplateSummary = Static<typeof TemplateSummary>;
 

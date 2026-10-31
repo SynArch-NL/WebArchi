@@ -13,6 +13,7 @@ import {
   propertiesTab,
   treeRow,
   viewCanvas,
+  MUTATION_HEADERS,
 } from '../support.ts';
 
 /** An actor and two roles of Archisurance (Client, Customer, Insurant). */
@@ -41,6 +42,7 @@ async function withProperties(request: APIRequestContext, modelId: string): Prom
     });
   }
   const response = await request.post(`/api/models/${modelId}/operations`, {
+    headers: MUTATION_HEADERS,
     data: { operation: { type: 'compound', operations } },
   });
   expect(response.status()).toBe(200);

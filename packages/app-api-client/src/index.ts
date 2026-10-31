@@ -89,6 +89,35 @@ export type CopySnapshot = Json<
 export type Relation = RelationsResponse['items'][number];
 export type ViewRef = ConceptViewsResponse['items'][number];
 export type HealthResponse = GetResponse<'/api/health'>;
+/** The session of the signed-in user, as `GET /api/session` and the login answer it (ADR-0016). */
+export type SessionResponse = GetResponse<'/api/session'>;
+export type SessionUser = SessionResponse['user'];
+/** The grants on a model, as `GET /api/models/{modelId}/access` answers them (ADR-0016). */
+export type AccessList = GetResponse<'/api/models/{modelId}/access'>;
+export type GrantRecord = AccessList['items'][number];
+export type GrantRole = GrantRecord['role'];
+/** The directory of users, as `GET /api/users` answers it to every signed-in user. */
+export type Directory = GetResponse<'/api/users'>;
+export type DirectoryEntry = Directory['items'][number];
+
+type UsersRoute = paths['/api/users']['post'];
+type UserRoute = paths['/api/users/{userId}'];
+
+/** A user as an admin sees it (ADR-0016), with the models it owns on `GET /api/users/{userId}`. */
+export type UserRecord = GetResponse<'/api/users/{userId}'>;
+export type UserLevel = UserRecord['level'];
+/** A new user: the username, the names, the level, and a password or none (then one is generated). */
+export type NewUserRequest = NonNullable<UsersRoute['requestBody']>['content']['application/json'];
+/** A created user, or one with a password set, with the generated password when there is one. */
+export type UserWithPassword = Json<UsersRoute['responses'][201]>;
+export type UserPatch = NonNullable<
+  UserRoute['patch']['requestBody']
+>['content']['application/json'];
+export type PasswordSetRequest = NonNullable<
+  paths['/api/users/{userId}/password']['post']['requestBody']
+>['content']['application/json'];
+/** The count of orphan grants that `POST /api/access/cleanup` removed. */
+export type CleanupResponse = Json<paths['/api/access/cleanup']['post']['responses'][200]>;
 
 /** The error shape of the app-api (development agreements §7). */
 export interface ErrorBody {

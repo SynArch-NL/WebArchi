@@ -1,0 +1,233 @@
+// The authentication of every request (ADR-0016): the session token from the cookie or the bearer
+// header, verified and matched against the user as stored (the user and its credential's flag are
+// cached for 30 s per instance), the request's actor set for the provenance and `x-on-behalf-of`,
+// the Origin of a cookie-carrying mutation checked, and the forced password change enforced. A
+// request without a session is refused on every route but the ones declared public (authorization.ts).
+
+import type { FastifyReply, FastifyRequest } from 'fastify';
+
+import { errorBody } from '../errors.ts';
+import { setActor } from './actor-context.ts';
+import { isPublic } from './requirement.ts';
+import { clearedSessionCookie, readCookie, sessionCookie, type CookieSettings } from './cookies.ts';
+import {
+  isReissueDue,
+  reissueToken,
+  verifyToken,
+  type SessionClaims,
+  type SessionKeys,
+} from './session-token.ts';
+import type { AccessStore, User } from './store.ts';
+
+/** How long a user record serves requests before it is read again. */
+export const USER_CACHE_SECONDS = 30;
+
+/** The header that carries a reissued token to a bearer client; exposed through CORS. */
+export const SESSION_HEADER = 'x-webarchi-session';
+
+/** What a request knows of its user once authenticated. */
+export interface Session {
+  readonly user: User;
+  readonly mustChangePassword: boolean;
+  readonly claims: SessionClaims;
+  readonly carrier: 'cookie' | 'bearer';
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** The signed-in user of the request, or `undefined` for an anonymous one. */
+    session: Session | undefined;
+  }
+}
+
+export interface AuthenticationOptions {
+  readonly store: Pick<AccessStore, 'userById' | 'credentialOf'>;
+  readonly keys: SessionKeys;
+  readonly cookie: CookieSettings;
+  /** Seconds since the epoch. */
+  readonly now?: () => number;
+}
+
+interface CachedUser {
+  readonly user: User | undefined;
+  readonly mustChangePassword: boolean;
+  readonly until: number;
+}
+
+export interface Authentication {
+  /** Reads and verifies the request's token, sets the user and the actor; answers 401 or 403. */
+  authenticate(request: FastifyRequest, reply: FastifyReply): Promise<void>;
+  /** Hands a reissued token to the client when its token is due, on the routes that reissue. */
+  reissue(request: FastifyRequest, reply: FastifyReply): void;
+  /** Sets the cookie of a new session; a bearer client takes the token from the body instead. */
+  grant(reply: FastifyReply, claims: SessionClaims, token: string): void;
+  /** Ends the cookie session. */
+  revoke(reply: FastifyReply): void;
+  /** Forgets a cached user, after a write that changed it or its credential. */
+  forget(userId: string): void;
+}
+
+/** The routes a user with a required password change may still call. */
+export function allowedWithPasswordChange(method: string, url: string): boolean {
+  const path = url.split('?')[0];
+  return (
+    path === '/api/session/password' ||
+    (path === '/api/session' && (method === 'GET' || method === 'DELETE')) ||
+    path === '/api/health'
+  );
+}
+
+export function createAuthentication(options: AuthenticationOptions): Authentication {
+  const now = options.now ?? (() => Math.floor(Date.now() / 1000));
+  const cache = new Map<string, CachedUser>();
+
+  async function cachedUser(userId: string): Promise<CachedUser> {
+    const at = now();
+    const cached = cache.get(userId);
+    if (cached !== undefined && cached.until > at) {
+      return cached;
+    }
+    const user = await options.store.userById(userId);
+    const credential = user === undefined ? undefined : await options.store.credentialOf(user);
+    const entry: CachedUser = {
+      user,
+      mustChangePassword: credential?.mustChangePassword ?? false,
+      until: at + USER_CACHE_SECONDS,
+    };
+    cache.set(userId, entry);
+    return entry;
+  }
+
+  function tokenOf(
+    request: FastifyRequest,
+  ): { token: string; carrier: 'cookie' | 'bearer' } | undefined {
+    const authorization = request.headers.authorization;
+    if (typeof authorization === 'string' && /^Bearer\s+\S+$/i.test(authorization)) {
+      return { token: authorization.replace(/^Bearer\s+/i, ''), carrier: 'bearer' };
+    }
+    const cookie = readCookie(request.headers.cookie, options.cookie.name);
+    return cookie === undefined ? undefined : { token: cookie, carrier: 'cookie' };
+  }
+
+  async function unauthenticated(request: FastifyRequest, reply: FastifyReply, message: string) {
+    await reply
+      .code(401)
+      .header('www-authenticate', 'Bearer')
+      .header('set-cookie', clearedSessionCookie(options.cookie))
+      .send(errorBody(request, 401, message, 'Unauthenticated'));
+  }
+
+  return {
+    async authenticate(request, reply) {
+      request.session = undefined;
+      const found = tokenOf(request);
+      if (found === undefined) {
+        if (!isPublic(request)) {
+          await reply
+            .code(401)
+            .header('www-authenticate', 'Bearer')
+            .send(errorBody(request, 401, 'Sign in first', 'Unauthenticated'));
+        }
+        return;
+      }
+      // A public route (the login, the health route, the OpenAPI document) takes a token it cannot
+      // use for no token: a stale cookie must not keep a user from signing in again, and a route
+      // that needs no session refuses nobody for one that ended; the next route that needs the
+      // session clears the cookie.
+      const stale = isPublic(request);
+      const verified = verifyToken(options.keys, found.token, now());
+      if ('problem' in verified) {
+        if (stale) {
+          return;
+        }
+        await unauthenticated(
+          request,
+          reply,
+          verified.problem === 'Expired'
+            ? 'The session has expired'
+            : 'The session token is not valid',
+        );
+        return;
+      }
+      const { user, mustChangePassword } = await cachedUser(verified.claims.userId);
+      if (
+        user === undefined ||
+        user.deletedAt !== undefined ||
+        !user.enabled ||
+        user.credentialVersion !== verified.claims.credentialVersion
+      ) {
+        if (!stale) {
+          await unauthenticated(request, reply, 'The session has ended');
+        }
+        return;
+      }
+      // A cookie rides along with every same-site request, another port of this host included,
+      // so a mutation with it must come from the web's own origin (ADR-0016).
+      if (found.carrier === 'cookie' && !['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
+        const origin = request.headers.origin;
+        const own = `${request.protocol}://${request.host}`;
+        const sameOrigin =
+          origin === own ||
+          (origin === undefined && request.headers['sec-fetch-site'] === 'same-origin');
+        if (!sameOrigin) {
+          await reply
+            .code(403)
+            .send(
+              errorBody(
+                request,
+                403,
+                `A request with the session cookie must come from ${own}`,
+                'CrossOrigin',
+              ),
+            );
+          return;
+        }
+      }
+      request.session = {
+        user,
+        mustChangePassword,
+        claims: verified.claims,
+        carrier: found.carrier,
+      };
+      setActor(user.iri);
+      if (mustChangePassword && !allowedWithPasswordChange(request.method, request.url)) {
+        await reply
+          .code(403)
+          .send(
+            errorBody(request, 403, 'The password must be changed first', 'PasswordChangeRequired'),
+          );
+      }
+    },
+
+    reissue(request, reply) {
+      const session = request.session;
+      if (session === undefined || !isReissueDue(session.claims, now())) {
+        return;
+      }
+      const { token, claims } = reissueToken(options.keys, session.claims, now());
+      if (session.carrier === 'cookie') {
+        void reply.header(
+          'set-cookie',
+          sessionCookie(options.cookie, token, claims.expiresAt - now()),
+        );
+      } else {
+        void reply.header(SESSION_HEADER, token);
+      }
+    },
+
+    grant(reply, claims, token) {
+      void reply.header(
+        'set-cookie',
+        sessionCookie(options.cookie, token, claims.expiresAt - now()),
+      );
+    },
+
+    revoke(reply) {
+      void reply.header('set-cookie', clearedSessionCookie(options.cookie));
+    },
+
+    forget(userId) {
+      cache.delete(userId);
+    },
+  };
+}

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test } from '@playwright/test';
 
-import { DEMO_MODEL, deleteModel } from '../support.ts';
+import { MUTATION_HEADERS, DEMO_MODEL, deleteModel } from '../support.ts';
 
 const KITCHEN_SINK = new URL(
   '../../../packages/archimate-io/test/fixtures/kitchen-sink/kitchen-sink.saved.archimate',
@@ -84,7 +84,7 @@ test('creates an empty model, renames it in its workbench, and deletes it from t
     const response = await request.get('/api/models');
     const { items } = (await response.json()) as { items: { id: string; name: string }[] };
     for (const model of items.filter((each) => each.name === name || each.name === '(new model)')) {
-      await request.delete(`/api/models/${model.id}`);
+      await request.delete(`/api/models/${model.id}`, { headers: MUTATION_HEADERS });
     }
   }
 });

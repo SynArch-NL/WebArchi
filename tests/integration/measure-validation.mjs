@@ -18,8 +18,11 @@ import { buildLargeModel } from '../../packages/core/testing/index.ts';
 import { DEMO_MODEL_ID } from '../../packages/semantic-install/src/index.ts';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
 import { reportedCalls } from './read-smoke.mjs';
+import { installSession } from '../../scripts/lib/app-api-session.mjs';
 
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
+// Every call to the app-api carries the smoke stack's admin session (ADR-0016; the helper).
+installSession({ appApiUrl: APP_API_URL });
 const TIMES = Number(process.env.WEBARCHI_VALIDATION_TIMES ?? 5);
 const IMPORT_TIMEOUT_MS = 330_000;
 const READ_TIMEOUT_MS = 30_000;

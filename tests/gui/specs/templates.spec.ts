@@ -12,6 +12,7 @@ import {
   importArchisurance,
   openModel,
   treeRow,
+  MUTATION_HEADERS,
 } from '../support.ts';
 
 interface Template {
@@ -106,7 +107,9 @@ test('saves a model as a template with thumbnails, and creates a model from it',
     await exportPassesTheChecker(request, created);
   } finally {
     for (const template of await templatesNamed(request, prefix)) {
-      const response = await request.delete(`/api/templates/${template.id}`);
+      const response = await request.delete(`/api/templates/${template.id}`, {
+        headers: MUTATION_HEADERS,
+      });
       expect(response.status()).toBe(204);
     }
     if (created !== undefined) {

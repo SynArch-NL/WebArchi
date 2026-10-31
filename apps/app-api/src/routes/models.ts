@@ -1,5 +1,7 @@
 import { DUBLIN_CORE_TERMS, type DublinCoreTerm } from '@webarchi/exchange';
 
+import { FULL_ACCESS, accessResponse, isGrantAdministrator } from '../access/authorization.ts';
+import type { GrantStore } from '../access/grants.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, errorBody } from '../errors.ts';
 import {
@@ -8,7 +10,7 @@ import {
   type ModelCatalogErrorCode,
   type ModelSummary as StoredModelSummary,
 } from '../models/catalog.ts';
-import type { ModelSummary } from '../models/contract.ts';
+import type { ModelAccess, ModelSummary } from '../models/contract.ts';
 import {
   ModelCreateRequest,
   ModelExportErrorResponse,
@@ -39,6 +41,8 @@ export interface ModelRouteDependencies {
   readonly templates: Pick<TemplateService, 'newModel'>;
   /** The largest `.archimate` file that an import accepts, in bytes. */
   readonly importMaxBytes: number;
+  /** The grants, for the list per caller (ADR-0016); without them every model is listed as owned. */
+  readonly access?: { readonly grants: Pick<GrantStore, 'grantsOfUser'> };
 }
 
 /**
@@ -95,11 +99,15 @@ function exportMetadata(query: ModelExportQuery): Partial<Record<DublinCoreTerm,
 }
 
 /** A summary in the contract's form: absent provenance is left out. */
-function toSummaryResponse({ source, importedAt, ...rest }: StoredModelSummary): ModelSummary {
+function toSummaryResponse(
+  { source, importedAt, ...rest }: StoredModelSummary,
+  access: ModelAccess,
+): ModelSummary {
   return {
     ...rest,
     ...(source === undefined ? {} : { source }),
     ...(importedAt === undefined ? {} : { importedAt }),
+    access,
   };
 }
 
@@ -108,8 +116,11 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     '/api/models',
     {
       schema: {
+        'x-access': { signedIn: true },
         summary: 'The stored models',
-        description: 'The models under the base IRI of this installation, with their provenance.',
+        description:
+          "The models the caller may read, with their provenance and the caller's role; a grant " +
+          'administrator sees every model, with role null where they hold no grant (ADR-0016).',
         tags: ['models'],
         response: { 200: ModelListResponse, 503: ErrorResponse },
       },
@@ -117,7 +128,34 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     async (request, reply) => {
       try {
         const items = await deps.catalog.list();
-        const response: ModelListResponse = { items: items.map(toSummaryResponse) };
+        const session = request.session;
+        if (deps.access === undefined || session === undefined) {
+          const response: ModelListResponse = {
+            items: items.map((item) => toSummaryResponse(item, accessResponse(FULL_ACCESS))),
+          };
+          return response;
+        }
+        const roles = new Map(
+          (await deps.access.grants.grantsOfUser(session.user.iri)).map((grant) => [
+            grant.model,
+            grant.role,
+          ]),
+        );
+        const administrator = isGrantAdministrator(session.user.level);
+        const response: ModelListResponse = {
+          items: items.flatMap((item) => {
+            const role = roles.get(item.iri);
+            if (role === undefined && !administrator) {
+              return [];
+            }
+            return [
+              toSummaryResponse(item, {
+                role: role ?? null,
+                manage: role === 'owner' || administrator,
+              }),
+            ];
+          }),
+        };
         return response;
       } catch (error: unknown) {
         if (error instanceof ModelCatalogError) {
@@ -132,6 +170,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     '/api/models/:modelId/export',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: 'Export a stored model as an .archimate file, an Open Exchange file, or CSV',
         description:
           'Reads the model from HealthyData and writes it as Archi saves it; with ' +
@@ -216,6 +255,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     '/api/models/:modelId/validation',
     {
       schema: {
+        'x-access': { model: 'reader' },
         summary: "Validate a stored model with the checks of Archi's Validator",
         description:
           'Reads the whole model, as the export does, and answers the issues of the asked ' +
@@ -270,6 +310,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     '/api/models',
     {
       schema: {
+        'x-access': { signedIn: true },
         summary: 'Create a new model, empty or from a template',
         description:
           'Stores a new model as Archi creates one (EditorModelManager.createNewModel): the given ' +
@@ -348,6 +389,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     {
       bodyLimit: deps.importMaxBytes,
       schema: {
+        'x-access': { signedIn: true },
         summary: 'Import an .archimate file, an Open Exchange file, or a template as a new model',
         description:
           'The body is the file (`application/octet-stream`): an .archimate file as Archi saves ' +
