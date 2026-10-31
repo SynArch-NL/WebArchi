@@ -1,0 +1,248 @@
+# The access vocabulary of WebArchi (ADR-0016; docs/end-user-authentication-plan.md, section 2.3):
+# end users, their local credentials and external identities, the grants that give a user a role
+# on a model, and the registry that every write of users and grants touches. Application data of
+# WebArchi in OneDB, which HealthyData stores and validates without interpreting it (HealthyData's
+# ADR 0001, decision 3). Written by hand: nothing of it derives from Archi, which has no users.
+# Installed with the other semantic assets (packages/semantic-install/src/assets.ts).
+
+@prefix acc: <https://synarch.nl/ns/access#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix mdl: <https://synarch.nl/ns/modelling#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://synarch.nl/ns/access>
+    a owl:Ontology ;
+    rdfs:label "Access" ;
+    rdfs:comment "End users of WebArchi, their credentials and identities, their levels, and the grants that give them a role on a model (ADR-0016). Application data; HealthyData does not interpret it." .
+
+# Classes
+
+acc:User
+    a owl:Class ;
+    rdfs:label "User" ;
+    rdfs:comment "A person who signs in. The subject of every grant and the actor of every change (mdl:lastChangedBy). A deleted user stays as a tombstone (acc:deletedAt) so that the provenance keeps its names." .
+
+acc:LocalCredential
+    a owl:Class ;
+    rdfs:label "Local credential" ;
+    rdfs:comment "The password of a user, as its scrypt hash; at most one per user." .
+
+acc:ExternalIdentity
+    a owl:Class ;
+    rdfs:label "External identity" ;
+    rdfs:comment "An identity at an OpenID Connect provider (issuer and subject) linked to a user; any number per user (iteration 20b)." .
+
+acc:Grant
+    a owl:Class ;
+    rdfs:label "Grant" ;
+    rdfs:comment "A role of one user on one model: owner, editor, or reader. Outside the model's scope, without mdl:model, so that the mapping, the export, and the listing never see it." .
+
+acc:Registry
+    a owl:Class ;
+    rdfs:label "Registry" ;
+    rdfs:comment "The one resource that every transactional write of users and grants replaces, so that concurrent writes collide and uniqueness holds (ADR-0016)." .
+
+# Value lists
+
+acc:Level
+    a owl:Class, skos:ConceptScheme ;
+    rdfs:label "Level" ;
+    rdfs:comment "What a user may administer: admin (users and grants), model admin (grants), user (nothing beyond their own grants). A level gives no right on a model's content; that is a grant. The concepts carry the scheme's name (acc:Level-user), so that none shares an IRI with a predicate (acc:user)." .
+
+acc:Level-admin
+    a acc:Level, skos:Concept ;
+    skos:inScheme acc:Level ;
+    skos:notation "admin" ;
+    rdfs:label "Admin" .
+
+acc:Level-modelAdmin
+    a acc:Level, skos:Concept ;
+    skos:inScheme acc:Level ;
+    skos:notation "model-admin" ;
+    rdfs:label "Model admin" .
+
+acc:Level-user
+    a acc:Level, skos:Concept ;
+    skos:inScheme acc:Level ;
+    skos:notation "user" ;
+    rdfs:label "User" .
+
+acc:Role
+    a owl:Class, skos:ConceptScheme ;
+    rdfs:label "Role" ;
+    rdfs:comment "What a grant gives on a model: owner (read, edit, delete, share), editor (read, edit), reader (read)." .
+
+acc:Role-owner
+    a acc:Role, skos:Concept ;
+    skos:inScheme acc:Role ;
+    skos:notation "owner" ;
+    rdfs:label "Owner" .
+
+acc:Role-editor
+    a acc:Role, skos:Concept ;
+    skos:inScheme acc:Role ;
+    skos:notation "editor" ;
+    rdfs:label "Editor" .
+
+acc:Role-reader
+    a acc:Role, skos:Concept ;
+    skos:inScheme acc:Role ;
+    skos:notation "reader" ;
+    rdfs:label "Reader" .
+
+# Properties of a user
+
+acc:username
+    a owl:DatatypeProperty ;
+    rdfs:label "username" ;
+    rdfs:comment "The name a user signs in with, stored in lower case; unique among the users that are not deleted, which the app-api guards through the registry. Optional for a user with an external identity only." ;
+    rdfs:domain acc:User ;
+    rdfs:range xsd:string .
+
+acc:displayName
+    a owl:DatatypeProperty ;
+    rdfs:label "display name" ;
+    rdfs:domain acc:User ;
+    rdfs:range xsd:string .
+
+acc:email
+    a owl:DatatypeProperty ;
+    rdfs:label "e-mail" ;
+    rdfs:domain acc:User ;
+    rdfs:range xsd:string .
+
+acc:level
+    a owl:ObjectProperty ;
+    rdfs:label "level" ;
+    rdfs:domain acc:User ;
+    rdfs:range acc:Level .
+
+acc:enabled
+    a owl:DatatypeProperty ;
+    rdfs:label "enabled" ;
+    rdfs:comment "A disabled user cannot sign in; its sessions end at their next request." ;
+    rdfs:domain acc:User ;
+    rdfs:range xsd:boolean .
+
+acc:credentialVersion
+    a owl:DatatypeProperty ;
+    rdfs:label "credential version" ;
+    rdfs:comment "Raised when the password changes, the user is disabled, or the user or an admin ends the sessions; a session token names the version it was issued for." ;
+    rdfs:domain acc:User ;
+    rdfs:range xsd:integer .
+
+acc:createdAt
+    a owl:DatatypeProperty ;
+    rdfs:label "created at" ;
+    rdfs:domain acc:User ;
+    rdfs:range xsd:dateTime .
+
+acc:createdBy
+    a owl:ObjectProperty ;
+    rdfs:label "created by" ;
+    rdfs:comment "The user who created the resource, or the system actor for the first admin." ;
+    rdfs:range acc:User .
+
+acc:deletedAt
+    a owl:DatatypeProperty ;
+    rdfs:label "deleted at" ;
+    rdfs:comment "The tombstone: the user is deleted, its credential and grants are gone, its names stay for the provenance." ;
+    rdfs:domain acc:User ;
+    rdfs:range xsd:dateTime .
+
+# Properties of a credential and an identity
+
+acc:user
+    a owl:ObjectProperty ;
+    rdfs:label "user" ;
+    rdfs:comment "The user a credential, an identity, or a grant belongs to." ;
+    rdfs:range acc:User .
+
+acc:passwordHash
+    a owl:DatatypeProperty ;
+    rdfs:label "password hash" ;
+    rdfs:comment "scrypt$<N>$<r>$<p>$<salt>$<hash>, base64url." ;
+    rdfs:domain acc:LocalCredential ;
+    rdfs:range xsd:string .
+
+acc:mustChangePassword
+    a owl:DatatypeProperty ;
+    rdfs:label "must change password" ;
+    rdfs:domain acc:LocalCredential ;
+    rdfs:range xsd:boolean .
+
+acc:passwordChangedAt
+    a owl:DatatypeProperty ;
+    rdfs:label "password changed at" ;
+    rdfs:domain acc:LocalCredential ;
+    rdfs:range xsd:dateTime .
+
+acc:issuer
+    a owl:DatatypeProperty ;
+    rdfs:label "issuer" ;
+    rdfs:comment "The OpenID Connect issuer of an external identity." ;
+    rdfs:domain acc:ExternalIdentity ;
+    rdfs:range xsd:string .
+
+acc:subject
+    a owl:DatatypeProperty ;
+    rdfs:label "subject" ;
+    rdfs:comment "The subject the issuer gives the user." ;
+    rdfs:domain acc:ExternalIdentity ;
+    rdfs:range xsd:string .
+
+acc:linkedAt
+    a owl:DatatypeProperty ;
+    rdfs:label "linked at" ;
+    rdfs:domain acc:ExternalIdentity ;
+    rdfs:range xsd:dateTime .
+
+acc:linkedBy
+    a owl:ObjectProperty ;
+    rdfs:label "linked by" ;
+    rdfs:domain acc:ExternalIdentity ;
+    rdfs:range acc:User .
+
+# Properties of a grant
+
+acc:model
+    a owl:ObjectProperty ;
+    rdfs:label "model" ;
+    rdfs:comment "The model a grant gives a role on." ;
+    rdfs:domain acc:Grant ;
+    rdfs:range mdl:Model .
+
+acc:role
+    a owl:ObjectProperty ;
+    rdfs:label "role" ;
+    rdfs:domain acc:Grant ;
+    rdfs:range acc:Role .
+
+acc:grantedBy
+    a owl:ObjectProperty ;
+    rdfs:label "granted by" ;
+    rdfs:domain acc:Grant ;
+    rdfs:range acc:User .
+
+acc:grantedAt
+    a owl:DatatypeProperty ;
+    rdfs:label "granted at" ;
+    rdfs:domain acc:Grant ;
+    rdfs:range xsd:dateTime .
+
+# Properties of the registry
+
+acc:lastChangedAt
+    a owl:DatatypeProperty ;
+    rdfs:label "last changed at" ;
+    rdfs:domain acc:Registry ;
+    rdfs:range xsd:dateTime .
+
+acc:lastChangedBy
+    a owl:ObjectProperty ;
+    rdfs:label "last changed by" ;
+    rdfs:domain acc:Registry ;
+    rdfs:range acc:User .

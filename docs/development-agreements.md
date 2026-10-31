@@ -103,11 +103,11 @@ A frontend prototype is allowed, but is afterwards brought back to contracts and
 
 ### Semantic assets and installation
 
-- The metamodel, shapes, value lists, relationship rules, and viewpoints are Turtle files in the repository. Where they are derived from Archi source files, they are generated (§8).
+- The metamodel, shapes, value lists, relationship rules, and viewpoints are Turtle files in the repository. Where they are derived from Archi source files, they are generated (§8). The access vocabulary `acc:` and its shapes ([ADR-0016](adr/0016-end-user-authentication-and-https.md): users, credentials, identities, grants, the registry) are written by hand in `packages/semantic-install/assets/`, as nothing of them derives from Archi, and installed with the others.
 - The installation reads Turtle, skolemizes blank nodes into stable IRIs under `SEMANTIC_BASE_IRI`, and writes in chunks through `POST /triples/batch`.
 - Order: the metamodel, the fixed concepts, and the complete SHACL shape set in one atomic batch, then any profile data in a batch of its own, which HealthyData validates against those shapes. Stale triples of older assets and of the profile data are replaced together in one transaction, so that new shapes and the data that conforms to them arrive together. The installation is only complete after a successful dataset validation.
 - Installation profiles:
-  - `empty`: metamodel, shapes, relationship rules, and viewpoints;
+  - `empty`: metamodel, shapes, relationship rules, viewpoints, and the access vocabulary with its shapes;
   - `demo`: additionally the Archisurance example model, stored through the same mapping as an import under the fixed model ID `demo-archisurance` (ADR-0007).
 - Both profiles are install variants per stack. The preview installs `empty` until another variant is asked for with `pnpm stack:preview:update -- --profile demo|empty`, and keeps the chosen one. The smoke stack always installs `demo`. Installing `empty` removes the demo model that `demo` installed; imported models stay.
 - The contract catalogue (concept types, attributes, rules) is derived from the assets. There is no second, hand-maintained list in TypeScript.

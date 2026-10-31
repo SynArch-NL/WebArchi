@@ -6,7 +6,8 @@ Last updated: 2026-10-30
 
 ## Current
 
-- **Workset:** 2 of iteration 20, HTTPS for the web (`commit-summary-iteration20-https.md`), built on 2026-10-30: nginx on TLS with one configuration, the smoke stack's `web-cert` from the stack's CA and the preview's `web-acme` (lego, Let's Encrypt, the DNS-01 challenge delegated to deSEC), `init: true` and the wait for the files on the web, HSTS for the preview's name only, the redirect of plain HTTP, `WEBARCHI_APP_API_TRUST_PROXY`, the host side on `https://localhost:5274`; pull request A opens with it
+- **Workset:** 3 of iteration 20, the access vocabulary and its shapes (`commit-summary-iteration20-access-vocabulary.md`), built on 2026-10-31: `access.ttl` and `access-shapes.ttl` next to the generated assets, the `acc:` terms and IRIs in `core`, the smoke step; committed on `iteration20` on top of pull request A's commits and not pushed until A is merged. Workset 4a is being built
+- **Earlier workset:** 2 of iteration 20, HTTPS for the web (`commit-summary-iteration20-https.md`), built on 2026-10-30: nginx on TLS with one configuration, the smoke stack's `web-cert` from the stack's CA and the preview's `web-acme` (lego, Let's Encrypt, the DNS-01 challenge delegated to deSEC), `init: true` and the wait for the files on the web, HSTS for the preview's name only, the redirect of plain HTTP, `WEBARCHI_APP_API_TRUST_PROXY`, the host side on `https://localhost:5274`; pull request A opens with it
 - **Earlier workset:** 1 of iteration 20, the refinement and ADR-0016 (`commit-summary-iteration20-refinement.md`), done on 2026-10-30
 - **Earlier workset:** the plan of iteration 20 ([end-user-authentication-plan.md](end-user-authentication-plan.md), `commit-summary-iteration20-plan.md`), written on 2026-10-29, reviewed by three independent reviewer agents, and reworked on 2026-10-30 with the user's twenty decisions (`commit-summary-iteration20-plan-review-fixes.md`)
 - **Branch:** `iteration20`, from `main` at `9615608` (the merge of #42, 2026-10-29)
@@ -33,7 +34,7 @@ The contents of every workset are in [end-user-authentication-plan.md](end-user-
 | 1 | Refinement and ADR-0016: the decisions recorded, the development plan's iteration 20 and 20b, the agreements, `AGENTS.md` | done | `commit-summary-iteration20-refinement.md` |
 | 2 | HTTPS for the web: `init: true`, the smoke stack's `web-cert` sidecar, the preview's ACME sidecar (DNS-01 delegated to deSEC) with `WEBARCHI_PREVIEW_WEB_NAME`, nginx on TLS with the redirect and HSTS for the preview's name only, `trustProxy`, the host side on `https://`; **pull request A** and the first preview rollout | done (the rollout waits for the DNS records) | `commit-summary-iteration20-https.md` |
 | 2b | The independent review of pull request A (fifteen findings, fourteen fixed: lego's state per ACME server in the sidecar's own volume, `X-Forwarded-Host` overwritten, the web's fixed address as the one trusted proxy, the watcher's retry, the sidecar's clean stop, the documentation) | done | `commit-summary-iteration20-review-fixes.md` |
-| 3 | The access vocabulary and shapes (`access.ttl`, `access-shapes.ttl`, text as `sh:Literal`, the external identity and the tombstone included) | next | |
+| 3 | The access vocabulary and shapes (`access.ttl`, `access-shapes.ttl`, text as `sh:Literal`, the external identity and the tombstone included) | built | `commit-summary-iteration20-access-vocabulary.md` |
 | 4a | Identity and sessions, optional: the store and the registry, scrypt, the token with both expiries, the cookie per stack and the bearer header, the `Origin` check, the limits, the actor per request and `actor/system`, the bootstrap admin and the reset switch, the session routes, the two secrets per stack | planned | |
 | 4b | Authentication required on every route, with the login helper of every host-side caller and the GUI tests' storage states | planned | |
 | 5 | Users: the admin's routes, chosen or generated passwords, the tombstone with the admin's takeover, the directory, the orphan cleanup | planned | |
@@ -100,7 +101,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-Iteration 20 on `iteration20`, implemented by the agent (decided 2026-10-30): worksets 1 and 2 are done; pull request A (worksets 1 and 2) is opened as a draft, reviewed, marked ready, merged after green CI, and then the first preview rollout runs `pnpm stack:preview:update`, which needs the deSEC token and the three STRATO records from the user ("Waiting for the user"); a rehearsal with `ACME_SERVER=staging` comes first. Workset 3 (the access vocabulary and shapes) follows on the branch; worksets 3 to 9 form pull request B, workset 10 pull request C.
+Iteration 20 on `iteration20`, implemented by the agent (decided 2026-10-30): worksets 1 and 2 are pull request A (#43, reviewed and ready; its CI waits for the machine-wide smoke lock, which another session's run holds). Workset 3 is built and committed on `iteration20` on top of A's commits, not pushed until A is merged; workset 4a is being built. Then: rebase `iteration20` onto `origin/main` and push; run the smoke suite on a clean smoke stack with HealthyData at `main`; the first preview rollout `pnpm stack:preview:update` once the user has provided the deSEC token and the STRATO records ("Waiting for the user"; a rehearsal with `ACME_SERVER=staging` first); worksets 4b to 9 (pull request B) and 10 (pull request C).
 
 ## Decisions taken
 

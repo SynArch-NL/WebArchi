@@ -158,7 +158,7 @@ HealthyData (from its phase 1) listens on HTTPS only and answers every call but 
 
 ### Semantic installation
 
-The one-off service `semantic-install` runs `node packages/semantic-install/src/cli.ts install`. It compares the asset triples in HealthyData with the assets of the profile:
+The one-off service `semantic-install` runs `node packages/semantic-install/src/cli.ts install`. It compares the asset triples in HealthyData with the assets of the profile (the generated metamodel, rules, viewpoints, and shapes, and the hand-written access vocabulary `access.ttl` with `access-shapes.ttl`, ADR-0016):
 
 - nothing to do: no writes (about 3 seconds; the 3,841 rule resources are read without RDF metadata, because their shape is fixed);
 - missing triples: one all-or-nothing `POST /triples/batch`, then a check that the installed triples equal the assets and `POST /validation/dataset`;

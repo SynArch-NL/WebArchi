@@ -397,6 +397,7 @@ const AM = 'https://synarch.nl/ns/archimate#';
 const MDL = 'https://synarch.nl/ns/modelling#';
 const SHAPES = 'https://synarch.nl/ns/shapes#';
 
+const ACC = 'https://synarch.nl/ns/access#';
 await step('the semantic assets are installed', async () => {
   const response = await fetch(`${HEALTHYDATA_URL}/triples/subjects/search`, {
     method: 'POST',
@@ -444,7 +445,15 @@ await step('the semantic assets are installed', async () => {
     positionPath === `${MDL}position`,
     `unexpected path ${positionPath} of the position shape`,
   );
-  return `${viewpoints} viewpoints, BusinessActor -> BusinessRole "${keys.object.rawValue}", mdl: vocabulary and model shapes`;
+  // The access vocabulary and its shapes (ADR-0016), written by hand next to the generated assets.
+  const userLevel = await objectOf(
+    `${ACC}Level-user`,
+    'http://www.w3.org/2004/02/skos/core#notation',
+  );
+  assert(userLevel === 'user', `unexpected notation ${userLevel} of acc:Level-user`);
+  const rolePath = await objectOf(`${SHAPES}Grant-role`, 'http://www.w3.org/ns/shacl#path');
+  assert(rolePath === `${ACC}role`, `unexpected path ${rolePath} of the grant's role shape`);
+  return `${viewpoints} viewpoints, BusinessActor -> BusinessRole "${keys.object.rawValue}", mdl: vocabulary and model shapes, acc: vocabulary and access shapes`;
 });
 
 await step('the installation profile demo is current', async () => {
