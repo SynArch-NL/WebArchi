@@ -20,6 +20,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { composeService, composeValue } from './compose-text.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
 
 const SCRIPT = join(REPO_ROOT, 'infra/docker/pki/acme-issue-and-renew.sh');
@@ -38,6 +39,13 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
+echo "propagation=\${DESEC_PROPAGATION_TIMEOUT:-unset}" >> "$STUB_LOG"
+# The first STUB_FAIL_RUNS runs fail, as a validation refused from another vantage point does.
+if [ "$command" = run ] && [ -n "\${STUB_FAIL_RUNS:-}" ]; then
+  done_runs=$(cat "$STUB_LOG.runs" 2>/dev/null || echo 0)
+  echo $((done_runs + 1)) > "$STUB_LOG.runs"
+  [ "$done_runs" -ge "$STUB_FAIL_RUNS" ] || exit 1
+fi
 if [ "$command" = run ]; then
   mkdir -p "$path/certificates"
   printf 'LEAF\\nINTERMEDIATE\\n' > "$path/certificates/$domain.crt"
@@ -136,10 +144,13 @@ describe('the ACME sidecar', () => {
         expect(stderr()).not.toContain('a-desec-token');
       },
     );
-    // Nothing of the sidecar is left behind: its sleeper went with it.
-    expect(spawnSync('pgrep', ['-f', `^sleep 86400$`], { encoding: 'utf8' }).stdout.trim()).toBe(
-      '',
-    );
+    // Nothing of the sidecar is left behind: its sleeper went with it. Only this user's processes
+    // count: the preview's own sidecar, a container on the same machine, sleeps as root.
+    expect(
+      spawnSync('pgrep', ['-u', String(process.getuid?.() ?? ''), '-f', `^sleep 86400$`], {
+        encoding: 'utf8',
+      }).stdout.trim(),
+    ).toBe('');
   });
 
   it('renews when a certificate of the same ACME server exists and installs the current one again', async () => {
@@ -194,5 +205,62 @@ describe('the ACME sidecar', () => {
     });
     expect(noToken.status).not.toBe(0);
     expect(noToken.stderr).toContain('no DNS token');
+  });
+
+  it("hands the propagation wait to lego as its provider's variable", async () => {
+    env.ACME_PROPAGATION_TIMEOUT = '600';
+    await withSidecar(
+      () => existsSync(join(dir, 'state', 'acme.installed')),
+      async () => {
+        expect(readFileSync(join(dir, 'lego.log'), 'utf8')).toContain('propagation=600');
+      },
+    );
+  });
+
+  it('retries a failed first certificate after the delay, in the same process', async () => {
+    env.STUB_FAIL_RUNS = '1';
+    env.ACME_RETRY_DELAY = '1';
+    await withSidecar(
+      () => existsSync(join(dir, 'state', 'acme.installed')),
+      async (stderr) => {
+        expect(readFileSync(join(dir, 'lego.log.runs'), 'utf8').trim()).toBe('2');
+        expect(stderr()).toContain(
+          'could not obtain a certificate for preview.example.org; the next attempt is in 1 s',
+        );
+        expect(readFileSync(join(dir, 'certs', 'tls.crt'), 'utf8')).toBe('LEAF\nINTERMEDIATE\n');
+      },
+    );
+  });
+
+  it('stops cleanly on SIGTERM while it waits for the next attempt', async () => {
+    env.STUB_FAIL_RUNS = '99';
+    env.ACME_RETRY_DELAY = '600';
+    await withSidecar(
+      () => existsSync(join(dir, 'lego.log.runs')),
+      async (stderr) => {
+        await waitFor(() => stderr().includes('the next attempt is in 600 s'));
+      },
+    );
+  });
+});
+
+describe("the preview's ACME sidecar in Compose", () => {
+  const compose = readFileSync(join(REPO_ROOT, 'infra/docker/docker-compose.preview.yml'), 'utf8');
+  const service = composeService(compose, 'web-acme') ?? '';
+  const seconds = (value) => {
+    const match = /^'?(\d+)(s?)'?$/.exec(value ?? '');
+    if (match === null) {
+      throw new Error(`not a number of seconds: ${String(value)}`);
+    }
+    return Number(match[1]);
+  };
+
+  it("waits for the propagation within its health window, with a minute's margin for lego's other steps", () => {
+    const propagation = seconds(composeValue(service, 'ACME_PROPAGATION_TIMEOUT'));
+    const window =
+      seconds(composeValue(service, 'start_period')) +
+      seconds(composeValue(service, 'retries')) * seconds(composeValue(service, 'interval'));
+    expect(propagation).toBeGreaterThan(120);
+    expect(window).toBeGreaterThanOrEqual(propagation + 60);
   });
 });

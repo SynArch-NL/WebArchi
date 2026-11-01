@@ -18,6 +18,15 @@
 #                         `staging` for its staging CA (a rehearsal: trusted by nobody)
 #   ACME_DNS_PROVIDER     lego's DNS provider that holds the challenge record; default desec
 #   DESEC_TOKEN_FILE      the deSEC token; default /run/secrets/desec_token (lego reads *_FILE)
+#   ACME_PROPAGATION_TIMEOUT  optional: how many seconds lego waits until every authoritative
+#                         nameserver serves the challenge record, handed to lego as
+#                         <PROVIDER>_PROPAGATION_TIMEOUT of the provider above (lego's default is
+#                         two minutes, which deSEC's second nameserver can exceed)
+#   ACME_RETRY_DELAY      seconds between attempts at a first certificate; default 300: a
+#                         nameserver of the provider that lags behind the one lego asked fails
+#                         Let's Encrypt's validation from another vantage point once, and an
+#                         attempt a while later passes, while attempts in a loop would use up
+#                         Let's Encrypt's five failed validations per name and hour
 #   ACME_RENEW_DAYS       renew when this many days are left; default 30
 #   CERT_DIR              where tls.crt and tls.key go for nginx; default /certs (the web's volume)
 #   ACME_STATE_DIR        lego's account and certificates, and the health marker; default /acme,
@@ -38,7 +47,13 @@ READY_MARKER="$STATE_DIR/acme.installed"
 RENEW_DAYS="${ACME_RENEW_DAYS:-30}"
 PRODUCTION="https://acme-v02.api.letsencrypt.org/directory"
 STAGING="https://acme-staging-v02.api.letsencrypt.org/directory"
+RETRY_DELAY="${ACME_RETRY_DELAY:-300}"
 export DESEC_TOKEN_FILE="${DESEC_TOKEN_FILE:-/run/secrets/desec_token}"
+# The propagation wait for lego's provider: DESEC_PROPAGATION_TIMEOUT for desec, and so on.
+if [ -n "${ACME_PROPAGATION_TIMEOUT:-}" ]; then
+  provider_variable="$(printf '%s' "${ACME_DNS_PROVIDER:-desec}" | tr '[:lower:]-' '[:upper:]_')_PROPAGATION_TIMEOUT"
+  export "$provider_variable=$ACME_PROPAGATION_TIMEOUT"
+fi
 # lego's binary: on the PATH, or /lego as the goacme/lego image ships it.
 LEGO_BIN="${LEGO_BIN:-$(command -v lego 2>/dev/null || echo /lego)}"
 
@@ -104,6 +119,8 @@ run() {
   rm -f "$READY_MARKER"
   rm -rf "$CERT_DIR"/.acme.*
   log "ACME at $(server_url), DNS-01 through ${ACME_DNS_PROVIDER:-desec}; lego's state in $LEGO_PATH"
+  sleeper=""
+  trap 'stop' TERM INT
 
   if have_certificate; then
     # Renews only when due; the hook installs a renewed certificate. The current one is installed
@@ -113,14 +130,20 @@ run() {
     fi
     install
   else
-    lego_run run --run-hook "/bin/sh $SELF install" || fail "could not obtain a certificate for $ACME_DOMAIN"
+    # Attempts at a distance, in this process (not through the container's restart, which comes at
+    # once): a failed validation is retried after RETRY_DELAY seconds, until a certificate comes.
+    until lego_run run --run-hook "/bin/sh $SELF install"; do
+      log "could not obtain a certificate for $ACME_DOMAIN; the next attempt is in $RETRY_DELAY s"
+      sleep "$RETRY_DELAY" &
+      sleeper=$!
+      wait "$sleeper" || true
+      sleeper=""
+    done
     have_certificate || fail "lego reported success but wrote no certificate"
     [ -s "$CRT" ] || install
   fi
   touch "$READY_MARKER"
 
-  sleeper=""
-  trap 'stop' TERM INT
   while :; do
     sleep 86400 &
     sleeper=$!

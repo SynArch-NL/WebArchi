@@ -588,7 +588,8 @@ services:
 
   # The ACME sidecar of the web (infra/docker/pki/acme-issue-and-renew.sh): a Let's Encrypt
   # certificate for the preview's DNS name with the DNS-01 challenge, whose record is delegated by
-  # a CNAME to a deSEC zone (the zone's provider, STRATO, has no API); renewed daily when 30 days
+  # a CNAME to a deSEC zone of its own (the token can change that record only; INWX's API would
+  # need the account's credentials); renewed daily when 30 days
   # are left; the web reloads nginx itself once the installed file changes. lego's account key and
   # certificates persist in web_acme_state, a volume of this sidecar alone (the web sees only
   # tls.crt and tls.key), per ACME server; the deSEC token is a Compose secret from
@@ -606,6 +607,13 @@ services:
       ACME_SERVER: ${WEBARCHI_ACME_SERVER:-}
       ACME_DNS_PROVIDER: desec
       DESEC_TOKEN_FILE: /run/secrets/desec_token
+      # deSEC's second nameserver (ns2.desec.org) follows the first a minute or two behind, and lego
+      # waits for every authoritative nameserver: its default of two minutes ran out at the first
+      # rehearsal (2026-11-01). Ten minutes stay within this service's health window below
+      # (scripts/lib/acme-sidecar.test.mjs checks it). A validation that still fails, because a
+      # lagging node answered Let's Encrypt from another vantage point (production's first
+      # attempt), is retried after ACME_RETRY_DELAY, five minutes by default.
+      ACME_PROPAGATION_TIMEOUT: '600'
     secrets:
       - desec_token
     volumes:

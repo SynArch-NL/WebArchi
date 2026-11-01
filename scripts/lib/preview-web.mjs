@@ -1,7 +1,8 @@
 // The preview's web over HTTPS (ADR-0016; docs/end-user-authentication-plan.md, section 2.7): its
 // DNS name, and the credentials of its ACME sidecar, which the user keeps in
 // .cache/preview-dns-credentials outside Git: the deSEC token that writes the DNS-01 challenge
-// record (the zone's own provider has no API; the challenge is delegated by a CNAME), the e-mail
+// record (the challenge is delegated by a CNAME to a deSEC zone of its own, so that the token can
+// change that record only), the e-mail
 // of the Let's Encrypt account, and optionally the ACME server (`staging` for a rehearsal). The
 // smoke stack has no ACME sidecar: its web takes a certificate from the stack's CA.
 
