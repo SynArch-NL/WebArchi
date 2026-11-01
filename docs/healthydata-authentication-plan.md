@@ -267,7 +267,7 @@ Two halves, in HD's order.
 ### W7 `end-user-authentication` (iteration 20)
 
 - Planned and decided in [end-user-authentication-plan.md](end-user-authentication-plan.md) and [ADR-0016](adr/0016-end-user-authentication-and-https.md) (2026-10-30): local accounts first, OpenID Connect as iteration 20b; `x-on-behalf-of` carries the signed-in user's IRI instead of `actor/local`, and `actor/system` outside a request.
-- Until the second rollout of iteration 20, the preview on the local network (`5273`) lets anyone on that network read and change models (finding D1); HTTPS comes with the first.
+- Until the second rollout of iteration 20, the preview on the local network (`5273`) lets anyone on that network read and change models (finding D1); HTTPS comes with the first. (Closed on 2026-11-01: one rollout brought both, `commit-summary-iteration20-preview-rollout.md`.)
 
 ### 4.9 Production layout: HD, PostgreSQL and the app-api on separate hosts
 
@@ -326,7 +326,7 @@ Coordination: HD's plan commits to merging a phase only after every known consum
 
 ## 7. Findings
 
-- **D1** The preview web is reachable on the local network (`5273`) without authentication of end users. Anyone on that network can read, change and delete models through the app-api. HD's ADR requires the application to authorise its end users; WebArchi does so only from iteration 20. See decision 6.5.
+- **D1** (closed on 2026-11-01 by the preview rollout of iteration 20: every route but the login, the health route, and the OpenAPI document needs a signed-in user, over HTTPS) The preview web is reachable on the local network (`5273`) without authentication of end users. Anyone on that network can read, change and delete models through the app-api. HD's ADR requires the application to authorise its end users; WebArchi does so only from iteration 20. See decision 6.5.
 - **D2** The stacks and the daily CI follow HD `main` automatically. A merge of HD phase 1 reaches WebArchi on the next stack start or the next morning, without a WebArchi change. W1 to W3 therefore have to come first.
 - **D3** ADR-0014 maps a missing token to `503 WritesDisabled`. With client credentials a missing credential concerns reads as well. W1 extends the mapping, so that a misconfigured app-api reports itself instead of failing per request.
 - **D4** The `healthydata-schema` service runs the schema as the owner on every start. That already matches the ADR (schema by a migrator, not by the HD process) and makes it the natural place for the runtime role of phase 2.
