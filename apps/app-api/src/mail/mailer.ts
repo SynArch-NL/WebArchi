@@ -1,5 +1,6 @@
-// The app-api's mail (ADR-0017): one message at a time through SMTP with nodemailer, or none when
-// no transport is configured, in which case every send is refused with `MailUnavailable`. The
+// The app-api's mail (ADR-0017): one message at a time through SMTP with nodemailer, through
+// Microsoft Graph for a Microsoft 365 tenant (graph.ts), or none when no transport is configured,
+// in which case every send is refused with `MailUnavailable`. The
 // password is read from its file at every send, so that a rotated secret takes effect without a
 // restart. Neither the credentials nor the codes, which are sign-in secrets, cross the network in
 // the clear: `smtp://` requires STARTTLS (`smtps://` is TLS from the start), unless
@@ -11,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { createTransport } from 'nodemailer';
 
 import { AccessError } from '../access/access-error.ts';
-import type { MailConfig } from '../config.ts';
+import type { SmtpMailConfig } from '../config.ts';
 
 export interface MailMessage {
   readonly to: string;
@@ -39,7 +40,7 @@ export const NO_MAILER: Mailer = {
 /** The time a connection, its greeting, and its socket may take, in milliseconds. */
 const SMTP_TIMEOUT_MS = 15_000;
 
-export function createSmtpMailer(config: MailConfig): Mailer {
+export function createSmtpMailer(config: SmtpMailConfig): Mailer {
   const secure = config.smtpUrl.protocol === 'smtps:';
   const port = Number(config.smtpUrl.port || (secure ? 465 : 587));
   return {

@@ -488,8 +488,13 @@ services:
       WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE: /run/secrets/bootstrap_admin_password
       # Mail and the first admin's address (ADR-0017), from .cache/preview-mail-credentials, which
       # scripts/stack.mjs reads (scripts/lib/preview-mail.mjs) and requires for up and update; the
-      # relay is optional: without it the sign-in by code answers 503 MailUnavailable.
+      # transport is optional: without it the sign-in by code answers 503 MailUnavailable. Microsoft
+      # 365 through Microsoft Graph (decision 9.8), or an SMTP relay, never both.
       WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: ${WEBARCHI_BOOTSTRAP_ADMIN_EMAIL:-}
+      WEBARCHI_MAIL_GRAPH_TENANT_ID: ${WEBARCHI_MAIL_GRAPH_TENANT_ID:-}
+      WEBARCHI_MAIL_GRAPH_CLIENT_ID: ${WEBARCHI_MAIL_GRAPH_CLIENT_ID:-}
+      # Read only with a tenant: the empty secret of a preview without Microsoft Graph is harmless.
+      WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE: /run/secrets/mail_graph_client_secret
       WEBARCHI_SMTP_URL: ${WEBARCHI_SMTP_URL:-}
       WEBARCHI_SMTP_USER: ${WEBARCHI_SMTP_USER:-}
       # Read only with a user: the empty secret of a preview without a relay is harmless.
@@ -512,6 +517,7 @@ services:
       - session_key
       - bootstrap_admin_password
       - smtp_password
+      - mail_graph_client_secret
     volumes:
       - app_api_certs:/certs:ro
     networks:
@@ -685,6 +691,10 @@ secrets:
   # empty without a relay, when the app-api does not read it (ADR-0017).
   smtp_password:
     environment: WEBARCHI_SMTP_PASSWORD
+  # The client secret of the app registration that sends through Microsoft Graph, from
+  # .cache/preview-mail-credentials; empty without it, when the app-api does not read it.
+  mail_graph_client_secret:
+    environment: WEBARCHI_MAIL_GRAPH_CLIENT_SECRET
 
 volumes:
   ca_data:

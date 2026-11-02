@@ -18,6 +18,7 @@ import {
 } from './access/session-token.ts';
 import { createAccessStore } from './access/store.ts';
 import { buildApp } from './app.ts';
+import { createGraphMailer } from './mail/graph.ts';
 import { NO_MAILER, createSmtpMailer } from './mail/mailer.ts';
 import { loadConfig } from './config.ts';
 import { createHealthyDataClient } from './healthydata/client.ts';
@@ -111,7 +112,12 @@ const accessStore = createAccessStore({
 });
 const sessionKeys = loadSessionKeys();
 // Mail (ADR-0017): SMTP when configured; without it, whatever needs mail answers 503 MailUnavailable.
-const mailer = config.mail === undefined ? NO_MAILER : createSmtpMailer(config.mail);
+const mailer =
+  config.mail === undefined
+    ? NO_MAILER
+    : config.mail.transport === 'graph'
+      ? createGraphMailer(config.mail)
+      : createSmtpMailer(config.mail);
 const authentication = createAuthentication({
   store: accessStore,
   keys: sessionKeys,
@@ -188,7 +194,9 @@ app.log.info(
     mail:
       config.mail === undefined
         ? null
-        : `${config.mail.smtpUrl.protocol}//${config.mail.smtpUrl.host}`,
+        : config.mail.transport === 'graph'
+          ? `microsoft-graph as ${config.mail.from}`
+          : `${config.mail.smtpUrl.protocol}//${config.mail.smtpUrl.host}`,
     bootstrapAdminEmail: config.bootstrapAdminEmail ?? null,
   },
   'webarchi app-api ready',

@@ -98,8 +98,14 @@ export interface AppConfig {
   readonly mail: MailConfig | undefined;
 }
 
-/** How the app-api sends mail: SMTP, with its sender and the web's address for the text. */
-export interface MailConfig {
+/**
+ * How the app-api sends mail (ADR-0017): through SMTP, or through Microsoft Graph for a Microsoft
+ * 365 tenant, with the sender and the web's address for the text.
+ */
+export type MailConfig = SmtpMailConfig | GraphMailConfig;
+
+export interface SmtpMailConfig {
+  readonly transport: 'smtp';
   /** `WEBARCHI_SMTP_URL`: `smtp://` (STARTTLS required) or `smtps://` (TLS from the start). */
   readonly smtpUrl: URL;
   /**
@@ -115,6 +121,30 @@ export interface MailConfig {
   /** `WEBARCHI_PUBLIC_WEB_URL`: the web's address, which the mail names. */
   readonly publicWebUrl: URL;
 }
+
+/**
+ * Microsoft Graph's `sendMail` with an app registration's client credentials (decision 9.8): the
+ * tenant, the application (client) ID, and the file with its client secret. Exchange Online scopes
+ * what the application may send as to the sender's mailbox (docs/testing.md, "Preview stack").
+ */
+export interface GraphMailConfig {
+  readonly transport: 'graph';
+  /** `WEBARCHI_MAIL_GRAPH_TENANT_ID`: the directory (tenant) ID, or its domain. */
+  readonly tenantId: string;
+  /** `WEBARCHI_MAIL_GRAPH_CLIENT_ID`: the application (client) ID. */
+  readonly clientId: string;
+  /** `WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE`: the client secret, read at every token request. */
+  readonly clientSecretFile: string;
+  /** `WEBARCHI_MAIL_FROM`: the address of the mailbox that sends; its name is the mailbox's. */
+  readonly from: string;
+  /** `WEBARCHI_PUBLIC_WEB_URL`: the web's address, which the mail names. */
+  readonly publicWebUrl: URL;
+}
+
+/** A GUID, as Entra writes a tenant ID or an application ID. */
+const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A tenant's domain, such as `contoso.onmicrosoft.com`, which Entra takes instead of its ID. */
+const TENANT_DOMAIN_PATTERN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i;
 
 /** An e-mail address as the app-api takes it: one `@` with something on either side, at most 320. */
 export const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+$/;
@@ -426,8 +456,28 @@ function parseEmail(name: string, value: string | undefined): string | undefined
  * never part of the URL (they belong in the password file), and a transport needs its sender and
  * the web's address, which the mail names.
  */
+/** The sender's address of `WEBARCHI_MAIL_FROM`: an address, or the one of `Name <address>`. */
+function senderAddress(from: string): string {
+  const address = /<([^>]+)>\s*$/.exec(from)?.[1] ?? from;
+  if (!EMAIL_PATTERN.test(address)) {
+    throw new ConfigError(
+      `WEBARCHI_MAIL_FROM must be an address or "Name <address>", got "${from}"`,
+    );
+  }
+  return address;
+}
+
 function parseMail(env: Environment): MailConfig | undefined {
+  const graph = parseGraphMail(env);
   const raw = nonEmpty(env.WEBARCHI_SMTP_URL);
+  if (graph !== undefined) {
+    if (raw !== undefined) {
+      throw new ConfigError(
+        'WEBARCHI_SMTP_URL and WEBARCHI_MAIL_GRAPH_TENANT_ID name two transports: set one of them',
+      );
+    }
+    return graph;
+  }
   const user = nonEmpty(env.WEBARCHI_SMTP_USER);
   const passwordFile = nonEmpty(env.WEBARCHI_SMTP_PASSWORD_FILE);
   const from = nonEmpty(env.WEBARCHI_MAIL_FROM);
@@ -471,23 +521,71 @@ function parseMail(env: Environment): MailConfig | undefined {
   if (from === undefined) {
     throw new ConfigError('WEBARCHI_SMTP_URL needs WEBARCHI_MAIL_FROM, the sender');
   }
-  const address = /<([^>]+)>\s*$/.exec(from)?.[1] ?? from;
-  if (!EMAIL_PATTERN.test(address)) {
-    throw new ConfigError(
-      `WEBARCHI_MAIL_FROM must be an address or "Name <address>", got "${from}"`,
-    );
-  }
+  senderAddress(from);
   if (web === undefined) {
     throw new ConfigError(
       'WEBARCHI_SMTP_URL needs WEBARCHI_PUBLIC_WEB_URL, the address the mail names',
     );
   }
   return {
+    transport: 'smtp',
     smtpUrl,
     allowPlaintext,
     user,
     passwordFile,
     from,
+    publicWebUrl: parseUrl('WEBARCHI_PUBLIC_WEB_URL', web),
+  };
+}
+
+/**
+ * Microsoft Graph as the transport (decision 9.8): the tenant, the application, and its secret's
+ * file together, with the sender's mailbox and the web's address; none of them without the others.
+ */
+function parseGraphMail(env: Environment): GraphMailConfig | undefined {
+  const tenantId = nonEmpty(env.WEBARCHI_MAIL_GRAPH_TENANT_ID);
+  const clientId = nonEmpty(env.WEBARCHI_MAIL_GRAPH_CLIENT_ID);
+  const clientSecretFile = nonEmpty(env.WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE);
+  if (tenantId === undefined) {
+    // The secret's file alone is harmless (a stack mounts its secret always); an ID is not.
+    if (clientId !== undefined) {
+      throw new ConfigError('WEBARCHI_MAIL_GRAPH_CLIENT_ID needs WEBARCHI_MAIL_GRAPH_TENANT_ID');
+    }
+    return undefined;
+  }
+  if (!GUID_PATTERN.test(tenantId) && !TENANT_DOMAIN_PATTERN.test(tenantId)) {
+    throw new ConfigError(
+      `WEBARCHI_MAIL_GRAPH_TENANT_ID must be the directory (tenant) ID or its domain, got "${tenantId}"`,
+    );
+  }
+  if (clientId === undefined || !GUID_PATTERN.test(clientId)) {
+    throw new ConfigError(
+      'WEBARCHI_MAIL_GRAPH_TENANT_ID needs WEBARCHI_MAIL_GRAPH_CLIENT_ID, the application (client) ID',
+    );
+  }
+  if (clientSecretFile === undefined) {
+    throw new ConfigError(
+      'WEBARCHI_MAIL_GRAPH_TENANT_ID needs WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE',
+    );
+  }
+  const from = nonEmpty(env.WEBARCHI_MAIL_FROM);
+  if (from === undefined) {
+    throw new ConfigError(
+      'WEBARCHI_MAIL_GRAPH_TENANT_ID needs WEBARCHI_MAIL_FROM, the mailbox that sends',
+    );
+  }
+  const web = nonEmpty(env.WEBARCHI_PUBLIC_WEB_URL);
+  if (web === undefined) {
+    throw new ConfigError(
+      'WEBARCHI_MAIL_GRAPH_TENANT_ID needs WEBARCHI_PUBLIC_WEB_URL, the address the mail names',
+    );
+  }
+  return {
+    transport: 'graph',
+    tenantId,
+    clientId,
+    clientSecretFile,
+    from: senderAddress(from).toLowerCase(),
     publicWebUrl: parseUrl('WEBARCHI_PUBLIC_WEB_URL', web),
   };
 }

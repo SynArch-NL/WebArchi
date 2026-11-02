@@ -99,6 +99,7 @@ describe("the app-api's mail", () => {
     const { server, port, received } = await smtpServer();
     servers.push(server);
     const mailer = createSmtpMailer({
+      transport: 'smtp',
       smtpUrl: new URL(`smtp://127.0.0.1:${String(port)}`),
       allowPlaintext: true,
       user: undefined,
@@ -126,6 +127,7 @@ describe("the app-api's mail", () => {
     try {
       writeFileSync(join(dir, 'password'), 'the relay password\n');
       const mailer = createSmtpMailer({
+        transport: 'smtp',
         smtpUrl: new URL(`smtp://127.0.0.1:${String(port)}`),
         allowPlaintext: false,
         user: 'relay',
@@ -144,6 +146,7 @@ describe("the app-api's mail", () => {
     const { server, port, received } = await smtpServer();
     servers.push(server);
     const mailer = createSmtpMailer({
+      transport: 'smtp',
       smtpUrl: new URL(`smtp://127.0.0.1:${String(port)}`),
       allowPlaintext: false,
       user: undefined,

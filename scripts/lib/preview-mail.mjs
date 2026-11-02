@@ -1,8 +1,10 @@
 // The preview's mail and its first admin's address (ADR-0017; docs/end-user-authentication-plan.md,
 // section 9), which the user keeps in .cache/preview-mail-credentials outside Git: ADMIN_EMAIL, the
 // address the first admin signs in with, required to start the preview since the e-mail address
-// became the login; and, optionally, the SMTP relay of the mail provider the user chose
-// (SMTP_URL, SMTP_USER, SMTP_PASSWORD, MAIL_FROM). Without the relay the preview starts, and the
+// became the login; and, optionally, one transport for the mail: Microsoft 365 through Microsoft
+// Graph, the user's choice of 2026-11-02 (GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET of
+// the app registration, and MAIL_FROM, the mailbox that sends; decision 9.8), or an SMTP relay
+// (SMTP_URL, SMTP_USER, SMTP_PASSWORD, MAIL_FROM). Without a transport the preview starts, and the
 // sign-in by code and the verification of new addresses answer 503 MailUnavailable. The smoke
 // stack has its own fixed values in its compose file (Mailpit) and needs no file.
 
@@ -15,12 +17,26 @@ export const PREVIEW_MAIL_VARIABLES = Object.freeze({
   smtpUrl: 'WEBARCHI_SMTP_URL',
   smtpUser: 'WEBARCHI_SMTP_USER',
   smtpPassword: 'WEBARCHI_SMTP_PASSWORD',
+  graphTenantId: 'WEBARCHI_MAIL_GRAPH_TENANT_ID',
+  graphClientId: 'WEBARCHI_MAIL_GRAPH_CLIENT_ID',
+  graphClientSecret: 'WEBARCHI_MAIL_GRAPH_CLIENT_SECRET',
   mailFrom: 'WEBARCHI_MAIL_FROM',
   publicWebUrl: 'WEBARCHI_PUBLIC_WEB_URL',
 });
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const KNOWN = ['ADMIN_EMAIL', 'SMTP_URL', 'SMTP_USER', 'SMTP_PASSWORD', 'MAIL_FROM'];
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TENANT_DOMAIN = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i;
+const KNOWN = [
+  'ADMIN_EMAIL',
+  'GRAPH_TENANT_ID',
+  'GRAPH_CLIENT_ID',
+  'GRAPH_CLIENT_SECRET',
+  'SMTP_URL',
+  'SMTP_USER',
+  'SMTP_PASSWORD',
+  'MAIL_FROM',
+];
 
 export function mailCredentialsFile(cacheDir) {
   return join(cacheDir, 'preview-mail-credentials');
@@ -63,9 +79,10 @@ export function previewMailEnv({ cacheDir, webName, required }) {
       throw new Error(
         `${file} is missing. Since the e-mail address is the login (ADR-0017), the preview needs ` +
           'its first admin\'s address (docs/testing.md, "Preview stack"): a file with the line ' +
-          'ADMIN_EMAIL=<address>, mode 0600, and, for the sign-in by code, the relay of the mail ' +
-          'provider: SMTP_URL=smtp://host:587 (or smtps://host:465), SMTP_USER, SMTP_PASSWORD, ' +
-          'MAIL_FROM. Nothing has been changed.',
+          'ADMIN_EMAIL=<address>, mode 0600, and, for the sign-in by code, the mail: ' +
+          'GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET, and MAIL_FROM for Microsoft 365, ' +
+          'or SMTP_URL=smtp://host:587 (or smtps://host:465), SMTP_USER, SMTP_PASSWORD, and ' +
+          'MAIL_FROM for a relay. Nothing has been changed.',
       );
     }
     return empty;
@@ -92,7 +109,28 @@ export function previewMailEnv({ cacheDir, webName, required }) {
   const smtpUser = values.SMTP_USER ?? '';
   const smtpPassword = values.SMTP_PASSWORD ?? '';
   const mailFrom = values.MAIL_FROM ?? '';
-  if (required && smtpUrl !== '') {
+  const tenantId = values.GRAPH_TENANT_ID ?? '';
+  const clientId = values.GRAPH_CLIENT_ID ?? '';
+  const clientSecret = values.GRAPH_CLIENT_SECRET ?? '';
+  const graph = tenantId !== '' || clientId !== '' || clientSecret !== '';
+  if (required && graph) {
+    if (smtpUrl !== '' || smtpUser !== '' || smtpPassword !== '') {
+      throw new Error(`${file} has both Microsoft Graph and SMTP settings: keep one transport`);
+    }
+    if (!GUID.test(tenantId) && !TENANT_DOMAIN.test(tenantId)) {
+      throw new Error(`${file} has no GRAPH_TENANT_ID that is the directory (tenant) ID`);
+    }
+    if (!GUID.test(clientId)) {
+      throw new Error(`${file} has no GRAPH_CLIENT_ID that is the application (client) ID`);
+    }
+    if (clientSecret === '') {
+      throw new Error(`${file} has GRAPH_TENANT_ID without GRAPH_CLIENT_SECRET`);
+    }
+    if (!EMAIL.test(/<([^>]+)>\s*$/.exec(mailFrom)?.[1] ?? mailFrom)) {
+      throw new Error(`${file} has Microsoft Graph without MAIL_FROM, the mailbox that sends`);
+    }
+  }
+  if (required && !graph && smtpUrl !== '') {
     if (!/^smtps?:\/\/[^/@\s]+$/.test(smtpUrl.replace(/\/$/, ''))) {
       throw new Error(`${file} has an SMTP_URL that is not smtp://host:port or smtps://host:port`);
     }
@@ -103,16 +141,24 @@ export function previewMailEnv({ cacheDir, webName, required }) {
       throw new Error(`${file} has SMTP_URL without MAIL_FROM`);
     }
   }
-  if (required && smtpUrl === '' && (smtpUser !== '' || smtpPassword !== '' || mailFrom !== '')) {
+  if (
+    required &&
+    !graph &&
+    smtpUrl === '' &&
+    (smtpUser !== '' || smtpPassword !== '' || mailFrom !== '')
+  ) {
     throw new Error(`${file} has relay settings without SMTP_URL`);
   }
-  const relay = smtpUrl !== '';
+  const relay = !graph && smtpUrl !== '';
   return {
     [PREVIEW_MAIL_VARIABLES.adminEmail]: adminEmail.toLowerCase(),
-    [PREVIEW_MAIL_VARIABLES.smtpUrl]: smtpUrl,
+    [PREVIEW_MAIL_VARIABLES.smtpUrl]: relay ? smtpUrl : '',
     [PREVIEW_MAIL_VARIABLES.smtpUser]: relay ? smtpUser : '',
     [PREVIEW_MAIL_VARIABLES.smtpPassword]: relay ? smtpPassword : '',
-    [PREVIEW_MAIL_VARIABLES.mailFrom]: relay ? mailFrom : '',
-    [PREVIEW_MAIL_VARIABLES.publicWebUrl]: relay ? `https://${webName}:5273` : '',
+    [PREVIEW_MAIL_VARIABLES.graphTenantId]: graph ? tenantId : '',
+    [PREVIEW_MAIL_VARIABLES.graphClientId]: graph ? clientId : '',
+    [PREVIEW_MAIL_VARIABLES.graphClientSecret]: graph ? clientSecret : '',
+    [PREVIEW_MAIL_VARIABLES.mailFrom]: relay || graph ? mailFrom : '',
+    [PREVIEW_MAIL_VARIABLES.publicWebUrl]: relay || graph ? `https://${webName}:5273` : '',
   };
 }

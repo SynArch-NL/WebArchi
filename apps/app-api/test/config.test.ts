@@ -200,6 +200,13 @@ describe('loadConfig', () => {
   });
 
   describe("the mail transport and the first admin's address (ADR-0017)", () => {
+    /** The SMTP transport of a configuration, which the test expects. */
+    const smtpOf = (config: ReturnType<typeof loadConfig>) => {
+      if (config.mail?.transport !== 'smtp') {
+        throw new Error('expected the SMTP transport');
+      }
+      return config.mail;
+    };
     const mail = {
       WEBARCHI_SMTP_URL: 'smtp://mailpit:1025',
       WEBARCHI_MAIL_FROM: 'WebArchi <webarchi@example.org>',
@@ -219,12 +226,13 @@ describe('loadConfig', () => {
         WEBARCHI_SMTP_PASSWORD_FILE: '/run/secrets/smtp_password',
         WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'Admin@Example.org',
       });
-      expect(config.mail?.smtpUrl.href).toBe('smtp://mailpit:1025');
-      expect(config.mail?.allowPlaintext).toBe(false);
-      expect(config.mail?.user).toBe('relay');
-      expect(config.mail?.passwordFile).toBe('/run/secrets/smtp_password');
-      expect(config.mail?.from).toBe('WebArchi <webarchi@example.org>');
-      expect(config.mail?.publicWebUrl.href).toBe('https://web.example:5274/');
+      const smtp = smtpOf(config);
+      expect(smtp.smtpUrl.href).toBe('smtp://mailpit:1025');
+      expect(smtp.allowPlaintext).toBe(false);
+      expect(smtp.user).toBe('relay');
+      expect(smtp.passwordFile).toBe('/run/secrets/smtp_password');
+      expect(smtp.from).toBe('WebArchi <webarchi@example.org>');
+      expect(smtp.publicWebUrl.href).toBe('https://web.example:5274/');
       expect(config.bootstrapAdminEmail).toBe('admin@example.org');
     });
 
@@ -246,7 +254,7 @@ describe('loadConfig', () => {
         }),
       ).toThrow(/WEBARCHI_SMTP_ALLOW_PLAINTEXT/);
       expect(
-        loadConfig({ ...mail, WEBARCHI_SMTP_ALLOW_PLAINTEXT: 'true' }).mail?.allowPlaintext,
+        smtpOf(loadConfig({ ...mail, WEBARCHI_SMTP_ALLOW_PLAINTEXT: 'true' })).allowPlaintext,
       ).toBe(true);
       expect(refused({ ...mail, WEBARCHI_MAIL_FROM: '' })).toThrow(/WEBARCHI_MAIL_FROM/);
       expect(refused({ ...mail, WEBARCHI_MAIL_FROM: 'not an address' })).toThrow(ConfigError);
@@ -259,10 +267,61 @@ describe('loadConfig', () => {
         loadConfig({ WEBARCHI_SMTP_PASSWORD_FILE: '/run/secrets/smtp_password' }).mail,
       ).toBeUndefined();
       expect(
-        loadConfig({ ...mail, WEBARCHI_SMTP_PASSWORD_FILE: '/run/secrets/smtp_password' }).mail
-          ?.user,
+        smtpOf(loadConfig({ ...mail, WEBARCHI_SMTP_PASSWORD_FILE: '/run/secrets/smtp_password' }))
+          .user,
       ).toBeUndefined();
       expect(refused({ WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'admin' })).toThrow(ConfigError);
+    });
+
+    const graph = {
+      WEBARCHI_MAIL_GRAPH_TENANT_ID: '72f988bf-86f1-41af-91ab-2d7cd011db47',
+      WEBARCHI_MAIL_GRAPH_CLIENT_ID: '0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d',
+      WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE: '/run/secrets/mail_graph_client_secret',
+      WEBARCHI_MAIL_FROM: 'WebArchi <WebArchi@Example.org>',
+      WEBARCHI_PUBLIC_WEB_URL: 'https://web.example:5273',
+    };
+
+    it('reads Microsoft Graph as the transport, with the sender as the mailbox (decision 9.8)', () => {
+      const config = loadConfig(graph);
+      expect(config.mail).toEqual({
+        transport: 'graph',
+        tenantId: graph.WEBARCHI_MAIL_GRAPH_TENANT_ID,
+        clientId: graph.WEBARCHI_MAIL_GRAPH_CLIENT_ID,
+        clientSecretFile: '/run/secrets/mail_graph_client_secret',
+        from: 'webarchi@example.org',
+        publicWebUrl: new URL('https://web.example:5273'),
+      });
+      expect(
+        loadConfig({ ...graph, WEBARCHI_MAIL_GRAPH_TENANT_ID: 'contoso.onmicrosoft.com' }).mail,
+      ).toMatchObject({ transport: 'graph', tenantId: 'contoso.onmicrosoft.com' });
+    });
+
+    it('refuses Microsoft Graph incomplete, malformed, or beside SMTP', () => {
+      const refused = (env: Record<string, string>) => () => loadConfig(env);
+      expect(refused({ ...graph, WEBARCHI_MAIL_GRAPH_CLIENT_ID: '' })).toThrow(
+        /WEBARCHI_MAIL_GRAPH_CLIENT_ID/,
+      );
+      expect(refused({ ...graph, WEBARCHI_MAIL_GRAPH_CLIENT_ID: 'not-a-guid' })).toThrow(
+        /WEBARCHI_MAIL_GRAPH_CLIENT_ID/,
+      );
+      expect(refused({ ...graph, WEBARCHI_MAIL_GRAPH_TENANT_ID: 'not a tenant' })).toThrow(
+        /WEBARCHI_MAIL_GRAPH_TENANT_ID/,
+      );
+      expect(refused({ ...graph, WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE: '' })).toThrow(
+        /WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE/,
+      );
+      expect(refused({ ...graph, WEBARCHI_MAIL_FROM: '' })).toThrow(/WEBARCHI_MAIL_FROM/);
+      expect(refused({ ...graph, WEBARCHI_PUBLIC_WEB_URL: '' })).toThrow(/WEBARCHI_PUBLIC_WEB_URL/);
+      expect(refused({ ...graph, WEBARCHI_SMTP_URL: 'smtp://relay.example:587' })).toThrow(
+        /two transports/,
+      );
+      expect(
+        refused({ WEBARCHI_MAIL_GRAPH_CLIENT_ID: graph.WEBARCHI_MAIL_GRAPH_CLIENT_ID }),
+      ).toThrow(/needs WEBARCHI_MAIL_GRAPH_TENANT_ID/);
+      // A stack's secret file alone is harmless.
+      expect(
+        loadConfig({ WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE: '/run/secrets/x' }).mail,
+      ).toBeUndefined();
     });
   });
 });

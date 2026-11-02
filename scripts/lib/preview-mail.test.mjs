@@ -1,10 +1,16 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { mailCredentialsFile, parseMailCredentials, previewMailEnv } from './preview-mail.mjs';
+import { composeBlock, composeService, composeValue } from './compose-text.mjs';
+import {
+  PREVIEW_MAIL_VARIABLES,
+  mailCredentialsFile,
+  parseMailCredentials,
+  previewMailEnv,
+} from './preview-mail.mjs';
 
 describe("the preview's mail credentials (ADR-0017)", () => {
   let dir;
@@ -35,6 +41,9 @@ describe("the preview's mail credentials (ADR-0017)", () => {
       WEBARCHI_SMTP_URL: '',
       WEBARCHI_SMTP_USER: '',
       WEBARCHI_SMTP_PASSWORD: '',
+      WEBARCHI_MAIL_GRAPH_TENANT_ID: '',
+      WEBARCHI_MAIL_GRAPH_CLIENT_ID: '',
+      WEBARCHI_MAIL_GRAPH_CLIENT_SECRET: '',
       WEBARCHI_MAIL_FROM: '',
       WEBARCHI_PUBLIC_WEB_URL: '',
     });
@@ -50,9 +59,51 @@ describe("the preview's mail credentials (ADR-0017)", () => {
       WEBARCHI_SMTP_URL: 'smtp://relay.example:587',
       WEBARCHI_SMTP_USER: 'webarchi',
       WEBARCHI_SMTP_PASSWORD: 'a relay secret',
+      WEBARCHI_MAIL_GRAPH_TENANT_ID: '',
+      WEBARCHI_MAIL_GRAPH_CLIENT_ID: '',
+      WEBARCHI_MAIL_GRAPH_CLIENT_SECRET: '',
       WEBARCHI_MAIL_FROM: 'WebArchi <noreply@synarch.nl>',
       WEBARCHI_PUBLIC_WEB_URL: 'https://webarchi-preview.synarch.nl:5273',
     });
+  });
+
+  it('takes Microsoft 365 through Microsoft Graph, with the client secret as a secret (decision 9.8)', () => {
+    write(
+      'ADMIN_EMAIL=info@synarch.nl\nGRAPH_TENANT_ID=72f988bf-86f1-41af-91ab-2d7cd011db47\n' +
+        'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET="a client secret"\n' +
+        'MAIL_FROM=webarchi@synarch.nl\n',
+    );
+    expect(env()).toEqual({
+      WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'info@synarch.nl',
+      WEBARCHI_SMTP_URL: '',
+      WEBARCHI_SMTP_USER: '',
+      WEBARCHI_SMTP_PASSWORD: '',
+      WEBARCHI_MAIL_GRAPH_TENANT_ID: '72f988bf-86f1-41af-91ab-2d7cd011db47',
+      WEBARCHI_MAIL_GRAPH_CLIENT_ID: '0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d',
+      WEBARCHI_MAIL_GRAPH_CLIENT_SECRET: 'a client secret',
+      WEBARCHI_MAIL_FROM: 'webarchi@synarch.nl',
+      WEBARCHI_PUBLIC_WEB_URL: 'https://webarchi-preview.synarch.nl:5273',
+    });
+  });
+
+  it('refuses Microsoft Graph incomplete, malformed, or beside a relay', () => {
+    const graph =
+      'ADMIN_EMAIL=a@b.nl\nGRAPH_TENANT_ID=synarch.onmicrosoft.com\n' +
+      'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET=s\nMAIL_FROM=w@b.nl\n';
+    write(graph);
+    expect(env().WEBARCHI_MAIL_GRAPH_TENANT_ID).toBe('synarch.onmicrosoft.com');
+    const refused = (text, message) => {
+      write(text);
+      expect(() => env()).toThrow(message);
+    };
+    refused(graph.replace('GRAPH_CLIENT_SECRET=s\n', ''), /without GRAPH_CLIENT_SECRET/);
+    refused(graph.replace('MAIL_FROM=w@b.nl\n', ''), /without MAIL_FROM/);
+    refused(graph.replace(/GRAPH_CLIENT_ID=\S+/, 'GRAPH_CLIENT_ID=webarchi'), /GRAPH_CLIENT_ID/);
+    refused(
+      graph.replace(/GRAPH_TENANT_ID=\S+/, 'GRAPH_TENANT_ID=not a tenant'),
+      /GRAPH_TENANT_ID/,
+    );
+    refused(`${graph}SMTP_URL=smtp://relay.example:587\n`, /keep one transport/);
   });
 
   it('refuses an incomplete relay, credentials in the URL, and unknown keys', () => {
@@ -72,5 +123,34 @@ describe("the preview's mail credentials (ADR-0017)", () => {
     refused('ADMIN_EMAIL=a@b.nl\nMAIL_FROM=a@b.nl\n', /without SMTP_URL/);
     refused('ADMIN_EMAIL=a@b.nl\nSMTP_HOST=relay.example\n', /no KEY=VALUE/);
     expect(() => parseMailCredentials('nonsense')).toThrow(/line 1/);
+  });
+
+  it("hands every variable to the preview's app-api: the secrets as files, the rest as values", () => {
+    const compose = readFileSync(
+      new URL('../../infra/docker/docker-compose.preview.yml', import.meta.url),
+      'utf8',
+    );
+    const appApi = composeService(compose, 'app-api') ?? '';
+    const secrets = composeBlock(compose, 'secrets:') ?? '';
+    const asSecrets = {
+      [PREVIEW_MAIL_VARIABLES.smtpPassword]: ['smtp_password', 'WEBARCHI_SMTP_PASSWORD_FILE'],
+      [PREVIEW_MAIL_VARIABLES.graphClientSecret]: [
+        'mail_graph_client_secret',
+        'WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE',
+      ],
+    };
+    for (const name of Object.values(PREVIEW_MAIL_VARIABLES)) {
+      const secret = asSecrets[name];
+      if (secret === undefined) {
+        expect(composeValue(appApi, name), name).toBe(`\${${name}:-}`);
+      } else {
+        const [file, variable] = secret;
+        expect(composeValue(appApi, variable), variable).toBe(`/run/secrets/${file}`);
+        expect(appApi, file).toContain(`      - ${file}\n`);
+        expect(composeValue(composeBlock(secrets, `  ${file}:`) ?? '', 'environment'), file).toBe(
+          name,
+        );
+      }
+    }
   });
 });
