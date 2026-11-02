@@ -98,7 +98,7 @@ acc:Role-reader
 acc:username
     a owl:DatatypeProperty ;
     rdfs:label "username" ;
-    rdfs:comment "The name a user signs in with, stored in lower case; unique among the users that are not deleted, which the app-api guards through the registry. Optional for a user with an external identity only." ;
+    rdfs:comment "The name a user signed in with until iteration 20c (ADR-0017), stored in lower case; kept as data since the e-mail address became the login, no longer asked or used." ;
     rdfs:domain acc:User ;
     rdfs:range xsd:string .
 
@@ -111,8 +111,16 @@ acc:displayName
 acc:email
     a owl:DatatypeProperty ;
     rdfs:label "e-mail" ;
+    rdfs:comment "The address a user signs in with (ADR-0017), stored in lower case; unique among the users that are not deleted, which the app-api guards through the registry. Optional in the shapes, so that users of before iteration 20c stay valid; the app-api requires it to sign in." ;
     rdfs:domain acc:User ;
     rdfs:range xsd:string .
+
+acc:emailVerifiedAt
+    a owl:DatatypeProperty ;
+    rdfs:label "e-mail verified at" ;
+    rdfs:comment "When a one-time code sent to the user's address was entered, which shows that the address reaches the user (ADR-0017); removed when the address changes." ;
+    rdfs:domain acc:User ;
+    rdfs:range xsd:dateTime .
 
 acc:level
     a owl:ObjectProperty ;

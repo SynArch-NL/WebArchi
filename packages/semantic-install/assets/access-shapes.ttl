@@ -2,7 +2,7 @@
 # 2.3): what every user, credential, identity, grant, and registry must have, with the datatypes,
 # cardinalities, classes, and value lists. Text is checked as a literal, not as xsd:string, as
 # ADR-0007 requires (shacl-engine's xsd:string pattern refuses characters outside the Basic
-# Multilingual Plane). Uniqueness of the username and of a user's grant on a model cannot be a
+# Multilingual Plane). Uniqueness of the e-mail address and of a user's grant on a model cannot be a
 # shape; the app-api guards it through the registry. The ends of a grant are not required to exist:
 # a grant whose model or user is gone is an orphan that the app-api ignores and an admin removes.
 # Written by hand: nothing of it derives from Archi.
@@ -14,7 +14,10 @@
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 
 # A user: a level, enabled or not, a credential version, and names as literals. The username is
-# optional (a user of an external identity only) but, when present, one non-empty literal.
+# optional (kept as data since iteration 20c) but, when present, one non-empty literal. The e-mail
+# address, the login since iteration 20c (ADR-0017), is optional here so that users of before stay
+# valid; when present, one address of at most 320 characters with one @ and something on either side,
+# and at most one time of its verification.
 
 shape:User
     a sh:NodeShape ;
@@ -23,6 +26,7 @@ shape:User
         shape:User-username,
         shape:User-displayName,
         shape:User-email,
+        shape:User-emailVerifiedAt,
         shape:User-level,
         shape:User-enabled,
         shape:User-credentialVersion,
@@ -49,7 +53,15 @@ shape:User-email
     a sh:PropertyShape ;
     sh:path acc:email ;
     sh:maxCount 1 ;
+    sh:maxLength 320 ;
+    sh:pattern "^[^@\\s]+@[^@\\s]+$" ;
     sh:nodeKind sh:Literal .
+
+shape:User-emailVerifiedAt
+    a sh:PropertyShape ;
+    sh:path acc:emailVerifiedAt ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:dateTime .
 
 shape:User-level
     a sh:PropertyShape ;
