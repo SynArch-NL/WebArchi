@@ -145,6 +145,48 @@ describe('the bootstrap of the access data', () => {
     ).rejects.toThrow(/PASSWORD_FILE/);
   }, 60_000);
 
+  it('verifies the configured address of an admin who holds it, and the address of an admin the break-glass resets', async () => {
+    await bootstrapAccess(options());
+    const admin = defined(await store.userByEmail(ADMIN_EMAIL));
+    // The admin moves to another address, which is then unverified.
+    await store.updateUser(admin.id, { email: 'moved@example.org' }, admin.iri);
+    expect((await store.userById(admin.id))?.emailVerifiedAt).toBeUndefined();
+    // Configured with the new address, the next start verifies it.
+    await bootstrapAccess({ ...options(), email: 'moved@example.org' });
+    expect((await store.userById(admin.id))?.emailVerifiedAt).toBeDefined();
+    expect(log.lines.some((line) => line.includes('verified by configuration'))).toBe(true);
+    // The break-glass needs no mail either: it verifies the address of the admin it resets.
+    await store.updateUser(admin.id, { email: 'again@example.org' }, admin.iri);
+    writeFileSync(join(dir, 'password'), 'the reset password\n');
+    await bootstrapAccess({ ...options(), email: 'again@example.org', reset: true });
+    expect((await store.userById(admin.id))?.emailVerifiedAt).toBeDefined();
+  }, 60_000);
+
+  it('neither verifies nor resets a user who is no admin and holds the configured address', async () => {
+    await bootstrapAccess(options());
+    const admin = defined(await store.userByEmail(ADMIN_EMAIL));
+    await store.updateUser(admin.id, { email: 'moved@example.org' }, admin.iri);
+    const taker = await store.createUser(
+      {
+        email: ADMIN_EMAIL,
+        displayName: 'Took the address',
+        level: 'user',
+        passwordHash: 'scrypt$131072$8$1$bG9zdA$bG9zdA',
+        mustChangePassword: false,
+      },
+      admin.iri,
+    );
+    await bootstrapAccess(options());
+    expect((await store.userById(taker.id))?.emailVerifiedAt).toBeUndefined();
+    expect(log.lines.some((line) => line.startsWith('warn') && line.includes('not an admin'))).toBe(
+      true,
+    );
+    writeFileSync(join(dir, 'password'), 'the reset password\n');
+    await expect(bootstrapAccess({ ...options(), reset: true })).rejects.toThrow(/not an admin/);
+    const kept = defined(await store.credentialOf(defined(await store.userById(taker.id))));
+    expect(await verifyPassword('the reset password', kept.passwordHash)).toBe(false);
+  }, 60_000);
+
   it('refuses to create the first admin without its address (ADR-0017)', async () => {
     await expect(bootstrapAccess({ ...options(), email: undefined })).rejects.toBeInstanceOf(
       BootstrapConfigurationError,
@@ -223,6 +265,49 @@ function createAccessStoreLike(): AccessStore {
     baseIri: BASE_IRI,
   });
 }
+
+describe('the addresses of before iteration 20c (the review of pull request #47)', () => {
+  it('give an address that two users share to neither: no sign-in or code reaches one by chance', async () => {
+    await bootstrapAccess(options());
+    const admin = defined(await store.userByEmail(ADMIN_EMAIL));
+    const other = await store.createUser(
+      {
+        email: 'other@example.org',
+        displayName: 'Other',
+        level: 'user',
+        mustChangePassword: false,
+      },
+      admin.iri,
+    );
+    // Before iteration 20c an address was neither unique nor checked: the other user has the
+    // admin's address too, written as the store of that time wrote it.
+    const subject = `${BASE_IRI}user/${other.id}`;
+    healthyData.remove(
+      (triple) => triple.subject === subject && triple.predicate === ACC_TERMS.email,
+    );
+    healthyData.insert([
+      {
+        subject,
+        predicate: ACC_TERMS.email,
+        object: {
+          termType: 'literal',
+          value: ADMIN_EMAIL,
+          datatype: 'http://www.w3.org/2001/XMLSchema#string',
+        },
+      },
+    ]);
+    expect(await store.userByEmail(ADMIN_EMAIL)).toBeUndefined();
+    await expect(
+      store.createUser(
+        { email: ADMIN_EMAIL, displayName: 'Third', level: 'user', mustChangePassword: false },
+        admin.iri,
+      ),
+    ).rejects.toMatchObject({ code: 'EmailTaken' });
+    // An admin gives one of them another address: the address names the other one again.
+    await store.updateUser(other.id, { email: 'other@example.org' }, admin.iri);
+    expect((await store.userByEmail(ADMIN_EMAIL))?.id).toBe(admin.id);
+  }, 60_000);
+});
 
 describe('the review of pull request B', () => {
   const someone = (username: string, level: User['level'], enabled: boolean): User => ({

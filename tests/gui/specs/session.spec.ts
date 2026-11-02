@@ -37,7 +37,7 @@ test('shows the login without a session, keeps the link to a model, and signs ou
   expect(new URL(page.url()).hash).toBe(`#/models/${DEMO_MODEL}`);
 });
 
-test('verifies a made user at the first sign-in with the mailed code, then makes it change a given password', async ({
+test('verifies a made user at the first sign-in with the mailed code, then makes it change a given password without the current one', async ({
   page,
   playwright,
 }) => {
@@ -85,7 +85,13 @@ test('verifies a made user at the first sign-in with the mailed code, then makes
     await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Models' })).toHaveCount(0);
 
-    await page.getByLabel('Current password').fill('a first password 1234');
+    // The session began with the code, which proved the address: no current password is asked.
+    await expect(page.getByLabel('Current password')).toHaveCount(0);
+    await expect(
+      page.getByText(
+        'You signed in with a code from your mail, so your current password is not needed.',
+      ),
+    ).toBeVisible();
     await page.getByLabel('New password', { exact: true }).fill('a brand new password 1');
     await page.getByLabel('Repeat the new password').fill('a brand new password 1');
     await page.getByRole('button', { name: 'Change' }).click();

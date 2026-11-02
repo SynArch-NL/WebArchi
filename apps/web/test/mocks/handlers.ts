@@ -43,7 +43,8 @@ export const handlers = [
   // The administration of users (ADR-0016), with the directory every signed-in user reads.
   ...adminHandlers,
   // The session (ADR-0016, ADR-0017): the admin of the fixtures is signed in; the sign-in takes
-  // its address with one password, or with the code ADMIN_CODE, which every code request "mails".
+  // its address with one password, or with the code ADMIN_CODE, which every code request "mails"
+  // and whose session changes the password without the current one.
   http.get('*/api/session', () => HttpResponse.json(session)),
   http.post('*/api/session', async ({ request }) => {
     const body = (await request.json()) as { email?: string; password?: string };
@@ -63,20 +64,24 @@ export const handlers = [
   http.post('*/api/session/code/verify', async ({ request }) => {
     const body = (await request.json()) as { email?: string; code?: string };
     return body.email?.toLowerCase() === session.user.email && body.code?.trim() === ADMIN_CODE
-      ? HttpResponse.json(session)
+      ? HttpResponse.json({ ...session, user: { ...session.user, currentPasswordRequired: false } })
       : refused(401, 'InvalidCode', 'The code is wrong or no longer valid');
   }),
   http.delete('*/api/session', () => new HttpResponse(null, { status: 204 })),
   http.post('*/api/session/end-all', () => new HttpResponse(null, { status: 204 })),
   http.post('*/api/session/password', async ({ request }) => {
     const body = (await request.json()) as { currentPassword?: string; newPassword?: string };
-    if (body.currentPassword !== ADMIN_PASSWORD) {
+    // A session begun with a code sends none; this server cannot tell, and takes it.
+    if (body.currentPassword !== undefined && body.currentPassword !== ADMIN_PASSWORD) {
       return refused(401, 'InvalidCredentials', 'The current password is wrong');
     }
     if ((body.newPassword ?? '').length < 12) {
       return refused(400, 'WeakPassword', 'The password must have at least 12 characters');
     }
-    return HttpResponse.json({ ...session, user: { ...session.user, mustChangePassword: false } });
+    return HttpResponse.json({
+      ...session,
+      user: { ...session.user, mustChangePassword: false, currentPasswordRequired: true },
+    });
   }),
   // The access to the model of the fixtures (ADR-0016): the grants, a role given or changed, one
   // taken away, and the directory; the admin is the last owner, whom the app-api keeps.

@@ -6,41 +6,58 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { CODE_TRIES, CODE_TTL_SECONDS, codeMail, createCodeStore } from '../src/access/codes.ts';
-import { createRequestLimiter } from '../src/access/rate-limit.ts';
+import {
+  CODE_REQUESTS_PER_ADDRESS,
+  CODE_REQUESTS_PER_ADDRESS_PER_DAY,
+  CODE_REQUESTS_PER_CLIENT,
+  CODE_REQUEST_WINDOW_SECONDS,
+  createCodeRequestLimits,
+  createRequestLimiter,
+  takeCodeRequest,
+} from '../src/access/rate-limit.ts';
 
 const NOW = 1_800_000_000;
+const JIP = 'jip@example.org';
 const other = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
 
 describe('the one-time codes', () => {
   it('are six digits, accepted once, and only for their user', () => {
     const codes = createCodeStore({ key: randomBytes(32) });
-    const code = codes.issue('jip', NOW);
+    const code = codes.issue('jip', JIP, NOW);
     expect(code).toMatch(/^\d{6}$/);
-    expect(codes.check('noor', code, NOW)).toBe('none');
-    expect(codes.check('jip', ` ${code} `, NOW + 1)).toBe('accepted');
-    expect(codes.check('jip', code, NOW + 2)).toBe('none');
+    expect(codes.check('noor', JIP, code, NOW)).toBe('none');
+    expect(codes.check('jip', JIP, ` ${code} `, NOW + 1)).toBe('accepted');
+    expect(codes.check('jip', JIP, code, NOW + 2)).toBe('none');
+  });
+
+  it('count for the address they were mailed to only, in any case', () => {
+    const codes = createCodeStore({ key: randomBytes(32) });
+    const code = codes.issue('jip', JIP, NOW);
+    // The address changed after the mail: the code neither signs in nor verifies the new one.
+    expect(codes.check('jip', 'jip@elsewhere.example', code, NOW)).toBe('wrong');
+    expect(codes.check('jip', ' JIP@Example.org ', code, NOW)).toBe('accepted');
   });
 
   it('expire after ten minutes', () => {
     const codes = createCodeStore({ key: randomBytes(32) });
-    const code = codes.issue('jip', NOW);
-    expect(codes.check('jip', code, NOW + CODE_TTL_SECONDS)).toBe('none');
+    const code = codes.issue('jip', JIP, NOW);
+    expect(codes.check('jip', JIP, code, NOW + CODE_TTL_SECONDS)).toBe('none');
   });
 
   it('are void after five wrong entries, and replaced by a new one', () => {
     const codes = createCodeStore({ key: randomBytes(32) });
-    const code = codes.issue('jip', NOW);
+    const code = codes.issue('jip', JIP, NOW);
     for (let attempt = 0; attempt < CODE_TRIES; attempt++) {
-      expect(codes.check('jip', other(code), NOW)).toBe('wrong');
+      expect(codes.check('jip', JIP, other(code), NOW)).toBe('wrong');
     }
-    expect(codes.check('jip', code, NOW)).toBe('none');
-    const first = codes.issue('jip', NOW);
-    let second = codes.issue('jip', NOW);
+    expect(codes.check('jip', JIP, code, NOW)).toBe('none');
+    const first = codes.issue('jip', JIP, NOW);
+    let second = codes.issue('jip', JIP, NOW);
     while (second === first) {
-      second = codes.issue('jip', NOW);
+      second = codes.issue('jip', JIP, NOW);
     }
-    expect(codes.check('jip', first, NOW)).toBe('wrong');
-    expect(codes.check('jip', second, NOW)).toBe('accepted');
+    expect(codes.check('jip', JIP, first, NOW)).toBe('wrong');
+    expect(codes.check('jip', JIP, second, NOW)).toBe('accepted');
   });
 
   it('are mailed with their validity and the web, and no link that signs in', () => {
@@ -63,5 +80,35 @@ describe('the limits on code requests', () => {
     expect(limiter.take('jip@example.org', NOW + 10)).toBe(890);
     expect(limiter.take('noor@example.org', NOW + 10)).toBe(0);
     expect(limiter.take('jip@example.org', NOW + 900)).toBe(0);
+  });
+
+  it('refuse a client beyond its limit before an address is counted', () => {
+    const limits = createCodeRequestLimits();
+    for (let request = 0; request < CODE_REQUESTS_PER_CLIENT; request++) {
+      expect(takeCodeRequest(limits, `user${String(request)}@example.org`, '10.0.0.1', NOW)).toBe(
+        0,
+      );
+    }
+    // Refused by the client's limit: the victim's address keeps all of its requests.
+    expect(takeCodeRequest(limits, 'victim@example.org', '10.0.0.1', NOW)).toBeGreaterThan(0);
+    for (let request = 0; request < CODE_REQUESTS_PER_ADDRESS; request++) {
+      expect(takeCodeRequest(limits, 'Victim@Example.org', '10.0.0.2', NOW)).toBe(0);
+    }
+    expect(takeCodeRequest(limits, 'victim@example.org', '10.0.0.2', NOW)).toBeGreaterThan(0);
+  });
+
+  it('allow ten codes per address a day, which bounds the guesses at its codes to fifty', () => {
+    const limits = createCodeRequestLimits();
+    let at = NOW;
+    let granted = 0;
+    // Three per window, a window after another, from changing clients.
+    while (at < NOW + 24 * 60 * 60) {
+      if (takeCodeRequest(limits, 'jip@example.org', `10.0.${String(at % 250)}.1`, at) === 0) {
+        granted += 1;
+      }
+      at += CODE_REQUEST_WINDOW_SECONDS / CODE_REQUESTS_PER_ADDRESS;
+    }
+    expect(granted).toBe(CODE_REQUESTS_PER_ADDRESS_PER_DAY);
+    expect(takeCodeRequest(limits, 'jip@example.org', '10.9.9.9', NOW + 24 * 60 * 60)).toBe(0);
   });
 });

@@ -244,6 +244,56 @@ describe('the administration of users', () => {
     });
   }, 30_000);
 
+  it('disables a user of before iteration 20c without an address, and names a refusal for want of mail', async () => {
+    const legacy = {
+      id: '5d6e7f80-9a1b-4c2d-8e3f-4a5b6c7d8e9f',
+      iri: 'https://synarch.nl/id/user/5d6e7f80-9a1b-4c2d-8e3f-4a5b6c7d8e9f',
+      displayName: 'Demo Account',
+      level: 'user' as const,
+      enabled: true,
+      createdAt: '2026-10-31T08:00:00.000Z',
+    };
+    const patched: unknown[] = [];
+    server.use(
+      http.get('*/api/users', () =>
+        HttpResponse.json({ items: [{ ...milaRecord, ownedModels: undefined }, legacy] }),
+      ),
+      http.patch('*/api/users/:userId', async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        patched.push(body);
+        return HttpResponse.json({ ...legacy, ...body });
+      }),
+      http.post('*/api/users', () =>
+        refused(
+          503,
+          'MailUnavailable',
+          'This installation sends no mail, so a new address could never be verified',
+        ),
+      ),
+    );
+    await openAdmin();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Demo Account' }));
+    let form = dialog('Edit User');
+    expect(within(form).getByLabelText<HTMLInputElement>('E-mail address').required).toBe(false);
+    fireEvent.click(within(form).getByLabelText('May sign in'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(patched).toEqual([{ enabled: false }]);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'New User...' }));
+    form = dialog('New User');
+    expect(within(form).getByLabelText<HTMLInputElement>('E-mail address').required).toBe(true);
+    fireEvent.change(within(form).getByLabelText('E-mail address'), {
+      target: { value: 'new@example.org' },
+    });
+    fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'New One' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Create' }));
+    expect((await within(form).findByRole('alert')).textContent).toBe(
+      'This installation sends no mail, so a new e-mail address could never be verified. Configure mail first.',
+    );
+  }, 30_000);
+
   it('sets a password, ends the sessions, deletes with the owned models named, and cleans up the grants', async () => {
     const calls: string[] = [];
     server.use(

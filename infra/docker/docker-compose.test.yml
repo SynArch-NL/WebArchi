@@ -489,6 +489,8 @@ services:
       # 127.0.0.1:8026; the first admin's address is fixed and documented like its password
       # (scripts/lib/app-api-secrets.mjs, kept equal by its unit test).
       WEBARCHI_SMTP_URL: smtp://mailpit:1025
+      # Mailpit on the stack's own mail network offers no STARTTLS; no credentials go to it.
+      WEBARCHI_SMTP_ALLOW_PLAINTEXT: 'true'
       WEBARCHI_MAIL_FROM: WebArchi smoke <webarchi@webarchi-smoke.test>
       WEBARCHI_PUBLIC_WEB_URL: https://localhost:5274
       WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: admin@webarchi-smoke.test

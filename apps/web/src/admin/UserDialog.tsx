@@ -44,6 +44,9 @@ export function saveMessage(error: unknown, t: TFunction): string {
     if (error.code === 'WeakPassword') {
       return t('admin.userDialog.weak', { message: error.message });
     }
+    if (error.code === 'MailUnavailable') {
+      return t('admin.userDialog.mailUnavailable');
+    }
   }
   return t('admin.userDialog.failed', {
     message: error instanceof Error ? error.message : String(error),
@@ -187,7 +190,10 @@ export function UserDialog({ user, self = false, onClose, onCreated }: UserDialo
     // Only what changed goes to the app-api; the own level and state never do (OwnAccount).
     const patch: UserPatch = {
       ...(displayName.trim() !== user.displayName ? { displayName: displayName.trim() } : {}),
-      ...(email.trim().toLowerCase() === (user.email ?? '') ? {} : { email: email.trim() }),
+      // A user of before iteration 20c without an address keeps none until one is typed.
+      ...(email.trim() === '' || email.trim().toLowerCase() === (user.email ?? '')
+        ? {}
+        : { email: email.trim() }),
       ...(!self && level !== user.level ? { level } : {}),
       ...(!self && enabled !== (user.enabled ?? true) ? { enabled } : {}),
     };
@@ -232,7 +238,9 @@ export function UserDialog({ user, self = false, onClose, onCreated }: UserDialo
             type="email"
             name="email"
             autoComplete="off"
-            required
+            // Required, but for a user of before iteration 20c who has none yet: an admin may still
+            // disable or rename such a user without inventing an address.
+            required={user === undefined || user.email !== undefined}
             maxLength={320}
             value={email}
             onChange={(event) => {

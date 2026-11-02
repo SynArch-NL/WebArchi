@@ -25877,6 +25877,10 @@
                     },
                     "user": {
                       "properties": {
+                        "currentPasswordRequired": {
+                          "description": "Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017).",
+                          "type": "boolean"
+                        },
                         "displayName": { "type": "string" },
                         "email": {
                           "description": "The address the user signs in with.",
@@ -25912,6 +25916,7 @@
                         "iri",
                         "emailVerified",
                         "hasPassword",
+                        "currentPasswordRequired",
                         "displayName",
                         "level",
                         "mustChangePassword"
@@ -25970,7 +25975,7 @@
                     "type": "boolean"
                   },
                   "email": {
-                    "description": "The address, in any case; stored and compared in lower case.",
+                    "description": "The address the user signs in with, in any case; stored and compared in lower case.",
                     "maxLength": 320,
                     "minLength": 3,
                     "pattern": "^[^@\\s]+@[^@\\s]+$",
@@ -26002,6 +26007,10 @@
                     },
                     "user": {
                       "properties": {
+                        "currentPasswordRequired": {
+                          "description": "Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017).",
+                          "type": "boolean"
+                        },
                         "displayName": { "type": "string" },
                         "email": {
                           "description": "The address the user signs in with.",
@@ -26037,6 +26046,7 @@
                         "iri",
                         "emailVerified",
                         "hasPassword",
+                        "currentPasswordRequired",
                         "displayName",
                         "level",
                         "mustChangePassword"
@@ -26174,7 +26184,7 @@
               "schema": {
                 "properties": {
                   "email": {
-                    "description": "The address, in any case; stored and compared in lower case.",
+                    "description": "The address the user signs in with, in any case; stored and compared in lower case.",
                     "maxLength": 320,
                     "minLength": 3,
                     "pattern": "^[^@\\s]+@[^@\\s]+$",
@@ -26284,7 +26294,7 @@
                     "type": "string"
                   },
                   "email": {
-                    "description": "The address, in any case; stored and compared in lower case.",
+                    "description": "The address the user signs in with, in any case; stored and compared in lower case.",
                     "maxLength": 320,
                     "minLength": 3,
                     "pattern": "^[^@\\s]+@[^@\\s]+$",
@@ -26315,6 +26325,10 @@
                     },
                     "user": {
                       "properties": {
+                        "currentPasswordRequired": {
+                          "description": "Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017).",
+                          "type": "boolean"
+                        },
                         "displayName": { "type": "string" },
                         "email": {
                           "description": "The address the user signs in with.",
@@ -26350,6 +26364,7 @@
                         "iri",
                         "emailVerified",
                         "hasPassword",
+                        "currentPasswordRequired",
                         "displayName",
                         "level",
                         "mustChangePassword"
@@ -26518,14 +26533,14 @@
     },
     "/api/session/password": {
       "post": {
-        "description": "Needs the current password when the user has one; a user who signs in by code only sets a first one without (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token.",
+        "description": "Needs the current password when the user has one, unless the session began with a one-time code, which proves the address as a reset link by mail would: a user who forgot the password, or never got a given one, signs in by code and sets a new one; a user who signs in by code only sets a first one (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token.",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "properties": {
                   "currentPassword": {
-                    "description": "Required when the user has a password; a user without one sets a first.",
+                    "description": "Required when the user has a password, unless the session began with a one-time code.",
                     "maxLength": 1024,
                     "minLength": 1,
                     "type": "string"
@@ -26556,6 +26571,10 @@
                     },
                     "user": {
                       "properties": {
+                        "currentPasswordRequired": {
+                          "description": "Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017).",
+                          "type": "boolean"
+                        },
                         "displayName": { "type": "string" },
                         "email": {
                           "description": "The address the user signs in with.",
@@ -26591,6 +26610,7 @@
                         "iri",
                         "emailVerified",
                         "hasPassword",
+                        "currentPasswordRequired",
                         "displayName",
                         "level",
                         "mustChangePassword"
@@ -31092,7 +31112,7 @@
         "x-access": { "signedIn": true }
       },
       "post": {
-        "description": "For admins. The address is stored in lower case and must be free among the users that are not deleted (409 EmailTaken); it is unverified until a code sent to it is entered (ADR-0017). The password is given within the policy, generated by the server and answered once (generatePassword), or none: such a user signs in by code. A user with a password must change it at the first login unless mustChangePassword is false.",
+        "description": "For admins. The address is stored in lower case and must be free among the users that are not deleted (409 EmailTaken); it is unverified until a code sent to it is entered (ADR-0017). The password is given within the policy, generated by the server and answered once (generatePassword), or none: such a user signs in by code. A user with a password must change it at the first login unless mustChangePassword is false. Without mail, no user is created (503 MailUnavailable): the address could not be verified.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -31101,7 +31121,7 @@
                 "properties": {
                   "displayName": { "maxLength": 256, "minLength": 1, "type": "string" },
                   "email": {
-                    "description": "The address the user signs in with (ADR-0017); stored in lower case.",
+                    "description": "The address the user signs in with, in any case; stored and compared in lower case.",
                     "maxLength": 320,
                     "minLength": 3,
                     "pattern": "^[^@\\s]+@[^@\\s]+$",
@@ -31759,7 +31779,7 @@
         "x-access": { "level": "admin" }
       },
       "patch": {
-        "description": "For admins: the display name, the address (unverified again when it changes, and free among the users that are not deleted: 409 EmailTaken), the level, or the state. Disabling ends every session of the user. An admin never changes their own level or disables their own account (400 OwnAccount); the last enabled admin is never demoted or disabled (400 LastAdmin).",
+        "description": "For admins: the display name, the address (unverified again when it changes, and free among the users that are not deleted: 409 EmailTaken; without mail, 503 MailUnavailable), the level, or the state. Disabling ends every session of the user. An admin never changes their own level or disables their own account (400 OwnAccount); the last enabled admin is never demoted or disabled (400 LastAdmin).",
         "parameters": [
           {
             "in": "path",
@@ -31778,7 +31798,7 @@
                 "properties": {
                   "displayName": { "maxLength": 256, "minLength": 1, "type": "string" },
                   "email": {
-                    "description": "The address the user signs in with (ADR-0017); stored in lower case.",
+                    "description": "The address the user signs in with, in any case; stored and compared in lower case.",
                     "maxLength": 320,
                     "minLength": 3,
                     "pattern": "^[^@\\s]+@[^@\\s]+$",

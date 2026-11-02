@@ -1,8 +1,10 @@
 // The app-api's mail (ADR-0017): one message at a time through SMTP with nodemailer, or none when
 // no transport is configured, in which case every send is refused with `MailUnavailable`. The
 // password is read from its file at every send, so that a rotated secret takes effect without a
-// restart. Credentials never cross the network in the clear: with a user, `smtp://` requires
-// STARTTLS (`smtps://` is TLS from the start). The messages are plain text.
+// restart. Neither the credentials nor the codes, which are sign-in secrets, cross the network in
+// the clear: `smtp://` requires STARTTLS (`smtps://` is TLS from the start), unless
+// `WEBARCHI_SMTP_ALLOW_PLAINTEXT` allows it for the smoke stack's Mailpit or a development server,
+// which the configuration refuses with credentials. The messages are plain text.
 
 import { readFileSync } from 'node:fs';
 
@@ -48,7 +50,7 @@ export function createSmtpMailer(config: MailConfig): Mailer {
         host: config.smtpUrl.hostname,
         port,
         secure,
-        requireTLS: !secure && config.user !== undefined,
+        requireTLS: !secure && !config.allowPlaintext,
         connectionTimeout: SMTP_TIMEOUT_MS,
         greetingTimeout: SMTP_TIMEOUT_MS,
         socketTimeout: SMTP_TIMEOUT_MS,

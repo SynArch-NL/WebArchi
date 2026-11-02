@@ -25,10 +25,10 @@ export const PASSWORD_PROBLEM_MESSAGES: Readonly<Record<PasswordProblem, string>
 export type PasswordProblem = 'TooShort' | 'TooLong' | 'EqualsLogin';
 
 /**
- * The policy (NIST SP 800-63B): length counted in code points, no composition rules, and not the
- * address or the username in any case. `undefined` when the password is acceptable.
+ * The policy (decision 5.7, NIST SP 800-63B): the length counted in code points, no composition
+ * rules, and not one of the user's logins (the address, a username) in any case. `undefined`
+ * when the password is acceptable.
  */
-/** The policy (decision 5.7): the length, and not one of the user's logins (the address, a username). */
 export function checkPassword(
   password: string,
   ...logins: readonly (string | undefined)[]

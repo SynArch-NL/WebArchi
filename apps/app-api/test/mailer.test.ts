@@ -100,6 +100,7 @@ describe("the app-api's mail", () => {
     servers.push(server);
     const mailer = createSmtpMailer({
       smtpUrl: new URL(`smtp://127.0.0.1:${String(port)}`),
+      allowPlaintext: true,
       user: undefined,
       passwordFile: undefined,
       from: 'WebArchi <webarchi@example.org>',
@@ -126,6 +127,7 @@ describe("the app-api's mail", () => {
       writeFileSync(join(dir, 'password'), 'the relay password\n');
       const mailer = createSmtpMailer({
         smtpUrl: new URL(`smtp://127.0.0.1:${String(port)}`),
+        allowPlaintext: false,
         user: 'relay',
         passwordFile: join(dir, 'password'),
         from: 'webarchi@example.org',
@@ -136,6 +138,21 @@ describe("the app-api's mail", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('refuses to send a code in the clear to a server without STARTTLS, also without credentials', async () => {
+    const { server, port, received } = await smtpServer();
+    servers.push(server);
+    const mailer = createSmtpMailer({
+      smtpUrl: new URL(`smtp://127.0.0.1:${String(port)}`),
+      allowPlaintext: false,
+      user: undefined,
+      passwordFile: undefined,
+      from: 'webarchi@example.org',
+      publicWebUrl: new URL('https://web.example'),
+    });
+    await expect(mailer.send(message)).rejects.toThrow();
+    expect(received).toHaveLength(0);
   });
 
   it('keeps what it sends in the recording mailer of the tests', async () => {

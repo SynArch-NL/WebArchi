@@ -100,8 +100,13 @@ export interface AppConfig {
 
 /** How the app-api sends mail: SMTP, with its sender and the web's address for the text. */
 export interface MailConfig {
-  /** `WEBARCHI_SMTP_URL`: `smtp://` (STARTTLS when offered, required with credentials) or `smtps://`. */
+  /** `WEBARCHI_SMTP_URL`: `smtp://` (STARTTLS required) or `smtps://` (TLS from the start). */
   readonly smtpUrl: URL;
+  /**
+   * `WEBARCHI_SMTP_ALLOW_PLAINTEXT`: `smtp://` without STARTTLS, for the smoke stack's Mailpit and
+   * a development server only, and never with credentials; the codes are sign-in secrets.
+   */
+  readonly allowPlaintext: boolean;
   /** `WEBARCHI_SMTP_USER` with `WEBARCHI_SMTP_PASSWORD_FILE`; the file alone means no authentication. */
   readonly user: string | undefined;
   readonly passwordFile: string | undefined;
@@ -453,6 +458,16 @@ function parseMail(env: Environment): MailConfig | undefined {
   if (user !== undefined && passwordFile === undefined) {
     throw new ConfigError('WEBARCHI_SMTP_USER needs WEBARCHI_SMTP_PASSWORD_FILE');
   }
+  const allowPlaintext = parseBoolean(
+    'WEBARCHI_SMTP_ALLOW_PLAINTEXT',
+    env.WEBARCHI_SMTP_ALLOW_PLAINTEXT,
+    false,
+  );
+  if (allowPlaintext && user !== undefined) {
+    throw new ConfigError(
+      'WEBARCHI_SMTP_ALLOW_PLAINTEXT is for a server without credentials: credentials never cross the network in the clear',
+    );
+  }
   if (from === undefined) {
     throw new ConfigError('WEBARCHI_SMTP_URL needs WEBARCHI_MAIL_FROM, the sender');
   }
@@ -469,6 +484,7 @@ function parseMail(env: Environment): MailConfig | undefined {
   }
   return {
     smtpUrl,
+    allowPlaintext,
     user,
     passwordFile,
     from,

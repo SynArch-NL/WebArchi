@@ -1,6 +1,8 @@
 // The change of one's own password (the slice `session`), or a first one for a user who signs in
-// by code only (ADR-0017): the current password, when there is one, and the new one
-// twice, to POST /api/session/password. Forced after a login with `mustChangePassword`, when it
+// by code only (ADR-0017): the current password, when the app-api asks for it, and the new one
+// twice, to POST /api/session/password. A session begun with a mailed code needs no current
+// password (`currentPasswordRequired`): a user who forgot it, or never got a given one, signs in
+// by code and sets a new one. Forced after a login with `mustChangePassword`, when it
 // cannot be dismissed: every other route answers 403 until the password is changed. The policy is
 // the app-api's (12 to 128 characters, not the e-mail address); the dialog repeats what it refuses.
 
@@ -20,6 +22,8 @@ export interface ChangePasswordDialogProps {
   readonly forced: boolean;
   /** Whether the user has a password; one who signs in by code only sets a first (ADR-0017). */
   readonly hasPassword?: boolean;
+  /** Whether the change needs the current password: not after a sign-in by code (ADR-0017). */
+  readonly currentRequired?: boolean;
   readonly onClose: () => void;
 }
 
@@ -40,6 +44,7 @@ function changeMessage(error: unknown, t: TFunction): string {
 export function ChangePasswordDialog({
   forced,
   hasPassword = true,
+  currentRequired = hasPassword,
   onClose,
 }: ChangePasswordDialogProps) {
   const { t } = useTranslation();
@@ -92,7 +97,9 @@ export function ChangePasswordDialog({
           }
           setMismatch(false);
           change.mutate(
-            hasPassword ? { currentPassword: current, newPassword: next } : { newPassword: next },
+            currentRequired
+              ? { currentPassword: current, newPassword: next }
+              : { newPassword: next },
           );
         }}
       >
@@ -104,7 +111,7 @@ export function ChangePasswordDialog({
             {t('session.password.forced')}
           </p>
         ) : null}
-        {hasPassword ? (
+        {currentRequired ? (
           <label className={styles.field}>
             <span>{t('session.password.current')}</span>
             <input
@@ -120,7 +127,9 @@ export function ChangePasswordDialog({
             />
           </label>
         ) : (
-          <p className={styles.hint}>{t('session.password.first')}</p>
+          <p className={styles.hint}>
+            {hasPassword ? t('session.password.byCode') : t('session.password.first')}
+          </p>
         )}
         <label className={styles.field}>
           <span>{t('session.password.new')}</span>

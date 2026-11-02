@@ -625,7 +625,12 @@ describe('the sign-in by a one-time code and the verification of the address (AD
   /** A user of these tests alone; verified or not, with the admin's password or without one. */
   async function userOf(
     name: string,
-    options: { verified?: boolean; password?: boolean; enabled?: boolean } = {},
+    options: {
+      verified?: boolean;
+      password?: boolean;
+      enabled?: boolean;
+      mustChange?: boolean;
+    } = {},
   ) {
     const { access } = appOf();
     const admin = defined(await access.store.userByEmail(ADMIN_EMAIL));
@@ -637,7 +642,7 @@ describe('the sign-in by a one-time code and the verification of the address (AD
         level: 'user',
         ...(options.verified === true ? { emailVerified: true } : {}),
         ...(options.password === false ? {} : { passwordHash: hash }),
-        mustChangePassword: false,
+        mustChangePassword: options.mustChange === true,
       },
       admin.iri,
     );
@@ -763,6 +768,67 @@ describe('the sign-in by a one-time code and the verification of the address (AD
     expect(refused.statusCode).toBe(429);
     expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
     expect((await requestCode('another-one@example.org')).statusCode).toBe(202);
+  });
+
+  it('lets a session begun with a code set a new password without the current one, also when a change is required', async () => {
+    // A user who never got the given password, or forgot it: the code proves the address.
+    await userOf('forgetful', { verified: true, mustChange: true });
+    await requestCode(addr('forgetful'));
+    const signedIn = await verifyCode(
+      addr('forgetful'),
+      await codeFor(appOf().access.mailer, addr('forgetful')),
+      true,
+    );
+    expect(signedIn.json()).toMatchObject({
+      user: { hasPassword: true, currentPasswordRequired: false, mustChangePassword: true },
+    });
+    const token = signedIn.json<{ token: string }>().token;
+    const session = await appOf().app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(session.json()).toMatchObject({ user: { currentPasswordRequired: false } });
+    const blocked = await appOf().app.inject({
+      method: 'GET',
+      url: '/api/models',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(blocked.json()).toMatchObject({ code: 'PasswordChangeRequired' });
+    const changed = await appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/password',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { newPassword: 'a password I will remember' },
+    });
+    expect(changed.statusCode).toBe(200);
+    expect(changed.json()).toMatchObject({
+      user: { mustChangePassword: false, currentPasswordRequired: true },
+    });
+    // The session of a password sign-in needs the current password, as before.
+    const byPassword = await login({
+      email: addr('forgetful'),
+      password: 'a password I will remember',
+      bearer: true,
+    });
+    expect(byPassword.json()).toMatchObject({ user: { currentPasswordRequired: true } });
+    const without = await appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/password',
+      headers: { authorization: `Bearer ${byPassword.json<{ token: string }>().token}` },
+      payload: { newPassword: 'yet another password of mine' },
+    });
+    expect(without.statusCode).toBe(401);
+  });
+
+  it('counts a code for the address it was mailed to only: after a change of the address it neither signs in nor verifies', async () => {
+    const user = await userOf('mover', { verified: true });
+    await requestCode(addr('mover'));
+    const code = await codeFor(appOf().access.mailer, addr('mover'));
+    const admin = defined(await appOf().access.store.userByEmail(ADMIN_EMAIL));
+    await appOf().access.store.updateUser(user.id, { email: addr('moved') }, admin.iri);
+    expect((await verifyCode(addr('moved'), code)).json()).toMatchObject({ code: 'InvalidCode' });
+    expect((await appOf().access.store.userById(user.id))?.emailVerifiedAt).toBeUndefined();
   });
 
   it('lets a user without a password sign in by code and set a first password without a current one', async () => {

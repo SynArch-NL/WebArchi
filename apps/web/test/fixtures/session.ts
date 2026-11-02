@@ -17,6 +17,7 @@ export const session: SessionResponse = {
     email: 'admin@webarchi-smoke.test',
     emailVerified: true,
     hasPassword: true,
+    currentPasswordRequired: true,
     displayName: 'Administrator',
     level: 'admin',
     mustChangePassword: false,

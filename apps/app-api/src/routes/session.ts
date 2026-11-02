@@ -17,21 +17,22 @@ import {
 } from '../access/password.ts';
 import { setActor } from '../access/actor-context.ts';
 import { codeMail, type CodeStore } from '../access/codes.ts';
-import type { LoginLimiter, RequestLimiter } from '../access/rate-limit.ts';
-import { AccessErrorResponse, accessFailure, sessionOf } from '../access/route-guards.ts';
+import {
+  takeCodeRequest,
+  type CodeRequestLimits,
+  type LoginLimiter,
+} from '../access/rate-limit.ts';
+import {
+  AccessErrorResponse,
+  EmailAddress,
+  accessFailure,
+  sessionOf,
+} from '../access/route-guards.ts';
 import { issueToken, type SessionKeys } from '../access/session-token.ts';
 import type { AccessStore, Credential, User } from '../access/store.ts';
 import type { AppInstance } from '../app-instance.ts';
 import type { Mailer } from '../mail/mailer.ts';
 import { errorBody } from '../errors.ts';
-
-/** An e-mail address as the routes take it (ADR-0017): one `@` with something on either side. */
-export const EmailAddress = Type.String({
-  minLength: 3,
-  maxLength: 320,
-  pattern: '^[^@\\s]+@[^@\\s]+$',
-  description: 'The address, in any case; stored and compared in lower case.',
-});
 
 const Bearer = Type.Optional(
   Type.Boolean({
@@ -72,6 +73,11 @@ export const SessionUser = Type.Object({
   hasPassword: Type.Boolean({
     description: 'Whether the user has a password; one without signs in by code.',
   }),
+  currentPasswordRequired: Type.Boolean({
+    description:
+      'Whether a change of the password needs the current one: when the user has a password ' +
+      'and this session did not begin with a one-time code (ADR-0017).',
+  }),
   displayName: Type.String(),
   level: Type.Union([Type.Literal('admin'), Type.Literal('model-admin'), Type.Literal('user')]),
   mustChangePassword: Type.Boolean({
@@ -95,7 +101,8 @@ export const PasswordChangeRequest = Type.Object({
     Type.String({
       minLength: 1,
       maxLength: 1024,
-      description: 'Required when the user has a password; a user without one sets a first.',
+      description:
+        'Required when the user has a password, unless the session began with a one-time code.',
     }),
   ),
   newPassword: Type.String({ minLength: 1, maxLength: 1024 }),
@@ -120,11 +127,8 @@ export interface SessionRouteDependencies {
   readonly mailer: Mailer;
   /** The one-time codes (ADR-0017), in the app-api's memory. */
   readonly codes: CodeStore;
-  /** The limits on code requests: per address, and per client address. */
-  readonly codeRequests: {
-    readonly perAddress: RequestLimiter;
-    readonly perClient: RequestLimiter;
-  };
+  /** The limits on code requests: per client address, per address, and per address and day. */
+  readonly codeRequests: CodeRequestLimits;
   /** Seconds since the epoch. */
   readonly now?: () => number;
 }
@@ -133,6 +137,7 @@ function toSessionUser(
   user: User,
   mustChangePassword: boolean,
   hasPassword: boolean,
+  byCode: boolean,
 ): Static<typeof SessionUser> {
   return {
     id: user.id,
@@ -140,6 +145,7 @@ function toSessionUser(
     ...(user.email === undefined ? {} : { email: user.email }),
     emailVerified: user.emailVerifiedAt !== undefined,
     hasPassword,
+    currentPasswordRequired: hasPassword && !byCode,
     displayName: user.displayName,
     level: user.level,
     mustChangePassword,
@@ -163,17 +169,23 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     credential: Credential | undefined,
     bearer: boolean,
     at: number,
+    byCode = false,
   ) {
     const { token, claims } = issueToken(
       deps.keys,
-      { userId: user.id, credentialVersion: user.credentialVersion },
+      { userId: user.id, credentialVersion: user.credentialVersion, byCode },
       at,
     );
     if (!bearer) {
       deps.authentication.grant(reply, claims, token);
     }
     return {
-      user: toSessionUser(user, credential?.mustChangePassword ?? false, credential !== undefined),
+      user: toSessionUser(
+        user,
+        credential?.mustChangePassword ?? false,
+        credential !== undefined,
+        byCode,
+      ),
       expiresAt: new Date(claims.expiresAt * 1000).toISOString(),
       ...(bearer ? { token } : {}),
     };
@@ -181,7 +193,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
 
   /** Mails a new code to the user's address (ADR-0017); the earlier code is void. */
   async function sendCode(user: User & { readonly email: string }): Promise<void> {
-    const code = deps.codes.issue(user.id, now());
+    const code = deps.codes.issue(user.id, user.email, now());
     await deps.mailer.send({ to: user.email, ...codeMail(code, deps.mailer.publicWebUrl) });
   }
 
@@ -332,10 +344,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           .code(503)
           .send(errorBody(request, 503, 'This installation sends no mail', 'MailUnavailable'));
       }
-      const retryAfter = Math.max(
-        deps.codeRequests.perClient.take(request.ip, at),
-        deps.codeRequests.perAddress.take(email, at),
-      );
+      const retryAfter = takeCodeRequest(deps.codeRequests, email, request.ip, at);
       if (retryAfter > 0) {
         return tooMany(request, reply, retryAfter);
       }
@@ -394,7 +403,10 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         deps.limiter.release(email, address);
         return await accessFailure(request, reply, error);
       }
-      const check = canSignIn(user) ? deps.codes.check(user.id, request.body.code, at) : 'none';
+      // The code counts for the address it was mailed to: the user's address now, as entered.
+      const check = canSignIn(user)
+        ? deps.codes.check(user.id, user.email, request.body.code, at)
+        : 'none';
       if (user === undefined || check !== 'accepted') {
         deps.limiter.failed(email, address, at);
         return reply
@@ -414,7 +426,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           { userId: user.id, carrier: bearer ? 'bearer' : 'cookie' },
           'signed in by code',
         );
-        return await reply.code(200).send(signedIn(reply, user, credential, bearer, at));
+        return await reply.code(200).send(signedIn(reply, user, credential, bearer, at, true));
       } catch (error: unknown) {
         return await accessFailure(request, reply, error);
       }
@@ -436,7 +448,12 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       const session = sessionOf(request);
       deps.authentication.reissue(request, reply);
       return reply.code(200).send({
-        user: toSessionUser(session.user, session.mustChangePassword, session.hasPassword),
+        user: toSessionUser(
+          session.user,
+          session.mustChangePassword,
+          session.hasPassword,
+          session.claims.byCode,
+        ),
         expiresAt: new Date(session.claims.expiresAt * 1000).toISOString(),
       });
     },
@@ -467,9 +484,11 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         'x-access': { signedIn: true },
         summary: "Change one's own password, or set a first one",
         description:
-          'Needs the current password when the user has one; a user who signs in by code only ' +
-          'sets a first one without (ADR-0017). Raises the credential version, so every other ' +
-          'session of the user ends; this one gets a new token.',
+          'Needs the current password when the user has one, unless the session began with a ' +
+          'one-time code, which proves the address as a reset link by mail would: a user who ' +
+          'forgot the password, or never got a given one, signs in by code and sets a new one; a ' +
+          'user who signs in by code only sets a first one (ADR-0017). Raises the credential ' +
+          'version, so every other session of the user ends; this one gets a new token.',
         tags: ['session'],
         body: PasswordChangeRequest,
         response: {
@@ -493,6 +512,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         const credential = await deps.store.credentialOf(session.user);
         if (
           credential !== undefined &&
+          !session.claims.byCode &&
           (currentPassword === undefined ||
             !(await verifyPassword(currentPassword, credential.passwordHash)))
         ) {
@@ -518,7 +538,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         }
         request.log.info({ userId: user.id }, 'password changed');
         return await reply.code(200).send({
-          user: toSessionUser(user, false, true),
+          user: toSessionUser(user, false, true, false),
           expiresAt: new Date(claims.expiresAt * 1000).toISOString(),
           ...(session.carrier === 'bearer' ? { token } : {}),
         });

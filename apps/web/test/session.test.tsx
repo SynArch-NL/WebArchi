@@ -211,6 +211,39 @@ describe('the session', () => {
     expect(screen.queryByRole('heading', { name: 'Change Password' })).toBeNull();
   });
 
+  it('asks no current password after a sign-in by code, also for a required change (ADR-0017)', async () => {
+    let sent: { currentPassword?: string; newPassword?: string } | undefined;
+    server.use(
+      http.get('*/api/session', () =>
+        HttpResponse.json({
+          ...session,
+          user: { ...session.user, mustChangePassword: true, currentPasswordRequired: false },
+        }),
+      ),
+      http.post('*/api/session/password', async ({ request }) => {
+        sent = (await request.json()) as typeof sent;
+        return HttpResponse.json(session);
+      }),
+    );
+    gate();
+    await screen.findByRole('heading', { name: 'Change Password' });
+    expect(screen.queryByLabelText('Current password')).toBeNull();
+    expect(
+      screen.getByText(
+        'You signed in with a code from your mail, so your current password is not needed.',
+      ),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('New password'), {
+      target: { value: 'a brand new password 1' },
+    });
+    fireEvent.change(screen.getByLabelText('Repeat the new password'), {
+      target: { value: 'a brand new password 1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    await screen.findByRole('heading', { name: 'Models' });
+    expect(sent).toEqual({ newPassword: 'a brand new password 1' });
+  });
+
   it('signs out from the user menu, and out everywhere, back to the login', async () => {
     let endedEverywhere = 0;
     server.use(

@@ -13135,6 +13135,8 @@ export interface paths {
               /** @description The token, for a bearer client only. */
               token?: string;
               user: {
+                /** @description Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017). */
+                currentPasswordRequired: boolean;
                 displayName: string;
                 /** @description The address the user signs in with. */
                 email?: string;
@@ -13194,7 +13196,7 @@ export interface paths {
           'application/json': {
             /** @description For a shell on another origin: answer the token in the body and set no cookie. The shell sends it as Authorization: Bearer and takes a reissued one from x-webarchi-session. */
             bearer?: boolean;
-            /** @description The address, in any case; stored and compared in lower case. */
+            /** @description The address the user signs in with, in any case; stored and compared in lower case. */
             email: string;
             password: string;
           };
@@ -13216,6 +13218,8 @@ export interface paths {
               /** @description The token, for a bearer client only. */
               token?: string;
               user: {
+                /** @description Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017). */
+                currentPasswordRequired: boolean;
                 displayName: string;
                 /** @description The address the user signs in with. */
                 email?: string;
@@ -13400,7 +13404,7 @@ export interface paths {
       requestBody: {
         content: {
           'application/json': {
-            /** @description The address, in any case; stored and compared in lower case. */
+            /** @description The address the user signs in with, in any case; stored and compared in lower case. */
             email: string;
           };
         };
@@ -13499,7 +13503,7 @@ export interface paths {
             bearer?: boolean;
             /** @description The six digits of the mail. */
             code: string;
-            /** @description The address, in any case; stored and compared in lower case. */
+            /** @description The address the user signs in with, in any case; stored and compared in lower case. */
             email: string;
           };
         };
@@ -13520,6 +13524,8 @@ export interface paths {
               /** @description The token, for a bearer client only. */
               token?: string;
               user: {
+                /** @description Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017). */
+                currentPasswordRequired: boolean;
                 displayName: string;
                 /** @description The address the user signs in with. */
                 email?: string;
@@ -13708,7 +13714,7 @@ export interface paths {
     put?: never;
     /**
      * Change one's own password, or set a first one
-     * @description Needs the current password when the user has one; a user who signs in by code only sets a first one without (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token.
+     * @description Needs the current password when the user has one, unless the session began with a one-time code, which proves the address as a reset link by mail would: a user who forgot the password, or never got a given one, signs in by code and sets a new one; a user who signs in by code only sets a first one (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token.
      */
     post: {
       parameters: {
@@ -13720,7 +13726,7 @@ export interface paths {
       requestBody: {
         content: {
           'application/json': {
-            /** @description Required when the user has a password; a user without one sets a first. */
+            /** @description Required when the user has a password, unless the session began with a one-time code. */
             currentPassword?: string;
             newPassword: string;
           };
@@ -13742,6 +13748,8 @@ export interface paths {
               /** @description The token, for a bearer client only. */
               token?: string;
               user: {
+                /** @description Whether a change of the password needs the current one: when the user has a password and this session did not begin with a one-time code (ADR-0017). */
+                currentPasswordRequired: boolean;
                 displayName: string;
                 /** @description The address the user signs in with. */
                 email?: string;
@@ -16751,7 +16759,7 @@ export interface paths {
     put?: never;
     /**
      * Create a user
-     * @description For admins. The address is stored in lower case and must be free among the users that are not deleted (409 EmailTaken); it is unverified until a code sent to it is entered (ADR-0017). The password is given within the policy, generated by the server and answered once (generatePassword), or none: such a user signs in by code. A user with a password must change it at the first login unless mustChangePassword is false.
+     * @description For admins. The address is stored in lower case and must be free among the users that are not deleted (409 EmailTaken); it is unverified until a code sent to it is entered (ADR-0017). The password is given within the policy, generated by the server and answered once (generatePassword), or none: such a user signs in by code. A user with a password must change it at the first login unless mustChangePassword is false. Without mail, no user is created (503 MailUnavailable): the address could not be verified.
      */
     post: {
       parameters: {
@@ -16765,7 +16773,7 @@ export interface paths {
         content: {
           'application/json': {
             displayName: string;
-            /** @description The address the user signs in with (ADR-0017); stored in lower case. */
+            /** @description The address the user signs in with, in any case; stored and compared in lower case. */
             email: string;
             /** @description Generate the password on the server and answer it once, instead of a given one. */
             generatePassword?: boolean;
@@ -17269,7 +17277,7 @@ export interface paths {
     head?: never;
     /**
      * Change a user
-     * @description For admins: the display name, the address (unverified again when it changes, and free among the users that are not deleted: 409 EmailTaken), the level, or the state. Disabling ends every session of the user. An admin never changes their own level or disables their own account (400 OwnAccount); the last enabled admin is never demoted or disabled (400 LastAdmin).
+     * @description For admins: the display name, the address (unverified again when it changes, and free among the users that are not deleted: 409 EmailTaken; without mail, 503 MailUnavailable), the level, or the state. Disabling ends every session of the user. An admin never changes their own level or disables their own account (400 OwnAccount); the last enabled admin is never demoted or disabled (400 LastAdmin).
      */
     patch: {
       parameters: {
@@ -17284,7 +17292,7 @@ export interface paths {
         content: {
           'application/json': {
             displayName?: string;
-            /** @description The address the user signs in with (ADR-0017); stored in lower case. */
+            /** @description The address the user signs in with, in any case; stored and compared in lower case. */
             email?: string;
             enabled?: boolean;
             /** @description The level (ADR-0016, section 2.2): admins and model admins administer grants. */

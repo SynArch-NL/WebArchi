@@ -27,6 +27,7 @@ export interface BootstrapOptions {
     | 'setPassword'
     | 'setEnabled'
     | 'setVerifiedEmail'
+    | 'markEmailVerified'
   >;
   /** The grants, for the adoption of the models without an owner (decision 5.10). */
   readonly grants?: Pick<GrantStore, 'adoptOwnerless'>;
@@ -97,11 +98,6 @@ export async function bootstrapAccess(options: BootstrapOptions): Promise<void> 
 }
 
 /**
- * Every model without an owner gets `admin` as its owner (decision 5.10: at the rollout the demo
- * model and every imported model; later a model whose owners were all deleted by the installer's
- * profile switch), or the first enabled admin when `admin` is gone. Idempotent; at every start.
- */
-/**
  * The bootstrap admin: the user of the configured address, else the user named `admin` (an
  * installation of before iteration 20c, whose first admin has a username and no address yet).
  */
@@ -111,6 +107,12 @@ async function bootstrapAdmin(options: BootstrapOptions): Promise<User | undefin
   return byEmail ?? (await options.store.userByUsername(BOOTSTRAP_ADMIN_USERNAME));
 }
 
+/**
+ * Every model without an owner gets the bootstrap admin as its owner (decision 5.10: at the
+ * rollout the demo model and every imported model; later a model whose owners were all deleted by
+ * the installer's profile switch), or the first enabled admin when it is gone or no admin.
+ * Idempotent; at every start.
+ */
 async function adoptModels(options: BootstrapOptions): Promise<void> {
   if (options.grants === undefined) {
     return;
@@ -175,8 +177,10 @@ async function prepareUsers(options: BootstrapOptions): Promise<void> {
 }
 
 /**
- * Gives an existing `admin` without an address the configured one, verified by configuration, so
- * that the first admin of an installation of before iteration 20c can sign in (ADR-0017, 9.9).
+ * The configured address at every start (ADR-0017, 9.9): an admin who holds it has it verified by
+ * configuration; held by a user who is no admin, it is left as it is, with a warning; held by
+ * nobody, it is given, verified, to an existing `admin` without an address, so that the first
+ * admin of an installation of before iteration 20c can sign in.
  */
 async function giveAdminItsAddress(options: BootstrapOptions): Promise<void> {
   if (options.email === undefined) {
@@ -184,6 +188,18 @@ async function giveAdminItsAddress(options: BootstrapOptions): Promise<void> {
   }
   const holder = await options.store.userByEmail(options.email);
   if (holder !== undefined) {
+    if (holder.level !== 'admin') {
+      options.log.warn(
+        { userId: holder.id },
+        `${options.email} (WEBARCHI_BOOTSTRAP_ADMIN_EMAIL) belongs to a user who is not an admin: it is not verified by configuration, and the break-glass refuses it`,
+      );
+    } else if (holder.emailVerifiedAt === undefined) {
+      await options.store.markEmailVerified(holder.id, options.systemActor);
+      options.log.info(
+        { userId: holder.id },
+        `${options.email} is verified by configuration (WEBARCHI_BOOTSTRAP_ADMIN_EMAIL)`,
+      );
+    }
     return;
   }
   const admin = await options.store.userByUsername(BOOTSTRAP_ADMIN_USERNAME);
@@ -217,7 +233,24 @@ async function resetAdmin(options: BootstrapOptions): Promise<void> {
         `WEBARCHI_BOOTSTRAP_ADMIN_EMAIL, or "${BOOTSTRAP_ADMIN_USERNAME}")`,
     );
   }
+  // The break-glass resets an admin only: never a user who took the address over later.
+  if (admin.level !== 'admin') {
+    throw new BootstrapConfigurationError(
+      `WEBARCHI_BOOTSTRAP_ADMIN_RESET is set, but the user of ${options.email ?? 'the address'} ` +
+        'is not an admin; set WEBARCHI_BOOTSTRAP_ADMIN_EMAIL to the address of the admin to reset',
+    );
+  }
+  if (admin.email === undefined) {
+    throw new BootstrapConfigurationError(
+      `WEBARCHI_BOOTSTRAP_ADMIN_RESET is set, but "${BOOTSTRAP_ADMIN_USERNAME}" has no address to ` +
+        'sign in with; set WEBARCHI_BOOTSTRAP_ADMIN_EMAIL',
+    );
+  }
   const hash = await hashPassword(readPassword(options.passwordFile));
+  // Never dependent on mail: the address of the reset admin counts as verified by the operator.
+  if (admin.emailVerifiedAt === undefined) {
+    await store.markEmailVerified(admin.id, options.systemActor);
+  }
   await store.setPassword(admin.id, hash, true, options.systemActor);
   if (!admin.enabled) {
     await store.setEnabled(admin.id, true, options.systemActor);

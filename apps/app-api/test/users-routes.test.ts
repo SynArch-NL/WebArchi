@@ -489,3 +489,64 @@ describe('the user routes', () => {
     expect(noor.level).toBe('model-admin');
   }, 60_000);
 });
+
+describe('the user routes of an installation without mail (ADR-0017)', () => {
+  it('create no user and change no address, as a new address could never be verified', async () => {
+    const quiet = await operationsApp([], { access: { sendsMail: false } });
+    try {
+      const access = quiet.access;
+      if (access === undefined) {
+        throw new Error('the app has no access');
+      }
+      await bootstrapAccess({
+        store: access.store,
+        grants: access.grants,
+        systemActor: SYSTEM_ACTOR,
+        passwordFile: join(dir, 'admin-password'),
+        email: ADMIN_EMAIL,
+        reset: false,
+        mustChangePassword: false,
+        log: silentLog,
+      });
+      const login = await quiet.app.inject({
+        method: 'POST',
+        url: '/api/session',
+        payload: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, bearer: true },
+      });
+      const headers = auth(login.json<{ token: string }>().token);
+      const created = await quiet.app.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers,
+        payload: { email: 'nomail@example.org', displayName: 'No mail', level: 'user' },
+      });
+      expect(created.statusCode).toBe(503);
+      expect(created.json()).toMatchObject({ code: 'MailUnavailable' });
+      expect(await access.store.userByEmail('nomail@example.org')).toBeUndefined();
+      const me = await adminIdOf(quiet, headers);
+      const moved = await quiet.app.inject({
+        method: 'PATCH',
+        url: `/api/users/${me}`,
+        headers,
+        payload: { email: 'elsewhere@example.org' },
+      });
+      expect(moved.statusCode).toBe(503);
+      // The same address, or another field, changes as before.
+      const same = await quiet.app.inject({
+        method: 'PATCH',
+        url: `/api/users/${me}`,
+        headers,
+        payload: { email: ADMIN_EMAIL.toUpperCase(), displayName: 'The administrator' },
+      });
+      expect(same.statusCode).toBe(200);
+      expect(same.json()).toMatchObject({ email: ADMIN_EMAIL, emailVerified: true });
+    } finally {
+      await quiet.app.close();
+    }
+  }, 60_000);
+});
+
+async function adminIdOf(app: OperationsApp, headers: Record<string, string>): Promise<string> {
+  const me = await app.app.inject({ method: 'GET', url: '/api/session', headers });
+  return me.json<{ user: { id: string } }>().user.id;
+}

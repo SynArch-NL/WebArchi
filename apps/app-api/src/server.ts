@@ -8,13 +8,7 @@ import { createAuthentication } from './access/authentication.ts';
 import { createAuthorization } from './access/authorization.ts';
 import { createGrantStore } from './access/grants.ts';
 import { bootstrapAccess, shouldRetryBootstrap } from './access/bootstrap.ts';
-import {
-  CODE_REQUESTS_PER_ADDRESS,
-  CODE_REQUESTS_PER_CLIENT,
-  CODE_REQUEST_WINDOW_SECONDS,
-  createLoginLimiter,
-  createRequestLimiter,
-} from './access/rate-limit.ts';
+import { createCodeRequestLimits, createLoginLimiter } from './access/rate-limit.ts';
 import { createCodeStore } from './access/codes.ts';
 import {
   hasNotSecretKey,
@@ -148,12 +142,9 @@ const app = await buildApp({
       limiter: createLoginLimiter(),
       mailer,
       codes: createCodeStore({ key: sessionKeys.current }),
-      codeRequests: {
-        perAddress: createRequestLimiter(CODE_REQUESTS_PER_ADDRESS, CODE_REQUEST_WINDOW_SECONDS),
-        perClient: createRequestLimiter(CODE_REQUESTS_PER_CLIENT, CODE_REQUEST_WINDOW_SECONDS),
-      },
+      codeRequests: createCodeRequestLimits(),
     },
-    users: { store: accessStore, authentication },
+    users: { store: accessStore, authentication, mailer },
     baseIri: config.semanticBaseIri,
   },
 });

@@ -27,13 +27,7 @@ import { createTemplateService } from '../src/models/templates.ts';
 import { createAuthentication, type Authentication } from '../src/access/authentication.ts';
 import { createAuthorization } from '../src/access/authorization.ts';
 import { createGrantStore, type GrantStore } from '../src/access/grants.ts';
-import {
-  CODE_REQUESTS_PER_ADDRESS,
-  CODE_REQUESTS_PER_CLIENT,
-  CODE_REQUEST_WINDOW_SECONDS,
-  createLoginLimiter,
-  createRequestLimiter,
-} from '../src/access/rate-limit.ts';
+import { createCodeRequestLimits, createLoginLimiter } from '../src/access/rate-limit.ts';
 import { createCodeStore } from '../src/access/codes.ts';
 import { NO_MAILER, recordingMailer, type MailMessage } from '../src/mail/mailer.ts';
 import { randomSessionKeys, type SessionKeys } from '../src/access/session-token.ts';
@@ -209,19 +203,14 @@ export async function operationsApp(
               limiter: createLoginLimiter(),
               mailer: access.mailer,
               codes: createCodeStore({ key: access.keys.current }),
-              codeRequests: {
-                perAddress: createRequestLimiter(
-                  CODE_REQUESTS_PER_ADDRESS,
-                  CODE_REQUEST_WINDOW_SECONDS,
-                ),
-                perClient: createRequestLimiter(
-                  CODE_REQUESTS_PER_CLIENT,
-                  CODE_REQUEST_WINDOW_SECONDS,
-                ),
-              },
+              codeRequests: createCodeRequestLimits(),
               ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
             },
-            users: { store: access.store, authentication: access.authentication },
+            users: {
+              store: access.store,
+              authentication: access.authentication,
+              mailer: access.mailer,
+            },
           },
         }),
     metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),

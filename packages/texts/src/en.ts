@@ -1211,6 +1211,8 @@ export const en = {
       saving: 'Saving…',
       cancel: 'Cancel',
       taken: 'The e-mail address is taken: {{message}}',
+      mailUnavailable:
+        'This installation sends no mail, so a new e-mail address could never be verified. Configure mail first.',
       weak: 'The password is refused: {{message}}',
       failed: 'The user could not be saved: {{message}}',
     },
@@ -1275,6 +1277,7 @@ export const en = {
       title: 'Change Password',
       setTitle: 'Set Password',
       first: 'You sign in by code so far; a password lets you sign in without one as well.',
+      byCode: 'You signed in with a code from your mail, so your current password is not needed.',
       forced: 'Your password must be changed before you continue.',
       current: 'Current password',
       new: 'New password',

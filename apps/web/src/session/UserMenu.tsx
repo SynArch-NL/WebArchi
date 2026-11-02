@@ -87,6 +87,7 @@ export function UserMenu() {
         <ChangePasswordDialog
           forced={false}
           hasPassword={user.hasPassword}
+          currentRequired={user.currentPasswordRequired}
           onClose={() => {
             setChanging(false);
           }}

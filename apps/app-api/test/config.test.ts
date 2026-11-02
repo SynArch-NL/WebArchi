@@ -220,6 +220,7 @@ describe('loadConfig', () => {
         WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'Admin@Example.org',
       });
       expect(config.mail?.smtpUrl.href).toBe('smtp://mailpit:1025');
+      expect(config.mail?.allowPlaintext).toBe(false);
       expect(config.mail?.user).toBe('relay');
       expect(config.mail?.passwordFile).toBe('/run/secrets/smtp_password');
       expect(config.mail?.from).toBe('WebArchi <webarchi@example.org>');
@@ -236,6 +237,17 @@ describe('loadConfig', () => {
       expect(refused({ ...mail, WEBARCHI_SMTP_USER: 'relay' })).toThrow(
         /needs WEBARCHI_SMTP_PASSWORD_FILE/,
       );
+      expect(
+        refused({
+          ...mail,
+          WEBARCHI_SMTP_ALLOW_PLAINTEXT: 'true',
+          WEBARCHI_SMTP_USER: 'relay',
+          WEBARCHI_SMTP_PASSWORD_FILE: '/x',
+        }),
+      ).toThrow(/WEBARCHI_SMTP_ALLOW_PLAINTEXT/);
+      expect(
+        loadConfig({ ...mail, WEBARCHI_SMTP_ALLOW_PLAINTEXT: 'true' }).mail?.allowPlaintext,
+      ).toBe(true);
       expect(refused({ ...mail, WEBARCHI_MAIL_FROM: '' })).toThrow(/WEBARCHI_MAIL_FROM/);
       expect(refused({ ...mail, WEBARCHI_MAIL_FROM: 'not an address' })).toThrow(ConfigError);
       expect(refused({ ...mail, WEBARCHI_PUBLIC_WEB_URL: '' })).toThrow(/WEBARCHI_PUBLIC_WEB_URL/);

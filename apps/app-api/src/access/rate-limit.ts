@@ -134,12 +134,15 @@ export function createLoginLimiter(): LoginLimiter {
 }
 
 /**
- * The limits on code requests (ADR-0017): per address and per client address, a number of requests
- * in a window; a request beyond it waits until the oldest one leaves the window.
+ * The limits on code requests (ADR-0017): per client address and per address, a number of
+ * requests in a window; a request beyond it waits until the oldest one leaves the window. The
+ * day's limit per address bounds the guesses at an address's codes, five per code, to fifty a day.
  */
 export const CODE_REQUESTS_PER_ADDRESS = 3;
 export const CODE_REQUESTS_PER_CLIENT = 20;
 export const CODE_REQUEST_WINDOW_SECONDS = 15 * 60;
+export const CODE_REQUESTS_PER_ADDRESS_PER_DAY = 10;
+export const CODE_REQUEST_DAY_SECONDS = 24 * 60 * 60;
 
 export interface RequestLimiter {
   /** Takes a request: 0 when it may go ahead (and it is counted), else the seconds to wait. */
@@ -167,4 +170,41 @@ export function createRequestLimiter(limit: number, windowSeconds: number): Requ
       return 0;
     },
   };
+}
+
+/** The limiters of the code requests, per client, per address, and per address and day. */
+export interface CodeRequestLimits {
+  readonly perClient: RequestLimiter;
+  readonly perAddress: RequestLimiter;
+  readonly perAddressPerDay: RequestLimiter;
+}
+
+export function createCodeRequestLimits(): CodeRequestLimits {
+  return {
+    perClient: createRequestLimiter(CODE_REQUESTS_PER_CLIENT, CODE_REQUEST_WINDOW_SECONDS),
+    perAddress: createRequestLimiter(CODE_REQUESTS_PER_ADDRESS, CODE_REQUEST_WINDOW_SECONDS),
+    perAddressPerDay: createRequestLimiter(
+      CODE_REQUESTS_PER_ADDRESS_PER_DAY,
+      CODE_REQUEST_DAY_SECONDS,
+    ),
+  };
+}
+
+/**
+ * Takes a code request: 0 when it may go ahead, else the seconds to wait. The client's limit comes
+ * first and refuses before an address is counted, so that a client beyond its limit does not
+ * spend an address's requests; the day's limit is counted only for a request within the window's.
+ */
+export function takeCodeRequest(
+  limits: CodeRequestLimits,
+  email: string,
+  client: string,
+  nowSeconds: number,
+): number {
+  const address = email.trim().toLowerCase();
+  return (
+    limits.perClient.take(client, nowSeconds) ||
+    limits.perAddress.take(address, nowSeconds) ||
+    limits.perAddressPerDay.take(address, nowSeconds)
+  );
 }
