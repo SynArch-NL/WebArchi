@@ -98,12 +98,13 @@ function webarchiRevision() {
  * does not have yet is generated (the PostgreSQL superuser's password; W6); the other actions need
  * the variable only.
  */
-function composeEnv(state, profile, { generate = false } = {}) {
-  // The preview's own settings (its DNS name, the proxies in front of its web), outside Git.
+function composeEnv(state, profile, { generate = false, check = false } = {}) {
+  // `check`: refuse as a start would, without generating anything (before a reset deletes).
+  const required = generate || check;
+  // The preview's own settings (its DNS name, the proxies in front of its web), outside Git, read
+  // once per action.
   const settings =
-    stackName === 'preview'
-      ? previewSettings({ cacheDir: CACHE_DIR, required: generate })
-      : undefined;
+    stackName === 'preview' ? previewSettings({ cacheDir: CACHE_DIR, required }) : undefined;
   return {
     ...process.env,
     ...(profile === undefined ? {} : { WEBARCHI_INSTALL_PROFILE: profile }),
@@ -121,7 +122,9 @@ function composeEnv(state, profile, { generate = false } = {}) {
     WEBARCHI_CA_FINGERPRINT:
       stackName === 'preview' ? (readPinnedFingerprint(CACHE_DIR) ?? '') : '',
     // The preview's web: its DNS name and its ACME sidecar's credentials, required to start it.
-    ...(stackName === 'preview' ? previewWebEnv({ cacheDir: CACHE_DIR, required: generate }) : {}),
+    ...(settings === undefined
+      ? {}
+      : previewWebEnv({ cacheDir: CACHE_DIR, required, webName: settings.webName })),
     ...(settings === undefined ? {} : { WEBARCHI_WEB_TRUSTED_PROXY: settings.trustedProxy }),
     // The preview's mail and its first admin's address (ADR-0017), required to start it since the
     // e-mail address is the login; the relay is optional.
@@ -129,7 +132,7 @@ function composeEnv(state, profile, { generate = false } = {}) {
       ? previewMailEnv({
           cacheDir: CACHE_DIR,
           webName: settings?.webName ?? '',
-          required: generate,
+          required,
         })
       : {}),
   };
@@ -300,6 +303,14 @@ async function up() {
             `webarchi-preview-web-acme-1); ${stack.webUrl} answers too, with a certificate warning`
         : `${stackName}: the web is at ${stack.webUrl} (the stack's root: .cache/pki/smoke/root_ca.crt)`,
     );
+    // The proxies whose X-Forwarded-For nginx takes, so that an empty setting behind a proxy shows.
+    if (stackName === 'preview') {
+      console.log(
+        env.WEBARCHI_WEB_TRUSTED_PROXY
+          ? `${stackName}: nginx takes the client's address from X-Forwarded-For of ${env.WEBARCHI_WEB_TRUSTED_PROXY} only (WEB_TRUSTED_PROXY)`
+          : `${stackName}: nginx trusts no proxy (WEB_TRUSTED_PROXY is empty): behind a proxy on the host, every client shares its address`,
+      );
+    }
     // The first admin (ADR-0016, ADR-0017): its address and the password's file, never the password.
     // Whether the address was verified or given is the app-api's start log's to say.
     console.log(
@@ -366,6 +377,9 @@ try {
       break;
     case 'reset':
       requireConfirmation();
+      // What a start needs, checked before anything is deleted: a reset that could not start the
+      // stack again would leave it without its data and without a stack.
+      composeEnv(readSyncState(), undefined, { check: true });
       downWithVolumes();
       await up();
       break;

@@ -94,11 +94,11 @@ export function previewMailEnv({ cacheDir, webName, required }) {
     }
     return empty;
   }
+  if (required) {
+    refuseOpenSecretFile(file);
+  }
   let values;
   try {
-    if (required) {
-      refuseOpenSecretFile(file);
-    }
     values = parseMailCredentials(readFileSync(file, 'utf8'));
   } catch (error) {
     if (required) {

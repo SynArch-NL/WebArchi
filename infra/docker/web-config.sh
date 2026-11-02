@@ -43,8 +43,15 @@ old_ifs="$IFS"
 set -f
 IFS=','
 for entry in $proxies; do
-  entry="$(printf '%s' "$entry" | tr -d ' \t')"
+  # The ends trimmed only: a space inside, a comma forgotten, is refused below, never joined.
+  entry="$(printf '%s' "$entry" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
   [ -n "$entry" ] || continue
+  case "$entry" in
+    *[[:space:]]*)
+      echo "web-config: WEBARCHI_WEB_TRUSTED_PROXY holds an entry with a space inside: $entry" >&2
+      exit 2
+      ;;
+  esac
   case "$entry" in
     *[!0-9A-Fa-f.:/]* | */*/* | /* | */ | */*[!0-9]*)
       echo "web-config: WEBARCHI_WEB_TRUSTED_PROXY holds no address or CIDR range: $entry" >&2

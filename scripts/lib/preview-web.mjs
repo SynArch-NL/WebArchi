@@ -67,8 +67,9 @@ export function parseDnsCredentials(text) {
  * the stack (stop, down) still runs. Nothing of the file is ever printed.
  * @returns {Record<string, string>} the compose variables of {@link PREVIEW_WEB_VARIABLES}
  */
-export function previewWebEnv({ cacheDir, env = process.env, required }) {
-  const name = previewWebName({ cacheDir, env, required });
+export function previewWebEnv({ cacheDir, env = process.env, required, webName }) {
+  // The caller's name when it has read the settings already, else the settings' own.
+  const name = webName ?? previewWebName({ cacheDir, env, required });
   const file = dnsCredentialsFile(cacheDir);
   if (!existsSync(file)) {
     if (required) {
@@ -87,11 +88,11 @@ export function previewWebEnv({ cacheDir, env = process.env, required }) {
       [PREVIEW_WEB_VARIABLES.server]: '',
     };
   }
+  if (required) {
+    refuseOpenSecretFile(file);
+  }
   let values;
   try {
-    if (required) {
-      refuseOpenSecretFile(file);
-    }
     values = parseDnsCredentials(readFileSync(file, 'utf8'));
   } catch (error) {
     if (required) {

@@ -79,6 +79,9 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
       // Glob characters, which never expand to names.
       '*',
       '10.0.0.?',
+      // A space inside an entry, a comma forgotten, is never joined into another address.
+      '10.0.0.1 0',
+      '10.231.18.1 10.231.18.2',
     ]) {
       const result = run({ WEBARCHI_WEB_TRUSTED_PROXY: value });
       expect(result.status, value).toBe(2);
@@ -114,5 +117,10 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
     );
     const subnet = unquote(composeValue(composeBlock(preview, '  net-web:') ?? '', '- subnet'));
     expect(subnet).toMatch(/^10\.231\.\d+\.0\/24$/);
+    // The gateway that the Docker README tells a proxy on the host to trust is that subnet's first.
+    const documented = /`(10\.231\.\d+\.\d+)` with this compose file/.exec(
+      read('infra/docker/README.md'),
+    )?.[1];
+    expect(documented).toBe(subnet?.replace(/\.0\/24$/, '.1'));
   });
 });

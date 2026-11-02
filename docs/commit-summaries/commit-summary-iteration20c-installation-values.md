@@ -22,7 +22,7 @@ None.
 
 - `pnpm check` (generation, typecheck, lint, format, depcruise, 2658 unit tests in 235 files, 10 performance tests): clean, with the review fixes of #48.
 - `pnpm stack:preview:update` on HealthyData `7a96e79`: the preview took its name and its proxy from `.cache/preview-settings` and serves as before (the web `200` with its certificate verified for the name, the session `401` without one, nginx's `real-ip.conf` and HSTS host as before, the app-api ready); its data kept.
-- A search of the tracked files outside the commit summaries for the installation's names, addresses, tenant, application, and host paths: none left but the RDF namespace and the compose networks' own addresses.
+- A search of the tracked files outside the commit summaries for the installation's names, addresses, tenant, application, and the host's paths under `~/ops`: none left but the RDF namespace and the compose networks' own addresses. (Corrected after the review of this commit: the search missed the development checkout's paths in `AGENTS.md` and the agreements, which `commit-summary-iteration20c-installation-values-review-fixes.md` removes.)
 - Not run: the smoke suite and the GUI tests locally, as the smoke stack's compose file and environment are unchanged; CI runs them.
 
 ## Known limitations and follow-up

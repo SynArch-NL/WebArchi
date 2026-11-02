@@ -15,7 +15,7 @@ The detailed agreements are in `docs/development-agreements.md`, and the rationa
 
 ## Architecture boundaries
 
-- HealthyData (`https://github.com/SynArch-NL/HealthyData`, locally `C:\_code\HealthyData`) is the generic storage and validation core. Do not add ArchiMate- or WebArchi-specific tables, endpoints, exceptions, or default content to it.
+- HealthyData (`https://github.com/SynArch-NL/HealthyData`, locally the developer's own checkout beside this repository) is the generic storage and validation core. Do not add ArchiMate- or WebArchi-specific tables, endpoints, exceptions, or default content to it.
 - `apps/app-api` talks to storage exclusively through the HealthyData API: no database connection, no SQL, no knowledge of OneDB tables. The app-api does not expose a public copy of the generic `/triples` or `/validation` routes.
 - `apps/web` holds no truth of its own about relationship rules, validation, or deletion impact, and never writes triples directly.
 - GET routes have no side effects and do no heavy computation. Opening and navigating a model or view produces GET requests only.
@@ -66,7 +66,7 @@ The values of an installation (the preview's DNS name and the proxies in front o
 
 Every WebArchi environment (preview, smoke, and CI) runs HealthyData at the current `main` of `https://github.com/SynArch-NL/HealthyData`.
 
-- The stacks build HealthyData from the script-managed clone `.cache/healthydata/`, not from the development checkout `C:\_code\HealthyData`. Never edit files in `.cache/healthydata/` by hand.
+- The stacks build HealthyData from the script-managed clone `.cache/healthydata/`, not from the developer's own checkout of HealthyData. Never edit files in `.cache/healthydata/` by hand.
 - Start and update stacks only through the `pnpm stack:*` scripts (`scripts/stack.mjs`), never with plain `docker compose` commands. The scripts first move HealthyData to `origin/main` (`pnpm healthydata:sync`) and then also rebuild the HealthyData API, keeping the PostgreSQL volume.
 - Use `pnpm healthydata:check` to verify that the running HealthyData revision equals `origin/main`. If it differs, do not run smoke tests and do not report results as valid.
 - Name the HealthyData commit used for testing in every commit summary.
@@ -109,7 +109,7 @@ Before starting work in HealthyData, tell the user explicitly why a change in th
 
 With approval:
 
-1. work in `C:\_code\HealthyData` on a new branch based on the current remote `main`;
+1. work in the developer's own checkout of HealthyData on a new branch based on the current remote `main`;
 2. commit and push only that branch, with its own commit summary following HealthyData's convention;
 3. open a pull request to `main` and merge through GitHub;
 4. then sync the local `main`. WebArchi environments only pick up the change through `main` (the HealthyData sync), never from the feature branch.
