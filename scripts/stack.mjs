@@ -64,7 +64,8 @@ import {
   rootFingerprint,
 } from './lib/pki.mjs';
 import { previewMailEnv } from './lib/preview-mail.mjs';
-import { previewWebEnv, previewWebName } from './lib/preview-web.mjs';
+import { previewSettings } from './lib/preview-settings.mjs';
+import { previewWebEnv } from './lib/preview-web.mjs';
 import { SCRIPTS_SIDECAR, exportScriptsCertificate } from './lib/scripts-certificate.mjs';
 
 const ACTIONS = {
@@ -98,6 +99,11 @@ function webarchiRevision() {
  * the variable only.
  */
 function composeEnv(state, profile, { generate = false } = {}) {
+  // The preview's own settings (its DNS name, the proxies in front of its web), outside Git.
+  const settings =
+    stackName === 'preview'
+      ? previewSettings({ cacheDir: CACHE_DIR, required: generate })
+      : undefined;
   return {
     ...process.env,
     ...(profile === undefined ? {} : { WEBARCHI_INSTALL_PROFILE: profile }),
@@ -116,10 +122,15 @@ function composeEnv(state, profile, { generate = false } = {}) {
       stackName === 'preview' ? (readPinnedFingerprint(CACHE_DIR) ?? '') : '',
     // The preview's web: its DNS name and its ACME sidecar's credentials, required to start it.
     ...(stackName === 'preview' ? previewWebEnv({ cacheDir: CACHE_DIR, required: generate }) : {}),
+    ...(settings === undefined ? {} : { WEBARCHI_WEB_TRUSTED_PROXY: settings.trustedProxy }),
     // The preview's mail and its first admin's address (ADR-0017), required to start it since the
     // e-mail address is the login; the relay is optional.
     ...(stackName === 'preview'
-      ? previewMailEnv({ cacheDir: CACHE_DIR, webName: previewWebName(), required: generate })
+      ? previewMailEnv({
+          cacheDir: CACHE_DIR,
+          webName: settings?.webName ?? '',
+          required: generate,
+        })
       : {}),
   };
 }
@@ -290,11 +301,13 @@ async function up() {
         : `${stackName}: the web is at ${stack.webUrl} (the stack's root: .cache/pki/smoke/root_ca.crt)`,
     );
     // The first admin (ADR-0016, ADR-0017): its address and the password's file, never the password.
+    // Whether the address was verified or given is the app-api's start log's to say.
     console.log(
       stackName === 'preview'
-        ? `${stackName}: the first admin signs in as ${env.WEBARCHI_BOOTSTRAP_ADMIN_EMAIL || 'its configured address'}; ` +
-            'its password comes from .cache/preview-admin-password only while no user exists, to be ' +
-            'changed at the first login, and the address is verified by configuration'
+        ? `${stackName}: the first admin's address is ${env.WEBARCHI_BOOTSTRAP_ADMIN_EMAIL} ` +
+            '(ADMIN_EMAIL): the app-api verifies it for the admin who holds it, or gives it to "admin" ' +
+            'without one, and logs which; .cache/preview-admin-password creates the first admin ' +
+            'while no user exists, and serves the break-glass'
         : `${stackName}: the first admin signs in as ${SMOKE_ADMIN_EMAIL} with the documented smoke password (docs/testing.md)`,
     );
   } else {

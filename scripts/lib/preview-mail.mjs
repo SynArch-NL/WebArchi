@@ -14,6 +14,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { refuseOpenSecretFile, refuseRepeatedKey } from './secret-file.mjs';
+
 /** The variables of the compose file that the file fills. */
 export const PREVIEW_MAIL_VARIABLES = Object.freeze({
   adminEmail: 'WEBARCHI_BOOTSTRAP_ADMIN_EMAIL',
@@ -63,6 +65,7 @@ export function parseMailCredentials(text) {
         `line ${index + 1} of the mail credentials is no KEY=VALUE of ${KNOWN.join(', ')}`,
       );
     }
+    refuseRepeatedKey(values, match[1], index + 1, 'mail credentials');
     values[match[1]] = match[2].trim().replace(/^(['"])(.*)\1$/, '$2');
   });
   return values;
@@ -93,6 +96,9 @@ export function previewMailEnv({ cacheDir, webName, required }) {
   }
   let values;
   try {
+    if (required) {
+      refuseOpenSecretFile(file);
+    }
     values = parseMailCredentials(readFileSync(file, 'utf8'));
   } catch (error) {
     if (required) {

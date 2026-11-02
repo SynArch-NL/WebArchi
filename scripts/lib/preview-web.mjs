@@ -1,5 +1,6 @@
 // The preview's web over HTTPS (ADR-0016; docs/end-user-authentication-plan.md, section 2.7): its
-// DNS name, and the credentials of its ACME sidecar, which the user keeps in
+// DNS name, from the installation's own settings (scripts/lib/preview-settings.mjs), and the
+// credentials of its ACME sidecar, which the user keeps in
 // .cache/preview-dns-credentials outside Git: the deSEC token that writes the DNS-01 challenge
 // record (the challenge is delegated by a CNAME to a deSEC zone of its own, so that the token can
 // change that record only), the e-mail
@@ -7,12 +8,12 @@
 // smoke stack has no ACME sidecar: its web takes a certificate from the stack's CA.
 
 import { existsSync, readFileSync } from 'node:fs';
-import { isIP } from 'node:net';
 import { join } from 'node:path';
 
+import { previewSettings } from './preview-settings.mjs';
+import { refuseOpenSecretFile, refuseRepeatedKey } from './secret-file.mjs';
+
 export const PREVIEW_WEB_NAME_VARIABLE = 'WEBARCHI_PREVIEW_WEB_NAME';
-/** The preview's DNS name, decided by the user on 2026-10-30. */
-export const DEFAULT_PREVIEW_WEB_NAME = 'webarchi-preview.synarch.nl';
 /** The variables of the compose file that the credentials fill. */
 export const PREVIEW_WEB_VARIABLES = Object.freeze({
   name: PREVIEW_WEB_NAME_VARIABLE,
@@ -21,23 +22,18 @@ export const PREVIEW_WEB_VARIABLES = Object.freeze({
   server: 'WEBARCHI_ACME_SERVER',
 });
 
-const DNS_NAME = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/;
-
 /** The credentials file of the preview's ACME sidecar. */
 export function dnsCredentialsFile(cacheDir) {
   return join(cacheDir, 'preview-dns-credentials');
 }
 
 /**
- * The preview's DNS name: `WEBARCHI_PREVIEW_WEB_NAME`, or the default. A name with no dot or with
- * other characters than a DNS name has is refused, as the certificate and the HSTS map take it.
+ * The preview's DNS name: `WEBARCHI_PREVIEW_WEB_NAME`, or WEB_NAME of .cache/preview-settings. It
+ * has no default, as it is the installation's own; `required` refuses without one, and a name with
+ * no dot or with other characters than a DNS name has is refused, as the certificate takes it.
  */
-export function previewWebName(env = process.env) {
-  const value = (env[PREVIEW_WEB_NAME_VARIABLE] ?? '').trim() || DEFAULT_PREVIEW_WEB_NAME;
-  if (!DNS_NAME.test(value) || isIP(value) !== 0) {
-    throw new Error(`${PREVIEW_WEB_NAME_VARIABLE} is no DNS name: ${value}`);
-  }
-  return value;
+export function previewWebName({ cacheDir, env = process.env, required }) {
+  return previewSettings({ cacheDir, env, required }).webName;
 }
 
 /**
@@ -59,6 +55,7 @@ export function parseDnsCredentials(text) {
         `line ${index + 1} of the DNS credentials is no KEY=VALUE of DESEC_TOKEN, ACME_EMAIL or ACME_SERVER`,
       );
     }
+    refuseRepeatedKey(values, match[1], index + 1, 'DNS credentials');
     values[match[1]] = match[2].trim().replace(/^(['"])(.*)\1$/, '$2');
   });
   return values;
@@ -71,7 +68,7 @@ export function parseDnsCredentials(text) {
  * @returns {Record<string, string>} the compose variables of {@link PREVIEW_WEB_VARIABLES}
  */
 export function previewWebEnv({ cacheDir, env = process.env, required }) {
-  const name = previewWebName(env);
+  const name = previewWebName({ cacheDir, env, required });
   const file = dnsCredentialsFile(cacheDir);
   if (!existsSync(file)) {
     if (required) {
@@ -92,6 +89,9 @@ export function previewWebEnv({ cacheDir, env = process.env, required }) {
   }
   let values;
   try {
+    if (required) {
+      refuseOpenSecretFile(file);
+    }
     values = parseDnsCredentials(readFileSync(file, 'utf8'));
   } catch (error) {
     if (required) {

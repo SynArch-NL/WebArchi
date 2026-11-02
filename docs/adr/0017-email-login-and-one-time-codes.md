@@ -30,7 +30,7 @@ Iteration 20 built local accounts with a username and a password (ADR-0016) and 
 - One app-api instance holds the codes; a restart voids them, and several instances need a shared store (iteration 22).
 - Anyone may ask codes for a known address: each request voids the code before, and three of them make the limit refuse the user's own requests for up to fifteen minutes. The newest mail's code stays valid, so a user is delayed rather than locked out; a user without a password who misses it waits for the window.
 - The addresses stored before iteration 20c were neither unique nor in lower case. An address that two users share signs neither of them in until an admin gives one of them another; the preview's one stored address was checked to be in lower case on 2026-11-02.
-- The preview's rollout of this addition needs the app registration in the user's Microsoft 365 tenant and its scope to the sender's mailbox (9.8); SPF, DKIM, and DMARC of `synarch.nl` already point at Microsoft 365. Until then the preview runs the previous version.
+- The preview's rollout of this addition needs the app registration in the user's Microsoft 365 tenant and its scope to the sender's mailbox (9.8), with SPF, DKIM, and DMARC of the sender's domain pointing at Microsoft 365. Until then the preview runs the previous version.
 
 ## Alternatives considered
 
