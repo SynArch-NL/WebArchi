@@ -17,7 +17,7 @@ export const grants: AccessList = {
       user: {
         id: session.user.id,
         iri: session.user.iri,
-        username: 'admin',
+        email: 'admin@webarchi-smoke.test',
         displayName: 'Administrator',
       },
       role: 'owner',
@@ -25,7 +25,12 @@ export const grants: AccessList = {
       grantedAt: '2026-10-31T08:28:00.000Z',
     },
     {
-      user: { id: MILA_ID, iri: `${USER}${MILA_ID}`, username: 'mila', displayName: 'Mila Jansen' },
+      user: {
+        id: MILA_ID,
+        iri: `${USER}${MILA_ID}`,
+        email: 'mila@example.org',
+        displayName: 'Mila Jansen',
+      },
       role: 'reader',
       grantedBy: session.user.iri,
       grantedAt: '2026-10-31T08:40:00.000Z',
@@ -38,10 +43,20 @@ export const directory: Directory = {
     {
       id: session.user.id,
       iri: session.user.iri,
-      username: 'admin',
+      email: 'admin@webarchi-smoke.test',
       displayName: 'Administrator',
     },
-    { id: MILA_ID, iri: `${USER}${MILA_ID}`, username: 'mila', displayName: 'Mila Jansen' },
-    { id: NOOR_ID, iri: `${USER}${NOOR_ID}`, username: 'noor', displayName: 'Noor de Vries' },
+    {
+      id: MILA_ID,
+      iri: `${USER}${MILA_ID}`,
+      email: 'mila@example.org',
+      displayName: 'Mila Jansen',
+    },
+    {
+      id: NOOR_ID,
+      iri: `${USER}${NOOR_ID}`,
+      email: 'noor@example.org',
+      displayName: 'Noor de Vries',
+    },
   ],
 };

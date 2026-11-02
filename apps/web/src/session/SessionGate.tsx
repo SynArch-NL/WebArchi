@@ -58,7 +58,7 @@ export function SessionGate({ children }: { readonly children: ReactNode }) {
     <SessionContext.Provider value={user}>
       {user.mustChangePassword ? (
         // Nothing else until the password is changed: every other route answers 403 until then.
-        <ChangePasswordDialog forced onClose={() => undefined} />
+        <ChangePasswordDialog forced hasPassword={user.hasPassword} onClose={() => undefined} />
       ) : (
         children
       )}

@@ -1,5 +1,5 @@
 // The users as an admin reads them (`GET /api/users` with the level, the state, the creation, and
-// the tombstones on request) and one user with the models it owns (`GET /api/users/{userId}`), as
+// the verification, and the tombstones on request) and one user with the models it owns, as
 // the app-api answers them (ADR-0016), typed by @webarchi/app-api-client. Written by hand in the
 // shape of the app-api's answers: the admin of the session fixture, the two users of the access
 // fixture, and a deleted account.
@@ -17,7 +17,8 @@ export const users: Directory = {
     {
       id: session.user.id,
       iri: session.user.iri,
-      username: 'admin',
+      email: 'admin@webarchi-smoke.test',
+      emailVerified: true,
       displayName: 'Administrator',
       level: 'admin',
       enabled: true,
@@ -26,9 +27,9 @@ export const users: Directory = {
     {
       id: MILA_ID,
       iri: `${USER}${MILA_ID}`,
-      username: 'mila',
       displayName: 'Mila Jansen',
-      email: 'mila@example.test',
+      email: 'mila@example.org',
+      emailVerified: true,
       level: 'user',
       enabled: true,
       createdAt: '2026-10-31T08:30:00.000Z',
@@ -36,7 +37,8 @@ export const users: Directory = {
     {
       id: NOOR_ID,
       iri: `${USER}${NOOR_ID}`,
-      username: 'noor',
+      email: 'noor@example.org',
+      emailVerified: false,
       displayName: 'Noor de Vries',
       level: 'model-admin',
       enabled: false,
@@ -45,7 +47,6 @@ export const users: Directory = {
     {
       id: OLD_ID,
       iri: `${USER}${OLD_ID}`,
-      username: 'old',
       displayName: 'Old Account',
       level: 'user',
       enabled: false,
@@ -59,9 +60,9 @@ export const users: Directory = {
 export const milaRecord: UserRecord = {
   id: MILA_ID,
   iri: `${USER}${MILA_ID}`,
-  username: 'mila',
   displayName: 'Mila Jansen',
-  email: 'mila@example.test',
+  email: 'mila@example.org',
+  emailVerified: true,
   level: 'user',
   enabled: true,
   createdAt: '2026-10-31T08:30:00.000Z',

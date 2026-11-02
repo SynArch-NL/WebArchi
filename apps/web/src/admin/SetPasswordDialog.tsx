@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
 import sessionStyles from '../session/Session.module.css';
-import { PasswordChoice } from './UserDialog.tsx';
+import { PasswordChoice, type PasswordMode } from './UserDialog.tsx';
 import { useSetPassword } from './usersApi.ts';
 
 export interface SetPasswordDialogProps {
@@ -22,7 +22,7 @@ export function SetPasswordDialog({ user, onClose, onSet }: SetPasswordDialogPro
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const [mode, setMode] = useState<'generate' | 'typed'>('generate');
+  const [mode, setMode] = useState<PasswordMode>('generate');
   const [password, setPassword] = useState('');
   const [mustChange, setMustChange] = useState(true);
   const set = useSetPassword();

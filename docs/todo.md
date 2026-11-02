@@ -6,7 +6,7 @@ Last updated: 2026-11-02
 
 ## Current
 
-- **Workset:** E1 of iteration 20c, the e-mail address as the login and one-time codes (the user's request of 2026-11-02; `commit-summary-iteration20c-plan.md`), on the branch `email-login` from `main` at `bfccc11`: section 9 of the end-user authentication plan, ADR-0017, the development plan's iteration 20c. E2 (the vocabulary and the shapes) and E3 (mail, Mailpit in the smoke stack) built. Next: E4, the app-api
+- **Workset:** E1 of iteration 20c, the e-mail address as the login and one-time codes (the user's request of 2026-11-02; `commit-summary-iteration20c-plan.md`), on the branch `email-login` from `main` at `bfccc11`: section 9 of the end-user authentication plan, ADR-0017, the development plan's iteration 20c. E2 (the vocabulary and the shapes), E3 (mail, Mailpit in the smoke stack), E4 (the app-api), and E6 (the web) built. Next: E5, the smoke suite, the scripts, and the GUI tests by address
 - **Earlier workset:** the preview rollout of iteration 20 (`commit-summary-iteration20-preview-rollout.md`), done on 2026-11-01 on `preview-rollout-20`: one rollout for pull requests A and B; the preview serves `https://webarchi-preview.synarch.nl:5273` with a Let's Encrypt certificate (DNS-01 delegated to deSEC; the zone `synarch.nl` at INWX since 2026-11-01), needs a login, holds the first admin `admin` and an owner grant of `admin` on each of the four models, and runs HealthyData `7a96e79`; the dataset grew by the 370 access triples only. The rehearsal found lego's two-minute wait too short for deSEC's second nameserver (ten minutes now), and production's first attempt failed Let's Encrypt's validation from another vantage point once, which the sidecar now retries after five minutes instead of at once; its review (pull request #46) found the ACME test's check for leftover processes counting the preview's own sidecar on the same machine, which would have failed CI here
 - **Earlier workset:** 10 of iteration 20, acceptance and close (`commit-summary-iteration20-acceptance.md`, `commit-summary-iteration20-acceptance-review-fixes.md`), merged through pull request C (#45, `3c203dd`) on 2026-10-31
 - **Earlier workset:** the review fixes of pull request B (#44; `commit-summary-iteration20-review-fixes.md`), done on 2026-10-31: the independent review found fifteen findings, none refuted by the verifying agent, all fixed in one commit (5608915), the stack run green (135 smoke steps, 111 GUI tests), the pull request merged through GitHub with green CI at 16:40 (`cd88ade`); `iteration20` follows `main` since
@@ -44,9 +44,9 @@ The plan: [end-user-authentication-plan.md](end-user-authentication-plan.md), se
 | E1 | The addition and its record: section 9 of the plan, ADR-0017, the development plan | built | `commit-summary-iteration20c-plan.md` |
 | E2 | The vocabulary and the shapes: `acc:emailVerifiedAt`, the address's form | built | `commit-summary-iteration20c-vocabulary.md` |
 | E3 | Mail: SMTP in the app-api, Mailpit in the smoke stack | built | `commit-summary-iteration20c-mail.md` |
-| E4 | The app-api: sign-in by address, verification, codes, the users' routes | planned | |
+| E4 | The app-api: sign-in by address, verification, codes, the users' routes | built | `commit-summary-iteration20c-app-api.md` |
 | E5 | The smoke suite and the scripts by address, the code flows through Mailpit | planned | |
-| E6 | The web: the sign-in with the code step, the administration with the address | planned | |
+| E6 | The web: the sign-in with the code step, the administration with the address | built (the Playwright flows with E5) | `commit-summary-iteration20c-web.md` |
 | E7 | Close: the suites, the pull request and its review; the preview rollout once the mail provider is chosen | planned | |
 
 ## Worksets of iteration 20

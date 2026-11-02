@@ -131,3 +131,10 @@
   outline: 2px solid var(--color-accent);
   outline-offset: 1px;
 }
+
+/* The code step's other ways: another code, or the password instead (ADR-0017). */
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

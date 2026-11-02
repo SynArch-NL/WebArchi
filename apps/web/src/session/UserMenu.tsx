@@ -55,7 +55,13 @@ export function UserMenu() {
                   { kind: 'separator' },
                 ] as const)
               : []),
-            { kind: 'action', id: 'password', label: t('session.user.changePassword') },
+            {
+              kind: 'action',
+              id: 'password',
+              label: user.hasPassword
+                ? t('session.user.changePassword')
+                : t('session.user.setPassword'),
+            },
             { kind: 'separator' },
             { kind: 'action', id: 'everywhere', label: t('session.user.signOutEverywhere') },
             { kind: 'action', id: 'out', label: t('session.user.signOut') },
@@ -80,6 +86,7 @@ export function UserMenu() {
       {changing ? (
         <ChangePasswordDialog
           forced={false}
+          hasPassword={user.hasPassword}
           onClose={() => {
             setChanging(false);
           }}

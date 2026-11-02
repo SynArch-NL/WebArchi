@@ -7,12 +7,16 @@ import type { SessionResponse } from '@webarchi/app-api-client';
 
 /** The password the fixture server takes for the admin; any other is refused. */
 export const ADMIN_PASSWORD = 'the admin password';
+/** The one-time code the fixture server takes for the admin (ADR-0017). */
+export const ADMIN_CODE = '246810';
 
 export const session: SessionResponse = {
   user: {
     id: '9c65d982-8ba8-450d-8c16-d90582294fd8',
     iri: 'https://synarch.nl/id/user/9c65d982-8ba8-450d-8c16-d90582294fd8',
-    username: 'admin',
+    email: 'admin@webarchi-smoke.test',
+    emailVerified: true,
+    hasPassword: true,
     displayName: 'Administrator',
     level: 'admin',
     mustChangePassword: false,

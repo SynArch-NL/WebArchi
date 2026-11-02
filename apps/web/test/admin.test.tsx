@@ -36,18 +36,18 @@ async function openAdmin() {
   window.location.hash = '#/admin/users';
   gate();
   await screen.findByRole('heading', { level: 2, name: 'Users' }, { timeout: 10_000 });
-  await screen.findByText('mila');
+  await screen.findByText('mila@example.org');
 }
 
-/** The cells of the row of a username, the actions left out. */
-function cells(username: string): string[] {
-  const row = screen.getByText(username).closest('tr');
+/** The cells of the row with the text (the address, or a name): verified, name, level, state. */
+function cells(text: string): string[] {
+  const row = screen.getByText(text).closest('tr');
   if (row === null) {
-    throw new Error(`No row of ${username}`);
+    throw new Error(`No row of ${text}`);
   }
   return within(row)
     .getAllByRole('cell')
-    .slice(0, 3)
+    .slice(0, 4)
     .map((cell) => cell.textContent);
 }
 
@@ -58,18 +58,24 @@ function dialog(name: string) {
 describe('the administration of users', () => {
   it('shows the users to an admin, with the tombstones on request and Users... in the menu, and refuses a user', async () => {
     await openAdmin();
-    expect(screen.getByText('admin').textContent).toContain('(you)');
-    expect(cells('mila')).toEqual(['Mila Jansen', 'User', 'Yes']);
-    expect(cells('noor')).toEqual(['Noor de Vries', 'Model administrator', 'No']);
-    expect(screen.queryByText('old')).toBeNull();
+    expect(screen.getByText('admin@webarchi-smoke.test').textContent).toContain('(you)');
+    expect(cells('mila@example.org')).toEqual(['Yes', 'Mila Jansen', 'User', 'Yes']);
+    expect(cells('noor@example.org')).toEqual([
+      'Not yet',
+      'Noor de Vries',
+      'Model administrator',
+      'No',
+    ]);
+    expect(screen.queryByText('Old Account')).toBeNull();
     // The admin's own account: no Delete; the others: the four actions.
     expect(screen.queryByRole('button', { name: 'Delete Administrator' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Delete Mila Jansen' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Edit Mila Jansen' })).toBeDefined();
 
     fireEvent.click(screen.getByLabelText('Show deleted users'));
-    await screen.findByText('old');
-    expect(cells('old')[2]).toMatch(/^Deleted /u);
+    await screen.findByText('Old Account');
+    expect(cells('Old Account')[3]).toMatch(/^Deleted /u);
+    expect(cells('Old Account')[0]).toBe('');
     expect(screen.queryByRole('button', { name: 'Edit Old Account' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Signed in as Administrator' }));
@@ -86,7 +92,7 @@ describe('the administration of users', () => {
           user: {
             ...session.user,
             id: MILA_ID,
-            username: 'mila',
+            email: 'mila@example.org',
             displayName: 'Mila Jansen',
             level: 'user',
           },
@@ -98,13 +104,13 @@ describe('the administration of users', () => {
     await screen.findByText('Only an administrator may manage users.', undefined, {
       timeout: 10_000,
     });
-    expect(screen.queryByText('noor')).toBeNull();
+    expect(screen.queryByText('noor@example.org')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Signed in as Mila Jansen' }));
     const theirs = await screen.findByRole('menu');
     expect(within(theirs).queryByRole('menuitem', { name: 'Users...' })).toBeNull();
   }, 30_000);
 
-  it('creates a user with a generated password, shown once', async () => {
+  it('creates a user by address with a generated password shown once, or without a password', async () => {
     const posted: unknown[] = [];
     server.use(
       http.post('*/api/users', async ({ request }) => {
@@ -115,14 +121,15 @@ describe('the administration of users', () => {
             user: {
               id: 'c0ffee00-0000-4000-8000-000000000002',
               iri: 'https://synarch.nl/id/user/c0ffee00-0000-4000-8000-000000000002',
-              username: body.username,
+              email: String(body.email).toLowerCase(),
+              emailVerified: false,
               displayName: body.displayName,
               level: body.level,
               enabled: true,
               createdAt: '2026-10-31T10:00:00.000Z',
               createdBy: session.user.iri,
             },
-            password: GENERATED_PASSWORD,
+            ...(body.generatePassword === true ? { password: GENERATED_PASSWORD } : {}),
           },
           { status: 201 },
         );
@@ -131,20 +138,29 @@ describe('the administration of users', () => {
     await openAdmin();
     fireEvent.click(screen.getByRole('button', { name: 'New User...' }));
     const form = dialog('New User');
-    fireEvent.change(within(form).getByLabelText('Username'), { target: { value: 'sam' } });
+    expect(within(form).queryByLabelText('Username')).toBeNull();
+    fireEvent.change(within(form).getByLabelText('E-mail address'), {
+      target: { value: 'Sam@Example.org' },
+    });
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Sam Visser' } });
     fireEvent.change(within(form).getByLabelText('Level'), { target: { value: 'model-admin' } });
+    // No password by default: the user signs in with a code mailed to the address.
     expect(
-      within(form).getByLabelText<HTMLInputElement>('Generate a password, shown once').checked,
+      within(form).getByLabelText<HTMLInputElement>(
+        'No password: the user signs in with a code mailed to the address',
+      ).checked,
     ).toBe(true);
+    expect(within(form).queryByLabelText('Must change the password at the first login')).toBeNull();
+    fireEvent.click(within(form).getByLabelText('Generate a password, shown once'));
     fireEvent.click(within(form).getByRole('button', { name: 'Create' }));
     await waitFor(() => {
       expect(posted).toEqual([
         {
-          username: 'sam',
+          email: 'Sam@Example.org',
           displayName: 'Sam Visser',
           level: 'model-admin',
           mustChangePassword: true,
+          generatePassword: true,
         },
       ]);
     });
@@ -154,6 +170,22 @@ describe('the administration of users', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Password of Sam Visser' })).toBeNull();
     });
+
+    // Without a password: no password is sent, and none is shown.
+    fireEvent.click(screen.getByRole('button', { name: 'New User...' }));
+    const second = dialog('New User');
+    fireEvent.change(within(second).getByLabelText('E-mail address'), {
+      target: { value: 'kim@example.org' },
+    });
+    fireEvent.change(within(second).getByLabelText('Name'), { target: { value: 'Kim' } });
+    fireEvent.click(within(second).getByRole('button', { name: 'Create' }));
+    await waitFor(() => {
+      expect(posted[1]).toEqual({ email: 'kim@example.org', displayName: 'Kim', level: 'user' });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'New User' })).toBeNull();
+    });
+    expect(screen.queryByRole('dialog', { name: 'Password of Kim' })).toBeNull();
   }, 30_000);
 
   it('edits a user, and shows the refusal of the app-api as it says it', async () => {
@@ -193,6 +225,23 @@ describe('the administration of users', () => {
       'The user could not be saved: The last enabled administrator keeps the level and the state',
     );
     expect(patched[1]).toEqual({ enabled: false });
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+
+    // A changed address: the dialog says it must be verified again.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Mila Jansen' }));
+    form = dialog('Edit User');
+    fireEvent.change(within(form).getByLabelText('E-mail address'), {
+      target: { value: 'Mila@Example.net' },
+    });
+    expect(
+      within(form).getByText(
+        'A changed address must be verified again: the user enters a code mailed to it at the next sign-in.',
+      ),
+    ).toBeDefined();
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(patched[2]).toEqual({ email: 'Mila@Example.net' });
+    });
   }, 30_000);
 
   it('sets a password, ends the sessions, deletes with the owned models named, and cleans up the grants', async () => {
