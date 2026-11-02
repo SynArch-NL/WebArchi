@@ -5,7 +5,10 @@
 // Graph, the user's choice of 2026-11-02 (GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET of
 // the app registration, and MAIL_FROM, the mailbox that sends; decision 9.8), or an SMTP relay
 // (SMTP_URL, SMTP_USER, SMTP_PASSWORD, MAIL_FROM). Without a transport the preview starts, and the
-// sign-in by code and the verification of new addresses answer 503 MailUnavailable. The smoke
+// sign-in by code and the verification of new addresses answer 503 MailUnavailable. PUBLIC_WEB_URL,
+// optional, is the web's address that the mail names: https://<name>:5273 by default, and
+// https://<name> once Caddy on the host serves the name on 443 (infra/docker/README.md, "The web").
+// The smoke
 // stack has its own fixed values in its compose file (Mailpit) and needs no file.
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -36,6 +39,7 @@ const KNOWN = [
   'SMTP_USER',
   'SMTP_PASSWORD',
   'MAIL_FROM',
+  'PUBLIC_WEB_URL',
 ];
 
 export function mailCredentialsFile(cacheDir) {
@@ -105,6 +109,10 @@ export function previewMailEnv({ cacheDir, webName, required }) {
   if (required && !EMAIL.test(adminEmail)) {
     throw new Error(`${file} has no ADMIN_EMAIL that is an e-mail address`);
   }
+  const publicWebUrl = values.PUBLIC_WEB_URL ?? '';
+  if (required && publicWebUrl !== '' && !/^https:\/\/[^/@\s]+\/?$/.test(publicWebUrl)) {
+    throw new Error(`${file} has a PUBLIC_WEB_URL that is not https://host or https://host:port`);
+  }
   const smtpUrl = values.SMTP_URL ?? '';
   const smtpUser = values.SMTP_USER ?? '';
   const smtpPassword = values.SMTP_PASSWORD ?? '';
@@ -159,6 +167,7 @@ export function previewMailEnv({ cacheDir, webName, required }) {
     [PREVIEW_MAIL_VARIABLES.graphClientId]: graph ? clientId : '',
     [PREVIEW_MAIL_VARIABLES.graphClientSecret]: graph ? clientSecret : '',
     [PREVIEW_MAIL_VARIABLES.mailFrom]: relay || graph ? mailFrom : '',
-    [PREVIEW_MAIL_VARIABLES.publicWebUrl]: relay || graph ? `https://${webName}:5273` : '',
+    [PREVIEW_MAIL_VARIABLES.publicWebUrl]:
+      relay || graph ? publicWebUrl.replace(/\/$/, '') || `https://${webName}:5273` : '',
   };
 }

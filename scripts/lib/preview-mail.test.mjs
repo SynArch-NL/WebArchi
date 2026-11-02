@@ -86,6 +86,18 @@ describe("the preview's mail credentials (ADR-0017)", () => {
     });
   });
 
+  it('names the web the mail names: :5273 by default, or the address on 443 once Caddy serves it', () => {
+    const graph =
+      'ADMIN_EMAIL=a@b.nl\nGRAPH_TENANT_ID=synarch.onmicrosoft.com\n' +
+      'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET=s\nMAIL_FROM=w@b.nl\n';
+    write(graph);
+    expect(env().WEBARCHI_PUBLIC_WEB_URL).toBe('https://webarchi-preview.synarch.nl:5273');
+    write(`${graph}PUBLIC_WEB_URL=https://webarchi-preview.synarch.nl/\n`);
+    expect(env().WEBARCHI_PUBLIC_WEB_URL).toBe('https://webarchi-preview.synarch.nl');
+    write(`${graph}PUBLIC_WEB_URL=http://webarchi-preview.synarch.nl\n`);
+    expect(() => env()).toThrow(/PUBLIC_WEB_URL/);
+  });
+
   it('refuses Microsoft Graph incomplete, malformed, or beside a relay', () => {
     const graph =
       'ADMIN_EMAIL=a@b.nl\nGRAPH_TENANT_ID=synarch.onmicrosoft.com\n' +

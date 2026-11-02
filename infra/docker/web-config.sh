@@ -35,9 +35,12 @@ case "$max_age" in
 esac
 
 # Every entry an IPv4 or IPv6 address, or a CIDR range: hexadecimal digits, dots, colons, and one
-# slash with a prefix length. nginx checks the form itself when it reads the file.
+# slash with a prefix length, at least /8 for IPv4 and /16 for IPv6, so that no catch-all range
+# such as 0.0.0.0/0 makes every client a proxy. nginx checks the form itself when it reads the
+# file. The split by commas runs without pathname expansion, so that no `*` or `?` becomes a name.
 trusted=''
 old_ifs="$IFS"
+set -f
 IFS=','
 for entry in $proxies; do
   entry="$(printf '%s' "$entry" | tr -d ' \t')"
@@ -52,9 +55,23 @@ for entry in $proxies; do
     *.* | *:*) ;;
     *) echo "web-config: WEBARCHI_WEB_TRUSTED_PROXY holds no address or CIDR range: $entry" >&2; exit 2 ;;
   esac
+  case "$entry" in
+    */*)
+      prefix="${entry#*/}"
+      case "$entry" in
+        *:*) least=16 ;;
+        *) least=8 ;;
+      esac
+      if [ "$prefix" -lt "$least" ]; then
+        echo "web-config: WEBARCHI_WEB_TRUSTED_PROXY holds a range wider than /$least: $entry" >&2
+        exit 2
+      fi
+      ;;
+  esac
   trusted="$trusted $entry"
 done
 IFS="$old_ifs"
+set +f
 
 {
   echo '# Written by web-config.sh at start: the hosts whose answers carry Strict-Transport-Security.'

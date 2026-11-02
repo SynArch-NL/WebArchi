@@ -51,18 +51,35 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
       'real_ip_header X-Forwarded-For;',
       'real_ip_recursive on;',
     ]);
-    expect(run({ WEBARCHI_WEB_TRUSTED_PROXY: ' 127.0.0.1, 10.0.0.0/8,fd00::/8 ' }).status).toBe(0);
+    expect(
+      run({ WEBARCHI_WEB_TRUSTED_PROXY: ' 127.0.0.1, 10.0.0.0/8,fd00:1234::/32 ' }).status,
+    ).toBe(0);
     expect(directives('real-ip.conf')).toEqual([
       'set_real_ip_from 127.0.0.1;',
       'set_real_ip_from 10.0.0.0/8;',
-      'set_real_ip_from fd00::/8;',
+      'set_real_ip_from fd00:1234::/32;',
       'real_ip_header X-Forwarded-For;',
       'real_ip_recursive on;',
     ]);
   });
 
   it('refuses anything but addresses and CIDR ranges, and writes nothing then', () => {
-    for (const value of ['caddy', '10.0.0.0/8x', '10.0.0.0/', '8', '10.0.0.1; include /x', '/8']) {
+    for (const value of [
+      'caddy',
+      '10.0.0.0/8x',
+      '10.0.0.0/',
+      '8',
+      '10.0.0.1; include /x',
+      '/8',
+      // Catch-all ranges, which would make every client a proxy.
+      '0.0.0.0/0',
+      '10.0.0.0/7',
+      '::/0',
+      'fd00::/15',
+      // Glob characters, which never expand to names.
+      '*',
+      '10.0.0.?',
+    ]) {
       const result = run({ WEBARCHI_WEB_TRUSTED_PROXY: value });
       expect(result.status, value).toBe(2);
       expect(result.stderr, value).toContain('WEBARCHI_WEB_TRUSTED_PROXY');

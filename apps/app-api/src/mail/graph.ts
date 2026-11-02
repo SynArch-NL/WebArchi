@@ -6,7 +6,8 @@
 // copy in its Sent Items. Exchange Online's RBAC for Applications scopes the application's
 // `Mail.Send` to that one mailbox (docs/testing.md, "Preview stack"). The secret is read from its
 // file at every token request, so that a rotated secret takes effect without a restart; it and the
-// token are never logged. A token that Graph refuses is bought again once.
+// token are never logged. Concurrent sends share one token request; a token that Graph refuses is
+// bought again once.
 
 import { readFileSync } from 'node:fs';
 
@@ -76,6 +77,8 @@ export function createGraphMailer(
   const tokenUrl = new URL(`${encodeURIComponent(config.tenantId)}/oauth2/v2.0/token`, authority);
   const sendUrl = new URL(`users/${encodeURIComponent(config.from)}/sendMail`, graph);
   let token: Token | undefined;
+  /** The token request under way, which concurrent sends share instead of each buying one. */
+  let buying: Promise<Token> | undefined;
 
   async function buyToken(): Promise<Token> {
     const secret = readFileSync(config.clientSecretFile, 'utf8').replace(/\r?\n$/, '');
@@ -109,11 +112,19 @@ export function createGraphMailer(
     return { value: body.access_token, expiresAt: now() + body.expires_in - TOKEN_MARGIN_SECONDS };
   }
 
-  async function currentToken(): Promise<Token> {
-    if (token === undefined || token.expiresAt <= now()) {
-      token = await buyToken();
+  function currentToken(): Promise<Token> {
+    if (token !== undefined && token.expiresAt > now()) {
+      return Promise.resolve(token);
     }
-    return token;
+    buying ??= buyToken()
+      .then((bought) => {
+        token = bought;
+        return bought;
+      })
+      .finally(() => {
+        buying = undefined;
+      });
+    return buying;
   }
 
   return {
@@ -140,9 +151,12 @@ export function createGraphMailer(
           return;
         }
         const code = await errorCode(response);
-        // A token revoked or ended early: buy another once, then give up.
+        // A token revoked or ended early: buy another once, then give up. Only the token this send
+        // used is dropped, not a newer one that a concurrent send has bought meanwhile.
         if (response.status === 401 && attempt === 1) {
-          token = undefined;
+          if (token?.value === value) {
+            token = undefined;
+          }
           continue;
         }
         throw new GraphMailError(

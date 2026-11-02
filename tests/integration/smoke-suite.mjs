@@ -1154,25 +1154,32 @@ await step(
       signal: AbortSignal.timeout(READ_BUDGET_MS),
     });
     assert(outside.ok, `the request from the host answered HTTP ${outside.status}`);
-    const inside = execFileSync(
-      'docker',
-      [
-        'exec',
-        web,
-        'curl',
-        '--silent',
-        '--insecure',
-        '--output',
-        '/dev/null',
-        '--write-out',
-        '%{http_code}',
-        '--header',
-        'X-Forwarded-For: 198.51.100.7, 203.0.113.10',
-        `https://127.0.0.1/api/health?probe=${probe}-inside`,
-      ],
-      { encoding: 'utf8', timeout: 30_000 },
-    ).trim();
+    /** A request from inside the web container, through its loopback, the trusted proxy. */
+    const throughLoopback = (forwarded, suffix) =>
+      execFileSync(
+        'docker',
+        [
+          'exec',
+          web,
+          'curl',
+          '--silent',
+          '--insecure',
+          '--output',
+          '/dev/null',
+          '--write-out',
+          '%{http_code}',
+          '--header',
+          `X-Forwarded-For: ${forwarded}`,
+          `https://127.0.0.1/api/health?probe=${probe}-${suffix}`,
+        ],
+        { encoding: 'utf8', timeout: 30_000 },
+      ).trim();
+    // An address put in front of the client's counts for nothing.
+    const inside = throughLoopback('198.51.100.7, 203.0.113.10', 'inside');
     assert(inside === '200', `the request through the web's loopback answered HTTP ${inside}`);
+    // A trusted hop at the right end is passed over (real_ip_recursive): without it, 127.0.0.1.
+    const hops = throughLoopback('203.0.113.11, 127.0.0.1', 'hops');
+    assert(hops === '200', `the request with a trusted hop answered HTTP ${hops}`);
     /** The address the app-api logged for the probe's request, once its log has it. */
     const seen = async (suffix) => {
       const deadline = Date.now() + 10_000;
@@ -1202,12 +1209,20 @@ await step(
     };
     const fromHost = await seen('outside');
     const fromProxy = await seen('inside');
-    assert(fromHost !== '203.0.113.9', 'a forged X-Forwarded-For from the host counted');
+    const pastHop = await seen('hops');
+    assert(
+      !['203.0.113.9', '203.0.113.10', '203.0.113.11', '198.51.100.7'].includes(fromHost),
+      `a forged X-Forwarded-For from the host counted: ${fromHost}`,
+    );
     assert(
       fromProxy === '203.0.113.10',
       `through the trusted loopback the app-api saw ${fromProxy}, not 203.0.113.10`,
     );
-    return `from the host ${fromHost}, the forged 203.0.113.9 ignored; through the trusted loopback 203.0.113.10, the 198.51.100.7 before it ignored`;
+    assert(
+      pastHop === '203.0.113.11',
+      `past a trusted hop the app-api saw ${pastHop}, not 203.0.113.11`,
+    );
+    return `from the host ${fromHost}, the forged 203.0.113.9 ignored; through the trusted loopback 203.0.113.10, the 198.51.100.7 before it ignored; past the trusted hop 203.0.113.11`;
   },
 );
 

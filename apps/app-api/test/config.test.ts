@@ -315,6 +315,14 @@ describe('loadConfig', () => {
       expect(refused({ ...graph, WEBARCHI_SMTP_URL: 'smtp://relay.example:587' })).toThrow(
         /two transports/,
       );
+      // Half-migrated settings of the other transport are refused too, a malformed one included.
+      expect(refused({ ...graph, WEBARCHI_SMTP_USER: 'relay' })).toThrow(/two transports/);
+      expect(refused({ ...graph, WEBARCHI_SMTP_ALLOW_PLAINTEXT: 'true' })).toThrow(
+        /two transports/,
+      );
+      expect(refused({ ...graph, WEBARCHI_SMTP_ALLOW_PLAINTEXT: 'yes-please' })).toThrow(
+        /WEBARCHI_SMTP_ALLOW_PLAINTEXT/,
+      );
       expect(
         refused({ WEBARCHI_MAIL_GRAPH_CLIENT_ID: graph.WEBARCHI_MAIL_GRAPH_CLIENT_ID }),
       ).toThrow(/needs WEBARCHI_MAIL_GRAPH_TENANT_ID/);

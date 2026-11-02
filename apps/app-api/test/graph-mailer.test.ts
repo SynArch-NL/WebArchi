@@ -129,6 +129,21 @@ describe('the mail through Microsoft Graph (decision 9.8)', () => {
     ]);
   });
 
+  it('lets concurrent sends share one token request', async () => {
+    const microsoft = fakeMicrosoft({
+      token: [token('shared'), token('unexpected')],
+      send: [accepted(), accepted(), accepted()],
+    });
+    const mailer = createGraphMailer(config, { fetch: microsoft.fetch, now });
+    await Promise.all([mailer.send(message), mailer.send(message), mailer.send(message)]);
+    expect(microsoft.calls.filter((call) => call.url.includes('/token'))).toHaveLength(1);
+    expect(
+      microsoft.calls
+        .filter((call) => call.url.endsWith('/sendMail'))
+        .map((call) => call.headers.get('authorization')),
+    ).toEqual(['Bearer shared', 'Bearer shared', 'Bearer shared']);
+  });
+
   it('buys another token once when Graph refuses one, and then gives up', async () => {
     const refused = () =>
       Response.json({ error: { code: 'InvalidAuthenticationToken' } }, { status: 401 });

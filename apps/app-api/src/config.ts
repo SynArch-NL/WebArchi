@@ -451,11 +451,6 @@ function parseEmail(name: string, value: string | undefined): string | undefined
   return value.toLowerCase();
 }
 
-/**
- * The mail transport from its variables, or undefined without `WEBARCHI_SMTP_URL`. Credentials are
- * never part of the URL (they belong in the password file), and a transport needs its sender and
- * the web's address, which the mail names.
- */
 /** The sender's address of `WEBARCHI_MAIL_FROM`: an address, or the one of `Name <address>`. */
 function senderAddress(from: string): string {
   const address = /<([^>]+)>\s*$/.exec(from)?.[1] ?? from;
@@ -467,13 +462,25 @@ function senderAddress(from: string): string {
   return address;
 }
 
+/**
+ * The mail transport from its variables: Microsoft Graph with `WEBARCHI_MAIL_GRAPH_TENANT_ID`,
+ * SMTP with `WEBARCHI_SMTP_URL`, never both, or undefined without either. Credentials are never
+ * part of the URL (they belong in the password file), and a transport needs its sender and the
+ * web's address, which the mail names.
+ */
 function parseMail(env: Environment): MailConfig | undefined {
   const graph = parseGraphMail(env);
   const raw = nonEmpty(env.WEBARCHI_SMTP_URL);
+  // Read with either transport, so that a malformed value never passes unnoticed.
+  const allowPlaintext = parseBoolean(
+    'WEBARCHI_SMTP_ALLOW_PLAINTEXT',
+    env.WEBARCHI_SMTP_ALLOW_PLAINTEXT,
+    false,
+  );
   if (graph !== undefined) {
-    if (raw !== undefined) {
+    if (raw !== undefined || nonEmpty(env.WEBARCHI_SMTP_USER) !== undefined || allowPlaintext) {
       throw new ConfigError(
-        'WEBARCHI_SMTP_URL and WEBARCHI_MAIL_GRAPH_TENANT_ID name two transports: set one of them',
+        'WEBARCHI_MAIL_GRAPH_TENANT_ID and the SMTP settings (WEBARCHI_SMTP_URL, WEBARCHI_SMTP_USER, WEBARCHI_SMTP_ALLOW_PLAINTEXT) name two transports: set one of them',
       );
     }
     return graph;
@@ -508,11 +515,6 @@ function parseMail(env: Environment): MailConfig | undefined {
   if (user !== undefined && passwordFile === undefined) {
     throw new ConfigError('WEBARCHI_SMTP_USER needs WEBARCHI_SMTP_PASSWORD_FILE');
   }
-  const allowPlaintext = parseBoolean(
-    'WEBARCHI_SMTP_ALLOW_PLAINTEXT',
-    env.WEBARCHI_SMTP_ALLOW_PLAINTEXT,
-    false,
-  );
   if (allowPlaintext && user !== undefined) {
     throw new ConfigError(
       'WEBARCHI_SMTP_ALLOW_PLAINTEXT is for a server without credentials: credentials never cross the network in the clear',
