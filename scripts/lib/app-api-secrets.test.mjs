@@ -4,7 +4,9 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { composeService, composeValue } from './compose-text.mjs';
 import {
+  SMOKE_ADMIN_EMAIL,
   SMOKE_ADMIN_PASSWORD,
   SMOKE_ADMIN_USERNAME,
   SMOKE_SESSION_KEY,
@@ -49,6 +51,16 @@ describe("the app-api's secrets per stack", () => {
     const auth = readFileSync(new URL('../../tests/gui/auth.ts', import.meta.url), 'utf8');
     expect(auth).toContain(`username: '${SMOKE_ADMIN_USERNAME}'`);
     expect(auth).toContain(`password: '${SMOKE_ADMIN_PASSWORD}'`);
+  });
+
+  it("names the smoke stack's first admin's address the same in its compose file (ADR-0017)", () => {
+    const compose = readFileSync(
+      new URL('../../infra/docker/docker-compose.test.yml', import.meta.url),
+      'utf8',
+    );
+    const appApi = composeService(compose, 'app-api') ?? '';
+    expect(composeValue(appApi, 'WEBARCHI_BOOTSTRAP_ADMIN_EMAIL')).toBe(SMOKE_ADMIN_EMAIL);
+    expect(composeValue(appApi, 'WEBARCHI_SMTP_URL')).toBe('smtp://mailpit:1025');
   });
 
   it('refuses an empty file instead of passing an empty secret on', () => {

@@ -89,7 +89,30 @@ export interface AppConfig {
   readonly bootstrapAdminMustChangePassword: boolean;
   /** `WEBARCHI_BOOTSTRAP_ADMIN_RESET=1` for one start: the break-glass (bootstrap.ts). */
   readonly bootstrapAdminReset: boolean;
+  /**
+   * The first admin's e-mail address (`WEBARCHI_BOOTSTRAP_ADMIN_EMAIL`, ADR-0017): the address it
+   * signs in with, given to an existing `admin` without one at start, verified by configuration.
+   */
+  readonly bootstrapAdminEmail: string | undefined;
+  /** The mail transport (ADR-0017); none when `WEBARCHI_SMTP_URL` is not set. */
+  readonly mail: MailConfig | undefined;
 }
+
+/** How the app-api sends mail: SMTP, with its sender and the web's address for the text. */
+export interface MailConfig {
+  /** `WEBARCHI_SMTP_URL`: `smtp://` (STARTTLS when offered, required with credentials) or `smtps://`. */
+  readonly smtpUrl: URL;
+  /** `WEBARCHI_SMTP_USER` with `WEBARCHI_SMTP_PASSWORD_FILE`; the file alone means no authentication. */
+  readonly user: string | undefined;
+  readonly passwordFile: string | undefined;
+  /** `WEBARCHI_MAIL_FROM`: the sender, an address or `Name <address>`. */
+  readonly from: string;
+  /** `WEBARCHI_PUBLIC_WEB_URL`: the web's address, which the mail names. */
+  readonly publicWebUrl: URL;
+}
+
+/** An e-mail address as the app-api takes it: one `@` with something on either side, at most 320. */
+export const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+$/;
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -223,6 +246,11 @@ export function loadConfig(env: Environment = process.env): AppConfig {
       env.WEBARCHI_BOOTSTRAP_ADMIN_RESET,
       false,
     ),
+    bootstrapAdminEmail: parseEmail(
+      'WEBARCHI_BOOTSTRAP_ADMIN_EMAIL',
+      nonEmpty(env.WEBARCHI_BOOTSTRAP_ADMIN_EMAIL),
+    ),
+    mail: parseMail(env),
     // No default, so that a certificate is only ever presented when given on purpose.
     healthyDataClientCertificate: parseClientCertificate(
       nonEmpty(env.HEALTHYDATA_CLIENT_CERT_FILE),
@@ -375,6 +403,77 @@ function parseTrustProxy(name: string, raw: string | undefined): readonly string
     }
   }
   return ranges;
+}
+
+/** An e-mail address in lower case, or undefined; a malformed one refuses to start. */
+function parseEmail(name: string, value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (value.length > 320 || !EMAIL_PATTERN.test(value)) {
+    throw new ConfigError(`${name} must be an e-mail address, got "${value}"`);
+  }
+  return value.toLowerCase();
+}
+
+/**
+ * The mail transport from its variables, or undefined without `WEBARCHI_SMTP_URL`. Credentials are
+ * never part of the URL (they belong in the password file), and a transport needs its sender and
+ * the web's address, which the mail names.
+ */
+function parseMail(env: Environment): MailConfig | undefined {
+  const raw = nonEmpty(env.WEBARCHI_SMTP_URL);
+  const user = nonEmpty(env.WEBARCHI_SMTP_USER);
+  const passwordFile = nonEmpty(env.WEBARCHI_SMTP_PASSWORD_FILE);
+  const from = nonEmpty(env.WEBARCHI_MAIL_FROM);
+  const web = nonEmpty(env.WEBARCHI_PUBLIC_WEB_URL);
+  if (raw === undefined) {
+    // The password file alone is harmless (a stack mounts its secret always); a user is not.
+    if (user !== undefined) {
+      throw new ConfigError('WEBARCHI_SMTP_USER needs WEBARCHI_SMTP_URL');
+    }
+    return undefined;
+  }
+  let smtpUrl: URL;
+  try {
+    smtpUrl = new URL(raw);
+  } catch {
+    throw new ConfigError(`WEBARCHI_SMTP_URL must be an absolute URL, got "${raw}"`);
+  }
+  if (smtpUrl.protocol !== 'smtp:' && smtpUrl.protocol !== 'smtps:') {
+    throw new ConfigError(
+      `WEBARCHI_SMTP_URL must be smtp:// or smtps://, got "${smtpUrl.protocol}"`,
+    );
+  }
+  if (smtpUrl.username !== '' || smtpUrl.password !== '') {
+    throw new ConfigError(
+      'WEBARCHI_SMTP_URL must not carry credentials: set WEBARCHI_SMTP_USER and WEBARCHI_SMTP_PASSWORD_FILE',
+    );
+  }
+  if (user !== undefined && passwordFile === undefined) {
+    throw new ConfigError('WEBARCHI_SMTP_USER needs WEBARCHI_SMTP_PASSWORD_FILE');
+  }
+  if (from === undefined) {
+    throw new ConfigError('WEBARCHI_SMTP_URL needs WEBARCHI_MAIL_FROM, the sender');
+  }
+  const address = /<([^>]+)>\s*$/.exec(from)?.[1] ?? from;
+  if (!EMAIL_PATTERN.test(address)) {
+    throw new ConfigError(
+      `WEBARCHI_MAIL_FROM must be an address or "Name <address>", got "${from}"`,
+    );
+  }
+  if (web === undefined) {
+    throw new ConfigError(
+      'WEBARCHI_SMTP_URL needs WEBARCHI_PUBLIC_WEB_URL, the address the mail names',
+    );
+  }
+  return {
+    smtpUrl,
+    user,
+    passwordFile,
+    from,
+    publicWebUrl: parseUrl('WEBARCHI_PUBLIC_WEB_URL', web),
+  };
 }
 
 function nonEmpty(value: string | undefined): string | undefined {

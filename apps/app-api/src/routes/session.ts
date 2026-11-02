@@ -17,6 +17,7 @@ import { AccessErrorResponse, accessFailure, sessionOf } from '../access/route-g
 import { issueToken, type SessionKeys } from '../access/session-token.ts';
 import type { AccessStore, User } from '../access/store.ts';
 import type { AppInstance } from '../app-instance.ts';
+import type { Mailer } from '../mail/mailer.ts';
 import { errorBody } from '../errors.ts';
 
 export const LoginRequest = Type.Object({
@@ -69,6 +70,8 @@ export interface SessionRouteDependencies {
   readonly authentication: Authentication;
   readonly keys: SessionKeys;
   readonly limiter: LoginLimiter;
+  /** The mail of the one-time codes (ADR-0017); NO_MAILER when the installation sends none. */
+  readonly mailer: Mailer;
   /** Seconds since the epoch. */
   readonly now?: () => number;
 }

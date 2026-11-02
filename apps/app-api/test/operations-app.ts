@@ -28,6 +28,7 @@ import { createAuthentication, type Authentication } from '../src/access/authent
 import { createAuthorization } from '../src/access/authorization.ts';
 import { createGrantStore, type GrantStore } from '../src/access/grants.ts';
 import { createLoginLimiter } from '../src/access/rate-limit.ts';
+import { recordingMailer } from '../src/mail/mailer.ts';
 import { randomSessionKeys, type SessionKeys } from '../src/access/session-token.ts';
 import { createAccessStore, type AccessStore } from '../src/access/store.ts';
 import {
@@ -59,6 +60,8 @@ export interface OperationsApp {
     readonly keys: SessionKeys;
     readonly authentication: Authentication;
     readonly cookieName: string;
+    /** What the app-api mailed (ADR-0017): the one-time codes. */
+    readonly mailer: ReturnType<typeof recordingMailer>;
   };
 }
 
@@ -158,6 +161,7 @@ export async function operationsApp(
             authorization: createAuthorization({ grants, client, baseIri: BASE_IRI }),
             cookieName,
             nowSeconds: accessOption.nowSeconds,
+            mailer: recordingMailer(),
           };
         })();
   // The owner's grant of a new model or template, for the request's user, as the server does.
@@ -184,6 +188,7 @@ export async function operationsApp(
               authentication: access.authentication,
               keys: access.keys,
               limiter: createLoginLimiter(),
+              mailer: access.mailer,
               ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
             },
             users: { store: access.store, authentication: access.authentication },
@@ -236,6 +241,7 @@ export async function operationsApp(
             keys: access.keys,
             authentication: access.authentication,
             cookieName: access.cookieName,
+            mailer: access.mailer,
           },
         }),
   };

@@ -486,6 +486,16 @@ services:
       # .cache/preview-session-key and .cache/preview-admin-password).
       WEBARCHI_SESSION_KEY_FILE: /run/secrets/session_key
       WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE: /run/secrets/bootstrap_admin_password
+      # Mail and the first admin's address (ADR-0017), from .cache/preview-mail-credentials, which
+      # scripts/stack.mjs reads (scripts/lib/preview-mail.mjs) and requires for up and update; the
+      # relay is optional: without it the sign-in by code answers 503 MailUnavailable.
+      WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: ${WEBARCHI_BOOTSTRAP_ADMIN_EMAIL:-}
+      WEBARCHI_SMTP_URL: ${WEBARCHI_SMTP_URL:-}
+      WEBARCHI_SMTP_USER: ${WEBARCHI_SMTP_USER:-}
+      # Read only with a user: the empty secret of a preview without a relay is harmless.
+      WEBARCHI_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      WEBARCHI_MAIL_FROM: ${WEBARCHI_MAIL_FROM:-}
+      WEBARCHI_PUBLIC_WEB_URL: ${WEBARCHI_PUBLIC_WEB_URL:-}
       # The break-glass (docs/testing.md, "The app-api's end users"): WEBARCHI_BOOTSTRAP_ADMIN_RESET=true
       # in the environment of one `pnpm stack:preview:update` passes through for that start.
       WEBARCHI_BOOTSTRAP_ADMIN_RESET: ${WEBARCHI_BOOTSTRAP_ADMIN_RESET:-false}
@@ -501,6 +511,7 @@ services:
     secrets:
       - session_key
       - bootstrap_admin_password
+      - smtp_password
     volumes:
       - app_api_certs:/certs:ro
     networks:
@@ -670,6 +681,10 @@ secrets:
   # The deSEC token of the ACME sidecar, from .cache/preview-dns-credentials (scripts/stack.mjs).
   desec_token:
     environment: WEBARCHI_DESEC_TOKEN
+  # The mail relay's password, from .cache/preview-mail-credentials (scripts/lib/preview-mail.mjs);
+  # empty without a relay, when the app-api does not read it (ADR-0017).
+  smtp_password:
+    environment: WEBARCHI_SMTP_PASSWORD
 
 volumes:
   ca_data:

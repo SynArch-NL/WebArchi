@@ -17,6 +17,7 @@ import {
 } from './access/session-token.ts';
 import { createAccessStore } from './access/store.ts';
 import { buildApp } from './app.ts';
+import { NO_MAILER, createSmtpMailer } from './mail/mailer.ts';
 import { loadConfig } from './config.ts';
 import { createHealthyDataClient } from './healthydata/client.ts';
 import { loadInstalledMetamodel } from './metamodel/installed-metamodel.ts';
@@ -108,6 +109,8 @@ const accessStore = createAccessStore({
   baseIri: config.semanticBaseIri,
 });
 const sessionKeys = loadSessionKeys();
+// Mail (ADR-0017): SMTP when configured; without it, whatever needs mail answers 503 MailUnavailable.
+const mailer = config.mail === undefined ? NO_MAILER : createSmtpMailer(config.mail);
 const authentication = createAuthentication({
   store: accessStore,
   keys: sessionKeys,
@@ -136,6 +139,7 @@ const app = await buildApp({
       authentication,
       keys: sessionKeys,
       limiter: createLoginLimiter(),
+      mailer,
     },
     users: { store: accessStore, authentication },
     baseIri: config.semanticBaseIri,
@@ -178,6 +182,11 @@ app.log.info(
     sessionKeyFile: config.sessionKeyFile ?? null,
     sessionCookie: config.sessionCookieName,
     sessionCookieSecure: config.sessionCookieSecure,
+    mail:
+      config.mail === undefined
+        ? null
+        : `${config.mail.smtpUrl.protocol}//${config.mail.smtpUrl.host}`,
+    bootstrapAdminEmail: config.bootstrapAdminEmail ?? null,
   },
   'webarchi app-api ready',
 );

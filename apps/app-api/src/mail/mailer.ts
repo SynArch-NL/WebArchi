@@ -1,0 +1,92 @@
+// The app-api's mail (ADR-0017): one message at a time through SMTP with nodemailer, or none when
+// no transport is configured, in which case every send is refused with `MailUnavailable`. The
+// password is read from its file at every send, so that a rotated secret takes effect without a
+// restart. Credentials never cross the network in the clear: with a user, `smtp://` requires
+// STARTTLS (`smtps://` is TLS from the start). The messages are plain text.
+
+import { readFileSync } from 'node:fs';
+
+import { createTransport } from 'nodemailer';
+
+import { AccessError } from '../access/access-error.ts';
+import type { MailConfig } from '../config.ts';
+
+export interface MailMessage {
+  readonly to: string;
+  readonly subject: string;
+  readonly text: string;
+}
+
+export interface Mailer {
+  /** Whether a transport is configured; without one, `send` refuses. */
+  readonly available: boolean;
+  /** The web's address that a message names, when a transport is configured. */
+  readonly publicWebUrl: URL | undefined;
+  send(message: MailMessage): Promise<void>;
+}
+
+/** No transport: the app-api starts, and whatever needs mail answers 503 MailUnavailable. */
+export const NO_MAILER: Mailer = {
+  available: false,
+  publicWebUrl: undefined,
+  send() {
+    return Promise.reject(new AccessError('MailUnavailable', 'This installation sends no mail'));
+  },
+};
+
+/** The time a connection, its greeting, and its socket may take, in milliseconds. */
+const SMTP_TIMEOUT_MS = 15_000;
+
+export function createSmtpMailer(config: MailConfig): Mailer {
+  const secure = config.smtpUrl.protocol === 'smtps:';
+  const port = Number(config.smtpUrl.port || (secure ? 465 : 587));
+  return {
+    available: true,
+    publicWebUrl: config.publicWebUrl,
+    async send(message) {
+      const transport = createTransport({
+        host: config.smtpUrl.hostname,
+        port,
+        secure,
+        requireTLS: !secure && config.user !== undefined,
+        connectionTimeout: SMTP_TIMEOUT_MS,
+        greetingTimeout: SMTP_TIMEOUT_MS,
+        socketTimeout: SMTP_TIMEOUT_MS,
+        ...(config.user === undefined || config.passwordFile === undefined
+          ? {}
+          : {
+              auth: {
+                user: config.user,
+                pass: readFileSync(config.passwordFile, 'utf8').replace(/\r?\n$/, ''),
+              },
+            }),
+      });
+      try {
+        await transport.sendMail({
+          from: config.from,
+          to: message.to,
+          subject: message.subject,
+          text: message.text,
+        });
+      } finally {
+        transport.close();
+      }
+    },
+  };
+}
+
+/** A mailer that keeps what it sends, for the tests. */
+export function recordingMailer(publicWebUrl = new URL('https://web.example/')): Mailer & {
+  readonly sent: MailMessage[];
+} {
+  const sent: MailMessage[] = [];
+  return {
+    available: true,
+    publicWebUrl,
+    sent,
+    send(message) {
+      sent.push(message);
+      return Promise.resolve();
+    },
+  };
+}

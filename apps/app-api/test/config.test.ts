@@ -198,4 +198,59 @@ describe('loadConfig', () => {
       ).toBe('https://example.org/d%C3%A4t%C3%A4/actor/system');
     });
   });
+
+  describe("the mail transport and the first admin's address (ADR-0017)", () => {
+    const mail = {
+      WEBARCHI_SMTP_URL: 'smtp://mailpit:1025',
+      WEBARCHI_MAIL_FROM: 'WebArchi <webarchi@example.org>',
+      WEBARCHI_PUBLIC_WEB_URL: 'https://web.example:5274',
+    };
+
+    it('has no transport and no address by default', () => {
+      const config = loadConfig({});
+      expect(config.mail).toBeUndefined();
+      expect(config.bootstrapAdminEmail).toBeUndefined();
+    });
+
+    it('reads the transport with its sender, the web, and the credentials as a pair', () => {
+      const config = loadConfig({
+        ...mail,
+        WEBARCHI_SMTP_USER: 'relay',
+        WEBARCHI_SMTP_PASSWORD_FILE: '/run/secrets/smtp_password',
+        WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'Admin@Example.org',
+      });
+      expect(config.mail?.smtpUrl.href).toBe('smtp://mailpit:1025');
+      expect(config.mail?.user).toBe('relay');
+      expect(config.mail?.passwordFile).toBe('/run/secrets/smtp_password');
+      expect(config.mail?.from).toBe('WebArchi <webarchi@example.org>');
+      expect(config.mail?.publicWebUrl.href).toBe('https://web.example:5274/');
+      expect(config.bootstrapAdminEmail).toBe('admin@example.org');
+    });
+
+    it('refuses a transport that is incomplete, insecure in form, or not SMTP', () => {
+      const refused = (env: Record<string, string>) => () => loadConfig(env);
+      expect(refused({ ...mail, WEBARCHI_SMTP_URL: 'https://mail.example' })).toThrow(ConfigError);
+      expect(refused({ ...mail, WEBARCHI_SMTP_URL: 'smtp://user:secret@mail.example' })).toThrow(
+        /must not carry credentials/,
+      );
+      expect(refused({ ...mail, WEBARCHI_SMTP_USER: 'relay' })).toThrow(
+        /needs WEBARCHI_SMTP_PASSWORD_FILE/,
+      );
+      expect(refused({ ...mail, WEBARCHI_MAIL_FROM: '' })).toThrow(/WEBARCHI_MAIL_FROM/);
+      expect(refused({ ...mail, WEBARCHI_MAIL_FROM: 'not an address' })).toThrow(ConfigError);
+      expect(refused({ ...mail, WEBARCHI_PUBLIC_WEB_URL: '' })).toThrow(/WEBARCHI_PUBLIC_WEB_URL/);
+      expect(refused({ WEBARCHI_SMTP_USER: 'relay', WEBARCHI_SMTP_PASSWORD_FILE: '/x' })).toThrow(
+        /needs WEBARCHI_SMTP_URL/,
+      );
+      // A stack's secret file alone, without a transport or a user, is harmless.
+      expect(
+        loadConfig({ WEBARCHI_SMTP_PASSWORD_FILE: '/run/secrets/smtp_password' }).mail,
+      ).toBeUndefined();
+      expect(
+        loadConfig({ ...mail, WEBARCHI_SMTP_PASSWORD_FILE: '/run/secrets/smtp_password' }).mail
+          ?.user,
+      ).toBeUndefined();
+      expect(refused({ WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'admin' })).toThrow(ConfigError);
+    });
+  });
 });
