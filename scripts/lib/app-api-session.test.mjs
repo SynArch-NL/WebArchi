@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { SMOKE_ADMIN_PASSWORD, SMOKE_ADMIN_USERNAME } from './app-api-secrets.mjs';
+import { SMOKE_ADMIN_EMAIL, SMOKE_ADMIN_PASSWORD } from './app-api-secrets.mjs';
 import { ANONYMOUS_HEADER, anonymous, installSession, signIn } from './app-api-session.mjs';
 
 const APP_API = 'http://localhost:3201';
@@ -31,7 +31,7 @@ function fakeFetch({ noUsersFirst = 0 } = {}) {
       const body = JSON.parse(init.body);
       return Response.json({
         token: `v1.token${logins}`,
-        user: { username: body.username },
+        user: { email: body.email },
         expiresAt: 'later',
       });
     }
@@ -54,10 +54,45 @@ describe('signIn', () => {
     expect(fake.calls.every((call) => call.url === `${APP_API}/api/session`)).toBe(true);
     expect(fake.calls[0].headers['content-type']).toBe('application/json');
     expect(JSON.parse(fake.calls[0].body)).toEqual({
-      username: SMOKE_ADMIN_USERNAME,
+      email: SMOKE_ADMIN_EMAIL,
       password: SMOKE_ADMIN_PASSWORD,
       bearer: true,
     });
+  });
+
+  it('completes a first sign-in with an unverified address by the code that codeOf reads (ADR-0017)', async () => {
+    const calls = [];
+    const doFetch = async (url, init) => {
+      calls.push({ url, body: JSON.parse(init.body) });
+      return url.endsWith('/api/session/code/verify')
+        ? Response.json({
+            token: 'v1.coded',
+            user: { email: 'role@example.org' },
+            expiresAt: 'later',
+          })
+        : Response.json({ code: 'EmailNotVerified' }, { status: 403 });
+    };
+    const asked = [];
+    const session = await signIn({
+      appApiUrl: APP_API,
+      email: 'role@example.org',
+      password: 'a role password',
+      fetch: doFetch,
+      codeOf: async (email, after) => {
+        asked.push({ email, after: typeof after });
+        return '135790';
+      },
+    });
+    expect(session.token).toBe('v1.coded');
+    expect(asked).toEqual([{ email: 'role@example.org', after: 'number' }]);
+    expect(calls[1]).toEqual({
+      url: `${APP_API}/api/session/code/verify`,
+      body: { email: 'role@example.org', code: '135790', bearer: true },
+    });
+    // Without codeOf, the refusal is an error.
+    await expect(
+      signIn({ appApiUrl: APP_API, email: 'role@example.org', password: 'x', fetch: doFetch }),
+    ).rejects.toThrow(/HTTP 403 EmailNotVerified/);
   });
 
   it('gives up on NoUsers after the wait, and refuses any other answer', async () => {

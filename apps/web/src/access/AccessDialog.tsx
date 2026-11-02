@@ -93,7 +93,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
                 <th scope="row">
                   {grant.user.displayName}
                   {grant.user.email === undefined ? null : (
-                    <span className={styles.username}> ({grant.user.email})</span>
+                    <span className={styles.email}> ({grant.user.email})</span>
                   )}
                 </th>
                 <td>
@@ -174,7 +174,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
                 >
                   {user.displayName}
                   {user.email === undefined ? null : (
-                    <span className={styles.username}> ({user.email})</span>
+                    <span className={styles.email}> ({user.email})</span>
                   )}
                 </li>
               ))}

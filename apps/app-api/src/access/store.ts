@@ -3,8 +3,8 @@
 // (packages/semantic-install/assets/access.ttl), read and written through the HealthyData client.
 // Every transactional write reads the registry's triples by ID in the same build as its uniqueness
 // read and deletes them, so that a competing write meets HealthyData's 409 and is built again
-// (ADR-0014's pattern for the model's last change); that is what keeps usernames unique, which no
-// shape can. The grants join in workset 6a.
+// (ADR-0014's pattern for the model's last change); that is what keeps the e-mail addresses unique
+// (ADR-0017), which no shape can. The grants join in workset 6a.
 
 import { randomUUID } from 'node:crypto';
 

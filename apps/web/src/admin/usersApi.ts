@@ -1,7 +1,7 @@
 // The administration of users (ADR-0016, the slice `admin-users`): the users as an admin sees
 // them, one user with the models it owns, and the changes an admin makes, as TanStack queries and
 // mutations over the app-api's user routes. The web decides nothing about who may: the app-api
-// refuses with its messages (`LastAdmin`, `OwnAccount`, `UsernameTaken`, `WeakPassword`), which
+// refuses with its messages (`LastAdmin`, `OwnAccount`, `EmailTaken`, `WeakPassword`), which
 // the screen shows as they are (AGENTS.md).
 
 import {

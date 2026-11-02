@@ -1122,7 +1122,7 @@ export const en = {
     remove: 'Remove',
     removeFrom: 'Remove the access of {{name}}',
     find: 'Find a user',
-    findHint: 'Type a part of a username or a name.',
+    findHint: 'Type a part of an e-mail address or a name.',
     matches: 'Users found',
     noMatches: 'No user matches.',
     choose: 'Choose {{name}}',
@@ -1176,7 +1176,7 @@ export const en = {
       deleteUser: 'Delete {{name}}',
       deleteTitle: 'Delete User',
       deleteQuestion:
-        'Delete the user "{{name}}"? The user can no longer sign in and loses every grant; the name stays with the changes it made, and the username is free again.',
+        'Delete the user "{{name}}"? The user can no longer sign in and loses every grant; the name stays with the changes it made, and the e-mail address is free again.',
       deleteReading: 'Reading the models the user owns…',
       deleteOwned:
         'The user owns these models and templates. Where nobody else owns one, you become its owner:',

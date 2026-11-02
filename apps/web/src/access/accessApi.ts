@@ -27,7 +27,7 @@ export function useGrants(modelId: string) {
   return useQuery(grantsQuery(modelId));
 }
 
-/** The users whose username or name holds the query; every signed-in user may read it. */
+/** The users whose e-mail address or name holds the query; every signed-in user may read it. */
 export const directoryQuery = (query: string) =>
   queryOptions({
     queryKey: accessKeys.directory(query),

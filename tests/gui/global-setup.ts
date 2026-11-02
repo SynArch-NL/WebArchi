@@ -56,7 +56,7 @@ async function signInAsAdmin(web: string): Promise<string> {
     }
     if (!response.ok) {
       throw new Error(
-        `The login of ${SMOKE_ADMIN.username} answered HTTP ${String(response.status)}: ${await response.text()}`,
+        `The login of ${SMOKE_ADMIN.email} answered HTTP ${String(response.status)}: ${await response.text()}`,
       );
     }
     const setCookie = response.headers.get('set-cookie') ?? '';

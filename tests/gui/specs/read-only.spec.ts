@@ -7,6 +7,7 @@
 import { expect, test } from '@playwright/test';
 
 import { MUTATION_HEADERS, WEB_URL } from '../auth.ts';
+import { GUI_MAIL_DOMAIN, firstSignIn } from '../mailpit.ts';
 import { deleteModel, importArchisurance, treeRow } from '../support.ts';
 
 const LAYERED = '4056';
@@ -17,12 +18,13 @@ test('shows a reader the model without the palette and the edits, and sends them
   request,
   browser,
 }) => {
-  const username = `gui-reader-${Date.now().toString(36)}`;
+  const name = `gui-reader-${Date.now().toString(36)}`;
+  const email = `${name}@${GUI_MAIL_DOMAIN}`;
   const created = await request.post('/api/users', {
     headers: MUTATION_HEADERS,
     data: {
-      username,
-      displayName: `GUI ${username}`,
+      email,
+      displayName: `GUI ${name}`,
       level: 'user',
       password: PASSWORD,
       mustChangePassword: false,
@@ -45,9 +47,8 @@ test('shows a reader the model without the palette and the edits, and sends them
   try {
     const theirs = await context.newPage();
     await theirs.goto(`/#/models/${modelId}/views/${LAYERED}`);
-    await theirs.getByLabel('Username').fill(username);
-    await theirs.getByLabel('Password').fill(PASSWORD);
-    await theirs.getByRole('button', { name: 'Sign in' }).click();
+    // The first sign-in verifies the address with the mailed code (ADR-0017).
+    await firstSignIn(theirs, email, PASSWORD);
     await expect(theirs.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
     await expect(theirs.locator(`[data-view="${LAYERED}"] > svg`)).toBeVisible();
     await expect(theirs.getByRole('complementary', { name: 'Palette' })).toHaveCount(0);

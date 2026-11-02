@@ -8,7 +8,6 @@ import { composeService, composeValue } from './compose-text.mjs';
 import {
   SMOKE_ADMIN_EMAIL,
   SMOKE_ADMIN_PASSWORD,
-  SMOKE_ADMIN_USERNAME,
   SMOKE_SESSION_KEY,
   adminPasswordFile,
   bootstrapAdminPassword,
@@ -49,7 +48,7 @@ describe("the app-api's secrets per stack", () => {
 
   it("names the GUI tests' admin the same (tests/gui/auth.ts)", () => {
     const auth = readFileSync(new URL('../../tests/gui/auth.ts', import.meta.url), 'utf8');
-    expect(auth).toContain(`username: '${SMOKE_ADMIN_USERNAME}'`);
+    expect(auth).toContain(`email: '${SMOKE_ADMIN_EMAIL}'`);
     expect(auth).toContain(`password: '${SMOKE_ADMIN_PASSWORD}'`);
   });
 

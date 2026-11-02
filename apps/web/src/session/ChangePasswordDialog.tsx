@@ -2,7 +2,7 @@
 // by code only (ADR-0017): the current password, when there is one, and the new one
 // twice, to POST /api/session/password. Forced after a login with `mustChangePassword`, when it
 // cannot be dismissed: every other route answers 403 until the password is changed. The policy is
-// the app-api's (12 to 128 characters, not the username); the dialog repeats what it refuses.
+// the app-api's (12 to 128 characters, not the e-mail address); the dialog repeats what it refuses.
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AppApiError } from '@webarchi/app-api-client';
