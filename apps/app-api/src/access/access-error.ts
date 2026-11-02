@@ -5,8 +5,10 @@ import { HealthyDataError } from '../healthydata/client.ts';
 import { ModelStoreError } from '../models/model-store.ts';
 
 export type AccessErrorCode =
-  /** Another user that is not deleted has the username. */
-  | 'UsernameTaken'
+  /** Another user that is not deleted has the e-mail address (ADR-0017). */
+  | 'EmailTaken'
+  /** No mail transport is configured, so nothing that needs mail can be done (ADR-0017). */
+  | 'MailUnavailable'
   | 'UserNotFound'
   /** The change would demote, disable, or delete the last enabled admin. */
   | 'LastAdmin'

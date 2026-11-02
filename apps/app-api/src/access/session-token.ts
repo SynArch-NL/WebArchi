@@ -1,5 +1,6 @@
 // The session token (ADR-0016, decision 5.2): `v1.<payload>.<signature>`, the payload base64url JSON
-// with the user, the credential version, the login time, the issue time, and the expiry; the
+// with the user, the credential version, the login time, the issue time, the expiry, and whether
+// the sign-in was by a one-time code (ADR-0017); the
 // signature HMAC-SHA-256 with the key of WEBARCHI_SESSION_KEY_FILE. A token expires after 7 days
 // without use and in any case 30 days after the login; a request after a day of its use gets a new
 // one with the same login time. Nothing is stored: the credential version on the user revokes.
@@ -22,6 +23,11 @@ export interface SessionClaims {
   readonly issuedAt: number;
   /** When this token expires, in seconds since the epoch. */
   readonly expiresAt: number;
+  /**
+   * Whether the user signed in with a one-time code mailed to the address (ADR-0017); kept
+   * through every reissue. Such a session sets a new password without the current one.
+   */
+  readonly byCode: boolean;
 }
 
 interface Payload {
@@ -30,6 +36,8 @@ interface Payload {
   readonly a: number;
   readonly i: number;
   readonly e: number;
+  /** `1` for a sign-in by code; absent otherwise, as in the tokens of before iteration 20c. */
+  readonly c?: 1;
 }
 
 export type TokenProblem = 'Malformed' | 'BadSignature' | 'Expired';
@@ -89,6 +97,7 @@ function encode(claims: SessionClaims): string {
     a: claims.authTime,
     i: claims.issuedAt,
     e: claims.expiresAt,
+    ...(claims.byCode ? { c: 1 as const } : {}),
   };
   return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
 }
@@ -98,10 +107,14 @@ export function expiryOf(authTime: number, now: number): number {
   return Math.min(now + SESSION_IDLE_SECONDS, authTime + SESSION_ABSOLUTE_SECONDS);
 }
 
-/** A new token at a login. */
+/** A new token at a login; `byCode` for a sign-in with a one-time code. */
 export function issueToken(
   keys: SessionKeys,
-  user: { readonly userId: string; readonly credentialVersion: number },
+  user: {
+    readonly userId: string;
+    readonly credentialVersion: number;
+    readonly byCode?: boolean;
+  },
   nowSeconds: number,
 ): { readonly token: string; readonly claims: SessionClaims } {
   return reissueToken(keys, { ...user, authTime: nowSeconds }, nowSeconds);
@@ -114,6 +127,7 @@ export function reissueToken(
     readonly userId: string;
     readonly credentialVersion: number;
     readonly authTime: number;
+    readonly byCode?: boolean;
   },
   nowSeconds: number,
 ): { readonly token: string; readonly claims: SessionClaims } {
@@ -123,6 +137,7 @@ export function reissueToken(
     authTime: session.authTime,
     issuedAt: nowSeconds,
     expiresAt: expiryOf(session.authTime, nowSeconds),
+    byCode: session.byCode ?? false,
   };
   const payload = encode(claims);
   return { token: `v1.${payload}.${sign(payload, keys.current)}`, claims };
@@ -175,6 +190,7 @@ export function verifyToken(
     authTime: parsed.a,
     issuedAt: parsed.i,
     expiresAt: parsed.e,
+    byCode: parsed.c === 1,
   };
   if (claims.expiresAt <= nowSeconds || claims.authTime + SESSION_ABSOLUTE_SECONDS <= nowSeconds) {
     return { problem: 'Expired' };
@@ -190,6 +206,7 @@ function isPayload(value: unknown): value is Payload {
   return (
     typeof record.u === 'string' &&
     record.u !== '' &&
+    (record.c === undefined || record.c === 1) &&
     [record.v, record.a, record.i, record.e].every(
       (field) => typeof field === 'number' && Number.isInteger(field) && field >= 0,
     )

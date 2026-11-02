@@ -15,9 +15,12 @@ export const SMOKE_SESSION_KEY =
   'not-secret:' +
   Buffer.from('webarchi-smoke-session-key-not-secret-32', 'utf8').toString('base64url');
 
-/** The smoke stack's first admin: `admin` with this password, without a forced change (the suites). */
-export const SMOKE_ADMIN_USERNAME = 'admin';
+/** The smoke stack's first admin's password, without a forced change (the suites). */
 export const SMOKE_ADMIN_PASSWORD = 'webarchi-smoke-admin-not-secret';
+/** The smoke stack's first admin's address (ADR-0017), in its compose file; verified by configuration. */
+export const SMOKE_ADMIN_EMAIL = 'admin@webarchi-smoke.test';
+/** The domain of the suite's addresses; Mailpit takes every message to it. */
+export const SMOKE_MAIL_DOMAIN = 'webarchi-smoke.test';
 
 /**
  * The role users of the smoke suite (ADR-0016, the plan's section 2.8), created idempotently by the
@@ -31,6 +34,11 @@ export const SMOKE_ROLE_USERS = [
   'smoke-owner',
   'smoke-modeladmin',
 ];
+
+/** The address of a role user of the suite (ADR-0017): Mailpit takes every message to the domain. */
+export function smokeRoleEmail(name) {
+  return `${name}@${SMOKE_MAIL_DOMAIN}`;
+}
 export const SMOKE_ROLE_PASSWORD = 'webarchi-smoke-role-not-secret';
 
 /** The preview's generated files, kept with its volumes and never committed. */

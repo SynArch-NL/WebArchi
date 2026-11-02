@@ -5,17 +5,23 @@
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { MUTATION_HEADERS, WEB_URL } from '../auth.ts';
+import { MUTATION_HEADERS, SMOKE_ADMIN, WEB_URL } from '../auth.ts';
+import { GUI_MAIL_DOMAIN, firstSignInByApi } from '../mailpit.ts';
 import { deleteModel, importArchisurance } from '../support.ts';
 
 const PASSWORD = 'a password for the gui user';
 
-async function createUser(request: APIRequestContext, username: string): Promise<string> {
+const ADMIN_ROW = `Administrator (${SMOKE_ADMIN.email})`;
+
+/** The address of a user the test makes, by its name. */
+const emailOf = (name: string) => `${name}@${GUI_MAIL_DOMAIN}`;
+
+async function createUser(request: APIRequestContext, name: string): Promise<string> {
   const created = await request.post('/api/users', {
     headers: MUTATION_HEADERS,
     data: {
-      username,
-      displayName: `GUI ${username}`,
+      email: emailOf(name),
+      displayName: `GUI ${name}`,
       level: 'user',
       password: PASSWORD,
       mustChangePassword: false,
@@ -34,8 +40,8 @@ test('gives, changes, and takes a role in the Access dialog, and keeps the last 
   page,
   request,
 }) => {
-  const username = `gui-grant-${Date.now().toString(36)}`;
-  const userId = await createUser(request, username);
+  const name = `gui-grant-${Date.now().toString(36)}`;
+  const userId = await createUser(request, name);
   const modelId = await importArchisurance(request);
   try {
     await page.goto('/');
@@ -45,24 +51,24 @@ test('gives, changes, and takes a role in the Access dialog, and keeps the last 
     await expect(row.getByRole('cell').nth(2)).toHaveText('Owner');
     await row.getByRole('button', { name: 'Access to Archisurance' }).click();
     const dialog = page.getByRole('dialog', { name: 'Access to Archisurance' });
-    await expect(dialog.getByRole('rowheader')).toHaveText(['Administrator (admin)']);
+    await expect(dialog.getByRole('rowheader')).toHaveText([ADMIN_ROW]);
 
-    await dialog.getByLabel('Find a user').fill(username);
-    await dialog.getByRole('option', { name: `Choose GUI ${username}` }).click();
+    await dialog.getByLabel('Find a user').fill(name);
+    await dialog.getByRole('option', { name: `Choose GUI ${name}` }).click();
     await dialog
-      .getByRole('combobox', { name: `Give GUI ${username} the role` })
+      .getByRole('combobox', { name: `Give GUI ${name} the role` })
       .selectOption('editor');
     await dialog.getByRole('button', { name: 'Give' }).click();
     await expect(dialog.getByRole('rowheader')).toHaveText([
-      'Administrator (admin)',
-      `GUI ${username} (${username})`,
+      ADMIN_ROW,
+      `GUI ${name} (${emailOf(name)})`,
     ]);
-    await expect(dialog.getByRole('combobox', { name: `Role of GUI ${username}` })).toHaveValue(
+    await expect(dialog.getByRole('combobox', { name: `Role of GUI ${name}` })).toHaveValue(
       'editor',
     );
 
-    await dialog.getByRole('combobox', { name: `Role of GUI ${username}` }).selectOption('reader');
-    await expect(dialog.getByRole('combobox', { name: `Role of GUI ${username}` })).toHaveValue(
+    await dialog.getByRole('combobox', { name: `Role of GUI ${name}` }).selectOption('reader');
+    await expect(dialog.getByRole('combobox', { name: `Role of GUI ${name}` })).toHaveValue(
       'reader',
     );
     // The last owner stays one.
@@ -70,8 +76,8 @@ test('gives, changes, and takes a role in the Access dialog, and keeps the last 
     await expect(dialog.getByRole('alert')).toContainText('The model keeps its last owner');
     await expect(dialog.getByRole('rowheader')).toHaveCount(2);
 
-    await dialog.getByRole('button', { name: `Remove the access of GUI ${username}` }).click();
-    await expect(dialog.getByRole('rowheader')).toHaveText(['Administrator (admin)']);
+    await dialog.getByRole('button', { name: `Remove the access of GUI ${name}` }).click();
+    await expect(dialog.getByRole('rowheader')).toHaveText([ADMIN_ROW]);
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toHaveCount(0);
   } finally {
@@ -85,8 +91,8 @@ test('shows a model of another user without a grant, and Give Myself Access make
   request,
   playwright,
 }) => {
-  const username = `gui-owner-${Date.now().toString(36)}`;
-  const userId = await createUser(request, username);
+  const name = `gui-owner-${Date.now().toString(36)}`;
+  const userId = await createUser(request, name);
   // The user's own session, with the bearer form, creates a model the admin holds no grant on. The
   // context starts without the admin's storage state, which the test's options would give it: a
   // login that carried the admin's cookie would be a cookie mutation without the web's origin.
@@ -95,32 +101,29 @@ test('shows a model of another user without a grant, and Give Myself Access make
     ignoreHTTPSErrors: true,
     storageState: { cookies: [], origins: [] },
   });
-  const login = await theirs.post('/api/session', {
-    data: { username, password: PASSWORD, bearer: true },
-  });
-  expect(login.status()).toBe(200);
-  const token = ((await login.json()) as { token: string }).token;
+  // The first sign-in verifies the address with the mailed code (ADR-0017).
+  const token = await firstSignInByApi(theirs, emailOf(name), PASSWORD);
   const created = await theirs.post('/api/models', {
     headers: { authorization: `Bearer ${token}` },
-    data: { name: `Model of ${username}` },
+    data: { name: `Model of ${name}` },
   });
   expect(created.status()).toBe(201);
   const modelId = ((await created.json()) as { id: string }).id;
   try {
     await page.goto('/');
-    const row = page.getByRole('row').filter({ hasText: `Model of ${username}` });
+    const row = page.getByRole('row').filter({ hasText: `Model of ${name}` });
     await expect(row.getByRole('cell').nth(2)).toHaveText('No access');
-    await expect(row.getByRole('link', { name: `Open Model of ${username}` })).toHaveCount(0);
-    await row.getByRole('button', { name: `Give myself access to Model of ${username}` }).click();
+    await expect(row.getByRole('link', { name: `Open Model of ${name}` })).toHaveCount(0);
+    await row.getByRole('button', { name: `Give myself access to Model of ${name}` }).click();
     await expect(row.getByRole('cell').nth(2)).toHaveText('Reader');
-    await expect(row.getByRole('link', { name: `Open Model of ${username}` })).toBeVisible();
-    await expect(row.getByRole('button', { name: `Delete Model of ${username}` })).toHaveCount(0);
+    await expect(row.getByRole('link', { name: `Open Model of ${name}` })).toBeVisible();
+    await expect(row.getByRole('button', { name: `Delete Model of ${name}` })).toHaveCount(0);
     // The grant is visible to the owner too.
-    await row.getByRole('button', { name: `Access to Model of ${username}` }).click();
-    const dialog = page.getByRole('dialog', { name: `Access to Model of ${username}` });
+    await row.getByRole('button', { name: `Access to Model of ${name}` }).click();
+    const dialog = page.getByRole('dialog', { name: `Access to Model of ${name}` });
     await expect(dialog.getByRole('rowheader')).toHaveText([
-      'Administrator (admin)',
-      `GUI ${username} (${username})`,
+      ADMIN_ROW,
+      `GUI ${name} (${emailOf(name)})`,
     ]);
     await dialog.getByRole('button', { name: 'Close' }).click();
   } finally {

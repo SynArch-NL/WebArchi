@@ -460,6 +460,8 @@ services:
         condition: service_completed_successfully
       app-api-cert:
         condition: service_healthy
+      mailpit:
+        condition: service_healthy
     environment:
       WEBARCHI_APP_API_HOST: 0.0.0.0
       WEBARCHI_APP_API_PORT: 3200
@@ -483,6 +485,15 @@ services:
       WEBARCHI_ALLOW_NOT_SECRET_KEYS: 'true'
       # The suites sign in as the fixed admin on every run: no forced change of its password.
       WEBARCHI_BOOTSTRAP_ADMIN_MUST_CHANGE: 'false'
+      # Mail (ADR-0017): Mailpit keeps every message for the suites, which read it through its API on
+      # 127.0.0.1:8026; the first admin's address is fixed and documented like its password
+      # (scripts/lib/app-api-secrets.mjs, kept equal by its unit test).
+      WEBARCHI_SMTP_URL: smtp://mailpit:1025
+      # Mailpit on the stack's own mail network offers no STARTTLS; no credentials go to it.
+      WEBARCHI_SMTP_ALLOW_PLAINTEXT: 'true'
+      WEBARCHI_MAIL_FROM: WebArchi smoke <webarchi@webarchi-smoke.test>
+      WEBARCHI_PUBLIC_WEB_URL: https://localhost:5274
+      WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: admin@webarchi-smoke.test
       # The app-api's client certificate (CN webarchi-app-api, the client without shapes:write and
       # validation:audit; ADR-0015), its only credential, presented on every connection to
       # HealthyData and read again when its sidecar renews it (plan W5). Edits change and delete
@@ -499,6 +510,7 @@ services:
     networks:
       - net-api
       - net-web
+      - net-mail
     ports:
       - '127.0.0.1:3201:3200'
     healthcheck:
@@ -509,6 +521,24 @@ services:
           '-e',
           "fetch('http://127.0.0.1:3200/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
         ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # The smoke stack's mail (ADR-0017): Mailpit takes the app-api's messages over SMTP and keeps them
+  # in memory for the suites, which read them through its API; the development app-api may send to
+  # its SMTP port. Both ports on the loopback interface only.
+  mailpit:
+    image: axllent/mailpit:v1.33.0
+    environment:
+      MP_MAX_MESSAGES: 5000
+    networks:
+      - net-mail
+    ports:
+      - '127.0.0.1:8026:8025'
+      - '127.0.0.1:1026:1025'
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
       interval: 5s
       timeout: 5s
       retries: 20
@@ -558,6 +588,11 @@ services:
         condition: service_healthy
     environment:
       WEBARCHI_WEB_HSTS_HOST: ''
+      # The web container's own loopback only, which no client reaches: the smoke suite's probe
+      # sends through it with a forged X-Forwarded-For that counts, and from the host, whose
+      # connections come from net-web's gateway, with one that nginx ignores (infra/docker/README.md,
+      # "The web"; the preview trusts its gateway, behind Caddy on the host).
+      WEBARCHI_WEB_TRUSTED_PROXY: 127.0.0.1
     volumes:
       - web_certs:/certs:ro
     networks:
@@ -614,6 +649,11 @@ networks:
     ipam:
       config:
         - subnet: 10.231.17.0/24
+  # The app-api to Mailpit. Not internal: Mailpit publishes its ports on the loopback interface.
+  net-mail:
+    ipam:
+      config:
+        - subnet: 10.231.19.0/24
 
 secrets:
   # Set by scripts/stack.mjs. Compose refuses to start when the variable is unset, but an empty

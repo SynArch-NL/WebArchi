@@ -1,10 +1,14 @@
-// The session (ADR-0016, iteration 20 workset 7): the login in place of the screens with the link
-// to a model kept, a wrong password told, the user in the header, signing out, and the forced
-// change of a given password. These tests start without the storage state of the others.
+// The session (ADR-0016, iteration 20 workset 7; ADR-0017, iteration 20c): the login in place of
+// the screens with the link to a model kept, a wrong password told, the user in the header,
+// signing out, the first sign-in of a made user with the code that verifies its address and the
+// forced change of a given password, and the sign-in by a code mailed instead of a password. These
+// tests start without the storage state of the others; the codes are read from the smoke stack's
+// Mailpit.
 
 import { expect, test } from '@playwright/test';
 
 import { ADMIN_STORAGE_STATE, MUTATION_HEADERS, SMOKE_ADMIN, WEB_URL } from '../auth.ts';
+import { GUI_MAIL_DOMAIN, codeFor } from '../mailpit.ts';
 import { DEMO_MODEL } from '../support.ts';
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -14,10 +18,10 @@ test('shows the login without a session, keeps the link to a model, and signs ou
 }) => {
   await page.goto(`/#/models/${DEMO_MODEL}`);
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-  await page.getByLabel('Username').fill(SMOKE_ADMIN.username);
+  await page.getByLabel('E-mail address').fill(SMOKE_ADMIN.email);
   await page.getByLabel('Password').fill('not the password');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('alert')).toHaveText('The username or the password is wrong.');
+  await expect(page.getByRole('alert')).toHaveText('The e-mail address or the password is wrong.');
 
   await page.getByLabel('Password').fill(SMOKE_ADMIN.password);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -33,17 +37,20 @@ test('shows the login without a session, keeps the link to a model, and signs ou
   expect(new URL(page.url()).hash).toBe(`#/models/${DEMO_MODEL}`);
 });
 
-test('makes a user change a given password before anything else', async ({ page, playwright }) => {
+test('verifies a made user at the first sign-in with the mailed code, then makes it change a given password without the current one', async ({
+  page,
+  playwright,
+}) => {
   const admin = await playwright.request.newContext({
     baseURL: WEB_URL,
     storageState: ADMIN_STORAGE_STATE,
     ignoreHTTPSErrors: true,
   });
-  const username = `gui-fresh-${Date.now().toString(36)}`;
+  const email = `gui-fresh-${Date.now().toString(36)}@${GUI_MAIL_DOMAIN}`;
   const created = await admin.post('/api/users', {
     headers: MUTATION_HEADERS,
     data: {
-      username,
+      email,
       displayName: 'Fresh user',
       level: 'user',
       password: 'a first password 1234',
@@ -54,9 +61,23 @@ test('makes a user change a given password before anything else', async ({ page,
   const userId = ((await created.json()) as { user: { id: string } }).user.id;
   try {
     await page.goto('/');
-    await page.getByLabel('Username').fill(username);
+    const asked = Date.now();
+    await page.getByLabel('E-mail address').fill(email);
     await page.getByLabel('Password').fill('a first password 1234');
     await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
+    await expect(page.getByRole('status')).toHaveText(
+      `Your e-mail address is not verified yet. We sent a code to ${email}: enter it to sign in, which verifies the address.`,
+    );
+    const code = await codeFor(email, asked);
+    await page
+      .getByLabel('Code', { exact: true })
+      .fill(String((Number(code) + 1) % 1_000_000).padStart(6, '0'));
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByRole('alert')).toHaveText('The code is wrong or no longer valid.');
+    await page.getByLabel('Code', { exact: true }).fill(code);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
     await expect(page.getByRole('heading', { name: 'Change Password' })).toBeVisible();
     await expect(page.getByRole('status')).toHaveText(
       'Your password must be changed before you continue.',
@@ -64,12 +85,76 @@ test('makes a user change a given password before anything else', async ({ page,
     await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Models' })).toHaveCount(0);
 
-    await page.getByLabel('Current password').fill('a first password 1234');
+    // The session began with the code, which proved the address: no current password is asked.
+    await expect(page.getByLabel('Current password')).toHaveCount(0);
+    await expect(
+      page.getByText(
+        'You signed in with a code from your mail, so your current password is not needed.',
+      ),
+    ).toBeVisible();
     await page.getByLabel('New password', { exact: true }).fill('a brand new password 1');
     await page.getByLabel('Repeat the new password').fill('a brand new password 1');
     await page.getByRole('button', { name: 'Change' }).click();
     await expect(page.getByRole('heading', { name: 'Models' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Signed in as Fresh user' })).toBeVisible();
+
+    // The address is verified from then on: the admin sees it so.
+    const record = await admin.get(`/api/users/${userId}`);
+    expect(((await record.json()) as { emailVerified?: boolean }).emailVerified).toBe(true);
+  } finally {
+    const deleted = await admin.delete(`/api/users/${userId}`, { headers: MUTATION_HEADERS });
+    expect(deleted.status()).toBe(204);
+    await admin.dispose();
+  }
+});
+
+test('signs a user without a password in by a mailed code, and lets it set a first password', async ({
+  page,
+  playwright,
+}) => {
+  const admin = await playwright.request.newContext({
+    baseURL: WEB_URL,
+    storageState: ADMIN_STORAGE_STATE,
+    ignoreHTTPSErrors: true,
+  });
+  const email = `gui-code-${Date.now().toString(36)}@${GUI_MAIL_DOMAIN}`;
+  const created = await admin.post('/api/users', {
+    headers: MUTATION_HEADERS,
+    data: { email, displayName: 'Code user', level: 'user' },
+  });
+  expect(created.status()).toBe(201);
+  const userId = ((await created.json()) as { user: { id: string } }).user.id;
+  try {
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'E-mail Me a Code Instead' })).toBeDisabled();
+    await page.getByLabel('E-mail address').fill(email);
+    const asked = Date.now();
+    await page.getByRole('button', { name: 'E-mail Me a Code Instead' }).click();
+    await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
+    await expect(page.getByRole('status')).toHaveText(
+      `We sent a code to ${email}. It is valid for ten minutes.`,
+    );
+    await page.getByLabel('Code', { exact: true }).fill(await codeFor(email, asked));
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByRole('heading', { name: 'Models' })).toBeVisible();
+
+    // Without a password, the user sets a first one, without a current one.
+    await page.getByRole('button', { name: 'Signed in as Code user' }).click();
+    await page.getByRole('menuitem', { name: 'Set Password...' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Set Password' });
+    await expect(dialog.getByLabel('Current password')).toHaveCount(0);
+    await dialog.getByLabel('New password', { exact: true }).fill('a first own password 1');
+    await dialog.getByLabel('Repeat the new password').fill('a first own password 1');
+    await dialog.getByRole('button', { name: 'Change' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // The password signs in from then on, without a code: the address is verified.
+    await page.getByRole('button', { name: 'Signed in as Code user' }).click();
+    await page.getByRole('menuitem', { name: 'Sign Out', exact: true }).click();
+    await page.getByLabel('E-mail address').fill(email);
+    await page.getByLabel('Password').fill('a first own password 1');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByRole('heading', { name: 'Models' })).toBeVisible();
   } finally {
     const deleted = await admin.delete(`/api/users/${userId}`, { headers: MUTATION_HEADERS });
     expect(deleted.status()).toBe(204);

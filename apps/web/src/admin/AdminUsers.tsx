@@ -1,5 +1,6 @@
 // The administration of users (ADR-0016; the plan's section 2.6, the slice `admin-users`), the
-// screen `#/admin/users` for admins only: the table of users with username, name, level, state,
+// screen `#/admin/users` for admins only: the table of users with the e-mail address they sign in
+// with and whether it is verified (ADR-0017), name, level, state,
 // and creation, the tombstones on request; "New User..." with a generated password shown once or a
 // password typed by the admin; the edit of the names, the level, and the state; "Set Password...";
 // "End Sessions"; Delete with a confirmation that names the models the user owns, which the admin
@@ -218,7 +219,7 @@ export function AdminUsers() {
   }
 
   const items = [...(users.data?.items ?? [])].sort((a, b) =>
-    (a.username ?? '').localeCompare(b.username ?? ''),
+    (a.email ?? a.displayName).localeCompare(b.email ?? b.displayName),
   );
 
   return (
@@ -286,7 +287,8 @@ export function AdminUsers() {
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th scope="col">{t('admin.users.columns.username')}</th>
+                  <th scope="col">{t('admin.users.columns.email')}</th>
+                  <th scope="col">{t('admin.users.columns.verified')}</th>
                   <th scope="col">{t('admin.users.columns.name')}</th>
                   <th scope="col">{t('admin.users.columns.level')}</th>
                   <th scope="col">{t('admin.users.columns.enabled')}</th>
@@ -303,11 +305,18 @@ export function AdminUsers() {
                   return (
                     <tr key={user.id} className={gone ? styles.noAccess : undefined}>
                       <th scope="row">
-                        {user.username ?? ''}
+                        {user.email ?? t('admin.users.noEmail')}
                         {self ? (
                           <span className={adminStyles.you}> {t('admin.users.you')}</span>
                         ) : null}
                       </th>
+                      <td>
+                        {gone || user.email === undefined
+                          ? ''
+                          : user.emailVerified === true
+                            ? t('admin.users.verified')
+                            : t('admin.users.unverified')}
+                      </td>
                       <td>{user.displayName}</td>
                       <td>
                         {user.level === undefined ? '' : t(`admin.users.levels.${user.level}`)}

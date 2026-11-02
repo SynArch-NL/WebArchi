@@ -89,7 +89,65 @@ export interface AppConfig {
   readonly bootstrapAdminMustChangePassword: boolean;
   /** `WEBARCHI_BOOTSTRAP_ADMIN_RESET=1` for one start: the break-glass (bootstrap.ts). */
   readonly bootstrapAdminReset: boolean;
+  /**
+   * The first admin's e-mail address (`WEBARCHI_BOOTSTRAP_ADMIN_EMAIL`, ADR-0017): the address it
+   * signs in with, given to an existing `admin` without one at start, verified by configuration.
+   */
+  readonly bootstrapAdminEmail: string | undefined;
+  /** The mail transport (ADR-0017); none when `WEBARCHI_SMTP_URL` is not set. */
+  readonly mail: MailConfig | undefined;
 }
+
+/**
+ * How the app-api sends mail (ADR-0017): through SMTP, or through Microsoft Graph for a Microsoft
+ * 365 tenant, with the sender and the web's address for the text.
+ */
+export type MailConfig = SmtpMailConfig | GraphMailConfig;
+
+export interface SmtpMailConfig {
+  readonly transport: 'smtp';
+  /** `WEBARCHI_SMTP_URL`: `smtp://` (STARTTLS required) or `smtps://` (TLS from the start). */
+  readonly smtpUrl: URL;
+  /**
+   * `WEBARCHI_SMTP_ALLOW_PLAINTEXT`: `smtp://` without STARTTLS, for the smoke stack's Mailpit and
+   * a development server only, and never with credentials; the codes are sign-in secrets.
+   */
+  readonly allowPlaintext: boolean;
+  /** `WEBARCHI_SMTP_USER` with `WEBARCHI_SMTP_PASSWORD_FILE`; the file alone means no authentication. */
+  readonly user: string | undefined;
+  readonly passwordFile: string | undefined;
+  /** `WEBARCHI_MAIL_FROM`: the sender, an address or `Name <address>`. */
+  readonly from: string;
+  /** `WEBARCHI_PUBLIC_WEB_URL`: the web's address, which the mail names. */
+  readonly publicWebUrl: URL;
+}
+
+/**
+ * Microsoft Graph's `sendMail` with an app registration's client credentials (decision 9.8): the
+ * tenant, the application (client) ID, and the file with its client secret. Exchange Online scopes
+ * what the application may send as to the sender's mailbox (docs/testing.md, "Preview stack").
+ */
+export interface GraphMailConfig {
+  readonly transport: 'graph';
+  /** `WEBARCHI_MAIL_GRAPH_TENANT_ID`: the directory (tenant) ID, or its domain. */
+  readonly tenantId: string;
+  /** `WEBARCHI_MAIL_GRAPH_CLIENT_ID`: the application (client) ID. */
+  readonly clientId: string;
+  /** `WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE`: the client secret, read at every token request. */
+  readonly clientSecretFile: string;
+  /** `WEBARCHI_MAIL_FROM`: the address of the mailbox that sends; its name is the mailbox's. */
+  readonly from: string;
+  /** `WEBARCHI_PUBLIC_WEB_URL`: the web's address, which the mail names. */
+  readonly publicWebUrl: URL;
+}
+
+/** A GUID, as Entra writes a tenant ID or an application ID. */
+const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A tenant's domain, such as `contoso.onmicrosoft.com`, which Entra takes instead of its ID. */
+const TENANT_DOMAIN_PATTERN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i;
+
+/** An e-mail address as the app-api takes it: one `@` with something on either side, at most 320. */
+export const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+$/;
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -223,6 +281,11 @@ export function loadConfig(env: Environment = process.env): AppConfig {
       env.WEBARCHI_BOOTSTRAP_ADMIN_RESET,
       false,
     ),
+    bootstrapAdminEmail: parseEmail(
+      'WEBARCHI_BOOTSTRAP_ADMIN_EMAIL',
+      nonEmpty(env.WEBARCHI_BOOTSTRAP_ADMIN_EMAIL),
+    ),
+    mail: parseMail(env),
     // No default, so that a certificate is only ever presented when given on purpose.
     healthyDataClientCertificate: parseClientCertificate(
       nonEmpty(env.HEALTHYDATA_CLIENT_CERT_FILE),
@@ -375,6 +438,158 @@ function parseTrustProxy(name: string, raw: string | undefined): readonly string
     }
   }
   return ranges;
+}
+
+/** An e-mail address in lower case, or undefined; a malformed one refuses to start. */
+function parseEmail(name: string, value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (value.length > 320 || !EMAIL_PATTERN.test(value)) {
+    throw new ConfigError(`${name} must be an e-mail address, got "${value}"`);
+  }
+  return value.toLowerCase();
+}
+
+/** The sender's address of `WEBARCHI_MAIL_FROM`: an address, or the one of `Name <address>`. */
+function senderAddress(from: string): string {
+  const address = /<([^>]+)>\s*$/.exec(from)?.[1] ?? from;
+  if (!EMAIL_PATTERN.test(address)) {
+    throw new ConfigError(
+      `WEBARCHI_MAIL_FROM must be an address or "Name <address>", got "${from}"`,
+    );
+  }
+  return address;
+}
+
+/**
+ * The mail transport from its variables: Microsoft Graph with `WEBARCHI_MAIL_GRAPH_TENANT_ID`,
+ * SMTP with `WEBARCHI_SMTP_URL`, never both, or undefined without either. Credentials are never
+ * part of the URL (they belong in the password file), and a transport needs its sender and the
+ * web's address, which the mail names.
+ */
+function parseMail(env: Environment): MailConfig | undefined {
+  const graph = parseGraphMail(env);
+  const raw = nonEmpty(env.WEBARCHI_SMTP_URL);
+  // Read with either transport, so that a malformed value never passes unnoticed.
+  const allowPlaintext = parseBoolean(
+    'WEBARCHI_SMTP_ALLOW_PLAINTEXT',
+    env.WEBARCHI_SMTP_ALLOW_PLAINTEXT,
+    false,
+  );
+  if (graph !== undefined) {
+    if (raw !== undefined || nonEmpty(env.WEBARCHI_SMTP_USER) !== undefined || allowPlaintext) {
+      throw new ConfigError(
+        'WEBARCHI_MAIL_GRAPH_TENANT_ID and the SMTP settings (WEBARCHI_SMTP_URL, WEBARCHI_SMTP_USER, WEBARCHI_SMTP_ALLOW_PLAINTEXT) name two transports: set one of them',
+      );
+    }
+    return graph;
+  }
+  const user = nonEmpty(env.WEBARCHI_SMTP_USER);
+  const passwordFile = nonEmpty(env.WEBARCHI_SMTP_PASSWORD_FILE);
+  const from = nonEmpty(env.WEBARCHI_MAIL_FROM);
+  const web = nonEmpty(env.WEBARCHI_PUBLIC_WEB_URL);
+  if (raw === undefined) {
+    // The password file alone is harmless (a stack mounts its secret always); a user is not.
+    if (user !== undefined) {
+      throw new ConfigError('WEBARCHI_SMTP_USER needs WEBARCHI_SMTP_URL');
+    }
+    return undefined;
+  }
+  let smtpUrl: URL;
+  try {
+    smtpUrl = new URL(raw);
+  } catch {
+    throw new ConfigError(`WEBARCHI_SMTP_URL must be an absolute URL, got "${raw}"`);
+  }
+  if (smtpUrl.protocol !== 'smtp:' && smtpUrl.protocol !== 'smtps:') {
+    throw new ConfigError(
+      `WEBARCHI_SMTP_URL must be smtp:// or smtps://, got "${smtpUrl.protocol}"`,
+    );
+  }
+  if (smtpUrl.username !== '' || smtpUrl.password !== '') {
+    throw new ConfigError(
+      'WEBARCHI_SMTP_URL must not carry credentials: set WEBARCHI_SMTP_USER and WEBARCHI_SMTP_PASSWORD_FILE',
+    );
+  }
+  if (user !== undefined && passwordFile === undefined) {
+    throw new ConfigError('WEBARCHI_SMTP_USER needs WEBARCHI_SMTP_PASSWORD_FILE');
+  }
+  if (allowPlaintext && user !== undefined) {
+    throw new ConfigError(
+      'WEBARCHI_SMTP_ALLOW_PLAINTEXT is for a server without credentials: credentials never cross the network in the clear',
+    );
+  }
+  if (from === undefined) {
+    throw new ConfigError('WEBARCHI_SMTP_URL needs WEBARCHI_MAIL_FROM, the sender');
+  }
+  senderAddress(from);
+  if (web === undefined) {
+    throw new ConfigError(
+      'WEBARCHI_SMTP_URL needs WEBARCHI_PUBLIC_WEB_URL, the address the mail names',
+    );
+  }
+  return {
+    transport: 'smtp',
+    smtpUrl,
+    allowPlaintext,
+    user,
+    passwordFile,
+    from,
+    publicWebUrl: parseUrl('WEBARCHI_PUBLIC_WEB_URL', web),
+  };
+}
+
+/**
+ * Microsoft Graph as the transport (decision 9.8): the tenant, the application, and its secret's
+ * file together, with the sender's mailbox and the web's address; none of them without the others.
+ */
+function parseGraphMail(env: Environment): GraphMailConfig | undefined {
+  const tenantId = nonEmpty(env.WEBARCHI_MAIL_GRAPH_TENANT_ID);
+  const clientId = nonEmpty(env.WEBARCHI_MAIL_GRAPH_CLIENT_ID);
+  const clientSecretFile = nonEmpty(env.WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE);
+  if (tenantId === undefined) {
+    // The secret's file alone is harmless (a stack mounts its secret always); an ID is not.
+    if (clientId !== undefined) {
+      throw new ConfigError('WEBARCHI_MAIL_GRAPH_CLIENT_ID needs WEBARCHI_MAIL_GRAPH_TENANT_ID');
+    }
+    return undefined;
+  }
+  if (!GUID_PATTERN.test(tenantId) && !TENANT_DOMAIN_PATTERN.test(tenantId)) {
+    throw new ConfigError(
+      `WEBARCHI_MAIL_GRAPH_TENANT_ID must be the directory (tenant) ID or its domain, got "${tenantId}"`,
+    );
+  }
+  if (clientId === undefined || !GUID_PATTERN.test(clientId)) {
+    throw new ConfigError(
+      'WEBARCHI_MAIL_GRAPH_TENANT_ID needs WEBARCHI_MAIL_GRAPH_CLIENT_ID, the application (client) ID',
+    );
+  }
+  if (clientSecretFile === undefined) {
+    throw new ConfigError(
+      'WEBARCHI_MAIL_GRAPH_TENANT_ID needs WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE',
+    );
+  }
+  const from = nonEmpty(env.WEBARCHI_MAIL_FROM);
+  if (from === undefined) {
+    throw new ConfigError(
+      'WEBARCHI_MAIL_GRAPH_TENANT_ID needs WEBARCHI_MAIL_FROM, the mailbox that sends',
+    );
+  }
+  const web = nonEmpty(env.WEBARCHI_PUBLIC_WEB_URL);
+  if (web === undefined) {
+    throw new ConfigError(
+      'WEBARCHI_MAIL_GRAPH_TENANT_ID needs WEBARCHI_PUBLIC_WEB_URL, the address the mail names',
+    );
+  }
+  return {
+    transport: 'graph',
+    tenantId,
+    clientId,
+    clientSecretFile,
+    from: senderAddress(from).toLowerCase(),
+    publicWebUrl: parseUrl('WEBARCHI_PUBLIC_WEB_URL', web),
+  };
 }
 
 function nonEmpty(value: string | undefined): string | undefined {

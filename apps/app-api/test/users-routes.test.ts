@@ -1,6 +1,8 @@
-// The user routes (ADR-0016, workset 5): the directory for every signed-in user and the admin's
-// management of users, with the refusals Forbidden, UsernameTaken, WeakPassword, OwnAccount, and
-// UserNotFound, against the in-memory HealthyData.
+// The user routes (ADR-0016, workset 5; ADR-0017, iteration 20c): the directory for every signed-in
+// user and the admin's management of users by their e-mail address, with a given, a generated, or
+// no password, and the refusals Forbidden, EmailTaken, WeakPassword, PasswordConflict, OwnAccount,
+// and UserNotFound, against the in-memory HealthyData. A user's address is unverified until a code
+// mailed to it is entered; the tests sign such users in through the code, as a person does.
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,9 +11,11 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
+import { codeFor } from './mail-codes.ts';
 import { SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
 
 const ADMIN_PASSWORD = 'the admin password';
+const ADMIN_EMAIL = 'admin@example.org';
 const MILA_PASSWORD = 'mila has a long password';
 const UNKNOWN = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
@@ -25,6 +29,7 @@ interface UserBody {
   username?: string;
   displayName: string;
   email?: string;
+  emailVerified: boolean;
   level: string;
   enabled: boolean;
   createdBy: string;
@@ -38,13 +43,31 @@ function appOf(): OperationsApp & { access: NonNullable<OperationsApp['access']>
   return built as OperationsApp & { access: NonNullable<OperationsApp['access']> };
 }
 
-async function tokenOf(username: string, password: string): Promise<string> {
-  const response = await appOf().app.inject({
+const signIn = (email: string, password: string) =>
+  appOf().app.inject({
     method: 'POST',
     url: '/api/session',
-    payload: { username, password, bearer: true },
+    payload: { email, password, bearer: true },
   });
-  expect(response.statusCode, `the login of ${username}`).toBe(200);
+
+/** The code mailed to the address, entered: the session it answers. */
+async function withCode(email: string) {
+  const code = await codeFor(appOf().access.mailer, email);
+  return appOf().app.inject({
+    method: 'POST',
+    url: '/api/session/code/verify',
+    payload: { email, code, bearer: true },
+  });
+}
+
+/** A bearer token of the user: the password, and the code when the address is not verified yet. */
+async function tokenOf(email: string, password: string): Promise<string> {
+  let response = await signIn(email, password);
+  if (response.statusCode === 403) {
+    expect(response.json()).toMatchObject({ code: 'EmailNotVerified' });
+    response = await withCode(email);
+  }
+  expect(response.statusCode, `the sign-in of ${email}`).toBe(200);
   return response.json<{ token: string }>().token;
 }
 
@@ -66,6 +89,7 @@ beforeAll(async () => {
     grants: appOf().access.grants,
     systemActor: SYSTEM_ACTOR,
     passwordFile: join(dir, 'admin-password'),
+    email: ADMIN_EMAIL,
     reset: false,
     mustChangePassword: false,
     log: silentLog,
@@ -79,61 +103,73 @@ afterAll(async () => {
 
 describe('the user routes', () => {
   let mila: UserBody;
+  let milaEmail = 'mila@example.org';
   let noor: UserBody;
   let noorPassword: string;
 
-  it('let an admin create users, with a given password or a generated one shown once', async () => {
+  it('let an admin create users by address, with a given, a generated, or no password', async () => {
     const { app } = appOf();
-    const admin = await tokenOf('admin', ADMIN_PASSWORD);
-    const given = await app.inject({
-      method: 'POST',
-      url: '/api/users',
-      headers: auth(admin),
-      payload: {
-        username: 'Mila',
-        displayName: 'Mila Jansen',
-        email: 'mila@example.org',
-        level: 'user',
-        password: MILA_PASSWORD,
-        mustChangePassword: false,
-      },
+    const admin = await tokenOf(ADMIN_EMAIL, ADMIN_PASSWORD);
+    const post = (payload: Record<string, unknown>) =>
+      app.inject({ method: 'POST', url: '/api/users', headers: auth(admin), payload });
+    const given = await post({
+      email: 'Mila@Example.org',
+      displayName: 'Mila Jansen',
+      level: 'user',
+      password: MILA_PASSWORD,
+      mustChangePassword: false,
     });
     expect(given.statusCode).toBe(201);
     const givenBody = given.json<{ user: UserBody; password?: string }>();
     expect(givenBody.password).toBeUndefined();
     expect(givenBody.user).toMatchObject({
-      username: 'mila',
       displayName: 'Mila Jansen',
       email: 'mila@example.org',
+      emailVerified: false,
       level: 'user',
       enabled: true,
     });
+    expect(givenBody.user.username).toBeUndefined();
     expect(givenBody.user.createdBy).toMatch(/\/user\/[0-9a-f-]{36}$/);
     mila = givenBody.user;
 
-    const generated = await app.inject({
-      method: 'POST',
-      url: '/api/users',
-      headers: auth(admin),
-      payload: { username: 'noor', displayName: 'Noor', level: 'model-admin' },
+    const generated = await post({
+      email: 'noor@example.org',
+      displayName: 'Noor',
+      level: 'model-admin',
+      generatePassword: true,
     });
     expect(generated.statusCode).toBe(201);
     const generatedBody = generated.json<{ user: UserBody; password?: string }>();
     expect(generatedBody.password).toMatch(/^\S{4}-\S{4}-\S{4}-\S{4}$/);
     noor = generatedBody.user;
     noorPassword = generatedBody.password ?? '';
+
+    // No password: the user signs in by code.
+    const codeOnly = await post({ email: 'sam@example.org', displayName: 'Sam', level: 'user' });
+    expect(codeOnly.statusCode).toBe(201);
+    expect(codeOnly.json<{ password?: string }>().password).toBeUndefined();
+    await app.inject({
+      method: 'POST',
+      url: '/api/session/code',
+      payload: { email: 'sam@example.org' },
+    });
+    const sam = await withCode('sam@example.org');
+    expect(sam.statusCode).toBe(200);
+    expect(sam.json()).toMatchObject({ user: { hasPassword: false, emailVerified: true } });
   }, 60_000);
 
-  it('make a user with a generated password change it before anything else', async () => {
+  it('make a user with a generated password verify the address and change the password first', async () => {
     const { app } = appOf();
-    const first = await app.inject({
-      method: 'POST',
-      url: '/api/session',
-      payload: { username: 'noor', password: noorPassword, bearer: true },
+    const first = await signIn('noor@example.org', noorPassword);
+    expect(first.statusCode).toBe(403);
+    expect(first.json()).toMatchObject({ code: 'EmailNotVerified' });
+    const verified = await withCode('noor@example.org');
+    expect(verified.statusCode).toBe(200);
+    expect(verified.json()).toMatchObject({
+      user: { mustChangePassword: true, emailVerified: true },
     });
-    expect(first.statusCode).toBe(200);
-    expect(first.json()).toMatchObject({ user: { mustChangePassword: true } });
-    const token = first.json<{ token: string }>().token;
+    const token = verified.json<{ token: string }>().token;
     const refused = await app.inject({ method: 'GET', url: '/api/models', headers: auth(token) });
     expect(refused.statusCode).toBe(403);
     expect(refused.json()).toMatchObject({ code: 'PasswordChangeRequired' });
@@ -150,9 +186,9 @@ describe('the user routes', () => {
     expect(allowed.statusCode).toBe(200);
   }, 60_000);
 
-  it('show every signed-in user the directory without levels, and an admin the rest, with a query', async () => {
+  it('show every signed-in user the directory with the addresses, and an admin the rest, with a query', async () => {
     const { app } = appOf();
-    const milaToken = await tokenOf('mila', MILA_PASSWORD);
+    const milaToken = await tokenOf(milaEmail, MILA_PASSWORD);
     const everyone = await app.inject({
       method: 'GET',
       url: '/api/users',
@@ -160,21 +196,26 @@ describe('the user routes', () => {
     });
     expect(everyone.statusCode).toBe(200);
     const items = everyone.json<{ items: Record<string, unknown>[] }>().items;
-    expect(items.map((item) => item.username)).toEqual(['admin', 'mila', 'noor']);
-    expect(Object.keys(items[1] ?? {}).sort()).toEqual(['displayName', 'id', 'iri', 'username']);
+    expect(items.map((item) => item.email)).toEqual([
+      ADMIN_EMAIL,
+      'mila@example.org',
+      'noor@example.org',
+      'sam@example.org',
+    ]);
+    expect(Object.keys(items[1] ?? {}).sort()).toEqual(['displayName', 'email', 'id', 'iri']);
     const queried = await app.inject({
       method: 'GET',
       url: '/api/users?query=NOO',
       headers: auth(milaToken),
     });
-    expect(queried.json<{ items: UserBody[] }>().items.map((item) => item.username)).toEqual([
-      'noor',
+    expect(queried.json<{ items: UserBody[] }>().items.map((item) => item.email)).toEqual([
+      'noor@example.org',
     ]);
-    const admin = await tokenOf('admin', ADMIN_PASSWORD);
+    const admin = await tokenOf(ADMIN_EMAIL, ADMIN_PASSWORD);
     const full = await app.inject({ method: 'GET', url: '/api/users', headers: auth(admin) });
     expect(full.json<{ items: UserBody[] }>().items[1]).toMatchObject({
-      username: 'mila',
       email: 'mila@example.org',
+      emailVerified: true,
       level: 'user',
       enabled: true,
     });
@@ -185,9 +226,9 @@ describe('the user routes', () => {
 
   it('refuse the admin routes to every other level with 403 Forbidden', async () => {
     const { app } = appOf();
-    const noorToken = await tokenOf('noor', noorPassword);
+    const noorToken = await tokenOf('noor@example.org', noorPassword);
     for (const [method, url, payload] of [
-      ['POST', '/api/users', { username: 'x', displayName: 'x', level: 'user' }],
+      ['POST', '/api/users', { email: 'x@example.org', displayName: 'x', level: 'user' }],
       ['GET', `/api/users/${mila.id}`, undefined],
       ['PATCH', `/api/users/${mila.id}`, { displayName: 'x' }],
       ['POST', `/api/users/${mila.id}/password`, {}],
@@ -205,51 +246,78 @@ describe('the user routes', () => {
     }
   }, 60_000);
 
-  it('refuse a taken username, a weak or username-equal password, and a malformed request', async () => {
+  it('refuse a taken address, a weak password or one equal to the address, and a malformed request', async () => {
     const { app } = appOf();
-    const admin = await tokenOf('admin', ADMIN_PASSWORD);
+    const admin = await tokenOf(ADMIN_EMAIL, ADMIN_PASSWORD);
     const post = (payload: Record<string, unknown>) =>
       app.inject({ method: 'POST', url: '/api/users', headers: auth(admin), payload });
-    const taken = await post({ username: 'MILA', displayName: 'Another Mila', level: 'user' });
+    const taken = await post({ email: 'MILA@example.org', displayName: 'Another', level: 'user' });
     expect(taken.statusCode).toBe(409);
-    expect(taken.json()).toMatchObject({ code: 'UsernameTaken' });
+    expect(taken.json()).toMatchObject({ code: 'EmailTaken' });
     const weak = await post({
-      username: 'sam',
-      displayName: 'Sam',
+      email: 'tom@example.org',
+      displayName: 'Tom',
       level: 'user',
       password: 'short',
     });
     expect(weak.statusCode).toBe(400);
     expect(weak.json()).toMatchObject({ code: 'WeakPassword' });
     const same = await post({
-      username: 'longusername1234',
+      email: 'samuel.long@example.org',
       displayName: 'Long',
       level: 'user',
-      password: 'longusername1234',
+      password: 'Samuel.Long@Example.org',
     });
     expect(same.statusCode).toBe(400);
     expect(same.json()).toMatchObject({ code: 'WeakPassword' });
-    const spaced = await post({ username: 'with space', displayName: 'Spaced', level: 'user' });
-    expect(spaced.statusCode).toBe(400);
-    const badLevel = await post({ username: 'sam', displayName: 'Sam', level: 'root' });
+    const both = await post({
+      email: 'tom@example.org',
+      displayName: 'Tom',
+      level: 'user',
+      password: 'a long enough password',
+      generatePassword: true,
+    });
+    expect(both.statusCode).toBe(400);
+    expect(both.json()).toMatchObject({ code: 'PasswordConflict' });
+    for (const email of ['not an address', 'nobody', '@example.org']) {
+      expect((await post({ email, displayName: 'x', level: 'user' })).statusCode, email).toBe(400);
+    }
+    expect((await post({ displayName: 'No address', level: 'user' })).statusCode).toBe(400);
+    const badLevel = await post({ email: 'tom@example.org', displayName: 'Tom', level: 'root' });
     expect(badLevel.statusCode).toBe(400);
     const list = await app.inject({ method: 'GET', url: '/api/users', headers: auth(admin) });
-    expect(list.json<{ items: UserBody[] }>().items).toHaveLength(3);
+    expect(list.json<{ items: UserBody[] }>().items).toHaveLength(4);
   }, 60_000);
 
-  it('change the display name, the e-mail, the level, and the state, but never their own level or state', async () => {
+  it('change the display name, the address, the level, and the state, but never their own level or state', async () => {
     const { app } = appOf();
-    const admin = await tokenOf('admin', ADMIN_PASSWORD);
+    const admin = await tokenOf(ADMIN_EMAIL, ADMIN_PASSWORD);
     const patch = (userId: string, payload: Record<string, unknown>) =>
       app.inject({ method: 'PATCH', url: `/api/users/${userId}`, headers: auth(admin), payload });
-    const renamed = await patch(mila.id, { displayName: 'Mila J.', email: null });
+    const renamed = await patch(mila.id, { displayName: 'Mila J.' });
     expect(renamed.statusCode).toBe(200);
-    expect(renamed.json()).toMatchObject({ displayName: 'Mila J.', level: 'user' });
-    expect(renamed.json<UserBody>().email).toBeUndefined();
-    const promoted = await patch(mila.id, { level: 'model-admin', email: 'mila@example.net' });
-    expect(promoted.json()).toMatchObject({ level: 'model-admin', email: 'mila@example.net' });
+    expect(renamed.json()).toMatchObject({
+      displayName: 'Mila J.',
+      level: 'user',
+      email: 'mila@example.org',
+      emailVerified: true,
+    });
+    // The address stays: it cannot be removed, nor take another user's.
+    expect((await patch(mila.id, { email: null })).statusCode).toBe(400);
+    expect((await patch(mila.id, { email: 'noor@example.org' })).json()).toMatchObject({
+      code: 'EmailTaken',
+    });
+    const promoted = await patch(mila.id, { level: 'model-admin', email: 'Mila@Example.net' });
+    expect(promoted.json()).toMatchObject({
+      level: 'model-admin',
+      email: 'mila@example.net',
+      emailVerified: false,
+    });
+    milaEmail = 'mila@example.net';
+    // The old address no longer signs in; the new one asks for its code first.
+    expect((await signIn('mila@example.org', MILA_PASSWORD)).statusCode).toBe(401);
+    const milaToken = await tokenOf(milaEmail, MILA_PASSWORD);
 
-    const milaToken = await tokenOf('mila', MILA_PASSWORD);
     const disabled = await patch(mila.id, { enabled: false });
     expect(disabled.json()).toMatchObject({ enabled: false });
     const ended = await app.inject({
@@ -258,14 +326,9 @@ describe('the user routes', () => {
       headers: auth(milaToken),
     });
     expect(ended.statusCode).toBe(401);
-    const refusedLogin = await app.inject({
-      method: 'POST',
-      url: '/api/session',
-      payload: { username: 'mila', password: MILA_PASSWORD },
-    });
-    expect(refusedLogin.statusCode).toBe(401);
+    expect((await signIn(milaEmail, MILA_PASSWORD)).statusCode).toBe(401);
     expect((await patch(mila.id, { enabled: true })).json()).toMatchObject({ enabled: true });
-    await tokenOf('mila', MILA_PASSWORD);
+    await tokenOf(milaEmail, MILA_PASSWORD);
 
     const me = await adminId(admin);
     const ownLevel = await patch(me, { level: 'user' });
@@ -287,8 +350,8 @@ describe('the user routes', () => {
 
   it('set a password, given or generated, and end the sessions', async () => {
     const { app } = appOf();
-    const admin = await tokenOf('admin', ADMIN_PASSWORD);
-    const before = await tokenOf('mila', MILA_PASSWORD);
+    const admin = await tokenOf(ADMIN_EMAIL, ADMIN_PASSWORD);
+    const before = await tokenOf(milaEmail, MILA_PASSWORD);
     const given = await app.inject({
       method: 'POST',
       url: `/api/users/${mila.id}/password`,
@@ -299,11 +362,7 @@ describe('the user routes', () => {
     expect(given.json<{ password?: string }>().password).toBeUndefined();
     const old = await app.inject({ method: 'GET', url: '/api/session', headers: auth(before) });
     expect(old.statusCode).toBe(401);
-    const relogin = await app.inject({
-      method: 'POST',
-      url: '/api/session',
-      payload: { username: 'mila', password: 'given by the admin!', bearer: true },
-    });
+    const relogin = await signIn(milaEmail, 'given by the admin!');
     expect(relogin.statusCode).toBe(200);
     expect(relogin.json()).toMatchObject({ user: { mustChangePassword: false } });
 
@@ -316,11 +375,7 @@ describe('the user routes', () => {
     expect(generated.statusCode).toBe(200);
     const password = generated.json<{ password?: string }>().password ?? '';
     expect(password).toMatch(/^\S{4}-\S{4}-\S{4}-\S{4}$/);
-    const forced = await app.inject({
-      method: 'POST',
-      url: '/api/session',
-      payload: { username: 'mila', password, bearer: true },
-    });
+    const forced = await signIn(milaEmail, password);
     expect(forced.statusCode).toBe(200);
     expect(forced.json()).toMatchObject({ user: { mustChangePassword: true } });
 
@@ -346,20 +401,16 @@ describe('the user routes', () => {
     expect(weak.json()).toMatchObject({ code: 'WeakPassword' });
   }, 60_000);
 
-  it('delete a user as a tombstone that frees the username, never the admin themselves', async () => {
+  it('delete a user as a tombstone that frees the address, never the admin themselves', async () => {
     const { app } = appOf();
-    const admin = await tokenOf('admin', ADMIN_PASSWORD);
+    const admin = await tokenOf(ADMIN_EMAIL, ADMIN_PASSWORD);
     const deleted = await app.inject({
       method: 'DELETE',
       url: `/api/users/${mila.id}`,
       headers: auth(admin),
     });
     expect(deleted.statusCode).toBe(204);
-    const login = await app.inject({
-      method: 'POST',
-      url: '/api/session',
-      payload: { username: 'mila', password: 'given by the admin!' },
-    });
+    const login = await signIn(milaEmail, 'given by the admin!');
     expect(login.statusCode).toBe(401);
     expect(login.json()).toMatchObject({ code: 'InvalidCredentials' });
     const tombstone = await app.inject({
@@ -368,30 +419,35 @@ describe('the user routes', () => {
       headers: auth(admin),
     });
     expect(tombstone.statusCode).toBe(200);
-    expect(tombstone.json()).toMatchObject({ username: 'mila', enabled: false });
+    expect(tombstone.json()).toMatchObject({ displayName: 'Mila J.', enabled: false });
+    expect(tombstone.json<UserBody>().email).toBeUndefined();
     expect(tombstone.json<UserBody>().deletedAt).toMatch(/^\d{4}-/);
 
     const hidden = await app.inject({ method: 'GET', url: '/api/users', headers: auth(admin) });
-    expect(hidden.json<{ items: UserBody[] }>().items.map((item) => item.username)).toEqual([
-      'admin',
-      'noor',
+    expect(hidden.json<{ items: UserBody[] }>().items.map((item) => item.email)).toEqual([
+      ADMIN_EMAIL,
+      'noor@example.org',
+      'sam@example.org',
     ]);
     const shown = await app.inject({
       method: 'GET',
       url: '/api/users?includeDeleted=true',
       headers: auth(admin),
     });
-    const shownMila = shown.json<{ items: UserBody[] }>().items.find((i) => i.username === 'mila');
+    const shownMila = shown
+      .json<{ items: UserBody[] }>()
+      .items.find((item) => item.displayName === 'Mila J.');
     expect(shownMila?.deletedAt).toBeDefined();
-    const noorToken = await tokenOf('noor', noorPassword);
+    const noorToken = await tokenOf('noor@example.org', noorPassword);
     const ignored = await app.inject({
       method: 'GET',
       url: '/api/users?includeDeleted=true',
       headers: auth(noorToken),
     });
-    expect(ignored.json<{ items: UserBody[] }>().items.map((item) => item.username)).toEqual([
-      'admin',
-      'noor',
+    expect(ignored.json<{ items: UserBody[] }>().items.map((item) => item.email)).toEqual([
+      ADMIN_EMAIL,
+      'noor@example.org',
+      'sam@example.org',
     ]);
 
     const again = await app.inject({
@@ -412,7 +468,7 @@ describe('the user routes', () => {
       method: 'POST',
       url: '/api/users',
       headers: auth(admin),
-      payload: { username: 'mila', displayName: 'Mila the second', level: 'user' },
+      payload: { email: milaEmail, displayName: 'Mila the second', level: 'user' },
     });
     expect(reused.statusCode).toBe(201);
     expect(reused.json<{ user: UserBody }>().user.id).not.toBe(mila.id);
@@ -433,3 +489,64 @@ describe('the user routes', () => {
     expect(noor.level).toBe('model-admin');
   }, 60_000);
 });
+
+describe('the user routes of an installation without mail (ADR-0017)', () => {
+  it('create no user and change no address, as a new address could never be verified', async () => {
+    const quiet = await operationsApp([], { access: { sendsMail: false } });
+    try {
+      const access = quiet.access;
+      if (access === undefined) {
+        throw new Error('the app has no access');
+      }
+      await bootstrapAccess({
+        store: access.store,
+        grants: access.grants,
+        systemActor: SYSTEM_ACTOR,
+        passwordFile: join(dir, 'admin-password'),
+        email: ADMIN_EMAIL,
+        reset: false,
+        mustChangePassword: false,
+        log: silentLog,
+      });
+      const login = await quiet.app.inject({
+        method: 'POST',
+        url: '/api/session',
+        payload: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, bearer: true },
+      });
+      const headers = auth(login.json<{ token: string }>().token);
+      const created = await quiet.app.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers,
+        payload: { email: 'nomail@example.org', displayName: 'No mail', level: 'user' },
+      });
+      expect(created.statusCode).toBe(503);
+      expect(created.json()).toMatchObject({ code: 'MailUnavailable' });
+      expect(await access.store.userByEmail('nomail@example.org')).toBeUndefined();
+      const me = await adminIdOf(quiet, headers);
+      const moved = await quiet.app.inject({
+        method: 'PATCH',
+        url: `/api/users/${me}`,
+        headers,
+        payload: { email: 'elsewhere@example.org' },
+      });
+      expect(moved.statusCode).toBe(503);
+      // The same address, or another field, changes as before.
+      const same = await quiet.app.inject({
+        method: 'PATCH',
+        url: `/api/users/${me}`,
+        headers,
+        payload: { email: ADMIN_EMAIL.toUpperCase(), displayName: 'The administrator' },
+      });
+      expect(same.statusCode).toBe(200);
+      expect(same.json()).toMatchObject({ email: ADMIN_EMAIL, emailVerified: true });
+    } finally {
+      await quiet.app.close();
+    }
+  }, 60_000);
+});
+
+async function adminIdOf(app: OperationsApp, headers: Record<string, string>): Promise<string> {
+  const me = await app.app.inject({ method: 'GET', url: '/api/session', headers });
+  return me.json<{ user: { id: string } }>().user.id;
+}

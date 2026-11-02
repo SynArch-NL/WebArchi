@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../src/App.tsx';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
-import { ADMIN_PASSWORD, session } from './fixtures/session.ts';
+import { ADMIN_CODE, ADMIN_PASSWORD, session } from './fixtures/session.ts';
 import { refused } from './mocks/handlers.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 
@@ -33,8 +33,8 @@ const gate = () =>
     </SessionGate>,
   );
 
-function signInAs(username: string, password: string) {
-  fireEvent.change(screen.getByLabelText('Username'), { target: { value: username } });
+function signInAs(email: string, password: string) {
+  fireEvent.change(screen.getByLabelText('E-mail address'), { target: { value: email } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: password } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 }
@@ -46,7 +46,7 @@ describe('the session', () => {
     await screen.findByRole('heading', { name: 'Sign in' });
     expect(screen.queryByRole('heading', { name: 'Models' })).toBeNull();
     expect(screen.queryByText('Your session has ended. Sign in again to continue.')).toBeNull();
-    signInAs('admin', ADMIN_PASSWORD);
+    signInAs('Admin@WebArchi-smoke.test', ADMIN_PASSWORD);
     await screen.findByRole('heading', { name: 'Models' });
     expect(
       screen.getByRole('button', { name: 'Signed in as Administrator' }).textContent,
@@ -59,7 +59,7 @@ describe('the session', () => {
     gate();
     await screen.findByRole('heading', { name: 'Sign in' });
     expect(window.location.hash).toBe(`#/models/${fixtures.MODEL_ID}`);
-    signInAs('admin', ADMIN_PASSWORD);
+    signInAs('Admin@WebArchi-smoke.test', ADMIN_PASSWORD);
     await screen.findByRole('heading', { level: 1, name: 'Archisurance' }, { timeout: 15_000 });
   }, 30_000);
 
@@ -67,25 +67,104 @@ describe('the session', () => {
     withoutSession();
     gate();
     await screen.findByRole('heading', { name: 'Sign in' });
-    signInAs('admin', 'not the password');
+    signInAs('Admin@WebArchi-smoke.test', 'not the password');
     expect((await screen.findByRole('alert')).textContent).toContain(
-      'The username or the password is wrong.',
+      'The e-mail address or the password is wrong.',
     );
     server.use(
       http.post('*/api/session', () => refused(429, 'TooManyAttempts', 'Try again later')),
     );
-    signInAs('admin', ADMIN_PASSWORD);
+    signInAs('Admin@WebArchi-smoke.test', ADMIN_PASSWORD);
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain(
         'Too many attempts. Wait a minute, then try again.',
       );
     });
     server.use(http.post('*/api/session', () => refused(503, 'NoUsers', 'No user is stored')));
-    signInAs('admin', ADMIN_PASSWORD);
+    signInAs('Admin@WebArchi-smoke.test', ADMIN_PASSWORD);
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toMatch(/This installation has no users yet/);
     });
     expect(screen.queryByRole('heading', { name: 'Models' })).toBeNull();
+  });
+
+  it('signs in with a code mailed to the address instead of the password (ADR-0017)', async () => {
+    withoutSession();
+    const asked: unknown[] = [];
+    server.use(
+      http.post('*/api/session/code', async ({ request }) => {
+        asked.push(await request.json());
+        return HttpResponse.json({ message: 'on its way' }, { status: 202 });
+      }),
+    );
+    gate();
+    await screen.findByRole('heading', { name: 'Sign in' });
+    const instead = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'E-mail Me a Code Instead',
+    });
+    expect(instead.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('E-mail address'), {
+      target: { value: ' admin@webarchi-smoke.test ' },
+    });
+    fireEvent.click(instead);
+    await screen.findByRole('heading', { name: 'Enter your code' });
+    expect(asked).toEqual([{ email: 'admin@webarchi-smoke.test' }]);
+    expect(screen.getByRole('status').textContent).toBe(
+      'We sent a code to admin@webarchi-smoke.test. It is valid for ten minutes.',
+    );
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '000000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'The code is wrong or no longer valid.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Send Another Code' }));
+    await screen.findByText('A new code is on its way; the one before no longer works.');
+    expect(asked).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: ADMIN_CODE } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByRole('heading', { name: 'Models' });
+  });
+
+  it('asks a password sign-in with an unverified address for the mailed code, and says why', async () => {
+    withoutSession();
+    server.use(
+      http.post('*/api/session', () =>
+        refused(
+          403,
+          'EmailNotVerified',
+          'The address is not verified yet; a code was mailed to it',
+        ),
+      ),
+    );
+    gate();
+    await screen.findByRole('heading', { name: 'Sign in' });
+    signInAs('admin@webarchi-smoke.test', ADMIN_PASSWORD);
+    await screen.findByRole('heading', { name: 'Enter your code' });
+    expect(screen.getByRole('status').textContent).toContain(
+      'Your e-mail address is not verified yet. We sent a code to admin@webarchi-smoke.test',
+    );
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: ADMIN_CODE } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByRole('heading', { name: 'Models' });
+  });
+
+  it('tells that an installation without mail cannot send a code', async () => {
+    withoutSession();
+    server.use(
+      http.post('*/api/session/code', () =>
+        refused(503, 'MailUnavailable', 'This installation sends no mail'),
+      ),
+    );
+    gate();
+    await screen.findByRole('heading', { name: 'Sign in' });
+    fireEvent.change(screen.getByLabelText('E-mail address'), {
+      target: { value: 'admin@webarchi-smoke.test' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'E-mail Me a Code Instead' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'This installation sends no mail, so signing in by code is not available.',
+    );
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeDefined();
   });
 
   it('makes a user change the password first, and shows the library once it is changed', async () => {
@@ -130,6 +209,39 @@ describe('the session', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     await screen.findByRole('heading', { name: 'Models' });
     expect(screen.queryByRole('heading', { name: 'Change Password' })).toBeNull();
+  });
+
+  it('asks no current password after a sign-in by code, also for a required change (ADR-0017)', async () => {
+    let sent: { currentPassword?: string; newPassword?: string } | undefined;
+    server.use(
+      http.get('*/api/session', () =>
+        HttpResponse.json({
+          ...session,
+          user: { ...session.user, mustChangePassword: true, currentPasswordRequired: false },
+        }),
+      ),
+      http.post('*/api/session/password', async ({ request }) => {
+        sent = (await request.json()) as typeof sent;
+        return HttpResponse.json(session);
+      }),
+    );
+    gate();
+    await screen.findByRole('heading', { name: 'Change Password' });
+    expect(screen.queryByLabelText('Current password')).toBeNull();
+    expect(
+      screen.getByText(
+        'You signed in with a code from your mail, so your current password is not needed.',
+      ),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('New password'), {
+      target: { value: 'a brand new password 1' },
+    });
+    fireEvent.change(screen.getByLabelText('Repeat the new password'), {
+      target: { value: 'a brand new password 1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    await screen.findByRole('heading', { name: 'Models' });
+    expect(sent).toEqual({ newPassword: 'a brand new password 1' });
   });
 
   it('signs out from the user menu, and out everywhere, back to the login', async () => {

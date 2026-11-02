@@ -486,6 +486,21 @@ services:
       # .cache/preview-session-key and .cache/preview-admin-password).
       WEBARCHI_SESSION_KEY_FILE: /run/secrets/session_key
       WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE: /run/secrets/bootstrap_admin_password
+      # Mail and the first admin's address (ADR-0017), from .cache/preview-mail-credentials, which
+      # scripts/stack.mjs reads (scripts/lib/preview-mail.mjs) and requires for up and update; the
+      # transport is optional: without it the sign-in by code answers 503 MailUnavailable. Microsoft
+      # 365 through Microsoft Graph (decision 9.8), or an SMTP relay, never both.
+      WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: ${WEBARCHI_BOOTSTRAP_ADMIN_EMAIL:-}
+      WEBARCHI_MAIL_GRAPH_TENANT_ID: ${WEBARCHI_MAIL_GRAPH_TENANT_ID:-}
+      WEBARCHI_MAIL_GRAPH_CLIENT_ID: ${WEBARCHI_MAIL_GRAPH_CLIENT_ID:-}
+      # Read only with a tenant: the empty secret of a preview without Microsoft Graph is harmless.
+      WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE: /run/secrets/mail_graph_client_secret
+      WEBARCHI_SMTP_URL: ${WEBARCHI_SMTP_URL:-}
+      WEBARCHI_SMTP_USER: ${WEBARCHI_SMTP_USER:-}
+      # Read only with a user: the empty secret of a preview without a relay is harmless.
+      WEBARCHI_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      WEBARCHI_MAIL_FROM: ${WEBARCHI_MAIL_FROM:-}
+      WEBARCHI_PUBLIC_WEB_URL: ${WEBARCHI_PUBLIC_WEB_URL:-}
       # The break-glass (docs/testing.md, "The app-api's end users"): WEBARCHI_BOOTSTRAP_ADMIN_RESET=true
       # in the environment of one `pnpm stack:preview:update` passes through for that start.
       WEBARCHI_BOOTSTRAP_ADMIN_RESET: ${WEBARCHI_BOOTSTRAP_ADMIN_RESET:-false}
@@ -501,6 +516,8 @@ services:
     secrets:
       - session_key
       - bootstrap_admin_password
+      - smtp_password
+      - mail_graph_client_secret
     volumes:
       - app_api_certs:/certs:ro
     networks:
@@ -566,6 +583,14 @@ services:
         condition: service_healthy
     environment:
       WEBARCHI_WEB_HSTS_HOST: ${WEBARCHI_PREVIEW_WEB_NAME:?start via pnpm stack:preview:update}
+      # Caddy on the host is the front door for the public name (the brief of 2026-11-02) and
+      # reaches the published port through Docker's userland proxy, so its connections come from
+      # net-web's gateway, the first address of the subnet below; nginx takes the client's address
+      # from Caddy's X-Forwarded-For on those only. A client on the LAN that reaches the port
+      # directly comes in through Docker's DNAT with its own address, which is not trusted. Every
+      # local process that reaches 127.0.0.1:5273 comes from the gateway too (infra/docker/README.md,
+      # "The web").
+      WEBARCHI_WEB_TRUSTED_PROXY: 10.231.18.1
     volumes:
       - web_certs:/certs:ro
     networks:
@@ -670,6 +695,14 @@ secrets:
   # The deSEC token of the ACME sidecar, from .cache/preview-dns-credentials (scripts/stack.mjs).
   desec_token:
     environment: WEBARCHI_DESEC_TOKEN
+  # The mail relay's password, from .cache/preview-mail-credentials (scripts/lib/preview-mail.mjs);
+  # empty without a relay, when the app-api does not read it (ADR-0017).
+  smtp_password:
+    environment: WEBARCHI_SMTP_PASSWORD
+  # The client secret of the app registration that sends through Microsoft Graph, from
+  # .cache/preview-mail-credentials; empty without it, when the app-api does not read it.
+  mail_graph_client_secret:
+    environment: WEBARCHI_MAIL_GRAPH_CLIENT_SECRET
 
 volumes:
   ca_data:

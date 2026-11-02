@@ -63,7 +63,8 @@ import {
   readPinnedFingerprint,
   rootFingerprint,
 } from './lib/pki.mjs';
-import { previewWebEnv } from './lib/preview-web.mjs';
+import { previewMailEnv } from './lib/preview-mail.mjs';
+import { previewWebEnv, previewWebName } from './lib/preview-web.mjs';
 import { SCRIPTS_SIDECAR, exportScriptsCertificate } from './lib/scripts-certificate.mjs';
 
 const ACTIONS = {
@@ -115,6 +116,11 @@ function composeEnv(state, profile, { generate = false } = {}) {
       stackName === 'preview' ? (readPinnedFingerprint(CACHE_DIR) ?? '') : '',
     // The preview's web: its DNS name and its ACME sidecar's credentials, required to start it.
     ...(stackName === 'preview' ? previewWebEnv({ cacheDir: CACHE_DIR, required: generate }) : {}),
+    // The preview's mail and its first admin's address (ADR-0017), required to start it since the
+    // e-mail address is the login; the relay is optional.
+    ...(stackName === 'preview'
+      ? previewMailEnv({ cacheDir: CACHE_DIR, webName: previewWebName(), required: generate })
+      : {}),
   };
 }
 

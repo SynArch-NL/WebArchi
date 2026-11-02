@@ -1,11 +1,12 @@
-// The limits on failed logins (ADR-0016): per username, unknown usernames included, five failures
-// in fifteen minutes refuse the username for a minute; per client address, fifty failures in
+// The limits on failed logins (ADR-0016; by e-mail address since ADR-0017): per address, unknown
+// addresses included, five failures in fifteen minutes refuse the address for a minute, a wrong
+// one-time code counted as a failure; per client address, fifty failures in
 // fifteen minutes are a ceiling against spraying, so that one colleague's typos never lock an
 // office or the smoke runner out. Counted in memory, per instance, and reset by a restart, which
 // scrypt's cost per attempt makes acceptable.
 
 export const LOGIN_WINDOW_SECONDS = 15 * 60;
-export const LOGIN_FAILURES_PER_USERNAME = 5;
+export const LOGIN_FAILURES_PER_EMAIL = 5;
 export const LOGIN_FAILURES_PER_ADDRESS = 50;
 export const LOGIN_RETRY_AFTER_SECONDS = 60;
 
@@ -23,22 +24,22 @@ export const LOGIN_IN_FLIGHT_RETRY_SECONDS = 1;
 
 export interface LoginLimiter {
   /** The seconds to wait before another attempt, or 0 when an attempt may be made now. */
-  retryAfter(username: string, address: string, nowSeconds: number): number;
+  retryAfter(email: string, address: string, nowSeconds: number): number;
   /**
    * Begins an attempt: the wait when the subject is refused or the attempts under way fill the
    * limit, else 0 with the attempt counted until `failed`, `succeeded`, or `release` ends it.
    */
-  begin(username: string, address: string, nowSeconds: number): number;
+  begin(email: string, address: string, nowSeconds: number): number;
   /** Records a failed attempt, which ends it. */
-  failed(username: string, address: string, nowSeconds: number): void;
-  /** Records a successful login, which ends it and clears the username's count. */
-  succeeded(username: string, address: string): void;
+  failed(email: string, address: string, nowSeconds: number): void;
+  /** Records a successful login, which ends it and clears the address's count. */
+  succeeded(email: string, address: string): void;
   /** Ends an attempt that was neither a failure nor a success (the store was unavailable). */
-  release(username: string, address: string): void;
+  release(email: string, address: string): void;
 }
 
 export function createLoginLimiter(): LoginLimiter {
-  const byUsername = new Map<string, Counter>();
+  const byEmail = new Map<string, Counter>();
   const byAddress = new Map<string, Counter>();
 
   function counter(map: Map<string, Counter>, key: string): Counter {
@@ -88,46 +89,122 @@ export function createLoginLimiter(): LoginLimiter {
     }
   }
 
-  function retryAfter(username: string, address: string, nowSeconds: number): number {
+  function retryAfter(email: string, address: string, nowSeconds: number): number {
     const until = Math.max(
-      byUsername.get(username.toLowerCase())?.refusedUntil ?? 0,
+      byEmail.get(email.toLowerCase())?.refusedUntil ?? 0,
       byAddress.get(address)?.refusedUntil ?? 0,
     );
     return until > nowSeconds ? until - nowSeconds : 0;
   }
 
-  function release(username: string, address: string): void {
-    end(byUsername, username.toLowerCase());
+  function release(email: string, address: string): void {
+    end(byEmail, email.toLowerCase());
     end(byAddress, address);
   }
 
   return {
     retryAfter,
     release,
-    begin(username, address, nowSeconds) {
-      const wait = retryAfter(username, address, nowSeconds);
+    begin(email, address, nowSeconds) {
+      const wait = retryAfter(email, address, nowSeconds);
       if (wait > 0) {
         return wait;
       }
-      const name = username.toLowerCase();
+      const name = email.toLowerCase();
       if (
-        full(byUsername, name, LOGIN_FAILURES_PER_USERNAME, nowSeconds) ||
+        full(byEmail, name, LOGIN_FAILURES_PER_EMAIL, nowSeconds) ||
         full(byAddress, address, LOGIN_FAILURES_PER_ADDRESS, nowSeconds)
       ) {
         return LOGIN_IN_FLIGHT_RETRY_SECONDS;
       }
-      counter(byUsername, name).inFlight += 1;
+      counter(byEmail, name).inFlight += 1;
       counter(byAddress, address).inFlight += 1;
       return 0;
     },
-    failed(username, address, nowSeconds) {
-      release(username, address);
-      record(byUsername, username.toLowerCase(), LOGIN_FAILURES_PER_USERNAME, nowSeconds);
+    failed(email, address, nowSeconds) {
+      release(email, address);
+      record(byEmail, email.toLowerCase(), LOGIN_FAILURES_PER_EMAIL, nowSeconds);
       record(byAddress, address, LOGIN_FAILURES_PER_ADDRESS, nowSeconds);
     },
-    succeeded(username, address) {
+    succeeded(email, address) {
       end(byAddress, address);
-      byUsername.delete(username.toLowerCase());
+      byEmail.delete(email.toLowerCase());
     },
   };
+}
+
+/**
+ * The limits on code requests (ADR-0017): per client address and per address, a number of
+ * requests in a window; a request beyond it waits until the oldest one leaves the window. The
+ * day's limit per address bounds the guesses at an address's codes, five per code, to fifty a day.
+ */
+export const CODE_REQUESTS_PER_ADDRESS = 3;
+export const CODE_REQUESTS_PER_CLIENT = 20;
+export const CODE_REQUEST_WINDOW_SECONDS = 15 * 60;
+export const CODE_REQUESTS_PER_ADDRESS_PER_DAY = 10;
+export const CODE_REQUEST_DAY_SECONDS = 24 * 60 * 60;
+
+export interface RequestLimiter {
+  /** Takes a request: 0 when it may go ahead (and it is counted), else the seconds to wait. */
+  take(key: string, nowSeconds: number): number;
+}
+
+export function createRequestLimiter(limit: number, windowSeconds: number): RequestLimiter {
+  const requests = new Map<string, number[]>();
+  return {
+    take(key, nowSeconds) {
+      for (const [other, times] of requests) {
+        const kept = times.filter((at) => at > nowSeconds - windowSeconds);
+        if (kept.length === 0) {
+          requests.delete(other);
+        } else {
+          requests.set(other, kept);
+        }
+      }
+      const times = requests.get(key) ?? [];
+      if (times.length >= limit) {
+        const oldest = times[0] ?? nowSeconds;
+        return Math.max(1, oldest + windowSeconds - nowSeconds);
+      }
+      requests.set(key, [...times, nowSeconds]);
+      return 0;
+    },
+  };
+}
+
+/** The limiters of the code requests, per client, per address, and per address and day. */
+export interface CodeRequestLimits {
+  readonly perClient: RequestLimiter;
+  readonly perAddress: RequestLimiter;
+  readonly perAddressPerDay: RequestLimiter;
+}
+
+export function createCodeRequestLimits(): CodeRequestLimits {
+  return {
+    perClient: createRequestLimiter(CODE_REQUESTS_PER_CLIENT, CODE_REQUEST_WINDOW_SECONDS),
+    perAddress: createRequestLimiter(CODE_REQUESTS_PER_ADDRESS, CODE_REQUEST_WINDOW_SECONDS),
+    perAddressPerDay: createRequestLimiter(
+      CODE_REQUESTS_PER_ADDRESS_PER_DAY,
+      CODE_REQUEST_DAY_SECONDS,
+    ),
+  };
+}
+
+/**
+ * Takes a code request: 0 when it may go ahead, else the seconds to wait. The client's limit comes
+ * first and refuses before an address is counted, so that a client beyond its limit does not
+ * spend an address's requests; the day's limit is counted only for a request within the window's.
+ */
+export function takeCodeRequest(
+  limits: CodeRequestLimits,
+  email: string,
+  client: string,
+  nowSeconds: number,
+): number {
+  const address = email.trim().toLowerCase();
+  return (
+    limits.perClient.take(client, nowSeconds) ||
+    limits.perAddress.take(address, nowSeconds) ||
+    limits.perAddressPerDay.take(address, nowSeconds)
+  );
 }

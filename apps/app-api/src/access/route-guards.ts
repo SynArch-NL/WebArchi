@@ -1,12 +1,26 @@
 // What the routes of the end users share (ADR-0016): the session that the authorization
-// guaranteed (authorization.ts enforces every route's declaration), and the status of every
-// AccessError.
+// guaranteed (authorization.ts enforces every route's declaration), the status of every
+// AccessError, and the schema of an e-mail address (ADR-0017).
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { Type } from 'typebox';
 
+import { EMAIL_PATTERN } from '../config.ts';
 import { ErrorResponse, errorBody } from '../errors.ts';
 import type { Session } from './authentication.ts';
 import { AccessError } from './access-error.ts';
+
+/**
+ * An e-mail address as the routes take it (ADR-0017): one `@` with something on either side, the
+ * form of the configuration's `EMAIL_PATTERN`; the routes store and compare it in lower case.
+ */
+export const EmailAddress = Type.String({
+  minLength: 3,
+  maxLength: 320,
+  pattern: EMAIL_PATTERN.source,
+  description:
+    'The address the user signs in with, in any case; stored and compared in lower case.',
+});
 
 export const AccessErrorResponse = ErrorResponse;
 
@@ -21,7 +35,8 @@ export function sessionOf(request: FastifyRequest): Session {
 export const ACCESS_ERROR_STATUS: Readonly<
   Record<AccessError['code'], 400 | 404 | 409 | 500 | 503>
 > = {
-  UsernameTaken: 409,
+  EmailTaken: 409,
+  MailUnavailable: 503,
   UserNotFound: 404,
   LastAdmin: 400,
   LastOwner: 400,

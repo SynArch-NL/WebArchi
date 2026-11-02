@@ -8,7 +8,8 @@ import { createAuthentication } from './access/authentication.ts';
 import { createAuthorization } from './access/authorization.ts';
 import { createGrantStore } from './access/grants.ts';
 import { bootstrapAccess, shouldRetryBootstrap } from './access/bootstrap.ts';
-import { createLoginLimiter } from './access/rate-limit.ts';
+import { createCodeRequestLimits, createLoginLimiter } from './access/rate-limit.ts';
+import { createCodeStore } from './access/codes.ts';
 import {
   hasNotSecretKey,
   parseSessionKeys,
@@ -17,6 +18,8 @@ import {
 } from './access/session-token.ts';
 import { createAccessStore } from './access/store.ts';
 import { buildApp } from './app.ts';
+import { createGraphMailer } from './mail/graph.ts';
+import { NO_MAILER, createSmtpMailer } from './mail/mailer.ts';
 import { loadConfig } from './config.ts';
 import { createHealthyDataClient } from './healthydata/client.ts';
 import { loadInstalledMetamodel } from './metamodel/installed-metamodel.ts';
@@ -108,6 +111,13 @@ const accessStore = createAccessStore({
   baseIri: config.semanticBaseIri,
 });
 const sessionKeys = loadSessionKeys();
+// Mail (ADR-0017): SMTP when configured; without it, whatever needs mail answers 503 MailUnavailable.
+const mailer =
+  config.mail === undefined
+    ? NO_MAILER
+    : config.mail.transport === 'graph'
+      ? createGraphMailer(config.mail)
+      : createSmtpMailer(config.mail);
 const authentication = createAuthentication({
   store: accessStore,
   keys: sessionKeys,
@@ -136,8 +146,11 @@ const app = await buildApp({
       authentication,
       keys: sessionKeys,
       limiter: createLoginLimiter(),
+      mailer,
+      codes: createCodeStore({ key: sessionKeys.current }),
+      codeRequests: createCodeRequestLimits(),
     },
-    users: { store: accessStore, authentication },
+    users: { store: accessStore, authentication, mailer },
     baseIri: config.semanticBaseIri,
   },
 });
@@ -178,6 +191,13 @@ app.log.info(
     sessionKeyFile: config.sessionKeyFile ?? null,
     sessionCookie: config.sessionCookieName,
     sessionCookieSecure: config.sessionCookieSecure,
+    mail:
+      config.mail === undefined
+        ? null
+        : config.mail.transport === 'graph'
+          ? `microsoft-graph as ${config.mail.from}`
+          : `${config.mail.smtpUrl.protocol}//${config.mail.smtpUrl.host}`,
+    bootstrapAdminEmail: config.bootstrapAdminEmail ?? null,
   },
   'webarchi app-api ready',
 );
@@ -193,6 +213,7 @@ async function bootstrapUntilDone(): Promise<void> {
       grants,
       systemActor: config.systemActor,
       passwordFile: config.bootstrapAdminPasswordFile,
+      email: config.bootstrapAdminEmail,
       reset: config.bootstrapAdminReset,
       mustChangePassword: config.bootstrapAdminMustChangePassword,
       log: app.log,

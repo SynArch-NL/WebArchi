@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   LOGIN_FAILURES_PER_ADDRESS,
-  LOGIN_FAILURES_PER_USERNAME,
+  LOGIN_FAILURES_PER_EMAIL,
   LOGIN_IN_FLIGHT_RETRY_SECONDS,
   LOGIN_RETRY_AFTER_SECONDS,
   LOGIN_WINDOW_SECONDS,
@@ -12,9 +12,9 @@ import {
 const NOW = 1_800_000_000;
 
 describe('the login limiter', () => {
-  it('refuses a username for a minute after five failures in fifteen minutes, and forgets older ones', () => {
+  it('refuses an address for a minute after five failures in fifteen minutes, and forgets older ones', () => {
     const limiter = createLoginLimiter();
-    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_USERNAME - 1; attempt++) {
+    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL - 1; attempt++) {
       limiter.failed('Jip', '10.0.0.1', NOW + attempt);
     }
     expect(limiter.retryAfter('jip', '10.0.0.1', NOW + 10)).toBe(0);
@@ -23,15 +23,15 @@ describe('the login limiter', () => {
     expect(limiter.retryAfter('jip', '10.0.0.2', NOW + 10 + LOGIN_RETRY_AFTER_SECONDS)).toBe(0);
     // Four failures spread beyond the window never add up to five.
     const slow = createLoginLimiter();
-    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_USERNAME + 2; attempt++) {
+    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL + 2; attempt++) {
       slow.failed('ann', '10.0.0.1', NOW + attempt * (LOGIN_WINDOW_SECONDS / 2));
     }
     expect(slow.retryAfter('ann', '10.0.0.1', NOW + 10 * LOGIN_WINDOW_SECONDS)).toBe(0);
   });
 
-  it('counts unknown usernames too, and a success clears the username but not the address', () => {
+  it('counts unknown addresses too, and a success clears the address but not the client address', () => {
     const limiter = createLoginLimiter();
-    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_USERNAME; attempt++) {
+    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL; attempt++) {
       limiter.failed('nobody', '10.0.0.1', NOW);
     }
     expect(limiter.retryAfter('nobody', '10.0.0.9', NOW)).toBe(LOGIN_RETRY_AFTER_SECONDS);
@@ -55,15 +55,15 @@ describe('the login limiter', () => {
 describe('the attempts under way (the review of pull request B)', () => {
   it('count towards the limit until they end, so that parallel attempts never exceed it', () => {
     const limiter = createLoginLimiter();
-    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_USERNAME; attempt++) {
+    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL; attempt++) {
       expect(limiter.begin('jip', '10.0.0.1', NOW)).toBe(0);
     }
-    // The sixth waits for one of the five to end; another username is not held up.
+    // The sixth waits for one of the five to end; another address is not held up.
     expect(limiter.begin('jip', '10.0.0.1', NOW)).toBe(LOGIN_IN_FLIGHT_RETRY_SECONDS);
     expect(limiter.begin('ann', '10.0.0.1', NOW)).toBe(0);
     limiter.release('jip', '10.0.0.1');
     expect(limiter.begin('jip', '10.0.0.1', NOW)).toBe(0);
-    // Four fail and one succeeds: the failures count, the success clears the username.
+    // Four fail and one succeeds: the failures count, the success clears the address.
     for (let attempt = 0; attempt < 4; attempt++) {
       limiter.failed('jip', '10.0.0.1', NOW + 1);
     }

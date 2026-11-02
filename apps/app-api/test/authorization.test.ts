@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createAuthorization } from '../src/access/authorization.ts';
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
+import { codeFor } from './mail-codes.ts';
 import { BASE_IRI, SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
@@ -41,17 +42,32 @@ function appOf(): OperationsApp & { access: NonNullable<OperationsApp['access']>
   return built as OperationsApp & { access: NonNullable<OperationsApp['access']> };
 }
 
+/** The address of a test's user (ADR-0017). */
+const emailOf = (name: Name) => `${name}@example.org`;
+
 async function tokenOf(name: Name): Promise<string> {
   const cached = tokens.get(name);
   if (cached !== undefined) {
     return cached;
   }
-  const response = await appOf().app.inject({
+  let response = await appOf().app.inject({
     method: 'POST',
     url: '/api/session',
-    payload: { username: name, password: PASSWORD, bearer: true },
+    payload: { email: emailOf(name), password: PASSWORD, bearer: true },
   });
-  expect(response.statusCode, `the login of ${name}`).toBe(200);
+  // An address that an admin gave is verified by the code mailed to it at the first sign-in.
+  if (response.statusCode === 403) {
+    response = await appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/code/verify',
+      payload: {
+        email: emailOf(name),
+        code: await codeFor(appOf().access.mailer, emailOf(name)),
+        bearer: true,
+      },
+    });
+  }
+  expect(response.statusCode, `the sign-in of ${name}`).toBe(200);
   const token = response.json<{ token: string }>().token;
   tokens.set(name, token);
   return token;
@@ -94,13 +110,14 @@ beforeAll(async () => {
     grants: access.grants,
     systemActor: SYSTEM_ACTOR,
     passwordFile: join(dir, 'admin-password'),
+    email: emailOf('admin'),
     reset: false,
     mustChangePassword: false,
     log: silentLog,
   });
   for (const name of [...USERS, 'modeladmin'] as const) {
     const created = await call('admin', 'POST', '/api/users', {
-      username: name,
+      email: emailOf(name),
       displayName: name,
       level: name === 'modeladmin' ? 'model-admin' : 'user',
       password: PASSWORD,
@@ -232,8 +249,8 @@ describe('the matrix on a model', () => {
 
     const grants = await call('owner', 'GET', '/api/models/m1/access');
     expect(grants.statusCode).toBe(200);
-    const items = grants.json<{ items: { user: { username: string }; role: string }[] }>().items;
-    expect(items.map((item) => [item.user.username, item.role])).toEqual([
+    const items = grants.json<{ items: { user: { email: string }; role: string }[] }>().items;
+    expect(items.map((item) => [item.user.email.replace('@example.org', ''), item.role])).toEqual([
       ['admin', 'owner'],
       ['editor', 'editor'],
       ['owner', 'owner'],
@@ -266,7 +283,10 @@ describe('the matrix on a model', () => {
       { role: 'reader' },
     );
     expect(self.statusCode).toBe(200);
-    expect(self.json()).toMatchObject({ user: { username: 'modeladmin' }, role: 'reader' });
+    expect(self.json()).toMatchObject({
+      user: { email: 'modeladmin@example.org' },
+      role: 'reader',
+    });
     expect((await call('modeladmin', 'GET', '/api/models/m1')).statusCode).toBe(200);
     expect(
       (await call('modeladmin', 'DELETE', `/api/models/m1/access/${ids.get('modeladmin') ?? ''}`))
@@ -307,9 +327,9 @@ describe('the owner of a new model, the last owner, and a deleted model', () => 
     });
     const grants = await call('nobody', 'GET', `/api/models/${created}/access`);
     const items = grants.json<{
-      items: { user: { username: string }; role: string; grantedBy: string }[];
+      items: { user: { email: string }; role: string; grantedBy: string }[];
     }>().items;
-    expect(items).toMatchObject([{ user: { username: 'nobody' }, role: 'owner' }]);
+    expect(items).toMatchObject([{ user: { email: 'nobody@example.org' }, role: 'owner' }]);
     expect(items[0]?.grantedBy).toBe(`${BASE_IRI}user/${ids.get('nobody') ?? ''}`);
     expect((await call('reader', 'GET', `/api/models/${created}`)).statusCode).toBe(403);
   }, 60_000);
@@ -451,7 +471,7 @@ describe('a deleted user and the cleanup', () => {
     expect(grants.json()).toMatchObject({
       items: [
         {
-          user: { username: 'admin' },
+          user: { email: 'admin@example.org' },
           role: 'owner',
           grantedBy: `${BASE_IRI}user/${ids.get('admin') ?? ''}`,
         },

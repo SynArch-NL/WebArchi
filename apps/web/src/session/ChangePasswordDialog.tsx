@@ -1,7 +1,10 @@
-// The change of one's own password (the slice `session`): the current password and the new one
-// twice, to POST /api/session/password. Forced after a login with `mustChangePassword`, when it
+// The change of one's own password (the slice `session`), or a first one for a user who signs in
+// by code only (ADR-0017): the current password, when the app-api asks for it, and the new one
+// twice, to POST /api/session/password. A session begun with a mailed code needs no current
+// password (`currentPasswordRequired`): a user who forgot it, or never got a given one, signs in
+// by code and sets a new one. Forced after a login with `mustChangePassword`, when it
 // cannot be dismissed: every other route answers 403 until the password is changed. The policy is
-// the app-api's (12 to 128 characters, not the username); the dialog repeats what it refuses.
+// the app-api's (12 to 128 characters, not the e-mail address); the dialog repeats what it refuses.
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AppApiError } from '@webarchi/app-api-client';
@@ -17,6 +20,10 @@ import styles from './Session.module.css';
 export interface ChangePasswordDialogProps {
   /** After a login with `mustChangePassword`: no way out but a changed password. */
   readonly forced: boolean;
+  /** Whether the user has a password; one who signs in by code only sets a first (ADR-0017). */
+  readonly hasPassword?: boolean;
+  /** Whether the change needs the current password: not after a sign-in by code (ADR-0017). */
+  readonly currentRequired?: boolean;
   readonly onClose: () => void;
 }
 
@@ -34,7 +41,12 @@ function changeMessage(error: unknown, t: TFunction): string {
   });
 }
 
-export function ChangePasswordDialog({ forced, onClose }: ChangePasswordDialogProps) {
+export function ChangePasswordDialog({
+  forced,
+  hasPassword = true,
+  currentRequired = hasPassword,
+  onClose,
+}: ChangePasswordDialogProps) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -84,31 +96,41 @@ export function ChangePasswordDialog({ forced, onClose }: ChangePasswordDialogPr
             return;
           }
           setMismatch(false);
-          change.mutate({ currentPassword: current, newPassword: next });
+          change.mutate(
+            currentRequired
+              ? { currentPassword: current, newPassword: next }
+              : { newPassword: next },
+          );
         }}
       >
         <h2 id={titleId} className={dialogStyles.title}>
-          {t('session.password.title')}
+          {hasPassword ? t('session.password.title') : t('session.password.setTitle')}
         </h2>
         {forced ? (
           <p role="status" className={styles.notice}>
             {t('session.password.forced')}
           </p>
         ) : null}
-        <label className={styles.field}>
-          <span>{t('session.password.current')}</span>
-          <input
-            ref={first}
-            type="password"
-            name="currentPassword"
-            autoComplete="current-password"
-            required
-            value={current}
-            onChange={(event) => {
-              setCurrent(event.target.value);
-            }}
-          />
-        </label>
+        {currentRequired ? (
+          <label className={styles.field}>
+            <span>{t('session.password.current')}</span>
+            <input
+              ref={first}
+              type="password"
+              name="currentPassword"
+              autoComplete="current-password"
+              required
+              value={current}
+              onChange={(event) => {
+                setCurrent(event.target.value);
+              }}
+            />
+          </label>
+        ) : (
+          <p className={styles.hint}>
+            {hasPassword ? t('session.password.byCode') : t('session.password.first')}
+          </p>
+        )}
         <label className={styles.field}>
           <span>{t('session.password.new')}</span>
           <input

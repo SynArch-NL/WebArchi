@@ -19,12 +19,19 @@ export type SessionState =
   | { readonly kind: 'anonymous'; readonly ended?: boolean };
 
 export interface Credentials {
-  readonly username: string;
+  readonly email: string;
   readonly password: string;
 }
 
+/** A one-time code mailed to the address (ADR-0017). */
+export interface CodeCredentials {
+  readonly email: string;
+  readonly code: string;
+}
+
 export interface PasswordChange {
-  readonly currentPassword: string;
+  /** Required when the user has a password; a user who signs in by code sets a first one. */
+  readonly currentPassword?: string;
   readonly newPassword: string;
 }
 
@@ -79,7 +86,28 @@ export function endSession(client: QueryClient, ended: boolean): void {
 }
 
 export async function signIn(client: QueryClient, credentials: Credentials): Promise<SessionUser> {
-  const data = await expectData(api.POST('/api/session', { body: credentials }));
+  const data = await expectData(api.POST('/api/session', { body: { ...credentials } }));
+  const user: SessionUser = data.user;
+  client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
+  const state: SessionState = { kind: 'signedIn', user };
+  client.setQueryData(SESSION_KEY, state);
+  return user;
+}
+
+/** Asks for a code by mail; the app-api answers the same for every address (ADR-0017). */
+export async function requestCode(email: string): Promise<void> {
+  const { error, response } = await api.POST('/api/session/code', { body: { email } });
+  if (!response.ok) {
+    throw refusal(response, error);
+  }
+}
+
+/** Signs in with a code from the mail, which also verifies the address (ADR-0017). */
+export async function signInWithCode(
+  client: QueryClient,
+  credentials: CodeCredentials,
+): Promise<SessionUser> {
+  const data = await expectData(api.POST('/api/session/code/verify', { body: { ...credentials } }));
   const user: SessionUser = data.user;
   client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
   const state: SessionState = { kind: 'signedIn', user };
@@ -113,7 +141,16 @@ export async function changePassword(
   client: QueryClient,
   change: PasswordChange,
 ): Promise<SessionUser> {
-  const data = await expectData(api.POST('/api/session/password', { body: change }));
+  const data = await expectData(
+    api.POST('/api/session/password', {
+      body: {
+        newPassword: change.newPassword,
+        ...(change.currentPassword === undefined
+          ? {}
+          : { currentPassword: change.currentPassword }),
+      },
+    }),
+  );
   const user: SessionUser = data.user;
   const state: SessionState = { kind: 'signedIn', user };
   client.setQueryData(SESSION_KEY, state);

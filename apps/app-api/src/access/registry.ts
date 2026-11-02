@@ -2,8 +2,8 @@
 // `<base>access/registry` whose triples every transactional write of users or grants reads by ID,
 // deletes, and inserts anew in the same build as its uniqueness read. A competitor that committed
 // in between has replaced them, HealthyData answers 409, and the write is built again from a new
-// read, which then sees the competitor's result. That is what keeps a username and a grant per
-// user and model unique, which no shape can. Created at start, so no write ever meets it empty.
+// read, which then sees the competitor's result. That is what keeps an e-mail address and a grant
+// per user and model unique, which no shape can. Created at start, so no write ever meets it empty.
 
 import { ACC_TERMS, RDF_TERMS, registryIri } from '@webarchi/core';
 import { XSD_DATE_TIME, iri, literal, type RdfTriple } from '@webarchi/model-rdf';

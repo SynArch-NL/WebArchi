@@ -36,8 +36,8 @@ function record(user: DirectoryEntry): UserRecord {
     enabled: user.enabled ?? true,
     createdAt: user.createdAt ?? '2026-10-31T00:00:00.000Z',
     createdBy: session.user.iri,
-    ...(user.username === undefined ? {} : { username: user.username }),
     ...(user.email === undefined ? {} : { email: user.email }),
+    emailVerified: user.emailVerified ?? false,
     ...(user.deletedAt === undefined ? {} : { deletedAt: user.deletedAt }),
   };
 }
@@ -55,7 +55,7 @@ export const adminHandlers = [
         (item) =>
           (includeDeleted || item.deletedAt === undefined) &&
           (query === '' ||
-            (item.username ?? '').includes(query) ||
+            (item.email ?? '').includes(query) ||
             item.displayName.toLowerCase().includes(query)),
       ),
     });
@@ -65,16 +65,16 @@ export const adminHandlers = [
     const user: UserRecord = {
       id: CREATED_ID,
       iri: `https://synarch.nl/id/user/${CREATED_ID}`,
-      username: body.username,
       displayName: body.displayName,
+      email: body.email.toLowerCase(),
+      emailVerified: false,
       level: body.level,
       enabled: true,
       createdAt: '2026-10-31T10:00:00.000Z',
       createdBy: session.user.iri,
-      ...(body.email === undefined ? {} : { email: body.email }),
     };
     return HttpResponse.json(
-      { user, ...(body.password === undefined ? { password: GENERATED_PASSWORD } : {}) },
+      { user, ...(body.generatePassword === true ? { password: GENERATED_PASSWORD } : {}) },
       { status: 201 },
     );
   }),
@@ -96,14 +96,12 @@ export const adminHandlers = [
     if (user.id === session.user.id && (patch.level !== undefined || patch.enabled !== undefined)) {
       return refusal(400, 'OwnAccount', OWN_ACCOUNT);
     }
-    const { email, ...rest } = patch;
-    const { email: before, ...changed } = { ...record(user), ...rest };
+    const changed = { ...record(user), ...patch };
+    // A changed address is unverified again (ADR-0017).
     return HttpResponse.json(
-      email === null
+      patch.email === undefined || patch.email === user.email
         ? changed
-        : email === undefined
-          ? { ...changed, ...(before === undefined ? {} : { email: before }) }
-          : { ...changed, email },
+        : { ...changed, email: patch.email.toLowerCase(), emailVerified: false },
     );
   }),
   http.post('*/api/users/:userId/password', async ({ params, request }) => {

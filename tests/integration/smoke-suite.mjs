@@ -6,6 +6,7 @@
 //
 //   pnpm stack:test:up && pnpm smoke:integration && pnpm stack:test:down
 
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -71,12 +72,15 @@ import { accessMatrix } from './access-matrix.mjs';
 import { readSmoke } from './read-smoke.mjs';
 import {
   SMOKE_ADMIN_PASSWORD,
-  SMOKE_ADMIN_USERNAME,
+  SMOKE_ADMIN_EMAIL,
+  SMOKE_MAIL_DOMAIN,
   SMOKE_ROLE_PASSWORD,
   SMOKE_ROLE_USERS,
+  smokeRoleEmail,
 } from '../../scripts/lib/app-api-secrets.mjs';
 import { anonymous, installSession } from '../../scripts/lib/app-api-session.mjs';
-import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
+import { codeFor, mailMark, mailsTo } from '../../scripts/lib/mailpit.mjs';
+import { REPO_ROOT, checkStack, serviceContainer } from '../../scripts/lib/healthydata.mjs';
 import {
   OPENAPI_SNAPSHOT_PATH,
   compareSnapshots,
@@ -196,6 +200,27 @@ async function postSession(url, body, headers = {}) {
     signal: AbortSignal.timeout(READ_BUDGET_MS),
   });
   return { response, json: response.status === 204 ? undefined : await response.json() };
+}
+
+/**
+ * Signs in by e-mail address with the bearer form (ADR-0017); the first sign-in of a user an admin
+ * made answers 403 EmailNotVerified, and is completed with the code read from the smoke stack's
+ * Mailpit, as the user would read it from the mail: the newest mail that came after the ones the
+ * address held before the sign-in.
+ */
+async function signInAs(email, password, url = `${APP_API_URL}/api/session`, headers = {}) {
+  const before = await mailMark({ to: email });
+  const asked = Date.now();
+  const login = await postSession(url, { email, password, bearer: true }, headers);
+  if (login.response.status !== 403 || login.json.code !== 'EmailNotVerified') {
+    return login;
+  }
+  const code = await codeFor({ to: email, after: asked, except: before });
+  return postSession(
+    url.replace(/\/api\/session$/, '/api/session/code/verify'),
+    { email, code, bearer: true },
+    headers,
+  );
 }
 
 await step('HealthyData runs origin/main', () => {
@@ -895,13 +920,14 @@ const ROLES = { anonymous: undefined };
 const ROLE_IDS = {};
 const ROLE_IRIS = {};
 await step('app-api has the role users of the suite, created once and signed in', async () => {
-  for (const username of SMOKE_ROLE_USERS) {
-    const role = username.replace(/^smoke-/, '');
+  for (const name of SMOKE_ROLE_USERS) {
+    const role = name.replace(/^smoke-/, '');
+    const email = smokeRoleEmail(name);
     const created = await fetch(`${APP_API_URL}/api/users`, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({
-        username,
+        email,
         displayName: `Smoke ${role}`,
         level: role === 'modeladmin' ? 'model-admin' : 'user',
         password: SMOKE_ROLE_PASSWORD,
@@ -911,17 +937,14 @@ await step('app-api has the role users of the suite, created once and signed in'
     });
     const json = await created.json();
     assert(
-      created.status === 201 || (created.status === 409 && json.code === 'UsernameTaken'),
-      `the create of ${username} answered HTTP ${created.status}: ${json.code ?? ''}`,
+      created.status === 201 || (created.status === 409 && json.code === 'EmailTaken'),
+      `the create of ${email} answered HTTP ${created.status}: ${json.code ?? ''}`,
     );
-    const login = await postSession(`${APP_API_URL}/api/session`, {
-      username,
-      password: SMOKE_ROLE_PASSWORD,
-      bearer: true,
-    });
+    // A new role user verifies its address with the code mailed at its first sign-in.
+    const login = await signInAs(email, SMOKE_ROLE_PASSWORD);
     assert(
       login.response.status === 200,
-      `the login of ${username} answered HTTP ${login.response.status}: ${login.json.code ?? ''}`,
+      `the sign-in of ${email} answered HTTP ${login.response.status}: ${login.json.code ?? ''}`,
     );
     ROLES[role] = login.json.token;
     ROLE_IDS[role] = login.json.user.id;
@@ -1112,6 +1135,97 @@ await step('web sends no Strict-Transport-Security from localhost', async () => 
   );
 });
 
+// The client's address behind a proxy (the brief of 2026-11-02 for Caddy on the host; infra/docker/
+// README.md, "The web"): nginx takes X-Forwarded-For only on a connection from a trusted proxy, and
+// then the rightmost address that is none of them. The smoke stack trusts the web container's own
+// loopback; the host's connections come from net-web's gateway, as a LAN client's would on the
+// preview. What the app-api saw is in its request log (Fastify's `req.remoteAddress`, the address
+// that its trusted proxy, nginx, handed on).
+await step(
+  'web takes the client address from the X-Forwarded-For of a trusted proxy only',
+  async () => {
+    const web = serviceContainer('test', 'web');
+    const appApi = serviceContainer('test', 'app-api');
+    assert(web !== null && appApi !== null, 'the smoke stack runs no web or no app-api');
+    const since = new Date(Date.now() - 2_000).toISOString();
+    const probe = `xff-${Date.now().toString(36)}`;
+    const outside = await fetch(`${WEB_URL}/api/health?probe=${probe}-outside`, {
+      headers: { 'x-forwarded-for': '203.0.113.9' },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(outside.ok, `the request from the host answered HTTP ${outside.status}`);
+    /** A request from inside the web container, through its loopback, the trusted proxy. */
+    const throughLoopback = (forwarded, suffix) =>
+      execFileSync(
+        'docker',
+        [
+          'exec',
+          web,
+          'curl',
+          '--silent',
+          '--insecure',
+          '--output',
+          '/dev/null',
+          '--write-out',
+          '%{http_code}',
+          '--header',
+          `X-Forwarded-For: ${forwarded}`,
+          `https://127.0.0.1/api/health?probe=${probe}-${suffix}`,
+        ],
+        { encoding: 'utf8', timeout: 30_000 },
+      ).trim();
+    // An address put in front of the client's counts for nothing.
+    const inside = throughLoopback('198.51.100.7, 203.0.113.10', 'inside');
+    assert(inside === '200', `the request through the web's loopback answered HTTP ${inside}`);
+    // A trusted hop at the right end is passed over (real_ip_recursive): without it, 127.0.0.1.
+    const hops = throughLoopback('203.0.113.11, 127.0.0.1', 'hops');
+    assert(hops === '200', `the request with a trusted hop answered HTTP ${hops}`);
+    /** The address the app-api logged for the probe's request, once its log has it. */
+    const seen = async (suffix) => {
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        const log = execFileSync('docker', ['logs', '--since', since, appApi], {
+          encoding: 'utf8',
+          maxBuffer: 64 * 1024 * 1024,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        for (const line of log.split('\n')) {
+          if (line.includes(`probe=${probe}-${suffix}`)) {
+            try {
+              const address = JSON.parse(line).req?.remoteAddress;
+              if (typeof address === 'string') {
+                return address;
+              }
+            } catch {
+              // Not a JSON line of the request.
+            }
+          }
+        }
+        if (Date.now() > deadline) {
+          throw new Error(`the app-api's log has no request of ${probe}-${suffix}`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    };
+    const fromHost = await seen('outside');
+    const fromProxy = await seen('inside');
+    const pastHop = await seen('hops');
+    assert(
+      !['203.0.113.9', '203.0.113.10', '203.0.113.11', '198.51.100.7'].includes(fromHost),
+      `a forged X-Forwarded-For from the host counted: ${fromHost}`,
+    );
+    assert(
+      fromProxy === '203.0.113.10',
+      `through the trusted loopback the app-api saw ${fromProxy}, not 203.0.113.10`,
+    );
+    assert(
+      pastHop === '203.0.113.11',
+      `past a trusted hop the app-api saw ${pastHop}, not 203.0.113.11`,
+    );
+    return `from the host ${fromHost}, the forged 203.0.113.9 ignored; through the trusted loopback 203.0.113.10, the 198.51.100.7 before it ignored; past the trusted hop 203.0.113.11`;
+  },
+);
+
 // The views load the images of a model through the web's own origin.
 await step('web proxies an image of a model with its type and headers', async () => {
   const model = imported.get('kitchenSink');
@@ -1202,7 +1316,7 @@ await step("app-api signs in the smoke stack's first admin by the bearer form", 
   let login;
   for (;;) {
     login = await postSession(`${APP_API_URL}/api/session`, {
-      username: SMOKE_ADMIN_USERNAME,
+      email: SMOKE_ADMIN_EMAIL,
       password: SMOKE_ADMIN_PASSWORD,
       bearer: true,
     });
@@ -1220,8 +1334,10 @@ await step("app-api signs in the smoke stack's first admin by the bearer form", 
   );
   assert(response.headers.get('set-cookie') === null, 'the bearer login set a cookie');
   assert(
-    json.user.username === SMOKE_ADMIN_USERNAME && json.user.level === 'admin',
-    `the session is ${json.user.username} (${json.user.level})`,
+    json.user.email === SMOKE_ADMIN_EMAIL &&
+      json.user.emailVerified === true &&
+      json.user.level === 'admin',
+    `the session is ${json.user.email} (${json.user.level}, verified: ${json.user.emailVerified})`,
   );
   assert(
     json.user.mustChangePassword === false,
@@ -1234,7 +1350,7 @@ await step("app-api signs in the smoke stack's first admin by the bearer form", 
   assert(read.user.id === json.user.id, 'GET /api/session names another user');
   SESSION.token = json.token;
   SESSION.user = json.user;
-  return `${json.user.username} (${json.user.level}) until ${json.expiresAt}`;
+  return `${json.user.email} (${json.user.level}) until ${json.expiresAt}`;
 });
 
 await step(
@@ -1368,7 +1484,7 @@ await step(
       );
     }
     const wrong = await postSession(`${APP_API_URL}/api/session`, {
-      username: SMOKE_ADMIN_USERNAME,
+      email: SMOKE_ADMIN_EMAIL,
       password: 'not the password',
       bearer: true,
     });
@@ -1382,7 +1498,7 @@ await step(
     const origin = new URL(WEB_URL).origin;
     const login = await postSession(
       `${WEB_URL}/api/session`,
-      { username: SMOKE_ADMIN_USERNAME, password: SMOKE_ADMIN_PASSWORD },
+      { email: SMOKE_ADMIN_EMAIL, password: SMOKE_ADMIN_PASSWORD },
       { origin },
     );
     assert(
@@ -1450,18 +1566,18 @@ await step(
 // directory without levels, is refused the admin routes, and creates a model of their own; the
 // admin disables the user, sets a generated password, deletes the user as a tombstone, and is
 // refused to delete their own account. The suite's own calls carry the admin's session.
-const SMOKE_USER = { id: undefined, username: undefined, password: undefined };
+const SMOKE_USER = { id: undefined, email: undefined, password: undefined };
 
 await step(
   'app-api lets the admin create a user, who signs in, sees the directory without levels, and creates a model',
   async () => {
-    const username = `smoke-user-${Date.now().toString(36)}`;
+    const email = `smoke-user-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
     const password = 'a smoke password for the user';
     const created = await fetch(`${APP_API_URL}/api/users`, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({
-        username,
+        email,
         displayName: 'Smoke user',
         level: 'user',
         password,
@@ -1475,13 +1591,19 @@ await step(
       `the create of the user answered HTTP ${created.status}: ${createdJson.code ?? ''}`,
     );
     SMOKE_USER.id = createdJson.user.id;
-    SMOKE_USER.username = username;
+    SMOKE_USER.email = email;
     SMOKE_USER.password = password;
-    const login = await postSession(`${APP_API_URL}/api/session`, {
-      username,
+    // The first sign-in asks for the code mailed to the address, which verifies it (ADR-0017).
+    const asked = await postSession(`${APP_API_URL}/api/session`, {
+      email,
       password,
       bearer: true,
     });
+    assert(
+      asked.response.status === 403 && asked.json.code === 'EmailNotVerified',
+      `the first sign-in of the user answered HTTP ${asked.response.status} ${asked.json.code ?? ''}`,
+    );
+    const login = await signInAs(email, password);
     assert(
       login.response.status === 200 &&
         login.json.user.level === 'user' &&
@@ -1490,16 +1612,20 @@ await step(
     );
     const authorization = `Bearer ${login.json.token}`;
     const { json: directory } = await getJson(`${APP_API_URL}/api/users`, { authorization });
-    const admin = directory.items.find((item) => item.username === SMOKE_ADMIN_USERNAME);
-    assert(admin !== undefined, 'the directory does not name the admin');
+    const admin = directory.items.find((item) => item.email === SMOKE_ADMIN_EMAIL);
+    assert(admin !== undefined, 'the directory does not name the admin by its address');
     assert(
-      admin.level === undefined && admin.enabled === undefined && admin.email === undefined,
-      'the directory shows a user more than the IDs and the names',
+      admin.level === undefined && admin.enabled === undefined && admin.emailVerified === undefined,
+      'the directory shows a user more than the IDs, the names, and the address',
     );
     const forbidden = await fetch(`${APP_API_URL}/api/users`, {
       method: 'POST',
       headers: { ...JSON_HEADERS, authorization },
-      body: JSON.stringify({ username: 'smoke-intruder', displayName: 'x', level: 'admin' }),
+      body: JSON.stringify({
+        email: `smoke-intruder@${SMOKE_MAIL_DOMAIN}`,
+        displayName: 'x',
+        level: 'admin',
+      }),
       signal: AbortSignal.timeout(READ_BUDGET_MS),
     });
     const forbiddenJson = await forbidden.json();
@@ -1556,7 +1682,119 @@ await step(
         `the delete of the user's model answered HTTP ${deleted.status}`,
       );
     }
-    return `${username} created, signed in, refused as an admin, and owner of a change`;
+    return `${email} created, verified at the first sign-in, refused as an admin, and owner of a change`;
+  },
+);
+
+// The one-time code by mail (ADR-0017, iteration 20c): the request answers every address alike and
+// mails only a known one, the code signs in once, and a wrong code is refused as InvalidCode.
+await step(
+  'app-api mails a one-time code to a known address only, answers every address alike, and signs in once with it',
+  async () => {
+    if (SMOKE_USER.id === undefined) {
+      return skip('no user');
+    }
+    const post = async (path, body) => {
+      const response = await fetch(
+        `${APP_API_URL}${path}`,
+        anonymous({
+          method: 'POST',
+          headers: JSON_HEADERS,
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        }),
+      );
+      return { response, json: await response.json() };
+    };
+    const unknown = `smoke-nobody-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
+    // The code comes after the 202, so the mails the user already has are set aside first.
+    const before = await mailMark({ to: SMOKE_USER.email });
+    const asked = Date.now();
+    const toUnknown = await post('/api/session/code', { email: unknown });
+    // The address in another case: the app-api finds the user by its lower-case form.
+    const toUser = await post('/api/session/code', { email: SMOKE_USER.email.toUpperCase() });
+    assert(
+      toUnknown.response.status === 202 && toUser.response.status === 202,
+      `the code requests answered HTTP ${toUnknown.response.status} and ${toUser.response.status}`,
+    );
+    assert(
+      JSON.stringify(toUnknown.json) === JSON.stringify(toUser.json),
+      'the code requests for an unknown and a known address answered differently',
+    );
+    const code = await codeFor({ to: SMOKE_USER.email, after: asked, except: before });
+    const strays = await mailsTo({ to: unknown, after: asked });
+    assert(strays.length === 0, `${strays.length} mail(s) went to the unknown address`);
+
+    const wrongCode = String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+    const wrong = await post('/api/session/code/verify', {
+      email: SMOKE_USER.email,
+      code: wrongCode,
+      bearer: true,
+    });
+    assert(
+      wrong.response.status === 401 && wrong.json.code === 'InvalidCode',
+      `a wrong code answered HTTP ${wrong.response.status} ${wrong.json.code ?? ''}`,
+    );
+    const signedIn = await post('/api/session/code/verify', {
+      email: SMOKE_USER.email,
+      code: ` ${code} `,
+      bearer: true,
+    });
+    assert(
+      signedIn.response.status === 200 &&
+        signedIn.json.user.id === SMOKE_USER.id &&
+        signedIn.json.user.emailVerified === true &&
+        typeof signedIn.json.token === 'string',
+      `the code sign-in answered HTTP ${signedIn.response.status} ${signedIn.json.code ?? ''}`,
+    );
+    const session = await fetch(`${APP_API_URL}/api/session`, {
+      headers: { accept: 'application/json', authorization: `Bearer ${signedIn.json.token}` },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(session.status === 200, `the code's session answered HTTP ${session.status}`);
+    const again = await post('/api/session/code/verify', {
+      email: SMOKE_USER.email,
+      code,
+      bearer: true,
+    });
+    assert(
+      again.response.status === 401 && again.json.code === 'InvalidCode',
+      `the code's second use answered HTTP ${again.response.status} ${again.json.code ?? ''}`,
+    );
+    return '202 alike for an unknown and a known address, one mail, 401 InvalidCode for a wrong code, 200 once, 401 InvalidCode again';
+  },
+);
+
+await step(
+  'app-api answers a fourth code request for one address in fifteen minutes with 429, and mails nothing for an unknown one',
+  async () => {
+    const email = `smoke-many-codes-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
+    const asked = Date.now();
+    const request = () =>
+      fetch(
+        `${APP_API_URL}/api/session/code`,
+        anonymous({
+          method: 'POST',
+          headers: JSON_HEADERS,
+          // The case differs per request: the limit counts the address, not its spelling.
+          body: JSON.stringify({ email: email.toUpperCase() }),
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        }),
+      );
+    for (let count = 1; count <= 3; count++) {
+      const response = await request();
+      assert(response.status === 202, `request ${count} answered HTTP ${response.status}`);
+    }
+    const fourth = await request();
+    const fourthJson = await fourth.json();
+    const retryAfter = Number(fourth.headers.get('retry-after'));
+    assert(
+      fourth.status === 429 && fourthJson.code === 'TooManyAttempts' && retryAfter >= 1,
+      `the fourth request answered HTTP ${fourth.status} ${fourthJson.code ?? ''} (Retry-After ${fourth.headers.get('retry-after')})`,
+    );
+    const mails = await mailsTo({ to: email, after: asked });
+    assert(mails.length === 0, `${mails.length} mail(s) went to the unknown address`);
+    return `3 x 202, then 429 TooManyAttempts with Retry-After ${String(retryAfter)}; no mail`;
   },
 );
 
@@ -1569,7 +1807,7 @@ await step(
     const base = `${APP_API_URL}/api/users/${SMOKE_USER.id}`;
     const login = (password) =>
       postSession(`${APP_API_URL}/api/session`, {
-        username: SMOKE_USER.username,
+        email: SMOKE_USER.email,
         password,
         bearer: true,
       });
@@ -1665,13 +1903,13 @@ await step(
 await step(
   "app-api gives a model's creator its owner grant, shows the admin the grants but not the content, and keeps the last owner",
   async () => {
-    const username = `smoke-owner-${Date.now().toString(36)}`;
+    const email = `smoke-owner-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
     const password = 'a smoke password for the owner';
     const created = await fetch(`${APP_API_URL}/api/users`, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({
-        username,
+        email,
         displayName: 'Smoke owner',
         level: 'user',
         password,
@@ -1686,12 +1924,8 @@ await step(
     );
     const userId = createdJson.user.id;
     try {
-      const login = await postSession(`${APP_API_URL}/api/session`, {
-        username,
-        password,
-        bearer: true,
-      });
-      assert(login.response.status === 200, `the login answered HTTP ${login.response.status}`);
+      const login = await signInAs(email, password);
+      assert(login.response.status === 200, `the sign-in answered HTTP ${login.response.status}`);
       const authorization = `Bearer ${login.json.token}`;
       const model = await fetch(`${APP_API_URL}/api/models`, {
         method: 'POST',
@@ -1807,7 +2041,7 @@ await step(
         signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
       });
       if (removed.status !== 204) {
-        console.warn(`warning: the delete of ${username} answered HTTP ${removed.status}`);
+        console.warn(`warning: the delete of ${email} answered HTTP ${removed.status}`);
       }
     }
   },
@@ -1815,7 +2049,7 @@ await step(
 
 // The access matrix and the other checks of workset 6b: the owner's matrix model, shared with the
 // reader and the editor, and a template of it; every operation as every role; the list per role;
-// the editor's provenance; the owner's grant of an import; two concurrent creates of one username;
+// the editor's provenance; the owner's grant of an import; two concurrent creates of one address;
 // the limit on failed logins, also behind a forged X-Forwarded-For; and the admin's takeover.
 const MATRIX = { modelId: undefined, templateId: undefined };
 const roleFetch = (role, url, init = {}) =>
@@ -2007,49 +2241,46 @@ await step(
   },
 );
 
-await step(
-  'two concurrent creates of one username give one user and one UsernameTaken',
-  async () => {
-    const username = `smoke-twice-${Date.now().toString(36)}`;
-    const create = () =>
-      fetch(`${APP_API_URL}/api/users`, {
-        method: 'POST',
-        headers: JSON_HEADERS,
-        body: JSON.stringify({
-          username,
-          displayName: 'Twice',
-          level: 'user',
-          password: 'a twice password 1234',
-        }),
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-    const answers = await Promise.all([create(), create()]);
-    const bodies = await Promise.all(answers.map((answer) => answer.json()));
-    const statuses = answers.map((answer) => answer.status).sort();
-    assert(
-      statuses.join(',') === '201,409' && bodies.some((body) => body.code === 'UsernameTaken'),
-      `the two creates answered HTTP ${statuses.join(' and ')}: ${bodies.map((body) => body.code ?? 'ok').join(', ')}`,
-    );
-    const created = bodies.find((body) => body.user !== undefined);
-    const deleted = await fetch(`${APP_API_URL}/api/users/${created.user.id}`, {
-      method: 'DELETE',
-      headers: { accept: 'application/json' },
+await step('two concurrent creates of one address give one user and one EmailTaken', async () => {
+  const email = `smoke-twice-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
+  const create = () =>
+    fetch(`${APP_API_URL}/api/users`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        email,
+        displayName: 'Twice',
+        level: 'user',
+        password: 'a twice password 1234',
+      }),
       signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
     });
-    assert(deleted.status === 204, `the delete of the user answered HTTP ${deleted.status}`);
-    return `201 and 409 ${bodies.find((body) => body.code)?.code}`;
-  },
-);
+  const answers = await Promise.all([create(), create()]);
+  const bodies = await Promise.all(answers.map((answer) => answer.json()));
+  const statuses = answers.map((answer) => answer.status).sort();
+  assert(
+    statuses.join(',') === '201,409' && bodies.some((body) => body.code === 'EmailTaken'),
+    `the two creates answered HTTP ${statuses.join(' and ')}: ${bodies.map((body) => body.code ?? 'ok').join(', ')}`,
+  );
+  const created = bodies.find((body) => body.user !== undefined);
+  const deleted = await fetch(`${APP_API_URL}/api/users/${created.user.id}`, {
+    method: 'DELETE',
+    headers: { accept: 'application/json' },
+    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+  });
+  assert(deleted.status === 204, `the delete of the user answered HTTP ${deleted.status}`);
+  return `201 and 409 ${bodies.find((body) => body.code)?.code}`;
+});
 
 await step(
-  'five wrong passwords refuse a throw-away username for a minute, also behind a forged X-Forwarded-For',
+  'five wrong passwords refuse a throw-away address for a minute, also behind a forged X-Forwarded-For',
   async () => {
-    const username = `smoke-throwaway-${Date.now().toString(36)}`;
+    const email = `smoke-throwaway-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
     const attempt = (headers = {}) =>
       fetch(`${APP_API_URL}/api/session`, {
         method: 'POST',
         headers: { ...JSON_HEADERS, ...headers },
-        body: JSON.stringify({ username, password: 'not the password', bearer: true }),
+        body: JSON.stringify({ email, password: 'not the password', bearer: true }),
         signal: AbortSignal.timeout(READ_BUDGET_MS),
       });
     for (let count = 1; count <= 5; count++) {
@@ -2081,13 +2312,13 @@ await step(
 );
 
 await step('the admin takes over the models a deleted user owned alone', async () => {
-  const username = `smoke-leaver-${Date.now().toString(36)}`;
+  const email = `smoke-leaver-${Date.now().toString(36)}@${SMOKE_MAIL_DOMAIN}`;
   const password = 'a leaver password 1234';
   const created = await fetch(`${APP_API_URL}/api/users`, {
     method: 'POST',
     headers: JSON_HEADERS,
     body: JSON.stringify({
-      username,
+      email,
       displayName: 'Leaver',
       level: 'user',
       password,
@@ -2097,12 +2328,8 @@ await step('the admin takes over the models a deleted user owned alone', async (
   });
   const createdJson = await created.json();
   assert(created.status === 201, `the create of the user answered HTTP ${created.status}`);
-  const login = await postSession(`${APP_API_URL}/api/session`, {
-    username,
-    password,
-    bearer: true,
-  });
-  assert(login.response.status === 200, `the login answered HTTP ${login.response.status}`);
+  const login = await signInAs(email, password);
+  assert(login.response.status === 200, `the sign-in answered HTTP ${login.response.status}`);
   const model = await fetch(`${APP_API_URL}/api/models`, {
     method: 'POST',
     headers: { ...JSON_HEADERS, authorization: `Bearer ${login.json.token}` },

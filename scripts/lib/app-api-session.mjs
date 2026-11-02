@@ -9,7 +9,7 @@
 // admin (503 NoUsers), and again with `renew()` after "sign out everywhere" ended it; `useToken()`
 // lets a part of a suite run as another role.
 
-import { SMOKE_ADMIN_PASSWORD, SMOKE_ADMIN_USERNAME } from './app-api-secrets.mjs';
+import { SMOKE_ADMIN_EMAIL, SMOKE_ADMIN_PASSWORD } from './app-api-secrets.mjs';
 
 /** A header that marks a call as deliberately anonymous; the wrapper removes it and adds nothing. */
 export const ANONYMOUS_HEADER = 'x-webarchi-anonymous';
@@ -22,35 +22,49 @@ export function anonymous(init = {}) {
 }
 
 /**
- * Signs in with the bearer form and answers the token, the user, and the expiry. A `503 NoUsers`
- * (the first admin is still being created after the app-api's start) is retried until
- * `waitForUsersMs` have passed; anything else but `200` is an error.
+ * Signs in by e-mail address with the bearer form (ADR-0017) and answers the token, the user, and
+ * the expiry. A `503 NoUsers` (the first admin is still being created after the app-api's start)
+ * is retried until `waitForUsersMs` have passed; a `403 EmailNotVerified` (a user an admin made,
+ * at the first sign-in) is completed with the code that `codeOf(email, after)` reads from the mail
+ * (scripts/lib/mailpit.mjs), when given; anything else but `200` is an error.
  */
 export async function signIn({
   appApiUrl,
-  username = SMOKE_ADMIN_USERNAME,
+  email = SMOKE_ADMIN_EMAIL,
   password = SMOKE_ADMIN_PASSWORD,
+  codeOf,
   fetch: doFetch = globalThis.fetch,
   waitForUsersMs = 90_000,
   retryMs = 5_000,
   timeoutMs = 10_000,
 }) {
   const deadline = Date.now() + waitForUsersMs;
-  for (;;) {
-    const response = await doFetch(`${appApiUrl}/api/session`, {
+  const post = async (path, body) => {
+    const response = await doFetch(`${appApiUrl}${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ username, password, bearer: true }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    const json = await response.json().catch(() => ({}));
+    return { response, json: await response.json().catch(() => ({})) };
+  };
+  for (;;) {
+    const asked = Date.now();
+    let { response, json } = await post('/api/session', { email, password, bearer: true });
     if (response.status === 503 && json.code === 'NoUsers' && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, retryMs));
       continue;
     }
+    if (response.status === 403 && json.code === 'EmailNotVerified' && codeOf !== undefined) {
+      ({ response, json } = await post('/api/session/code/verify', {
+        email,
+        code: await codeOf(email, asked),
+        bearer: true,
+      }));
+    }
     if (response.status !== 200 || typeof json.token !== 'string') {
       throw new Error(
-        `the login of ${username} at ${appApiUrl} answered HTTP ${response.status}` +
+        `the sign-in of ${email} at ${appApiUrl} answered HTTP ${response.status}` +
           (typeof json.code === 'string' ? ` ${json.code}` : ''),
       );
     }
@@ -78,8 +92,9 @@ function urlOf(input) {
 export function installSession({
   appApiUrl,
   webUrl,
-  username,
+  email,
   password,
+  codeOf,
   fetch: fetchOption,
   waitForUsersMs,
   retryMs,
@@ -93,8 +108,9 @@ export function installSession({
   const current = () =>
     (pending ??= signIn({
       appApiUrl,
-      username,
+      email,
       password,
+      codeOf,
       fetch: original,
       waitForUsersMs,
       retryMs,

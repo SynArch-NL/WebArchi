@@ -48,6 +48,25 @@ describe('the session keys', () => {
 describe('session tokens', () => {
   const keys = randomSessionKeys();
 
+  it('carry a sign-in by code through every reissue (ADR-0017), and none in a token without it', () => {
+    const { token, claims } = issueToken(keys, { ...USER, byCode: true }, NOW);
+    expect(claims.byCode).toBe(true);
+    expect(verifyToken(keys, token, NOW + 1)).toEqual({ claims });
+    const later = NOW + SESSION_REISSUE_AFTER_SECONDS;
+    const renewed = reissueToken(keys, claims, later);
+    expect(renewed.claims.byCode).toBe(true);
+    expect(verifyToken(keys, renewed.token, later + 1)).toEqual({ claims: renewed.claims });
+    // A token of before iteration 20c has no `c` in its payload: no sign-in by code.
+    const plain = issueToken(keys, USER, NOW);
+    const payload = JSON.parse(
+      Buffer.from(plain.token.split('.')[1] ?? '', 'base64url').toString('utf8'),
+    ) as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('c');
+    expect(verifyToken(keys, plain.token, NOW + 1)).toEqual({
+      claims: expect.objectContaining({ byCode: false }) as unknown,
+    });
+  });
+
   it('carry the user, the version, the login time, and expire after 7 days of no use', () => {
     const { token, claims } = issueToken(keys, USER, NOW);
     expect(token).toMatch(/^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
@@ -56,6 +75,7 @@ describe('session tokens', () => {
       authTime: NOW,
       issuedAt: NOW,
       expiresAt: NOW + SESSION_IDLE_SECONDS,
+      byCode: false,
     });
     expect(verifyToken(keys, token, NOW + 100)).toEqual({ claims });
     expect(verifyToken(keys, token, NOW + SESSION_IDLE_SECONDS)).toEqual({ problem: 'Expired' });

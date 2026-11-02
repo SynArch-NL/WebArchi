@@ -35,7 +35,7 @@ const VALID_ACCESS = `
     acc:passwordHash "scrypt$131072$8$1$c2FsdA$aGFzaA" ; acc:mustChangePassword false ;
     acc:passwordChangedAt "2026-10-30T12:05:00Z"^^xsd:dateTime .
 <${USER}> a acc:User ; acc:username "jip" ; acc:displayName "Jip" ; acc:email "jip@example.org" ;
-    acc:level acc:Level-user ; acc:enabled true ; acc:credentialVersion 0 ;
+    acc:emailVerifiedAt "2026-11-02T08:00:00Z"^^xsd:dateTime ; acc:level acc:Level-user ; acc:enabled true ; acc:credentialVersion 0 ;
     acc:createdAt "2026-10-30T12:10:00Z"^^xsd:dateTime ; acc:createdBy <${ADMIN}> .
 <${USER}/identity/0> a acc:ExternalIdentity ; acc:user <${USER}> ;
     acc:issuer "https://login.example.org/" ; acc:subject "sub-123" ;
@@ -90,6 +90,38 @@ describe('shapes of the access data', () => {
         violation('https://synarch.nl/id/user/blankName', 'MinLength', 'shape:User-username'),
       ]),
     );
+  });
+
+  it('require at most one address of the right form, and at most one time of its verification', async () => {
+    const user = (name: string, extra: string) => `
+      users:${name} a acc:User ; acc:displayName "${name}" ; acc:level acc:Level-user ; acc:enabled true ;
+          acc:credentialVersion 0 ; acc:createdAt "2026-11-02T08:00:00Z"^^xsd:dateTime ; acc:createdBy <${ADMIN}> ;
+          ${extra} .`;
+    const violations = await violationsOf(
+      user('twoAddresses', 'acc:email "a@example.org", "b@example.org"') +
+        user('noAt', 'acc:email "not-an-address"') +
+        user('space', 'acc:email "with space@example.org"') +
+        user('long', `acc:email "${'a'.repeat(310)}@example.org"`) +
+        user('iriAddress', `acc:email <mailto:a@example.org>`) +
+        user('wrongTime', 'acc:email "c@example.org" ; acc:emailVerifiedAt "yesterday"') +
+        user(
+          'twoTimes',
+          'acc:email "d@example.org" ; acc:emailVerifiedAt "2026-11-02T08:00:00Z"^^xsd:dateTime, "2026-11-02T09:00:00Z"^^xsd:dateTime',
+        ),
+    );
+    expect(violations).toEqual(
+      expect.arrayContaining([
+        violation('https://synarch.nl/id/user/twoAddresses', 'MaxCount', 'shape:User-email'),
+        violation('https://synarch.nl/id/user/noAt', 'Pattern', 'shape:User-email'),
+        violation('https://synarch.nl/id/user/space', 'Pattern', 'shape:User-email'),
+        violation('https://synarch.nl/id/user/long', 'MaxLength', 'shape:User-email'),
+        violation('https://synarch.nl/id/user/iriAddress', 'NodeKind', 'shape:User-email'),
+        violation('https://synarch.nl/id/user/wrongTime', 'Datatype', 'shape:User-emailVerifiedAt'),
+        violation('https://synarch.nl/id/user/twoTimes', 'MaxCount', 'shape:User-emailVerifiedAt'),
+      ]),
+    );
+    // A user without an address stays valid: the users of before iteration 20c (ADR-0017).
+    expect(await violationsOf(user('withoutAddress', 'acc:enabled true'))).toEqual([]);
   });
 
   it('allow a user without a username and a deleted user with its names', async () => {

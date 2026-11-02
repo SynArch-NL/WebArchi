@@ -3,8 +3,8 @@
 // (packages/semantic-install/assets/access.ttl), read and written through the HealthyData client.
 // Every transactional write reads the registry's triples by ID in the same build as its uniqueness
 // read and deletes them, so that a competing write meets HealthyData's 409 and is built again
-// (ADR-0014's pattern for the model's last change); that is what keeps usernames unique, which no
-// shape can. The grants join in workset 6a.
+// (ADR-0014's pattern for the model's last change); that is what keeps the e-mail addresses unique
+// (ADR-0017), which no shape can. The grants join in workset 6a.
 
 import { randomUUID } from 'node:crypto';
 
@@ -41,10 +41,13 @@ export const XSD_INTEGER = 'http://www.w3.org/2001/XMLSchema#integer';
 export interface User {
   readonly id: string;
   readonly iri: string;
-  /** Absent for a user with an external identity only (iteration 20b). */
+  /** The login until iteration 20c; kept as data, no longer asked or used (ADR-0017). */
   readonly username?: string;
   readonly displayName: string;
+  /** The login since iteration 20c (ADR-0017), in lower case; absent for a user of before. */
   readonly email?: string;
+  /** When a code sent to the address was entered; absent while the address is unverified. */
+  readonly emailVerifiedAt?: string;
   readonly level: Level;
   readonly enabled: boolean;
   readonly credentialVersion: number;
@@ -61,9 +64,11 @@ export interface Credential {
 }
 
 export interface NewUser {
-  readonly username: string;
+  /** The address the user signs in with (ADR-0017); stored in lower case. */
+  readonly email: string;
+  /** Whether the address counts as verified at once: the first admin's, by configuration. */
+  readonly emailVerified?: boolean;
   readonly displayName: string;
-  readonly email?: string;
   readonly level: Level;
   /** The stored hash of the password (password.ts); none for a user who signs in externally. */
   readonly passwordHash?: string;
@@ -73,8 +78,8 @@ export interface NewUser {
 /** The changes an admin makes to a user (`PATCH /api/users/:userId`). */
 export interface UserChanges {
   readonly displayName?: string;
-  /** `null` removes the e-mail. */
-  readonly email?: string | null;
+  /** A new address, unverified until a code sent to it is entered (ADR-0017). */
+  readonly email?: string;
   readonly level?: Level;
   readonly enabled?: boolean;
 }
@@ -93,6 +98,11 @@ export interface AccessStore {
   userById(id: string): Promise<User | undefined>;
   /** The user that is not deleted with the username (any case); `undefined` when none. */
   userByUsername(username: string): Promise<User | undefined>;
+  /**
+   * The user that is not deleted with the e-mail address (any case); `undefined` when none, or
+   * when users of before iteration 20c share it.
+   */
+  userByEmail(email: string): Promise<User | undefined>;
   /** The local credential of a user, or `undefined` for one without. */
   credentialOf(user: User): Promise<Credential | undefined>;
   /** Every user, the tombstones included when asked, by username. */
@@ -104,8 +114,15 @@ export interface AccessStore {
    * actor of the change is the system actor or an admin.
    */
   ensureRegistry(actor: string): Promise<void>;
-  /** Stores a user with its credential; `UsernameTaken` when a user that is not deleted has it. */
+  /** Stores a user with its credential; `EmailTaken` when a user that is not deleted has the address. */
   createUser(user: NewUser, actor: string): Promise<User>;
+  /** Marks the user's address verified now (a code sent to it was entered); unchanged when it is. */
+  markEmailVerified(userId: string, actor: string): Promise<User>;
+  /**
+   * Gives a user an address that counts as verified (the first admin's, by configuration);
+   * `EmailTaken` when another user that is not deleted has it.
+   */
+  setVerifiedEmail(userId: string, email: string, actor: string): Promise<User>;
   /** Replaces a user's password, which raises the credential version (every session ends). */
   setPassword(
     userId: string,
@@ -117,14 +134,15 @@ export interface AccessStore {
   endSessions(userId: string, actor: string): Promise<User>;
   /**
    * Changes the display name, the e-mail, the level, or the state of a user that is not deleted.
-   * Disabling raises the credential version, so every session ends. Demoting or disabling the
+   * A new address is unverified and must be free (`EmailTaken`). Disabling raises the credential
+   * version, so every session ends. Demoting or disabling the
    * last enabled admin is refused (`LastAdmin`), checked under the registry's lock.
    */
   updateUser(userId: string, changes: UserChanges, actor: string): Promise<User>;
   /**
    * Deletes a user as a tombstone (decision 5.12): the credential goes; the user stays marked
-   * deleted with its names, disabled, with its credential version raised, and its username is free
-   * again. A tombstone deleted again is answered unchanged. Deleting the last enabled admin is
+   * deleted with its names, disabled, with its credential version raised, and without its address,
+   * which is free again (ADR-0017). A tombstone deleted again is answered unchanged. Deleting the last enabled admin is
    * refused (`LastAdmin`). The user's grants go in the same transaction, and the deleting actor
    * takes an owner grant on every model the user owned alone (decision 5.12b).
    */
@@ -139,6 +157,14 @@ function value(triples: readonly StoredTriple[], predicate: string): string | un
 
 function values(triples: readonly StoredTriple[], predicate: string): string[] {
   return triples.filter((triple) => triple.predicate === predicate).map((triple) => triple.object);
+}
+
+/** The user without its address and its verification: a tombstone keeps neither (ADR-0017). */
+function withoutAddress(user: User): User {
+  const rest: { -readonly [K in keyof User]?: User[K] } = { ...user };
+  delete rest.email;
+  delete rest.emailVerifiedAt;
+  return rest as User;
 }
 
 export function createAccessStore(options: AccessStoreOptions): AccessStore {
@@ -173,6 +199,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     }
     const username = value(triples, ACC_TERMS.username);
     const email = value(triples, ACC_TERMS.email);
+    const emailVerifiedAt = value(triples, ACC_TERMS.emailVerifiedAt);
     const deletedAt = value(triples, ACC_TERMS.deletedAt);
     return {
       id,
@@ -180,6 +207,9 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       ...(username === undefined ? {} : { username }),
       displayName,
       ...(email === undefined ? {} : { email }),
+      ...(emailVerifiedAt === undefined
+        ? {}
+        : { emailVerifiedAt: new Date(emailVerifiedAt).toISOString() }),
       level,
       enabled: enabled === 'true',
       credentialVersion: version,
@@ -228,6 +258,13 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         subject: user.iri,
         predicate: ACC_TERMS.email,
         object: literal(user.email, XSD_STRING),
+      });
+    }
+    if (user.emailVerifiedAt !== undefined) {
+      triples.push({
+        subject: user.iri,
+        predicate: ACC_TERMS.emailVerifiedAt,
+        object: literal(user.emailVerifiedAt, XSD_DATE_TIME),
       });
     }
     if (user.deletedAt !== undefined) {
@@ -286,6 +323,32 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       }))
       .filter(({ user }) => user.deletedAt === undefined);
     return candidates[0];
+  }
+
+  /**
+   * The users that are not deleted with the address. One at most since iteration 20c, which keeps
+   * the addresses unique; before it they were neither unique nor in lower case.
+   */
+  async function readUsersByEmail(email: string): Promise<User[]> {
+    const graphs = await client.subjectGraphsMatching([
+      {
+        predicate: ACC_TERMS.email,
+        objects: [
+          { termType: 'literal', value: email.trim().toLowerCase(), datatype: 'xsd:string' },
+        ],
+      },
+    ]);
+    return graphs
+      .map((graph) => userFrom(graph.subject, graph.triples))
+      .filter((user) => user.deletedAt === undefined);
+  }
+
+  /** Refuses an address that another user that is not deleted has; read under the registry's lock. */
+  async function guardEmailFree(email: string, userId: string | undefined): Promise<void> {
+    const holders = await readUsersByEmail(email);
+    if (holders.some((holder) => holder.id !== userId)) {
+      throw new AccessError('EmailTaken', `A user with the address ${email} exists`);
+    }
   }
 
   /**
@@ -364,7 +427,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     if (others.length === 0) {
       throw new AccessError(
         'LastAdmin',
-        `${user.username ?? user.id} is the last enabled admin and stays one`,
+        `${user.email ?? user.username ?? user.id} is the last enabled admin and stays one`,
       );
     }
   }
@@ -449,6 +512,17 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       }
     },
 
+    async userByEmail(email) {
+      try {
+        // An address that two users of before iteration 20c share names neither: no sign-in or
+        // code goes to one of them by chance, until an admin gives one of them another address.
+        const holders = await readUsersByEmail(email);
+        return holders.length === 1 ? holders[0] : undefined;
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `the user of ${email}`);
+      }
+    },
+
     async credentialOf(user) {
       try {
         const triples = await client.triplesOfSubject(credentialIri(user.iri));
@@ -477,7 +551,11 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         return graphs
           .map((graph) => userFrom(graph.subject, graph.triples))
           .filter((user) => listOptions.includeDeleted === true || user.deletedAt === undefined)
-          .sort((a, b) => (a.username ?? a.displayName).localeCompare(b.username ?? b.displayName));
+          .sort((a, b) =>
+            (a.email ?? a.username ?? a.displayName).localeCompare(
+              b.email ?? b.username ?? b.displayName,
+            ),
+          );
       } catch (error: unknown) {
         throw accessFailureOf(error, 'the users');
       }
@@ -509,7 +587,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     },
 
     async createUser(input, actor) {
-      const username = input.username.trim().toLowerCase();
+      const email = input.email.trim().toLowerCase();
       const id = newId();
       const subject = userIri(baseIri, id);
       let created: User | undefined;
@@ -519,17 +597,14 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           // so the dry run meets a 409 and the change is built again, and the uniqueness read
           // then sees what the competitor stored. Read after the lock, nothing is missed.
           const lock = await registry.lock(actor);
-          const existing = await readUserByUsername(username);
-          if (existing !== undefined) {
-            throw new AccessError('UsernameTaken', `A user with the username ${username} exists`);
-          }
+          await guardEmailFree(email, undefined);
           const at = now().toISOString();
           const user: User = {
             id,
             iri: subject,
-            username,
             displayName: input.displayName,
-            ...(input.email === undefined ? {} : { email: input.email }),
+            email,
+            ...(input.emailVerified === true ? { emailVerifiedAt: at } : {}),
             level: input.level,
             enabled: true,
             credentialVersion: 0,
@@ -550,12 +625,38 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           return mergeChanges(lock, { deleteTripleIds: [], insert: inserts.map(toTripleInput) });
         });
       } catch (error: unknown) {
-        throw accessFailureOf(error, `user ${username}`);
+        throw accessFailureOf(error, `the user of ${email}`);
       }
       if (created === undefined) {
-        throw new AccessError('StorageUnavailable', `user ${username} was not written`);
+        throw new AccessError('StorageUnavailable', `the user of ${email} was not written`);
       }
       return created;
+    },
+
+    markEmailVerified(userId, actor) {
+      return changeUser(
+        userId,
+        `the address of ${userId}`,
+        (user) =>
+          user.emailVerifiedAt !== undefined || user.email === undefined
+            ? undefined
+            : { user: { ...user, emailVerifiedAt: now().toISOString() } },
+        actor,
+      );
+    },
+
+    setVerifiedEmail(userId, email, actor) {
+      const address = email.trim().toLowerCase();
+      return changeUser(
+        userId,
+        `the address of ${userId}`,
+        (user) =>
+          user.email === address && user.emailVerifiedAt !== undefined
+            ? undefined
+            : { user: { ...user, email: address, emailVerifiedAt: now().toISOString() } },
+        actor,
+        () => guardEmailFree(address, userId),
+      );
     },
 
     setPassword(userId, passwordHash, mustChangePassword, actor) {
@@ -597,6 +698,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     updateUser(userId, changes, actor) {
       const takesAdminAway =
         (changes.level !== undefined && changes.level !== 'admin') || changes.enabled === false;
+      const address = changes.email?.trim().toLowerCase();
       return changeUser(
         userId,
         `user ${userId}`,
@@ -604,7 +706,9 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           if (user.deletedAt !== undefined) {
             throw new AccessError('UserNotFound', `User ${userId} is deleted`);
           }
-          const email = changes.email === null ? undefined : (changes.email ?? user.email);
+          const email = address ?? user.email;
+          // The same address keeps its verification; a new one is unverified (ADR-0017).
+          const verifiedAt = email === user.email ? user.emailVerifiedAt : undefined;
           const enabled = changes.enabled ?? user.enabled;
           const disabled = user.enabled && !enabled;
           return {
@@ -614,6 +718,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
               ...(user.username === undefined ? {} : { username: user.username }),
               displayName: changes.displayName ?? user.displayName,
               ...(email === undefined ? {} : { email }),
+              ...(verifiedAt === undefined ? {} : { emailVerifiedAt: verifiedAt }),
               level: changes.level ?? user.level,
               enabled,
               credentialVersion: disabled ? user.credentialVersion + 1 : user.credentialVersion,
@@ -623,7 +728,14 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           };
         },
         actor,
-        takesAdminAway ? guardLastAdmin : undefined,
+        async (user) => {
+          if (takesAdminAway) {
+            await guardLastAdmin(user);
+          }
+          if (address !== undefined && address !== user.email) {
+            await guardEmailFree(address, user.id);
+          }
+        },
       );
     },
 
@@ -635,7 +747,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           user.deletedAt === undefined
             ? {
                 user: {
-                  ...user,
+                  ...withoutAddress(user),
                   enabled: false,
                   credentialVersion: user.credentialVersion + 1,
                   deletedAt: now().toISOString(),

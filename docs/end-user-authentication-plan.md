@@ -1,6 +1,6 @@
 # End-user authentication, authorization, and HTTPS: plan for iteration 20
 
-Status: note and plan, written on 2026-10-29 on branch `iteration20` (from `main` at `9615608`, the merge of #42), at the user's request; HTTPS added to it the same day, also at the user's request. Reviewed on 2026-10-29 by three independent reviewer agents (security; architecture, agreements, and feasibility; product, usability, and operations), their findings checked against the code, and reworked on 2026-10-30 with the decisions the user took that day (section 5; `commit-summaries/commit-summary-iteration20-plan-review-fixes.md`). No code changes. Sources: the user's requirements of 2026-10-29 (section 0); HealthyData `main` `edf0f0c` (ADR 0001 "Authentication, authorization and transport security", `docs/api/api-layer.md`, `docs/operations/pki.md`); WebArchi's [ADR-0015](adr/0015-access-to-healthydata.md), [ADR-0014](adr/0014-operations-api.md), [ADR-0007](adr/0007-rdf-mapping-of-models.md), the [HealthyData authentication plan](healthydata-authentication-plan.md) (W7 and section 4.9), and iteration 20 of the [development plan](development-plan.md). Workset 1 (2026-10-30) moved the worksets into the development plan's iteration 20 and recorded the decisions of section 5 in [ADR-0016](adr/0016-end-user-authentication-and-https.md).
+Status: note and plan, written on 2026-10-29 on branch `iteration20` (from `main` at `9615608`, the merge of #42), at the user's request; HTTPS added to it the same day, also at the user's request. Reviewed on 2026-10-29 by three independent reviewer agents (security; architecture, agreements, and feasibility; product, usability, and operations), their findings checked against the code, and reworked on 2026-10-30 with the decisions the user took that day (section 5; `commit-summaries/commit-summary-iteration20-plan-review-fixes.md`). No code changes. Sources: the user's requirements of 2026-10-29 (section 0); HealthyData `main` `edf0f0c` (ADR 0001 "Authentication, authorization and transport security", `docs/api/api-layer.md`, `docs/operations/pki.md`); WebArchi's [ADR-0015](adr/0015-access-to-healthydata.md), [ADR-0014](adr/0014-operations-api.md), [ADR-0007](adr/0007-rdf-mapping-of-models.md), the [HealthyData authentication plan](healthydata-authentication-plan.md) (W7 and section 4.9), and iteration 20 of the [development plan](development-plan.md). Workset 1 (2026-10-30) moved the worksets into the development plan's iteration 20 and recorded the decisions of section 5 in [ADR-0016](adr/0016-end-user-authentication-and-https.md). **Addition of 2026-11-02:** the e-mail address as the login, its verification, and one-time codes by mail (section 9, iteration 20c, ADR-0017).
 
 ## 0. Requirements (the user, 2026-10-29)
 
@@ -151,6 +151,7 @@ The web's nginx terminates TLS for the browser; the app-api stays plain HTTP beh
 - **The app-api** sets Fastify's `trustProxy` to exactly one hop, so `request.ip` is the address nginx saw and a client cannot choose the address the rate limiter counts; `X-Forwarded-Proto` is taken from that hop for the cookie.
 - **The host side:** the smoke suite, the GUI tests' global setup, the readiness check of `scripts/stack.mjs`, and the measurements reach the web at `https://localhost:5274` (`WEBARCHI_SMOKE_WEB_URL`) and verify its certificate against the stack's exported root through `trustStackRoot`, as they already do for HealthyData; the smoke suite adds one explicit step that checks the chain, the names, the redirect of a plain-HTTP request, and that no `Strict-Transport-Security` header comes from `localhost`. Playwright's Chromium does not read Node's trust store: the GUI tests run the browser with `ignoreHTTPSErrors: true` and leave the verification to that smoke step (decision 5.13). The app-api's own publication (`127.0.0.1:3201`, `3200`) stays plain HTTP for operators and scripts, which hold no cookie.
 - **Production** (iteration 22) uses the same `nginx.conf` and the same `/certs/` layout with the same ACME sidecar, or the organisation's CA, for the web host's name, with HSTS of a year, while the internal hops stay on the environment's step-ca, as section 4.9 of the HealthyData authentication plan lays out. Nothing in the web or the app-api knows which.
+- **Caddy on the host as the front door** (added on 2026-11-02, the brief `~/ops/acer-webhost/webarchi-brief.md` for the publication of this machine as the web host; decision O9 of the user's migration plan): Caddy terminates TLS for `webarchi-preview.synarch.nl` on 443 and passes the request on to `https://127.0.0.1:5273`, where nginx serves as before with the ACME sidecar's certificate, which Caddy verifies by the name. Docker's userland proxy brings Caddy's connections from `net-web`'s gateway, so nginx takes the client's address from `X-Forwarded-For` with its `real_ip` module, from the proxies of `WEBARCHI_WEB_TRUSTED_PROXY` only (the preview: the gateway `10.231.18.1`; the smoke stack: the web container's loopback, for its test; empty: none), the rightmost address that is none of them; the app-api's one trusted hop stays nginx. Without it, every client from outside would share one address in the login limits. Once the A record points at the public address, devices on the LAN also use `https://webarchi-preview.synarch.nl` on 443 through Caddy and the router's hairpin NAT; until then `:5273` works as before. The remaining risks are in `infra/docker/README.md`, "The web".
 - **Not changed:** the Vite development server (`pnpm dev`, `http://localhost:5272`, loopback only), the hop from nginx to the app-api, HealthyData's and PostgreSQL's TLS, and HealthyData's PKI pattern (no IP allow list is needed any more).
 
 ### 2.8 Stacks, scripts, tests, and the preview
@@ -259,6 +260,100 @@ Taken by the user on 2026-10-30, after the review of 2026-10-29; recorded in ADR
 - **Share links with permissions** (the plan's iteration 20 and 18): they need a token of their own on a view, after the roles exist; backlog, with the read-only share links of iteration 18.
 - **Per-user template collections** (the plan's iteration 20): backlog.
 - **A grant to everyone** (a model readable by every signed-in user without a grant per person): an option the user did not take at the rollout decision (5.10); backlog, if sharing by person turns out too laborious.
-- **Multi-factor authentication, a forgotten-password flow by e-mail, self-registration, an audit log screen, and a session list:** none of them asked for; the admin's passwords and "end sessions", the user's "sign out everywhere", and the reset switch cover the operational needs. HealthyData's audit line names the user with every write.
+- **Multi-factor authentication, a forgotten-password flow by e-mail, self-registration, an audit log screen, and a session list** (since the addition of section 9, a user who forgot the password signs in by code; resetting a forgotten password itself stays with an admin): none of them asked for; the admin's passwords and "end sessions", the user's "sign out everywhere", and the reset switch cover the operational needs. HealthyData's audit line names the user with every write.
 - **TLS between nginx and the app-api** (decision 5.14) and a TLS listener in the app-api itself: not needed while the two share a host.
 - **The provider's groups as levels** (20b): an option when a provider is chosen, not a requirement.
+
+## 9. Addition (2026-11-02): the e-mail address as the login, its verification, and one-time codes
+
+Added on 2026-11-02 at the user's request, after iteration 20 was merged and rolled out to the preview: "the e-mail address becomes the mandatory login; it must be verified; and a second way to sign in, with a one-time token sent by mail instead of the password". It is built as iteration 20c on the branch `email-login` from `main` at `bfccc11` (the merge of #46), with its own decision record ([ADR-0017](adr/0017-email-login-and-one-time-codes.md)). Sections 1 to 8 stay as they were decided; where this addition changes one of their decisions, it says so (decisions 9.1 to 9.12 below). The decisions marked "the agent's choice" were taken by the agent under the user's request to build it now, each with its reason, and stand until the user decides otherwise.
+
+### 9.1 Requirements (the user, 2026-11-02)
+
+1. Every user has an e-mail address, and the e-mail address is the login: the sign-in screen asks for it, not for a username.
+2. An address is verified before it is trusted: a user signs in only with an address that has been shown to reach them.
+3. Besides the password, a user can sign in with a one-time code that WebArchi sends to the address; the code replaces the password for that sign-in.
+
+### 9.2 What exists
+
+- `acc:email` is optional on `acc:User` (at most one literal), shown to admins only (decision 5.8); `acc:username` is the login, unique in lower case among the users that are not deleted; the bootstrap admin is `admin` without an e-mail; the smoke suite, the GUI tests, the scripts, and the web sign in by username.
+- WebArchi sends no mail at all (section 2.6: "there is no mail; an admin sets a password").
+- The login limits count per username and per client address in the app-api's memory (decision 5.7's neighbour, `rate-limit.ts`).
+
+### 9.3 Design
+
+**The data (OneDB, `acc:`).**
+
+- `acc:email` stays optional in the shapes, so that the existing users of the preview, who have none, keep the dataset valid when the new assets are installed (SHACL validates the whole graph, and a `sh:minCount 1` would refuse the installation). The app-api makes it mandatory: a user is created only with an address, and a user without one cannot sign in until an admin gives them one. The shape gains `sh:maxLength 320` and a pattern of one `@` with something on either side, as the app-api already checks.
+- New: `acc:emailVerifiedAt` (`xsd:dateTime`, at most one), set when the address is shown to reach the user, removed when the address changes. The vocabulary and the shapes are additive; the installer replaces the access assets as it does with every version.
+- The address is stored in lower case and unique among the users that are not deleted, under the registry's lock, as the username is today (`409 EmailTaken`). A deleted user's tombstone loses the address, so that it is free again and no personal address stays behind; the display name stays for the provenance.
+- `acc:username` is no longer asked, shown, or used to sign in (decision 9.1); the usernames already stored stay as data, so nothing is migrated, and the shape keeps it optional.
+
+**The one-time code** (decisions 9.3 to 9.6).
+
+- Six digits from a cryptographic random source, valid for ten minutes, for one sign-in; requesting a new code replaces the earlier one; five wrong entries void it. The app-api keeps codes in its memory as an HMAC of the code under the session key, never in OneDB: they are short-lived secrets, not domain data, and the login limits already live there (a restart voids the codes; several instances would need a shared store, iteration 22).
+- The mail carries the code and the web's address, and no sign-in link: a link that signs in would be a GET with a side effect (`AGENTS.md`), and mail scanners such as Microsoft's Safe Links open the links of a mail before the user does.
+- No account enumeration: `POST /api/session/code` answers `202` for every address of a valid form, the same way and in the same time; it sends a code only to the address of an enabled user that is not deleted, after it has answered.
+
+**Verification** (decision 9.4). An address counts as verified once a code sent to it has been entered: at a sign-in by code, or at the step that a sign-in by password asks for. A password sign-in with the right password and an unverified address answers `403 EmailNotVerified` and sends a code; the web then asks for that code, and the code completes the sign-in and verifies the address. An admin who changes a user's address makes it unverified again. The bootstrap admin's address comes from the stack's configuration and counts as verified (decision 9.9).
+
+**The password is optional** (decision 9.5). An admin creates a user with an address and, optionally, a password (typed or generated, as today); a user without a password signs in by code, and may set one after signing in ("Set Password..." asks for no current password when there is none).
+
+**Mail** (decisions 9.7 and 9.8). The app-api sends through SMTP (`nodemailer`, the established Node library without native parts), configured by `WEBARCHI_SMTP_URL` (`smtp://` with STARTTLS required, or `smtps://`, with host and port; `WEBARCHI_SMTP_ALLOW_PLAINTEXT` without credentials for Mailpit and development only, as the codes are sign-in secrets), `WEBARCHI_SMTP_USER` and `WEBARCHI_SMTP_PASSWORD_FILE` (a Docker secret), `WEBARCHI_MAIL_FROM`, and `WEBARCHI_PUBLIC_WEB_URL` (the address the mail names). Without a transport the app-api starts, a code request answers `503 MailUnavailable`, a password sign-in with an unverified address cannot be completed, and no user is created and no address changed, as a new address could never be verified; the web says so. The smoke stack runs Mailpit, an SMTP server that keeps the mail for the tests and answers them through its API on `127.0.0.1`; the development app-api uses it as it uses the smoke stack's HealthyData. The transports serve any installation, not only the preview: SMTP any provider with a relay (a transactional mail service, Google Workspace's SMTP relay, an own mail server), and Microsoft Graph a Microsoft 365 tenant, whose Exchange Online no longer takes SMTP with a password (`WEBARCHI_MAIL_GRAPH_TENANT_ID`, `WEBARCHI_MAIL_GRAPH_CLIENT_ID`, `WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE`, with `WEBARCHI_MAIL_FROM` as the mailbox that sends; the two exclude each other). A provider with only an API of its own would be one more transport behind the app-api's `Mailer` interface, which the routes alone use. The preview sends through the user's Microsoft 365 (decision 9.8, decided on 2026-11-02).
+
+**Routes** (the matrix of section 2.2 extended; every new route declares its requirement, as all do).
+
+| Route | Requirement | Answers |
+|-------|-------------|---------|
+| `POST /api/session` `{ email, password, bearer? }` | public | `200` the session; `401 InvalidCredentials`; `403 EmailNotVerified` (a code was sent); `429`; `503 MailUnavailable` (unverified, no transport) |
+| `POST /api/session/code` `{ email }` | public | `202` always for a valid form; `429` for the client's address; `503 MailUnavailable` |
+| `POST /api/session/code/verify` `{ email, code, bearer? }` | public | `200` the session, the address verified; `401 InvalidCode`; `429` |
+| `GET /api/session` | signed in | the user with `email`, `emailVerified`, `hasPassword` |
+| `POST /api/session/password` | signed in | `currentPassword` required only when the user has a password and the session did not begin with a code (`currentPasswordRequired`) |
+| `POST /api/users` `{ email, displayName, level, password?, mustChangePassword? }` | admin | `201`; `409 EmailTaken`; `503 MailUnavailable` without mail; the username is no longer taken |
+| `PATCH /api/users/:userId` | admin | the address may change (then unverified); `409 EmailTaken` |
+| `GET /api/users?query=` | signed in | the directory with the e-mail for everyone (decision 9.2), the verification for admins |
+
+**Limits** (decision 9.10). Code requests: twenty per client address and three per address in fifteen minutes, the client's counted first, and ten per address a day, refused with `429` and `Retry-After`; code entries: five per code, and the wrong ones count in the per-address limit of failed sign-ins, as wrong passwords do. The password sign-in's limits count per address instead of per username.
+
+**The web.** The sign-in screen asks for the e-mail address and the password, with "E-mail me a code instead"; the code step ("We sent a code to x. It is valid for ten minutes.") takes the six digits and offers "Send another code". A password sign-in that answers `EmailNotVerified` goes to the code step with that explanation. The administration shows the address and whether it is verified instead of the username; "New User..." asks for the address, the name, the level, and optionally a password; "Edit..." changes the address. The user's menu offers "Set Password..." to a user without one. The texts are the web's own.
+
+**The bootstrap admin and the existing users** (decision 9.9). `WEBARCHI_BOOTSTRAP_ADMIN_EMAIL` names the first admin's address: the first admin is created with it, and an existing `admin` without an address gets it at start, verified by configuration, as the operator who sets it controls the host; an admin who already holds it has it verified. The break-glass reset sets the password as before, for an admin only, and verifies the reset admin's address, so that it needs no mail. Other users without an address cannot sign in until an admin gives them one; they verify it at their first sign-in. The smoke stack's admin is `admin@webarchi-smoke.test`, a fixed, documented non-secret like its password; the role users of the suite get addresses under the same domain and verify them through Mailpit at their first sign-in.
+
+### 9.4 Decisions
+
+| # | Decision | Taken | Reason |
+|---|----------|-------|--------|
+| 9.1 | The e-mail address replaces the username as the login; the username is no longer asked, shown, or used, and the stored ones stay as data | The user's requirement; the handling of the stored usernames the agent's choice | No migration and no data loss; one identifier instead of two |
+| 9.2 | The directory shows the address to every signed-in user (changes decision 5.8) | The agent's choice | The address is the identifier that the username was, and sharing a model needs to tell people apart |
+| 9.3 | A six-digit code, ten minutes, one use, five tries, the latest replacing the earlier, for the address it was mailed to only | The agent's choice | The common form (NIST SP 800-63B's out-of-band secret); with ten codes per address a day, fifty guesses a day at most (about 1.8 % in a year of a persistent attack) |
+| 9.4 | Verified by a code entered from that address; a password sign-in with an unverified address asks for one | The agent's choice | One mechanism for both requirements; no separate verification link |
+| 9.5 | The password is optional per user; a session begun with a code sets a new one without the current one | The agent's choice | A user who signs in by code needs none; existing passwords keep working; the code proves the address as a reset link would |
+| 9.6 | The codes in the app-api's memory, as HMACs | The agent's choice | Short-lived secrets are not domain data; consistent with the login limits; iteration 22 revisits several instances |
+| 9.7 | Mail through SMTP with `nodemailer`; Mailpit for the smoke stack and development | The agent's choice | Every provider offers SMTP; tests read real mail |
+| 9.8 | The preview's mail provider: Microsoft 365 through Microsoft Graph, as a second transport beside SMTP | **The user (2026-11-02)** | The user's tenant for `synarch.nl`, whose SPF, DKIM, and DMARC already point at Microsoft 365; Exchange Online takes no SMTP with a password, so the app-api sends through Graph with an app registration's client credentials, scoped by Exchange Online's RBAC for Applications to one sender mailbox; the first admin is `info@synarch.nl` |
+| 9.9 | The bootstrap admin's address from the configuration, verified by it, also given to an existing `admin` without one | The agent's choice | No lockout when mail fails; the break-glass stays a host operation |
+| 9.10 | Limits per address and per client address; the password sign-in counted per address | The agent's choice | As section 2.5 counts per username |
+| 9.11 | No sign-in link in the mail | The agent's choice | GET has no side effects; mail scanners open links |
+| 9.12 | A tombstone loses the address | The agent's choice | The address is free again; no personal address stays after the deletion |
+
+### 9.5 Worksets (iteration 20c)
+
+| # | Workset | Contents |
+|---|---------|----------|
+| E1 | The addition and its record | This section, ADR-0017, the development plan's iteration 20c, `docs/todo.md` |
+| E2 | The vocabulary and the shapes | `acc:emailVerifiedAt`, the address's length and pattern, the core terms; the shape tests |
+| E3 | Mail | The SMTP transport and its configuration in the app-api, Mailpit in the smoke stack, the stack scripts and the secrets; unit tests with a transport that records |
+| E4 | The app-api | The sign-in by address, `EmailNotVerified`, the codes and their limits, the code routes, the users' routes with the address, the directory, the bootstrap address; unit and contract tests; the client regenerated |
+| E5 | The smoke suite and the scripts | The session helper and the role users by address, the code flows through Mailpit, enumeration, the limits, the new routes in the matrix; the web's fixtures re-recorded |
+| E6 | The web | The sign-in screen with the code step, the administration with the address, "Set Password..."; component tests and the Playwright flows (a code read from Mailpit) |
+| E7 | Close | The suites on a clean smoke stack, the pull request with its review; the preview rollout once the user has chosen the mail provider (9.8) |
+| E8 | The preview's mail | Microsoft Graph as a second transport (decision 9.8), the preview's settings and their Compose secret, the setup in Microsoft 365; added on 2026-11-02 |
+
+### 9.6 Risks
+
+- **Mail that does not arrive** (a provider's outage, a spam filter) stops code sign-ins and the verification of new addresses; verified users with a password are not affected, and the bootstrap admin never depends on mail. SPF and DKIM for the sending domain belong to the preview's rollout.
+- **One app-api instance holds the codes.** A restart voids them (the user requests another); several instances need a shared store (iteration 22).
+- **The existing preview users** without an address cannot sign in after the rollout until an admin gives them one; the bootstrap admin gets its address from the configuration at the first start. Checked read-only on 2026-11-02: the preview holds `admin`, `adminjip` with an address in lower case, not verified yet (its first sign-in asks for a code, so it needs the mail provider; set as `ADMIN_EMAIL`, an admin's address is verified by configuration instead), and `demo` without an address.
+- **Codes asked by someone else.** Anyone may ask codes for a known address; each voids the one before, and three make the limit refuse the user's own requests for up to fifteen minutes. The newest mail's code stays valid, so the user is delayed rather than locked out; the mails show the attempt.
+- **A mailbox that is compromised** now also opens WebArchi for a user who signs in by code; a password does not protect such a user. This is the trade-off the user asked for; multi-factor authentication remains out of scope (section 8).

@@ -133,7 +133,7 @@ describe('the roles in the library', () => {
         .getAllByRole('row')
         .slice(1)
         .map((row) => within(row).getByRole('rowheader').textContent),
-    ).toEqual(['Administrator (admin)', 'Mila Jansen (mila)']);
+    ).toEqual(['Administrator (admin@webarchi-smoke.test)', 'Mila Jansen (mila@example.org)']);
     expect(
       within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Role of Mila Jansen' })
         .value,
@@ -182,7 +182,7 @@ describe('the roles in the library', () => {
       within(matches)
         .getAllByRole('option')
         .map((option) => option.textContent),
-    ).toEqual(['Noor de Vries (noor)']);
+    ).toEqual(['Noor de Vries (noor@example.org)']);
     fireEvent.click(within(matches).getByRole('option', { name: 'Choose Noor de Vries' }));
     fireEvent.change(
       within(dialog).getByRole('combobox', { name: 'Give Noor de Vries the role' }),

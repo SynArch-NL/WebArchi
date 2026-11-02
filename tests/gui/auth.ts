@@ -10,8 +10,11 @@ import { fileURLToPath } from 'node:url';
 export const WEB_URL = process.env.WEBARCHI_SMOKE_WEB_URL ?? 'https://localhost:5274';
 export const WEB_ORIGIN = new URL(WEB_URL).origin;
 
-/** The smoke stack's first admin (`SMOKE_ADMIN_USERNAME`, `SMOKE_ADMIN_PASSWORD`). */
-export const SMOKE_ADMIN = { username: 'admin', password: 'webarchi-smoke-admin-not-secret' };
+/** The smoke stack's first admin (`SMOKE_ADMIN_EMAIL`, `SMOKE_ADMIN_PASSWORD`), verified by configuration. */
+export const SMOKE_ADMIN = {
+  email: 'admin@webarchi-smoke.test',
+  password: 'webarchi-smoke-admin-not-secret',
+};
 
 /** The storage state with the admin's session cookie, written by the global setup. */
 export const ADMIN_STORAGE_STATE = fileURLToPath(

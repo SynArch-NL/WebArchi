@@ -59,6 +59,7 @@ export const ACC_TERMS = {
   username: accIri('username'),
   displayName: accIri('displayName'),
   email: accIri('email'),
+  emailVerifiedAt: accIri('emailVerifiedAt'),
   level: accIri('level'),
   enabled: accIri('enabled'),
   credentialVersion: accIri('credentialVersion'),
