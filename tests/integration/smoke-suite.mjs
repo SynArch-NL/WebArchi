@@ -6,6 +6,7 @@
 //
 //   pnpm stack:test:up && pnpm smoke:integration && pnpm stack:test:down
 
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -79,7 +80,7 @@ import {
 } from '../../scripts/lib/app-api-secrets.mjs';
 import { anonymous, installSession } from '../../scripts/lib/app-api-session.mjs';
 import { codeFor, mailMark, mailsTo } from '../../scripts/lib/mailpit.mjs';
-import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
+import { REPO_ROOT, checkStack, serviceContainer } from '../../scripts/lib/healthydata.mjs';
 import {
   OPENAPI_SNAPSHOT_PATH,
   compareSnapshots,
@@ -1133,6 +1134,82 @@ await step('web sends no Strict-Transport-Security from localhost', async () => 
     'the proxied /api answer sends Strict-Transport-Security',
   );
 });
+
+// The client's address behind a proxy (the brief of 2026-11-02 for Caddy on the host; infra/docker/
+// README.md, "The web"): nginx takes X-Forwarded-For only on a connection from a trusted proxy, and
+// then the rightmost address that is none of them. The smoke stack trusts the web container's own
+// loopback; the host's connections come from net-web's gateway, as a LAN client's would on the
+// preview. What the app-api saw is in its request log (Fastify's `req.remoteAddress`, the address
+// that its trusted proxy, nginx, handed on).
+await step(
+  'web takes the client address from the X-Forwarded-For of a trusted proxy only',
+  async () => {
+    const web = serviceContainer('test', 'web');
+    const appApi = serviceContainer('test', 'app-api');
+    assert(web !== null && appApi !== null, 'the smoke stack runs no web or no app-api');
+    const since = new Date(Date.now() - 2_000).toISOString();
+    const probe = `xff-${Date.now().toString(36)}`;
+    const outside = await fetch(`${WEB_URL}/api/health?probe=${probe}-outside`, {
+      headers: { 'x-forwarded-for': '203.0.113.9' },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(outside.ok, `the request from the host answered HTTP ${outside.status}`);
+    const inside = execFileSync(
+      'docker',
+      [
+        'exec',
+        web,
+        'curl',
+        '--silent',
+        '--insecure',
+        '--output',
+        '/dev/null',
+        '--write-out',
+        '%{http_code}',
+        '--header',
+        'X-Forwarded-For: 198.51.100.7, 203.0.113.10',
+        `https://127.0.0.1/api/health?probe=${probe}-inside`,
+      ],
+      { encoding: 'utf8', timeout: 30_000 },
+    ).trim();
+    assert(inside === '200', `the request through the web's loopback answered HTTP ${inside}`);
+    /** The address the app-api logged for the probe's request, once its log has it. */
+    const seen = async (suffix) => {
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        const log = execFileSync('docker', ['logs', '--since', since, appApi], {
+          encoding: 'utf8',
+          maxBuffer: 64 * 1024 * 1024,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        for (const line of log.split('\n')) {
+          if (line.includes(`probe=${probe}-${suffix}`)) {
+            try {
+              const address = JSON.parse(line).req?.remoteAddress;
+              if (typeof address === 'string') {
+                return address;
+              }
+            } catch {
+              // Not a JSON line of the request.
+            }
+          }
+        }
+        if (Date.now() > deadline) {
+          throw new Error(`the app-api's log has no request of ${probe}-${suffix}`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    };
+    const fromHost = await seen('outside');
+    const fromProxy = await seen('inside');
+    assert(fromHost !== '203.0.113.9', 'a forged X-Forwarded-For from the host counted');
+    assert(
+      fromProxy === '203.0.113.10',
+      `through the trusted loopback the app-api saw ${fromProxy}, not 203.0.113.10`,
+    );
+    return `from the host ${fromHost}, the forged 203.0.113.9 ignored; through the trusted loopback 203.0.113.10, the 198.51.100.7 before it ignored`;
+  },
+);
 
 // The views load the images of a model through the web's own origin.
 await step('web proxies an image of a model with its type and headers', async () => {

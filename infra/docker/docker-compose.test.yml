@@ -588,6 +588,11 @@ services:
         condition: service_healthy
     environment:
       WEBARCHI_WEB_HSTS_HOST: ''
+      # The web container's own loopback only, which no client reaches: the smoke suite's probe
+      # sends through it with a forged X-Forwarded-For that counts, and from the host, whose
+      # connections come from net-web's gateway, with one that nginx ignores (infra/docker/README.md,
+      # "The web"; the preview trusts its gateway, behind Caddy on the host).
+      WEBARCHI_WEB_TRUSTED_PROXY: 127.0.0.1
     volumes:
       - web_certs:/certs:ro
     networks:

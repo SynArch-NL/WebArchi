@@ -583,6 +583,14 @@ services:
         condition: service_healthy
     environment:
       WEBARCHI_WEB_HSTS_HOST: ${WEBARCHI_PREVIEW_WEB_NAME:?start via pnpm stack:preview:update}
+      # Caddy on the host is the front door for the public name (the brief of 2026-11-02) and
+      # reaches the published port through Docker's userland proxy, so its connections come from
+      # net-web's gateway, the first address of the subnet below; nginx takes the client's address
+      # from Caddy's X-Forwarded-For on those only. A client on the LAN that reaches the port
+      # directly comes in through Docker's DNAT with its own address, which is not trusted. Every
+      # local process that reaches 127.0.0.1:5273 comes from the gateway too (infra/docker/README.md,
+      # "The web").
+      WEBARCHI_WEB_TRUSTED_PROXY: 10.231.18.1
     volumes:
       - web_certs:/certs:ro
     networks:
