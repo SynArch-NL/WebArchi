@@ -2,11 +2,12 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-11-01
+Last updated: 2026-11-02
 
 ## Current
 
-- **Workset:** the preview rollout of iteration 20 (`commit-summary-iteration20-preview-rollout.md`), done on 2026-11-01 on `preview-rollout-20`: one rollout for pull requests A and B; the preview serves `https://webarchi-preview.synarch.nl:5273` with a Let's Encrypt certificate (DNS-01 delegated to deSEC; the zone `synarch.nl` at INWX since 2026-11-01), needs a login, holds the first admin `admin` and an owner grant of `admin` on each of the four models, and runs HealthyData `7a96e79`; the dataset grew by the 370 access triples only. The rehearsal found lego's two-minute wait too short for deSEC's second nameserver (ten minutes now), and production's first attempt failed Let's Encrypt's validation from another vantage point once, which the sidecar now retries after five minutes instead of at once; its review (pull request #46) found the ACME test's check for leftover processes counting the preview's own sidecar on the same machine, which would have failed CI here
+- **Workset:** E1 of iteration 20c, the e-mail address as the login and one-time codes (the user's request of 2026-11-02; `commit-summary-iteration20c-plan.md`), on the branch `email-login` from `main` at `bfccc11`: section 9 of the end-user authentication plan, ADR-0017, the development plan's iteration 20c. Next: E2, the vocabulary and the shapes
+- **Earlier workset:** the preview rollout of iteration 20 (`commit-summary-iteration20-preview-rollout.md`), done on 2026-11-01 on `preview-rollout-20`: one rollout for pull requests A and B; the preview serves `https://webarchi-preview.synarch.nl:5273` with a Let's Encrypt certificate (DNS-01 delegated to deSEC; the zone `synarch.nl` at INWX since 2026-11-01), needs a login, holds the first admin `admin` and an owner grant of `admin` on each of the four models, and runs HealthyData `7a96e79`; the dataset grew by the 370 access triples only. The rehearsal found lego's two-minute wait too short for deSEC's second nameserver (ten minutes now), and production's first attempt failed Let's Encrypt's validation from another vantage point once, which the sidecar now retries after five minutes instead of at once; its review (pull request #46) found the ACME test's check for leftover processes counting the preview's own sidecar on the same machine, which would have failed CI here
 - **Earlier workset:** 10 of iteration 20, acceptance and close (`commit-summary-iteration20-acceptance.md`, `commit-summary-iteration20-acceptance-review-fixes.md`), merged through pull request C (#45, `3c203dd`) on 2026-10-31
 - **Earlier workset:** the review fixes of pull request B (#44; `commit-summary-iteration20-review-fixes.md`), done on 2026-10-31: the independent review found fifteen findings, none refuted by the verifying agent, all fixed in one commit (5608915), the stack run green (135 smoke steps, 111 GUI tests), the pull request merged through GitHub with green CI at 16:40 (`cd88ade`); `iteration20` follows `main` since
 - **Earlier workset:** 9 of iteration 20, the GUI slice `admin-users` (`commit-summary-iteration20-admin-users.md`), built on 2026-10-31: `#/admin/users` for admins with the table of users and the tombstones on request, "New User..." with a typed or a generated password shown once, "Edit...", "Set Password...", "End Sessions", Delete with the confirmation that names the owned models, and "Clean Up Grants"; four component tests and two GUI flows. The stack run (HealthyData `7a96e79`): 135 of 135 smoke steps, 111 of 111 GUI tests. Pull request B opens with it
@@ -33,6 +34,20 @@ Last updated: 2026-11-01
 - **Preview:** install profile `demo` (Archisurance), kept in `.cache/preview-install-profile` since 2026-10-19; its web is reachable on the local network since 2026-10-15, at the user's request (`commit-summary-preview-on-lan.md`), as `https://webarchi-preview.synarch.nl:5273` once pull request A is merged and rolled out (ADR-0016; until then `http://<machine-ip>:5273`)
 
 Iteration 16 is merged through pull request [#20](https://github.com/SynArch-NL/WebArchi/pull/20) (`8dccc59`), with green CI, by the user. Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration16-*.md`.
+
+## Worksets of iteration 20c
+
+The plan: [end-user-authentication-plan.md](end-user-authentication-plan.md), section 9; ADR-0017. One pull request at the end.
+
+| # | Workset | Status | Commit summary |
+|---|---------|--------|----------------|
+| E1 | The addition and its record: section 9 of the plan, ADR-0017, the development plan | built | `commit-summary-iteration20c-plan.md` |
+| E2 | The vocabulary and the shapes: `acc:emailVerifiedAt`, the address's form | planned | |
+| E3 | Mail: SMTP in the app-api, Mailpit in the smoke stack | planned | |
+| E4 | The app-api: sign-in by address, verification, codes, the users' routes | planned | |
+| E5 | The smoke suite and the scripts by address, the code flows through Mailpit | planned | |
+| E6 | The web: the sign-in with the code step, the administration with the address | planned | |
+| E7 | Close: the suites, the pull request and its review; the preview rollout once the mail provider is chosen | planned | |
 
 ## Worksets of iteration 20
 
@@ -95,7 +110,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Waiting for the user
 
-- **The first login on the preview** (2026-11-01): sign in at `https://webarchi-preview.synarch.nl:5273` as `admin` with the password in `.cache/preview-admin-password` (read it on the machine; it is used only while no other user exists), change it, create a second admin, and share or hand over the models in "Access...".
+- **The preview's mail provider** (iteration 20c, decision 9.8): an SMTP relay of a transactional provider (with its SPF and DKIM records at INWX) or Microsoft 365 through an app registration (Microsoft 365 no longer accepts SMTP with a password); the credentials go in a file under `.cache/` like the DNS credentials. Needed before 20c reaches the preview, not for building it.
 - **A DHCP reservation for `192.168.178.60`** on the router (EdgeRouter: a static mapping of the machine's MAC address), so that the A record of `webarchi-preview` stays right.
 - **The old DS record of STRATO** (key 39892) at SIDN goes in a few days, once no resolver remembers STRATO's nameservers: INWX may remove it, else INWX's support on request (not with "delete all keys", which removes INWX's key too). The agent can check it in public DNS.
 - **Optional: a CAA record** `webarchi-preview CAA 0 issue "letsencrypt.org;accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/3942039232"` at INWX, which binds issuance for the name to the preview's Let's Encrypt account.
@@ -114,7 +129,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-Iteration 20 is done: pull requests A (#43), B (#44), and C (#45) are merged, and the preview runs it since 2026-11-01 (`commit-summary-iteration20-preview-rollout.md`). Open: the rollout's pull request on `preview-rollout-20` (the ACME sidecar's propagation wait and the documents on INWX) with its review; the user's first login on the preview and the steps under "Waiting for the user". After that, the user chooses iteration 20b (single sign-on) or the second shell. Two load-sensitive tests are candidates for a `test:` fix, both passing alone: `apps/web/test/views.test.tsx` (failed once in pull request A's CI while the agent ran the app-api suite alongside) and `apps/app-api/test/healthydata-client.test.ts` (its test that both calls of the health probe share one deadline timed out at 5 s in pull request C's checks job on 2026-10-31, a documents-only change, while that job took 33 minutes instead of 13 on a loaded runner).
+Iteration 20c on `email-login` (the user's request of 2026-11-02): E2, the vocabulary and the shapes, then E3 to E7 as section 9.5 of the end-user authentication plan lists them, in one pull request. The preview gets 20c once the user has chosen the mail provider ("Waiting for the user"). Still open from iteration 20: the user's DHCP reservation, the optional CAA record, and the check of STRATO's old DS record in a few days. Two load-sensitive tests are candidates for a `test:` fix, both passing alone: `apps/web/test/views.test.tsx` (failed once in pull request A's CI while the agent ran the app-api suite alongside) and `apps/app-api/test/healthydata-client.test.ts` (its test that both calls of the health probe share one deadline timed out at 5 s in pull request C's checks job on 2026-10-31, while that job took 33 minutes instead of 13 on a loaded runner).
 
 ## Decisions taken
 
