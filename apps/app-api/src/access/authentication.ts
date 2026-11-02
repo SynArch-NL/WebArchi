@@ -29,6 +29,8 @@ export const SESSION_HEADER = 'x-webarchi-session';
 export interface Session {
   readonly user: User;
   readonly mustChangePassword: boolean;
+  /** Whether the user has a password; one who signs in by code only has none (ADR-0017). */
+  readonly hasPassword: boolean;
   readonly claims: SessionClaims;
   readonly carrier: 'cookie' | 'bearer';
 }
@@ -51,6 +53,7 @@ export interface AuthenticationOptions {
 interface CachedUser {
   readonly user: User | undefined;
   readonly mustChangePassword: boolean;
+  readonly hasPassword: boolean;
   readonly until: number;
 }
 
@@ -92,6 +95,7 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     const entry: CachedUser = {
       user,
       mustChangePassword: credential?.mustChangePassword ?? false,
+      hasPassword: credential !== undefined,
       until: at + USER_CACHE_SECONDS,
     };
     cache.set(userId, entry);
@@ -149,7 +153,7 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
         );
         return;
       }
-      const { user, mustChangePassword } = await cachedUser(verified.claims.userId);
+      const { user, mustChangePassword, hasPassword } = await cachedUser(verified.claims.userId);
       if (
         user === undefined ||
         user.deletedAt !== undefined ||
@@ -186,6 +190,7 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
       request.session = {
         user,
         mustChangePassword,
+        hasPassword,
         claims: verified.claims,
         carrier: found.carrier,
       };

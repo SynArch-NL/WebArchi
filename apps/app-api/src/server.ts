@@ -8,7 +8,14 @@ import { createAuthentication } from './access/authentication.ts';
 import { createAuthorization } from './access/authorization.ts';
 import { createGrantStore } from './access/grants.ts';
 import { bootstrapAccess, shouldRetryBootstrap } from './access/bootstrap.ts';
-import { createLoginLimiter } from './access/rate-limit.ts';
+import {
+  CODE_REQUESTS_PER_ADDRESS,
+  CODE_REQUESTS_PER_CLIENT,
+  CODE_REQUEST_WINDOW_SECONDS,
+  createLoginLimiter,
+  createRequestLimiter,
+} from './access/rate-limit.ts';
+import { createCodeStore } from './access/codes.ts';
 import {
   hasNotSecretKey,
   parseSessionKeys,
@@ -140,6 +147,11 @@ const app = await buildApp({
       keys: sessionKeys,
       limiter: createLoginLimiter(),
       mailer,
+      codes: createCodeStore({ key: sessionKeys.current }),
+      codeRequests: {
+        perAddress: createRequestLimiter(CODE_REQUESTS_PER_ADDRESS, CODE_REQUEST_WINDOW_SECONDS),
+        perClient: createRequestLimiter(CODE_REQUESTS_PER_CLIENT, CODE_REQUEST_WINDOW_SECONDS),
+      },
     },
     users: { store: accessStore, authentication },
     baseIri: config.semanticBaseIri,
@@ -202,6 +214,7 @@ async function bootstrapUntilDone(): Promise<void> {
       grants,
       systemActor: config.systemActor,
       passwordFile: config.bootstrapAdminPasswordFile,
+      email: config.bootstrapAdminEmail,
       reset: config.bootstrapAdminReset,
       mustChangePassword: config.bootstrapAdminMustChangePassword,
       log: app.log,

@@ -131,3 +131,39 @@ export function createLoginLimiter(): LoginLimiter {
     },
   };
 }
+
+/**
+ * The limits on code requests (ADR-0017): per address and per client address, a number of requests
+ * in a window; a request beyond it waits until the oldest one leaves the window.
+ */
+export const CODE_REQUESTS_PER_ADDRESS = 3;
+export const CODE_REQUESTS_PER_CLIENT = 20;
+export const CODE_REQUEST_WINDOW_SECONDS = 15 * 60;
+
+export interface RequestLimiter {
+  /** Takes a request: 0 when it may go ahead (and it is counted), else the seconds to wait. */
+  take(key: string, nowSeconds: number): number;
+}
+
+export function createRequestLimiter(limit: number, windowSeconds: number): RequestLimiter {
+  const requests = new Map<string, number[]>();
+  return {
+    take(key, nowSeconds) {
+      for (const [other, times] of requests) {
+        const kept = times.filter((at) => at > nowSeconds - windowSeconds);
+        if (kept.length === 0) {
+          requests.delete(other);
+        } else {
+          requests.set(other, kept);
+        }
+      }
+      const times = requests.get(key) ?? [];
+      if (times.length >= limit) {
+        const oldest = times[0] ?? nowSeconds;
+        return Math.max(1, oldest + windowSeconds - nowSeconds);
+      }
+      requests.set(key, [...times, nowSeconds]);
+      return 0;
+    },
+  };
+}

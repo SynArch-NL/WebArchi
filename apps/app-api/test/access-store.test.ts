@@ -1,5 +1,5 @@
 // The access store over HealthyData in memory (ADR-0016): the registry created once, users with
-// their credentials, the username unique also when two creates race, and the credential version
+// their credentials, the address unique also when two creates race, and the credential version
 // that a password change, ending the sessions, and disabling raise.
 
 import { ACC_TERMS, registryIri, userIri } from '@webarchi/core';
@@ -47,7 +47,7 @@ function storeOver(memoryOptions: MemoryHealthyDataOptions = {}): {
 }
 
 const NEW_USER = {
-  username: 'Jip',
+  email: 'Jip@Example.org',
   displayName: 'Jip',
   level: 'user' as const,
   passwordHash: 'scrypt$131072$8$1$c2FsdA$aGFzaA',
@@ -74,14 +74,13 @@ describe('the access store', () => {
     await expect(store.createUser(NEW_USER, SYSTEM)).rejects.toThrow(/registry/);
   });
 
-  it('stores a user with its credential, in lower case, and reads it back by ID and by username', async () => {
+  it('stores a user with its credential and its address in lower case, and reads it back by ID and by address', async () => {
     const { store } = storeOver();
     await store.ensureRegistry(SYSTEM);
-    const created = await store.createUser({ ...NEW_USER, email: 'jip@example.org' }, SYSTEM);
+    const created = await store.createUser(NEW_USER, SYSTEM);
     expect(created).toEqual({
       id: '0f8fad5b-d9cb-469f-a165-708677289501',
       iri: userIri(BASE_IRI, '0f8fad5b-d9cb-469f-a165-708677289501'),
-      username: 'jip',
       displayName: 'Jip',
       email: 'jip@example.org',
       level: 'user',
@@ -91,8 +90,8 @@ describe('the access store', () => {
       createdBy: SYSTEM,
     });
     expect(await store.userById(created.id)).toEqual(created);
-    expect(await store.userByUsername('JIP')).toEqual(created);
-    expect(await store.userByUsername('nobody')).toBeUndefined();
+    expect(await store.userByEmail(' JIP@example.ORG ')).toEqual(created);
+    expect(await store.userByEmail('nobody@example.org')).toBeUndefined();
     expect(await store.userById('7c9e6679-7425-40de-944b-e07fc1f90ae7')).toBeUndefined();
     expect(await store.credentialOf(created)).toEqual({
       passwordHash: NEW_USER.passwordHash,
@@ -100,23 +99,33 @@ describe('the access store', () => {
       passwordChangedAt: NOW.toISOString(),
     });
     expect(await store.hasUsers()).toBe(true);
-    expect((await store.listUsers()).map((user) => user.username)).toEqual(['jip']);
+    expect((await store.listUsers()).map((user) => user.email)).toEqual(['jip@example.org']);
+    // The address is unverified until a code sent to it is entered; the first admin's counts at once.
+    expect(created.emailVerifiedAt).toBeUndefined();
+    const verified = await store.markEmailVerified(created.id, created.iri);
+    expect(verified.emailVerifiedAt).toBe(NOW.toISOString());
+    expect(await store.markEmailVerified(created.id, created.iri)).toEqual(verified);
+    const admin = await store.createUser(
+      { ...NEW_USER, email: 'admin@example.org', emailVerified: true },
+      SYSTEM,
+    );
+    expect(admin.emailVerifiedAt).toBe(NOW.toISOString());
   });
 
-  it('refuses a username that another user has, in any case', async () => {
+  it('refuses an address that another user has, in any case', async () => {
     const { store } = storeOver();
     await store.ensureRegistry(SYSTEM);
     await store.createUser(NEW_USER, SYSTEM);
     await expect(
-      store.createUser({ ...NEW_USER, username: ' jIp ' }, SYSTEM),
+      store.createUser({ ...NEW_USER, email: ' jIp@EXAMPLE.org ' }, SYSTEM),
     ).rejects.toMatchObject({
-      code: 'UsernameTaken',
+      code: 'EmailTaken',
     });
     expect((await store.listUsers()).length).toBe(1);
   });
 
-  it('refuses the username when a competing create stored it between the read and the dry run', async () => {
-    // Another instance stores the same username after this one's uniqueness read: its dry run
+  it('refuses the address when a competing create stored it between the read and the dry run', async () => {
+    // Another instance stores the same address after this one's uniqueness read: its dry run
     // meets the replaced registry (409), the change is built again, and the read then finds it.
     const race: { competitor: AccessStore | undefined; done: boolean } = {
       competitor: undefined,
@@ -151,7 +160,7 @@ describe('the access store', () => {
       newId: () => '7c9e6679-7425-40de-944b-e07fc1f90ae7',
     });
     await expect(store.createUser(NEW_USER, SYSTEM)).rejects.toMatchObject({
-      code: 'UsernameTaken',
+      code: 'EmailTaken',
     });
     const users = await store.listUsers();
     expect(users.map((user) => user.displayName)).toEqual(['The other Jip']);
@@ -189,23 +198,46 @@ describe('the access store', () => {
     expect(await store.userById(created.id)).toMatchObject({ credentialVersion: 3, enabled: true });
   });
 
-  it('changes a user, deletes one as a tombstone that frees the username, and keeps the last enabled admin', async () => {
+  it('changes a user, deletes one as a tombstone that frees the address, and keeps the last enabled admin', async () => {
     const { store } = storeOver();
     await store.ensureRegistry(SYSTEM);
-    const root = await store.createUser({ ...NEW_USER, username: 'root', level: 'admin' }, SYSTEM);
-    const jip = await store.createUser({ ...NEW_USER, email: 'jip@example.org' }, SYSTEM);
+    const root = await store.createUser(
+      { ...NEW_USER, email: 'root@example.org', displayName: 'Root', level: 'admin' },
+      SYSTEM,
+    );
+    const jip = await store.markEmailVerified(
+      (await store.createUser(NEW_USER, SYSTEM)).id,
+      SYSTEM,
+    );
 
     const changed = await store.updateUser(
       jip.id,
-      { displayName: 'Jip F.', email: null, level: 'model-admin' },
+      { displayName: 'Jip F.', level: 'model-admin' },
       root.iri,
     );
     expect(changed).toMatchObject({
       displayName: 'Jip F.',
+      email: 'jip@example.org',
+      emailVerifiedAt: NOW.toISOString(),
       level: 'model-admin',
       credentialVersion: 0,
     });
-    expect(changed.email).toBeUndefined();
+    // A new address is unverified and must be free; the same address keeps its verification.
+    await expect(
+      store.updateUser(jip.id, { email: 'ROOT@example.org' }, root.iri),
+    ).rejects.toMatchObject({ code: 'EmailTaken' });
+    const moved = await store.updateUser(jip.id, { email: 'Jip.F@Example.org' }, root.iri);
+    expect(moved.email).toBe('jip.f@example.org');
+    expect(moved.emailVerifiedAt).toBeUndefined();
+    expect((await store.updateUser(jip.id, { email: 'jip.f@example.org' }, root.iri)).email).toBe(
+      'jip.f@example.org',
+    );
+    // The first admin's address, verified by configuration.
+    const given = await store.setVerifiedEmail(jip.id, 'jip@example.org', SYSTEM);
+    expect(given).toMatchObject({ email: 'jip@example.org', emailVerifiedAt: NOW.toISOString() });
+    await expect(store.setVerifiedEmail(jip.id, 'root@example.org', SYSTEM)).rejects.toMatchObject({
+      code: 'EmailTaken',
+    });
     expect(await store.updateUser(jip.id, { enabled: false }, root.iri)).toMatchObject({
       enabled: false,
       credentialVersion: 1,
@@ -226,28 +258,27 @@ describe('the access store', () => {
     await store.updateUser(jip.id, { level: 'admin' }, root.iri);
     expect((await store.updateUser(root.id, { level: 'user' }, jip.iri)).level).toBe('user');
 
-    // The tombstone: the credential gone, the names kept, the username free again.
+    // The tombstone: the credential and the address gone, the name kept, the address free again.
     const gone = await store.deleteUser(root.id, jip.iri);
     expect(gone).toMatchObject({
-      username: 'root',
-      displayName: 'Jip',
+      displayName: 'Root',
       enabled: false,
       credentialVersion: 1,
       deletedAt: NOW.toISOString(),
     });
+    expect(gone.email).toBeUndefined();
     expect(await store.credentialOf(gone)).toBeUndefined();
-    expect(await store.userByUsername('root')).toBeUndefined();
+    expect(await store.userByEmail('root@example.org')).toBeUndefined();
     expect(await store.userById(root.id)).toEqual(gone);
-    expect((await store.listUsers()).map((user) => user.username)).toEqual(['jip']);
-    expect((await store.listUsers({ includeDeleted: true })).map((user) => user.username)).toEqual([
-      'jip',
-      'root',
-    ]);
+    expect((await store.listUsers()).map((user) => user.email)).toEqual(['jip@example.org']);
+    expect(
+      (await store.listUsers({ includeDeleted: true })).map((user) => user.displayName),
+    ).toEqual(['Jip F.', 'Root']);
     expect(await store.deleteUser(root.id, jip.iri)).toEqual(gone);
     await expect(store.updateUser(root.id, { displayName: 'Back' }, jip.iri)).rejects.toMatchObject(
       { code: 'UserNotFound' },
     );
-    const again = await store.createUser({ ...NEW_USER, username: 'root' }, jip.iri);
+    const again = await store.createUser({ ...NEW_USER, email: 'root@example.org' }, jip.iri);
     expect(again.id).not.toBe(root.id);
     await expect(
       store.updateUser('7c9e6679-7425-40de-944b-e07fc1f90ae7', { displayName: 'x' }, SYSTEM),
@@ -267,7 +298,7 @@ describe('the access store', () => {
 });
 
 describe('the registry lock before the reads it protects (the review of pull request B)', () => {
-  it('refuses the username when a competing create lands between the registry read and the uniqueness read', async () => {
+  it('refuses the address when a competing create lands between the registry read and the uniqueness read', async () => {
     // The competitor commits while this instance reads the registry, before its uniqueness read:
     // the registry this instance read is replaced, so its dry run meets a 409, the change is built
     // again, and the uniqueness read then finds the competitor's user. Read in the other order, the
@@ -309,7 +340,7 @@ describe('the registry lock before the reads it protects (the review of pull req
       newId: () => '7c9e6679-7425-40de-944b-e07fc1f90ae8',
     });
     await expect(store.createUser(NEW_USER, SYSTEM)).rejects.toMatchObject({
-      code: 'UsernameTaken',
+      code: 'EmailTaken',
     });
     expect(race.done).toBe(true);
     expect((await store.listUsers()).map((user) => user.displayName)).toEqual(['The other Jip']);

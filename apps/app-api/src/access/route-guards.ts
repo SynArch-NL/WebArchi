@@ -21,7 +21,6 @@ export function sessionOf(request: FastifyRequest): Session {
 export const ACCESS_ERROR_STATUS: Readonly<
   Record<AccessError['code'], 400 | 404 | 409 | 500 | 503>
 > = {
-  UsernameTaken: 409,
   EmailTaken: 409,
   MailUnavailable: 503,
   UserNotFound: 404,

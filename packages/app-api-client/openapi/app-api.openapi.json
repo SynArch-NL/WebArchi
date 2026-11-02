@@ -2826,7 +2826,7 @@
                 "schema": {
                   "properties": {
                     "items": {
-                      "description": "The grants on the model, by username.",
+                      "description": "The grants on the model, by address.",
                       "items": {
                         "description": "A grant on the model, with the user it names.",
                         "properties": {
@@ -2846,9 +2846,12 @@
                           "user": {
                             "properties": {
                               "displayName": { "type": "string" },
+                              "email": {
+                                "description": "The address the user signs in with.",
+                                "type": "string"
+                              },
                               "id": { "type": "string" },
-                              "iri": { "type": "string" },
-                              "username": { "type": "string" }
+                              "iri": { "type": "string" }
                             },
                             "required": ["id", "iri", "displayName"],
                             "type": "object"
@@ -3181,9 +3184,12 @@
                     "user": {
                       "properties": {
                         "displayName": { "type": "string" },
+                        "email": {
+                          "description": "The address the user signs in with.",
+                          "type": "string"
+                        },
                         "id": { "type": "string" },
-                        "iri": { "type": "string" },
-                        "username": { "type": "string" }
+                        "iri": { "type": "string" }
                       },
                       "required": ["id", "iri", "displayName"],
                       "type": "object"
@@ -25872,6 +25878,18 @@
                     "user": {
                       "properties": {
                         "displayName": { "type": "string" },
+                        "email": {
+                          "description": "The address the user signs in with.",
+                          "type": "string"
+                        },
+                        "emailVerified": {
+                          "description": "Whether a code sent to the address has been entered (ADR-0017).",
+                          "type": "boolean"
+                        },
+                        "hasPassword": {
+                          "description": "Whether the user has a password; one without signs in by code.",
+                          "type": "boolean"
+                        },
                         "id": { "type": "string" },
                         "iri": {
                           "description": "The actor of the provenance and of x-on-behalf-of.",
@@ -25887,10 +25905,17 @@
                         "mustChangePassword": {
                           "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
                           "type": "boolean"
-                        },
-                        "username": { "type": "string" }
+                        }
                       },
-                      "required": ["id", "iri", "displayName", "level", "mustChangePassword"],
+                      "required": [
+                        "id",
+                        "iri",
+                        "emailVerified",
+                        "hasPassword",
+                        "displayName",
+                        "level",
+                        "mustChangePassword"
+                      ],
                       "type": "object"
                     }
                   },
@@ -25934,7 +25959,7 @@
         "x-access": { "signedIn": true }
       },
       "post": {
-        "description": "Verifies the password and answers the session: a Secure, HttpOnly, SameSite=Strict cookie for the web, or the token in the body for a bearer client. Writes nothing. Every refusal answers 401 InvalidCredentials and takes as long; five failures in fifteen minutes refuse the username for a minute (429).",
+        "description": "Verifies the password and answers the session: a Secure, HttpOnly, SameSite=Strict cookie for the web, or the token in the body for a bearer client. Every refusal answers 401 InvalidCredentials and takes as long; five failures in fifteen minutes refuse the address for a minute (429). With the right password and an address that is not verified yet, a code is mailed to it and the answer is 403 EmailNotVerified: the code then signs in (POST /api/session/code/verify) and verifies the address (ADR-0017); without mail, 503 MailUnavailable.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -25944,10 +25969,16 @@
                     "description": "For a shell on another origin: answer the token in the body and set no cookie. The shell sends it as Authorization: Bearer and takes a reissued one from x-webarchi-session.",
                     "type": "boolean"
                   },
-                  "password": { "maxLength": 1024, "minLength": 1, "type": "string" },
-                  "username": { "maxLength": 256, "minLength": 1, "type": "string" }
+                  "email": {
+                    "description": "The address, in any case; stored and compared in lower case.",
+                    "maxLength": 320,
+                    "minLength": 3,
+                    "pattern": "^[^@\\s]+@[^@\\s]+$",
+                    "type": "string"
+                  },
+                  "password": { "maxLength": 1024, "minLength": 1, "type": "string" }
                 },
-                "required": ["username", "password"],
+                "required": ["email", "password"],
                 "type": "object"
               }
             }
@@ -25972,6 +26003,18 @@
                     "user": {
                       "properties": {
                         "displayName": { "type": "string" },
+                        "email": {
+                          "description": "The address the user signs in with.",
+                          "type": "string"
+                        },
+                        "emailVerified": {
+                          "description": "Whether a code sent to the address has been entered (ADR-0017).",
+                          "type": "boolean"
+                        },
+                        "hasPassword": {
+                          "description": "Whether the user has a password; one without signs in by code.",
+                          "type": "boolean"
+                        },
                         "id": { "type": "string" },
                         "iri": {
                           "description": "The actor of the provenance and of x-on-behalf-of.",
@@ -25987,10 +26030,330 @@
                         "mustChangePassword": {
                           "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
                           "type": "boolean"
-                        },
-                        "username": { "type": "string" }
+                        }
                       },
-                      "required": ["id", "iri", "displayName", "level", "mustChangePassword"],
+                      "required": [
+                        "id",
+                        "iri",
+                        "emailVerified",
+                        "hasPassword",
+                        "displayName",
+                        "level",
+                        "mustChangePassword"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["user", "expiresAt"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Sign in with an e-mail address and a password",
+        "tags": ["session"],
+        "x-access": { "public": true }
+      }
+    },
+    "/api/session/code": {
+      "post": {
+        "description": "Answers 202 for every address of a valid form, the same way and as soon, and mails a code only to the address of an enabled user, after answering (ADR-0017): whether an account has the address is not told. The code is six digits, valid for ten minutes and one sign-in; a new code voids the earlier one. Three requests per address and twenty per client address in fifteen minutes (429); without mail, 503 MailUnavailable.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "email": {
+                    "description": "The address, in any case; stored and compared in lower case.",
+                    "maxLength": 320,
+                    "minLength": 3,
+                    "pattern": "^[^@\\s]+@[^@\\s]+$",
+                    "type": "string"
+                  }
+                },
+                "required": ["email"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "message": {
+                      "description": "The same for every address: whether a code was sent is not told.",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["message"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Mail a one-time code to an address",
+        "tags": ["session"],
+        "x-access": { "public": true }
+      }
+    },
+    "/api/session/code/verify": {
+      "post": {
+        "description": "Checks the code mailed to the address and answers the session as the password sign-in does; the address counts as verified from then on (ADR-0017). A wrong or expired code answers 401 InvalidCode; five wrong entries void the code, and wrong codes count in the limit of failed sign-ins of the address (429).",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "bearer": {
+                    "description": "For a shell on another origin: answer the token in the body and set no cookie. The shell sends it as Authorization: Bearer and takes a reissued one from x-webarchi-session.",
+                    "type": "boolean"
+                  },
+                  "code": {
+                    "description": "The six digits of the mail.",
+                    "pattern": "^\\s*\\d{6}\\s*$",
+                    "type": "string"
+                  },
+                  "email": {
+                    "description": "The address, in any case; stored and compared in lower case.",
+                    "maxLength": 320,
+                    "minLength": 3,
+                    "pattern": "^[^@\\s]+@[^@\\s]+$",
+                    "type": "string"
+                  }
+                },
+                "required": ["email", "code"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "expiresAt": {
+                      "description": "When the token expires without use.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "token": {
+                      "description": "The token, for a bearer client only.",
+                      "type": "string"
+                    },
+                    "user": {
+                      "properties": {
+                        "displayName": { "type": "string" },
+                        "email": {
+                          "description": "The address the user signs in with.",
+                          "type": "string"
+                        },
+                        "emailVerified": {
+                          "description": "Whether a code sent to the address has been entered (ADR-0017).",
+                          "type": "boolean"
+                        },
+                        "hasPassword": {
+                          "description": "Whether the user has a password; one without signs in by code.",
+                          "type": "boolean"
+                        },
+                        "id": { "type": "string" },
+                        "iri": {
+                          "description": "The actor of the provenance and of x-on-behalf-of.",
+                          "type": "string"
+                        },
+                        "level": {
+                          "anyOf": [
+                            { "enum": ["admin"], "type": "string" },
+                            { "enum": ["model-admin"], "type": "string" },
+                            { "enum": ["user"], "type": "string" }
+                          ]
+                        },
+                        "mustChangePassword": {
+                          "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "iri",
+                        "emailVerified",
+                        "hasPassword",
+                        "displayName",
+                        "level",
+                        "mustChangePassword"
+                      ],
                       "type": "object"
                     }
                   },
@@ -26083,7 +26446,7 @@
             "description": "Default Response"
           }
         },
-        "summary": "Sign in with a username and a password",
+        "summary": "Sign in with a one-time code",
         "tags": ["session"],
         "x-access": { "public": true }
       }
@@ -26155,16 +26518,21 @@
     },
     "/api/session/password": {
       "post": {
-        "description": "Needs the current password. Raises the credential version, so every other session of the user ends; this one gets a new token.",
+        "description": "Needs the current password when the user has one; a user who signs in by code only sets a first one without (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token.",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "properties": {
-                  "currentPassword": { "maxLength": 1024, "minLength": 1, "type": "string" },
+                  "currentPassword": {
+                    "description": "Required when the user has a password; a user without one sets a first.",
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "newPassword": { "maxLength": 1024, "minLength": 1, "type": "string" }
                 },
-                "required": ["currentPassword", "newPassword"],
+                "required": ["newPassword"],
                 "type": "object"
               }
             }
@@ -26189,6 +26557,18 @@
                     "user": {
                       "properties": {
                         "displayName": { "type": "string" },
+                        "email": {
+                          "description": "The address the user signs in with.",
+                          "type": "string"
+                        },
+                        "emailVerified": {
+                          "description": "Whether a code sent to the address has been entered (ADR-0017).",
+                          "type": "boolean"
+                        },
+                        "hasPassword": {
+                          "description": "Whether the user has a password; one without signs in by code.",
+                          "type": "boolean"
+                        },
                         "id": { "type": "string" },
                         "iri": {
                           "description": "The actor of the provenance and of x-on-behalf-of.",
@@ -26204,10 +26584,17 @@
                         "mustChangePassword": {
                           "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
                           "type": "boolean"
-                        },
-                        "username": { "type": "string" }
+                        }
                       },
-                      "required": ["id", "iri", "displayName", "level", "mustChangePassword"],
+                      "required": [
+                        "id",
+                        "iri",
+                        "emailVerified",
+                        "hasPassword",
+                        "displayName",
+                        "level",
+                        "mustChangePassword"
+                      ],
                       "type": "object"
                     }
                   },
@@ -26300,7 +26687,7 @@
             "description": "Default Response"
           }
         },
-        "summary": "Change one's own password",
+        "summary": "Change one's own password, or set a first one",
         "tags": ["session"],
         "x-access": { "signedIn": true }
       }
@@ -30587,10 +30974,10 @@
     },
     "/api/users": {
       "get": {
-        "description": "Every signed-in user sees the ID, the IRI, the username, and the display name of every user that is not deleted, to share a model with; an admin also sees the e-mail, the level, the state, and when the user was created, and the tombstones on request.",
+        "description": "Every signed-in user sees the ID, the IRI, the display name, and the address of every user that is not deleted, to share a model with (decision 9.2); an admin also sees whether the address is verified, the level, the state, and when the user was created, and the tombstones on request.",
         "parameters": [
           {
-            "description": "A part of the username or the display name, in any case.",
+            "description": "A part of the address or the display name, in any case.",
             "in": "query",
             "name": "query",
             "required": false,
@@ -30612,12 +30999,13 @@
                   "properties": {
                     "items": {
                       "items": {
-                        "description": "A user as the directory shows it (decision 5.8): every signed-in user sees the ID, the IRI, the username, and the display name; an admin also the e-mail, the level, the state, when the user was created, and, on request, the tombstones.",
+                        "description": "A user as the directory shows it (decision 5.8, changed by 9.2): every signed-in user sees the ID, the IRI, the display name, and the address it signs in with; an admin also whether the address is verified, the level, the state, when the user was created, and, on request, the tombstones.",
                         "properties": {
                           "createdAt": { "format": "date-time", "type": "string" },
                           "deletedAt": { "format": "date-time", "type": "string" },
                           "displayName": { "type": "string" },
                           "email": { "type": "string" },
+                          "emailVerified": { "type": "boolean" },
                           "enabled": { "type": "boolean" },
                           "id": { "type": "string" },
                           "iri": { "type": "string" },
@@ -30704,14 +31092,25 @@
         "x-access": { "signedIn": true }
       },
       "post": {
-        "description": "For admins. The password is either given, within the policy, or generated by the server and answered once; the user must change it at the first login unless mustChangePassword is false (decision 5.18). The username is stored in lower case and must be free among the users that are not deleted.",
+        "description": "For admins. The address is stored in lower case and must be free among the users that are not deleted (409 EmailTaken); it is unverified until a code sent to it is entered (ADR-0017). The password is given within the policy, generated by the server and answered once (generatePassword), or none: such a user signs in by code. A user with a password must change it at the first login unless mustChangePassword is false.",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
+                "description": "A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017).",
                 "properties": {
                   "displayName": { "maxLength": 256, "minLength": 1, "type": "string" },
-                  "email": { "maxLength": 320, "pattern": "^[^@\\s]+@[^@\\s]+$", "type": "string" },
+                  "email": {
+                    "description": "The address the user signs in with (ADR-0017); stored in lower case.",
+                    "maxLength": 320,
+                    "minLength": 3,
+                    "pattern": "^[^@\\s]+@[^@\\s]+$",
+                    "type": "string"
+                  },
+                  "generatePassword": {
+                    "description": "Generate the password on the server and answer it once, instead of a given one.",
+                    "type": "boolean"
+                  },
                   "level": {
                     "anyOf": [
                       { "enum": ["admin"], "type": "string" },
@@ -30725,23 +31124,18 @@
                     "type": "boolean"
                   },
                   "password": {
-                    "description": "Within the policy (12 to 128 characters, not the username); generated by the server when absent, and then answered once.",
+                    "description": "Within the policy: 12 to 128 characters, not the address.",
                     "maxLength": 1024,
                     "minLength": 1,
                     "type": "string"
-                  },
-                  "username": {
-                    "maxLength": 256,
-                    "minLength": 1,
-                    "pattern": "^\\S+$",
-                    "type": "string"
                   }
                 },
-                "required": ["username", "displayName", "level"],
+                "required": ["email", "displayName", "level"],
                 "type": "object"
               }
             }
           },
+          "description": "A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017).",
           "required": true
         },
         "responses": {
@@ -30751,7 +31145,7 @@
                 "schema": {
                   "properties": {
                     "password": {
-                      "description": "The generated password, shown once; absent when the admin gave one.",
+                      "description": "The generated password, shown once; absent when none was generated.",
                       "type": "string"
                     },
                     "user": {
@@ -30763,12 +31157,19 @@
                           "type": "string"
                         },
                         "deletedAt": {
-                          "description": "Set on a tombstone: the credential is gone, the names stay for the provenance, and the username is free again.",
+                          "description": "Set on a tombstone: the credential and the address are gone, the name stays for the provenance, and the address is free again.",
                           "format": "date-time",
                           "type": "string"
                         },
                         "displayName": { "type": "string" },
-                        "email": { "type": "string" },
+                        "email": {
+                          "description": "The address the user signs in with; absent for a user of before 20c.",
+                          "type": "string"
+                        },
+                        "emailVerified": {
+                          "description": "Whether a code sent to the address has been entered (ADR-0017).",
+                          "type": "boolean"
+                        },
                         "enabled": { "type": "boolean" },
                         "id": { "type": "string" },
                         "iri": {
@@ -30802,12 +31203,16 @@
                           },
                           "type": "array"
                         },
-                        "username": { "type": "string" }
+                        "username": {
+                          "description": "The login of before iteration 20c, kept as data.",
+                          "type": "string"
+                        }
                       },
                       "required": [
                         "id",
                         "iri",
                         "displayName",
+                        "emailVerified",
                         "level",
                         "enabled",
                         "createdAt",
@@ -30966,7 +31371,7 @@
     },
     "/api/users/{userId}": {
       "delete": {
-        "description": "For admins. A tombstone (decision 5.12): the credential goes, the user stays marked deleted with its names for the provenance, disabled, and its username is free again; deleting a tombstone again changes nothing. An admin never deletes their own account (400 OwnAccount); the last enabled admin is never deleted (400 LastAdmin).",
+        "description": "For admins. A tombstone (decision 5.12): the credential goes, the user stays marked deleted with its name for the provenance, disabled, and without its address, which is free again (ADR-0017); deleting a tombstone again changes nothing. An admin never deletes their own account (400 OwnAccount); the last enabled admin is never deleted (400 LastAdmin).",
         "parameters": [
           {
             "in": "path",
@@ -31173,12 +31578,19 @@
                       "type": "string"
                     },
                     "deletedAt": {
-                      "description": "Set on a tombstone: the credential is gone, the names stay for the provenance, and the username is free again.",
+                      "description": "Set on a tombstone: the credential and the address are gone, the name stays for the provenance, and the address is free again.",
                       "format": "date-time",
                       "type": "string"
                     },
                     "displayName": { "type": "string" },
-                    "email": { "type": "string" },
+                    "email": {
+                      "description": "The address the user signs in with; absent for a user of before 20c.",
+                      "type": "string"
+                    },
+                    "emailVerified": {
+                      "description": "Whether a code sent to the address has been entered (ADR-0017).",
+                      "type": "boolean"
+                    },
                     "enabled": { "type": "boolean" },
                     "id": { "type": "string" },
                     "iri": {
@@ -31212,12 +31624,16 @@
                       },
                       "type": "array"
                     },
-                    "username": { "type": "string" }
+                    "username": {
+                      "description": "The login of before iteration 20c, kept as data.",
+                      "type": "string"
+                    }
                   },
                   "required": [
                     "id",
                     "iri",
                     "displayName",
+                    "emailVerified",
                     "level",
                     "enabled",
                     "createdAt",
@@ -31343,7 +31759,7 @@
         "x-access": { "level": "admin" }
       },
       "patch": {
-        "description": "For admins: the display name, the e-mail (null removes it), the level, or the state. Disabling ends every session of the user. An admin never changes their own level or disables their own account (400 OwnAccount); the last enabled admin is never demoted or disabled (400 LastAdmin).",
+        "description": "For admins: the display name, the address (unverified again when it changes, and free among the users that are not deleted: 409 EmailTaken), the level, or the state. Disabling ends every session of the user. An admin never changes their own level or disables their own account (400 OwnAccount); the last enabled admin is never demoted or disabled (400 LastAdmin).",
         "parameters": [
           {
             "in": "path",
@@ -31362,11 +31778,11 @@
                 "properties": {
                   "displayName": { "maxLength": 256, "minLength": 1, "type": "string" },
                   "email": {
-                    "anyOf": [
-                      { "maxLength": 320, "pattern": "^[^@\\s]+@[^@\\s]+$", "type": "string" },
-                      { "type": "null" }
-                    ],
-                    "description": "null removes the e-mail."
+                    "description": "The address the user signs in with (ADR-0017); stored in lower case.",
+                    "maxLength": 320,
+                    "minLength": 3,
+                    "pattern": "^[^@\\s]+@[^@\\s]+$",
+                    "type": "string"
                   },
                   "enabled": { "type": "boolean" },
                   "level": {
@@ -31397,12 +31813,19 @@
                       "type": "string"
                     },
                     "deletedAt": {
-                      "description": "Set on a tombstone: the credential is gone, the names stay for the provenance, and the username is free again.",
+                      "description": "Set on a tombstone: the credential and the address are gone, the name stays for the provenance, and the address is free again.",
                       "format": "date-time",
                       "type": "string"
                     },
                     "displayName": { "type": "string" },
-                    "email": { "type": "string" },
+                    "email": {
+                      "description": "The address the user signs in with; absent for a user of before 20c.",
+                      "type": "string"
+                    },
+                    "emailVerified": {
+                      "description": "Whether a code sent to the address has been entered (ADR-0017).",
+                      "type": "boolean"
+                    },
                     "enabled": { "type": "boolean" },
                     "id": { "type": "string" },
                     "iri": {
@@ -31436,12 +31859,16 @@
                       },
                       "type": "array"
                     },
-                    "username": { "type": "string" }
+                    "username": {
+                      "description": "The login of before iteration 20c, kept as data.",
+                      "type": "string"
+                    }
                   },
                   "required": [
                     "id",
                     "iri",
                     "displayName",
+                    "emailVerified",
                     "level",
                     "enabled",
                     "createdAt",
@@ -31645,7 +32072,7 @@
                     "type": "boolean"
                   },
                   "password": {
-                    "description": "Within the policy (12 to 128 characters, not the username); generated by the server when absent, and then answered once.",
+                    "description": "Within the policy: 12 to 128 characters, not the address.",
                     "maxLength": 1024,
                     "minLength": 1,
                     "type": "string"
@@ -31664,7 +32091,7 @@
                 "schema": {
                   "properties": {
                     "password": {
-                      "description": "The generated password, shown once; absent when the admin gave one.",
+                      "description": "The generated password, shown once; absent when none was generated.",
                       "type": "string"
                     },
                     "user": {
@@ -31676,12 +32103,19 @@
                           "type": "string"
                         },
                         "deletedAt": {
-                          "description": "Set on a tombstone: the credential is gone, the names stay for the provenance, and the username is free again.",
+                          "description": "Set on a tombstone: the credential and the address are gone, the name stays for the provenance, and the address is free again.",
                           "format": "date-time",
                           "type": "string"
                         },
                         "displayName": { "type": "string" },
-                        "email": { "type": "string" },
+                        "email": {
+                          "description": "The address the user signs in with; absent for a user of before 20c.",
+                          "type": "string"
+                        },
+                        "emailVerified": {
+                          "description": "Whether a code sent to the address has been entered (ADR-0017).",
+                          "type": "boolean"
+                        },
                         "enabled": { "type": "boolean" },
                         "id": { "type": "string" },
                         "iri": {
@@ -31715,12 +32149,16 @@
                           },
                           "type": "array"
                         },
-                        "username": { "type": "string" }
+                        "username": {
+                          "description": "The login of before iteration 20c, kept as data.",
+                          "type": "string"
+                        }
                       },
                       "required": [
                         "id",
                         "iri",
                         "displayName",
+                        "emailVerified",
                         "level",
                         "enabled",
                         "createdAt",

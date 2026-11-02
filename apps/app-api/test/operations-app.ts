@@ -27,8 +27,15 @@ import { createTemplateService } from '../src/models/templates.ts';
 import { createAuthentication, type Authentication } from '../src/access/authentication.ts';
 import { createAuthorization } from '../src/access/authorization.ts';
 import { createGrantStore, type GrantStore } from '../src/access/grants.ts';
-import { createLoginLimiter } from '../src/access/rate-limit.ts';
-import { recordingMailer } from '../src/mail/mailer.ts';
+import {
+  CODE_REQUESTS_PER_ADDRESS,
+  CODE_REQUESTS_PER_CLIENT,
+  CODE_REQUEST_WINDOW_SECONDS,
+  createLoginLimiter,
+  createRequestLimiter,
+} from '../src/access/rate-limit.ts';
+import { createCodeStore } from '../src/access/codes.ts';
+import { NO_MAILER, recordingMailer, type MailMessage } from '../src/mail/mailer.ts';
 import { randomSessionKeys, type SessionKeys } from '../src/access/session-token.ts';
 import { createAccessStore, type AccessStore } from '../src/access/store.ts';
 import {
@@ -85,7 +92,12 @@ export async function operationsApp(
      * The end users: the authentication of every request and the session routes, over the same
      * HealthyData; `nowSeconds` is the clock of the tokens.
      */
-    readonly access?: { readonly nowSeconds?: () => number; readonly cookieSecure?: boolean };
+    readonly access?: {
+      readonly nowSeconds?: () => number;
+      readonly cookieSecure?: boolean;
+      /** False for an installation without mail: every send is refused (ADR-0017). */
+      readonly sendsMail?: boolean;
+    };
   } & MemoryHealthyDataOptions = {},
 ): Promise<OperationsApp> {
   const {
@@ -161,7 +173,14 @@ export async function operationsApp(
             authorization: createAuthorization({ grants, client, baseIri: BASE_IRI }),
             cookieName,
             nowSeconds: accessOption.nowSeconds,
-            mailer: recordingMailer(),
+            mailer:
+              accessOption.sendsMail === false
+                ? {
+                    ...recordingMailer(),
+                    available: false,
+                    send: (message: MailMessage) => NO_MAILER.send(message),
+                  }
+                : recordingMailer(),
           };
         })();
   // The owner's grant of a new model or template, for the request's user, as the server does.
@@ -189,6 +208,17 @@ export async function operationsApp(
               keys: access.keys,
               limiter: createLoginLimiter(),
               mailer: access.mailer,
+              codes: createCodeStore({ key: access.keys.current }),
+              codeRequests: {
+                perAddress: createRequestLimiter(
+                  CODE_REQUESTS_PER_ADDRESS,
+                  CODE_REQUEST_WINDOW_SECONDS,
+                ),
+                perClient: createRequestLimiter(
+                  CODE_REQUESTS_PER_CLIENT,
+                  CODE_REQUEST_WINDOW_SECONDS,
+                ),
+              },
               ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
             },
             users: { store: access.store, authentication: access.authentication },

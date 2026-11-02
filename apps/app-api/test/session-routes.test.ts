@@ -9,11 +9,14 @@ import { join } from 'node:path';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
 import { ACC_TERMS, RDF_TERMS } from '@webarchi/core';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
+import { hashPassword } from '../src/access/password.ts';
+import { CODE_REQUESTS_PER_ADDRESS } from '../src/access/rate-limit.ts';
 import { SESSION_HEADER } from '../src/access/authentication.ts';
 import { SESSION_IDLE_SECONDS } from '../src/access/session-token.ts';
+import { codeFor, latestCode } from './mail-codes.ts';
 import { BASE_IRI, SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
@@ -22,6 +25,10 @@ const ARCHISURANCE = new URL(
 );
 const archisurance = () => loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
 const ADMIN_PASSWORD = 'first admin password';
+const ADMIN_EMAIL = 'admin@example.org';
+/** The address of a test's user by its short name; the first admin's for `admin`. */
+const addr = (name: string) =>
+  name.toLowerCase() === 'admin' ? ADMIN_EMAIL : `${name.toLowerCase()}@example.org`;
 let clock = 1_800_000_000;
 let built: OperationsApp | undefined;
 let dir: string;
@@ -46,8 +53,8 @@ async function login(body: Record<string, unknown>, headers: Record<string, stri
   return appOf().app.inject({ method: 'POST', url: '/api/session', payload: body, headers });
 }
 
-async function bearerToken(username: string, password: string): Promise<string> {
-  const response = await login({ username, password, bearer: true });
+async function bearerToken(name: string, password: string): Promise<string> {
+  const response = await login({ email: addr(name), password, bearer: true });
   expect(response.statusCode).toBe(200);
   return response.json<{ token: string }>().token;
 }
@@ -64,6 +71,7 @@ beforeAll(async () => {
     grants: appOf().access.grants,
     systemActor: SYSTEM_ACTOR,
     passwordFile: join(dir, 'admin-password'),
+    email: ADMIN_EMAIL,
     reset: false,
     mustChangePassword: false,
     log: silentLog,
@@ -77,7 +85,7 @@ afterAll(async () => {
 
 describe('the login', () => {
   it('answers the session and a Secure, HttpOnly, SameSite=Strict cookie on /api', async () => {
-    const response = await login({ username: 'Admin', password: ADMIN_PASSWORD });
+    const response = await login({ email: 'Admin@Example.org', password: ADMIN_PASSWORD });
     expect(response.statusCode).toBe(200);
     const body = response.json<{
       user: Record<string, unknown>;
@@ -85,7 +93,9 @@ describe('the login', () => {
       token?: string;
     }>();
     expect(body.user).toMatchObject({
-      username: 'admin',
+      email: ADMIN_EMAIL,
+      emailVerified: true,
+      hasPassword: true,
       level: 'admin',
       mustChangePassword: false,
     });
@@ -99,7 +109,7 @@ describe('the login', () => {
   }, 30_000);
 
   it('answers the token in the body and no cookie for a bearer client', async () => {
-    const response = await login({ username: 'admin', password: ADMIN_PASSWORD, bearer: true });
+    const response = await login({ email: addr('admin'), password: ADMIN_PASSWORD, bearer: true });
     expect(response.statusCode).toBe(200);
     expect(response.headers['set-cookie']).toBeUndefined();
     expect(response.json<{ token: string }>().token).toMatch(/^v1\./);
@@ -108,8 +118,8 @@ describe('the login', () => {
   it('refuses a wrong password and an unknown user alike, and writes nothing', async () => {
     const before = appOf().healthyData.stored().length;
     for (const body of [
-      { username: 'admin', password: 'not the password' },
-      { username: 'nobody', password: ADMIN_PASSWORD },
+      { email: addr('admin'), password: 'not the password' },
+      { email: addr('nobody'), password: ADMIN_PASSWORD },
     ]) {
       const response = await login(body);
       expect(response.statusCode).toBe(401);
@@ -119,27 +129,27 @@ describe('the login', () => {
     expect(appOf().healthyData.stored().length).toBe(before);
   }, 30_000);
 
-  it('refuses a username for a minute after five failures, with Retry-After', async () => {
+  it('refuses an address for a minute after five failures, with Retry-After', async () => {
     for (let attempt = 0; attempt < 5; attempt++) {
       expect(
-        (await login({ username: 'throwaway', password: 'wrong wrong wrong' })).statusCode,
+        (await login({ email: addr('throwaway'), password: 'wrong wrong wrong' })).statusCode,
       ).toBe(401);
     }
-    const refused = await login({ username: 'throwaway', password: 'wrong wrong wrong' });
+    const refused = await login({ email: addr('throwaway'), password: 'wrong wrong wrong' });
     expect(refused.statusCode).toBe(429);
     expect(refused.headers['retry-after']).toBe('60');
     expect(refused.json()).toMatchObject({ code: 'TooManyAttempts' });
     clock += 61;
-    expect((await login({ username: 'throwaway', password: 'wrong wrong wrong' })).statusCode).toBe(
-      401,
-    );
+    expect(
+      (await login({ email: addr('throwaway'), password: 'wrong wrong wrong' })).statusCode,
+    ).toBe(401);
   }, 60_000);
 });
 
 describe('a session', () => {
   it('is read with the cookie and with the bearer header, and refused without either', async () => {
     const cookie = String(
-      (await login({ username: 'admin', password: ADMIN_PASSWORD })).headers['set-cookie'],
+      (await login({ email: addr('admin'), password: ADMIN_PASSWORD })).headers['set-cookie'],
     ).split(';')[0];
     const byCookie = await appOf().app.inject({
       method: 'GET',
@@ -147,7 +157,7 @@ describe('a session', () => {
       headers: { cookie: String(cookie) },
     });
     expect(byCookie.statusCode).toBe(200);
-    expect(byCookie.json()).toMatchObject({ user: { username: 'admin' } });
+    expect(byCookie.json()).toMatchObject({ user: { email: ADMIN_EMAIL } });
     const token = await bearerToken('admin', ADMIN_PASSWORD);
     const byBearer = await appOf().app.inject({
       method: 'GET',
@@ -255,7 +265,7 @@ describe('a session', () => {
         await app.inject({
           method: 'POST',
           url: '/api/session',
-          payload: { username: 'x', password: 'y' },
+          payload: { email: 'x@example.org', password: 'y' },
         })
       ).statusCode,
     ).toBe(401);
@@ -264,7 +274,7 @@ describe('a session', () => {
         await app.inject({
           method: 'POST',
           url: '/api/session',
-          payload: { username: 'x', password: 'y' },
+          payload: { email: 'x@example.org', password: 'y' },
         })
       ).json(),
     ).toMatchObject({ code: 'InvalidCredentials' });
@@ -273,7 +283,7 @@ describe('a session', () => {
   it('refuses a cookie-carrying mutation from another origin, and takes one from its own', async () => {
     const { app } = appOf();
     const cookie = String(
-      (await login({ username: 'admin', password: ADMIN_PASSWORD })).headers['set-cookie'],
+      (await login({ email: addr('admin'), password: ADMIN_PASSWORD })).headers['set-cookie'],
     ).split(';')[0];
     const foreign = await app.inject({
       method: 'POST',
@@ -301,7 +311,7 @@ describe('a session', () => {
     });
     expect(ended.statusCode).toBe(204);
     appOf().access.authentication.forget(
-      (await appOf().access.store.userByUsername('admin'))?.id ?? '',
+      (await appOf().access.store.userByEmail(ADMIN_EMAIL))?.id ?? '',
     );
     const after = await appOf().app.inject({
       method: 'GET',
@@ -376,10 +386,11 @@ describe('the password change', () => {
 
   it('is the one thing a user with a required change may do, besides reading and ending the session', async () => {
     const { app, access } = appOf();
-    const admin = defined(await access.store.userByUsername('admin'));
+    const admin = defined(await access.store.userByEmail(ADMIN_EMAIL));
     const user = await access.store.createUser(
       {
-        username: 'fresh',
+        email: 'fresh@example.org',
+        emailVerified: true,
         displayName: 'Fresh',
         level: 'user',
         passwordHash: defined(await access.store.credentialOf(admin)).passwordHash,
@@ -394,7 +405,9 @@ describe('the password change', () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(read.statusCode).toBe(200);
-    expect(read.json()).toMatchObject({ user: { username: 'fresh', mustChangePassword: true } });
+    expect(read.json()).toMatchObject({
+      user: { email: 'fresh@example.org', mustChangePassword: true },
+    });
     const refused = await app.inject({
       method: 'GET',
       url: '/api/models',
@@ -476,13 +489,14 @@ describe('the stored triples of a login', () => {
 
 describe('the session routes and the reissue (the review of pull request B)', () => {
   /** A user of these tests alone, with the admin's password, so that the admin's stays. */
-  async function reissuedUser(username: string): Promise<void> {
+  async function reissuedUser(name: string): Promise<void> {
     const { access } = appOf();
-    const admin = defined(await access.store.userByUsername('admin'));
+    const admin = defined(await access.store.userByEmail(ADMIN_EMAIL));
     await access.store.createUser(
       {
-        username,
-        displayName: username,
+        email: addr(name),
+        emailVerified: true,
+        displayName: name,
         level: 'user',
         passwordHash: defined(await access.store.credentialOf(admin)).passwordHash,
         mustChangePassword: false,
@@ -500,7 +514,7 @@ describe('the session routes and the reissue (the review of pull request B)', ()
 
   it('clears the cookie on a sign-out after a day of use, without a second one', async () => {
     await reissuedUser('leaving');
-    const cookie = cookieOf(await login({ username: 'leaving', password: ADMIN_PASSWORD }));
+    const cookie = cookieOf(await login({ email: addr('leaving'), password: ADMIN_PASSWORD }));
     clock += 24 * 3600 + 1;
     const out = await appOf().app.inject({
       method: 'DELETE',
@@ -516,7 +530,7 @@ describe('the session routes and the reissue (the review of pull request B)', ()
 
   it('sets one cookie of the new credential version on a password change after a day of use', async () => {
     await reissuedUser('changing');
-    const cookie = cookieOf(await login({ username: 'changing', password: ADMIN_PASSWORD }));
+    const cookie = cookieOf(await login({ email: addr('changing'), password: ADMIN_PASSWORD }));
     clock += 24 * 3600 + 1;
     const changed = await appOf().app.inject({
       method: 'POST',
@@ -535,7 +549,7 @@ describe('the session routes and the reissue (the review of pull request B)', ()
       headers: { cookie: next },
     });
     expect(read.statusCode).toBe(200);
-    expect(read.json()).toMatchObject({ user: { username: 'changing' } });
+    expect(read.json()).toMatchObject({ user: { email: addr('changing') } });
   }, 30_000);
 
   it('gives a bearer client the new token in the body only, never a stale one in the header', async () => {
@@ -566,7 +580,7 @@ describe('a public route with a token it cannot use (the review of pull request 
   it('signs in despite a stale token, and answers the health route', async () => {
     const { app } = appOf();
     const stale = await login(
-      { username: 'admin', password: ADMIN_PASSWORD, bearer: true },
+      { email: addr('admin'), password: ADMIN_PASSWORD, bearer: true },
       { authorization: 'Bearer v1.x.y' },
     );
     expect(stale.statusCode).toBe(200);
@@ -595,7 +609,7 @@ describe('parallel login attempts (the review of pull request B)', () => {
         app.inject({
           method: 'POST',
           url: '/api/session',
-          payload: { username: 'parallel', password: 'not the password' },
+          payload: { email: addr('parallel'), password: 'not the password' },
         }),
       ),
     );
@@ -604,5 +618,225 @@ describe('parallel login attempts (the review of pull request B)', () => {
     expect(statuses.filter((status) => status === 429)).toHaveLength(2);
     const refused = attempts.find((response) => response.statusCode === 429);
     expect(Number(refused?.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+  }, 60_000);
+});
+
+describe('the sign-in by a one-time code and the verification of the address (ADR-0017)', () => {
+  /** A user of these tests alone; verified or not, with the admin's password or without one. */
+  async function userOf(
+    name: string,
+    options: { verified?: boolean; password?: boolean; enabled?: boolean } = {},
+  ) {
+    const { access } = appOf();
+    const admin = defined(await access.store.userByEmail(ADMIN_EMAIL));
+    const hash = defined(await access.store.credentialOf(admin)).passwordHash;
+    const user = await access.store.createUser(
+      {
+        email: addr(name),
+        displayName: name,
+        level: 'user',
+        ...(options.verified === true ? { emailVerified: true } : {}),
+        ...(options.password === false ? {} : { passwordHash: hash }),
+        mustChangePassword: false,
+      },
+      admin.iri,
+    );
+    if (options.enabled === false) {
+      await access.store.setEnabled(user.id, false, admin.iri);
+    }
+    return user;
+  }
+  const requestCode = (email: string) =>
+    appOf().app.inject({ method: 'POST', url: '/api/session/code', payload: { email } });
+  const verifyCode = (email: string, code: string, bearer = false) =>
+    appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/code/verify',
+      payload: { email, code, ...(bearer ? { bearer: true } : {}) },
+    });
+  const wrong = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+  // Every test starts after the windows of the limits of the one before.
+  beforeEach(() => {
+    clock += 16 * 60;
+  });
+
+  it('answers a code request the same for a known and an unknown address, and mails the known one only', async () => {
+    await userOf('coded', { verified: true });
+    const known = await requestCode('Coded@Example.org');
+    const unknown = await requestCode('nobody-at-all@example.org');
+    expect(known.statusCode).toBe(202);
+    expect(unknown.statusCode).toBe(202);
+    expect(unknown.json()).toEqual(known.json());
+    const code = await codeFor(appOf().access.mailer, addr('coded'));
+    expect(code).toMatch(/^\d{6}$/);
+    expect(latestCode(appOf().access.mailer, 'nobody-at-all@example.org')).toBeUndefined();
+    const mail = [...appOf().access.mailer.sent].reverse().find((m) => m.to === addr('coded'));
+    expect(mail?.subject).toBe('Your WebArchi sign-in code');
+    expect(mail?.text).toContain('valid for 10 minutes');
+    expect(mail?.text).toContain('https://web.example/');
+    expect(mail?.text).not.toMatch(/https?:\/\/\S*code/);
+  });
+
+  it('signs in with the code once, as a cookie or a bearer, and refuses it again or after ten minutes', async () => {
+    await userOf('once', { verified: true });
+    await requestCode(addr('once'));
+    const code = await codeFor(appOf().access.mailer, addr('once'));
+    expect((await verifyCode(addr('once'), wrong(code))).json()).toMatchObject({
+      code: 'InvalidCode',
+    });
+    const signedIn = await verifyCode(addr('ONCE'), ` ${code} `, true);
+    expect(signedIn.statusCode).toBe(200);
+    expect(signedIn.json()).toMatchObject({
+      user: { email: addr('once'), emailVerified: true, hasPassword: true },
+    });
+    expect(signedIn.json<{ token: string }>().token).toMatch(/^v1\./);
+    expect((await verifyCode(addr('once'), code)).statusCode).toBe(401);
+    // A new code, ten minutes and a second later.
+    await requestCode(addr('once'));
+    const later = await codeFor(appOf().access.mailer, addr('once'));
+    expect(later).not.toBe(code);
+    clock += 10 * 60 + 1;
+    expect((await verifyCode(addr('once'), later)).statusCode).toBe(401);
+  });
+
+  it('voids a code after five wrong entries, and a new code voids the one before', async () => {
+    await userOf('guessed', { verified: true });
+    await requestCode(addr('guessed'));
+    const code = await codeFor(appOf().access.mailer, addr('guessed'));
+    for (let attempt = 0; attempt < 4; attempt++) {
+      expect((await verifyCode(addr('guessed'), wrong(code))).statusCode).toBe(401);
+    }
+    // The fifth wrong one voids it, and the failures refuse the address for a minute.
+    expect((await verifyCode(addr('guessed'), wrong(code))).statusCode).toBe(401);
+    expect((await verifyCode(addr('guessed'), code)).statusCode).toBe(429);
+    clock += 61;
+    expect((await verifyCode(addr('guessed'), code)).statusCode).toBe(401);
+    await requestCode(addr('guessed'));
+    const first = await codeFor(appOf().access.mailer, addr('guessed'));
+    await requestCode(addr('guessed'));
+    let second = first;
+    for (let wait = 0; wait < 100 && second === first; wait++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      second = latestCode(appOf().access.mailer, addr('guessed')) ?? first;
+    }
+    if (second !== first) {
+      expect((await verifyCode(addr('guessed'), first)).statusCode).toBe(401);
+    }
+    expect((await verifyCode(addr('guessed'), second)).statusCode).toBe(200);
+  });
+
+  it('asks a password sign-in with an unverified address for a code, which signs in and verifies it', async () => {
+    const user = await userOf('unverified');
+    const asked = await login({ email: addr('unverified'), password: ADMIN_PASSWORD });
+    expect(asked.statusCode).toBe(403);
+    expect(asked.json()).toMatchObject({ code: 'EmailNotVerified' });
+    expect(asked.headers['set-cookie']).toBeUndefined();
+    const code = await codeFor(appOf().access.mailer, addr('unverified'));
+    const signedIn = await verifyCode(addr('unverified'), code);
+    expect(signedIn.statusCode).toBe(200);
+    expect(signedIn.json()).toMatchObject({ user: { emailVerified: true } });
+    expect(await appOf().access.store.userById(user.id)).toMatchObject({
+      emailVerifiedAt: new Date(clock * 1000).toISOString(),
+    });
+    // From now on the password alone signs in; a wrong password still answers 401.
+    expect((await login({ email: addr('unverified'), password: ADMIN_PASSWORD })).statusCode).toBe(
+      200,
+    );
+    expect(
+      (await login({ email: addr('unverified'), password: 'wrong wrong wrong' })).json(),
+    ).toMatchObject({ code: 'InvalidCredentials' });
+  });
+
+  it('mails nothing to a disabled user, and refuses its code', async () => {
+    await userOf('disabled-one', { verified: true, enabled: false });
+    expect((await requestCode(addr('disabled-one'))).statusCode).toBe(202);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(latestCode(appOf().access.mailer, addr('disabled-one'))).toBeUndefined();
+    expect((await verifyCode(addr('disabled-one'), '123456')).statusCode).toBe(401);
+  });
+
+  it('limits code requests per address, with Retry-After', async () => {
+    for (let attempt = 0; attempt < CODE_REQUESTS_PER_ADDRESS; attempt++) {
+      expect((await requestCode('limited@example.org')).statusCode).toBe(202);
+    }
+    const refused = await requestCode('Limited@Example.org');
+    expect(refused.statusCode).toBe(429);
+    expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
+    expect((await requestCode('another-one@example.org')).statusCode).toBe(202);
+  });
+
+  it('lets a user without a password sign in by code and set a first password without a current one', async () => {
+    await userOf('codeonly', { password: false });
+    // A password sign-in has nothing to check: the same refusal as a wrong password.
+    expect((await login({ email: addr('codeonly'), password: 'anything at all' })).statusCode).toBe(
+      401,
+    );
+    await requestCode(addr('codeonly'));
+    const code = await codeFor(appOf().access.mailer, addr('codeonly'));
+    const signedIn = await verifyCode(addr('codeonly'), code, true);
+    expect(signedIn.json()).toMatchObject({
+      user: { hasPassword: false, mustChangePassword: false },
+    });
+    const token = signedIn.json<{ token: string }>().token;
+    const set = await appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/password',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { newPassword: 'a first password of mine' },
+    });
+    expect(set.statusCode).toBe(200);
+    expect(set.json()).toMatchObject({ user: { hasPassword: true } });
+    expect(
+      (await login({ email: addr('codeonly'), password: 'a first password of mine' })).statusCode,
+    ).toBe(200);
+    // With a password, the current one is required again.
+    const next = await bearerToken('codeonly', 'a first password of mine');
+    const without = await appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/password',
+      headers: { authorization: `Bearer ${next}` },
+      payload: { newPassword: 'another password of mine' },
+    });
+    expect(without.statusCode).toBe(401);
+  });
+});
+
+describe('an installation without mail (ADR-0017)', () => {
+  it('answers 503 MailUnavailable for a code, and for a password sign-in that needs the verification', async () => {
+    const quiet = await operationsApp([], {
+      access: { nowSeconds: () => clock, sendsMail: false },
+      now: () => new Date(clock * 1000),
+    });
+    try {
+      const access = defined(quiet.access);
+      await access.store.ensureRegistry(SYSTEM_ACTOR);
+      const hash = await hashPassword(ADMIN_PASSWORD);
+      await access.store.createUser(
+        {
+          email: 'pending@example.org',
+          displayName: 'Pending',
+          level: 'user',
+          passwordHash: hash,
+          mustChangePassword: false,
+        },
+        SYSTEM_ACTOR,
+      );
+      const code = await quiet.app.inject({
+        method: 'POST',
+        url: '/api/session/code',
+        payload: { email: 'pending@example.org' },
+      });
+      expect(code.statusCode).toBe(503);
+      expect(code.json()).toMatchObject({ code: 'MailUnavailable' });
+      const login = await quiet.app.inject({
+        method: 'POST',
+        url: '/api/session',
+        payload: { email: 'pending@example.org', password: ADMIN_PASSWORD },
+      });
+      expect(login.statusCode).toBe(503);
+      expect(login.json()).toMatchObject({ code: 'MailUnavailable' });
+    } finally {
+      await quiet.app.close();
+    }
   }, 60_000);
 });

@@ -1471,7 +1471,7 @@ export interface paths {
           };
           content: {
             'application/json': {
-              /** @description The grants on the model, by username. */
+              /** @description The grants on the model, by address. */
               items: {
                 /** Format: date-time */
                 grantedAt: string;
@@ -1481,9 +1481,10 @@ export interface paths {
                 role: 'reader' | 'editor' | 'owner';
                 user: {
                   displayName: string;
+                  /** @description The address the user signs in with. */
+                  email?: string;
                   id: string;
                   iri: string;
-                  username?: string;
                 };
               }[];
             };
@@ -1615,9 +1616,10 @@ export interface paths {
               role: 'reader' | 'editor' | 'owner';
               user: {
                 displayName: string;
+                /** @description The address the user signs in with. */
+                email?: string;
                 id: string;
                 iri: string;
-                username?: string;
               };
             };
           };
@@ -13134,13 +13136,18 @@ export interface paths {
               token?: string;
               user: {
                 displayName: string;
+                /** @description The address the user signs in with. */
+                email?: string;
+                /** @description Whether a code sent to the address has been entered (ADR-0017). */
+                emailVerified: boolean;
+                /** @description Whether the user has a password; one without signs in by code. */
+                hasPassword: boolean;
                 id: string;
                 /** @description The actor of the provenance and of x-on-behalf-of. */
                 iri: string;
                 level: 'admin' | 'model-admin' | 'user';
                 /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
                 mustChangePassword: boolean;
-                username?: string;
               };
             };
           };
@@ -13172,8 +13179,8 @@ export interface paths {
     };
     put?: never;
     /**
-     * Sign in with a username and a password
-     * @description Verifies the password and answers the session: a Secure, HttpOnly, SameSite=Strict cookie for the web, or the token in the body for a bearer client. Writes nothing. Every refusal answers 401 InvalidCredentials and takes as long; five failures in fifteen minutes refuse the username for a minute (429).
+     * Sign in with an e-mail address and a password
+     * @description Verifies the password and answers the session: a Secure, HttpOnly, SameSite=Strict cookie for the web, or the token in the body for a bearer client. Every refusal answers 401 InvalidCredentials and takes as long; five failures in fifteen minutes refuse the address for a minute (429). With the right password and an address that is not verified yet, a code is mailed to it and the answer is 403 EmailNotVerified: the code then signs in (POST /api/session/code/verify) and verifies the address (ADR-0017); without mail, 503 MailUnavailable.
      */
     post: {
       parameters: {
@@ -13187,8 +13194,9 @@ export interface paths {
           'application/json': {
             /** @description For a shell on another origin: answer the token in the body and set no cookie. The shell sends it as Authorization: Bearer and takes a reissued one from x-webarchi-session. */
             bearer?: boolean;
+            /** @description The address, in any case; stored and compared in lower case. */
+            email: string;
             password: string;
-            username: string;
           };
         };
       };
@@ -13209,19 +13217,47 @@ export interface paths {
               token?: string;
               user: {
                 displayName: string;
+                /** @description The address the user signs in with. */
+                email?: string;
+                /** @description Whether a code sent to the address has been entered (ADR-0017). */
+                emailVerified: boolean;
+                /** @description Whether the user has a password; one without signs in by code. */
+                hasPassword: boolean;
                 id: string;
                 /** @description The actor of the provenance and of x-on-behalf-of. */
                 iri: string;
                 level: 'admin' | 'model-admin' | 'user';
                 /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
                 mustChangePassword: boolean;
-                username?: string;
               };
             };
           };
         };
         /** @description Default Response */
         401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
           headers: {
             [name: string]: unknown;
           };
@@ -13341,6 +13377,243 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/session/code': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Mail a one-time code to an address
+     * @description Answers 202 for every address of a valid form, the same way and as soon, and mails a code only to the address of an enabled user, after answering (ADR-0017): whether an account has the address is not told. The code is six digits, valid for ten minutes and one sign-in; a new code voids the earlier one. Three requests per address and twenty per client address in fifteen minutes (429); without mail, 503 MailUnavailable.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The address, in any case; stored and compared in lower case. */
+            email: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        202: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The same for every address: whether a code was sent is not told. */
+              message: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/session/code/verify': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sign in with a one-time code
+     * @description Checks the code mailed to the address and answers the session as the password sign-in does; the address counts as verified from then on (ADR-0017). A wrong or expired code answers 401 InvalidCode; five wrong entries void the code, and wrong codes count in the limit of failed sign-ins of the address (429).
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description For a shell on another origin: answer the token in the body and set no cookie. The shell sends it as Authorization: Bearer and takes a reissued one from x-webarchi-session. */
+            bearer?: boolean;
+            /** @description The six digits of the mail. */
+            code: string;
+            /** @description The address, in any case; stored and compared in lower case. */
+            email: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /**
+               * Format: date-time
+               * @description When the token expires without use.
+               */
+              expiresAt: string;
+              /** @description The token, for a bearer client only. */
+              token?: string;
+              user: {
+                displayName: string;
+                /** @description The address the user signs in with. */
+                email?: string;
+                /** @description Whether a code sent to the address has been entered (ADR-0017). */
+                emailVerified: boolean;
+                /** @description Whether the user has a password; one without signs in by code. */
+                hasPassword: boolean;
+                id: string;
+                /** @description The actor of the provenance and of x-on-behalf-of. */
+                iri: string;
+                level: 'admin' | 'model-admin' | 'user';
+                /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
+                mustChangePassword: boolean;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/session/end-all': {
     parameters: {
       query?: never;
@@ -13434,8 +13707,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Change one's own password
-     * @description Needs the current password. Raises the credential version, so every other session of the user ends; this one gets a new token.
+     * Change one's own password, or set a first one
+     * @description Needs the current password when the user has one; a user who signs in by code only sets a first one without (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token.
      */
     post: {
       parameters: {
@@ -13447,7 +13720,8 @@ export interface paths {
       requestBody: {
         content: {
           'application/json': {
-            currentPassword: string;
+            /** @description Required when the user has a password; a user without one sets a first. */
+            currentPassword?: string;
             newPassword: string;
           };
         };
@@ -13469,13 +13743,18 @@ export interface paths {
               token?: string;
               user: {
                 displayName: string;
+                /** @description The address the user signs in with. */
+                email?: string;
+                /** @description Whether a code sent to the address has been entered (ADR-0017). */
+                emailVerified: boolean;
+                /** @description Whether the user has a password; one without signs in by code. */
+                hasPassword: boolean;
                 id: string;
                 /** @description The actor of the provenance and of x-on-behalf-of. */
                 iri: string;
                 level: 'admin' | 'model-admin' | 'user';
                 /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
                 mustChangePassword: boolean;
-                username?: string;
               };
             };
           };
@@ -16380,14 +16659,14 @@ export interface paths {
     };
     /**
      * The directory
-     * @description Every signed-in user sees the ID, the IRI, the username, and the display name of every user that is not deleted, to share a model with; an admin also sees the e-mail, the level, the state, and when the user was created, and the tombstones on request.
+     * @description Every signed-in user sees the ID, the IRI, the display name, and the address of every user that is not deleted, to share a model with (decision 9.2); an admin also sees whether the address is verified, the level, the state, and when the user was created, and the tombstones on request.
      */
     get: {
       parameters: {
         query?: {
           /** @description Also the tombstones; for an admin, ignored for anyone else. */
           includeDeleted?: boolean;
-          /** @description A part of the username or the display name, in any case. */
+          /** @description A part of the address or the display name, in any case. */
           query?: string;
         };
         header?: never;
@@ -16410,6 +16689,7 @@ export interface paths {
                 deletedAt?: string;
                 displayName: string;
                 email?: string;
+                emailVerified?: boolean;
                 enabled?: boolean;
                 id: string;
                 iri: string;
@@ -16471,7 +16751,7 @@ export interface paths {
     put?: never;
     /**
      * Create a user
-     * @description For admins. The password is either given, within the policy, or generated by the server and answered once; the user must change it at the first login unless mustChangePassword is false (decision 5.18). The username is stored in lower case and must be free among the users that are not deleted.
+     * @description For admins. The address is stored in lower case and must be free among the users that are not deleted (409 EmailTaken); it is unverified until a code sent to it is entered (ADR-0017). The password is given within the policy, generated by the server and answered once (generatePassword), or none: such a user signs in by code. A user with a password must change it at the first login unless mustChangePassword is false.
      */
     post: {
       parameters: {
@@ -16480,18 +16760,21 @@ export interface paths {
         path?: never;
         cookie?: never;
       };
+      /** @description A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017). */
       requestBody: {
         content: {
           'application/json': {
             displayName: string;
-            email?: string;
+            /** @description The address the user signs in with (ADR-0017); stored in lower case. */
+            email: string;
+            /** @description Generate the password on the server and answer it once, instead of a given one. */
+            generatePassword?: boolean;
             /** @description The level (ADR-0016, section 2.2): admins and model admins administer grants. */
             level: 'admin' | 'model-admin' | 'user';
             /** @description Whether the user must change the password at the first login; on by default. */
             mustChangePassword?: boolean;
-            /** @description Within the policy (12 to 128 characters, not the username); generated by the server when absent, and then answered once. */
+            /** @description Within the policy: 12 to 128 characters, not the address. */
             password?: string;
-            username: string;
           };
         };
       };
@@ -16503,7 +16786,7 @@ export interface paths {
           };
           content: {
             'application/json': {
-              /** @description The generated password, shown once; absent when the admin gave one. */
+              /** @description The generated password, shown once; absent when none was generated. */
               password?: string;
               /** @description A user as an admin sees it. */
               user: {
@@ -16513,11 +16796,14 @@ export interface paths {
                 createdBy: string;
                 /**
                  * Format: date-time
-                 * @description Set on a tombstone: the credential is gone, the names stay for the provenance, and the username is free again.
+                 * @description Set on a tombstone: the credential and the address are gone, the name stays for the provenance, and the address is free again.
                  */
                 deletedAt?: string;
                 displayName: string;
+                /** @description The address the user signs in with; absent for a user of before 20c. */
                 email?: string;
+                /** @description Whether a code sent to the address has been entered (ADR-0017). */
+                emailVerified: boolean;
                 enabled: boolean;
                 id: string;
                 /** @description The actor of the provenance and of x-on-behalf-of. */
@@ -16531,6 +16817,7 @@ export interface paths {
                   kind: 'model' | 'template';
                   name: string;
                 }[];
+                /** @description The login of before iteration 20c, kept as data. */
                 username?: string;
               };
             };
@@ -16694,11 +16981,14 @@ export interface paths {
               createdBy: string;
               /**
                * Format: date-time
-               * @description Set on a tombstone: the credential is gone, the names stay for the provenance, and the username is free again.
+               * @description Set on a tombstone: the credential and the address are gone, the name stays for the provenance, and the address is free again.
                */
               deletedAt?: string;
               displayName: string;
+              /** @description The address the user signs in with; absent for a user of before 20c. */
               email?: string;
+              /** @description Whether a code sent to the address has been entered (ADR-0017). */
+              emailVerified: boolean;
               enabled: boolean;
               id: string;
               /** @description The actor of the provenance and of x-on-behalf-of. */
@@ -16712,6 +17002,7 @@ export interface paths {
                 kind: 'model' | 'template';
                 name: string;
               }[];
+              /** @description The login of before iteration 20c, kept as data. */
               username?: string;
             };
           };
@@ -16814,7 +17105,7 @@ export interface paths {
     post?: never;
     /**
      * Delete a user
-     * @description For admins. A tombstone (decision 5.12): the credential goes, the user stays marked deleted with its names for the provenance, disabled, and its username is free again; deleting a tombstone again changes nothing. An admin never deletes their own account (400 OwnAccount); the last enabled admin is never deleted (400 LastAdmin).
+     * @description For admins. A tombstone (decision 5.12): the credential goes, the user stays marked deleted with its name for the provenance, disabled, and without its address, which is free again (ADR-0017); deleting a tombstone again changes nothing. An admin never deletes their own account (400 OwnAccount); the last enabled admin is never deleted (400 LastAdmin).
      */
     delete: {
       parameters: {
@@ -16978,7 +17269,7 @@ export interface paths {
     head?: never;
     /**
      * Change a user
-     * @description For admins: the display name, the e-mail (null removes it), the level, or the state. Disabling ends every session of the user. An admin never changes their own level or disables their own account (400 OwnAccount); the last enabled admin is never demoted or disabled (400 LastAdmin).
+     * @description For admins: the display name, the address (unverified again when it changes, and free among the users that are not deleted: 409 EmailTaken), the level, or the state. Disabling ends every session of the user. An admin never changes their own level or disables their own account (400 OwnAccount); the last enabled admin is never demoted or disabled (400 LastAdmin).
      */
     patch: {
       parameters: {
@@ -16993,8 +17284,8 @@ export interface paths {
         content: {
           'application/json': {
             displayName?: string;
-            /** @description null removes the e-mail. */
-            email?: string | null;
+            /** @description The address the user signs in with (ADR-0017); stored in lower case. */
+            email?: string;
             enabled?: boolean;
             /** @description The level (ADR-0016, section 2.2): admins and model admins administer grants. */
             level?: 'admin' | 'model-admin' | 'user';
@@ -17015,11 +17306,14 @@ export interface paths {
               createdBy: string;
               /**
                * Format: date-time
-               * @description Set on a tombstone: the credential is gone, the names stay for the provenance, and the username is free again.
+               * @description Set on a tombstone: the credential and the address are gone, the name stays for the provenance, and the address is free again.
                */
               deletedAt?: string;
               displayName: string;
+              /** @description The address the user signs in with; absent for a user of before 20c. */
               email?: string;
+              /** @description Whether a code sent to the address has been entered (ADR-0017). */
+              emailVerified: boolean;
               enabled: boolean;
               id: string;
               /** @description The actor of the provenance and of x-on-behalf-of. */
@@ -17033,6 +17327,7 @@ export interface paths {
                 kind: 'model' | 'template';
                 name: string;
               }[];
+              /** @description The login of before iteration 20c, kept as data. */
               username?: string;
             };
           };
@@ -17206,7 +17501,7 @@ export interface paths {
           'application/json': {
             /** @description Whether the user must change the password at the first login; on by default. */
             mustChangePassword?: boolean;
-            /** @description Within the policy (12 to 128 characters, not the username); generated by the server when absent, and then answered once. */
+            /** @description Within the policy: 12 to 128 characters, not the address. */
             password?: string;
           };
         };
@@ -17219,7 +17514,7 @@ export interface paths {
           };
           content: {
             'application/json': {
-              /** @description The generated password, shown once; absent when the admin gave one. */
+              /** @description The generated password, shown once; absent when none was generated. */
               password?: string;
               /** @description A user as an admin sees it. */
               user: {
@@ -17229,11 +17524,14 @@ export interface paths {
                 createdBy: string;
                 /**
                  * Format: date-time
-                 * @description Set on a tombstone: the credential is gone, the names stay for the provenance, and the username is free again.
+                 * @description Set on a tombstone: the credential and the address are gone, the name stays for the provenance, and the address is free again.
                  */
                 deletedAt?: string;
                 displayName: string;
+                /** @description The address the user signs in with; absent for a user of before 20c. */
                 email?: string;
+                /** @description Whether a code sent to the address has been entered (ADR-0017). */
+                emailVerified: boolean;
                 enabled: boolean;
                 id: string;
                 /** @description The actor of the provenance and of x-on-behalf-of. */
@@ -17247,6 +17545,7 @@ export interface paths {
                   kind: 'model' | 'template';
                   name: string;
                 }[];
+                /** @description The login of before iteration 20c, kept as data. */
                 username?: string;
               };
             };

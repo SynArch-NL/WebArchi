@@ -27,7 +27,7 @@ export const GrantRecord = Type.Object(
     user: Type.Object({
       id: Type.String(),
       iri: Type.String(),
-      username: Type.Optional(Type.String()),
+      email: Type.Optional(Type.String({ description: 'The address the user signs in with.' })),
       displayName: Type.String(),
     }),
     role: GrantRole,
@@ -41,7 +41,7 @@ export const GrantRecord = Type.Object(
 export type GrantRecord = Static<typeof GrantRecord>;
 
 export const GrantListResponse = Type.Object({
-  items: Type.Array(GrantRecord, { description: 'The grants on the model, by username.' }),
+  items: Type.Array(GrantRecord, { description: 'The grants on the model, by address.' }),
 });
 
 export const GrantRequest = Type.Object({ role: GrantRole });
@@ -69,7 +69,7 @@ function toRecord(grant: Grant, user: User): GrantRecord {
     user: {
       id: user.id,
       iri: user.iri,
-      ...(user.username === undefined ? {} : { username: user.username }),
+      ...(user.email === undefined ? {} : { email: user.email }),
       displayName: user.displayName,
     },
     role: grant.role,
@@ -122,9 +122,7 @@ export function registerAccessRoutes(app: AppInstance, deps: AccessRouteDependen
             return user === undefined ? [] : [toRecord(grant, user)];
           })
           .sort((a, b) =>
-            (a.user.username ?? a.user.displayName).localeCompare(
-              b.user.username ?? b.user.displayName,
-            ),
+            (a.user.email ?? a.user.displayName).localeCompare(b.user.email ?? b.user.displayName),
           );
         return await reply.code(200).send({ items });
       } catch (error: unknown) {

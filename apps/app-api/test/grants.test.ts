@@ -59,7 +59,7 @@ function setUp(): { access: AccessStore; grants: GrantStore; healthyData: Memory
 
 const user = (name: string) =>
   ({
-    username: name,
+    email: `${name}@example.org`,
     displayName: name,
     level: 'user',
     passwordHash: 'scrypt$131072$8$1$c2FsdA$aGFzaA',

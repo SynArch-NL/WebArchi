@@ -1,7 +1,7 @@
 // Passwords (ADR-0016, decisions 5.6 and 5.7): scrypt from Node's crypto with OWASP's parameters,
 // stored as `scrypt$<N>$<r>$<p>$<salt>$<hash>` in base64url; verified in constant time, and against
 // a fixed dummy hash when there is no user, so that every refusal takes as long. The policy: 12 to
-// 128 characters, nothing else, and not the username. The server generates passwords in a typeable
+// 128 characters, nothing else, and not the address or the username. The server generates passwords in a typeable
 // form, for an admin to hand over.
 
 import { randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
@@ -19,16 +19,20 @@ export const PASSWORD_MAX_LENGTH = 128;
 export const PASSWORD_PROBLEM_MESSAGES: Readonly<Record<PasswordProblem, string>> = {
   TooShort: `The password must have at least ${String(PASSWORD_MIN_LENGTH)} characters`,
   TooLong: `The password may have at most ${String(PASSWORD_MAX_LENGTH)} characters`,
-  EqualsUsername: 'The password may not be the username',
+  EqualsLogin: 'The password may not be the e-mail address or the username',
 };
 
-export type PasswordProblem = 'TooShort' | 'TooLong' | 'EqualsUsername';
+export type PasswordProblem = 'TooShort' | 'TooLong' | 'EqualsLogin';
 
 /**
  * The policy (NIST SP 800-63B): length counted in code points, no composition rules, and not the
- * username in any case. `undefined` when the password is acceptable.
+ * address or the username in any case. `undefined` when the password is acceptable.
  */
-export function checkPassword(password: string, username?: string): PasswordProblem | undefined {
+/** The policy (decision 5.7): the length, and not one of the user's logins (the address, a username). */
+export function checkPassword(
+  password: string,
+  ...logins: readonly (string | undefined)[]
+): PasswordProblem | undefined {
   const length = Array.from(password).length;
   if (length < PASSWORD_MIN_LENGTH) {
     return 'TooShort';
@@ -36,8 +40,8 @@ export function checkPassword(password: string, username?: string): PasswordProb
   if (length > PASSWORD_MAX_LENGTH) {
     return 'TooLong';
   }
-  if (password.toLowerCase() === username?.toLowerCase()) {
-    return 'EqualsUsername';
+  if (logins.some((login) => password.toLowerCase() === login?.toLowerCase())) {
+    return 'EqualsLogin';
   }
   return undefined;
 }
