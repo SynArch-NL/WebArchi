@@ -31,7 +31,7 @@ import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { waitForMetamodel } from './lib/app-api-readiness.mjs';
-import { bootstrapAdminPassword, sessionKey } from './lib/app-api-secrets.mjs';
+import { SMOKE_ADMIN_EMAIL, bootstrapAdminPassword, sessionKey } from './lib/app-api-secrets.mjs';
 import { chooseProfile, keepProfile } from './lib/install-profile.mjs';
 import {
   CACHE_DIR,
@@ -289,12 +289,13 @@ async function up() {
             `webarchi-preview-web-acme-1); ${stack.webUrl} answers too, with a certificate warning`
         : `${stackName}: the web is at ${stack.webUrl} (the stack's root: .cache/pki/smoke/root_ca.crt)`,
     );
-    // The first admin (ADR-0016): the password's file, never the password.
+    // The first admin (ADR-0016, ADR-0017): its address and the password's file, never the password.
     console.log(
       stackName === 'preview'
-        ? `${stackName}: the first admin is "admin" with the password in .cache/preview-admin-password, ` +
-            'used only while no user exists; change it at the first login'
-        : `${stackName}: the first admin is "admin" with the documented smoke password (docs/testing.md)`,
+        ? `${stackName}: the first admin signs in as ${env.WEBARCHI_BOOTSTRAP_ADMIN_EMAIL || 'its configured address'}; ` +
+            'its password comes from .cache/preview-admin-password only while no user exists, to be ' +
+            'changed at the first login, and the address is verified by configuration'
+        : `${stackName}: the first admin signs in as ${SMOKE_ADMIN_EMAIL} with the documented smoke password (docs/testing.md)`,
     );
   } else {
     console.warn(
