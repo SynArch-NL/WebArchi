@@ -45,9 +45,9 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
   });
 
   it("takes the client's address from X-Forwarded-For of the trusted proxies only, the rightmost untrusted", () => {
-    expect(run({ WEBARCHI_WEB_TRUSTED_PROXY: '10.231.18.1' }).status).toBe(0);
+    expect(run({ WEBARCHI_WEB_TRUSTED_PROXY: '192.0.2.1' }).status).toBe(0);
     expect(directives('real-ip.conf')).toEqual([
-      'set_real_ip_from 10.231.18.1;',
+      'set_real_ip_from 192.0.2.1;',
       'real_ip_header X-Forwarded-For;',
       'real_ip_recursive on;',
     ]);
@@ -79,6 +79,9 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
       // Glob characters, which never expand to names.
       '*',
       '10.0.0.?',
+      // A space inside an entry, a comma forgotten, is never joined into another address.
+      '10.0.0.1 0',
+      '10.231.18.1 10.231.18.2',
     ]) {
       const result = run({ WEBARCHI_WEB_TRUSTED_PROXY: value });
       expect(result.status, value).toBe(2);
@@ -88,13 +91,13 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
   });
 
   it('writes the one HSTS host with its age, and refuses a host that is no DNS name', () => {
-    expect(run({ WEBARCHI_WEB_HSTS_HOST: 'webarchi-preview.synarch.nl' }).status).toBe(0);
-    expect(directives('hsts-hosts.conf')).toEqual(['webarchi-preview.synarch.nl "max-age=86400";']);
+    expect(run({ WEBARCHI_WEB_HSTS_HOST: 'preview.example.org' }).status).toBe(0);
+    expect(directives('hsts-hosts.conf')).toEqual(['preview.example.org "max-age=86400";']);
     expect(run({ WEBARCHI_WEB_HSTS_HOST: 'a b' }).status).toBe(2);
     expect(run({ WEBARCHI_WEB_HSTS_MAX_AGE: 'a day' }).status).toBe(2);
   });
 
-  it("is what both stacks' webs run at start, with the smoke stack's loopback and the preview's gateway", () => {
+  it("is what both stacks' webs run at start, with the smoke stack's loopback and the preview's own setting", () => {
     expect(read('apps/web/Dockerfile')).toContain(
       'COPY infra/docker/web-config.sh /pki/web-config.sh',
     );
@@ -106,13 +109,18 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
     expect(composeValue(composeService(smoke, 'web') ?? '', 'WEBARCHI_WEB_TRUSTED_PROXY')).toBe(
       '127.0.0.1',
     );
-    // The preview trusts net-web's gateway, the first address of its subnet, from which Docker's
-    // userland proxy connects Caddy on the host to the published port.
+    // The preview takes its proxies from the installation's own settings, outside Git; for a proxy
+    // on the host, net-web's gateway, the first address of the subnet.
     const preview = read('infra/docker/docker-compose.preview.yml');
-    const subnet = unquote(composeValue(composeBlock(preview, '  net-web:') ?? '', '- subnet'));
-    expect(subnet).toBe('10.231.18.0/24');
     expect(composeValue(composeService(preview, 'web') ?? '', 'WEBARCHI_WEB_TRUSTED_PROXY')).toBe(
-      subnet?.replace(/\.0\/24$/, '.1'),
+      '${WEBARCHI_WEB_TRUSTED_PROXY:-}',
     );
+    const subnet = unquote(composeValue(composeBlock(preview, '  net-web:') ?? '', '- subnet'));
+    expect(subnet).toMatch(/^10\.231\.\d+\.0\/24$/);
+    // The gateway that the Docker README tells a proxy on the host to trust is that subnet's first.
+    const documented = /`(10\.231\.\d+\.\d+)` with this compose file/.exec(
+      read('infra/docker/README.md'),
+    )?.[1];
+    expect(documented).toBe(subnet?.replace(/\.0\/24$/, '.1'));
   });
 });

@@ -15,7 +15,7 @@ The detailed agreements are in `docs/development-agreements.md`, and the rationa
 
 ## Architecture boundaries
 
-- HealthyData (`https://github.com/SynArch-NL/HealthyData`, locally `C:\_code\HealthyData`) is the generic storage and validation core. Do not add ArchiMate- or WebArchi-specific tables, endpoints, exceptions, or default content to it.
+- HealthyData (`https://github.com/SynArch-NL/HealthyData`, locally the developer's own checkout beside this repository) is the generic storage and validation core. Do not add ArchiMate- or WebArchi-specific tables, endpoints, exceptions, or default content to it.
 - `apps/app-api` talks to storage exclusively through the HealthyData API: no database connection, no SQL, no knowledge of OneDB tables. The app-api does not expose a public copy of the generic `/triples` or `/validation` routes.
 - `apps/web` holds no truth of its own about relationship rules, validation, or deletion impact, and never writes triples directly.
 - GET routes have no side effects and do no heavy computation. Opening and navigating a model or view produces GET requests only.
@@ -39,7 +39,7 @@ The detailed agreements are in `docs/development-agreements.md`, and the rationa
 This repository has two local Docker environments, each with its own HealthyData and PostgreSQL instance. Never share a HealthyData instance or database with other applications: SHACL validates the entire graph, so shapes and data of other applications would affect each other.
 
 1. `webarchi-preview`
-   - Web: `https://webarchi-preview.synarch.nl:5273` on the local network (its A record points at this machine; a publicly trusted certificate from Let's Encrypt through the ACME sidecar, ADR-0016), and `https://localhost:5273` on this machine, where a browser warns because the certificate is for the DNS name (decided by the user on 2026-10-15 and 2026-10-30; the other preview ports stay on `127.0.0.1`). Once this machine is published as the web host, Caddy on the host serves the name on 443 in front of `:5273` (the user's `~/ops/acer-webhost`), and nginx takes the client's address only from its trusted proxy, `net-web`'s gateway (`WEBARCHI_WEB_TRUSTED_PROXY`; `infra/docker/README.md`, "The web")
+   - Web: `https://<preview-name>:5273` on the local network, `<preview-name>` being the preview's DNS name (its A record points at this machine; a publicly trusted certificate from Let's Encrypt through the ACME sidecar, ADR-0016), and `https://localhost:5273` on this machine, where a browser warns because the certificate is for the DNS name (decided by the user on 2026-10-15 and 2026-10-30; the other preview ports stay on `127.0.0.1`). Once this machine is published as the web host, a reverse proxy on the host serves the name on 443 in front of `:5273`, and nginx takes the client's address only from its trusted proxy, `net-web`'s gateway (`infra/docker/README.md`, "The web")
    - App-api: `http://localhost:3200`
    - HealthyData: `https://localhost:3010` (TLS with the preview CA's root, `.cache/pki/preview/root_ca.crt`; every call but `/health` and the OpenAPI documents needs a client credential)
    - PostgreSQL: not published (since HealthyData authentication W0); `docker exec -it webarchi-preview-healthydata-postgres-1 psql -U onedb -d onedb`
@@ -58,11 +58,15 @@ This repository has two local Docker environments, each with its own HealthyData
 
 Do not run any additional permanent Docker or dev server environment without an explicit reason.
 
+### The installation's own values stay out of Git
+
+The values of an installation (the preview's DNS name and the proxies in front of it, its first admin's address, the mail's tenant, application, sender, and secret, the DNS credentials, the host's addresses, the user's accounts and mailboxes) are not in the repository: not in code, compose files, tests, documents, commit summaries, commit messages, or pull request texts and reviews (the user's request of 2026-11-02). They live in the git-ignored files under `.cache/`: `preview-settings` (`WEB_NAME`, `WEB_TRUSTED_PROXY`; `scripts/lib/preview-settings.mjs`), `preview-dns-credentials`, `preview-mail-credentials`, and `preview-notes.md` for the installation's own notes. Documents and pull requests write placeholders (`<preview-name>`, `<sender>`) and examples from RFC 2606 (`example.org`); test data uses the same. What the repository defines itself (its compose networks and their addresses, the smoke stack's documented non-secrets, the RDF namespace) is no installation value.
+
 ## HealthyData always follows the current `main`
 
 Every WebArchi environment (preview, smoke, and CI) runs HealthyData at the current `main` of `https://github.com/SynArch-NL/HealthyData`.
 
-- The stacks build HealthyData from the script-managed clone `.cache/healthydata/`, not from the development checkout `C:\_code\HealthyData`. Never edit files in `.cache/healthydata/` by hand.
+- The stacks build HealthyData from the script-managed clone `.cache/healthydata/`, not from the developer's own checkout of HealthyData. Never edit files in `.cache/healthydata/` by hand.
 - Start and update stacks only through the `pnpm stack:*` scripts (`scripts/stack.mjs`), never with plain `docker compose` commands. The scripts first move HealthyData to `origin/main` (`pnpm healthydata:sync`) and then also rebuild the HealthyData API, keeping the PostgreSQL volume.
 - Use `pnpm healthydata:check` to verify that the running HealthyData revision equals `origin/main`. If it differs, do not run smoke tests and do not report results as valid.
 - Name the HealthyData commit used for testing in every commit summary.
@@ -105,7 +109,7 @@ Before starting work in HealthyData, tell the user explicitly why a change in th
 
 With approval:
 
-1. work in `C:\_code\HealthyData` on a new branch based on the current remote `main`;
+1. work in the developer's own checkout of HealthyData on a new branch based on the current remote `main`;
 2. commit and push only that branch, with its own commit summary following HealthyData's convention;
 3. open a pull request to `main` and merge through GitHub;
 4. then sync the local `main`. WebArchi environments only pick up the change through `main` (the HealthyData sync), never from the feature branch.

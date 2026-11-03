@@ -25,7 +25,7 @@ describe("the preview's mail credentials (ADR-0017)", () => {
     chmodSync(mailCredentialsFile(dir), 0o600);
   };
   const env = (required = true) =>
-    previewMailEnv({ cacheDir: dir, webName: 'webarchi-preview.synarch.nl', required });
+    previewMailEnv({ cacheDir: dir, webName: 'preview.example.org', required });
 
   it('refuses to start without the file or without the admin address, and says what it needs', () => {
     expect(() => env()).toThrow(/ADMIN_EMAIL=<address>/);
@@ -35,9 +35,9 @@ describe("the preview's mail credentials (ADR-0017)", () => {
   });
 
   it('takes the admin address alone: no relay, no mail variables', () => {
-    write('# the first admin\nADMIN_EMAIL=Office@SynArch.nl\n');
+    write('# the first admin\nADMIN_EMAIL=Office@Example.org\n');
     expect(env()).toEqual({
-      WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'office@synarch.nl',
+      WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'office@example.org',
       WEBARCHI_SMTP_URL: '',
       WEBARCHI_SMTP_USER: '',
       WEBARCHI_SMTP_PASSWORD: '',
@@ -51,59 +51,59 @@ describe("the preview's mail credentials (ADR-0017)", () => {
 
   it('takes a complete relay, with the password as a secret and the web as the address the mail names', () => {
     write(
-      'ADMIN_EMAIL=office@synarch.nl\nSMTP_URL=smtp://relay.example:587\nSMTP_USER=webarchi\n' +
-        "SMTP_PASSWORD='a relay secret'\nMAIL_FROM=WebArchi <noreply@synarch.nl>\n",
+      'ADMIN_EMAIL=office@example.org\nSMTP_URL=smtp://relay.example:587\nSMTP_USER=webarchi\n' +
+        "SMTP_PASSWORD='a relay secret'\nMAIL_FROM=WebArchi <noreply@example.org>\n",
     );
     expect(env()).toEqual({
-      WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'office@synarch.nl',
+      WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'office@example.org',
       WEBARCHI_SMTP_URL: 'smtp://relay.example:587',
       WEBARCHI_SMTP_USER: 'webarchi',
       WEBARCHI_SMTP_PASSWORD: 'a relay secret',
       WEBARCHI_MAIL_GRAPH_TENANT_ID: '',
       WEBARCHI_MAIL_GRAPH_CLIENT_ID: '',
       WEBARCHI_MAIL_GRAPH_CLIENT_SECRET: '',
-      WEBARCHI_MAIL_FROM: 'WebArchi <noreply@synarch.nl>',
-      WEBARCHI_PUBLIC_WEB_URL: 'https://webarchi-preview.synarch.nl:5273',
+      WEBARCHI_MAIL_FROM: 'WebArchi <noreply@example.org>',
+      WEBARCHI_PUBLIC_WEB_URL: 'https://preview.example.org:5273',
     });
   });
 
   it('takes Microsoft 365 through Microsoft Graph, with the client secret as a secret (decision 9.8)', () => {
     write(
-      'ADMIN_EMAIL=info@synarch.nl\nGRAPH_TENANT_ID=72f988bf-86f1-41af-91ab-2d7cd011db47\n' +
+      'ADMIN_EMAIL=info@example.org\nGRAPH_TENANT_ID=72f988bf-86f1-41af-91ab-2d7cd011db47\n' +
         'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET="a client secret"\n' +
-        'MAIL_FROM=webarchi@synarch.nl\n',
+        'MAIL_FROM=webarchi@example.org\n',
     );
     expect(env()).toEqual({
-      WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'info@synarch.nl',
+      WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'info@example.org',
       WEBARCHI_SMTP_URL: '',
       WEBARCHI_SMTP_USER: '',
       WEBARCHI_SMTP_PASSWORD: '',
       WEBARCHI_MAIL_GRAPH_TENANT_ID: '72f988bf-86f1-41af-91ab-2d7cd011db47',
       WEBARCHI_MAIL_GRAPH_CLIENT_ID: '0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d',
       WEBARCHI_MAIL_GRAPH_CLIENT_SECRET: 'a client secret',
-      WEBARCHI_MAIL_FROM: 'webarchi@synarch.nl',
-      WEBARCHI_PUBLIC_WEB_URL: 'https://webarchi-preview.synarch.nl:5273',
+      WEBARCHI_MAIL_FROM: 'webarchi@example.org',
+      WEBARCHI_PUBLIC_WEB_URL: 'https://preview.example.org:5273',
     });
   });
 
   it('names the web the mail names: :5273 by default, or the address on 443 once Caddy serves it', () => {
     const graph =
-      'ADMIN_EMAIL=a@b.nl\nGRAPH_TENANT_ID=synarch.onmicrosoft.com\n' +
+      'ADMIN_EMAIL=a@b.nl\nGRAPH_TENANT_ID=contoso.onmicrosoft.com\n' +
       'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET=s\nMAIL_FROM=w@b.nl\n';
     write(graph);
-    expect(env().WEBARCHI_PUBLIC_WEB_URL).toBe('https://webarchi-preview.synarch.nl:5273');
-    write(`${graph}PUBLIC_WEB_URL=https://webarchi-preview.synarch.nl/\n`);
-    expect(env().WEBARCHI_PUBLIC_WEB_URL).toBe('https://webarchi-preview.synarch.nl');
-    write(`${graph}PUBLIC_WEB_URL=http://webarchi-preview.synarch.nl\n`);
+    expect(env().WEBARCHI_PUBLIC_WEB_URL).toBe('https://preview.example.org:5273');
+    write(`${graph}PUBLIC_WEB_URL=https://preview.example.org/\n`);
+    expect(env().WEBARCHI_PUBLIC_WEB_URL).toBe('https://preview.example.org');
+    write(`${graph}PUBLIC_WEB_URL=http://preview.example.org\n`);
     expect(() => env()).toThrow(/PUBLIC_WEB_URL/);
   });
 
   it('refuses Microsoft Graph incomplete, malformed, or beside a relay', () => {
     const graph =
-      'ADMIN_EMAIL=a@b.nl\nGRAPH_TENANT_ID=synarch.onmicrosoft.com\n' +
+      'ADMIN_EMAIL=a@b.nl\nGRAPH_TENANT_ID=contoso.onmicrosoft.com\n' +
       'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET=s\nMAIL_FROM=w@b.nl\n';
     write(graph);
-    expect(env().WEBARCHI_MAIL_GRAPH_TENANT_ID).toBe('synarch.onmicrosoft.com');
+    expect(env().WEBARCHI_MAIL_GRAPH_TENANT_ID).toBe('contoso.onmicrosoft.com');
     const refused = (text, message) => {
       write(text);
       expect(() => env()).toThrow(message);
@@ -164,5 +164,18 @@ describe("the preview's mail credentials (ADR-0017)", () => {
         );
       }
     }
+  });
+
+  it('refuses a mail file that others may read, and a key given twice (the review of #48)', () => {
+    write('ADMIN_EMAIL=a@b.nl\n');
+    chmodSync(mailCredentialsFile(dir), 0o640);
+    expect(() => env()).toThrow(/mode 0640/);
+    // A placeholder further down never replaces the secret written before it.
+    write(
+      'ADMIN_EMAIL=a@b.nl\nGRAPH_TENANT_ID=contoso.onmicrosoft.com\n' +
+        'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET=s\n' +
+        'MAIL_FROM=w@b.nl\nGRAPH_CLIENT_SECRET=<client-secret-value>\n',
+    );
+    expect(() => env()).toThrow(/line 6 .* GRAPH_CLIENT_SECRET a second time/);
   });
 });

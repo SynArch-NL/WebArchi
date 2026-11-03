@@ -12,7 +12,7 @@
 #   acme-issue-and-renew.sh install    lego's run and renew hook: install the files for nginx
 #
 # Environment:
-#   ACME_DOMAIN           the DNS name of the web (webarchi-preview.synarch.nl)
+#   ACME_DOMAIN           the DNS name of the web (WEB_NAME of .cache/preview-settings)
 #   ACME_EMAIL            the e-mail of the account at the ACME CA (expiry warnings)
 #   ACME_SERVER           optional ACME directory URL; empty for Let's Encrypt's production CA,
 #                         `staging` for its staging CA (a rehearsal: trusted by nobody)

@@ -31,7 +31,7 @@ import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { waitForMetamodel } from './lib/app-api-readiness.mjs';
-import { bootstrapAdminPassword, sessionKey } from './lib/app-api-secrets.mjs';
+import { SMOKE_ADMIN_EMAIL, bootstrapAdminPassword, sessionKey } from './lib/app-api-secrets.mjs';
 import { chooseProfile, keepProfile } from './lib/install-profile.mjs';
 import {
   CACHE_DIR,
@@ -64,7 +64,8 @@ import {
   rootFingerprint,
 } from './lib/pki.mjs';
 import { previewMailEnv } from './lib/preview-mail.mjs';
-import { previewWebEnv, previewWebName } from './lib/preview-web.mjs';
+import { previewSettings } from './lib/preview-settings.mjs';
+import { previewWebEnv } from './lib/preview-web.mjs';
 import { SCRIPTS_SIDECAR, exportScriptsCertificate } from './lib/scripts-certificate.mjs';
 
 const ACTIONS = {
@@ -97,7 +98,13 @@ function webarchiRevision() {
  * does not have yet is generated (the PostgreSQL superuser's password; W6); the other actions need
  * the variable only.
  */
-function composeEnv(state, profile, { generate = false } = {}) {
+function composeEnv(state, profile, { generate = false, check = false } = {}) {
+  // `check`: refuse as a start would, without generating anything (before a reset deletes).
+  const required = generate || check;
+  // The preview's own settings (its DNS name, the proxies in front of its web), outside Git, read
+  // once per action.
+  const settings =
+    stackName === 'preview' ? previewSettings({ cacheDir: CACHE_DIR, required }) : undefined;
   return {
     ...process.env,
     ...(profile === undefined ? {} : { WEBARCHI_INSTALL_PROFILE: profile }),
@@ -115,11 +122,18 @@ function composeEnv(state, profile, { generate = false } = {}) {
     WEBARCHI_CA_FINGERPRINT:
       stackName === 'preview' ? (readPinnedFingerprint(CACHE_DIR) ?? '') : '',
     // The preview's web: its DNS name and its ACME sidecar's credentials, required to start it.
-    ...(stackName === 'preview' ? previewWebEnv({ cacheDir: CACHE_DIR, required: generate }) : {}),
+    ...(settings === undefined
+      ? {}
+      : previewWebEnv({ cacheDir: CACHE_DIR, required, webName: settings.webName })),
+    ...(settings === undefined ? {} : { WEBARCHI_WEB_TRUSTED_PROXY: settings.trustedProxy }),
     // The preview's mail and its first admin's address (ADR-0017), required to start it since the
     // e-mail address is the login; the relay is optional.
     ...(stackName === 'preview'
-      ? previewMailEnv({ cacheDir: CACHE_DIR, webName: previewWebName(), required: generate })
+      ? previewMailEnv({
+          cacheDir: CACHE_DIR,
+          webName: settings?.webName ?? '',
+          required,
+        })
       : {}),
   };
 }
@@ -289,12 +303,23 @@ async function up() {
             `webarchi-preview-web-acme-1); ${stack.webUrl} answers too, with a certificate warning`
         : `${stackName}: the web is at ${stack.webUrl} (the stack's root: .cache/pki/smoke/root_ca.crt)`,
     );
-    // The first admin (ADR-0016): the password's file, never the password.
+    // The proxies whose X-Forwarded-For nginx takes, so that an empty setting behind a proxy shows.
+    if (stackName === 'preview') {
+      console.log(
+        env.WEBARCHI_WEB_TRUSTED_PROXY
+          ? `${stackName}: nginx takes the client's address from X-Forwarded-For of ${env.WEBARCHI_WEB_TRUSTED_PROXY} only (WEB_TRUSTED_PROXY)`
+          : `${stackName}: nginx trusts no proxy (WEB_TRUSTED_PROXY is empty): behind a proxy on the host, every client shares its address`,
+      );
+    }
+    // The first admin (ADR-0016, ADR-0017): its address and the password's file, never the password.
+    // Whether the address was verified or given is the app-api's start log's to say.
     console.log(
       stackName === 'preview'
-        ? `${stackName}: the first admin is "admin" with the password in .cache/preview-admin-password, ` +
-            'used only while no user exists; change it at the first login'
-        : `${stackName}: the first admin is "admin" with the documented smoke password (docs/testing.md)`,
+        ? `${stackName}: the first admin's address is ${env.WEBARCHI_BOOTSTRAP_ADMIN_EMAIL} ` +
+            '(ADMIN_EMAIL): the app-api verifies it for the admin who holds it, or gives it to "admin" ' +
+            'without one, and logs which; .cache/preview-admin-password creates the first admin ' +
+            'while no user exists, and serves the break-glass'
+        : `${stackName}: the first admin signs in as ${SMOKE_ADMIN_EMAIL} with the documented smoke password (docs/testing.md)`,
     );
   } else {
     console.warn(
@@ -352,6 +377,9 @@ try {
       break;
     case 'reset':
       requireConfirmation();
+      // What a start needs, checked before anything is deleted: a reset that could not start the
+      // stack again would leave it without its data and without a stack.
+      composeEnv(readSyncState(), undefined, { check: true });
       downWithVolumes();
       await up();
       break;

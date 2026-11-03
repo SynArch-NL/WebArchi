@@ -65,7 +65,7 @@ afterAll(async () => {
 
 const forwarded = {
   'x-forwarded-for': '203.0.113.5',
-  'x-forwarded-host': 'webarchi-preview.synarch.nl',
+  'x-forwarded-host': 'preview.example.org',
   'x-forwarded-proto': 'https',
 };
 
@@ -77,7 +77,7 @@ describe('the proxies the app-api trusts', () => {
       remoteAddress: NGINX,
       headers: { host: 'web:443', ...forwarded },
     });
-    expect(response.json()).toEqual({ ip: '203.0.113.5', host: 'webarchi-preview.synarch.nl' });
+    expect(response.json()).toEqual({ ip: '203.0.113.5', host: 'preview.example.org' });
   });
 
   it('ignores the forwarded headers of any other address', async () => {
