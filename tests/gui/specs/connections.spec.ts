@@ -5,9 +5,11 @@
 // between the same ends; on a copy of Archisurance that each test imports and deletes again,
 // never on the demo model.
 
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import {
+  boxOf,
+  middleOf,
   deleteModel,
   exportPassesTheChecker,
   figure,
@@ -35,15 +37,6 @@ test.afterEach(async ({ request }) => {
 /** The drawn connections of the view. */
 const connections = (page: Page) =>
   viewCanvas(page, LAYERED).locator(':scope > g > g:nth-child(2) > g');
-
-/** The middle of a figure, on the page. */
-async function middleOf(locator: Locator) {
-  const box = await locator.boundingBox();
-  if (box === null) {
-    throw new Error('The figure has no box');
-  }
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
 
 /** A tool of the palette, by its name. */
 const tool = (page: Page, name: string) =>
@@ -134,10 +127,7 @@ test('draws a plain connection from a group, and nothing where the rules do not 
 }) => {
   const before = await connections(page).count();
   const group = figure(page, LAYERED, 'External Business Services');
-  const groupBox = await group.boundingBox();
-  if (groupBox === null) {
-    throw new Error('The group has no box');
-  }
+  const groupBox = await boxOf(group);
   const client = await middleOf(figure(page, LAYERED, 'Client'));
   await tool(page, 'Connection').click();
   // On the group's label: the group reaches under the palette.
@@ -175,10 +165,7 @@ test('the Magic Connector draws to a figure with a menu of the valid types, and 
   await expect(page.getByRole('button', { name: 'Undo Create Connection' })).toBeVisible();
 
   // On empty space below the groups: relationships first, then a layer, then an element type.
-  const canvas = await viewCanvas(page, LAYERED).boundingBox();
-  if (canvas === null) {
-    throw new Error('The view has no box');
-  }
+  const canvas = await boxOf(viewCanvas(page, LAYERED));
   const empty = { x: canvas.x + 640, y: canvas.y + 150 };
   await tool(page, 'Magic Connector').click();
   await page.mouse.click(client.x, client.y);
@@ -293,8 +280,8 @@ test('moves the target of a connection after the warning for other views, and tu
     return [concept.source?.name, concept.target?.name];
   };
   const reachesPay = async () => {
-    const box = await triggering.boundingBox();
-    return box !== null && box.x + box.width > valuate.x + 40;
+    const box = await boxOf(triggering);
+    return box.x + box.width > valuate.x + 40;
   };
 
   // A drag of its target to Pay asks first; Cancel leaves it.
@@ -344,10 +331,7 @@ test('switches the router of the view in its menu and its properties, each with 
   request,
 }) => {
   const canvas = viewCanvas(page, LAYERED);
-  const box = await canvas.boundingBox();
-  if (box === null) {
-    throw new Error('The view has no box');
-  }
+  const box = await boxOf(canvas);
   // Below the groups, where nothing is drawn.
   const empty = { x: box.x + 640, y: box.y + 150 };
   const handle = (kind: 'create' | 'move') => canvas.locator(`[data-bendpoint="${kind}"]`);

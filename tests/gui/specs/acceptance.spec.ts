@@ -20,6 +20,8 @@ import {
 } from '@playwright/test';
 
 import {
+  boxOf,
+  middleOf,
   closeFolders,
   deleteModel,
   exportPassesTheChecker,
@@ -222,10 +224,7 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   await openFolders(page, ['Business', 2], ['Actors', 3]);
   const canvas = page.locator('[data-view="4056"] > svg');
   await expect(figureIn(page, 'Client')).toBeVisible();
-  const box = await canvas.boundingBox();
-  if (box === null) {
-    throw new Error('The view has no box');
-  }
+  const box = await boxOf(canvas);
   const undo = (label: string) => page.getByRole('button', { name: `Undo ${label}` });
 
   // Add: a new Business Role from the palette, named at once; and Customer from the tree.
@@ -252,10 +251,7 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   // Move: Agent 60 to the right; resize: Agent by its east handle.
   const placeOf = (text: string) => figureIn(page, text).getAttribute('transform');
   const agentBefore = await placeOf('Agent');
-  const agentBox = await agent.boundingBox();
-  if (agentBox === null) {
-    throw new Error('Agent has no box');
-  }
+  const agentBox = await boxOf(agent);
   await drag(
     page,
     { x: agentBox.x + agentBox.width / 2, y: agentBox.y + agentBox.height / 2 },
@@ -269,13 +265,10 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   await settled();
   await agent.click({ position: { x: 8, y: 30 } });
   const widthOf = async () => Math.round((await agent.boundingBox())?.width ?? 0);
-  const widthBefore = await widthOf();
+  const widthBefore = Math.round((await boxOf(agent)).width);
   const handles = canvas.locator('[data-handle="primary"]');
   await expect(handles).toHaveCount(8);
-  const east = await handles.nth(4).boundingBox();
-  if (east === null) {
-    throw new Error('No east handle');
-  }
+  const east = await boxOf(handles.nth(4));
   await drag(
     page,
     { x: east.x + east.width / 2, y: east.y + east.height / 2 },
@@ -286,11 +279,8 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
 
   // Nest: Customer into the group External Business Services, shown as a drop target.
   const services = figureIn(page, 'External Business Services');
-  const servicesBox = await services.boundingBox();
-  const customerBox = await customer.boundingBox();
-  if (servicesBox === null || customerBox === null) {
-    throw new Error('No boxes');
-  }
+  const servicesBox = await boxOf(services);
+  const customerBox = await boxOf(customer);
   await drag(
     page,
     { x: customerBox.x + 10, y: customerBox.y + 10 },
@@ -359,10 +349,7 @@ test('two sessions move the same object: the later move meets the conflict, and 
       await expect(figureIn(session, 'Client')).toBeVisible();
     }
     const centreOf = async (session: Page) => {
-      const box = await figureIn(session, 'Client').boundingBox();
-      if (box === null) {
-        throw new Error('Client has no box');
-      }
+      const box = await boxOf(figureIn(session, 'Client'));
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     };
     // The first session moves Client down; the second still shows it where it was.
@@ -417,15 +404,6 @@ function quietOf(page: Page): () => Promise<void> {
   };
 }
 
-/** The middle of what a locator finds, on the page. */
-async function middleOf(locator: ReturnType<Page['locator']>) {
-  const box = await locator.boundingBox();
-  if (box === null) {
-    throw new Error('It has no box');
-  }
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
-
 test('edits the connections of a view: draws, bends, reconnects, inverts, the Magic Connector, the router, and ARM, each undone in turn, and the export passes the checker', async ({
   page,
   request,
@@ -439,10 +417,7 @@ test('edits the connections of a view: draws, bends, reconnects, inverts, the Ma
   const tool = (name: string) =>
     page.getByRole('complementary', { name: 'Palette' }).getByRole('button', { name, exact: true });
   const handle = (kind: 'create' | 'move') => canvas.locator(`[data-bendpoint="${kind}"]`);
-  const box = await canvas.boundingBox();
-  if (box === null) {
-    throw new Error('The view has no box');
-  }
+  const box = await boxOf(canvas);
   const client = await middleOf(figureIn(page, 'Client'));
   const archisurance = await middleOf(figureIn(page, 'Archisurance'));
   const insurer = await middleOf(figureIn(page, 'Insurer'));
@@ -514,10 +489,7 @@ test('edits the connections of a view: draws, bends, reconnects, inverts, the Ma
   await settled();
 
   // ARM: Customer Information Service moved into Handle Claim, which realizes it.
-  const handleClaim = await figureIn(page, 'Handle Claim').boundingBox();
-  if (handleClaim === null) {
-    throw new Error('Handle Claim has no box');
-  }
+  const handleClaim = await boxOf(figureIn(page, 'Handle Claim'));
   await drag(page, await middleOf(canvas.locator('[data-id="4080"]')), {
     x: handleClaim.x + 30,
     y: handleClaim.y + 10,

@@ -5,14 +5,15 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import {
+  boxOf,
   deleteModel,
   exportPassesTheChecker,
   figure,
   importArchisurance,
+  MUTATION_HEADERS,
   openModel,
   treeRow,
   viewCanvas,
-  MUTATION_HEADERS,
 } from '../support.ts';
 
 const LAYERED = '4056';
@@ -51,10 +52,7 @@ async function openNewView(page: Page) {
 
 /** Presses on the background of a view at a point of its canvas, which also focuses it. */
 async function pressBackground(page: Page, viewId: string, x: number, y: number) {
-  const box = await viewCanvas(page, viewId).boundingBox();
-  if (box === null) {
-    throw new Error('The view has no box');
-  }
+  const box = await boxOf(viewCanvas(page, viewId));
   await page.mouse.click(box.x + x, box.y + y);
   return { x: box.x + x, y: box.y + y };
 }
@@ -98,9 +96,9 @@ test('copies a figure, pastes a copy into its view at the point pressed, and a r
   await expect(
     page.getByRole('heading', { level: 2, name: 'Client (copy) (Business Actor)' }),
   ).toBeVisible();
-  const box = await copy.boundingBox();
-  expect(Math.abs((box?.x ?? 0) - pressed.x)).toBeLessThan(4);
-  expect(Math.abs((box?.y ?? 0) - pressed.y)).toBeLessThan(4);
+  const box = await boxOf(copy);
+  expect(Math.abs(box.x - pressed.x)).toBeLessThan(4);
+  expect(Math.abs(box.y - pressed.y)).toBeLessThan(4);
 
   // Undo takes the copy and its concept away.
   await page.getByRole('button', { name: 'Undo Paste' }).click();

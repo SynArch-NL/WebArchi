@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { figure, openWorkbench, treeRow, viewCanvas } from '../support.ts';
+import { boxOf, figure, openWorkbench, treeRow, viewCanvas } from '../support.ts';
 
 const LAYERED = '4056';
 
@@ -36,10 +36,7 @@ test('selects the concepts of the selection in the model tree, and the view from
   await expect(treeRow(page, 'Insurant', 4)).toHaveAttribute('aria-selected', 'true');
 
   // The view itself, from a right click on its background.
-  const box = await viewCanvas(page, LAYERED).boundingBox();
-  if (box === null) {
-    throw new Error('No view');
-  }
+  const box = await boxOf(viewCanvas(page, LAYERED));
   // Above the first group, where the view shows nothing.
   await page.mouse.click(box.x + box.width - 20, box.y + 8, { button: 'right' });
   await page.getByRole('menuitem', { name: 'Select in Model Tree' }).click();
