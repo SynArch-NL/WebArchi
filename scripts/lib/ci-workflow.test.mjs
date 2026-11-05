@@ -50,14 +50,6 @@ describe('the lock of the jobs', () => {
     );
   }
 
-  let directory = '';
-  beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), 'ci-lock-'));
-  });
-  afterEach(() => {
-    rmSync(directory, { recursive: true, force: true });
-  });
-
   it("names the repository's own lock in both jobs, and no other", () => {
     for (const name of JOBS) {
       expect(workflow.jobs[name].steps.filter((step) => step.name === WAIT)).toHaveLength(1);
@@ -80,43 +72,54 @@ describe('the lock of the jobs', () => {
     expect(smoke.indexOf('Stop smoke stack')).toBeLessThan(smoke.indexOf(RELEASE));
   });
 
-  it.each(JOBS)(
-    'holds the lock after the step of %s ends, until its holder is ended',
-    async (name) => {
-      const file = join(directory, 'webarchi.lock');
-      writeFileSync(file, '');
-      expect(waitFor(name, file, directory).status).toBe(0);
-      const holder = readFileSync(join(directory, 'repository-lock.pid'), 'utf8').trim();
-      try {
-        expect(spawnSync('flock', ['-n', file, 'true']).status).toBe(1);
-      } finally {
-        process.kill(Number(holder));
-      }
-      await expect
-        .poll(() => spawnSync('flock', ['-n', file, 'true']).status, { timeout: 2000 })
-        .toBe(0);
-    },
-  );
+  // flock and these paths exist on the runner's Linux, not on a Windows or macOS development machine.
+  describe.runIf(process.platform === 'linux')('on Linux', () => {
+    let directory = '';
+    beforeEach(() => {
+      directory = mkdtempSync(join(tmpdir(), 'ci-lock-'));
+    });
+    afterEach(() => {
+      rmSync(directory, { recursive: true, force: true });
+    });
 
-  it.each(JOBS)('stops %s when the lock file is missing, and does not create it', (name) => {
-    const file = join(directory, 'webarchi.lock');
-    const result = waitFor(name, file, directory);
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain(`::error::${file} is missing`);
-    expect(existsSync(file)).toBe(false);
-  });
+    it.each(JOBS)(
+      'holds the lock after the step of %s ends, until its holder is ended',
+      async (name) => {
+        const file = join(directory, 'webarchi.lock');
+        writeFileSync(file, '');
+        expect(waitFor(name, file, directory).status).toBe(0);
+        const holder = readFileSync(join(directory, 'repository-lock.pid'), 'utf8').trim();
+        try {
+          expect(spawnSync('flock', ['-n', file, 'true']).status).toBe(1);
+        } finally {
+          process.kill(Number(holder));
+        }
+        await expect
+          .poll(() => spawnSync('flock', ['-n', file, 'true']).status, { timeout: 2000 })
+          .toBe(0);
+      },
+    );
 
-  it.runIf(process.getuid?.() !== 0).each(JOBS)(
-    'stops %s when the lock file cannot be read',
-    (name) => {
+    it.each(JOBS)('stops %s when the lock file is missing, and does not create it', (name) => {
       const file = join(directory, 'webarchi.lock');
-      writeFileSync(file, '');
-      chmodSync(file, 0o000);
       const result = waitFor(name, file, directory);
       expect(result.status).toBe(1);
-      expect(result.stdout).toContain(`::error::${file} is missing or not readable`);
-    },
-  );
+      expect(result.stdout).toContain(`::error::${file} is missing`);
+      expect(existsSync(file)).toBe(false);
+    });
+
+    it.runIf(process.getuid?.() !== 0).each(JOBS)(
+      'stops %s when the lock file cannot be read',
+      (name) => {
+        const file = join(directory, 'webarchi.lock');
+        writeFileSync(file, '');
+        chmodSync(file, 0o000);
+        const result = waitFor(name, file, directory);
+        expect(result.status).toBe(1);
+        expect(result.stdout).toContain(`::error::${file} is missing or not readable`);
+      },
+    );
+  });
 });
 
 describe('the job CI result', () => {
