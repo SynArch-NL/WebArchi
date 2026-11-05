@@ -214,23 +214,29 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          # Every needed job's result, so that a job added to `needs` is judged without an edit here.
+          RESULTS: ${{ join(needs.*.result, ' ') }}
           CHECKS: ${{ needs.checks.result }}
-          SMOKE: ${{ needs.integration-smoke.result }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "event=$EVENT draft=${DRAFT:-none} checks=$CHECKS integration-smoke=$SMOKE"
+          echo "event=$EVENT draft=${DRAFT:-none}"
+          echo "$NEEDS"
           if [ "$DRAFT" = "true" ]; then
             echo "::error::A draft pull request never counts as green; mark it ready for review."
             exit 1
           fi
+          if [ -z "${RESULTS// /}" ]; then
+            echo "::error::No job results to judge."
+            exit 1
+          fi
+          # The daily run skips the checks job by its own if; that one skip is allowed there.
+          allowed=""
+          if [ "$EVENT" = schedule ] && [ "$CHECKS" = skipped ]; then allowed=skipped; fi
           failed=0
-          for job in checks integration-smoke; do
-            if [ "$job" = checks ]; then result="$CHECKS"; else result="$SMOKE"; fi
-            if [ "$EVENT" = schedule ] && [ "$job" = checks ] && [ "$result" = skipped ]; then
-              continue
-            fi
-            if [ "$result" != success ]; then
-              echo "::error::$job: $result"
-              failed=1
-            fi
+          for result in $RESULTS; do
+            if [ "$result" = success ]; then continue; fi
+            if [ -n "$allowed" ] && [ "$result" = "$allowed" ]; then allowed=""; continue; fi
+            echo "::error::A needed job ended with: $result"
+            failed=1
           done
           exit "$failed"

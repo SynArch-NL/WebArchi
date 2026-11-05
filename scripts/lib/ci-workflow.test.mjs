@@ -14,10 +14,19 @@ import { REPO_ROOT } from './healthydata.mjs';
 const workflow = parse(readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8'));
 const job = workflow.jobs['ci-result'];
 
-function judge({ event = 'pull_request', draft = 'false', checks, smoke }) {
+function judge({ event = 'pull_request', draft = 'false', checks, smoke, others = [] }) {
   const [step] = job.steps;
-  const result = spawnSync('bash', ['-e', '-c', step.run], {
-    env: { PATH: process.env.PATH, EVENT: event, DRAFT: draft, CHECKS: checks, SMOKE: smoke },
+  // As GitHub runs a `run:` step on Linux: bash --noprofile --norc -eo pipefail.
+  const results = [checks, smoke, ...others].join(' ');
+  const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {
+    env: {
+      PATH: process.env.PATH,
+      EVENT: event,
+      DRAFT: draft,
+      RESULTS: results,
+      CHECKS: checks,
+      NEEDS: '{}',
+    },
     encoding: 'utf8',
   });
   return result.status;
@@ -55,6 +64,24 @@ describe('the job CI result', () => {
   it('judges the daily run by its smoke suite alone', () => {
     expect(judge({ event: 'schedule', draft: '', checks: 'skipped', smoke: 'success' })).toBe(0);
     expect(judge({ event: 'schedule', draft: '', checks: 'skipped', smoke: 'failure' })).toBe(1);
+  });
+
+  it('judges a job added to needs without an edit of the step', () => {
+    expect(judge({ checks: 'success', smoke: 'success', others: ['success'] })).toBe(0);
+    expect(judge({ checks: 'success', smoke: 'success', others: ['failure'] })).toBe(1);
+    expect(
+      judge({
+        event: 'schedule',
+        draft: '',
+        checks: 'skipped',
+        smoke: 'success',
+        others: ['skipped'],
+      }),
+    ).toBe(1);
+  });
+
+  it('is red without any result to judge', () => {
+    expect(judge({ checks: '', smoke: '' })).toBe(1);
   });
 
   it('needs both jobs on a run by hand', () => {
