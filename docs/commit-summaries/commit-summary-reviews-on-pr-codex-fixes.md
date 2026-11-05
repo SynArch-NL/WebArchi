@@ -11,3 +11,7 @@ Validation: documentation only; `git diff --check` clean; no smoke run or Health
 ## Second round
 
 Codex's review of `59e5edf` found one more P2, not refuted: `docs/development-agreements.md` §11, the short form of the same rules, still resolved only a fixed finding's thread, marked the pull request ready again after fixes without the draft first, and had no place for findings outside the diff. It now says the same as `AGENTS.md`: findings outside the diff in the review body and answered on the pull request; every thread resolved after its reply, fixed or not; a round of fixes starts with the move back to draft, and the pull request is marked ready after the last commit.
+
+## Third round
+
+Codex's review of `3a84ccf` found one more P2, not refuted: `docs/todo.md` still gave the next step as "the base `main` once #50 is merged", while #50 is merged and #53's base is `main`. The workset line and "Next step" now name #53 through Codex's review of its head commit, auto-merge, and the user's approval, with #50 and #51 merged.
