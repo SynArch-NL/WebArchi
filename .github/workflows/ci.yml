@@ -47,21 +47,22 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # The unit tests are as heavy as a smoke run; under the same lock (see integration-smoke),
-      # so that they neither slow down another repository's smoke run nor time out themselves.
-      - name: Wait for the machine-wide smoke lock
+      # Under the repository's lock (see integration-smoke): this job publishes no ports, but its
+      # performance tests have time budgets and its unit tests are as heavy as a smoke run, so a
+      # local smoke session must not run beside them (docs/testing.md, "CI").
+      - name: Wait for the repository's lock
         run: |
-          # Shared by every account on the server (the runner's own account and local sessions);
-          # $HOME/.ci-locks only until the server has the shared file.
-          lock=/var/lib/ci-locks/smoke.lock
+          # This repository's lock, shared by the runner's account and local sessions. The server
+          # provides the file; without it the job stops rather than run unlocked.
+          lock=/var/lib/ci-locks/webarchi.lock
           if [ ! -w "$lock" ]; then
-            echo "::warning::$lock is missing; using the lock in \$HOME"
-            mkdir -p "$HOME/.ci-locks" && lock="$HOME/.ci-locks/smoke.lock"
+            echo "::error::$lock is missing or not writable; the server has to provide it."
+            exit 1
           fi
           exec 9>"$lock"
-          echo "Waiting for the smoke lock since $(date -u +%H:%M:%S)"
+          echo "Waiting for the lock since $(date -u +%H:%M:%S)"
           flock 9
-          echo "Smoke lock acquired at $(date -u +%H:%M:%S)"
+          echo "Lock acquired at $(date -u +%H:%M:%S)"
           nohup sleep infinity 9>&9 >/dev/null 2>&1 &
           echo $! > "$RUNNER_TEMP/smoke-lock.pid"
 
@@ -74,7 +75,7 @@ jobs:
       - run: pnpm test:performance
       - run: pnpm build
 
-      - name: Release the machine-wide smoke lock
+      - name: Release the repository's lock
         if: always()
         run: |
           if [ -f "$RUNNER_TEMP/smoke-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/smoke-lock.pid")" 2>/dev/null || true; fi
@@ -132,24 +133,24 @@ jobs:
       # The suite compares exported models with archimate-io and core.
       - run: pnpm install --frozen-lockfile
 
-      # One smoke stack at a time on this machine, across repositories: the self-hosted runners
-      # share four cores, and the read budgets of the suites assume a quiet machine. A background
+      # One smoke stack of this repository at a time: a local session publishes the same ports, and
+      # the read budgets of the suites assume that no other run of ours is beside them. A background
       # process holds the lock; the release step ends it, and the runner's clean-up of orphan
       # processes at the end of the job does so at the latest.
-      - name: Wait for the machine-wide smoke lock
+      - name: Wait for the repository's lock
         id: smoke-lock
         run: |
-          # Shared by every account on the server (the runner's own account and local sessions);
-          # $HOME/.ci-locks only until the server has the shared file.
-          lock=/var/lib/ci-locks/smoke.lock
+          # This repository's lock, shared by the runner's account and local sessions. The server
+          # provides the file; without it the job stops rather than run unlocked.
+          lock=/var/lib/ci-locks/webarchi.lock
           if [ ! -w "$lock" ]; then
-            echo "::warning::$lock is missing; using the lock in \$HOME"
-            mkdir -p "$HOME/.ci-locks" && lock="$HOME/.ci-locks/smoke.lock"
+            echo "::error::$lock is missing or not writable; the server has to provide it."
+            exit 1
           fi
           exec 9>"$lock"
-          echo "Waiting for the smoke lock since $(date -u +%H:%M:%S)"
+          echo "Waiting for the lock since $(date -u +%H:%M:%S)"
           flock 9
-          echo "Smoke lock acquired at $(date -u +%H:%M:%S)"
+          echo "Lock acquired at $(date -u +%H:%M:%S)"
           nohup sleep infinity 9>&9 >/dev/null 2>&1 &
           echo $! > "$RUNNER_TEMP/smoke-lock.pid"
 
@@ -194,7 +195,7 @@ jobs:
         if: always() && steps.smoke-lock.outcome == 'success'
         run: node scripts/stack.mjs test down
 
-      - name: Release the machine-wide smoke lock
+      - name: Release the repository's lock
         if: always()
         run: |
           if [ -f "$RUNNER_TEMP/smoke-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/smoke-lock.pid")" 2>/dev/null || true; fi

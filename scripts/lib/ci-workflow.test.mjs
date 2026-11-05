@@ -4,6 +4,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -31,6 +32,42 @@ function judge({ event = 'pull_request', draft = 'false', checks, smoke, others 
   });
   return result.status;
 }
+
+describe('the lock of the jobs', () => {
+  const lockSteps = (name) =>
+    workflow.jobs[name].steps.filter((step) => step.name === "Wait for the repository's lock");
+
+  it("holds the repository's own lock in both jobs, with no way around it", () => {
+    for (const name of ['checks', 'integration-smoke']) {
+      const [step, ...others] = lockSteps(name);
+      expect(others).toHaveLength(0);
+      expect(step.run).toContain('lock=/var/lib/ci-locks/webarchi.lock');
+    }
+    const text = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
+    expect(text).not.toContain('smoke.lock');
+    expect(text).not.toContain('.ci-locks');
+  });
+
+  it('stops the job when the lock file is missing, instead of running unlocked', () => {
+    for (const name of ['checks', 'integration-smoke']) {
+      const [step] = lockSteps(name);
+      const result = spawnSync(
+        'bash',
+        [
+          '--noprofile',
+          '--norc',
+          '-eo',
+          'pipefail',
+          '-c',
+          step.run.replace('/var/lib/ci-locks/webarchi.lock', '/nonexistent/webarchi.lock'),
+        ],
+        { env: { PATH: process.env.PATH, RUNNER_TEMP: tmpdir() }, encoding: 'utf8' },
+      );
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain('::error::/nonexistent/webarchi.lock is missing');
+    }
+  });
+});
 
 describe('the job CI result', () => {
   it('runs always, after every other job, under the name the ruleset requires', () => {
