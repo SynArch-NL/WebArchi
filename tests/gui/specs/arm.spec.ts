@@ -7,6 +7,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 import {
+  boxOf,
   deleteModel,
   exportPassesTheChecker,
   figure,
@@ -36,19 +37,13 @@ test.afterEach(async ({ request }) => {
 
 /** The middle of a figure, on the page. */
 async function middleOf(locator: Locator) {
-  const box = await locator.boundingBox();
-  if (box === null) {
-    throw new Error('The figure has no box');
-  }
+  const box = await boxOf(locator);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
 /** A free place in Handle Claim, left of its label and above its processes. */
 async function insideHandleClaim(page: Page) {
-  const box = await figure(page, LAYERED, 'Handle Claim').boundingBox();
-  if (box === null) {
-    throw new Error('Handle Claim has no box');
-  }
+  const box = await boxOf(figure(page, LAYERED, 'Handle Claim'));
   return { x: box.x + 30, y: box.y + 10 };
 }
 
@@ -153,10 +148,7 @@ test('offers a relationship for each element dropped from the tree into an eleme
   await openFolders(page, ['Business', 2], ['Information', 3]);
   await treeRow(page, 'Customer File', 4).click();
   await treeRow(page, 'Insurance Policy', 4).click({ modifiers: ['Control'] });
-  const canvas = await viewCanvas(page, LAYERED).boundingBox();
-  if (canvas === null) {
-    throw new Error('The view has no box');
-  }
+  const canvas = await boxOf(viewCanvas(page, LAYERED));
   const inside = await insideHandleClaim(page);
   await treeRow(page, 'Insurance Policy', 4).dragTo(viewCanvas(page, LAYERED), {
     targetPosition: { x: inside.x - canvas.x, y: inside.y - canvas.y },

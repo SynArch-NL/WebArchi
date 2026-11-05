@@ -24,6 +24,35 @@ export function propertiesTab(page: Page, name: string): Locator {
     .getByRole('tab', { name, exact: true });
 }
 
+/** The box of an element on the page, as `Locator.boundingBox` answers it when the element is shown. */
+export type Box = NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>;
+
+/**
+ * The box of an element, measured again until there is one. After an edit the view is read again
+ * and its nodes are replaced, so a node that Playwright found a moment ago can be detached when it
+ * is measured, and `boundingBox()` then answers `null`: the flows of connections and resizing failed
+ * so in CI on 2026-11-05, with the node found as visible just before.
+ */
+export async function boxOf(locator: Locator): Promise<Box> {
+  const found: { box?: Box } = {};
+  await expect
+    .poll(
+      async () => {
+        const box = await locator.boundingBox();
+        if (box !== null) {
+          found.box = box;
+        }
+        return box !== null;
+      },
+      { message: `${locator.toString()} has no box` },
+    )
+    .toBe(true);
+  if (found.box === undefined) {
+    throw new Error(`${locator.toString()} has no box`);
+  }
+  return found.box;
+}
+
 /** The group that an open view draws in, which pans and zooms. */
 export function viewRoot(page: Page, viewId: string): Locator {
   return viewCanvas(page, viewId).locator('xpath=./*[local-name()="g"]');

@@ -8,6 +8,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
+  boxOf,
   deleteModel,
   exportPassesTheChecker,
   figure,
@@ -38,10 +39,7 @@ const connections = (page: Page) =>
 
 /** The middle of a figure, on the page. */
 async function middleOf(locator: Locator) {
-  const box = await locator.boundingBox();
-  if (box === null) {
-    throw new Error('The figure has no box');
-  }
+  const box = await boxOf(locator);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
@@ -134,10 +132,7 @@ test('draws a plain connection from a group, and nothing where the rules do not 
 }) => {
   const before = await connections(page).count();
   const group = figure(page, LAYERED, 'External Business Services');
-  const groupBox = await group.boundingBox();
-  if (groupBox === null) {
-    throw new Error('The group has no box');
-  }
+  const groupBox = await boxOf(group);
   const client = await middleOf(figure(page, LAYERED, 'Client'));
   await tool(page, 'Connection').click();
   // On the group's label: the group reaches under the palette.
@@ -175,10 +170,7 @@ test('the Magic Connector draws to a figure with a menu of the valid types, and 
   await expect(page.getByRole('button', { name: 'Undo Create Connection' })).toBeVisible();
 
   // On empty space below the groups: relationships first, then a layer, then an element type.
-  const canvas = await viewCanvas(page, LAYERED).boundingBox();
-  if (canvas === null) {
-    throw new Error('The view has no box');
-  }
+  const canvas = await boxOf(viewCanvas(page, LAYERED));
   const empty = { x: canvas.x + 640, y: canvas.y + 150 };
   await tool(page, 'Magic Connector').click();
   await page.mouse.click(client.x, client.y);
@@ -344,10 +336,7 @@ test('switches the router of the view in its menu and its properties, each with 
   request,
 }) => {
   const canvas = viewCanvas(page, LAYERED);
-  const box = await canvas.boundingBox();
-  if (box === null) {
-    throw new Error('The view has no box');
-  }
+  const box = await boxOf(canvas);
   // Below the groups, where nothing is drawn.
   const empty = { x: box.x + 640, y: box.y + 150 };
   const handle = (kind: 'create' | 'move') => canvas.locator(`[data-bendpoint="${kind}"]`);
