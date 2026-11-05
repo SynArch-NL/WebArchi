@@ -7,3 +7,7 @@ The fixes of Codex's review of pull request #53 (`docs/reviews-on-pr`) on `3d0ae
 3. **Threads of findings that stay** (step 4): only a fixed finding's thread was resolved, so a refuted or deliberately kept finding stayed open and step 6 (auto-merge only without open findings) could never be met. Every thread is resolved after its reply, fixed or not; an open thread means a finding not yet handled.
 
 Validation: documentation only; `git diff --check` clean; no smoke run or HealthyData commit applies. A new Codex review of the head commit follows after `gh pr ready`.
+
+## Second round
+
+Codex's review of `59e5edf` found one more P2, not refuted: `docs/development-agreements.md` §11, the short form of the same rules, still resolved only a fixed finding's thread, marked the pull request ready again after fixes without the draft first, and had no place for findings outside the diff. It now says the same as `AGENTS.md`: findings outside the diff in the review body and answered on the pull request; every thread resolved after its reply, fixed or not; a round of fixes starts with the move back to draft, and the pull request is marked ready after the last commit.
