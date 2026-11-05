@@ -198,3 +198,39 @@ jobs:
         if: always()
         run: |
           if [ -f "$RUNNER_TEMP/smoke-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/smoke-lock.pid")" 2>/dev/null || true; fi
+
+  # The one check the ruleset requires (decision B21 of 2026-11-05). GitHub counts a job that its
+  # `if:` skips as passed, also as a required check; integration-smoke is skipped on a draft, so a
+  # required smoke check would be green there. This job fails when a job it needs failed, was
+  # cancelled, or was skipped, and on a draft, so that the green of a draft's run never counts.
+  # The daily run has no checks job and only needs the smoke suite.
+  ci-result:
+    name: CI result
+    if: always()
+    needs: [checks, integration-smoke]
+    runs-on: [self-hosted, Linux, X64]
+    steps:
+      - name: Judge the jobs
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          CHECKS: ${{ needs.checks.result }}
+          SMOKE: ${{ needs.integration-smoke.result }}
+        run: |
+          echo "event=$EVENT draft=${DRAFT:-none} checks=$CHECKS integration-smoke=$SMOKE"
+          if [ "$DRAFT" = "true" ]; then
+            echo "::error::A draft pull request never counts as green; mark it ready for review."
+            exit 1
+          fi
+          failed=0
+          for job in checks integration-smoke; do
+            if [ "$job" = checks ]; then result="$CHECKS"; else result="$SMOKE"; fi
+            if [ "$EVENT" = schedule ] && [ "$job" = checks ] && [ "$result" = skipped ]; then
+              continue
+            fi
+            if [ "$result" != success ]; then
+              echo "::error::$job: $result"
+              failed=1
+            fi
+          done
+          exit "$failed"
