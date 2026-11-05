@@ -21,6 +21,7 @@ import {
 
 import {
   boxOf,
+  middleOf,
   closeFolders,
   deleteModel,
   exportPassesTheChecker,
@@ -264,7 +265,7 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   await settled();
   await agent.click({ position: { x: 8, y: 30 } });
   const widthOf = async () => Math.round((await agent.boundingBox())?.width ?? 0);
-  const widthBefore = await widthOf();
+  const widthBefore = Math.round((await boxOf(agent)).width);
   const handles = canvas.locator('[data-handle="primary"]');
   await expect(handles).toHaveCount(8);
   const east = await boxOf(handles.nth(4));
@@ -401,12 +402,6 @@ function quietOf(page: Page): () => Promise<void> {
       quiet = underWay.size === 0 ? quiet + 1 : 0;
     }
   };
-}
-
-/** The middle of what a locator finds, on the page. */
-async function middleOf(locator: ReturnType<Page['locator']>) {
-  const box = await boxOf(locator);
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
 test('edits the connections of a view: draws, bends, reconnects, inverts, the Magic Connector, the router, and ARM, each undone in turn, and the export passes the checker', async ({

@@ -5,10 +5,11 @@
 // between the same ends; on a copy of Archisurance that each test imports and deletes again,
 // never on the demo model.
 
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import {
   boxOf,
+  middleOf,
   deleteModel,
   exportPassesTheChecker,
   figure,
@@ -36,12 +37,6 @@ test.afterEach(async ({ request }) => {
 /** The drawn connections of the view. */
 const connections = (page: Page) =>
   viewCanvas(page, LAYERED).locator(':scope > g > g:nth-child(2) > g');
-
-/** The middle of a figure, on the page. */
-async function middleOf(locator: Locator) {
-  const box = await boxOf(locator);
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
 
 /** A tool of the palette, by its name. */
 const tool = (page: Page, name: string) =>
@@ -285,8 +280,8 @@ test('moves the target of a connection after the warning for other views, and tu
     return [concept.source?.name, concept.target?.name];
   };
   const reachesPay = async () => {
-    const box = await triggering.boundingBox();
-    return box !== null && box.x + box.width > valuate.x + 40;
+    const box = await boxOf(triggering);
+    return box.x + box.width > valuate.x + 40;
   };
 
   // A drag of its target to Pay asks first; Cancel leaves it.

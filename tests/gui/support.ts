@@ -34,6 +34,9 @@ export type Box = NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>;
  * so in CI on 2026-11-05, with the node found as visible just before.
  */
 export async function boxOf(locator: Locator): Promise<Box> {
+  // First as long as Playwright waits for an element to be shown (the test's timeout), as a plain
+  // boundingBox() waited for it to be attached; then the redraw, within the expect timeout.
+  await locator.waitFor({ state: 'visible' });
   const found: { box?: Box } = {};
   await expect
     .poll(
@@ -51,6 +54,12 @@ export async function boxOf(locator: Locator): Promise<Box> {
     throw new Error(`${locator.toString()} has no box`);
   }
   return found.box;
+}
+
+/** The middle of an element on the page, measured with `boxOf`. */
+export async function middleOf(locator: Locator): Promise<{ x: number; y: number }> {
+  const box = await boxOf(locator);
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
 /** The group that an open view draws in, which pans and zooms. */

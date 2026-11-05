@@ -319,7 +319,7 @@ test('sends a figure to the back, aligns two figures, and restores a default siz
   // Default Size with Ctrl+/: Client (90 by 40) takes the default 120 by 55 of a business actor.
   await client.click({ position: { x: 8, y: 30 } });
   const widthOf = async () => Math.round((await client.boundingBox())?.width ?? 0);
-  expect(await widthOf()).toBeLessThan(100);
+  expect(Math.round((await boxOf(client)).width)).toBeLessThan(100);
   await page.keyboard.press('Control+/');
   await expect(page.getByRole('button', { name: 'Undo Default Size' })).toBeVisible();
   await expect.poll(widthOf).toBeGreaterThan(110);
@@ -434,8 +434,8 @@ test('resizes a figure right after moving it, while the view is read again, and 
   const client = figure(page, LAYERED, 'Client');
   const before = await placeOf(page, 'Client');
   const widthOf = async () => Math.round((await client.boundingBox())?.width ?? 0);
-  const widthBefore = await widthOf();
   const box = await boxOf(client);
+  const widthBefore = Math.round(box.width);
   const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await drag(page, centre, { x: centre.x + 60, y: centre.y + 36 });
   // At once, without waiting for the read that follows the move: the east handle, slowly, so

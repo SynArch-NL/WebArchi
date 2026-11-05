@@ -11,7 +11,7 @@ The trace of the run on `main` shows it: Playwright resolved the bendpoint handl
 ## Changes
 
 - **`tests/gui/support.ts`:** `boxOf(locator)` measures with `expect.poll` until there is a box and returns it (typed `Box`); a figure that never gets one still fails, with the locator in the message.
-- **Every one-shot `boundingBox()` of the GUI specs** (`acceptance`, `arm`, `clipboard`, `connections`, `diagram-editing`, `formatting`, `generate-view`, `quick-add`, `select-actions`, `templates`, `views`; 41 reads) goes through `boxOf`, and the `null` checks after them are gone. In `generate-view` a figure without a box was skipped silently; it now fails. The reads that already polled stay (`widthOf`, the undo of the resize, and `reachesPay` in `connections`, which polls a predicate).
+- **Every one-shot `boundingBox()` of the GUI specs** (`acceptance`, `arm`, `clipboard`, `connections`, `diagram-editing`, `formatting`, `generate-view`, `quick-add`, `select-actions`, `templates`, `views`; 44 calls of `boxOf` after the review fixes) goes through `boxOf`, and the `null` checks after them are gone. In `generate-view` a figure without a box was skipped silently; it now fails. The reads inside `expect.poll` stay (`widthOf` as polled, and the undo of the resize); the one-shot baselines of `widthOf` and the predicate `reachesPay` went through `boxOf` only with the review fixes (`commit-summary-gui-box-race-review-fixes.md`).
 - **The resize flow** measures the new width and height with `expect.poll` until the edit is drawn, instead of once.
 
 No flow, assertion, fixture, or app code changes otherwise; the tests check what they checked.

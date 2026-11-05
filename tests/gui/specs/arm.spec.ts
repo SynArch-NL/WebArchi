@@ -8,6 +8,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 
 import {
   boxOf,
+  middleOf,
   deleteModel,
   exportPassesTheChecker,
   figure,
@@ -34,12 +35,6 @@ test.beforeEach(async ({ page, request }) => {
 test.afterEach(async ({ request }) => {
   await deleteModel(request, modelId);
 });
-
-/** The middle of a figure, on the page. */
-async function middleOf(locator: Locator) {
-  const box = await boxOf(locator);
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
 
 /** A free place in Handle Claim, left of its label and above its processes. */
 async function insideHandleClaim(page: Page) {
