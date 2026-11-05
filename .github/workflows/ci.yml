@@ -198,3 +198,45 @@ jobs:
         if: always()
         run: |
           if [ -f "$RUNNER_TEMP/smoke-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/smoke-lock.pid")" 2>/dev/null || true; fi
+
+  # The one check the ruleset requires (decision B21 of 2026-11-05). GitHub counts a job that its
+  # `if:` skips as passed, also as a required check; integration-smoke is skipped on a draft, so a
+  # required smoke check would be green there. This job fails when a job it needs failed, was
+  # cancelled, or was skipped, and on a draft, so that the green of a draft's run never counts.
+  # The daily run has no checks job and only needs the smoke suite.
+  ci-result:
+    name: CI result
+    if: always()
+    needs: [checks, integration-smoke]
+    runs-on: [self-hosted, Linux, X64]
+    steps:
+      - name: Judge the jobs
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          # Every needed job's result, so that a job added to `needs` is judged without an edit here.
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CHECKS: ${{ needs.checks.result }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "event=$EVENT draft=${DRAFT:-none}"
+          echo "$NEEDS"
+          if [ "$DRAFT" = "true" ]; then
+            echo "::error::A draft pull request never counts as green; mark it ready for review."
+            exit 1
+          fi
+          if [ -z "${RESULTS// /}" ]; then
+            echo "::error::No job results to judge."
+            exit 1
+          fi
+          # The daily run skips the checks job by its own if; that one skip is allowed there.
+          allowed=""
+          if [ "$EVENT" = schedule ] && [ "$CHECKS" = skipped ]; then allowed=skipped; fi
+          failed=0
+          for result in $RESULTS; do
+            if [ "$result" = success ]; then continue; fi
+            if [ -n "$allowed" ] && [ "$result" = "$allowed" ]; then allowed=""; continue; fi
+            echo "::error::A needed job ended with: $result"
+            failed=1
+          done
+          exit "$failed"
