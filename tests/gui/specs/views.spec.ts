@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 import {
+  boxOf,
   figure,
   openFolders,
   openWorkbench,
@@ -83,10 +84,7 @@ test('keeps the selection while the background pans, and a click there selects t
     await page.getByRole('button', { name: 'Zoom Out' }).click();
   }
   await expect(page.getByRole('button', { name: 'Normal (100%)' })).toHaveText('10%');
-  const box = await viewCanvas(page, LAYERED).boundingBox();
-  if (box === null) {
-    throw new Error('The view has no box');
-  }
+  const box = await boxOf(viewCanvas(page, LAYERED));
   const corner = { x: box.x + box.width - 20, y: box.y + box.height - 20 };
   const root = viewRoot(page, LAYERED);
   const before = await root.getAttribute('transform');
@@ -181,10 +179,7 @@ test('moves the view from the outline', async ({ page }) => {
   const root = viewRoot(page, LAYERED);
   const before = await root.getAttribute('transform');
   const outline = page.getByRole('img', { name: 'Outline of the active view' });
-  const box = await outline.boundingBox();
-  if (box === null) {
-    throw new Error('The outline has no box');
-  }
+  const box = await boxOf(outline);
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.9);
   await expect(root).not.toHaveAttribute('transform', before ?? '');
 });
@@ -241,10 +236,7 @@ test('selects several figures with Ctrl and a marquee, and opens the menu of the
     await page.getByRole('button', { name: 'Zoom Out' }).click();
   }
   await expect(page.getByRole('button', { name: 'Normal (100%)' })).toHaveText('10%');
-  const box = await viewCanvas(page, LAYERED).boundingBox();
-  if (box === null) {
-    throw new Error('The view has no box');
-  }
+  const box = await boxOf(viewCanvas(page, LAYERED));
   await page.mouse.click(box.x + box.width - 20, box.y + box.height - 20);
   await expect(handles).toHaveCount(0);
   await expect(

@@ -9,14 +9,15 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import {
+  boxOf,
   deleteModel,
   exportPassesTheChecker,
   figure,
   importArchisurance,
+  MUTATION_HEADERS,
   openModel,
   treeRow,
   viewCanvas,
-  MUTATION_HEADERS,
 } from '../support.ts';
 
 const LAYERED = '4056';
@@ -169,10 +170,7 @@ test('formats a connection in the Appearance tab', async ({ page, request }) => 
     .getByRole('button', { name: 'Association relation', exact: true });
   await tool.click();
   const middle = async (text: string) => {
-    const box = await figure(page, LAYERED, text).boundingBox();
-    if (box === null) {
-      throw new Error(`${text} has no box`);
-    }
+    const box = await boxOf(figure(page, LAYERED, text));
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   };
   const client = await middle('Client');
@@ -398,10 +396,7 @@ test('adds a legend of the view, sets its options in the Legend tab, and sizes i
   request,
 }) => {
   const palette = page.getByRole('complementary', { name: 'Palette' });
-  const box = await viewCanvas(page, LAYERED).boundingBox();
-  if (box === null) {
-    throw new Error('The view has no box');
-  }
+  const box = await boxOf(viewCanvas(page, LAYERED));
   // The legend as stored, wherever it was placed: on the view or in a group.
   const legend = async () => {
     const response = await request.get(`/api/models/${modelId}/views/${LAYERED}`);
@@ -461,10 +456,7 @@ test('sets the model’s appearance defaults, which new objects of the palette t
   request,
 }) => {
   const palette = page.getByRole('complementary', { name: 'Palette' });
-  const box = await viewCanvas(page, LAYERED).boundingBox();
-  if (box === null) {
-    throw new Error('The view has no box');
-  }
+  const box = await boxOf(viewCanvas(page, LAYERED));
   const model = async () =>
     (
       (await (await request.get(`/api/models/${modelId}`)).json()) as {

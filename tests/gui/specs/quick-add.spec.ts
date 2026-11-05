@@ -7,6 +7,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import {
+  boxOf,
   deleteModel,
   exportPassesTheChecker,
   figure,
@@ -63,15 +64,12 @@ test('adds an element at the pointer as a Create Element, and its name in place'
   request,
 }) => {
   const actors = (await objectsOfType(request, 'BusinessActor')).length;
-  const canvas = await viewCanvas(page, LAYERED).boundingBox();
-  if (canvas === null) {
-    throw new Error('The view has no box');
-  }
+  const canvas = await boxOf(viewCanvas(page, LAYERED));
   // Above the first group, where the view shows nothing.
   const at = { x: canvas.x + canvas.width - 140, y: canvas.y + 4 };
   const popup = await quickAddAt(page, at);
-  const box = await popup.boundingBox();
-  expect(box?.x).toBeCloseTo(at.x, -1);
+  const box = await boxOf(popup);
+  expect(box.x).toBeCloseTo(at.x, -1);
   await popup.getByRole('textbox', { name: 'Filter' }).fill('BuAc');
   await expect(popup.getByRole('option')).toHaveText(['Business Actor']);
   await popup.getByRole('textbox', { name: 'Filter' }).press('Enter');
@@ -83,9 +81,9 @@ test('adds an element at the pointer as a Create Element, and its name in place'
   await editor.press('Enter');
   await expect(figure(page, LAYERED, 'Broker')).toBeVisible();
   // Its top left is at the pointer.
-  const placed = await figure(page, LAYERED, 'Broker').boundingBox();
-  expect(placed?.x).toBeCloseTo(at.x, -1);
-  expect(placed?.y).toBeCloseTo(at.y, -1);
+  const placed = await boxOf(figure(page, LAYERED, 'Broker'));
+  expect(placed.x).toBeCloseTo(at.x, -1);
+  expect(placed.y).toBeCloseTo(at.y, -1);
   await expect.poll(() => objectsOfType(request, 'BusinessActor')).toContain('Broker');
 
   // Undo takes the element and its name back in two steps, as Archi's command stack does.
@@ -101,10 +99,7 @@ test('adds the chosen entry into the element under the pointer, with the questio
   page,
   request,
 }) => {
-  const handleClaim = await figure(page, LAYERED, 'Handle Claim').boundingBox();
-  if (handleClaim === null) {
-    throw new Error('Handle Claim has no box');
-  }
+  const handleClaim = await boxOf(figure(page, LAYERED, 'Handle Claim'));
   const popup = await quickAddAt(page, { x: handleClaim.x + 30, y: handleClaim.y + 10 });
   const filter = popup.getByRole('textbox', { name: 'Filter' });
   await filter.fill('Business Ser');

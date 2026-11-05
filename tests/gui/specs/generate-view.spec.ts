@@ -5,6 +5,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import {
+  type Box,
+  boxOf,
   deleteModel,
   exportPassesTheChecker,
   figure,
@@ -35,12 +37,9 @@ test.afterEach(async ({ request }) => {
 /** The boxes of the figures of a view, on the screen. */
 async function boxes(page: Page, viewId: string) {
   const figures = await page.locator(`[data-view="${viewId}"] > svg > g > g:first-child > g`).all();
-  const result: { x: number; y: number; width: number; height: number }[] = [];
+  const result: Box[] = [];
   for (const each of figures) {
-    const box = await each.boundingBox();
-    if (box !== null) {
-      result.push(box);
-    }
+    result.push(await boxOf(each));
   }
   return result;
 }

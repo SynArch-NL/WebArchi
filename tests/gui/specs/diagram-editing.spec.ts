@@ -4,6 +4,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import {
+  boxOf,
   closeFolders,
   deleteModel,
   figure,
@@ -45,10 +46,7 @@ test('moves a figure by dragging, undoes and redoes it, and moves the selection 
 }) => {
   const client = figure(page, LAYERED, 'Client');
   const before = await placeOf(page, 'Client');
-  const box = await client.boundingBox();
-  if (box === null) {
-    throw new Error('Client has no box');
-  }
+  const box = await boxOf(client);
   // From the middle of the figure, 60 to the right and 36 down: whole grid steps at 100%.
   const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await drag(page, centre, { x: centre.x + 60, y: centre.y + 36 });
@@ -81,17 +79,18 @@ test('resizes a figure by its handle, and keeps its nested objects within', asyn
   const handles = viewCanvas(page, LAYERED).locator('[data-handle="primary"]');
   await expect(handles).toHaveCount(8);
   // The south-west handle is the seventh; it lies in the area also when the palette narrows it.
-  const handle = await handles.nth(6).boundingBox();
-  const before = await group.boundingBox();
-  if (handle === null || before === null) {
-    throw new Error('The group has no handle');
-  }
+  const handle = await boxOf(handles.nth(6));
+  const before = await boxOf(group);
   const centre = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
   await drag(page, centre, { x: centre.x - 48, y: centre.y + 24 });
   await expect(page.getByRole('button', { name: 'Undo Move/Resize' })).toBeVisible();
-  const after = await group.boundingBox();
-  expect(after?.width ?? 0).toBeGreaterThan(before.width + 40);
-  expect(after?.height ?? 0).toBeGreaterThan(before.height + 16);
+  // The view is read again after the edit: measured until the new size is drawn.
+  await expect
+    .poll(async () => (await group.boundingBox())?.width ?? 0)
+    .toBeGreaterThan(before.width + 40);
+  await expect
+    .poll(async () => (await group.boundingBox())?.height ?? 0)
+    .toBeGreaterThan(before.height + 16);
   // Undo gives the old size back.
   await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
   await expect.poll(async () => (await group.boundingBox())?.width).toBe(before.width);
@@ -101,11 +100,8 @@ test('drags a figure into another group and out to the view, with undo', async (
   const client = figure(page, LAYERED, 'Client');
   const services = figure(page, LAYERED, 'External Business Services');
   const before = await placeOf(page, 'Client');
-  const box = await client.boundingBox();
-  const target = await services.boundingBox();
-  if (box === null || target === null) {
-    throw new Error('The figures have no box');
-  }
+  const box = await boxOf(client);
+  const target = await boxOf(services);
   // Into the empty right part of the group "External Business Services": the group shows as the
   // drop target while the pointer is over it.
   const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -130,10 +126,7 @@ test('drags a figure into another group and out to the view, with undo', async (
   await expect(client).toHaveAttribute('transform', before ?? '');
 
   // Out to the view: dropped far below everything, Client leaves its group.
-  const canvas = await viewCanvas(page, LAYERED).boundingBox();
-  if (canvas === null) {
-    throw new Error('The view has no box');
-  }
+  const canvas = await boxOf(viewCanvas(page, LAYERED));
   await page.mouse.move(centre.x, centre.y);
   await page.mouse.down();
   await page.mouse.move(canvas.x + canvas.width - 40, canvas.y + canvas.height - 40, { steps: 8 });
@@ -148,10 +141,7 @@ test('drags a figure into another group and out to the view, with undo', async (
 test('creates an element and a note from the palette, and undoes them', async ({ page }) => {
   const palette = page.getByRole('complementary', { name: 'Palette' });
   await expect(palette.getByRole('group', { name: 'Business' })).toBeVisible();
-  const box = await viewCanvas(page, LAYERED).boundingBox();
-  if (box === null) {
-    throw new Error('The view has no box');
-  }
+  const box = await boxOf(viewCanvas(page, LAYERED));
   // A new Business Actor at a click on the background, bottom right of the area, where the
   // Layered View shows nothing at 100%.
   await palette.getByRole('button', { name: 'Business Actor' }).click();
@@ -200,10 +190,7 @@ test('drops an element of the tree on the view with its connections, and undoes 
   await openFolders(page, ['Business', 2], ['Actors', 3]);
   const customer = treeRow(page, 'Customer', 4);
   await expect(customer).toBeVisible();
-  const box = await canvas.boundingBox();
-  if (box === null) {
-    throw new Error('The view has no box');
-  }
+  const box = await boxOf(canvas);
   // Dropped bottom right of the area, where the view shows nothing at 100%.
   await customer.dragTo(canvas, {
     targetPosition: { x: box.width - 200, y: box.height - 100 },
@@ -332,7 +319,7 @@ test('sends a figure to the back, aligns two figures, and restores a default siz
   // Default Size with Ctrl+/: Client (90 by 40) takes the default 120 by 55 of a business actor.
   await client.click({ position: { x: 8, y: 30 } });
   const widthOf = async () => Math.round((await client.boundingBox())?.width ?? 0);
-  expect(await widthOf()).toBeLessThan(100);
+  expect(Math.round((await boxOf(client)).width)).toBeLessThan(100);
   await page.keyboard.press('Control+/');
   await expect(page.getByRole('button', { name: 'Undo Default Size' })).toBeVisible();
   await expect.poll(widthOf).toBeGreaterThan(110);
@@ -362,10 +349,7 @@ test('renames in place with F2 and on a new element from the palette, and opens 
   await expect(treeRow(page, 'Client', 4)).toBeVisible();
 
   // A new Business Role from the palette edits its name at once (EDIT_NAME_ON_NEW_OBJECT).
-  const box = await viewCanvas(page, LAYERED).boundingBox();
-  if (box === null) {
-    throw new Error('The view has no box');
-  }
+  const box = await boxOf(viewCanvas(page, LAYERED));
   await page
     .getByRole('complementary', { name: 'Palette' })
     .getByRole('button', { name: 'Business Role' })
@@ -411,10 +395,7 @@ test('keeps every labelled line of a view clipped by its own route while a figur
   expect(await canvas.locator('clipPath').count()).toBeGreaterThan(0);
   expect(await foreignClips()).toEqual([]);
   // Halfway through a drag the outline still shows the old routes; the view's lines keep theirs.
-  const box = await financial.boundingBox();
-  if (box === null) {
-    throw new Error('Financial Handling has no box');
-  }
+  const box = await boxOf(financial);
   const start = { x: box.x + 10, y: box.y + box.height / 2 };
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
@@ -434,10 +415,7 @@ test('drops an element of the tree on a view that is zoomed in, and undoes it', 
   await expect(page.getByRole('button', { name: 'Normal (100%)' })).toHaveText('150%');
   await openFolders(page, ['Business', 2], ['Actors', 3]);
   const canvas = viewCanvas(page, LAYERED);
-  const box = await canvas.boundingBox();
-  if (box === null) {
-    throw new Error('The view has no box');
-  }
+  const box = await boxOf(canvas);
   for (const offset of [0, 37]) {
     await treeRow(page, 'Customer', 4).dragTo(canvas, {
       targetPosition: { x: box.width - 301 + offset, y: box.height - 113 },
@@ -456,22 +434,13 @@ test('resizes a figure right after moving it, while the view is read again, and 
   const client = figure(page, LAYERED, 'Client');
   const before = await placeOf(page, 'Client');
   const widthOf = async () => Math.round((await client.boundingBox())?.width ?? 0);
-  const widthBefore = await widthOf();
-  const box = await client.boundingBox();
-  if (box === null) {
-    throw new Error('Client has no box');
-  }
+  const box = await boxOf(client);
+  const widthBefore = Math.round(box.width);
   const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await drag(page, centre, { x: centre.x + 60, y: centre.y + 36 });
   // At once, without waiting for the read that follows the move: the east handle, slowly, so
   // that the read comes during the resize. It goes on with the scene it started on.
-  const east = await viewCanvas(page, LAYERED)
-    .locator('[data-handle="primary"]')
-    .nth(3)
-    .boundingBox();
-  if (east === null) {
-    throw new Error('No east handle');
-  }
+  const east = await boxOf(viewCanvas(page, LAYERED).locator('[data-handle="primary"]').nth(3));
   const handle = { x: east.x + east.width / 2, y: east.y + east.height / 2 };
   await page.mouse.move(handle.x, handle.y);
   await page.mouse.down();

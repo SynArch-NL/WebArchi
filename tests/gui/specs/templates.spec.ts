@@ -7,12 +7,13 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import {
+  boxOf,
   deleteModel,
   exportPassesTheChecker,
   importArchisurance,
+  MUTATION_HEADERS,
   openModel,
   treeRow,
-  MUTATION_HEADERS,
 } from '../support.ts';
 
 interface Template {
@@ -78,11 +79,8 @@ test('saves a model as a template with thumbnails, and creates a model from it',
     expect(Math.max(...size)).toBeLessThanOrEqual(512);
     expect(Math.min(...size)).toBeGreaterThan(0);
     // Moving the pointer to the right shows the next thumbnail: the click left it in the middle.
-    const box = await item.boundingBox();
-    expect(box).not.toBeNull();
-    if (box !== null) {
-      await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height / 2);
-    }
+    const box = await boxOf(item);
+    await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height / 2);
     await expect(item.locator('img')).toHaveAttribute(
       'src',
       `/api/templates/${template?.id ?? ''}/thumbnails/2`,
