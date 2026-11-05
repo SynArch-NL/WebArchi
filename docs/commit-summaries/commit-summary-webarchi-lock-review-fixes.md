@@ -2,7 +2,7 @@
 
 ## Scope
 
-The fixes of the Claude review of pull request #54 (`ci/webarchi-lock`), review 5792145965: the full form, as the change is to CI, by the code review skill at high effort. That run had no verifying pass, so the agent tried to refute each of its ten findings itself first. Six are fixed, three are not, and one waits for the user.
+The fixes of the Claude review of pull request #54 (`ci/webarchi-lock`), review 5792145965: the full form, as the change is to CI, by the code review skill at high effort. That run had no verifying pass, so the agent tried to refute each of its ten findings itself first. Six are fixed, three are not, and one was settled by the user.
 
 ## Changes
 
@@ -17,10 +17,10 @@ The fixes of the Claude review of pull request #54 (`ci/webarchi-lock`), review 
 - **Finding 8, the repository's lock first:** the order is the user's agreement for the transition; the wait is short-lived and no party takes the locks the other way round.
 - **Finding 9, the step exists twice:** as before this change; a composite action is not needed for this move.
 
-## Waiting for the user
+## Settled by the user
 
-- **Finding 1, another user of the same ports:** `/etc/claude-code/CLAUDE.md` still has the HD agent start this smoke stack under `smoke.lock`. With CI on `webarchi.lock` alone, the two can collide on the ports until that agreement moves. Its thread stays open.
+- **Finding 1, another user of the same ports:** `/etc/claude-code/CLAUDE.md` now has every smoke stack started under the lock of its repository, and the user expects HealthyData to get a lock file of its own. Nothing changes here; the thread is resolved.
 
 ## Validation
 
-`pnpm exec vitest run --project scripts scripts/lib/ci-workflow.test.mjs`: 17 of 17. `pnpm exec eslint` and `pnpm exec prettier --check` on the changed files: clean. No stack run and no HealthyData commit: `/var/lib/ci-locks/webarchi.lock` does not exist yet, so neither a local session nor CI's smoke job can run on this branch.
+`pnpm exec vitest run --project scripts scripts/lib/ci-workflow.test.mjs`: 17 of 17. `pnpm exec eslint` and `pnpm exec prettier --check` on the changed files: clean. No local stack run and no HealthyData commit here: the server provided `/var/lib/ci-locks/webarchi.lock` after this workset, and CI's run of the ready pull request is the proof of the lock steps.
