@@ -1,6 +1,6 @@
 # Performance: analysis and plan
 
-Written on 2026-11-06, on `main` at `f132170`. Nothing is built yet: this document records what was found and measured, and the worksets that follow from it, to be carried out later. The user decided the questions of section 6 the same day; the worksets start once the agent can reach the preview (decision 8).
+Written on 2026-11-06, on `main` at `f132170`. Nothing is built yet: this document records what was found and measured, and the worksets that follow from it, to be carried out later. The user decided the first nine questions of section 6 the same day, and the tenth, which the review raised, is open; the worksets start once the agent can reach the preview (decision 8).
 
 ## 0. Request (the user, 2026-11-06)
 
@@ -189,7 +189,7 @@ On an ordinary view this is not what the user sees. On a view of hundreds of con
 
 ### 4.1 Principles
 
-1. **The screen never shows a state older than the user's own last edit.** A read that does not hold an edit the user has made waits or is dropped; a refused edit goes back to the state before it, never behind the user's earlier edits that were stored.
+1. **The screen never shows a state older than the user's own last edit.** A read that does not hold an edit the user has made waits or is dropped; a refused edit goes back to the state before it, never behind the user's earlier edits that were stored, and nothing built on it is stored.
 2. **The read stays the truth.** The web still shows what the app-api answers and holds no rules of its own (AGENTS.md); what changes is which reads are made, and when one is shown.
 3. **After an edit, read what the edit can have changed, and nothing while more edits are under way.**
 4. **Measure first and after.** Every workset names its number before and after, from `pnpm measure:drag` and the existing measurements.
@@ -201,7 +201,7 @@ On an ordinary view this is not what the user sees. On a view of hundreds of con
 | # | Workset | Result |
 | --- | --- | --- |
 | A1 | `pnpm measure:drag`: the temporary measurement as `tests/gui/measure/drag.spec.ts` with scenarios S1 to S5, the option of a delay per request, and its results in `test-results/measurements/`; `docs/testing.md` and a first `docs/measurements/` report with the numbers of section 3 | the baseline, repeatable |
-| A2 | A GUI flow in the suite that fails today: quick drags in a row, with the view's read held back by the test, end where they were dropped, and the object never moves outside a drag; the same for a resize and a move by the keys; and a drag that the app-api refuses, right after one that it stored, leaves the first where it was dropped | the guard of phase B |
+| A2 | A GUI flow in the suite that fails today: quick drags in a row, with the view's read held back by the test, end where they were dropped, and the object never moves outside a drag; the same for a resize, a bendpoint drag, and a move by the keys; and a drag that the app-api refuses, right after one that it stored, leaves the first where it was dropped, and a drag that waits behind a failed one is not stored | the guard of phase B |
 | A3 | The preview's baseline: the agent reads the durations and HealthyData calls of writes and view reads from the preview's own answers and logs, without changing its data (decision 9) | the real window of section 3.1 |
 | A4 | The budgets of an edit in the development agreements §9 (decision 3), their times set with the numbers of A1 and A3, with the machine they hold on | what phases B to F are held to |
 
@@ -210,8 +210,8 @@ On an ordinary view this is not what the user sees. On a view of hundreds of con
 This phase ends the jumping, the lost drag, and the drag of the wrong object, at any speed of the server. It changes the web and the editing package only.
 
 - **B1. A read waits for the view's own edits.** The editor counts the edits of the view that it handed over and that are not answered yet. While there is one, a read of the view is not given to the engine; it is kept as the last read only. When the last of them is answered, the read that follows that answer is shown; a read that began before that answer is not.
-  - **A refused or failed edit** reads the view again, and that read is shown as any other. Until it is, the screen does not go behind the user's earlier edits: the last read is shown at once only when it began after the answer of every earlier edit of the view; otherwise the engine goes back to the scene that the refused gesture started from, which holds those earlier edits, when no later gesture built on it, and keeps its scene when one did. Today the last read is shown at once (`ViewEditor.tsx:1039-1047`): a drag that is refused right after one that was stored takes the stored one off the screen until the new read arrives.
-  - The rule is a small state machine in `packages/editing` (handed over, answered, refused, a read started and arrived, a gesture started and ended), with unit tests of every order, a refusal between two stored edits among them, so that a second shell shares it. The engine's own hold during a gesture stays as it is.
+  - **A refused or failed edit takes along what was built on it** (decision 10, proposed). The edits of the view that wait behind it were made on a scene that holds the failed one, so they are not sent, a gesture under way ends without its result, and one message says so. Sent as they are, they would store a state that never existed: a `setBounds` carries its place in the coordinates of the container that the screen shows, so after a failed move into another container it would land in the old one at the wrong place. The engine goes back to the scene that the failed gesture started from, which holds the edits stored before it and nothing after, and the view is read again; that read is shown as any other. Today the last read is shown at once (`ViewEditor.tsx:1039-1047`), which can be older than a drag stored just before, and the edits behind a failed one are sent unchanged.
+  - The rule is a small state machine in `packages/editing` (handed over, answered, refused, a read started and arrived, a gesture started and ended), with unit tests of every order, a failure after a stored edit and one with edits waiting behind it among them, so that a second shell shares it. The engine's own hold during a gesture stays as it is.
   - The expected versions keep working as they do: the edit of the next gesture expects the versions of the read the engine shows, moved on over the client's own answered edits. A change by someone else still meets `409 ConflictingChange`.
   - Edits that put nothing on the screen before their read (a creation, a paste, a delete, an undo) are counted too, so that the read after an earlier one does not undo a drag made since.
 - **B2. The comparable paths** (AGENTS.md, bugs and regression control): a resize, a bendpoint drag, and moves by the keys through the same guard; a text field under edit in the properties, the tree's rename, and the label editor of a view checked against a read that arrives while the user types, with a test each and a fix where one loses input.
@@ -224,20 +224,21 @@ Acceptance: `measure:drag` shows no jump and the right end in S2 and S3 at 80, 2
 
 - **C1. The reads that an operation can change.** A table in `packages/editing` from each operation type to the reads it can change (the view, the tree, a folder, the model, a concept, its relations, the views that use it, the profiles, the property keys); a compound takes the union; an operation without an entry, and every refusal that asks for a re-read, reads everything, as now. A test walks the operation types of the OpenAPI document and fails for a type that has no decision. The model's last change comes from the write's answer.
   - First the operations that change one view only: `setBounds`, `setBendpoints`, `reorderComponents`, and the view's own settings. A plain move goes from 7 to 13 reads to 1, and from 61 HealthyData calls to 17.
-- **C2. Read again when the edits handed over are done** (decision 2). An answer marks its reads stale; they are fetched when the command stack has nothing under way and no gesture that changes a scene (a drag, a resize, a bendpoint drag, moves by the keys) is under way in a view of the model. The gesture counts because a write can be answered before the next drag is handed over: in S2 at 80 ms the write is answered 120 ms after the release, and the next drag, pressed 80 ms after it, is handed over at about 195 ms; with the stack alone as the rule, a read would start in between, and the engine would hold and drop it.
-  - Five drags 80 ms apart are then five writes and one read of the view, where they are five writes and 28 reads now (about 250 HealthyData calls against about 40).
-  - A pause in which no gesture is under way and the stack is done gets its read, as the user then looks at the result: five drags 600 ms apart stay five reads of the view, each the only read of its drag.
-  - The tree's own reads follow the same moment.
+- **C2. Read again when the edits handed over are done** (decision 2). An answer marks its reads stale. They are fetched when the command stack has nothing under way and no gesture that changes a scene (a drag, a resize, a bendpoint drag, moves by the keys) is under way in a view of the model.
+  - **A read that only confirms what a gesture put on the screen** (the view after a move, a resize, a bendpoint drag, or moves by the keys) also waits for a quiet time after the last release and the last answer (proposed: 300 ms, set with the numbers of A1). The screen loses nothing by it, as it shows the result already. Without it the number of reads would follow the speed of a write: answered in 120 ms, a write of S2 at 80 ms ends while the next drag is under way; answered in 70 ms, as after G1, it ends before the next press, and a read would start that the next drag makes useless.
+  - **A read that brings what the screen lacks** (the tree after a rename, the view after a creation, a delete, or an undo) starts as soon as the stack has nothing under way and no gesture is.
+  - Five drags 80 or 250 ms apart are then five writes and one read of the view, where the five at 80 ms are five writes and 28 reads now (about 250 HealthyData calls against about 40). Five drags 600 ms apart stay five reads of the view, each the only read of its drag: the user then looks at the result.
+  - The tree's own reads follow the same rules.
 - **C3. The relations and the views that use a concept are read while the Analysis tab shows them,** and when drawing a connection needs them, not for every selection.
 - **C4, optional (decision 5). The answer of an operation carries what it changed** in the form of the read, so that a move needs no read at all. A change of the operations contract (ADR-0014); to be weighed after C1 and C2 are measured.
 
-Acceptance: `measure:drag` counts at most one read after a plain move, and one read of the view after the five drags of S2 at 80 ms, on the smoke stack and with the delay; the GUI and smoke suites pass, and for every operation type a flow or test shows that what it changed is on the screen.
+Acceptance: `measure:drag` counts at most one read after a plain move, and one read of the view after the five drags of S2 at 80 and at 250 ms: with the write as it is, with the delay, and, in a GUI flow whose write is answered by the test at once, with a write faster than the gap between two drags; the GUI and smoke suites pass, and for every operation type a flow or test shows that what it changed is on the screen.
 
 ### 4.5 Phase D: a cheaper redraw
 
 | # | Workset |
 | --- | --- |
-| D1 | The scene keeps the objects of view nodes that did not change between two reads, so that the engine leaves their nodes alone: after a move, the read touches the moved object and its connections only. Guarded by the golden images and by tests that an equal input gives the same objects |
+| D1 | The scene keeps the objects of view nodes that did not change between two reads, so that the engine leaves their nodes alone: after a move, the read touches the moved object, its connections, and the connections whose drawn line changes because a moved route now crosses them or no longer does (their line jumps). An object is kept by what is drawn of it, the jumps included, not by its view node alone. Guarded by a test of that crossing, by the golden images and by tests that an equal input gives the same objects |
 | D2 | A connection whose route changed is updated in place where its drawing allows |
 | D3 | The editing context split into its stable functions, its state, and its revision, so that the view editor, the tree's rows, and the property sections do not render for a busy flag; the activation of a view no longer follows the scene |
 | D4 | The outline draws again when a scene is shown, after the frame, not during a render |
@@ -250,13 +251,13 @@ Acceptance: after a move the nodes of the other objects are the same nodes (a GU
 
 | # | Workset |
 | --- | --- |
-| E1 | One update per frame: pointer moves are taken together, and the last one is handled before a release |
-| E2 | A move that gives the same snapped place as the one before changes nothing |
+| E1 | One update per frame: pointer moves are taken together, and the last one is handled before a release. With it, the timing of that frame's work in the browser's performance timeline (the engine's part of D6), which the acceptance below measures |
+| E2 | A move that gives the same snapped place as the one before builds no new scene. The container under the pointer and its feedback are still worked out for every move, as they follow the pointer and not the snapped place (`dom.ts:1165-1171`), and a release takes the container from them: a test crosses a container's edge within one step of the grid |
 | E3 | Line jumps are worked out for the connections whose routes changed and those near them |
 | E4 | A selection of several objects moves in one pass |
 | E5 | The selection's handles move with their object and are not made again |
 
-Acceptance: the pointer move of S5 within the budget of decision 3 (proposed: 4 ms at the 95th percentile, against 9.9 ms now on the development server; A4 names the machine that the times hold on); line jumps identical in the golden images.
+Acceptance: the work that the pointer moves of S5 cause, wherever it runs, within the budget of decision 3 (proposed: 4 ms at the 95th percentile, against 9.9 ms now on the development server; A4 names the machine that the times hold on). After E1 that work is in the frame's callback and no longer in the handler that S4 times today, so `measure:drag` then takes the scene, the update of the nodes, and style and layout of each frame of the drag from E1's timing; line jumps identical in the golden images.
 
 ### 4.7 Phase F: the app-api and the transport
 
@@ -301,25 +302,27 @@ Phases D to F do not depend on each other. Phase C builds on B: a read that is n
 
 Size, in worksets: A and B together small (3 to 4), C small (2 to 3), D medium (6), E small to medium (5), F medium (10 small ones).
 
-## 6. Decisions (the user, 2026-11-06)
+## 6. Decisions (the user, 2026-11-06; the tenth is open)
 
 | # | Question | Decided |
 | --- | --- | --- |
 | 1 | Does a read of a view wait not only during a gesture (2026-10-14) but also while an edit of that view by the same user is under way? | **Yes.** Phase B rests on it; ADR-0008 records it with B4 |
 | 2 | Do the panels read again only what an edit can have changed, and when the edits handed over are done instead of after each answer? During a burst of edits the tree and the properties then show the state before it | **Yes, both** (C1 and C2) |
-| 3 | The budgets of an edit | **As proposed.** Two hold at once: no change on the screen after a release other than the user's own, and at most one read after a plain move. Two are times, set with the numbers of A1 and A3: the screen settled within 0.5 s of the release for a view of Archisurance on the smoke stack, and a pointer move within 4 ms at the 95th percentile in the view of 500 objects; A4 names the machine that the times hold on |
+| 3 | The budgets of an edit | **As proposed.** Two hold at once: no change on the screen after a release other than the user's own, and at most one read after a plain move. Two are times, set with the numbers of A1 and A3: the screen settled within 0.5 s of the release for a view of Archisurance on the smoke stack, and a pointer move, with the work it causes wherever that runs, within 4 ms at the 95th percentile in the view of 500 objects; A4 names the machine that the times hold on |
 | 4 | Is the role of a user on a model kept for a short time, so that a withdrawn grant holds until it ends, as the user is kept for 30 s? | **Yes, for 5 to 10 s,** beside the lookup shared by requests that arrive together (F1); the value is set within that range with the workset |
 | 5 | Does the answer of an operation carry what it changed, so that a move needs no read (C4)? | **Decided later,** after phase C is measured |
 | 6 | Are drags that wait in the queue merged into one write, which makes them one undo? | **No.** Every drag stays one write and one undo, as in Archi |
 | 7 | The requests of phase G to HealthyData | **After phases B to F are measured;** each request still needs the user's approval |
 | 8 | When, and in which order beside the other work? | **Once the agent can reach the preview:** the plan is written as if it can, and nothing is carried out before. Then A to C first, with the compression of F6; D, E, and the rest of F as separate worksets beside the next iteration, each with its measurement |
 | 9 | How is the preview's baseline (A3) found? | **The agent reads it from the preview's own answers and logs,** without changing its data; planned as if that access exists (decision 8) |
+| 10 | When an edit of a view fails or is refused, are the edits of that view that wait behind it dropped with a message, and a gesture under way ended, instead of sent on a state that never existed (B1)? | **Open; proposed: yes.** Raised by the review of this plan after the user's answers; to be confirmed before phase B is built |
 
 ## 7. Risks
 
 | Risk | Limit |
 | --- | --- |
 | A read that waits hides a change by someone else for as long as the user's own edits are under way | the edits of a burst end within their write times; a conflicting change still answers `409` and is read at once |
+| Dropping the edits behind a failed one (decision 10) loses gestures that the user made | an edit fails seldom (a lost connection, a conflict, a refusal); one message names what was not made; sent on, those edits would store places built on a state that never existed |
 | A wrong entry in the table of C1 leaves something stale on the screen | an operation without an entry reads everything; the table starts with the operations of one view; the test over the OpenAPI document; a flow per operation type |
 | A kept scene object (D1) shows a figure that should have changed | the objects are kept by the identity of their inputs, which the query's structural sharing gives; the golden images and equality tests |
 | One update per frame (E1) changes the timing that the GUI flows rely on | the last move is handled before the release; the flows run in the same pull request |
