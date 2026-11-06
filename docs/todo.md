@@ -2,7 +2,7 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-11-05
+Last updated: 2026-11-06
 
 ## Current
 
