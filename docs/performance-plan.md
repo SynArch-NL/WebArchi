@@ -189,7 +189,7 @@ On an ordinary view this is not what the user sees. On a view of hundreds of con
 
 ### 4.1 Principles
 
-1. **The screen never shows a state older than the user's own last edit.** A read that does not hold an edit the user has made waits or is dropped; a refused edit goes back to what was read, as now.
+1. **The screen never shows a state older than the user's own last edit.** A read that does not hold an edit the user has made waits or is dropped; a refused edit goes back to the state before it, never behind the user's earlier edits that were stored.
 2. **The read stays the truth.** The web still shows what the app-api answers and holds no rules of its own (AGENTS.md); what changes is which reads are made, and when one is shown.
 3. **After an edit, read what the edit can have changed, and nothing while more edits are under way.**
 4. **Measure first and after.** Every workset names its number before and after, from `pnpm measure:drag` and the existing measurements.
@@ -201,7 +201,7 @@ On an ordinary view this is not what the user sees. On a view of hundreds of con
 | # | Workset | Result |
 | --- | --- | --- |
 | A1 | `pnpm measure:drag`: the temporary measurement as `tests/gui/measure/drag.spec.ts` with scenarios S1 to S5, the option of a delay per request, and its results in `test-results/measurements/`; `docs/testing.md` and a first `docs/measurements/` report with the numbers of section 3 | the baseline, repeatable |
-| A2 | A GUI flow in the suite that fails today: quick drags in a row, with the view's read held back by the test, end where they were dropped, and the object never moves outside a drag; the same for a resize and a move by the keys | the guard of phase B |
+| A2 | A GUI flow in the suite that fails today: quick drags in a row, with the view's read held back by the test, end where they were dropped, and the object never moves outside a drag; the same for a resize and a move by the keys; and a drag that the app-api refuses, right after one that it stored, leaves the first where it was dropped | the guard of phase B |
 | A3 | The preview's baseline: the agent reads the durations and HealthyData calls of writes and view reads from the preview's own answers and logs, without changing its data (decision 9) | the real window of section 3.1 |
 | A4 | The budgets of an edit in the development agreements §9 (decision 3), their times set with the numbers of A1 and A3, with the machine they hold on | what phases B to F are held to |
 
@@ -209,8 +209,9 @@ On an ordinary view this is not what the user sees. On a view of hundreds of con
 
 This phase ends the jumping, the lost drag, and the drag of the wrong object, at any speed of the server. It changes the web and the editing package only.
 
-- **B1. A read waits for the view's own edits.** The editor counts the edits of the view that it handed over and that are not answered yet. While there is one, a read of the view is not given to the engine; it is kept as the last read only. When the last of them is answered, the read that follows that answer is shown; a read that began before that answer is not. A refused or failed edit shows the last read at once, as now, and reads the view again.
-  - The rule is a small state machine in `packages/editing` (handed over, answered, refused, read arrived, gesture started and ended), with unit tests of every order, so that a second shell shares it. The engine's own hold during a gesture stays as it is.
+- **B1. A read waits for the view's own edits.** The editor counts the edits of the view that it handed over and that are not answered yet. While there is one, a read of the view is not given to the engine; it is kept as the last read only. When the last of them is answered, the read that follows that answer is shown; a read that began before that answer is not.
+  - **A refused or failed edit** reads the view again, and that read is shown as any other. Until it is, the screen does not go behind the user's earlier edits: the last read is shown at once only when it began after the answer of every earlier edit of the view; otherwise the engine goes back to the scene that the refused gesture started from, which holds those earlier edits, when no later gesture built on it, and keeps its scene when one did. Today the last read is shown at once (`ViewEditor.tsx:1039-1047`): a drag that is refused right after one that was stored takes the stored one off the screen until the new read arrives.
+  - The rule is a small state machine in `packages/editing` (handed over, answered, refused, a read started and arrived, a gesture started and ended), with unit tests of every order, a refusal between two stored edits among them, so that a second shell shares it. The engine's own hold during a gesture stays as it is.
   - The expected versions keep working as they do: the edit of the next gesture expects the versions of the read the engine shows, moved on over the client's own answered edits. A change by someone else still meets `409 ConflictingChange`.
   - Edits that put nothing on the screen before their read (a creation, a paste, a delete, an undo) are counted too, so that the read after an earlier one does not undo a drag made since.
 - **B2. The comparable paths** (AGENTS.md, bugs and regression control): a resize, a bendpoint drag, and moves by the keys through the same guard; a text field under edit in the properties, the tree's rename, and the label editor of a view checked against a read that arrives while the user types, with a test each and a fix where one loses input.
@@ -223,11 +224,14 @@ Acceptance: `measure:drag` shows no jump and the right end in S2 and S3 at 80, 2
 
 - **C1. The reads that an operation can change.** A table in `packages/editing` from each operation type to the reads it can change (the view, the tree, a folder, the model, a concept, its relations, the views that use it, the profiles, the property keys); a compound takes the union; an operation without an entry, and every refusal that asks for a re-read, reads everything, as now. A test walks the operation types of the OpenAPI document and fails for a type that has no decision. The model's last change comes from the write's answer.
   - First the operations that change one view only: `setBounds`, `setBendpoints`, `reorderComponents`, and the view's own settings. A plain move goes from 7 to 13 reads to 1, and from 61 HealthyData calls to 17.
-- **C2. Read again when the edits handed over are done** (decision 2). An answer marks its reads stale; they are fetched when the command stack has nothing under way. Five drags in a row are five writes and one read of the view, where they are five writes and 28 to 35 reads now (about 300 HealthyData calls against about 40). The tree's own reads follow the same moment.
+- **C2. Read again when the edits handed over are done** (decision 2). An answer marks its reads stale; they are fetched when the command stack has nothing under way and no gesture that changes a scene (a drag, a resize, a bendpoint drag, moves by the keys) is under way in a view of the model. The gesture counts because a write can be answered before the next drag is handed over: in S2 at 80 ms the write is answered 120 ms after the release, and the next drag, pressed 80 ms after it, is handed over at about 195 ms; with the stack alone as the rule, a read would start in between, and the engine would hold and drop it.
+  - Five drags 80 ms apart are then five writes and one read of the view, where they are five writes and 28 reads now (about 250 HealthyData calls against about 40).
+  - A pause in which no gesture is under way and the stack is done gets its read, as the user then looks at the result: five drags 600 ms apart stay five reads of the view, each the only read of its drag.
+  - The tree's own reads follow the same moment.
 - **C3. The relations and the views that use a concept are read while the Analysis tab shows them,** and when drawing a connection needs them, not for every selection.
 - **C4, optional (decision 5). The answer of an operation carries what it changed** in the form of the read, so that a move needs no read at all. A change of the operations contract (ADR-0014); to be weighed after C1 and C2 are measured.
 
-Acceptance: `measure:drag` counts at most one read after a plain move and one read of the view after a burst; the GUI and smoke suites pass, and for every operation type a flow or test shows that what it changed is on the screen.
+Acceptance: `measure:drag` counts at most one read after a plain move, and one read of the view after the five drags of S2 at 80 ms, on the smoke stack and with the delay; the GUI and smoke suites pass, and for every operation type a flow or test shows that what it changed is on the screen.
 
 ### 4.5 Phase D: a cheaper redraw
 
@@ -266,7 +270,7 @@ Acceptance: the pointer move of S5 within the budget of decision 3 (proposed: 4 
 | F6 | gzip in nginx for JSON, scripts, and styles | 540 kB to 49 kB for the view of 500 objects; the index script from 599 kB to 157 kB, the other script and the styles estimated alike | none |
 | F7 | Connections kept open from nginx to the app-api, and the settings of the agent to HealthyData, after measuring | to be measured | none |
 | F8 | The list of models reads the models and the grants at once | one round trip | none |
-| F9 | Conditional reads with a token from the model's own triples and the role, for the reads after the freshness and on a return to the window | the body and most calls of an unchanged read | the same blind spot as the present check (ADR-0011) |
+| F9 | Conditional reads, for the reads after the freshness and on a return to the window. The token is made of the model's own triples and, for every answer that carries `access`, of that `access` as answered: it follows from the role and from the user's level (`apps/app-api/src/access/authorization.ts:73-76`), so a changed level changes the token as a changed grant does | the body and most calls of an unchanged read | the same blind spot as the present check (ADR-0011); ADR-0016: an answer never keeps an `access` that no longer holds |
 | F10 | The first edit after an import: its cause found (0.75 s against 0.12 s), and removed where WebArchi causes it | about 0.6 s on that edit | to be found |
 
 The write itself gains little here: its four reads take a few milliseconds of its 120. What these worksets lower is the cost of every read, which phase C has made few.
@@ -280,7 +284,7 @@ Each is a generic change in another repository with other consumers. It is asked
 | G1 | A commit that needs no validating dry run before it: the state hash without the dry run's validation, or a commit that takes the expected state another way | the dry run is 51 of a write's 120 ms and a second wait for the validation lock; asked before in [measurements/iteration09-mutations.md](measurements/iteration09-mutations.md) |
 | G2 | Several searches in one call that sees one state | the two calls of the read's check, and its repeat after a write, fall away |
 | G3 | A search that follows containment to its end | a view in one call instead of one round trip per level |
-| G4 | A validation lock narrower than the whole dataset | writes of different models and users no longer wait for each other |
+| G4 | Less waiting for the one validation lock, only in a form that keeps what the lock gives now: the stored graph is valid after every commit, as if the writes had run one after another. Shapes may reach across any boundary an application draws, and HealthyData knows no models, so a lock per model is not that form. To be worked out by HealthyData, for example the reads and the planning of a write outside the lock with the final validation and commit inside it, or a lock on the focus nodes that the incremental validation computes. The least certain of these requests | writes wait for each other for a shorter time; the gain is not known until a form exists |
 | G5 | The scan of the small integer table (in the backlog since iteration 8) | 23 to 29 ms of a search of 500 subjects on the earlier machine |
 
 ## 5. Order and what each step leaves
