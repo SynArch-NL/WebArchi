@@ -29,8 +29,8 @@ None. Nothing is ported or rebuilt. Archi's command stack with one undo per move
 ## Validation
 
 - **Measured** on the `webarchi-smoke` stack, rebuilt from clean and taken down afterwards, with HealthyData `main` `67ffd6f` (`pnpm healthydata:check`: the stack runs `origin/main`) and the app-api and web of `907f408`, whose content is that of `main` at `f132170`:
-  - `pnpm measure:view`: a median of 0.52 s for the view of 500 objects;
-  - the temporary measurement: three runs of seven scenarios, all completed; its numbers are in sections 2 and 3 of the plan.
+  - `pnpm measure:view`: its view-open test passed, with a median of 0.52 s for the view of 500 objects. The command exited with a failure all the same, as it also ran the temporary measurement in the same folder, whose scenario of four objects looked a figure up by a label of several lines and timed out;
+  - the temporary measurement, after that lookup went by the object's ID: three runs of seven scenarios, all completed; its numbers are in sections 2 and 3 of the plan.
 - **The code references** of the plan were read at `907f408`; what is read from the code and not measured is marked so in the plan.
 - `pnpm format:check` passes.
 - **Not performed:** typecheck, lint, the unit and performance tests, the smoke suite, and the GUI suite, as no code, configuration, test, or fixture changed. No preview rollout: nothing that the preview runs changed.

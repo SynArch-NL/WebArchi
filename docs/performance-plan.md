@@ -11,7 +11,7 @@ A thorough analysis of WebArchi's performance as it is now. On the preview, drag
 - **The jumping is reproduced, and it is a fault in the order of things, not only slowness.** After a drag the view is read again. A read that began before a later drag was stored arrives while that later drag is already on the screen, and the editor shows it: the object goes back to where the earlier drag left it, and forward again when the next read arrives (section 3.1).
 - **It also loses work.** A drag that starts while the object stands at the old place moves it from there. In the measurements one of five quick drags was lost without a message, and with a slower server a drag took hold of the group behind the object, because the object had jumped away from under the pointer.
 - **How long the object can jump is the time of the write and the read after it together.** That is 0.25 s on the development server and 0.67 s with 200 ms added to every request. The preview could not be measured from here. The development machine of the earlier measurements was two to four times slower than this server.
-- **Every edit reads everything again.** One move of one object is followed by 7 reads in the smallest workbench (55 HealthyData calls beside the 6 of the write) and by 10 to 13 in an ordinary session. Only the read of the view can have changed.
+- **Every edit reads everything again.** One move of one object is followed by 7 reads in the smallest workbench (55 HealthyData calls beside the 6 of the write) and, read from the code, by 10 to 13 in an ordinary session. Only the read of the view can have changed.
 - **The write itself is two HealthyData transactions:** the dry run (51 ms) and the commit (63 ms) are 114 of its 120 ms. The app-api's own work and its four reads are the rest.
 - **The engine is not the cause on an ordinary view:** a pointer move costs 0.2 ms at 37 objects. At 500 objects and 599 connections it costs 6.4 ms (9.9 ms at the 95th percentile), which a slower machine does not fit in a frame.
 - **Nothing is compressed:** the view of 500 objects travels as 540 kB of JSON (49 kB with gzip), and the web's 1.3 MB of JavaScript goes out as it is.
@@ -203,7 +203,7 @@ On an ordinary view this is not what the user sees. On a view of hundreds of con
 | A1 | `pnpm measure:drag`: the temporary measurement as `tests/gui/measure/drag.spec.ts` with scenarios S1 to S5, the option of a delay per request, and its results in `test-results/measurements/`; `docs/testing.md` and a first `docs/measurements/` report with the numbers of section 3 | the baseline, repeatable |
 | A2 | A GUI flow in the suite that fails today: quick drags in a row, with the view's read held back by the test, end where they were dropped, and the object never moves outside a drag; the same for a resize and a move by the keys | the guard of phase B |
 | A3 | The preview's baseline: the agent reads the durations and HealthyData calls of writes and view reads from the preview's own answers and logs, without changing its data (decision 9) | the real window of section 3.1 |
-| A4 | The budgets of an edit in the development agreements §9 (decision 3), their times set with the numbers of A1 and A3 | what phases B to F are held to |
+| A4 | The budgets of an edit in the development agreements §9 (decision 3), their times set with the numbers of A1 and A3, with the machine they hold on | what phases B to F are held to |
 
 ### 4.3 Phase B: the screen keeps the user's own edits
 
@@ -252,7 +252,7 @@ Acceptance: after a move the nodes of the other objects are the same nodes (a GU
 | E4 | A selection of several objects moves in one pass |
 | E5 | The selection's handles move with their object and are not made again |
 
-Acceptance: the pointer move of S5 within the budget of decision 3 (proposed: 4 ms at the 95th percentile on the CI's machine, against 9.9 ms now); line jumps identical in the golden images.
+Acceptance: the pointer move of S5 within the budget of decision 3 (proposed: 4 ms at the 95th percentile, against 9.9 ms now on the development server; A4 names the machine that the times hold on); line jumps identical in the golden images.
 
 ### 4.7 Phase F: the app-api and the transport
 
@@ -303,7 +303,7 @@ Size, in worksets: A and B together small (3 to 4), C small (2 to 3), D medium (
 | --- | --- | --- |
 | 1 | Does a read of a view wait not only during a gesture (2026-10-14) but also while an edit of that view by the same user is under way? | **Yes.** Phase B rests on it; ADR-0008 records it with B4 |
 | 2 | Do the panels read again only what an edit can have changed, and when the edits handed over are done instead of after each answer? During a burst of edits the tree and the properties then show the state before it | **Yes, both** (C1 and C2) |
-| 3 | The budgets of an edit | **As proposed.** Two hold at once: no change on the screen after a release other than the user's own, and at most one read after a plain move. Two are times, set with the numbers of A1 and A3: the screen settled within 0.5 s of the release for a view of Archisurance on the smoke stack, and a pointer move within 4 ms at the 95th percentile in the view of 500 objects |
+| 3 | The budgets of an edit | **As proposed.** Two hold at once: no change on the screen after a release other than the user's own, and at most one read after a plain move. Two are times, set with the numbers of A1 and A3: the screen settled within 0.5 s of the release for a view of Archisurance on the smoke stack, and a pointer move within 4 ms at the 95th percentile in the view of 500 objects; A4 names the machine that the times hold on |
 | 4 | Is the role of a user on a model kept for a short time, so that a withdrawn grant holds until it ends, as the user is kept for 30 s? | **Yes, for 5 to 10 s,** beside the lookup shared by requests that arrive together (F1); the value is set within that range with the workset |
 | 5 | Does the answer of an operation carry what it changed, so that a move needs no read (C4)? | **Decided later,** after phase C is measured |
 | 6 | Are drags that wait in the queue merged into one write, which makes them one undo? | **No.** Every drag stays one write and one undo, as in Archi |
