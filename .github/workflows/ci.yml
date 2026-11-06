@@ -47,23 +47,25 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # The unit tests are as heavy as a smoke run; under the same lock (see integration-smoke),
-      # so that they neither slow down another repository's smoke run nor time out themselves.
-      - name: Wait for the machine-wide smoke lock
+      # Under the repository's lock (see integration-smoke): this job publishes no ports, but its
+      # performance tests have time budgets and its unit tests are as heavy as a smoke run, so a
+      # local smoke session must not run beside them (docs/testing.md, "CI").
+      - name: Wait for the repository's lock
         run: |
-          # Shared by every account on the server (the runner's own account and local sessions);
-          # $HOME/.ci-locks only until the server has the shared file.
-          lock=/var/lib/ci-locks/smoke.lock
-          if [ ! -w "$lock" ]; then
-            echo "::warning::$lock is missing; using the lock in \$HOME"
-            mkdir -p "$HOME/.ci-locks" && lock="$HOME/.ci-locks/smoke.lock"
+          # This repository's lock, shared by the runner's account and local sessions. The server
+          # provides the file; without it the job stops rather than run unlocked.
+          lock=/var/lib/ci-locks/webarchi.lock
+          if [ ! -r "$lock" ]; then
+            echo "::error::$lock is missing or not readable; the server has to provide it."
+            exit 1
           fi
-          exec 9>"$lock"
-          echo "Waiting for the smoke lock since $(date -u +%H:%M:%S)"
+          # Read-only: flock needs no more, and it can neither create nor truncate the file.
+          exec 9<"$lock"
+          echo "Waiting for the lock since $(date -u +%H:%M:%S)"
           flock 9
-          echo "Smoke lock acquired at $(date -u +%H:%M:%S)"
-          nohup sleep infinity 9>&9 >/dev/null 2>&1 &
-          echo $! > "$RUNNER_TEMP/smoke-lock.pid"
+          echo "Lock acquired at $(date -u +%H:%M:%S)"
+          nohup sleep infinity >/dev/null 2>&1 &
+          echo $! > "$RUNNER_TEMP/repository-lock.pid"
 
       - run: pnpm generate:check
       - run: pnpm typecheck
@@ -74,10 +76,10 @@ jobs:
       - run: pnpm test:performance
       - run: pnpm build
 
-      - name: Release the machine-wide smoke lock
+      - name: Release the repository's lock
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/smoke-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/smoke-lock.pid")" 2>/dev/null || true; fi
+          if [ -f "$RUNNER_TEMP/repository-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/repository-lock.pid")" 2>/dev/null || true; fi
 
   integration-smoke:
     name: Docker smoke suite against HealthyData main
@@ -132,26 +134,28 @@ jobs:
       # The suite compares exported models with archimate-io and core.
       - run: pnpm install --frozen-lockfile
 
-      # One smoke stack at a time on this machine, across repositories: the self-hosted runners
-      # share four cores, and the read budgets of the suites assume a quiet machine. A background
-      # process holds the lock; the release step ends it, and the runner's clean-up of orphan
-      # processes at the end of the job does so at the latest.
-      - name: Wait for the machine-wide smoke lock
-        id: smoke-lock
+      # One smoke stack of this repository at a time: a local session publishes the same ports. The
+      # read budgets of the suites assume a quiet machine, which this lock no longer ensures against
+      # other repositories (docs/testing.md, "CI"). A background process holds the lock; the release
+      # step ends it, and the runner's clean-up of orphan processes at the end of the job does so at
+      # the latest.
+      - name: Wait for the repository's lock
+        id: repository-lock
         run: |
-          # Shared by every account on the server (the runner's own account and local sessions);
-          # $HOME/.ci-locks only until the server has the shared file.
-          lock=/var/lib/ci-locks/smoke.lock
-          if [ ! -w "$lock" ]; then
-            echo "::warning::$lock is missing; using the lock in \$HOME"
-            mkdir -p "$HOME/.ci-locks" && lock="$HOME/.ci-locks/smoke.lock"
+          # This repository's lock, shared by the runner's account and local sessions. The server
+          # provides the file; without it the job stops rather than run unlocked.
+          lock=/var/lib/ci-locks/webarchi.lock
+          if [ ! -r "$lock" ]; then
+            echo "::error::$lock is missing or not readable; the server has to provide it."
+            exit 1
           fi
-          exec 9>"$lock"
-          echo "Waiting for the smoke lock since $(date -u +%H:%M:%S)"
+          # Read-only: flock needs no more, and it can neither create nor truncate the file.
+          exec 9<"$lock"
+          echo "Waiting for the lock since $(date -u +%H:%M:%S)"
           flock 9
-          echo "Smoke lock acquired at $(date -u +%H:%M:%S)"
-          nohup sleep infinity 9>&9 >/dev/null 2>&1 &
-          echo $! > "$RUNNER_TEMP/smoke-lock.pid"
+          echo "Lock acquired at $(date -u +%H:%M:%S)"
+          nohup sleep infinity >/dev/null 2>&1 &
+          echo $! > "$RUNNER_TEMP/repository-lock.pid"
 
       - name: Start smoke stack
         run: node scripts/stack.mjs test up
@@ -191,13 +195,13 @@ jobs:
       # Only a job that holds the lock may take the stack down: a job that failed before it got the
       # lock would otherwise remove a stack that a local session holding the lock is using.
       - name: Stop smoke stack
-        if: always() && steps.smoke-lock.outcome == 'success'
+        if: always() && steps.repository-lock.outcome == 'success'
         run: node scripts/stack.mjs test down
 
-      - name: Release the machine-wide smoke lock
+      - name: Release the repository's lock
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/smoke-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/smoke-lock.pid")" 2>/dev/null || true; fi
+          if [ -f "$RUNNER_TEMP/repository-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/repository-lock.pid")" 2>/dev/null || true; fi
 
   # The one check the ruleset requires (decision B21 of 2026-11-05). GitHub counts a job that its
   # `if:` skips as passed, also as a required check; integration-smoke is skipped on a draft, so a
