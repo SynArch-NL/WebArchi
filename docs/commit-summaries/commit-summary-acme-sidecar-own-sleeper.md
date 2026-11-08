@@ -26,4 +26,4 @@ Comparable paths: no other test looks at the processes of the machine (`pgrep`, 
 
 ## Known limitations
 
-- A test run interrupted in a terminal no longer signals a sidecar that is running at that moment, as a detached process does not get the terminal's interrupt. A test holds its sidecar for about a tenth of a second.
+- A test run interrupted in a terminal no longer signals a sidecar that is running at that moment, as a detached process does not get the terminal's interrupt. The tests hold their sidecars for about 50 ms each, the retry test for about a second. An interrupt in that time can leave the sidecar and its sleeper running until someone ends them.
