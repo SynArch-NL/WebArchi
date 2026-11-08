@@ -19,9 +19,59 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request against main that only changes documentation (docs/** and Markdown files in the
+  # root) skips the checks
+  # and the smoke suite. Any other event, and a pull request with no changed files, counts as code.
+  changes:
+    name: Determine changed paths
+    runs-on: [self-hosted, Linux, X64]
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Classify the changed files
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != pull_request ]; then
+            echo "Not a pull request: the checks run in full."
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$BASE_REF" != main ]; then
+            echo "Base $BASE_REF is not main: the checks run in full."
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          range="origin/${BASE_REF}...HEAD"
+          # Without renames, a file moved into docs/ also shows its old path.
+          changed=$(git diff --no-renames --name-only "$range")
+          if [ -z "$changed" ]; then
+            echo "No changed files in $range; treating the change set as code."
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Changed files in $range:"
+          echo "$changed"
+          # Documentation: docs/** and Markdown in the root; Markdown elsewhere may be read by a test.
+          code=$(echo "$changed" | grep -Ev '^docs/|^[^/]+\.md$' || true)
+          if [ -z "$code" ]; then
+            echo "Documentation only: the checks and the smoke suite are skipped."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          fi
+
   checks:
     name: Typecheck, lint, format, architecture, unit tests and build
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'
     # The repository's self-hosted runner on the development server (docs/testing.md, "CI").
     runs-on: [self-hosted, Linux, X64]
     steps:
@@ -83,7 +133,7 @@ jobs:
 
   integration-smoke:
     name: Docker smoke suite against HealthyData main
-    needs: checks
+    needs: [changes, checks]
     # After green checks on a pull request that is ready for review, and daily without them; a
     # draft pull request gets the checks only.
     if: >-
@@ -207,11 +257,12 @@ jobs:
   # `if:` skips as passed, also as a required check; integration-smoke is skipped on a draft, so a
   # required smoke check would be green there. This job fails when a job it needs failed, was
   # cancelled, or was skipped, and on a draft, so that the green of a draft's run never counts.
-  # The daily run has no checks job and only needs the smoke suite.
+  # The daily run has no checks job and only needs the smoke suite. A pull request with documentation
+  # only may skip the checks and the smoke suite, but only when the changes job said so.
   ci-result:
     name: CI result
     if: always()
-    needs: [checks, integration-smoke]
+    needs: [changes, checks, integration-smoke]
     runs-on: [self-hosted, Linux, X64]
     steps:
       - name: Judge the jobs
@@ -221,6 +272,8 @@ jobs:
           # Every needed job's result, so that a job added to `needs` is judged without an edit here.
           RESULTS: ${{ join(needs.*.result, ' ') }}
           CHECKS: ${{ needs.checks.result }}
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
           echo "event=$EVENT draft=${DRAFT:-none}"
@@ -236,9 +289,13 @@ jobs:
           # The daily run skips the checks job by its own if; that one skip is allowed there.
           allowed=""
           if [ "$EVENT" = schedule ] && [ "$CHECKS" = skipped ]; then allowed=skipped; fi
+          # Documentation only: every skip is allowed, a failure or cancellation never.
+          docs=""
+          if [ "$CHANGES" = success ] && [ "$CODE" = false ]; then docs=1; fi
           failed=0
           for result in $RESULTS; do
             if [ "$result" = success ]; then continue; fi
+            if [ -n "$docs" ] && [ "$result" = skipped ]; then continue; fi
             if [ -n "$allowed" ] && [ "$result" = "$allowed" ]; then allowed=""; continue; fi
             echo "::error::A needed job ended with: $result"
             failed=1
