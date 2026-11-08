@@ -97,9 +97,19 @@ describe('the ACME sidecar', () => {
   /** lego's folder for the staging CA, as the script derives it from the server's URL. */
   const legoPath = () =>
     join(dir, 'state', 'lego', 'acme-staging-v02.api.letsencrypt.org_directory');
-  /** Runs the sidecar until the predicate holds, then stops it and checks it ended cleanly. */
+  /**
+   * Runs the sidecar until the predicate holds, then stops it and checks it ended cleanly. Answers
+   * its process group's id.
+   */
   async function withSidecar(until, check) {
-    const sidecar = spawn('sh', [SCRIPT], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    // In a process group of its own, which its children stay in, so that what it leaves behind can
+    // be told from the processes of another sidecar on this machine. Only the sidecar itself gets
+    // the signal below: its children have to end by its own doing.
+    const sidecar = spawn('sh', [SCRIPT], {
+      env,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     let stderr = '';
     sidecar.stderr.on('data', (chunk) => {
       stderr += String(chunk);
@@ -112,6 +122,7 @@ describe('the ACME sidecar', () => {
       sidecar.kill('SIGTERM');
       expect(await exit).toBe(0);
     }
+    return sidecar.pid;
   }
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
@@ -121,7 +132,7 @@ describe('the ACME sidecar', () => {
     const health = () => spawnSync('sh', [SCRIPT, 'health'], { env }).status;
     expect(health()).not.toBe(0);
 
-    await withSidecar(
+    const group = await withSidecar(
       () => existsSync(join(dir, 'state', 'acme.installed')),
       async (stderr) => {
         expect(readFileSync(join(dir, 'certs', 'tls.crt'), 'utf8')).toBe('LEAF\nINTERMEDIATE\n');
@@ -144,10 +155,11 @@ describe('the ACME sidecar', () => {
         expect(stderr()).not.toContain('a-desec-token');
       },
     );
-    // Nothing of the sidecar is left behind: its sleeper went with it. Only this user's processes
-    // count: the preview's own sidecar, a container on the same machine, sleeps as root.
+    // Nothing of the sidecar is left behind: its sleeper went with it. Only its own process group
+    // counts: the preview's sidecar, a container on the same machine, sleeps as well, and in
+    // rootless Docker under this same user.
     expect(
-      spawnSync('pgrep', ['-u', String(process.getuid?.() ?? ''), '-f', `^sleep 86400$`], {
+      spawnSync('pgrep', ['-g', String(group), '-f', `^sleep 86400$`], {
         encoding: 'utf8',
       }).stdout.trim(),
     ).toBe('');
