@@ -16,10 +16,18 @@ import { REPO_ROOT } from './healthydata.mjs';
 const workflow = parse(readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8'));
 const job = workflow.jobs['ci-result'];
 
-function judge({ event = 'pull_request', draft = 'false', checks, smoke, others = [] }) {
+function judge({
+  event = 'pull_request',
+  draft = 'false',
+  changes = 'success',
+  code = 'true',
+  checks,
+  smoke,
+  others = [],
+}) {
   const [step] = job.steps;
   // As GitHub runs a `run:` step on Linux: bash --noprofile --norc -eo pipefail.
-  const results = [checks, smoke, ...others].join(' ');
+  const results = [changes, checks, smoke, ...others].join(' ');
   const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {
     env: {
       PATH: process.env.PATH,
@@ -27,6 +35,8 @@ function judge({ event = 'pull_request', draft = 'false', checks, smoke, others 
       DRAFT: draft,
       RESULTS: results,
       CHECKS: checks,
+      CHANGES: changes,
+      CODE: code,
       NEEDS: '{}',
     },
     encoding: 'utf8',
@@ -171,7 +181,29 @@ describe('the job CI result', () => {
   });
 
   it('is red without any result to judge', () => {
-    expect(judge({ checks: '', smoke: '' })).toBe(1);
+    expect(judge({ changes: '', checks: '', smoke: '' })).toBe(1);
+  });
+
+  it('is green for documentation only, when the changes job said so and the rest was skipped', () => {
+    expect(judge({ code: 'false', checks: 'skipped', smoke: 'skipped' })).toBe(0);
+  });
+
+  it('is red for documentation only when a job failed or was cancelled', () => {
+    expect(judge({ code: 'false', checks: 'failure', smoke: 'skipped' })).toBe(1);
+    expect(judge({ code: 'false', checks: 'skipped', smoke: 'cancelled' })).toBe(1);
+  });
+
+  it('is red when the changes job did not succeed, whatever it said', () => {
+    expect(judge({ changes: 'failure', code: '', checks: 'skipped', smoke: 'skipped' })).toBe(1);
+    expect(judge({ changes: 'failure', code: 'false', checks: 'skipped', smoke: 'skipped' })).toBe(
+      1,
+    );
+  });
+
+  it('runs the checks only when the changes job found code', () => {
+    expect(workflow.jobs.checks.needs).toBe('changes');
+    expect(workflow.jobs.checks.if).toContain("needs.changes.outputs.code == 'true'");
+    expect(workflow.jobs['integration-smoke'].needs).toEqual(['changes', 'checks']);
   });
 
   it('needs both jobs on a run by hand', () => {

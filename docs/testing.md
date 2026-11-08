@@ -614,6 +614,9 @@ It runs in a real browser on the development machine, not in CI. Keep the result
 
 This job requires the repository secret `HEALTHYDATA_REPO_TOKEN` with read access to `SynArch-NL/HealthyData`. Without that secret, the job fails with a clear message.
 
+
+A pull request that only changes documentation (`docs/**` and Markdown files) skips the checks and the smoke suite: the job `changes` classifies the changed files, and `CI result` allows those skips only when that job succeeded and found no code. Every other event, and a pull request without changed files, runs in full.
+
 The jobs run on the repository's self-hosted runner on the development server (labels `self-hosted`, `Linux`, `X64`; the systemd service `actions.runner.SynArch-NL-WebArchi.*`), since 2026-10-20, when GitHub stopped starting jobs on its hosted runners for the organisation. Consequences:
 
 - Since 2026-10-25 the runner runs as its own account (`ghrunner`), without `sudo`, outside the `docker` group and with its own rootless Docker, not as the server's user: a job reaches neither the system Docker with the preview stack nor other users' files, and has no personal GitHub login in its environment. Its containers' root is that account on the host, so files they write into the workspace stay removable.
