@@ -15,6 +15,8 @@
 // compete and the model ends as it began. The results are written to
 // test-results/measurements/mutations.json.
 
+import '../../scripts/lib/require-stack-lock.mjs';
+
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

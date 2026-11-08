@@ -95,7 +95,7 @@ Principle: WebArchi trusts the CA, sends the `Authorization` header and later pr
 
 Prepares HD phase 0 and the TLS part of phase 1. HD stays on plain HTTP until HD's phase 1 image is in use; everything here is additive. Implemented on branch `feat/healthydata-pki` (commit summary `commit-summary-healthydata-auth-w0.md`); the reference description is [infra/docker/README.md](../infra/docker/README.md), "PKI". This section describes what was built. Where it differs from the plan of 2026-10-19, "Corrections from HD's phase 0" at its end names the change and the reason.
 
-**Layout principle: everything runs in Docker on this machine, as if on separate hosts.** HD's plan ("Stacks as if on separate hosts") is followed literally:
+**Layout principle: everything runs in Docker on one machine, as if on separate hosts.** HD's plan ("Stacks as if on separate hosts") is followed literally:
 
 - **Host groups.** A process and its certificate sidecar share one `*_certs` volume and nothing else: `ca` (with the one-shot `ca-fingerprint`); `healthydata-postgres` + `healthydata-postgres-cert`; `healthydata-api` + `healthydata-api-cert` (+ `healthydata-db-cert` in W5); `healthydata-schema` + `healthydata-schema-cert` (the migration host); `semantic-install` + `semantic-install-cert`; `app-api` + `app-api-cert`; `web`. No volume is mounted by two host groups. The services keep their existing names.
 - **One network per hop**, with fixed subnets from WebArchi's range `10.231.10.0/24` to `10.231.19.0/24` (smoke odd, preview even):

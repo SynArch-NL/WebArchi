@@ -12,6 +12,8 @@
 // the large model). The results are written to test-results/measurements/restore.json, with
 // WEBARCHI_RESTORE_LABEL in the file name when it is set.
 
+import '../../scripts/lib/require-stack-lock.mjs';
+
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

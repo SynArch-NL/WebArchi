@@ -11,6 +11,8 @@
 // view, and three searches. The routes are read one at a time, so the durations do not compete.
 // The results are written to test-results/measurements/reads.json.
 
+import '../../scripts/lib/require-stack-lock.mjs';
+
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

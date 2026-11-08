@@ -66,6 +66,7 @@ import {
 import { previewMailEnv } from './lib/preview-mail.mjs';
 import { previewSettings } from './lib/preview-settings.mjs';
 import { previewWebEnv } from './lib/preview-web.mjs';
+import { requireStackLock } from './lib/stack-lock.mjs';
 import { SCRIPTS_SIDECAR, exportScriptsCertificate } from './lib/scripts-certificate.mjs';
 
 const ACTIONS = {
@@ -345,6 +346,10 @@ function downWithVolumes() {
 }
 
 try {
+  // Before anything changes: the stacks share fixed ports and the checkout of HealthyData.
+  if (['up', 'update', 'reset'].includes(action)) {
+    requireStackLock();
+  }
   // The preview always follows main; refuse before anything changes.
   if (
     stackName === 'preview' &&

@@ -6,6 +6,8 @@
 //
 //   pnpm stack:test:up && pnpm smoke:integration && pnpm stack:test:down
 
+import '../../scripts/lib/require-stack-lock.mjs';
+
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

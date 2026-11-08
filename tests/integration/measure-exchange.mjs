@@ -13,6 +13,8 @@
 // The models it imports are deleted afterwards. The results are written to
 // test-results/measurements/exchange.json.
 
+import '../../scripts/lib/require-stack-lock.mjs';
+
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

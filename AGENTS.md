@@ -39,7 +39,7 @@ The detailed agreements are in `docs/development-agreements.md`, and the rationa
 This repository has two local Docker environments, each with its own HealthyData and PostgreSQL instance. Never share a HealthyData instance or database with other applications: SHACL validates the entire graph, so shapes and data of other applications would affect each other.
 
 1. `webarchi-preview`
-   - Web: `https://<preview-name>:5273` on the local network, `<preview-name>` being the preview's DNS name (its A record points at this machine; a publicly trusted certificate from Let's Encrypt through the ACME sidecar, ADR-0016), and `https://localhost:5273` on this machine, where a browser warns because the certificate is for the DNS name (decided by the user on 2026-10-15 and 2026-10-30; the other preview ports stay on `127.0.0.1`). Once this machine is published as the web host, a reverse proxy on the host serves the name on 443 in front of `:5273`, and nginx takes the client's address only from its trusted proxy, `net-web`'s gateway (`infra/docker/README.md`, "The web")
+   - Web: `https://<preview-name>:5273` on the local network, `<preview-name>` being the preview's DNS name (its A record points at the machine that runs it; a publicly trusted certificate from Let's Encrypt through the ACME sidecar, ADR-0016), and `https://localhost:5273` on that machine, where a browser warns because the certificate is for the DNS name (decided by the user on 2026-10-15 and 2026-10-30; the other preview ports stay on `127.0.0.1`). Once that machine is published as the web host, a reverse proxy on the host serves the name on 443 in front of `:5273`, and nginx takes the client's address only from its trusted proxy, `net-web`'s gateway (`infra/docker/README.md`, "The web")
    - App-api: `http://localhost:3200`
    - HealthyData: `https://localhost:3010` (TLS with the preview CA's root, `.cache/pki/preview/root_ca.crt`; every call but `/health` and the OpenAPI documents needs a client credential)
    - PostgreSQL: not published (since HealthyData authentication W0); `docker exec -it webarchi-preview-healthydata-postgres-1 psql -U onedb -d onedb`
@@ -187,8 +187,10 @@ For every change that touches the app-api, web, runtime contracts, GUI, fixtures
 Use the preview update flow that keeps the existing data:
 
 ```bash
-pnpm stack:preview:update
+pnpm stack:session pnpm stack:preview:update
 ```
+
+The session takes this repository's stack lock, which `up`, `update` and `reset` require (`docs/testing.md`, "CI").
 
 This flow syncs HealthyData to the current `main` and rebuilds the HealthyData API, app-api, and web, but must not reset or delete the preview PostgreSQL data.
 

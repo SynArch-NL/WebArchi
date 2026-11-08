@@ -19,6 +19,8 @@
 //
 // The results are written to test-results/measurements/storage-<scenario>.json.
 
+import '../../scripts/lib/require-stack-lock.mjs';
+
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

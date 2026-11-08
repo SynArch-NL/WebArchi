@@ -324,7 +324,7 @@ Examples of suitable slices: `model-tree`, `properties-panel`, `view-render-read
   - `integration-smoke`: check HealthyData out at `main` (secret `HEALTHYDATA_REPO_TOKEN`), start the smoke stack, run the smoke suite and the GUI tests, and keep `test-results/` as an artifact. The smoke suite includes the HealthyData contract check;
   - the jobs run on pull requests and by hand, not on pushes: the local runs before a pull request cover a push (testing.md, "CI"), and a run on GitHub adds a build from scratch on Linux, HealthyData `main` at the moment of the merge, and the evidence on the pull request (iteration 11);
   - a scheduled daily run of `integration-smoke` alone (§10).
-  - both jobs run on the repository's self-hosted runner on the development server; `integration-smoke` shares the smoke stack with local runs (testing.md, "CI").
+  - both jobs run on the repository's configured runner; `integration-smoke` shares the smoke stack with local runs (testing.md, "CI").
 - **OpenAPI:** the app-api publishes an OpenAPI contract. Contract changes are therefore visible in the diff, and the web client and mocks are derived from it.
 
 ## 12. Open decisions

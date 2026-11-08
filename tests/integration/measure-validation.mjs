@@ -10,6 +10,8 @@
 // The large model is deleted afterwards. The results are written to
 // test-results/measurements/validation.json.
 
+import '../../scripts/lib/require-stack-lock.mjs';
+
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
