@@ -1,7 +1,7 @@
 // The measurement of opening a view of 500 objects (measure/view-open.spec.ts), with the settings
 // of the GUI tests, against the web of the smoke stack:
 //
-//   pnpm stack:test:up && pnpm measure:view
+//   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm measure:view'
 //
 // The result goes to test-results/measurements/view-open.json.
 

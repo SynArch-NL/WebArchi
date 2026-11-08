@@ -5,9 +5,11 @@
 // formatting.archimate beside the base, and deletes it again. Archi's command line then draws its
 // views (tests/gui/fixtures/archi-5.5/README.md), and `pnpm compare:archi` compares them.
 //
-//   pnpm stack:test:up && pnpm make:formatting-model
+//   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm make:formatting-model'
 //
 // WEBARCHI_SMOKE_APP_API_URL points it elsewhere (default http://localhost:3201).
+
+import '../../scripts/lib/require-stack-lock.mjs';
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { installSession } from '../../scripts/lib/app-api-session.mjs';

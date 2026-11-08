@@ -6,9 +6,11 @@
 // deleted afterwards: the demo model is never edited. The editing package gets the Layered View
 // from the same answers, for its tests of the plans of the editor on a stored view.
 //
-//   pnpm stack:test:up && node scripts/record-web-fixtures.mjs
+//   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && node scripts/record-web-fixtures.mjs'
 //
 // The fixtures are frozen: record them again only deliberately, and review the diff.
+
+import './lib/require-stack-lock.mjs';
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

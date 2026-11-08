@@ -1,7 +1,15 @@
 // The stack lock: the check of scripts/lib/stack-lock.mjs and the script scripts/stack-lock.sh.
 
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -34,6 +42,32 @@ describe('the check', () => {
     ["another repository's lock is held", { STACK_LOCK_DIR: '/d', STACK_LOCK_HELD: 'other.lock' }],
   ])('stops and names the session when %s', (_, env) => {
     expect(stackLockProblem(env)).toContain('pnpm stack:session');
+  });
+});
+
+describe('the paths with the check', () => {
+  const source = (path) => readFileSync(join(REPO_ROOT, path), 'utf8');
+
+  it('stack.mjs checks up, update and reset, and nothing else', () => {
+    const text = source('scripts/stack.mjs');
+    expect(text.match(/requireStackLock\(\)/g)).toHaveLength(1);
+    expect(text).toMatch(
+      /if \(\['up', 'update', 'reset'\]\.includes\(action\)\) \{\s+requireStackLock\(\);/,
+    );
+  });
+
+  const measures = readdirSync(join(REPO_ROOT, 'tests/integration'))
+    .filter((name) => name.startsWith('measure-'))
+    .map((name) => `tests/integration/${name}`);
+
+  it.each([
+    'tests/integration/smoke-suite.mjs',
+    'tests/integration/make-formatting-model.mjs',
+    'scripts/record-web-fixtures.mjs',
+    'tests/gui/global-setup.ts',
+    ...measures,
+  ])('%s loads the check first', (path) => {
+    expect(/^import .*$/m.exec(source(path))?.[0]).toMatch(/require-stack-lock\.mjs';$/);
   });
 });
 
@@ -115,6 +149,14 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', () => {
     const result = run(['bash', SCRIPT, 'echo', 'nested'], { STACK_LOCK_DIR: directory });
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('nested');
+  });
+
+  it('--ci outside a CI step stops before it takes the lock', () => {
+    writeFileSync(file, '');
+    const result = run(['--ci'], { STACK_LOCK_DIR: directory });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('--ci is for a CI step');
+    expect(free()).toBe(true);
   });
 
   it('accepts the separator of a package script', () => {

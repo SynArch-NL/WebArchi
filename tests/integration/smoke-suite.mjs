@@ -4,7 +4,7 @@
 // the chain web -> app-api -> HealthyData works. It imports Archisurance and the kitchen sink,
 // exports them, and compares them with their files; the smoke stack keeps those models.
 //
-//   pnpm stack:test:up && pnpm smoke:integration && pnpm stack:test:down
+//   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm smoke:integration'
 
 import '../../scripts/lib/require-stack-lock.mjs';
 

@@ -61,6 +61,10 @@ if [ "${STACK_LOCK_HELD:-}" = "$name" ]; then
   go_on "$@"
 fi
 
+if [ "$mode" = ci ] && { [ -z "${RUNNER_TEMP:-}" ] || [ -z "${GITHUB_ENV:-}" ]; }; then
+  fail "--ci is for a CI step: RUNNER_TEMP and GITHUB_ENV are not set."
+fi
+
 echo "Waiting for the lock since $(date -u +%H:%M:%S)"
 if [ "$mode" = session ]; then
   # -o: a background process of the session, such as a dev server, does not keep the lock.

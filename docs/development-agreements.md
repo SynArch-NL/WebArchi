@@ -109,7 +109,7 @@ A frontend prototype is allowed, but is afterwards brought back to contracts and
 - Installation profiles:
   - `empty`: metamodel, shapes, relationship rules, viewpoints, and the access vocabulary with its shapes;
   - `demo`: additionally the Archisurance example model, stored through the same mapping as an import under the fixed model ID `demo-archisurance` (ADR-0007).
-- Both profiles are install variants per stack. The preview installs `empty` until another variant is asked for with `pnpm stack:preview:update -- --profile demo|empty`, and keeps the chosen one. The smoke stack always installs `demo`. Installing `empty` removes the demo model that `demo` installed; imported models stay.
+- Both profiles are install variants per stack. The preview installs `empty` until another variant is asked for with `pnpm stack:session pnpm stack:preview:update -- --profile demo|empty`, and keeps the chosen one. The smoke stack always installs `demo`. Installing `empty` removes the demo model that `demo` installed; imported models stay.
 - The contract catalogue (concept types, attributes, rules) is derived from the assets. There is no second, hand-maintained list in TypeScript.
 
 ## 5. Monorepo and stack

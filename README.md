@@ -105,18 +105,10 @@ HealthyData listens on HTTPS with a certificate of the stack's own CA: a browser
 
 Each stack has its own HealthyData and PostgreSQL. Before every start, the stack script moves HealthyData to the **current `main`** of the online repository, applies the (idempotent) OneDB schema, and then verifies that the running version equals `origin/main`.
 
-These commands need this repository's stack lock: run them under `pnpm stack:session <command>`, or set `STACK_LOCK_DIR=none` where nothing else uses the ports (`docs/testing.md`, "CI").
+A run takes this repository's stack lock from start to teardown. Set `STACK_LOCK_DIR` to the folder with the lock, or to `none` where nothing else uses the ports (`docs/testing.md`, "CI").
 
 ```bash
-pnpm stack:test:up
-```
-
-```bash
-pnpm smoke:integration
-```
-
-```bash
-pnpm stack:test:down
+pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm smoke:integration'
 ```
 
 Preview data can only be deleted explicitly, with `pnpm stack:preview:destroy -- --confirm`. All commands and test layers are described in [docs/testing.md](docs/testing.md).
