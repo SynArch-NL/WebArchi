@@ -4,12 +4,14 @@
 // triples). Not part of the smoke suite: the import of the large model takes about a minute.
 // Starts from a clean smoke stack, which is rebuilt afterwards:
 //
-//   pnpm stack:test:down && pnpm stack:test:up && pnpm measure:reads
+//   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:down && pnpm stack:test:up && pnpm measure:reads'
 //
 // Per model it reads the model, the tree and every folder, a sample of concepts with their
 // relations and views (the ones with the most relations and view references among them), every
 // view, and three searches. The routes are read one at a time, so the durations do not compete.
 // The results are written to test-results/measurements/reads.json.
+
+import '../../scripts/lib/require-stack-lock.mjs';
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -109,6 +109,8 @@ The budgets leave room for slower CI runners. They catch costs that grow faster 
 
 ## Docker stacks
 
+Starting a stack and running a suite or measurement against the smoke stack need this repository's stack lock, so the commands below run in a session (`pnpm stack:session`; see "CI"). A session around `up` alone frees the lock at once, so a run goes in one session from start to teardown.
+
 | Stack | Web | App-api | HealthyData | PostgreSQL |
 | --- | --- | --- | --- | --- |
 | `webarchi-preview` | 5273 | 3200 | 3010 | not published |
@@ -185,7 +187,7 @@ The one-off service `semantic-install` runs `node packages/semantic-install/src/
 
 | Stack | Variant | How to choose it |
 | --- | --- | --- |
-| `webarchi-preview` | `empty` until another is chosen | `pnpm stack:preview:update -- --profile demo` or `-- --profile empty`. The preview keeps the chosen variant in `.cache/preview-install-profile`, so a plain `pnpm stack:preview:update` installs it again. |
+| `webarchi-preview` | `empty` until another is chosen | `pnpm stack:session pnpm stack:preview:update -- --profile demo` or `-- --profile empty`. The preview keeps the chosen variant in `.cache/preview-install-profile`, so a plain `pnpm stack:preview:update` installs it again. |
 | `webarchi-smoke` | always `demo` | The smoke suite relies on the demo model; `--profile empty` is refused. |
 
 The demo model belongs to the installation (its fixed ID `demo-archisurance`), but its content is kept as stored: under `demo`, an installation adds it from its file only when it is missing, and keeps a stored one as it is, edits included (decided by the user on 2026-10-11, ADR-0014). Switching to `empty` removes it, and switching back to `demo` installs it again from its file. A stored demo model is therefore not migrated by an installation: when a new mapping needs other triples, it is migrated as an imported model would be, as an explicit step. Imported models are never part of a profile.
@@ -212,15 +214,7 @@ The Docker healthcheck only checks that the app-api runs, so a metamodel problem
 ### Smoke stack
 
 ```bash
-pnpm stack:test:up
-```
-
-```bash
-pnpm smoke:integration
-```
-
-```bash
-pnpm stack:test:down
+pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm smoke:integration'
 ```
 
 `stack:test:down` also removes the volumes, the CA's included. The smoke stack may be polluted and rebuilt. Do not use it for manual preview or demos.
@@ -228,7 +222,7 @@ pnpm stack:test:down
 ### Preview stack
 
 ```bash
-pnpm stack:preview:update
+pnpm stack:session pnpm stack:preview:update
 ```
 
 This command starts the preview or updates it:
@@ -242,7 +236,7 @@ This command starts the preview or updates it:
 Further:
 
 - `pnpm stack:preview:stop` and `pnpm stack:preview:down` stop the stack without deleting data.
-- `pnpm stack:preview:destroy -- --confirm` and `pnpm stack:preview:reset -- --confirm` delete the preview data, and its CA with the pinned fingerprint. Only use them on explicit request; without `--confirm` the script refuses.
+- `pnpm stack:preview:destroy -- --confirm` and `pnpm stack:session pnpm stack:preview:reset -- --confirm` delete the preview data, and its CA with the pinned fingerprint. Only use them on explicit request; without `--confirm` the script refuses.
 - **The installation's own values** stay outside Git (`AGENTS.md`, "The installation's own values stay out of Git"), in files under `.cache/` that the user keeps: `preview-settings` (mode `0600`, `KEY=VALUE` lines, each key once; `scripts/lib/preview-settings.mjs`) with `WEB_NAME`, the preview's DNS name, which `pnpm stack:preview:update` requires, and `WEB_TRUSTED_PROXY`, the proxies in front of the web (empty: none; for a reverse proxy on the host, `net-web`'s gateway); `preview-dns-credentials` and `preview-mail-credentials` for the secrets (below); and `preview-notes.md` for the installation's own notes. In the environment, `WEBARCHI_PREVIEW_WEB_NAME`, when not empty, and `WEBARCHI_WEB_TRUSTED_PROXY`, when set at all (empty turns the file's proxies off), win over the settings file. Every proxy is checked as the web checks it, an address or a CIDR range of at least /8 or /16, before anything is rebuilt; `pnpm stack:preview:update` names the proxies it hands on, or warns that it trusts none. A broken settings file stops a start, never `stop` or `down`; `reset` checks what a start needs before it deletes anything.
 
   ```bash
@@ -307,10 +301,8 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 **A readiness run against a HealthyData branch.** Before HealthyData merges a phase of its authentication plan, it asks its consumers to confirm that their suites pass against the phase branch (HealthyData authentication plan, section 5). `WEBARCHI_HEALTHYDATA_REF=<branch>` (with or without `origin/`) makes the smoke stack, `pnpm healthydata:sync`, `pnpm healthydata:check` and the smoke suite's revision step follow that branch instead of `main`:
 
 ```bash
-WEBARCHI_HEALTHYDATA_REF=feat/auth-phase-1 pnpm stack:test:up
-WEBARCHI_HEALTHYDATA_REF=feat/auth-phase-1 pnpm smoke:integration
-pnpm test:gui
-pnpm stack:test:up    # back to main
+pnpm stack:session bash -c 'WEBARCHI_HEALTHYDATA_REF=feat/auth-phase-1 pnpm stack:test:up && WEBARCHI_HEALTHYDATA_REF=feat/auth-phase-1 pnpm smoke:integration && pnpm test:gui'
+pnpm stack:session pnpm stack:test:up    # back to main
 ```
 
 Its results say nothing about WebArchi's `main`, and commit summaries do not count them as smoke runs. The preview refuses the variable: it always follows `main`.
@@ -400,7 +392,7 @@ The suite reaches HealthyData as the test scripts' client `webarchi-smoke` (`scr
 `tests/integration/measure-storage.mjs` (`pnpm measure:storage fill` or `large`) measures the storage of models on the smoke stack. It is not part of the smoke suite or CI: the scenario `fill` fills the dataset up to HealthyData's triple limit. Each scenario requires a clean smoke stack (the profile `demo` and no other model) and leaves it full, so rebuild the stack before and after:
 
 ```bash
-pnpm stack:test:down && pnpm stack:test:up && pnpm measure:storage fill
+pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:down && pnpm stack:test:up && pnpm measure:storage fill'
 ```
 
 - `fill`: at the installed profile and at about 50,000, 150,000, and 250,000 triples, the import of Archisurance, a rename of that model through `POST /triples/transaction` (a dry run and a commit, authorised by the scripts' client certificate, `webarchi-smoke` with `triples:transaction`), its export, the list of models, and the dataset audit. Generated models of about 20,000 triples (`buildLargeModel` of `packages/core/testing`) fill the dataset between the levels, and every import is measured. At the limit it records how the next import is refused.
@@ -413,7 +405,7 @@ The results are written to `test-results/measurements/storage-<scenario>.json`. 
 `tests/integration/measure-reads.mjs` (`pnpm measure:reads`) measures the read routes of ADR-0011 on the smoke stack. It covers the demo model (Archisurance) and the largest generated model within the capacity budget (about 197,000 triples), which it imports first. Like the storage measurements, it is not part of the smoke suite or CI, and needs a clean smoke stack before and after:
 
 ```bash
-pnpm stack:test:down && pnpm stack:test:up && pnpm measure:reads
+pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:down && pnpm stack:test:up && pnpm measure:reads'
 ```
 
 Per model, it reads, one route at a time, with the duration and the HealthyData calls of `Server-Timing`:
@@ -430,7 +422,7 @@ The results are written to `test-results/measurements/reads.json`. The report of
 `tests/integration/measure-mutations.mjs` (`pnpm measure:mutations`) measures the operations of ADR-0014 on the smoke stack, against the editor's mutation budget (below 1 s). It imports a copy of Archisurance, never editing the demo model, and then the largest generated model within the capacity budget, one after the other, and deletes each when it is done. Like the other measurements, it is not part of the smoke suite or CI, and needs a clean smoke stack before and after:
 
 ```bash
-pnpm stack:test:down && pnpm stack:test:up && pnpm measure:mutations
+pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:down && pnpm stack:test:up && pnpm measure:mutations'
 ```
 
 Per model, one operation at a time, each followed by its inverse (ten times on Archisurance, five on the large model):
@@ -461,7 +453,7 @@ The results are written to `test-results/measurements/mutations.json`. The repor
 - Durations drift with the state of the machine, so a comparison between two builds alternates them on clean smoke stacks, as [measurements/iteration12-restore.md](measurements/iteration12-restore.md) does:
 
 ```bash
-pnpm stack:test:down && pnpm stack:test:up && pnpm measure:restore
+pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:down && pnpm stack:test:up && pnpm measure:restore'
 ```
 
 ## Diagram engine measurements
@@ -569,7 +561,7 @@ The GUI tests in `tests/gui` (the workspace package `@webarchi/gui-tests`) drive
 Before the tests, a global setup checks that the web answers, signs in through the web as the smoke stack's first admin with the cookie form (the session tests start without that storage state and sign in themselves) (`tests/gui/auth.ts`; the credentials of `scripts/lib/app-api-secrets.mjs`, kept equal by its unit test; the codes of the users a test makes come from Mailpit through `tests/gui/mailpit.ts`, whose Mailpit address and mail domain `scripts/lib/mailpit.test.mjs` keeps equal to the scripts') and writes the cookie as the storage state `test-results/gui-auth/admin.json`, which every browser context and the `request` fixture load, and checks that the demo model is stored. A test's own mutation through `request` sends the web's origin (`MUTATION_HEADERS`), as the browser does, because the app-api refuses a cookie mutation from any other origin. The tests import models, as the smoke suite does, so they run against the smoke stack only. A test that edits works on a copy of Archisurance that it imports, never on the demo model; every model that a test imports or creates is deleted again afterwards, so that runs do not pile up models on the stack.
 
 ```bash
-pnpm stack:test:up && pnpm test:gui
+pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm test:gui'
 ```
 
 Playwright's Chromium is installed once with `pnpm --filter @webarchi/gui-tests exec playwright install chromium`. `WEBARCHI_CHROMIUM` names another Chromium instead, such as one already in Playwright's browser cache. The report lands in `test-results/gui-report/`, with traces and screenshots of failures in `test-results/gui/`.
@@ -579,7 +571,7 @@ Playwright's Chromium is installed once with `pnpm --filter @webarchi/gui-tests 
 `pnpm compare:archi` (`tests/gui/compare/archi-images.spec.ts`) compares every view of Archisurance, the kitchen sink, the fan router's model (`packages/notation/test/fixtures/fan-router.archimate`: straight connections between the same ends), and the formatting model (`packages/notation/test/fixtures/formatting/formatting.archimate`: formatted through WebArchi's own operations), as the workbench exports it as PNG, with the image that Archi 5.5 drew of it (`tests/gui/fixtures/archi-5.5/`, made with Archi's command line; see its README). It opens each view by its link (`#/models/<model>/views/<view>`), imports the kitchen sink, the fan router's model, and the formatting model into the smoke stack once per run, after deleting the copies that earlier runs left, and writes `test-results/archi-images/report.md` with the share of the drawing that differs per view, and an image of the differences per view.
 
 ```bash
-pnpm stack:test:up && pnpm compare:archi
+pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm compare:archi'
 ```
 
 The comparison is meaningful on Windows with Segoe UI, the font that Archi draws views with, so it runs on the development machine and not in CI. It fails a view above the tolerance that the user agreed on: 10% of its drawing, the sketch view left out until iteration 19. `WEBARCHI_PIXEL_TOLERANCE` sets another tolerance for a run. Run it after every change to figures, connections, text, or formatting, and keep the result in [measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md).
@@ -595,7 +587,7 @@ The comparison is meaningful on Windows with Segoe UI, the font that Archi draws
 - It fails when the median of the opening is above the budget.
 
 ```bash
-pnpm stack:test:up && pnpm measure:view
+pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm measure:view'
 ```
 
 It runs in a real browser on the development machine, not in CI. Keep the result in [measurements/iteration08-view-open.md](measurements/iteration08-view-open.md).
@@ -610,20 +602,19 @@ It runs in a real browser on the development machine, not in CI. Keep the result
   2. starts the smoke stack, with a new CA of its own and HealthyData's clients, which authenticate by the client certificates that CA issues, nothing secret (W0, W2, W5d), and runs the smoke suite;
   3. installs Playwright's Chromium and runs the GUI tests against the same stack, without retries;
   4. keeps `test-results/` (with the GUI report, and container logs on failure) as an artifact.
-- **`ci-result`** ("CI result", since 2026-11-05, decision B21): the one check the ruleset of `main` is to require (set by the server's operator once this job is on `main`). It runs always, after the other jobs, and fails when one of them failed, was cancelled, or was skipped, and on a draft pull request, as GitHub counts a job that its `if:` skips as passed, also as a required check: a required `integration-smoke` would be green on a draft. The daily run, which has no `checks`, is judged by `integration-smoke` alone. `scripts/lib/ci-workflow.test.mjs` runs its judgement with bash for the draft, the green, the failed, the cancelled, and the skipped cases.
+- **`ci-result`** ("CI result", since 2026-11-05): the one check the ruleset of `main` requires. It runs always, after the other jobs, and fails when one of them failed, was cancelled, or was skipped, and on a draft pull request, as GitHub counts a job that its `if:` skips as passed, also as a required check: a required `integration-smoke` would be green on a draft. The daily run, which has no `checks`, is judged by `integration-smoke` alone. `scripts/lib/ci-workflow.test.mjs` runs its judgement with bash for the draft, the green, the failed, the cancelled, and the skipped cases.
 
 This job requires the repository secret `HEALTHYDATA_REPO_TOKEN` with read access to `SynArch-NL/HealthyData`. Without that secret, the job fails with a clear message.
 
 A pull request against `main` that only changes documentation (`docs/**` and Markdown files in the root; Markdown elsewhere may be read by a test) skips the checks and the smoke suite: the job `changes` classifies the changed files, renames under both names, and `CI result` allows those skips only when that job succeeded and found no code. Every other event, another base, and a pull request without changed files run in full.
 
-The jobs run on the repository's self-hosted runner on the development server (labels `self-hosted`, `Linux`, `X64`; the systemd service `actions.runner.SynArch-NL-WebArchi.*`), since 2026-10-20, when GitHub stopped starting jobs on its hosted runners for the organisation. Consequences:
+The jobs run on the repository's configured runner: the Actions variable `CI_RUNS_ON` (one runner label), by default the self-hosted runner with the labels `self-hosted`, `Linux` and `X64`. A pull request from a fork goes to a GitHub-hosted runner, unless it changes the workflow, so this is no security boundary. On the self-hosted runner:
 
-- Since 2026-10-25 the runner runs as its own account (`ghrunner`), without `sudo`, outside the `docker` group and with its own rootless Docker, not as the server's user: a job reaches neither the system Docker with the preview stack nor other users' files, and has no personal GitHub login in its environment. Its containers' root is that account on the host, so files they write into the workspace stay removable.
-- `integration-smoke` uses the smoke stack of a local run: the same project name `webarchi-smoke` and ports, but in the runner's rootless Docker, so `docker ps` as the server's user does not show a CI run's stack and `pnpm stack:test:down` there does not stop it. A local smoke run and a CI run must not overlap, because they publish the same ports on the host; the lock below keeps them apart, and after a CI run (also the daily one) its smoke stack is down. Jobs of this repository run one at a time on the single runner.
-- Playwright installs Chromium without `--with-deps`: the runner cannot use `sudo`, and the server already has Chromium's libraries.
-- Both jobs hold this repository's lock, `/var/lib/ci-locks/webarchi.lock` (`flock`; since 2026-11-05, decision B23 of the server's plan: one lock per repository). The server provides the file; a job opens it read-only, so it can neither create nor truncate it, and stops with an error when it is missing or not readable. There is no fallback lock. `integration-smoke` holds it from before the smoke stack starts until the stack is down, as a local session publishes the same ports. `checks` keeps it too, for its generator check, unit tests, performance tests, and build. It publishes no ports, but the performance tests have time budgets and the unit tests are as heavy as a smoke run, and a local smoke session of this repository is the one load beside them that this lock can exclude. The runner of this repository runs one job at a time, so the lock never makes the two jobs wait for each other; the cost is that `checks` waits for a local session.
+- `integration-smoke` uses the smoke stack of a local run: the same project name `webarchi-smoke` and ports, but in the runner's own Docker, so a developer's `docker ps` does not show a CI run's stack and `pnpm stack:test:down` does not stop it. A local smoke run and a CI run must not overlap, because they publish the same ports on the host; the lock below keeps them apart, and after a CI run (also the daily one) its smoke stack is down. Jobs of this repository run one at a time on the single runner.
+- Playwright installs Chromium without `--with-deps`: the runner cannot use `sudo`, and has Chromium's libraries already.
+- Both jobs hold this repository's lock, `webarchi.lock` in the folder that `STACK_LOCK_DIR` names, through `scripts/stack-lock.sh --ci` (`flock`). The script opens the file read-only, so it can neither create nor truncate it, and stops with an error when it is missing or not readable. There is no fallback lock. A GitHub-hosted runner without a value takes no lock: the job has that machine to itself. `integration-smoke` holds it from before the smoke stack starts until the stack is down, as a local session publishes the same ports. `checks` keeps it too, for its generator check, unit tests, performance tests, and build. It publishes no ports, but the performance tests have time budgets and the unit tests are as heavy as a smoke run, and a local smoke session of this repository is the one load beside them that this lock can exclude. One runner runs one job at a time, so the lock never makes the two jobs wait for each other; the cost is that `checks` waits for a local session.
 - Other repositories' runs are no longer excluded, so the suites' budgets rest on the machine's capacity. That overlap is what the shared lock existed for: parallel smoke runs slowed reads by a factor of 2 to 2.7, enough to fail read budgets, and unit tests beside OneDB-Scheduler's smoke job made a read of that job time out and one of their own tests exceed its 5 s (2026-10-21, then on four cores). A budget that fails beside another repository's run points there.
-- A local smoke run takes the same lock, and no other, for the whole session, start, suites and teardown: `flock /var/lib/ci-locks/webarchi.lock bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm smoke:integration && pnpm test:gui'`. A missing file is reported, not replaced by a lock of one's own. A lock around `pnpm stack:test:up` alone ends as soon as the stack is up, before the suites run. A CI job takes the stack down only when it holds the lock itself. A run from before the move to this lock is not repeated, and no run is started by hand on a branch from before it: their lock step falls back to a lock of its own without a word.
+- A local smoke run takes the same lock, and no other, for the whole session, start, suites and teardown: `pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm smoke:integration && pnpm test:gui'`. The session reads the folder from `STACK_LOCK_DIR`; a machine where nothing else uses these ports sets it to `none`, which needs no `flock`. Without a value the session stops, and so do `stack:test:up`, the `up`, `update` and `reset` of the preview, the smoke suite, the GUI tests and the `measure:*` scripts when run outside a session (`scripts/lib/stack-lock.mjs`). A background process such as `pnpm dev` does not keep the lock. Stop a session as a whole, as Ctrl-C does: a signal to its `flock` process alone frees the lock while the command runs on. A missing file is reported, not replaced by a lock of one's own. A session around `pnpm stack:test:up` alone ends as soon as the stack is up, before the suites run. A CI job takes the stack down only when it holds the lock itself.
 
 Thanks to the daily run, a breaking HealthyData change is noticed even without a WebArchi commit.
 

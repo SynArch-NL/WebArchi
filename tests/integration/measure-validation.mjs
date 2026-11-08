@@ -4,11 +4,13 @@
 // (about 197,000 triples). Not part of the smoke suite: the import of the large model takes about a
 // minute. Starts from a clean smoke stack, which is rebuilt afterwards:
 //
-//   pnpm stack:test:down && pnpm stack:test:up && pnpm measure:validation
+//   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:down && pnpm stack:test:up && pnpm measure:validation'
 //
 // Every read runs alone, five times (WEBARCHI_VALIDATION_TIMES), so the durations do not compete.
 // The large model is deleted afterwards. The results are written to
 // test-results/measurements/validation.json.
+
+import '../../scripts/lib/require-stack-lock.mjs';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

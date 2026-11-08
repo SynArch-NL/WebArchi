@@ -1,6 +1,8 @@
 // Before the GUI tests: the web of the smoke stack answers, the admin's session is stored as the
 // storage state (auth.ts), and the demo model is stored.
 
+import '../../scripts/lib/require-stack-lock.mjs';
+
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import tls from 'node:tls';

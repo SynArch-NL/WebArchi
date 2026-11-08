@@ -2,7 +2,7 @@
 // (docs/testing.md). The smoke stack must run with the demo model; the tests may import models
 // into it, as the smoke suite does.
 //
-//   pnpm stack:test:up && pnpm test:gui
+//   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm test:gui'
 //
 // WEBARCHI_SMOKE_WEB_URL points them elsewhere; WEBARCHI_CHROMIUM names a Chromium to use instead
 // of Playwright's own (`playwright install chromium`). The web serves TLS from the stack's own CA

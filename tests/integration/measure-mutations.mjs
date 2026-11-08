@@ -9,11 +9,13 @@
 // the import of the large model takes about a minute. Starts from a clean smoke stack, which is
 // rebuilt afterwards:
 //
-//   pnpm stack:test:down && pnpm stack:test:up && pnpm measure:mutations
+//   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:down && pnpm stack:test:up && pnpm measure:mutations'
 //
 // Every operation is measured one at a time, followed by its inverse, so the durations do not
 // compete and the model ends as it began. The results are written to
 // test-results/measurements/mutations.json.
+
+import '../../scripts/lib/require-stack-lock.mjs';
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

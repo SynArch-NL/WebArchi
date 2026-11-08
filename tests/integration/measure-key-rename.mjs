@@ -4,7 +4,9 @@
 // with its inverse. A shorter run than the full mutation measurements, for a change of that
 // operation. Starts from a clean smoke stack, as the other measurements do:
 //
-//   pnpm stack:test:down && pnpm stack:test:up && node tests/integration/measure-key-rename.mjs
+//   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:down && pnpm stack:test:up && node tests/integration/measure-key-rename.mjs'
+
+import '../../scripts/lib/require-stack-lock.mjs';
 
 import { writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
 import { buildLargeModel } from '../../packages/core/testing/index.ts';

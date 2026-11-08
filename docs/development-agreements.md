@@ -109,7 +109,7 @@ A frontend prototype is allowed, but is afterwards brought back to contracts and
 - Installation profiles:
   - `empty`: metamodel, shapes, relationship rules, viewpoints, and the access vocabulary with its shapes;
   - `demo`: additionally the Archisurance example model, stored through the same mapping as an import under the fixed model ID `demo-archisurance` (ADR-0007).
-- Both profiles are install variants per stack. The preview installs `empty` until another variant is asked for with `pnpm stack:preview:update -- --profile demo|empty`, and keeps the chosen one. The smoke stack always installs `demo`. Installing `empty` removes the demo model that `demo` installed; imported models stay.
+- Both profiles are install variants per stack. The preview installs `empty` until another variant is asked for with `pnpm stack:session pnpm stack:preview:update -- --profile demo|empty`, and keeps the chosen one. The smoke stack always installs `demo`. Installing `empty` removes the demo model that `demo` installed; imported models stay.
 - The contract catalogue (concept types, attributes, rules) is derived from the assets. There is no second, hand-maintained list in TypeScript.
 
 ## 5. Monorepo and stack
@@ -324,7 +324,7 @@ Examples of suitable slices: `model-tree`, `properties-panel`, `view-render-read
   - `integration-smoke`: check HealthyData out at `main` (secret `HEALTHYDATA_REPO_TOKEN`), start the smoke stack, run the smoke suite and the GUI tests, and keep `test-results/` as an artifact. The smoke suite includes the HealthyData contract check;
   - the jobs run on pull requests and by hand, not on pushes: the local runs before a pull request cover a push (testing.md, "CI"), and a run on GitHub adds a build from scratch on Linux, HealthyData `main` at the moment of the merge, and the evidence on the pull request (iteration 11);
   - a scheduled daily run of `integration-smoke` alone (§10).
-  - both jobs run on the repository's self-hosted runner on the development server; `integration-smoke` shares the smoke stack with local runs (testing.md, "CI").
+  - both jobs run on the repository's configured runner; `integration-smoke` shares the smoke stack with local runs (testing.md, "CI").
 - **OpenAPI:** the app-api publishes an OpenAPI contract. Contract changes are therefore visible in the diff, and the web client and mocks are derived from it.
 
 ## 12. Open decisions

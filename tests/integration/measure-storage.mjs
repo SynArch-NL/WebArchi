@@ -2,8 +2,8 @@
 // Not part of the smoke suite: the scenario `fill` fills the dataset up to HealthyData's triple
 // limit. Each scenario starts from a clean smoke stack, which is rebuilt afterwards:
 //
-//   pnpm stack:test:down && pnpm stack:test:up && pnpm measure:storage fill
-//   pnpm stack:test:down && pnpm stack:test:up && pnpm measure:storage large
+//   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:down && pnpm stack:test:up && pnpm measure:storage fill'
+//   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:down && pnpm stack:test:up && pnpm measure:storage large'
 //
 // - `fill`: at the installed profile and at about 50,000, 150,000, and 250,000 triples in the
 //   dataset, it measures the import of Archisurance, one small change of that model through
@@ -18,6 +18,8 @@
 //   triples). A refused import writes nothing, so each attempt starts from the same dataset.
 //
 // The results are written to test-results/measurements/storage-<scenario>.json.
+
+import '../../scripts/lib/require-stack-lock.mjs';
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

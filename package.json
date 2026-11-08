@@ -41,6 +41,7 @@
     "stack:preview:destroy": "node scripts/stack.mjs preview destroy",
     "stack:preview:reset": "node scripts/stack.mjs preview reset",
     "stack:preview:certificate": "node scripts/stack.mjs preview certificate",
+    "stack:session": "bash scripts/stack-lock.sh",
     "stack:test:up": "node scripts/stack.mjs test up",
     "stack:test:down": "node scripts/stack.mjs test down",
     "stack:test:certificate": "node scripts/stack.mjs test certificate",

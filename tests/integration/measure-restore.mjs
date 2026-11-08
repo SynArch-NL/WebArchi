@@ -6,11 +6,13 @@
 // and with WEBARCHI_RESTORE_LARGE=1 also on the largest generated model within the capacity
 // budget. Not part of the smoke suite; it starts from a clean smoke stack:
 //
-//   pnpm stack:test:down && pnpm stack:test:up && pnpm measure:restore
+//   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:down && pnpm stack:test:up && pnpm measure:restore'
 //
 // WEBARCHI_RESTORE_TIMES sets the repetitions on Archisurance (30 by default; a third of them on
 // the large model). The results are written to test-results/measurements/restore.json, with
 // WEBARCHI_RESTORE_LABEL in the file name when it is set.
+
+import '../../scripts/lib/require-stack-lock.mjs';
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
