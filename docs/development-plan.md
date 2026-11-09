@@ -1,6 +1,6 @@
 # WebArchi development plan
 
-Status: proposal of 2026-10-06 (iteration 1). The plan is updated at the end of every iteration, and with every decision taken (§5).
+Status: the plan in use since 2026-10-06 (iteration 1). It is updated at the end of every iteration, and with every decision taken (§5). The roadmap in the [README](../README.md#roadmap) shows which iterations are done and what is still to come.
 
 This plan describes how WebArchi grows from its technical foundation (iteration 0) into a web version of Archi with central storage in HealthyData. It builds on:
 
@@ -16,7 +16,7 @@ The current state of work is tracked in [GitHub issues](https://github.com/SynAr
 2. **Compatibility first.** Every model that Archi 5.x can open, WebArchi must be able to import and export again unchanged. From iteration 3 this is guarded by round-trip tests, and after that it is a regression requirement for every iteration.
 3. **Data-first.** Every feature follows the order semantics → app-api contract → tests → GUI slice (development agreements §4).
 4. **Valuable intermediate results.** The plan first delivers a *viewer* (view and share Archi models in the browser), then an *editor*, then *parity* with Archi, and finally *collaboration*.
-5. **Spikes before commitment.** The most uncertain choices (storage granularity, diagram engine) are decided early with measurements, before much code depends on them.
+5. **Spikes before commitment.** The most uncertain choices (storage granularity, diagram engine) were decided early with measurements (iterations 4 and 6), before much code depended on them.
 
 ## 2. Milestones
 
@@ -56,10 +56,15 @@ flowchart LR
   i17 --> M3
   i18 --> M3
   i19 --> M3
-  M3 --> i20["20 Users and permissions"]
+  M2 --> i20["20 Users and permissions"]
+  i20 --> i20b["20b Single sign-on"]
+  i20 --> i20c["20c E-mail login<br/>and one-time codes"]
   i20 --> i21["21 Concurrent work<br/>and history"]
+  M3 --> i21
   i21 --> i22["22 Production-ready"]
-  i22 --> M4(("M4 Collaboration"))
+  i20b --> M4(("M4 Collaboration"))
+  i20c --> M4
+  i22 --> M4
 ```
 
 **Size per iteration**, in worksets (a workset = one commit with a commit summary):
@@ -1414,7 +1419,7 @@ Decisions taken are in the [ADR index](adr/README.md), with their letters. The o
 
 ## 6. Design direction for the domain model in RDF
 
-This is a starting point for iterations 2 and 4. The vocabularies and namespaces are decided in [ADR-0005](adr/0005-rdf-namespaces.md), the metamodel in RDF (naming, rules and viewpoints as data, structural shapes) in [ADR-0006](adr/0006-metamodel-in-rdf.md); the details of the model mapping are recorded in ADRs as they are worked out in iteration 4.
+This was the starting point for iterations 2 and 4; where it differs from the ADRs, the ADRs apply. The vocabularies and namespaces are decided in [ADR-0005](adr/0005-rdf-namespaces.md), the metamodel in RDF (naming, rules and viewpoints as data, structural shapes) in [ADR-0006](adr/0006-metamodel-in-rdf.md), and the mapping of models in [ADR-0007](adr/0007-rdf-mapping-of-models.md).
 
 - **Two own vocabularies** ([ADR-0005](adr/0005-rdf-namespaces.md)):
   - `am:` (`https://synarch.nl/ns/archimate#`) for the ArchiMate language: element and relationship classes, abstract categories, relationship attributes, viewpoints, and the relationship rules as data (generated from `archimate.ecore`, `relationships.xml`, and `viewpoints.xml`), with alignment triples to `https://purl.org/archimate#`;
@@ -1449,16 +1454,16 @@ Every iteration ends with the full relevant smoke suite on a clean smoke stack, 
 2. Per feature: read the Archi sources, record the behaviour and edge cases, confirm the strategy (generate, port, rebuild, improve), and put the reason for any deviation in the commit summary.
 3. When porting: first translate Archi's test cases, then the implementation. The source files are named in a header comment and in `THIRD_PARTY_NOTICES.md`.
 4. GUI according to the slice protocol, with the Archi reference behaviour in the screen intent.
-5. A commit summary for every workset. At the end of the iteration: update this plan with deviations, new insights, and the next iteration, and record the decisions taken in the [ADR index](adr/README.md).
+5. A commit summary for every workset. At the end of the iteration: update this plan with deviations, new insights, and the next iteration, update the state in the README's status block and roadmap, and record the decisions taken in the [ADR index](adr/README.md).
 
 ## 9. Risks
 
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
-| SHACL validation per mutation is too slow for interactive editing | High | Measure in iteration 4, before the editor. Alternatives: more compact geometry storage, smaller SHACL scope, or a generic HealthyData proposal (with approval). |
+| SHACL validation per mutation is too slow for interactive editing | High | Measured in iteration 4, before the editor, and met for a single edit since HealthyData validates incrementally (development agreements §9). If it returns: more compact geometry storage, smaller SHACL scope, or a generic HealthyData proposal (with approval). |
 | Visual fidelity of 104 figures and the routing | High | Pure geometry functions, reference images from the Archi CLI, and splitting per figure group. Routing implemented by us (EPL boundary). |
 | Data loss in the round trip (features, newer model versions) | High | Keep features generically, the kitchen sink model, and the round trip as a permanent regression requirement |
-| The chosen diagram engine falls short later | Medium | Prototypes with the hardest cases in iteration 6; keep the engine framework-independent |
+| The chosen diagram engine falls short later | Medium | Prototyped with the hardest cases in iteration 6 ([ADR-0012](adr/0012-diagram-engine.md)); the engine stays framework-independent |
 | Changes in HealthyData `main` break WebArchi | Medium | Daily CI run, contract check, and the procedure in `AGENTS.md` |
 | Archi upstream evolves (new features, ArchiMate version) | Medium | Update the submodule deliberately, rerun the generators, and record differences in the commit summary. Keep features generic. |
 | Licences (EPL draw2d, The Open Group XSDs, trademarks) | Medium | archi-analysis §9: do not copy EPL code, check terms before redistribution, decision F |

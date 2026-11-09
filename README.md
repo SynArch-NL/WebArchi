@@ -2,7 +2,7 @@
 
 **ArchiMate modelling in the browser.** WebArchi is a web version of [Archi](https://www.archimatetool.com), the open-source modelling tool for ArchiMate. Models no longer live in separate files on a workstation, but in central semantic storage: [HealthyData](https://github.com/SynArch-NL/HealthyData), a generic triple store with SHACL validation.
 
-> **Status: iteration 1, the development plan.** The technical foundation is in place. The Archi codebase has been analysed and the development plan has been drawn up. The ArchiMate metamodel, the model tree, and the diagram editor follow from iteration 2 onwards (see [Roadmap](#roadmap)). The current state of work is in the [GitHub issues](https://github.com/SynArch-NL/WebArchi/issues).
+> **Status: in development, with the viewer (M1) and the editor (M2) finished.** Iterations 0 to 17, 20, and 20c are done: in the browser, Archi models can be imported, viewed, edited, validated, and exported again, and users sign in with their e-mail address. Still to come are the performance plan and iterations 18, 19, 20b, 21, and 22 (see [Roadmap](#roadmap)). What has to be done and where it stands is in the [GitHub issues](https://github.com/SynArch-NL/WebArchi/issues).
 
 ## Purpose
 
@@ -136,13 +136,22 @@ Preview data can only be deleted explicitly, with `pnpm stack:preview:destroy --
 
 The full plan, with iterations, acceptance criteria, and decision points, is in [docs/development-plan.md](docs/development-plan.md).
 
-| Milestone | After iteration | Result |
-| --- | --- | --- |
-| Foundation | 0–1 | repository, tooling, Docker stacks, CI, agreements, analysis of Archi, and the development plan |
-| **M1: Viewer** | 8 | import Archi models, browse them, and view them faithfully in the browser; export to `.archimate`, SVG, and PNG |
-| **M2: Editor MVP** | 14 | edit models and views: relationships according to the rules, formatting, label expressions, copy/paste, undo/redo, conflict detection |
-| **M3: Archi parity** | 19 | specializations, validator, Open Group Exchange Format, CSV, model import, templates, visualiser |
-| **M4: Collaboration** | 22 | users and permissions, concurrent work with history, production-ready |
+| Milestone | After iteration | Result | State |
+| --- | --- | --- | --- |
+| Foundation | 0–1 | repository, tooling, Docker stacks, CI, agreements, analysis of Archi, and the development plan | done |
+| **M1: Viewer** | 8 | import Archi models, browse them, and view them faithfully in the browser; export to `.archimate`, SVG, and PNG | done (iterations 2 to 8) |
+| **M2: Editor MVP** | 14 | edit models and views: relationships according to the rules, formatting, label expressions, copy/paste, undo/redo, conflict detection | done (iterations 9 to 14) |
+| **M3: Archi parity** | 19 | specializations, validator, Open Group Exchange Format, CSV, model import, templates, visualiser | iterations 15 to 17 done; 18 and 19 open |
+| **M4: Collaboration** | 22 | users and permissions, concurrent work with history, production-ready | iterations 20 and 20c done; 20b, 21, and 22 open |
+
+Still to come, each with its [milestone](https://github.com/SynArch-NL/WebArchi/milestones) on GitHub. Section 3 of the plan gives the dependencies between them; beyond those, what is picked up next is decided when the work starts.
+
+- **[Performance plan](docs/performance-plan.md):** edits that stay smooth on large views and read only what they can have changed.
+- **Iteration 18:** the visualiser, the navigator, and read-only share links.
+- **Iteration 19:** Sketch and Canvas, once it is decided whether they are built ([#86](https://github.com/SynArch-NL/WebArchi/issues/86)).
+- **Iteration 20b:** single sign-on, once the provider is chosen ([#99](https://github.com/SynArch-NL/WebArchi/issues/99)).
+- **Iteration 21:** concurrent work and history.
+- **Iteration 22:** production-ready: performance with large models, accessibility, multiple languages, and hosting.
 
 ## Archi, licences, and trademarks
 
