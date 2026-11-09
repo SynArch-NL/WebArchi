@@ -64,7 +64,7 @@ packages/
 infra/docker/     preview and smoke stacks, HealthyData image
 scripts/          metamodel generator, stack management, HealthyData sync and check
 tests/            integration and smoke tests
-docs/             agreements, plan, analysis, testing, ADRs, todo, commit summaries
+docs/             agreements, plan, analysis, testing, ADRs, commit summaries
 archi-master/     Archi source code as a git submodule (read-only reference)
 ```
 

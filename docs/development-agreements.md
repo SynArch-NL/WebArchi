@@ -148,7 +148,7 @@ packages/
 infra/docker/           preview and smoke stacks
 scripts/                generators (Archi metamodel → TS tables and TTL), HealthyData sync and check, fixture management
 tests/                  integration, e2e, fixtures
-docs/                   agreements, plan, analysis, ADRs, todo, commit summaries
+docs/                   agreements, plan, analysis, ADRs, commit summaries
 archi-master/           read-only Archi reference source (see §8)
 ```
 
