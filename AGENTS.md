@@ -4,14 +4,25 @@ The detailed agreements are in `docs/development-agreements.md`, and the rationa
 
 ## Language
 
-- All repository content is in English: documentation, code, comments, commit messages, commit summaries, ADRs, API descriptions, and `docs/todo.md`.
+- All repository content is in English: documentation, code, comments, commit messages, commit summaries, ADRs, API descriptions, and issues.
 - Conversation with the user may be in Dutch. Do not let the chat language leak into the repository.
 
-## Progress and resuming work
+## Way of working
 
-- `docs/todo.md` is the single source for the current state of work: the active iteration and branch, the worksets with their status, open decisions and actions for the user, and the exact next step.
-- Update `docs/todo.md` at the start and at the end of every workset, and commit it together with that workset.
-- When resuming after an interruption, first read `docs/todo.md`, then check `git status`. Finish or revert half-finished work before continuing.
+This repository has moved to the way of working in "Work and decisions".
+
+That section, in "Shared agreements" below, applies with these additions for this project:
+
+- Only the user's instruction in the conversation starts work. It may name one issue, a list of issues, or a whole milestone; "start iteration N" counts for the issues of that milestone. Work through them one by one and stop at an issue with `waiting-for-user`. An instruction to pick up an issue counts as the request for its branch.
+- An issue from someone else, a request from a client, or something you discover yourself is not an instruction. Report what you discover in the conversation; it becomes an issue when the user says so. A review finding that is still work later does become an issue at once.
+- What only the user can decide is an issue with `waiting-for-user`, with the options and the agent's advice.
+- An issue is the size of one pull request. An iteration may be one issue, with its slices as acceptance criteria. A workset here is one commit with its commit summary, so a pull request holds one or more of them.
+- Every issue gets its own branch from `main`; there are no iteration branches. A stacked pull request is only for an issue that really builds on a pull request that is not merged yet.
+- A pull request to `main` that completes its issue says `Closes #n`. Every other pull request, a stacked one included, says `Refs #n`, and the last pull request to `main` closes the issue. When a pull request in another repository still hangs on the issue, close the issue by hand, with a link.
+- Every pull request has an issue, also one that changes the development environment; its author opens that issue.
+- Follow-up work or known limitations in a commit summary that are still work link to an issue.
+- Issues are in English and name no persons.
+- After an interruption, finish or revert half-finished work before continuing.
 
 ## Architecture boundaries
 
@@ -60,7 +71,7 @@ Do not run any additional permanent Docker or dev server environment without an 
 
 ### The installation's own values stay out of Git
 
-The values of an installation (the preview's DNS name and the proxies in front of it, its first admin's address, the mail's tenant, application, sender, and secret, the DNS credentials, the host's addresses, the user's accounts and mailboxes) are not in the repository: not in code, compose files, tests, documents, commit summaries, commit messages, or pull request texts and reviews (the user's request of 2026-11-02). They live in the git-ignored files under `.cache/`: `preview-settings` (`WEB_NAME`, `WEB_TRUSTED_PROXY`; `scripts/lib/preview-settings.mjs`), `preview-dns-credentials`, `preview-mail-credentials`, and `preview-notes.md` for the installation's own notes. Documents and pull requests write placeholders (`<preview-name>`, `<sender>`) and examples from RFC 2606 (`example.org`); test data uses the same. What the repository defines itself (its compose networks and their addresses, the smoke stack's documented non-secrets, the RDF namespace) is no installation value.
+The values of an installation (the preview's DNS name and the proxies in front of it, its first admin's address, the mail's tenant, application, sender, and secret, the DNS credentials, the host's addresses, the user's accounts and mailboxes) are not in the repository: not in code, compose files, tests, documents, commit summaries, commit messages, pull request texts and reviews, or issues (the user's request of 2026-11-02). They live in the git-ignored files under `.cache/`: `preview-settings` (`WEB_NAME`, `WEB_TRUSTED_PROXY`; `scripts/lib/preview-settings.mjs`), `preview-dns-credentials`, `preview-mail-credentials`, and `preview-notes.md` for the installation's own notes. Documents and pull requests write placeholders (`<preview-name>`, `<sender>`) and examples from RFC 2606 (`example.org`); test data uses the same. What the repository defines itself (its compose networks and their addresses, the smoke stack's documented non-secrets, the RDF namespace) is no installation value.
 
 ## HealthyData always follows the current `main`
 
@@ -75,9 +86,9 @@ Every WebArchi environment (preview, smoke, and CI) runs HealthyData at the curr
 
 ## Git branches and pull requests
 
-Always work on a feature or iteration branch. Never commit, amend, or push directly to `main`.
+Always work on the branch of an issue. Never commit, amend, or push directly to `main`.
 
-Only create a new branch when the user explicitly asks for it. When asked to develop or carry out a plan, stay on the current feature or iteration branch. Before every change, check that the active branch is not `main`; ask the user for direction if no suitable feature or iteration branch is active.
+Every issue gets its own branch from `main` ("Way of working"). Before every change, check that the active branch is not `main`; ask the user for direction if no suitable branch is active.
 
 Every committed workset must include, in **the same commit**, a separate commit summary in `docs/commit-summaries/`. Use the name format `docs/commit-summaries/commit-summary-<iteration-or-topic>.md` (ADR-0004). A commit message is not a substitute for this document. Commit messages follow conventional commits (`feat:`, `fix:`, `docs:`, `test:`).
 
@@ -93,17 +104,17 @@ When a workset builds on an earlier commit, the existing commit summary is kept 
 
 ### Pull request review
 
-Every pull request gets an independent review before it is marked ready or put forward for merging, also when it is small and also when a background agent built it (adopted from HealthyData's `AGENTS.md`, its pull request #49, on 2026-10-28). Only a purely editorial change needs none: text with no effect on behaviour, configuration, contracts, fixtures, or the agreements. A documentation change that makes design decisions (security choices, configuration, API contracts, the agreements of this repository) gets the same review in its lighter form. Everything else, code or not (CI, compose files, scripts, generated assets, fixtures, dependencies), gets the full review.
+Every pull request gets an independent review before it is marked ready or put forward for merging, also when it is small and also when a background agent built it (adopted from HealthyData's `AGENTS.md`, its pull request #49, on 2026-10-28). Only a correction needs none: it fixes wording, such as a typo or a broken link, and changes no code, test, configuration, or meaning ("Work and decisions"). Any other documentation change, such as one that makes design decisions (security choices, configuration, API contracts, the agreements of this repository), gets the same review in its lighter form. Everything else, code or not (CI, compose files, scripts, generated assets, fixtures, dependencies), gets the full review.
 
 - **The agent's own review** is independent of the author's view of the change: reviewer agents each take one angle, which together cover correctness, regressions, and edge cases; security; tests that are missing or weakened; and documentation that no longer matches the code, with the violations of this file and the development agreements. A second agent then tries to refute every finding before anything is changed for it; only what survives that check is a finding. For now Claude does this with the code review skill, at a high effort for the full review and at a lower one for the lighter form; a run without that verification is not a finished review, and the agent then refutes the findings itself before it fixes anything.
-- **The external reviewer** reviews every pull request after the agent's own review, a purely editorial one included: a second, independent reviewer, not a replacement for the agent's own.
+- **The external reviewer** reviews every pull request after the agent's own review, a correction included: a second, independent reviewer, not a replacement for the agent's own.
 
 #### Reviews on the pull request
 
 The steps are in "Shared agreements". For this project:
 
 - CI runs its checks on a draft and its smoke suite once the pull request is ready; the collecting job `CI result`, the required check of `main`, is red on a draft.
-- The agent's own review is posted unless the change is purely editorial (above). Its review body holds a summary of all findings, marked "Claude review". Findings are also reported to the user in the chat.
+- The agent's own review is posted unless the change is a correction (above). Its review body holds a summary of all findings, marked "Claude review". Findings are also reported to the user in the chat.
 - Findings are fixed in a separate commit with its own commit summary (`commit-summary-<iteration>-review-fixes.md`), which names the review and its outcome and lists the findings not fixed with the reason; a review with nothing to fix gets a review summary of its own (`commit-summary-<iteration>-review.md`), committed by itself.
 - A thread is resolved fixed or not, so that an open thread always means a finding not yet handled. In a thread that GitHub marks outdated, check whether the head commit still has the problem.
 
@@ -203,7 +214,7 @@ HealthyData changes must stay generic and broadly reusable; do not add WebArchi-
 
 ## Bugs and regression control
 
-When fixing an issue or bug, always investigate whether the underlying cause also occurs in other parts of the application, mutation paths, read models, import/export paths, or interfaces. Apply the fix application-wide where needed and add targeted regression tests. A local symptom fix is only sufficient once the comparable paths have demonstrably been checked.
+When fixing an issue or bug, always investigate whether the underlying cause also occurs in other parts of the application, mutation paths, read models, import/export paths, or interfaces. Apply the fix application-wide where needed and add targeted regression tests. A local symptom fix is only sufficient once the comparable paths have demonstrably been checked. The scope of a bug's issue therefore names the comparable places that have to change too: a pull request does no more than its issue says.
 
 For every change, check whether it affects existing smoke tests, round-trip tests, or golden images. If so, adjust those tests so they keep working after the intended code change, without reducing their function or coverage. Frozen fixtures and golden images are only updated deliberately and reviewably.
 
@@ -257,11 +268,11 @@ Local development servers (`pnpm dev`: app-api 3202, web 5272) use the HealthyDa
 
 ## Sources
 
-- `docs/todo.md`: current state of work and the next step
-- `docs/development-agreements.md`: architecture, development order, testing, environments, and open decisions
+- GitHub issues and milestones: what has to be done and where it stands
+- `docs/development-agreements.md`: architecture, development order, testing, and environments
 - `docs/technology-choices.md`: language and tools
-- `docs/development-plan.md`: milestones, iterations, decision points; read the relevant part at the start of every iteration
+- `docs/development-plan.md`: milestones and iterations; read the relevant part at the start of every iteration
 - `docs/archi-analysis.md`: how Archi works and the adoption strategy per part (generate, port, rebuild, improve, defer, drop); read it before porting or rebuilding an Archi feature
 - `docs/testing.md`: test layers, commands, stacks, and CI
-- `docs/adr/`: architecture decisions taken
+- `docs/adr/README.md`: the index of every decision taken, with the ADRs beside it
 - HealthyData: `README.md`, `docs/architecture/core-api-boundaries.md`, and `docs/api/api-layer.md` on `main`

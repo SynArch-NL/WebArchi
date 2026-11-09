@@ -346,4 +346,4 @@ Size, in worksets: A and B together small (3 to 4), C small (2 to 3), D medium (
 - [ADR-0008](adr/0008-diagram-storage.md): the read during the user's own edits (B4). [ADR-0014](adr/0014-operations-api.md): what is read after an operation (C1, C2), and C4 if decided.
 - `docs/development-agreements.md` §9: the budgets of an edit (A4). `docs/testing.md`: `pnpm measure:drag` (A1).
 - `docs/measurements/`: a report per measured phase.
-- `docs/todo.md`: the worksets and their status, from the first workset on.
+- GitHub issues of the milestone "Performance plan": the worksets and their status, from the first workset on.

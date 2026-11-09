@@ -1,6 +1,6 @@
 # WebArchi development agreements
 
-Status: proposal of 2026-10-05, revised 2026-10-06. §1 to §11 apply as the baseline. The items in §12 are open until decided; each decision is recorded as an ADR in `docs/adr/`.
+Status: proposal of 2026-10-05, revised 2026-10-06. §1 to §11 apply as the baseline. Open decisions are issues (§12); every decision taken can be found through the [ADR index](adr/README.md).
 
 ## Purpose
 
@@ -27,7 +27,7 @@ What this document says about HealthyData describes the state of `main` at the t
 - Every user action is a single atomic, auditable operation with optimistic concurrency (§7).
 - Reading never writes and does no heavy computation (§2).
 - Unit, contract, smoke, and GUI tests live in the repository. The smoke and preview environments are separate (§9, §10).
-- All repository content is in English; every workset gets a commit summary, and `docs/todo.md` always shows the current state of work (§5, §11).
+- All repository content is in English; every workset gets a commit summary, and GitHub issues always show the current state of work (§5, §11).
 
 ## 2. Architecture layers
 
@@ -69,7 +69,7 @@ Additional rules:
 | RDF has no order | Order is recorded explicitly: properties (ordered, possibly with duplicate keys), folder contents, z-order in diagrams, bendpoints. |
 | No named graphs (`Triples` only has subject/predicate/object) | Models are separated through the IRI namespace plus an explicit model relation per resource. |
 | SHACL validates the final graph on every write; by default 30 s per mutation and `SHACL_MAX_DATA_TRIPLES=250000` | Measured in iteration 4 ([measurements/iteration04-storage.md](measurements/iteration04-storage.md)). With full validation, the cost of every write grows with the whole dataset. The WebArchi stacks therefore run HealthyData with incremental validation (`SHACL_INCREMENTAL_VALIDATION`, since `main` `a896b3c`): a write validates what it can affect, and a small change takes below 0.1 s per step at any size. Full validations remain for the audit, the first write after a start, and changes of the shapes; with a worker heap of 2048 MB (`SHACL_WORKER_MAX_OLD_GENERATION_MB`) they fit up to 250,000 triples. See the budgets in §9 and ADR-0008 to ADR-0010. |
-| Request bodies are limited to 8 MiB by default, and `xsd:hexBinary` doubles the size | Images (`DiagramModelImage`, profile images) are stored in OneDB, SVG images as text and other images as `xsd:hexBinary`, at most 2 MiB each (§12-K, [ADR-0007](adr/0007-rdf-mapping-of-models.md)). The WebArchi stacks raise the limit to 64 MiB, so that one model is one write. |
+| Request bodies are limited to 8 MiB by default, and `xsd:hexBinary` doubles the size | Images (`DiagramModelImage`, profile images) are stored in OneDB, SVG images as text and other images as `xsd:hexBinary`, at most 2 MiB each (decision K, [ADR-0007](adr/0007-rdf-mapping-of-models.md)). The WebArchi stacks raise the limit to 64 MiB, so that one model is one write. |
 | An SQL statement takes at most 65,535 parameters | Since HealthyData `main` `45f1402` (pull request #21), bulk writes and ID lookups pass their lists as array parameters, so the size of a batch is limited only by the request body and validation. Before that, a batch above 21,845 triples failed. |
 | Values are unique per value table | Since HealthyData `main` `993c2da` (pull request #20), variable-length values use a hash exclusion constraint, so long texts and images are stored. Before that, a btree index refused values above about 2.7 KB. |
 | SQL writes outside the API bypass validation and the transaction lock | Forbidden, also in tests: test data goes through the app-api or the HealthyData API. |
@@ -124,7 +124,7 @@ The rationale is in [technology-choices.md](technology-choices.md). In summary:
   - the snapshot follows HealthyData `main` (`pnpm healthydata:contract:update`), and the smoke suite fails when it differs;
   - the snapshot leaves out HealthyData's descriptions, which are in Dutch;
   - the app-api (`apps/app-api/src/healthydata/client.ts`) and the semantic installation (`packages/semantic-install/src/healthydata.ts`) build their generic clients on it.
-- `apps/web`: React and Vite. The diagram engine is framework-independent; a spike decides which one it will be (§12-C).
+- `apps/web`: React and Vite. The diagram engine is framework-independent; a spike decides which one it will be (decision C, [ADR-0012](adr/0012-diagram-engine.md)).
 - Testing: Vitest, Playwright, fast-check, and MSW. Quality: ESLint (type-aware), Prettier, dependency-cruiser, and knip.
 
 Proposed layout:
@@ -148,11 +148,11 @@ packages/
 infra/docker/           preview and smoke stacks
 scripts/                generators (Archi metamodel → TS tables and TTL), HealthyData sync and check, fixture management
 tests/                  integration, e2e, fixtures
-docs/                   agreements, plan, analysis, ADRs, todo, commit summaries
+docs/                   agreements, plan, analysis, ADRs, commit summaries
 archi-master/           read-only Archi reference source (see §8)
 ```
 
-Language: all repository content is in English, including documentation, code, comments, identifiers, API fields and descriptions, commit messages, commit summaries, ADRs, and `docs/todo.md`. Conversation with the user may be in Dutch. Commit messages follow conventional commits (`feat:`, `fix:`, `docs:`, `test:`).
+Language: all repository content is in English, including documentation, code, comments, identifiers, API fields and descriptions, commit messages, commit summaries, ADRs, and issues. Conversation with the user may be in Dutch. Commit messages follow conventional commits (`feat:`, `fix:`, `docs:`, `test:`).
 
 ## 6. Identity
 
@@ -176,7 +176,7 @@ Specific to Archi:
 
 - Every user action is one app-api operation and one atomic HealthyData transaction. Example: "delete element from model" also deletes its relationships and view references.
 - Destructive actions first show their impact through a dry run. This matches the existing Archi behaviour ("element is used in views").
-- Every mutation records who changed the model and when, as the model's last change, replaced in the same transaction. The actor is the signed-in user's IRI (`<base>user/<id>`, [ADR-0016](adr/0016-end-user-authentication-and-https.md)), which the app-api also sends to HealthyData as `x-on-behalf-of`; calls outside a request run as `<base>actor/system`. The validated dataset keeps no change log and no versions, because every stored triple makes every later write slower ([ADR-0009](adr/0009-current-state-with-provenance.md), §12-B).
+- Every mutation records who changed the model and when, as the model's last change, replaced in the same transaction. The actor is the signed-in user's IRI (`<base>user/<id>`, [ADR-0016](adr/0016-end-user-authentication-and-https.md)), which the app-api also sends to HealthyData as `x-on-behalf-of`; calls outside a request run as `<base>actor/system`. The validated dataset keeps no change log and no versions, because every stored triple makes every later write slower ([ADR-0009](adr/0009-current-state-with-provenance.md), decision B).
 - Undo/redo runs through a client-side command stack. An undo is a new, inverse app-api operation, not a database rollback. A conflict (409) is shown to the user.
 - Relationships are resources of their own, not bare triples. ArchiMate relationships have an ID, name, documentation, and properties, can appear in views, and can themselves be the source or target of a relationship (for example an association to a relationship, or through a junction).
 - Errors are predictable, with a reason code (`code`):
@@ -196,7 +196,7 @@ Specific to Archi:
 - Generated assets: `scripts/generate-metamodel.mjs` (`pnpm generate:metamodel`) converts `archimate.ecore`, `relationships.xml`, `relationships-keys.xml`, and `viewpoints.xml`, plus the class order of `ArchimateModelUtils.java` and the viewpoint collections of `ViewpointManager.java`, plus the access and junction types and Archi's default concept names, into generated TS tables in `packages/core`, including the RDF mapping of models, and Turtle assets in `packages/semantic-install/assets/generated/`: the `am:` and `mdl:` vocabularies, the rules, the viewpoints, and the shapes ([ADR-0006](adr/0006-metamodel-in-rdf.md), [ADR-0007](adr/0007-rdf-mapping-of-models.md)). Regeneration is reproducible, inconsistent sources fail the generator, and the generated output is never edited by hand. `pnpm generate:check` fails when the output is not current.
 - Behavioural reference: every GUI slice describes the Archi reference behaviour and the deliberate deviations from it.
 - Licence: Archi is licensed under the MIT licence (© Phillip Beauvoir, Jean-Baptiste Sarrodie, The Open Group). Ported code and assets, such as icons and figure geometry, keep the copyright and licence notice through `THIRD_PARTY_NOTICES.md`.
-- Trademarks: according to `archi-master/com.archimatetool.help/help/Text/intro.html`, "Archi®" is a registered trademark of Phillip Beauvoir, and "ArchiMate®" and "TOGAF®" are registered trademarks of The Open Group. See §12-F for the product name.
+- Trademarks: according to `archi-master/com.archimatetool.help/help/Text/intro.html`, "Archi®" is a registered trademark of Phillip Beauvoir, and "ArchiMate®" and "TOGAF®" are registered trademarks of The Open Group. The product name is an open decision (F, §12).
 - Scope of the first phase: model, model tree, properties, ArchiMate views, `.archimate` import and export. Later: the Open Group exchange format, CSV, the validator (`hammer`), navigator (`zest`), specializations/profiles, images, sketch, and canvas. Not ported: `jasperreports`, `commandline`, `p2`/updates, `help`, and the Eclipse-specific UI infrastructure.
 
 ## 9. Testing
@@ -281,7 +281,7 @@ Principle: every WebArchi environment runs HealthyData at the current `main` of 
 
 ### Git and commits
 
-- Always work on a feature or iteration branch; never directly on `main`. New branches are only created on request.
+- Always work on the branch of an issue, one per issue from `main`; never directly on `main`. An instruction to pick up an issue counts as the request for its branch (`AGENTS.md`, "Way of working").
 - Every workset includes, in the same commit, a `docs/commit-summaries/commit-summary-<iteration-or-topic>.md` ([ADR-0004](adr/0004-commit-summaries-folder.md)) describing:
   - scope;
   - main changes;
@@ -289,17 +289,17 @@ Principle: every WebArchi environment runs HealthyData at the current `main` of 
   - validation, including checks that were not performed and the HealthyData commit used;
   - limitations and follow-up work.
 - Changes to HealthyData only after explicit approval, through a separate branch and a pull request to `main` (details in `AGENTS.md`).
-- Every pull request gets an independent review before it is marked ready or put forward for merging, also when it is small and also when a background agent built it (adopted from HealthyData's pull request #49, 2026-10-28); only a purely editorial change needs none, and a documentation change that makes design decisions gets the lighter form. Reviewer agents each take one lens (correctness and edge cases; security; tests and documentation, with the agreements), and a second agent tries to refute every finding before anything is changed for it. The agent's review is by Claude, on the draft, posted as a comment review with one inline comment per finding (file, line, failure scenario), a finding outside the diff in the review body and answered in a comment on the pull request; every finding, the agent's own or the external reviewer's, gets a reply in its thread with the commit and what changed, or why it stays, and its thread is then resolved, fixed or not. After `gh pr ready` the agent waits for the external review of the head commit and handles its open findings the same way; a round of fixes starts by moving the pull request back to draft, and it is marked ready again after the last commit. Only then does it enable auto-merge on its own pull requests with base `main` and report the pull request ready; the user merges by approving as code owner, and GitHub merges once `CI result` is green. The agent never approves and never merges by itself; what the external reviewer writes is input to weigh (decided by the user, 2026-11-05). Fixes go in a separate commit with a review-fixes commit summary that names the review and its outcome, or are listed there with the reason they were not fixed; a review without findings gets a review summary of its own. Details in `AGENTS.md`.
+- Every pull request gets an independent review before it is marked ready or put forward for merging, also when it is small and also when a background agent built it (adopted from HealthyData's pull request #49, 2026-10-28); only a correction needs none (`AGENTS.md`, "Pull request review"), and any other documentation change gets the lighter form. Reviewer agents each take one lens (correctness and edge cases; security; tests and documentation, with the agreements), and a second agent tries to refute every finding before anything is changed for it. The agent's review is by Claude, on the draft, posted as a comment review with one inline comment per finding (file, line, failure scenario), a finding outside the diff in the review body and answered in a comment on the pull request; every finding, the agent's own or the external reviewer's, gets a reply in its thread with the commit and what changed, or why it stays, and its thread is then resolved, fixed or not. After `gh pr ready` the agent waits for the external review of the head commit and handles its open findings the same way; a round of fixes starts by moving the pull request back to draft, and it is marked ready again after the last commit. Only then does it enable auto-merge on its own pull requests with base `main` and report the pull request ready; the user merges by approving as code owner, and GitHub merges once `CI result` is green. The agent never approves and never merges by itself; what the external reviewer writes is input to weigh (decided by the user, 2026-11-05). Fixes go in a separate commit with a review-fixes commit summary that names the review and its outcome, or are listed there with the reason they were not fixed; a review without findings gets a review summary of its own. Details in `AGENTS.md`.
 
 ### Progress and resuming
 
-- `docs/todo.md` shows the current state of work: the active iteration and branch, the worksets with their status, open decisions and actions for the user, and the exact next step.
-- It is updated at the start and at the end of every workset and committed together with that workset, so that work can be resumed after any interruption (for example when credits run out) from the repository alone.
-- Resuming starts with `docs/todo.md` and `git status`; half-finished work is completed or reverted first.
+- GitHub issues show what has to be done and where it stands, with a milestone per iteration or plan (`AGENTS.md`, "Way of working" and "Work and decisions").
+- Work can be resumed after any interruption (for example when credits run out) from the pushed branch and the exact next step, posted as a comment on the issue.
+- Resuming starts with `gh issue list --label in-progress`, that comment, and `git status`; half-finished work is completed or reverted first.
 
 ### Decisions
 
-Architecture decisions are recorded as an ADR in `docs/adr/` (light MADR format), with context, options, decision, and consequences.
+The [ADR index](adr/README.md) is the one entry point for decisions. A decision that touches the architecture, a contract, security, or the long-term direction is recorded as an ADR in `docs/adr/` (light MADR format), with context, options, decision, and consequences. Any other decision is a row in the second table of the index, with a link to where it is worked out.
 
 ### GUI slices
 
@@ -329,43 +329,27 @@ Examples of suitable slices: `model-tree`, `properties-panel`, `view-render-read
 
 ## 12. Open decisions
 
-When each decision is taken, and on what basis, is described in [development-plan.md](development-plan.md) §5.
-
-| # | Decision | Options | Recommendation |
-| --- | --- | --- | --- |
-| A | Granularity of diagram storage | (1) everything as triples; (2) concept and view references as triples, and geometry/style as a compact literal per view or object | **Decided (iteration 4):** (1), see [ADR-0008](adr/0008-diagram-storage.md). The cost lies in validating the whole dataset, not in the triples per diagram. |
-| B | Current state or version history | (1) mutable current state through `/triples/transaction` plus a provenance log; (2) append-only versions per change | **Decided (iteration 4):** (1), with provenance as the last change instead of a log, and no history in the validated dataset; model versions as a separate feature. See [ADR-0009](adr/0009-current-state-with-provenance.md). |
-| C | Diagram engine | own SVG engine; JointJS core; maxGraph; React Flow; Eclipse GLSP/Sprotty | **Decided (iteration 6):** the own SVG engine (`packages/diagram`) on the notation package, after a spike against JointJS core: equal fidelity (0 px), one model instead of two, no commercial edition for editor features, and better speed. See [ADR-0012](adr/0012-diagram-engine.md) and [measurements/iteration06-engines.md](measurements/iteration06-engines.md). |
-| D | Enforcing relationship rules | rules as data, enforced in the app-api; or as SHACL shapes | **Decided:** rules as data in OneDB, enforced in the app-api, see [ADR-0003](adr/0003-relationship-rules-as-data.md). |
-| E | Models per dataset | several models in one HealthyData dataset; or one instance per model | **Decided (iteration 4):** several models per dataset within a capacity budget (120,000 triples, raised by the user to 200,000 on 2026-10-09). The revisit before the editing iterations is done: with HealthyData's incremental validation, option 1 stays. See [ADR-0010](adr/0010-models-per-dataset.md). |
-| F | Product name | "WebArchi" contains the registered trademark "Archi" | Before publication, choose a name that does not suggest endorsement by Archi, or ask for permission. Internally, "WebArchi" is fine as a working name. |
-| G | UI language | English (like Archi) with i18n, or Dutch | **Decided (2026-10-11):** the interface is English, with the i18n structure built in iteration 7; Archi's texts stay English as generated data. See [ADR-0013](adr/0013-ui-language.md). |
-| H | Authentication and multiple users | single-user first, or RBAC right away | **Decided (2026-10-30):** local accounts with a username and a password first (since iteration 20c the verified e-mail address is the login, with a password or a one-time code by mail, see [ADR-0017](adr/0017-email-login-and-one-time-codes.md)), the levels `admin`, `model-admin`, and `user` as administrators of users and grants, the roles `owner`, `editor`, and `reader` per model as grants, stateless signed sessions, the user's IRI as the actor, HTTPS for the web in the same iteration, OpenID Connect as iteration 20b. See [ADR-0016](adr/0016-end-user-authentication-and-https.md). |
-| I | Location of commit summaries | `docs/commit-summary-*.md` or `docs/commit-summaries/` | **Decided:** `docs/commit-summaries/`, see [ADR-0004](adr/0004-commit-summaries-folder.md). |
-| J | Archi source | zip copy in `archi-master/`, or a git submodule at an upstream commit | **Decided:** submodule at `fbfa447`, see [ADR-0001](adr/0001-archi-source-as-submodule.md). |
-| K | Images (images, profile images) | `xsd:hexBinary` in OneDB, or outside OneDB | **Decided (iteration 4), revised by the user on 2026-10-09:** images in OneDB, at most 2 MiB each. SVG images are stored as their SVG source (`xsd:string`), other images as their bytes (`xsd:hexBinary`); new images are preferably SVG. See [ADR-0007](adr/0007-rdf-mapping-of-models.md). |
-| L | Package manager | pnpm workspaces; npm workspaces | **Decided:** pnpm, see [ADR-0002](adr/0002-pnpm-workspaces.md). |
-| NS | RDF namespaces and base vocabulary | reuse an existing ArchiMate ontology; or own vocabularies aligned to one | **Decided:** own vocabularies `am:` and `mdl:` under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`, see [ADR-0005](adr/0005-rdf-namespaces.md). |
+Open decisions are GitHub issues with the label `waiting-for-user`, with the options and the advice. The outcome of every decision is recorded through the [ADR index](adr/README.md), which keeps the letters used in these agreements and in the development plan (A to E, G to L, NS, and R). F, the product name ([#81](https://github.com/SynArch-NL/WebArchi/issues/81)), and S, Sketch and Canvas ([#86](https://github.com/SynArch-NL/WebArchi/issues/86)), are still open.
 
 ## 13. Iterations
 
 - **Iteration 0, repository setup:** done, see `docs/commit-summaries/commit-summary-iteration00-repo-setup.md`.
 - **Iteration 1, development plan:** the analysis of the Archi codebase ([archi-analysis.md](archi-analysis.md)), the development plan ([development-plan.md](development-plan.md)), and the switch to English for all repository documentation.
 
-The planning from iteration 2 onwards is in [development-plan.md](development-plan.md). It contains the milestones, the iterations with acceptance criteria, and the moment at which each open decision from §12 is taken. The plan is updated at the end of every iteration.
+The planning from iteration 2 onwards is in [development-plan.md](development-plan.md). It contains the milestones and the iterations with acceptance criteria; open decisions are issues (§12). The plan is updated at the end of every iteration.
 
 ## 14. Prompts
 
 A new iteration needs only a short prompt, because the plan, `AGENTS.md`, and these agreements carry the context:
 
 ```text
-Start iteration <N> according to docs/development-plan.md. Decisions: <decisions taken, if any>.
+Start iteration <N>: the issues of its milestone, according to docs/development-plan.md. Decisions: <decisions taken, if any>.
 ```
 
 Resuming after an interruption:
 
 ```text
-Resume WebArchi: read docs/todo.md, check git status, and continue.
+Resume WebArchi: gh issue list --label in-progress, the last comment on that issue, and git status; then continue.
 ```
 
 A focused feature outside the plan:

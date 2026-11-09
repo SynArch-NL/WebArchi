@@ -930,7 +930,7 @@ const results = [];
 }
 {
   // The largest model whose import fits in the app-api's write timeout: the import of the
-  // largest one within the capacity budget can exceed it (docs/todo.md, backlog).
+  // largest one within the capacity budget can exceed it (issue #94).
   let large;
   let imported;
   for (const scale of [1, 0.5]) {

@@ -1,6 +1,6 @@
 # WebArchi development plan
 
-Status: proposal of 2026-10-06 (iteration 1). The plan is updated at the end of every iteration, and with every decision taken from §5.
+Status: proposal of 2026-10-06 (iteration 1). The plan is updated at the end of every iteration, and with every decision taken (§5).
 
 This plan describes how WebArchi grows from its technical foundation (iteration 0) into a web version of Archi with central storage in HealthyData. It builds on:
 
@@ -8,7 +8,7 @@ This plan describes how WebArchi grows from its technical foundation (iteration 
 - [development-agreements.md](development-agreements.md): architecture, way of working, testing, and environments;
 - [technology-choices.md](technology-choices.md): language and tools.
 
-The current state of work is tracked in [todo.md](todo.md).
+The current state of work is tracked in [GitHub issues](https://github.com/SynArch-NL/WebArchi/issues), with a milestone per iteration or plan.
 
 ## 1. Principles of the plan
 
@@ -85,7 +85,7 @@ Every iteration below follows the same structure:
 - **Depends on**
 - **Size**
 
-At the start of an iteration, the contents are refined into worksets and recorded in `docs/todo.md`. For screens, this follows the GUI slice protocol (development agreements §11).
+At the start of an iteration, the contents are refined into the issues of its milestone, one per pull request, or into one issue with its slices as acceptance criteria. For screens, this follows the GUI slice protocol (development agreements §11).
 
 ### Phase A: Foundation
 
@@ -1410,19 +1410,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
 
 ## 5. Decision points
 
-| Decision | Subject (development agreements §12) | When | Basis |
-| --- | --- | --- | --- |
-| D | Relationship rules as data plus enforcement in the app-api | **Decided** 2026-10-06 | [ADR-0003](adr/0003-relationship-rules-as-data.md) |
-| NS | RDF namespaces and base vocabulary | **Decided** 2026-10-07 | [ADR-0005](adr/0005-rdf-namespaces.md): own vocabularies under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`; research in [research/archimate-ontologies.md](research/archimate-ontologies.md) |
-| R | Who makes the kitchen sink reference model in Archi desktop | **Decided** 2026-10-06 | Hybrid: written by the agent as an `.archimate` file, opened, checked, and saved again by the user in Archi 5.x desktop |
-| A, B, E | Diagram storage, state or history, models per dataset | **Decided** 2026-10-09 at the end of iteration 4; E is revisited before the editing iterations (from iteration 9) | [Measurements](measurements/iteration04-storage.md); [ADR-0008](adr/0008-diagram-storage.md), [ADR-0009](adr/0009-current-state-with-provenance.md), [ADR-0010](adr/0010-models-per-dataset.md) |
-| C | Diagram engine | End of iteration 6 | Prototypes |
-| G | UI language | **Decided** 2026-10-11 | [ADR-0013](adr/0013-ui-language.md): English, with an i18n structure |
-| F | Product name | Before any publication outside the own organisation, at the latest M1 | |
-| K | Image storage | Start of iteration 15 | Measurements from iteration 4 |
-| S | Sketch and Canvas | Start of iteration 19 | Usage need |
-| H | Authentication and roles | **Decided** 2026-10-30 | [ADR-0016](adr/0016-end-user-authentication-and-https.md): local accounts first, the levels as administrators of grants, roles per model, stateless sessions, HTTPS in iteration 20, OpenID Connect as iteration 20b; the plan in [end-user-authentication-plan.md](end-user-authentication-plan.md) |
-| I | Location of commit summaries | **Decided** 2026-10-06 | [ADR-0004](adr/0004-commit-summaries-folder.md) |
+Decisions taken are in the [ADR index](adr/README.md), with their letters. The ones still open are GitHub issues with the label `waiting-for-user`: F, the product name ([#81](https://github.com/SynArch-NL/WebArchi/issues/81)), before any publication outside the own organisation, and S, Sketch and Canvas ([#86](https://github.com/SynArch-NL/WebArchi/issues/86)), at the start of iteration 19.
 
 ## 6. Design direction for the domain model in RDF
 
@@ -1457,11 +1445,11 @@ Every iteration ends with the full relevant smoke suite on a clean smoke stack, 
 
 ## 8. Way of working per iteration
 
-1. Branch `iterationNN`; the detailed design and the refinement into worksets are in the first workset of the iteration and in `docs/todo.md`.
+1. A branch per issue from `main`; the detailed design is in the first workset of the iteration, and its refinement is recorded as the issues of its milestone.
 2. Per feature: read the Archi sources, record the behaviour and edge cases, confirm the strategy (generate, port, rebuild, improve), and put the reason for any deviation in the commit summary.
 3. When porting: first translate Archi's test cases, then the implementation. The source files are named in a header comment and in `THIRD_PARTY_NOTICES.md`.
 4. GUI according to the slice protocol, with the Archi reference behaviour in the screen intent.
-5. A commit summary for every workset, and `docs/todo.md` updated at the start and end of every workset. At the end of the iteration: update this plan with deviations, new insights, decisions taken, and the next iteration.
+5. A commit summary for every workset. At the end of the iteration: update this plan with deviations, new insights, and the next iteration, and record the decisions taken in the [ADR index](adr/README.md).
 
 ## 9. Risks
 
@@ -1475,7 +1463,7 @@ Every iteration ends with the full relevant smoke suite on a clean smoke stack, 
 | Archi upstream evolves (new features, ArchiMate version) | Medium | Update the submodule deliberately, rerun the generators, and record differences in the commit summary. Keep features generic. |
 | Licences (EPL draw2d, The Open Group XSDs, trademarks) | Medium | archi-analysis §9: do not copy EPL code, check terms before redistribution, decision F |
 | Size (more than 20 iterations) | Medium | Milestones with standalone value; reassess the plan per iteration |
-| Interruptions (for example when credits run out) | Low | Small, pushed commits per workset and `docs/todo.md` as the resume point (development agreements §11) |
+| Interruptions (for example when credits run out) | Low | Small, pushed commits per workset and the exact next step on the issue as the resume point (development agreements §11) |
 
 ## 10. Deliberately out of scope (for now)
 
