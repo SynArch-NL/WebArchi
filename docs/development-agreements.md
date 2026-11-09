@@ -1,10 +1,10 @@
 # WebArchi development agreements
 
-Status: proposal of 2026-10-05, revised 2026-10-06. §1 to §11 apply as the baseline. Open decisions are issues (§12); every decision taken can be found through the [ADR index](adr/README.md).
+Status: in force since 2026-10-06 and kept up to date. §1 to §11 apply to all work, with `AGENTS.md` as the binding summary for agents. Open decisions are issues (§12); every decision taken can be found through the [ADR index](adr/README.md).
 
 ## Purpose
 
-WebArchi is to become a web version of Archi, the ArchiMate modelling tool. The Archi source code is available as a reference in `archi-master/`. For storage, WebArchi uses the HealthyData OneDB Core API: generic triple storage on PostgreSQL with SHACL Core validation.
+WebArchi is a web version of Archi, the ArchiMate modelling tool. The Archi source code is available as a reference in `archi-master/`. For storage, WebArchi uses the HealthyData OneDB Core API: generic triple storage on PostgreSQL with SHACL Core validation.
 
 This document records the agreements on architecture, development order, testing, environments, and way of working. The rationale for language and tools is in [technology-choices.md](technology-choices.md).
 
@@ -65,7 +65,7 @@ Additional rules:
 | --- | --- |
 | No native blank nodes | Bounds, bendpoints, properties, and features become resources of their own with stable (skolemized) IRIs. |
 | Language tags: none until HealthyData's ADR 0002 (pull requests #42 and #41, 2026-10-26); since then `rdf:langString` in its own table | Names and documentation are stored as `xsd:string`; whether WebArchi writes language-tagged literals is a separate decision. Since the same change, HealthyData holds each RDF term kind in a table of its own: an IRI reads back as `dataType: "dtIri"` (`14`), no longer `dtString` (`11`). WebArchi decides IRI or literal through `rdfTermType` and the RDF mapping, never through `dataType`, so only its contract snapshot and its test doubles follow (`commit-summary-healthydata-term-kind-tables.md`). |
-| A limited set of literal datatypes | The Archi attributes (strings, integers, booleans, colour codes) fit; this is confirmed per attribute in the data layer iteration. |
+| A limited set of literal datatypes | The Archi attributes (strings, integers, booleans, colour codes) fit; [ADR-0007](adr/0007-rdf-mapping-of-models.md) sets the datatype per attribute. |
 | RDF has no order | Order is recorded explicitly: properties (ordered, possibly with duplicate keys), folder contents, z-order in diagrams, bendpoints. |
 | No named graphs (`Triples` only has subject/predicate/object) | Models are separated through the IRI namespace plus an explicit model relation per resource. |
 | SHACL validates the final graph on every write; by default 30 s per mutation and `SHACL_MAX_DATA_TRIPLES=250000` | Measured in iteration 4 ([measurements/iteration04-storage.md](measurements/iteration04-storage.md)). With full validation, the cost of every write grows with the whole dataset. The WebArchi stacks therefore run HealthyData with incremental validation (`SHACL_INCREMENTAL_VALIDATION`, since `main` `a896b3c`): a write validates what it can affect, and a small change takes below 0.1 s per step at any size. Full validations remain for the audit, the first write after a start, and changes of the shapes; with a worker heap of 2048 MB (`SHACL_WORKER_MAX_OLD_GENERATION_MB`) they fit up to 250,000 triples. See the budgets in §9 and ADR-0008 to ADR-0010. |
@@ -116,7 +116,7 @@ A frontend prototype is allowed, but is afterwards brought back to contracts and
 
 The rationale is in [technology-choices.md](technology-choices.md). In summary:
 
-- TypeScript (strict, ESM) across the whole stack. Runtime: Node.js 26 LTS, with Node 24 LTS as the fallback until the LTS promotion.
+- TypeScript (strict, ESM) across the whole stack. Runtime: Node.js 24 LTS; the move to Node 26 LTS is [#91](https://github.com/SynArch-NL/WebArchi/issues/91).
 - Workspaces with pnpm ([ADR-0002](adr/0002-pnpm-workspaces.md)). TypeScript project references for incremental type checks. Node runs the TypeScript sources of the app-api and the packages directly; only the web app is bundled (technology-choices §7).
 - `apps/app-api`: Fastify, schema-first with TypeBox, from which OpenAPI is generated.
 - `packages/healthydata-client`: the typed HealthyData client, for server-side code only (since iteration 5):
@@ -124,18 +124,18 @@ The rationale is in [technology-choices.md](technology-choices.md). In summary:
   - the snapshot follows HealthyData `main` (`pnpm healthydata:contract:update`), and the smoke suite fails when it differs;
   - the snapshot leaves out HealthyData's descriptions, which are in Dutch;
   - the app-api (`apps/app-api/src/healthydata/client.ts`) and the semantic installation (`packages/semantic-install/src/healthydata.ts`) build their generic clients on it.
-- `apps/web`: React and Vite. The diagram engine is framework-independent; a spike decides which one it will be (decision C, [ADR-0012](adr/0012-diagram-engine.md)).
+- `apps/web`: React and Vite. The diagram engine is an own SVG engine in `packages/diagram`, framework-independent, chosen after the spike of iteration 6 (decision C, [ADR-0012](adr/0012-diagram-engine.md)).
 - Testing: Vitest, Playwright, fast-check, and MSW. Quality: ESLint (type-aware), Prettier, dependency-cruiser, and knip.
 
-Proposed layout:
+Layout:
 
 ```text
 apps/
   app-api/              WebArchi orchestration on top of HealthyData
   web/                  React editor: model tree, diagram, properties
 packages/
-  core/                 isomorphic: metamodel, relationship rules, viewpoints, commands (partly generated from Archi)
-  archimate-io/         isomorphic: .archimate and Open Group exchange format parse/serialize
+  core/                 isomorphic: metamodel, relationship rules, viewpoints (partly generated from Archi)
+  archimate-io/         isomorphic: .archimate parse/serialize
   model-rdf/            isomorphic: models to the triples that OneDB stores and back (ADR-0007)
   notation/             isomorphic: ArchiMate figures as SVG geometry (port of the draw2d figures)
   exchange/             isomorphic: the Open Group Exchange Format, CSV, and templates
@@ -197,7 +197,7 @@ Specific to Archi:
 - Behavioural reference: every GUI slice describes the Archi reference behaviour and the deliberate deviations from it.
 - Licence: Archi is licensed under the MIT licence (© Phillip Beauvoir, Jean-Baptiste Sarrodie, The Open Group). Ported code and assets, such as icons and figure geometry, keep the copyright and licence notice through `THIRD_PARTY_NOTICES.md`.
 - Trademarks: according to `archi-master/com.archimatetool.help/help/Text/intro.html`, "Archi®" is a registered trademark of Phillip Beauvoir, and "ArchiMate®" and "TOGAF®" are registered trademarks of The Open Group. The product name is an open decision (F, §12).
-- Scope of the first phase: model, model tree, properties, ArchiMate views, `.archimate` import and export. Later: the Open Group exchange format, CSV, the validator (`hammer`), navigator (`zest`), specializations/profiles, images, sketch, and canvas. Not ported: `jasperreports`, `commandline`, `p2`/updates, `help`, and the Eclipse-specific UI infrastructure.
+- Scope: the first phase (model, model tree, properties, ArchiMate views, `.archimate` import and export) is done, and so are the Open Group exchange format, CSV, the validator (`hammer`), specializations/profiles, and images. Still to come: the visualiser (`zest`) and the navigator (iteration 18), and sketch and canvas (decision S, §12). Not ported: `jasperreports`, `commandline`, `p2`/updates, `help`, and the Eclipse-specific UI infrastructure.
 
 ## 9. Testing
 
@@ -254,7 +254,7 @@ Further:
 - The ports differ from the HealthyData default (3000), so the stacks can run alongside other local Docker environments. They only listen on `127.0.0.1`, with one exception.
 - **PostgreSQL and the CA publish no port** (HealthyData authentication plan, W0; decision 6.5). Each stack runs its own step-ca and a certificate sidecar per process, laid out as if on separate hosts; PostgreSQL runs with TLS. The database is inspected over its local socket (`docker exec -it webarchi-<stack>-healthydata-postgres-1 psql -U onedb -d onedb`); `infra/docker/README.md` describes the PKI.
 - **The installation's own values stay out of Git** (the user's request of 2026-11-02; `AGENTS.md`): an installation's DNS names, addresses, accounts, tenant, mailboxes, secrets, and host paths are in no tracked file, commit message, or pull request text. The preview keeps them in the git-ignored files under `.cache/` (`preview-settings` for its DNS name and the proxies in front of its web, `preview-dns-credentials`, `preview-mail-credentials`, and `preview-notes.md`); documents use placeholders, test data the names of RFC 2606.
-- **The preview web on the local network:** the web of `webarchi-preview` listens on all interfaces, so the preview is reachable from other devices on the local network at `https://<preview-name>:5273`, its DNS name (its A record points at this machine; the certificate is publicly trusted, [ADR-0016](adr/0016-end-user-authentication-and-https.md)). The user decided this on 2026-10-15, knowing the risk: the local network is a sufficiently safe environment for the preview. Until the login of iteration 20 is rolled out, the preview has no sign-in, so anyone on that network can read and change its models; from then on an account is needed ([ADR-0016](adr/0016-end-user-authentication-and-https.md)). Its app-api and HealthyData stay on `127.0.0.1`, and PostgreSQL publishes no port; the browser reaches the app-api only through the web's `/api` proxy. The smoke stack stays on `127.0.0.1` entirely. Whether other devices get through also depends on the host's firewall, which the user manages. **Publication** (the user's decision of 2026-11-02 to make this machine the web host): a reverse proxy on the host becomes the front door for the public name on 443 and passes requests on to `:5273`; the A record then points at the public address, devices on the LAN reach the preview on 443 through the router's hairpin NAT, and the preview is reachable from the internet, with an account required for everything but the sign-in. nginx takes the client's address only from its trusted proxy, `net-web`'s gateway, so that the login limits count every client of its own (`infra/docker/README.md`, "The web", with the remaining risks).
+- **The preview web on the local network:** the web of `webarchi-preview` listens on all interfaces, so the preview is reachable from other devices on the local network at `https://<preview-name>:5273`, its DNS name (its A record points at this machine; the certificate is publicly trusted, [ADR-0016](adr/0016-end-user-authentication-and-https.md)). The user decided this on 2026-10-15, knowing the risk: the local network is a sufficiently safe environment for the preview. Since the login of iteration 20 was rolled out (2026-11-01), an account is needed ([ADR-0016](adr/0016-end-user-authentication-and-https.md)). Its app-api and HealthyData stay on `127.0.0.1`, and PostgreSQL publishes no port; the browser reaches the app-api only through the web's `/api` proxy. The smoke stack stays on `127.0.0.1` entirely. Whether other devices get through also depends on the host's firewall, which the user manages. **Publication** (the user's decision of 2026-11-02 to make this machine the web host): a reverse proxy on the host becomes the front door for the public name on 443 and passes requests on to `:5273`; the A record then points at the public address, devices on the LAN reach the preview on 443 through the router's hairpin NAT, and the preview is reachable from the internet, with an account required for everything but the sign-in. nginx takes the client's address only from its trusted proxy, `net-web`'s gateway, so that the login limits count every client of its own (`infra/docker/README.md`, "The web", with the remaining risks).
 - **Local development servers** (`pnpm dev`: app-api 3202, web 5272) use the HealthyData of the smoke stack, never the one of the preview: development may write test data.
 - **The web is served over HTTPS in every stack** ([ADR-0016](adr/0016-end-user-authentication-and-https.md), built in workset 2 of iteration 20): nginx terminates TLS with one configuration everywhere; the smoke stack's certificate comes from its own CA through a sidecar, the preview's is publicly trusted (Let's Encrypt for the preview's DNS name, the DNS-01 challenge delegated to deSEC), and production's is publicly trusted as well. A plain-HTTP request on the TLS port is redirected; `Strict-Transport-Security` is sent for a DNS name only, never for `localhost` or an address. The app-api stays plain HTTP behind nginx inside the same host group, and its publication on `127.0.0.1` is for operators and scripts, which hold no cookie.
 - **Own HealthyData and PostgreSQL per stack.** Never share a HealthyData database with another application: SHACL validates the entire graph, so shapes of other applications would apply to WebArchi writes (and vice versa), and the triple limit would be shared.
@@ -334,9 +334,9 @@ Open decisions are GitHub issues with the label `waiting-for-user`, with the opt
 ## 13. Iterations
 
 - **Iteration 0, repository setup:** done, see `docs/commit-summaries/commit-summary-iteration00-repo-setup.md`.
-- **Iteration 1, development plan:** the analysis of the Archi codebase ([archi-analysis.md](archi-analysis.md)), the development plan ([development-plan.md](development-plan.md)), and the switch to English for all repository documentation.
+- **Iteration 1, development plan:** done: the analysis of the Archi codebase ([archi-analysis.md](archi-analysis.md)), the development plan ([development-plan.md](development-plan.md)), and the switch to English for all repository documentation.
 
-The planning from iteration 2 onwards is in [development-plan.md](development-plan.md). It contains the milestones and the iterations with acceptance criteria; open decisions are issues (§12). The plan is updated at the end of every iteration.
+The iterations from 2 onwards are in [development-plan.md](development-plan.md), with the milestones and the acceptance criteria; open decisions are issues (§12). The plan is updated at the end of every iteration. Which iterations are done and what is still to come is in the roadmap of the [README](../README.md#roadmap).
 
 ## 14. Prompts
 
