@@ -604,7 +604,7 @@ It runs in a real browser on the development machine, not in CI. Keep the result
   4. keeps `test-results/` (with the GUI report, and container logs on failure) as an artifact.
 - **`ci-result`** ("CI result", since 2026-11-05): the one check the ruleset of `main` requires. It runs always, after the other jobs, and fails when one of them failed, was cancelled, or was skipped, and on a draft pull request, as GitHub counts a job that its `if:` skips as passed, also as a required check: a required `integration-smoke` would be green on a draft. The daily run, which has no `checks`, is judged by `integration-smoke` alone. `scripts/lib/ci-workflow.test.mjs` runs its judgement with bash for the draft, the green, the failed, the cancelled, and the skipped cases.
 
-This job requires the repository secret `HEALTHYDATA_REPO_TOKEN` with read access to `SynArch-NL/HealthyData`. Without that secret, the job fails with a clear message.
+This job requires the repository secrets `HD_READ_APP_ID` and `HD_READ_APP_KEY`, of a GitHub App with read access to `SynArch-NL/HealthyData` only. The job creates a token per run from them. Without those secrets, it fails with a clear message.
 
 A pull request against `main` that only changes documentation (`docs/**` and Markdown files in the root; Markdown elsewhere may be read by a test) skips the checks and the smoke suite: the job `changes` classifies the changed files, renames under both names, and `CI result` allows those skips only when that job succeeded and found no code. Every other event, another base, and a pull request without changed files run in full.
 

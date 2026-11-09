@@ -128,29 +128,21 @@ jobs:
       github.event.pull_request.draft != true
     # The same runner; it uses the smoke stack of a local run (docs/testing.md, "CI").
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_RUNS_ON || fromJSON('["self-hosted","Linux","X64"]') }}
-    env:
-      HEALTHYDATA_REPO_TOKEN: ${{ secrets.HEALTHYDATA_REPO_TOKEN }}
     steps:
       # The suite imports Archisurance from the Archi reference source.
       - uses: actions/checkout@v7
         with:
           submodules: true
 
-      - name: Validate HealthyData checkout token
+      - name: Validate HealthyData checkout credentials
+        env:
+          HD_READ_APP_ID: ${{ secrets.HD_READ_APP_ID }}
+          HD_READ_APP_KEY: ${{ secrets.HD_READ_APP_KEY }}
         run: |
-          if [ -z "$HEALTHYDATA_REPO_TOKEN" ]; then
-            echo "::error::Configure repository secret HEALTHYDATA_REPO_TOKEN with read access to SynArch-NL/HealthyData."
+          if [ -z "$HD_READ_APP_ID" ] || [ -z "$HD_READ_APP_KEY" ]; then
+            echo "::error::Configure repository secrets HD_READ_APP_ID and HD_READ_APP_KEY, of a GitHub App with read access to SynArch-NL/HealthyData."
             exit 1
           fi
-
-      # scripts/stack.mjs then (re)sets this clone to origin/main.
-      - name: Check out HealthyData main
-        uses: actions/checkout@v7
-        with:
-          repository: SynArch-NL/HealthyData
-          ref: main
-          path: .cache/healthydata
-          token: ${{ secrets.HEALTHYDATA_REPO_TOKEN }}
 
       # Node and npm on PATH first: pnpm/action-setup installs its bootstrap pnpm with the npm it
       # finds on PATH, and the runner's account has none; the npm bundled with the runner fails
@@ -178,6 +170,26 @@ jobs:
       - name: Wait for the repository's lock
         id: repository-lock
         run: bash scripts/stack-lock.sh --ci
+
+      # A token per run, valid for an hour, that can only read HealthyData.
+      - name: Create the HealthyData checkout token
+        id: healthydata-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.HD_READ_APP_ID }}
+          private-key: ${{ secrets.HD_READ_APP_KEY }}
+          owner: SynArch-NL
+          repositories: HealthyData
+          permission-contents: read
+
+      # scripts/stack.mjs then (re)sets this clone to origin/main.
+      - name: Check out HealthyData main
+        uses: actions/checkout@v7
+        with:
+          repository: SynArch-NL/HealthyData
+          ref: main
+          path: .cache/healthydata
+          token: ${{ steps.healthydata-token.outputs.token }}
 
       - name: Start smoke stack
         run: node scripts/stack.mjs test up
