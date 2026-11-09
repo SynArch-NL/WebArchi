@@ -1410,7 +1410,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
 
 ## 5. Decision points
 
-Decisions taken are in the [ADR index](adr/README.md), with their letters. The ones still open are GitHub issues with the label `waiting-for-user`: F, the product name, before any publication outside the own organisation, and S, Sketch and Canvas, at the start of iteration 19.
+Decisions taken are in the [ADR index](adr/README.md), with their letters. The ones still open are GitHub issues with the label `waiting-for-user`: F, the product name ([#81](https://github.com/SynArch-NL/WebArchi/issues/81)), before any publication outside the own organisation, and S, Sketch and Canvas ([#86](https://github.com/SynArch-NL/WebArchi/issues/86)), at the start of iteration 19.
 
 ## 6. Design direction for the domain model in RDF
 

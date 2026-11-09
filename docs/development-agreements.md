@@ -329,7 +329,7 @@ Examples of suitable slices: `model-tree`, `properties-panel`, `view-render-read
 
 ## 12. Open decisions
 
-Open decisions are GitHub issues with the label `waiting-for-user`, with the options and the advice. The outcome of every decision is recorded through the [ADR index](adr/README.md), which keeps the letters used in these agreements and in the development plan (A to E, G to L, NS, and R). F, the product name, and S, Sketch and Canvas, are still open.
+Open decisions are GitHub issues with the label `waiting-for-user`, with the options and the advice. The outcome of every decision is recorded through the [ADR index](adr/README.md), which keeps the letters used in these agreements and in the development plan (A to E, G to L, NS, and R). F, the product name ([#81](https://github.com/SynArch-NL/WebArchi/issues/81)), and S, Sketch and Canvas ([#86](https://github.com/SynArch-NL/WebArchi/issues/86)), are still open.
 
 ## 13. Iterations
 
