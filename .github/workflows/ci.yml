@@ -144,26 +144,6 @@ jobs:
             exit 1
           fi
 
-      # A token per run, valid for an hour, that can only read HealthyData.
-      - name: Create the HealthyData checkout token
-        id: healthydata-token
-        uses: actions/create-github-app-token@v3
-        with:
-          app-id: ${{ secrets.HD_READ_APP_ID }}
-          private-key: ${{ secrets.HD_READ_APP_KEY }}
-          owner: SynArch-NL
-          repositories: HealthyData
-          permission-contents: read
-
-      # scripts/stack.mjs then (re)sets this clone to origin/main.
-      - name: Check out HealthyData main
-        uses: actions/checkout@v7
-        with:
-          repository: SynArch-NL/HealthyData
-          ref: main
-          path: .cache/healthydata
-          token: ${{ steps.healthydata-token.outputs.token }}
-
       # Node and npm on PATH first: pnpm/action-setup installs its bootstrap pnpm with the npm it
       # finds on PATH, and the runner's account has none; the npm bundled with the runner fails
       # (`Cannot find module '../lib/cli.js'`). The second setup-node adds the pnpm store cache,
@@ -190,6 +170,26 @@ jobs:
       - name: Wait for the repository's lock
         id: repository-lock
         run: bash scripts/stack-lock.sh --ci
+
+      # A token per run, valid for an hour, that can only read HealthyData.
+      - name: Create the HealthyData checkout token
+        id: healthydata-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.HD_READ_APP_ID }}
+          private-key: ${{ secrets.HD_READ_APP_KEY }}
+          owner: SynArch-NL
+          repositories: HealthyData
+          permission-contents: read
+
+      # scripts/stack.mjs then (re)sets this clone to origin/main.
+      - name: Check out HealthyData main
+        uses: actions/checkout@v7
+        with:
+          repository: SynArch-NL/HealthyData
+          ref: main
+          path: .cache/healthydata
+          token: ${{ steps.healthydata-token.outputs.token }}
 
       - name: Start smoke stack
         run: node scripts/stack.mjs test up
