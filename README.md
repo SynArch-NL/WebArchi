@@ -2,7 +2,7 @@
 
 **ArchiMate modelling in the browser.** WebArchi is a web version of [Archi](https://www.archimatetool.com), the open-source modelling tool for ArchiMate. Models no longer live in separate files on a workstation, but in central semantic storage: [HealthyData](https://github.com/SynArch-NL/HealthyData), a generic triple store with SHACL validation.
 
-> **Status: iteration 1, the development plan.** The technical foundation is in place. The Archi codebase has been analysed and the development plan has been drawn up. The ArchiMate metamodel, the model tree, and the diagram editor follow from iteration 2 onwards (see [Roadmap](#roadmap)). The current state of work is in [docs/todo.md](docs/todo.md).
+> **Status: iteration 1, the development plan.** The technical foundation is in place. The Archi codebase has been analysed and the development plan has been drawn up. The ArchiMate metamodel, the model tree, and the diagram editor follow from iteration 2 onwards (see [Roadmap](#roadmap)). The current state of work is in the [GitHub issues](https://github.com/SynArch-NL/WebArchi/issues).
 
 ## Purpose
 
@@ -121,15 +121,15 @@ Preview data can only be deleted explicitly, with `pnpm stack:preview:destroy --
 
 | Document | Contents |
 | --- | --- |
-| [AGENTS.md](AGENTS.md) | binding working instructions: language, progress, architecture boundaries, environments, git, and regression |
-| [docs/todo.md](docs/todo.md) | current state of work: active iteration, worksets, open decisions, next step |
-| [docs/development-agreements.md](docs/development-agreements.md) | architecture, development order, HealthyData usage, testing, environments, open decisions |
+| [AGENTS.md](AGENTS.md) | binding working instructions: language, way of working, architecture boundaries, environments, git, and regression |
+| [GitHub issues](https://github.com/SynArch-NL/WebArchi/issues) | what has to be done and where it stands, with a milestone per iteration or plan; open decisions carry the label `waiting-for-user` |
+| [docs/development-agreements.md](docs/development-agreements.md) | architecture, development order, HealthyData usage, testing, environments |
 | [docs/technology-choices.md](docs/technology-choices.md) | independent rationale for language and tools, including the choice of diagram engine |
-| [docs/development-plan.md](docs/development-plan.md) | milestones, iterations with acceptance criteria, decision points, test strategy, and risks |
+| [docs/development-plan.md](docs/development-plan.md) | milestones, iterations with acceptance criteria, test strategy, and risks |
 | [docs/archi-analysis.md](docs/archi-analysis.md) | analysis of the Archi codebase: architecture, domain model, core algorithms, formats, and the adoption strategy per part |
 | [docs/research/](docs/research/) | research behind decisions, such as the comparison of existing ArchiMate ontologies |
 | [docs/testing.md](docs/testing.md) | test layers, commands, stacks, and CI |
-| [docs/adr/](docs/adr/) | architecture decisions |
+| [docs/adr/README.md](docs/adr/README.md) | index of every decision taken, with the ADRs beside it |
 | [docs/commit-summaries/](docs/commit-summaries/) | summary per workset: scope, changes, validation, follow-up |
 
 ## Roadmap

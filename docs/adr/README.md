@@ -1,16 +1,20 @@
 # Architecture decision records (ADRs)
 
-Every architecture decision gets its own file `NNNN-<topic>.md` in this folder. The format follows a light variant of MADR. A decision is not rewritten: a revision is a new ADR that supersedes the old one.
+This index is the one entry point for decisions ("Work and decisions" in `AGENTS.md`). A decision that touches the architecture, a contract, security, or the long-term direction gets its own file `NNNN-<topic>.md` in this folder. The format follows a light variant of MADR. A decision is not rewritten: a revision is a new ADR that supersedes the old one. Any other decision is a row in the second table below. Open decisions are [issues with the label `waiting-for-user`](https://github.com/SynArch-NL/WebArchi/issues?q=is%3Aissue+is%3Aopen+label%3Awaiting-for-user).
+
+A letter is the letter of a decision in the development plan and the development agreements.
+
+## Architecture decision records
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| [0001](0001-archi-source-as-submodule.md) | Archi source code as a git submodule at a fixed upstream commit | Accepted |
-| [0002](0002-pnpm-workspaces.md) | pnpm workspaces as package manager | Accepted |
-| [0003](0003-relationship-rules-as-data.md) | Relationship rules as data, enforced in the app-api | Accepted |
-| [0004](0004-commit-summaries-folder.md) | Commit summaries in `docs/commit-summaries/` | Accepted |
-| [0005](0005-rdf-namespaces.md) | RDF namespaces: own vocabularies under `https://synarch.nl/ns/`, aligned to `purl.org/archimate` | Accepted |
+| [0001](0001-archi-source-as-submodule.md) | Archi source code as a git submodule at a fixed upstream commit (decision J) | Accepted |
+| [0002](0002-pnpm-workspaces.md) | pnpm workspaces as package manager (decision L) | Accepted |
+| [0003](0003-relationship-rules-as-data.md) | Relationship rules as data, enforced in the app-api (decision D) | Accepted |
+| [0004](0004-commit-summaries-folder.md) | Commit summaries in `docs/commit-summaries/` (decision I) | Accepted |
+| [0005](0005-rdf-namespaces.md) | RDF namespaces: own vocabularies under `https://synarch.nl/ns/`, aligned to `purl.org/archimate` (decision NS) | Accepted |
 | [0006](0006-metamodel-in-rdf.md) | The ArchiMate metamodel in RDF: naming, rules as data, and structural shapes | Accepted |
-| [0007](0007-rdf-mapping-of-models.md) | The RDF mapping of models: IRIs with model scope, generated predicates, explicit order, SVG images as text and other images as `xsd:hexBinary` | Accepted |
+| [0007](0007-rdf-mapping-of-models.md) | The RDF mapping of models: IRIs with model scope, generated predicates, explicit order, SVG images as text and other images as `xsd:hexBinary` (decision K) | Accepted |
 | [0008](0008-diagram-storage.md) | Diagram storage as triples (decision A) | Accepted |
 | [0009](0009-current-state-with-provenance.md) | Current state with provenance, no history in the dataset (decision B) | Accepted |
 | [0010](0010-models-per-dataset.md) | Several models per dataset, within a capacity budget (decision E) | Accepted |
@@ -22,7 +26,29 @@ Every architecture decision gets its own file `NNNN-<topic>.md` in this folder. 
 | [0016](0016-end-user-authentication-and-https.md) | End-user authentication, authorization, and HTTPS: local accounts, levels and roles as grants, stateless sessions, and TLS for the web (decision H) | Accepted |
 | [0017](0017-email-login-and-one-time-codes.md) | The e-mail address as the login, its verification, and one-time codes by mail (iteration 20c) | Accepted |
 
-The decisions that are still open are in [development-agreements.md](../development-agreements.md) §12.
+## Other decisions
+
+Decisions without an ADR of their own, and the decision sections of plans. A number is one of the document that the row names.
+
+| Decision | Outcome | Worked out in |
+| --- | --- | --- |
+| R: who makes the kitchen sink reference model | Hybrid: written by the agent as an `.archimate` file, opened, checked, and saved again by the user in Archi 5.x desktop (2026-10-06) | [Development plan, iteration 3](../development-plan.md#iteration-3-archimate-importexport-and-reference-models) |
+| The pixel tolerance of the views | 10% of a view's drawing, the sketch view left out until iteration 19 (2026-10-11) | [measurements/iteration08-archi-images.md](../measurements/iteration08-archi-images.md) |
+| Legends, and a connection's start inside its source | Legends deferred to a later iteration; the start of a connection whose bendpoint lies inside its source follows Archi 5.10 (2026-10-11) | [Development plan, iteration 8](../development-plan.md#iteration-8-complete-view-rendering-milestone-m1) |
+| The choices of iteration 9 | The demo model is installed only when it is missing; elements are duplicated and models created and deleted too; a conflict concerns the same object; the last change (who, when, which operation) is recorded per model (2026-10-11) | [Development plan, iteration 9](../development-plan.md#iteration-9-model-edits-api), [ADR-0014](0014-operations-api.md) |
+| The time to open a view | A view of 500 objects opens within 2 s: met with HealthyData's pages of up to 1000 subjects, accepted by the user (2026-10-11) | [measurements/iteration08-view-open.md](../measurements/iteration08-view-open.md) |
+| The mutation budget | Below 1 s is met by operations on one object; writes that add many triples (a duplicate of a view, the restore of a large delete) stay above it for now, accepted by the user (2026-10-12) | [measurements/iteration09-mutations.md](../measurements/iteration09-mutations.md) |
+| The choices of iteration 14 | A paste of a whole view may stay over the mutation budget, as the duplicate of a view does; `elkjs` 0.12.0 is added for Generate View; Paste Special keeps its question; Whole Word applies to Replace too (2026-10-16) | [measurements/iteration14-mutations.md](../measurements/iteration14-mutations.md), [development plan, iteration 14](../development-plan.md#iteration-14-copy-paste-generate-view-and-find-milestone-m2) |
+| The XSDs of the Open Exchange Format | Copied from Archi's plug-in `org.opengroup.archimate.xmlexchange` and redistributed under its MIT licence, which names The Open Group as a copyright holder; no separate permission is asked (2026-10-18) | [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md), [commit summary](../commit-summaries/commit-summary-iteration17-xsd-licence.md) |
+| The import of a model into a model | May stay over the import budget, as the other large writes of a transaction do (2026-10-18) | [measurements/iteration17-exchange.md](../measurements/iteration17-exchange.md) |
+| The choices of iteration 17 | Where the formats live, the export and import routes, the CSV import, and templates as models: the refinement's defaults, until the user decides otherwise | [Development plan, iteration 17](../development-plan.md#iteration-17-exchange) |
+| A second shell | Possible on the app-api, after HealthyData's security worksets and end-user authentication; the client side of editing is shared through `packages/editing`, framework-independent (2026-10-28) | [Commit summary](../commit-summaries/commit-summary-editing-package.md) |
+| The choices of each iteration's refinement | Recorded per iteration, under "Refinement" | [Development plan, §4](../development-plan.md#4-iterations) |
+| Language and tools | The rationale per choice | [technology-choices.md](../technology-choices.md) |
+| `performance-plan.md`, decisions 1 to 11 | Reads and edits on the screen, the budgets of an edit, the kept role, and the order of the worksets (2026-11-06 and 2026-11-07) | [performance-plan.md, §6](../performance-plan.md#6-decisions-the-user-2026-11-06-the-tenth-and-eleventh-on-2026-11-07) |
+| `end-user-authentication-plan.md`, decisions 5.1 to 5.20 | The users, sessions, levels and roles, and HTTPS of iteration 20 (2026-10-30), with [ADR-0016](0016-end-user-authentication-and-https.md) | [end-user-authentication-plan.md, §5](../end-user-authentication-plan.md#5-decisions) |
+| `end-user-authentication-plan.md`, decisions 9.1 to 9.12 | The e-mail address as the login, its verification, and codes by mail (2026-11-02), with [ADR-0017](0017-email-login-and-one-time-codes.md) | [end-user-authentication-plan.md, §9.4](../end-user-authentication-plan.md#94-decisions) |
+| `healthydata-authentication-plan.md`, decisions 6.1 to 6.7 | The clients and scopes of HealthyData's authentication, the actor, and the preview's secrets, with [ADR-0015](0015-access-to-healthydata.md) | [healthydata-authentication-plan.md, §6](../healthydata-authentication-plan.md#6-decisions) |
 
 ## Template
 

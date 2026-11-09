@@ -129,7 +129,7 @@ Visual comparison with Archi exports: pixel diffs differ because of font renderi
 - **TypeScript project references** (`tsc -b`) for incremental type checks. Only add Turborepo when tasks become noticeably slow.
 - **No build step for Node code:** Node 24 runs the TypeScript sources of the app-api, the semantic installation, and the workspace packages directly (type stripping). The code therefore uses erasable syntax only (`erasableSyntaxOnly`) and `.ts` import extensions; `pnpm typecheck` does the type checking. The workspace packages export their TypeScript sources, so the app-api, the web app (through Vite), and the tests share one source without a package build. Only the web app is bundled.
 - Pin versions through `.nvmrc`/`engines` and `packageManager`; `.gitattributes` with `eol=lf`; Renovate for dependency updates.
-- **ADRs** in `docs/adr/` (light MADR format) for the decisions listed in the development agreements §12; a fixed format keeps them traceable. The ADR index in `docs/adr/README.md` shows which are decided.
+- **ADRs** in `docs/adr/` (light MADR format) for the decisions that touch the architecture, a contract, security, or the long-term direction; a fixed format keeps them traceable. The ADR index in `docs/adr/README.md` is the entry point for every decision.
 
 ## 8. Stack summary
 
@@ -140,7 +140,7 @@ Visual comparison with Archi exports: pixel diffs differ because of font renderi
 | Workspaces | pnpm, with TypeScript project references | decided ([ADR-0002](adr/0002-pnpm-workspaces.md)) |
 | App-api | Fastify, TypeBox, OpenAPI, generated HealthyData client | recommended |
 | Web | React, Vite, dockview, `headless-tree`/`react-arborist`, React Aria, TanStack Query, own command stack with Immer patches | recommended |
-| Diagram engine | own SVG engine (preferred) or JointJS core | spike (development agreements §12-C) |
+| Diagram engine | own SVG engine (preferred) or JointJS core | spike (decision C, see the ADR index) |
 | Files and RDF | saxes, own serialiser, libxml2-wasm, fflate, N3.js, `shacl-engine` | recommended |
 | Testing | Vitest, Playwright, fast-check, MSW, optionally Testcontainers, autocannon | recommended |
 | Quality | ESLint (type-aware), Prettier, dependency-cruiser, knip, Renovate | recommended |

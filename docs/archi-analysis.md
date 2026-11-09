@@ -50,7 +50,7 @@ Archi consists of 23 Eclipse plug-ins with about 155,000 lines of Java (non-blan
 | Eclipse RCP workbench | Perspectives, views, and editors (SWT) | React shell with dockable panels | Web platform. Archi's panel layout (model tree, editor, properties, outline, palette) remains the reference design. |
 | EMF model | Generated classes with containment, opposite references, and change notifications (adapters) | Typed, immutable TS objects in `packages/core`; persistence as RDF in OneDB | EMF does not exist in the browser. Containment and opposites (for example `sourceRelationships`) become derived indexes in the client store. |
 | XMI resource (`.archimate`) | The working format; the model is a single file in memory | Import and export format only (`packages/archimate-io`) | The central storage is OneDB. The file remains fully supported for exchange with Archi (round-trip requirement). |
-| GEF EditParts, EditPolicies, Requests, Tools | Model-view-controller per diagram object; policies decide which interactions are allowed | Own diagram engine (spike, development agreements §12-C) with the same concepts in simplified form: tools → interaction controller, policies → pure validation functions from `core`, requests → commands | The concepts are useful; the class hierarchy is tightly bound to GEF and is not adopted. |
+| GEF EditParts, EditPolicies, Requests, Tools | Model-view-controller per diagram object; policies decide which interactions are allowed | Own diagram engine (spike, decision C, see the ADR index) with the same concepts in simplified form: tools → interaction controller, policies → pure validation functions from `core`, requests → commands | The concepts are useful; the class hierarchy is tightly bound to GEF and is not adopted. |
 | draw2d figures and layers | Imperative drawing on a `Graphics` context | Declarative SVG; the geometry per figure ported as a pure function (`packages/notation`) | The same shapes, but testable without a browser and also usable for SVG/PNG export. |
 | `CommandStack` per model, dirty state, Save | Changes are first held in memory; Save writes the file | Client command stack. Every command is one app-api operation, recorded immediately (atomically) in OneDB; undo is an inverse operation. | Central storage and multiple users. "Save" disappears; "Save As" becomes "export". |
 | Eclipse preference store | 15 preference pages: 12 in the editor plus Canvas, Validator, and Jasper (§6.4) | User settings; model-wide defaults separately | Preferences that affect model content (default figures, ARM) must be predictable for all users of a model. |
@@ -410,7 +410,7 @@ There are two prerequisites: an Archi installation (Java), and on Linux a virtua
 | Archi code, help, hints, icons | MIT (© Phillip Beauvoir, Jean-Baptiste Sarrodie, The Open Group) | Porting and reuse are allowed, with the copyright and licence notice in `THIRD_PARTY_NOTICES.md` |
 | Eclipse draw2d/GEF (dependency, not in the repository) | EPL-2.0 | Do not copy or translate code. Implement the behaviour ourselves (§4.13). |
 | Open Group XSDs (in `xmlexchange/xsd`) | No licence notice in the files | Use for validation. Check The Open Group's terms before redistributing them in WebArchi. |
-| ArchiMate® and Archi® | Registered trademarks | See `AGENTS.md` and development agreements §12-F |
+| ArchiMate® and Archi® | Registered trademarks | See `AGENTS.md` and the open issue on the product name (decision F) |
 
 ## 10. Overview: adoption per part
 
