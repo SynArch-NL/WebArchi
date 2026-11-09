@@ -1,6 +1,6 @@
 # WebArchi development plan
 
-Status: the plan in use since 2026-10-06 (iteration 1). It is updated at the end of every iteration, and with every decision taken (§5). Iterations 0 to 17, 20, and 20c are done; the roadmap in the [README](../README.md#roadmap) shows what is still to come.
+Status: the plan in use since 2026-10-06 (iteration 1). It is updated at the end of every iteration, and with every decision taken (§5). The roadmap in the [README](../README.md#roadmap) shows which iterations are done and what is still to come.
 
 This plan describes how WebArchi grows from its technical foundation (iteration 0) into a web version of Archi with central storage in HealthyData. It builds on:
 
@@ -56,10 +56,15 @@ flowchart LR
   i17 --> M3
   i18 --> M3
   i19 --> M3
-  M3 --> i20["20 Users and permissions"]
+  M2 --> i20["20 Users and permissions"]
+  i20 --> i20b["20b Single sign-on"]
+  i20 --> i20c["20c E-mail login<br/>and one-time codes"]
   i20 --> i21["21 Concurrent work<br/>and history"]
+  M3 --> i21
   i21 --> i22["22 Production-ready"]
-  i22 --> M4(("M4 Collaboration"))
+  i20b --> M4(("M4 Collaboration"))
+  i20c --> M4
+  i22 --> M4
 ```
 
 **Size per iteration**, in worksets (a workset = one commit with a commit summary):
@@ -1449,7 +1454,7 @@ Every iteration ends with the full relevant smoke suite on a clean smoke stack, 
 2. Per feature: read the Archi sources, record the behaviour and edge cases, confirm the strategy (generate, port, rebuild, improve), and put the reason for any deviation in the commit summary.
 3. When porting: first translate Archi's test cases, then the implementation. The source files are named in a header comment and in `THIRD_PARTY_NOTICES.md`.
 4. GUI according to the slice protocol, with the Archi reference behaviour in the screen intent.
-5. A commit summary for every workset. At the end of the iteration: update this plan with deviations, new insights, and the next iteration, and record the decisions taken in the [ADR index](adr/README.md).
+5. A commit summary for every workset. At the end of the iteration: update this plan with deviations, new insights, and the next iteration, update the state in the README's status block and roadmap, and record the decisions taken in the [ADR index](adr/README.md).
 
 ## 9. Risks
 

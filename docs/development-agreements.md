@@ -116,7 +116,7 @@ A frontend prototype is allowed, but is afterwards brought back to contracts and
 
 The rationale is in [technology-choices.md](technology-choices.md). In summary:
 
-- TypeScript (strict, ESM) across the whole stack. Runtime: Node.js 24 LTS; the move to Node 26 LTS is [#91](https://github.com/SynArch-NL/WebArchi/issues/91).
+- TypeScript (strict, ESM) across the whole stack. Runtime: Node.js 26 LTS is the choice; the repository runs on Node 24 LTS until the move ([#91](https://github.com/SynArch-NL/WebArchi/issues/91)).
 - Workspaces with pnpm ([ADR-0002](adr/0002-pnpm-workspaces.md)). TypeScript project references for incremental type checks. Node runs the TypeScript sources of the app-api and the packages directly; only the web app is bundled (technology-choices §7).
 - `apps/app-api`: Fastify, schema-first with TypeBox, from which OpenAPI is generated.
 - `packages/healthydata-client`: the typed HealthyData client, for server-side code only (since iteration 5):

@@ -144,7 +144,7 @@ The full plan, with iterations, acceptance criteria, and decision points, is in 
 | **M3: Archi parity** | 19 | specializations, validator, Open Group Exchange Format, CSV, model import, templates, visualiser | iterations 15 to 17 done; 18 and 19 open |
 | **M4: Collaboration** | 22 | users and permissions, concurrent work with history, production-ready | iterations 20 and 20c done; 20b, 21, and 22 open |
 
-Still to come, each with its [milestone](https://github.com/SynArch-NL/WebArchi/milestones) on GitHub. This list is not an order: what is picked up next is decided when the work starts.
+Still to come, each with its [milestone](https://github.com/SynArch-NL/WebArchi/milestones) on GitHub. Section 3 of the plan gives the dependencies between them; beyond those, what is picked up next is decided when the work starts.
 
 - **[Performance plan](docs/performance-plan.md):** edits that stay smooth on large views and read only what they can have changed.
 - **Iteration 18:** the visualiser, the navigator, and read-only share links.
