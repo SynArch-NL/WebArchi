@@ -11,7 +11,7 @@ An environment change: the CI no longer uses a long-lived token to check out Hea
 
 ## Validation
 
-- `vitest run scripts/lib/ci-workflow.test.mjs`. The checkout runs in this pull request's own smoke job, against the HealthyData `main` of that run.
+- `vitest run scripts/lib/ci-workflow.test.mjs`. The checkout runs in this pull request's own smoke job, against HealthyData `155f22c`, its `main` at that run.
 - Not run locally: the smoke stack and the GUI tests, as this change only affects the CI.
 - Independent review, then an attempt to refute each finding. Outcome: the token is created after the wait for the lock, and this section is complete.
 
