@@ -308,16 +308,66 @@ export const folderLabelPreviewQuery = (modelId: string, folderId: string, expre
       ),
   });
 
+/**
+ * The order of the events that the editor compares: the start of a read of a view and the answer
+ * of an edit (ADR-0008). A counter, not a clock: two events never share a number, where a clock's
+ * resolution could give a read that began just before an answer the answer's time.
+ */
+let eventSequence = 0;
+export const nextEventSequence = (): number => {
+  eventSequence += 1;
+  return eventSequence;
+};
+
+/** A completed read of a view: its start in the order of events, and its end on the wall clock. */
+interface ViewRead {
+  readonly started: number;
+  readonly ended: number;
+}
+
+/** The last completed reads of each view (ADR-0008); more than a few never matter. */
+const viewReads = new Map<string, ViewRead[]>();
+const VIEW_READS_KEPT = 16;
+
+/**
+ * When the read of a view that gave the answer updated at `updatedAt` (the query's
+ * `dataUpdatedAt`) began, for the editor, which shows a read only when it began after the view's
+ * last own edit was answered; nothing before the first read. By the answer's time and not by its
+ * object, as an answer that equals the one before keeps the earlier object; and by that time
+ * rather than the latest read, as a later read may complete before the editor looks at this one.
+ */
+export const viewReadStartOf = (
+  modelId: string,
+  viewId: string,
+  updatedAt: number,
+): number | undefined => {
+  let found: ViewRead | undefined;
+  for (const read of viewReads.get(`${modelId}\n${viewId}`) ?? []) {
+    if (read.ended <= updatedAt && (found === undefined || read.ended > found.ended)) {
+      found = read;
+    }
+  }
+  return found?.started;
+};
+
 export const viewQuery = (modelId: string, viewId: string) =>
   queryOptions({
     queryKey: queryKeys.view(modelId, viewId),
-    queryFn: ({ signal }) =>
-      expectData(
+    queryFn: async ({ signal }) => {
+      const started = nextEventSequence();
+      const answer = await expectData(
         api.GET('/api/models/{modelId}/views/{viewId}', {
           params: { path: { modelId, viewId } },
           signal,
         }),
-      ),
+      );
+      // Kept before the query records the answer's time, which is at or after this moment.
+      const key = `${modelId}\n${viewId}`;
+      const reads = viewReads.get(key) ?? [];
+      reads.push({ started, ended: Date.now() });
+      viewReads.set(key, reads.slice(-VIEW_READS_KEPT));
+      return answer;
+    },
   });
 
 /**

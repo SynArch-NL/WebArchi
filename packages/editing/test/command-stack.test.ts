@@ -6,7 +6,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { CommandStack, HistoryStepFailed, type StackState } from '../src/command-stack.ts';
+import {
+  CommandStack,
+  DroppedEdit,
+  HistoryStepFailed,
+  type StackState,
+} from '../src/command-stack.ts';
 
 interface SetOperation {
   readonly key: string;
@@ -220,5 +225,55 @@ describe('the command stack', () => {
       }),
       { numRuns: 300 },
     );
+  });
+});
+
+describe('dropping the edits of a group that wait', () => {
+  it('drops the waiting edits of the group, not the one under way nor those of another group', async () => {
+    const store = new FakeStore();
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const stack = new CommandStack<SetOperation, SetResult>(async (operation) => {
+      await slow;
+      return store.apply(operation);
+    });
+    const first = stack.run('first', { key: 'a', value: '1', expected: 'v:' }, undefined, 'view');
+    // The first edit is under way once its turn came.
+    await Promise.resolve();
+    const second = stack.run(
+      'second',
+      { key: 'a', value: '2', expected: 'v:1' },
+      undefined,
+      'view',
+    );
+    const other = stack.run('other', { key: 'b', value: '1', expected: 'v:' }, undefined, 'tree');
+    const secondOutcome = second.then(
+      () => 'done',
+      (error: unknown) => error,
+    );
+    expect(stack.drop('view')).toBe(1);
+    expect(stack.drop('view')).toBe(0);
+    release();
+    await expect(first).resolves.toMatchObject({ changed: true });
+    await expect(secondOutcome).resolves.toBeInstanceOf(DroppedEdit);
+    await expect(other).resolves.toMatchObject({ changed: true });
+    expect(store.calls).toBe(2);
+    expect(stack.getState()).toMatchObject({ undoDepth: 2, busy: false });
+  });
+
+  it('a dropped edit does not reach the app-api and leaves no history', async () => {
+    const store = new FakeStore();
+    const stack = new CommandStack<SetOperation, SetResult>(store.apply);
+    const edit = stack.run('edit', { key: 'a', value: '1', expected: 'v:' }, undefined, 'view');
+    const outcome = edit.then(
+      () => 'done',
+      (error: unknown) => error,
+    );
+    expect(stack.drop('view')).toBe(1);
+    await expect(outcome).resolves.toBeInstanceOf(DroppedEdit);
+    expect(store.calls).toBe(0);
+    expect(stack.getState()).toMatchObject({ undoDepth: 0, busy: false });
   });
 });

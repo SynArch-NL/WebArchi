@@ -1,0 +1,195 @@
+// What a view shows while its own edits are under way (performance plan, phase B; ADR-0008). The
+// engine keeps the scene of a gesture until the view is read again, and the editor sends the edit.
+// A read of the view that began before a later edit was stored would take that edit off the
+// screen: the object jumps back, and a drag that starts from the old place is lost. So a read is
+// shown only when no edit of the view is under way, from the end of its gesture through its
+// preparation, the queue, and the write, and when the read began after the last answer. A read
+// that came too early is dropped; the editor reads the view again once the edits are done.
+//
+// An edit ends in one of four ways. Stored or unchanged: the app-api answered. Refused: the app-api
+// answered with a code that says the edit was not made, whatever its status; the edits of the
+// view that wait behind it were made on a scene that holds the refused one, so they are dropped,
+// and the engine goes back to the scene the refused gesture started from. Not known: no answer, an
+// answer without a code of the contract, or `StorageUnavailable`, which also covers a commit that
+// HealthyData stored while its answer was lost; the edit may be stored, so nothing goes back, the
+// waiting edits are dropped all the same, and the view takes no change until a read that began
+// after that moment is shown. A read that fails then is asked for again; a view that the edit
+// itself deleted (its read answers 404) ends the recovery. The refusals are a list that this
+// package holds: what is not on it counts as not known, so that a new answer is never taken for a
+// refusal by mistake.
+
+import { AppApiError } from '@webarchi/app-api-client';
+
+import { DroppedEdit } from './command-stack.ts';
+
+/** How an edit of the view ended. */
+export type EditOutcome = 'stored' | 'unchanged' | 'refused' | 'unknown' | 'dropped';
+
+/** What the editor does with a read that arrived. */
+export type ReadDecision = 'show' | 'drop';
+
+/** What the editor does with a read that failed. */
+export type FailedReadDecision = 'retry' | 'gone' | 'none';
+
+/**
+ * The codes of the app-api's answers that say that an edit was not made, whatever their status:
+ * the codes of the operations contract but `StorageUnavailable`, and what the app-api answers
+ * before it carries an operation out (no session, no access, a request that fails its schema or
+ * is too large). An answer with any other code, or without one, may follow a stored commit.
+ */
+export const REFUSAL_CODES: ReadonlySet<string> = new Set([
+  // The operations contract (apps/app-api/src/routes/operations.ts).
+  'ModelNotFound',
+  'ObjectNotFound',
+  'FixedFolder',
+  'InvalidText',
+  'InvalidObject',
+  'WrongFolder',
+  'UnknownType',
+  'InvalidIndex',
+  'IntoOwnSubtree',
+  'WrongContainer',
+  'InvalidRelationship',
+  'InvalidConnection',
+  'NotApplicable',
+  'UnknownViewpoint',
+  'InvalidFormat',
+  'UnsupportedImage',
+  'ImageInUse',
+  'InvalidName',
+  'ProfileInUse',
+  'InvalidFile',
+  'ImportConflict',
+  'ModelCheckFailed',
+  'ImageTooLarge',
+  'MetamodelUnavailable',
+  'ObjectExists',
+  'ValidationFailed',
+  'ConflictingChange',
+  'ModelAboveCapacity',
+  'RequestTooLarge',
+  'StorageRejected',
+  'StoredModelInvalid',
+  'DatasetFull',
+  'ValidationTimeout',
+  'WritesDisabled',
+  // Before the operation runs (apps/app-api/src/app.ts, access/).
+  'Unauthenticated',
+  'Forbidden',
+  'CrossOrigin',
+  'PasswordChangeRequired',
+  'InvalidRequest',
+  'RequestBodyTooLarge',
+  'UnsupportedMediaType',
+  'NotFound',
+  'UndeclaredRoute',
+]);
+
+/** How an edit that did not succeed ended: refused, dropped behind another, or not known. */
+export function outcomeOf(error: unknown): Extract<EditOutcome, 'refused' | 'unknown' | 'dropped'> {
+  if (error instanceof DroppedEdit) {
+    return 'dropped';
+  }
+  if (error instanceof AppApiError && error.code !== undefined && REFUSAL_CODES.has(error.code)) {
+    return 'refused';
+  }
+  return 'unknown';
+}
+
+/**
+ * The reads of one view against its own edits. The editor tells it when an edit of the view
+ * starts (its gesture ended with a change, or an action asked for it) and how it ended, and asks
+ * what to do with a read, by the time the read began. The times are one order of events: numbers
+ * that grow from one event to the next, from a counter or a clock, so that a read that began
+ * before an answer has the smaller one; with a clock whose resolution could give both the same
+ * number, the caller counts instead.
+ */
+export class ViewReads {
+  private readonly now: () => number;
+  /** The edits of the view under way: from the end of the gesture until the answer. */
+  private pending = 0;
+  /** When the last edit that may have changed the model was answered. */
+  private lastAnswerAt = Number.NEGATIVE_INFINITY;
+  /** Set at an outcome that is not known, until a read from after it is shown or the view is gone. */
+  private blockedSince: number | undefined;
+  /** Whether a read was dropped since the last one shown. */
+  private missed = false;
+
+  constructor(now: () => number = () => performance.now()) {
+    this.now = now;
+  }
+
+  /** An edit of the view starts: its gesture ended with a change, or an action asked for it. */
+  editStarted(): void {
+    this.pending += 1;
+  }
+
+  /**
+   * An edit of the view ended. `answeredAt` is when its answer came, in the order of events,
+   * before the reads that the answer set off began; without it, now. A dropped edit never reached
+   * the app-api.
+   */
+  editEnded(outcome: EditOutcome, answeredAt?: number): void {
+    this.pending = Math.max(0, this.pending - 1);
+    if (outcome === 'dropped') {
+      return;
+    }
+    this.lastAnswerAt = Math.max(this.lastAnswerAt, answeredAt ?? this.now());
+    if (outcome === 'unknown') {
+      this.blockedSince = this.lastAnswerAt;
+    }
+  }
+
+  /** The number of edits of the view under way. */
+  edits(): number {
+    return this.pending;
+  }
+
+  /**
+   * A read of the view arrived, begun at `startedAt`: shown when no edit is under way and it
+   * began after the last answer; dropped otherwise, as a newer read follows. A read whose start is
+   * not known, such as the first one, counts as begun now.
+   */
+  readArrived(startedAt: number | undefined): ReadDecision {
+    if (this.pending > 0 || (startedAt !== undefined && startedAt < this.lastAnswerAt)) {
+      this.missed = true;
+      return 'drop';
+    }
+    this.missed = false;
+    this.blockedSince = undefined;
+    return 'show';
+  }
+
+  /**
+   * A read of the view failed with this status, or without one for no answer. While the view
+   * waits for a fresh read: a `404` ends the wait, the view is gone; a `401` or `403` is not
+   * asked again, as the session or the access is what the workbench has to deal with; anything
+   * else is asked again.
+   */
+  readFailed(status: number | undefined): FailedReadDecision {
+    if (this.blockedSince === undefined) {
+      return 'none';
+    }
+    if (status === 404) {
+      this.blockedSince = undefined;
+      return 'gone';
+    }
+    if (status === 401 || status === 403) {
+      return 'none';
+    }
+    return 'retry';
+  }
+
+  /** Whether the view takes no change: after an outcome that is not known, until a fresh read. */
+  isBlocked(): boolean {
+    return this.blockedSince !== undefined;
+  }
+
+  /**
+   * Whether the view must be read again: a read was dropped while edits were under way, and the
+   * edits are done, so no read may follow by itself (an edit that changed nothing asks for none).
+   */
+  needsRead(): boolean {
+    return this.pending === 0 && this.missed;
+  }
+}

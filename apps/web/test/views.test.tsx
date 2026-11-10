@@ -2357,6 +2357,71 @@ describe('the view after the Codex review', { timeout: 30_000 }, () => {
       ).toBe(before);
     });
     expect(screen.queryByRole('button', { name: /^Undo Move/ })).toBeNull();
+    // An answer that may follow a stored commit: the outcome is not known, and the model is read
+    // again (performance plan, phase B).
+    expect(
+      (await screen.findAllByRole('alert')).some((alert) =>
+        alert.textContent.includes('Whether Move/Resize was done is not known'),
+      ),
+    ).toBe(true);
+  });
+
+  it('a refused move takes the move that waits behind it along, and goes back to where its gesture started', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const placeOf = () =>
+      layer(0)
+        .find((node) => node.textContent === 'Client')
+        ?.getAttribute('transform');
+    const before = placeOf();
+    const sent: OperationRequest[] = [];
+    let answer: () => void = () => undefined;
+    const refusal = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        await refusal;
+        return HttpResponse.json(
+          { code: 'ConflictingChange', message: 'changed since it was read' },
+          { status: 409 },
+        );
+      }),
+    );
+    // Drag 1 is under way at the app-api; drag 2 is made on its scene and waits behind it.
+    dragFigure('Client', 30, 10);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    dragFigure('Client', 30, 10);
+    expect(placeOf()).not.toBe(before);
+    answer();
+    // The refusal: one message for it, one for the drag that was dropped, and the figure back
+    // where drag 1 started; drag 2 never reaches the app-api.
+    await waitFor(() => {
+      expect(
+        screen
+          .getAllByRole('alert')
+          .some((alert) => alert.textContent.includes('Move/Resize was not done')),
+      ).toBe(true);
+    });
+    expect(
+      screen
+        .getAllByRole('alert')
+        .some((alert) =>
+          alert.textContent.includes('The edit of this view after it was not done either'),
+        ),
+    ).toBe(true);
+    await waitFor(() => {
+      expect(placeOf()).toBe(before);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(sent).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /^Undo Move/ })).toBeNull();
   });
 });
 

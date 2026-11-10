@@ -245,6 +245,12 @@ export interface Diagram {
   containerAt(client: Point): string | undefined;
   /** Ends a gesture under way without its result. */
   cancel(): void;
+  /**
+   * Frozen, the diagram takes no gesture that changes the scene and no move by the keys, and a
+   * gesture under way ends without its result; a press still selects. The editor freezes a view
+   * after an edit whose outcome is not known, until a read shows what is stored (ADR-0008).
+   */
+  setFrozen(frozen: boolean): void;
   /** The grid and snapping. */
   grid(): GridSettings;
   setGrid(settings: GridSettings): void;
@@ -436,6 +442,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let nudgeTimer: ReturnType<typeof setTimeout> | undefined;
   /** A scene from outside that came during a gesture that changes the scene (see `update`). */
   let heldScene: Scene | undefined;
+  /** Whether gestures that change the scene are off (see `setFrozen`). */
+  let frozen = false;
   let guides: readonly Guide[] = [];
   /** The container under the pointer while dragging: an object, or the view (`undefined`); and
    * whether it differs from the container of a dragged object. */
@@ -932,6 +940,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return;
     }
     flushNudge();
+    if (frozen) {
+      // A press selects, as in read-only mode; nothing else starts.
+      if (target !== undefined) {
+        changeSelection(pressSelection(selected, target.id, modifiersOf(event)));
+      }
+      return;
+    }
     if (mode === 'create') {
       // GEF's CreationTool locks the target under the press; the place snaps to the grid.
       const snappedAt = gridSettings.snap
@@ -1446,13 +1461,19 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     pointAt: modelPoint,
     containerAt: (client) => containerAt(scene, modelPoint(client), new Set()),
     cancel: cancelGesture,
+    setFrozen(next) {
+      frozen = next;
+      if (next) {
+        cancelGesture();
+      }
+    },
     grid: () => gridSettings,
     setGrid(settings) {
       gridSettings = settings;
       showGrid();
     },
     nudge(dx, dy) {
-      if (!editable) {
+      if (!editable || frozen) {
         return;
       }
       const ids = topLevelIds(scene, selected.ids);

@@ -662,6 +662,14 @@ export const en = {
     dismiss: 'Dismiss',
     refused: '{{label}} was not done: {{reason}}',
     reread: '{{label}} was not done: {{reason}}. The model has been read again.',
+    unknown:
+      'Whether {{label}} was done is not known: {{reason}}. The model has been read again, and the view takes no change until it shows what is stored.',
+    dropped: '{{label}} was not done: an edit before it was not done.',
+    laterDroppedOne: 'The edit of this view after it was not done either.',
+    laterDropped: 'The {{count}} edits of this view after it were not done either.',
+    viewFrozen:
+      'The view is being read again after an edit whose outcome is not known; it takes no change until then.',
+    viewGone: 'The view no longer exists; its tab is closed.',
     undoFailed: 'Undo {{label}} was not possible, so it has left the undo history: {{reason}}',
     redoFailed: 'Redo {{label}} was not possible, so it has left the redo history: {{reason}}',
     reasons: {

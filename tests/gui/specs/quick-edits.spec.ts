@@ -1,13 +1,12 @@
-// Quick edits in a row keep the user's own edits (performance plan, workset A2; issue #67): a read
-// of the view that began before a later edit was stored must not take that edit off the screen,
-// and an edit that the app-api refuses must not take the stored one before it off the screen. The
-// flows hold the answers of the view's reads and of the writes so that they arrive in the order
-// that makes the fault of the plan's section 3.1 certain: the read after the first edit is let
-// through once the second edit is on the screen and stored, but not yet answered. They fail on the
-// web before the fix of issue #69, and are marked so (`test.fail`): Playwright then expects the
-// failure, and reports the flow as failed once it passes, which is the moment to take the marks
-// off; QUICK_EDITS_FIXED=1 runs them without the marks, to see what still fails. On a copy of
-// Archisurance that each flow imports and deletes again.
+// Quick edits in a row keep the user's own edits (performance plan, worksets A2 and B; issues #67
+// and #69): a read of the view that began before a later edit was stored must not take that edit
+// off the screen, and an edit that the app-api refuses must not take the stored one before it off
+// the screen, while the edits that wait behind it are dropped with one message (decision 10 of
+// the plan). The flows hold the answers of the view's reads and of the writes so that they arrive
+// in the order that made the fault of the plan's section 3.1 certain before the fix: the read
+// after the first edit is let through once the second edit is on the screen and stored, but not
+// yet answered. A text under edit in the properties, the tree, and the view keeps what was typed
+// when such a read arrives. On a copy of Archisurance that each flow imports and deletes again.
 
 import { expect, test, type Page, type Route } from '@playwright/test';
 
@@ -23,9 +22,6 @@ import {
 } from '../support.ts';
 
 const LAYERED = '4056';
-/** The fault that the flows meet until issue #69 is fixed; `test.fail` expects it. */
-const FAULT = "A read older than the screen's own edits is shown (issue #69).";
-const EXPECT_FAULT = process.env.QUICK_EDITS_FIXED !== '1';
 
 type Kind = 'view read' | 'write';
 
@@ -77,10 +73,13 @@ class Holds {
     this.holding.add(kind);
   }
 
-  /** The next write is refused as a conflict, after a moment, without reaching the app-api. */
-  refuseNextWrite(): void {
+  /**
+   * The next write is refused as a conflict after `afterMs`, without reaching the app-api: a
+   * refusal that stores nothing, late enough for the flow to make the edits behind it meanwhile.
+   */
+  refuseNextWrite(afterMs = 150): void {
     this.refuse = async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await new Promise((resolve) => setTimeout(resolve, afterMs));
       await route.fulfill({
         status: 409,
         contentType: 'application/json',
@@ -248,7 +247,6 @@ test.afterEach(async ({ request }) => {
 test('quick drags of one object end where they were dropped, and the object never moves by itself', async ({
   page,
 }) => {
-  test.fail(EXPECT_FAULT, FAULT);
   const client = figure(page, LAYERED, 'Client');
   const id = (await client.getAttribute('data-id')) ?? '';
   const start = xOf(await client.getAttribute('transform'));
@@ -276,7 +274,6 @@ test('quick drags of one object end where they were dropped, and the object neve
 });
 
 test('quick resizes keep their size', async ({ page }) => {
-  test.fail(EXPECT_FAULT, FAULT);
   const client = figure(page, LAYERED, 'Client');
   const id = (await client.getAttribute('data-id')) ?? '';
   await client.click({ position: { x: 20, y: 30 } });
@@ -309,7 +306,6 @@ test('quick resizes keep their size', async ({ page }) => {
 });
 
 test('quick bendpoint drags keep their place', async ({ page }) => {
-  test.fail(EXPECT_FAULT, FAULT);
   const canvas = viewCanvas(page, LAYERED);
   const known = new Set(await connectionIds(page, LAYERED));
   // A new association, so that the connection has no bendpoints yet.
@@ -350,7 +346,6 @@ test('quick bendpoint drags keep their place', async ({ page }) => {
 });
 
 test('quick moves by the keys keep their place', async ({ page }) => {
-  test.fail(EXPECT_FAULT, FAULT);
   const client = figure(page, LAYERED, 'Client');
   const id = (await client.getAttribute('data-id')) ?? '';
   const start = xOf(await client.getAttribute('transform'));
@@ -375,10 +370,9 @@ test('quick moves by the keys keep their place', async ({ page }) => {
   expect(await changesByReads(page)).toEqual([]);
 });
 
-test('a drag that the app-api refuses leaves the stored drag before it where it was dropped', async ({
+test('a drag that the app-api refuses leaves the stored drag before it where it was dropped, and drops the drag behind it', async ({
   page,
 }) => {
-  test.fail(EXPECT_FAULT, FAULT);
   const client = figure(page, LAYERED, 'Client');
   const id = (await client.getAttribute('data-id')) ?? '';
   const start = xOf(await client.getAttribute('transform'));
@@ -400,4 +394,70 @@ test('a drag that the app-api refuses leaves the stored drag before it where it 
   await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(24);
   const byReads = await changesByReads(page);
   expect(byReads.filter((each) => xOf(each.appearance) - start !== 24)).toEqual([]);
+
+  // Drag 3 is refused late, while drag 4 waits behind it: drag 4 is not made, one message says
+  // so, and the object stands where drag 1 left it. The notice of the refusal above moved the view
+  // down on the screen, so the presses take the object's place anew.
+  holds.refuseNextWrite(1500);
+  await drag(page, await middleOf(client), 24, 0);
+  await drag(page, await middleOf(client), 24, 0);
+  expect(xOf(await client.getAttribute('transform')) - start).toBe(72);
+  await expect(page.getByText(/Move\/Resize was not done/).last()).toBeVisible();
+  await expect(page.getByText('The edit of this view after it was not done either.')).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(xOf(await client.getAttribute('transform')) - start).toBe(24);
+  holds.releaseAll();
+  await page.waitForLoadState('networkidle');
+  await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(24);
+});
+
+test('a text under edit keeps what was typed when a read arrives: the properties, the tree, and the view', async ({
+  page,
+}) => {
+  // Each time: a drag is stored and the read after it is held; the user types meanwhile; the read
+  // arrives; what was typed stays.
+  const client = figure(page, LAYERED, 'Client');
+  const dragWithHeldRead = async () => {
+    holds.hold('view read');
+    await drag(page, await middleOf(client), 24, 0);
+    await holds.arrived('view read');
+  };
+  const letTheReadArrive = async () => {
+    holds.releaseAll();
+    await page.waitForLoadState('networkidle');
+  };
+
+  // The name field of the properties.
+  await client.click({ position: { x: 20, y: 30 } });
+  const name = page.getByRole('textbox', { name: 'Name' });
+  await expect(name).toHaveValue('Client');
+  await dragWithHeldRead();
+  await name.fill('Client typed');
+  await letTheReadArrive();
+  await expect(name).toHaveValue('Client typed');
+  // Back to the stored name: an unchanged text makes no edit.
+  await name.fill('Client');
+  await page.keyboard.press('Tab');
+
+  // The tree's rename, by F2 on a row.
+  await dragWithHeldRead();
+  const row = treeRow(page, 'Layered View', 3);
+  await row.click();
+  await row.press('F2');
+  const rename = page.getByRole('textbox', { name: 'New name' });
+  await rename.fill('Layered typed');
+  await letTheReadArrive();
+  await expect(rename).toHaveValue('Layered typed');
+  await rename.press('Escape');
+
+  // The view's label editor, by F2 on a selected figure.
+  await dragWithHeldRead();
+  const insurant = figure(page, LAYERED, 'Insurant');
+  await insurant.click({ position: { x: 20, y: 30 } });
+  await page.keyboard.press('F2');
+  const label = page.getByRole('textbox', { name: 'Label' });
+  await label.fill('Insurant typed');
+  await letTheReadArrive();
+  await expect(label).toHaveValue('Insurant typed');
+  await label.press('Escape');
 });

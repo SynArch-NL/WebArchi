@@ -1,0 +1,166 @@
+// The reads of a view against its own edits (performance plan, phase B): the orders of section 4.3
+// of the plan, and the outcomes of an edit by the app-api's answer.
+
+import { AppApiError } from '@webarchi/app-api-client';
+import { describe, expect, it } from 'vitest';
+
+import { DroppedEdit } from '../src/command-stack.ts';
+import { REFUSAL_CODES, ViewReads, outcomeOf } from '../src/view-reads.ts';
+
+/** A clock the test moves by hand. */
+function clock() {
+  let at = 1000;
+  return { now: () => at, tick: (ms = 10) => (at += ms) };
+}
+
+describe('ViewReads', () => {
+  it('shows the first read, whose start is not known', () => {
+    const reads = new ViewReads(clock().now);
+    expect(reads.readArrived(undefined)).toBe('show');
+  });
+
+  it('drops a read that arrives while an edit is under way, and shows the one after the answer', () => {
+    const time = clock();
+    const reads = new ViewReads(time.now);
+    const read0 = time.now();
+    expect(reads.readArrived(read0)).toBe('show');
+    reads.editStarted(); // drag 1 ended
+    time.tick();
+    const read1 = time.now(); // the read after edit 1 begins
+    reads.editStarted(); // drag 2 ended while edit 1 is under way
+    time.tick();
+    expect(reads.readArrived(read1)).toBe('drop');
+    reads.editEnded('stored'); // edit 1 answered
+    time.tick();
+    reads.editEnded('stored'); // edit 2 answered
+    time.tick();
+    const read2 = time.now();
+    // A read that began before the last answer is not shown; the one after it is.
+    expect(reads.readArrived(read1)).toBe('drop');
+    expect(reads.readArrived(read2)).toBe('show');
+    expect(reads.needsRead()).toBe(false);
+  });
+
+  it('holds a read through the preparation of an edit, before it reaches the queue', () => {
+    const time = clock();
+    const reads = new ViewReads(time.now);
+    reads.editStarted(); // the gesture ended; ARM's question is open
+    time.tick();
+    expect(reads.readArrived(time.now())).toBe('drop');
+    expect(reads.edits()).toBe(1);
+    reads.editEnded('stored');
+    time.tick();
+    expect(reads.readArrived(time.now())).toBe('show');
+  });
+
+  it('asks for a read again when one was dropped and the edits are done without a new one', () => {
+    const time = clock();
+    const reads = new ViewReads(time.now);
+    reads.editStarted();
+    time.tick();
+    expect(reads.readArrived(time.now())).toBe('drop');
+    expect(reads.needsRead()).toBe(false);
+    reads.editEnded('unchanged');
+    expect(reads.needsRead()).toBe(true);
+    time.tick();
+    expect(reads.readArrived(time.now())).toBe('show');
+    expect(reads.needsRead()).toBe(false);
+  });
+
+  it('a refusal after a stored edit counts as an answer: the read before it is not shown', () => {
+    const time = clock();
+    const reads = new ViewReads(time.now);
+    reads.editStarted(); // edit 1
+    time.tick();
+    const readAfterFirst = time.now();
+    reads.editStarted(); // edit 2, built on edit 1
+    reads.editEnded('stored'); // edit 1
+    time.tick();
+    reads.editEnded('refused'); // edit 2
+    time.tick();
+    expect(reads.readArrived(readAfterFirst)).toBe('drop');
+    expect(reads.needsRead()).toBe(true);
+    expect(reads.isBlocked()).toBe(false);
+    expect(reads.readArrived(time.now())).toBe('show');
+  });
+
+  it('a dropped edit is no answer: a read from before the refusal stays stale, one after it shows', () => {
+    const time = clock();
+    const reads = new ViewReads(time.now);
+    reads.editStarted(); // edit 1, refused below
+    reads.editStarted(); // edit 2, waiting behind it
+    time.tick();
+    const beforeRefusal = time.now();
+    time.tick();
+    reads.editEnded('refused');
+    reads.editEnded('dropped');
+    time.tick();
+    expect(reads.readArrived(beforeRefusal)).toBe('drop');
+    expect(reads.readArrived(time.now())).toBe('show');
+  });
+
+  it('blocks the view after an outcome that is not known until a read from after it is shown', () => {
+    const time = clock();
+    const reads = new ViewReads(time.now);
+    reads.editStarted();
+    time.tick();
+    const tooEarly = time.now();
+    time.tick();
+    reads.editEnded('unknown');
+    expect(reads.isBlocked()).toBe(true);
+    expect(reads.readArrived(tooEarly)).toBe('drop');
+    expect(reads.isBlocked()).toBe(true);
+    expect(reads.readFailed(undefined)).toBe('retry');
+    expect(reads.readFailed(503)).toBe('retry');
+    // The session or the access is the workbench's matter: no asking again, the view stays blocked.
+    expect(reads.readFailed(403)).toBe('none');
+    expect(reads.readFailed(401)).toBe('none');
+    expect(reads.isBlocked()).toBe(true);
+    time.tick();
+    expect(reads.readArrived(time.now())).toBe('show');
+    expect(reads.isBlocked()).toBe(false);
+    expect(reads.readFailed(503)).toBe('none');
+  });
+
+  it('a view that the edit itself deleted ends the recovery', () => {
+    const time = clock();
+    const reads = new ViewReads(time.now);
+    reads.editStarted();
+    reads.editEnded('unknown');
+    expect(reads.readFailed(404)).toBe('gone');
+    expect(reads.isBlocked()).toBe(false);
+  });
+});
+
+describe('outcomeOf', () => {
+  it('knows a refusal by its code, whatever the status', () => {
+    expect(outcomeOf(new AppApiError(409, 'changed', 'ConflictingChange'))).toBe('refused');
+    expect(outcomeOf(new AppApiError(400, 'rule', 'InvalidConnection'))).toBe('refused');
+    expect(outcomeOf(new AppApiError(507, 'full', 'DatasetFull'))).toBe('refused');
+    expect(outcomeOf(new AppApiError(500, 'refused', 'StorageRejected'))).toBe('refused');
+    expect(outcomeOf(new AppApiError(503, 'off', 'WritesDisabled'))).toBe('refused');
+    expect(outcomeOf(new AppApiError(401, 'sign in', 'Unauthenticated'))).toBe('refused');
+    expect(outcomeOf(new AppApiError(403, 'no', 'Forbidden'))).toBe('refused');
+    expect(outcomeOf(new AppApiError(400, 'schema', 'InvalidRequest'))).toBe('refused');
+    expect(outcomeOf(new AppApiError(403, 'change it', 'PasswordChangeRequired'))).toBe('refused');
+    expect(outcomeOf(new AppApiError(403, 'origin', 'CrossOrigin'))).toBe('refused');
+    expect(outcomeOf(new AppApiError(404, 'route', 'UndeclaredRoute'))).toBe('refused');
+  });
+
+  it('counts what may follow a stored commit as not known', () => {
+    expect(outcomeOf(new AppApiError(503, 'lost', 'StorageUnavailable'))).toBe('unknown');
+    expect(outcomeOf(new AppApiError(502, 'Bad Gateway'))).toBe('unknown');
+    expect(outcomeOf(new AppApiError(500, 'new', 'SomethingNew'))).toBe('unknown');
+    expect(outcomeOf(new TypeError('Failed to fetch'))).toBe('unknown');
+    expect(outcomeOf('?')).toBe('unknown');
+  });
+
+  it('knows a dropped edit', () => {
+    expect(outcomeOf(new DroppedEdit('Move/Resize'))).toBe('dropped');
+  });
+
+  it('keeps StorageUnavailable off the list of refusals', () => {
+    expect(REFUSAL_CODES.has('StorageUnavailable')).toBe(false);
+    expect(REFUSAL_CODES.has('ConflictingChange')).toBe(true);
+  });
+});

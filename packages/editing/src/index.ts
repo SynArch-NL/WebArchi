@@ -18,3 +18,4 @@ export * from './text.ts';
 export * from './tree-drop.ts';
 export * from './tree-filter.ts';
 export * from './validator.ts';
+export * from './view-reads.ts';

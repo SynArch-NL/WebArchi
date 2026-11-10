@@ -10,7 +10,10 @@
 // Unlike Archi's, this stack meets other users: an undo or redo that the app-api refuses, such as
 // for an object that someone else changed since, leaves the history, because the state it would
 // restore no longer fits. The edits of one stack run one after another, in the order they come,
-// so that an undo right after an edit applies to that edit.
+// so that an undo right after an edit applies to that edit. An edit may name a group, such as the
+// view it was made in: when an edit of a group is refused, the edits of that group that still wait
+// were made on a state that never existed, and the owner drops them (`drop`); each of them then
+// rejects with `DroppedEdit` instead of reaching the app-api (performance plan, phase B).
 
 /** What the app-api answers to an operation, as far as the stack needs it. */
 export interface Applied<Operation> {
@@ -23,10 +26,14 @@ export interface Applied<Operation> {
 /** What sends an operation: a new edit, or the undo or redo of one in the history. */
 export type Step = 'run' | 'undo' | 'redo';
 
-/** Sends an operation to the app-api. */
+/**
+ * Sends an operation to the app-api. `group` is the group of a new edit, so that the executor can
+ * drop the edits of the group that wait when this one fails, before the next one starts.
+ */
 export type Executor<Operation, Result extends Applied<Operation>> = (
   operation: Operation,
   step: Step,
+  group: string | undefined,
 ) => Promise<Result>;
 
 /**
@@ -73,6 +80,24 @@ export class HistoryStepFailed extends Error {
   }
 }
 
+/** An edit that was dropped while it waited, because an edit of its group before it was refused. */
+export class DroppedEdit extends Error {
+  override readonly name = 'DroppedEdit';
+  readonly label: string;
+
+  constructor(label: string) {
+    super(`${label} was dropped: an edit before it was not made`);
+    this.label = label;
+  }
+}
+
+/** An edit that waits its turn, with the group it belongs to. */
+interface Waiting {
+  readonly label: string;
+  readonly group: string | undefined;
+  dropped: boolean;
+}
+
 const EMPTY: StackState = {
   undo: undefined,
   redo: undefined,
@@ -86,6 +111,7 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
   private readonly undos: Entry<Operation, Result>[] = [];
   private readonly redos: Entry<Operation, Result>[] = [];
   private readonly listeners = new Set<() => void>();
+  private readonly waiting: Waiting[] = [];
   private pending = 0;
   private tail: Promise<unknown> = Promise.resolve();
   private state: StackState = EMPTY;
@@ -106,17 +132,42 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
 
   /**
    * Applies an edit and keeps it under its label. Rejects with the app-api's error when the edit
-   * is refused; nothing is kept then.
+   * is refused, or with `DroppedEdit` when `drop` took it out while it waited; nothing is kept
+   * then. `group` names what the edit belongs to, for `drop`.
    */
-  run(label: string, operation: Operation, hooks?: CommandHooks<Result>): Promise<Result> {
-    return this.queue(async () => {
-      const result = await this.execute(operation, 'run');
-      if (result.changed) {
-        this.undos.push({ label, reverse: result.inverse, hooks });
-        this.redos.length = 0;
+  run(
+    label: string,
+    operation: Operation,
+    hooks?: CommandHooks<Result>,
+    group?: string,
+  ): Promise<Result> {
+    return this.queue(
+      async () => {
+        const result = await this.execute(operation, 'run', group);
+        if (result.changed) {
+          this.undos.push({ label, reverse: result.inverse, hooks });
+          this.redos.length = 0;
+        }
+        return result;
+      },
+      { label, group },
+    );
+  }
+
+  /**
+   * Drops the edits of a group that still wait their turn: each rejects with `DroppedEdit` when
+   * its turn comes, without reaching the app-api. The edit under way is not affected. Answers how
+   * many were dropped.
+   */
+  drop(group: string): number {
+    let dropped = 0;
+    for (const entry of this.waiting) {
+      if (entry.group === group && !entry.dropped) {
+        entry.dropped = true;
+        dropped += 1;
       }
-      return result;
-    });
+    }
+    return dropped;
   }
 
   /**
@@ -125,12 +176,18 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
    * history.
    */
   undo(): Promise<Result | undefined> {
-    return this.queue(() => this.step(this.undos, this.redos, 'undo'));
+    return this.queue(() => this.step(this.undos, this.redos, 'undo'), {
+      label: 'undo',
+      group: undefined,
+    });
   }
 
   /** Redoes the last undone edit, as `undo` undoes. */
   redo(): Promise<Result | undefined> {
-    return this.queue(() => this.step(this.redos, this.undos, 'redo'));
+    return this.queue(() => this.step(this.redos, this.undos, 'redo'), {
+      label: 'redo',
+      group: undefined,
+    });
   }
 
   /** Forgets the history, as Archi does when a model closes. */
@@ -151,7 +208,7 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
     }
     let result: Result;
     try {
-      result = await this.execute(entry.reverse, step);
+      result = await this.execute(entry.reverse, step, undefined);
     } catch (error: unknown) {
       throw new HistoryStepFailed(step, entry.label, error);
     }
@@ -171,10 +228,24 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
   }
 
   /** Runs a task after the ones before it, and publishes the state around it. */
-  private queue<T>(task: () => Promise<T>): Promise<T> {
+  private queue<T>(
+    task: () => Promise<T>,
+    { label, group }: { readonly label: string; readonly group: string | undefined },
+  ): Promise<T> {
+    const entry: Waiting = { label, group, dropped: false };
+    this.waiting.push(entry);
     this.pending += 1;
     this.publish();
-    const run = this.tail.then(task);
+    const run = this.tail.then(() => {
+      const index = this.waiting.indexOf(entry);
+      if (index >= 0) {
+        this.waiting.splice(index, 1);
+      }
+      if (entry.dropped) {
+        throw new DroppedEdit(label);
+      }
+      return task();
+    });
     this.tail = run.catch(() => undefined);
     return run.finally(() => {
       this.pending -= 1;
