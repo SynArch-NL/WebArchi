@@ -5,7 +5,7 @@
 ## Setup
 
 - **The stack:** `webarchi-smoke`, rebuilt from clean in one stack session, with HealthyData `main` `5cd8efb` and the app-api and web of pull request #104 (the content of `main` at `fbbc15a`).
-- **The machine:** the development server (8 cores, 16 threads), the machine of the analysis. Its times are a lower bound for an installation on a slower host or behind a network.
+- **The machine:** the one of the analysis ([performance-plan.md](../performance-plan.md), section 2). Its times are a lower bound for an installation on a slower host or behind a network.
 - **The browser:** Chromium through Playwright, 1440 by 900, the admin's session, HTTP/2 to nginx.
 - **The dataset:** the demo model, the model of 500 objects, and a copy of Archisurance per scenario; no extra copies and no delay (`MEASURE_EXTRA_COPIES` and `MEASURE_DELAY_MS` unset).
 - **Three runs** on 2026-11-10, one per commit of the pull request; the third, with the commit that times the redraw, is the one reported. The other two agree within 20 ms on every number.
