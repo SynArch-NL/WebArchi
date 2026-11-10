@@ -8,7 +8,8 @@
     "typecheck": "tsc -b",
     "test:gui": "playwright test",
     "compare:archi": "playwright test -c playwright.compare.config.ts",
-    "measure:view": "playwright test -c playwright.measure.config.ts"
+    "measure:view": "playwright test -c playwright.measure.config.ts view-open",
+    "measure:drag": "playwright test -c playwright.measure.config.ts drag"
   },
   "devDependencies": {
     "@playwright/test": "~1.63.0",
