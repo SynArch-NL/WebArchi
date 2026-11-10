@@ -112,6 +112,9 @@ describe('ViewReads', () => {
     expect(reads.isBlocked()).toBe(true);
     expect(reads.readFailed(undefined)).toBe('retry');
     expect(reads.readFailed(503)).toBe('retry');
+    // The session or the access is the workbench's matter: no asking again, the view stays blocked.
+    expect(reads.readFailed(403)).toBe('none');
+    expect(reads.readFailed(401)).toBe('none');
     expect(reads.isBlocked()).toBe(true);
     time.tick();
     expect(reads.readArrived(time.now())).toBe('show');
@@ -139,6 +142,9 @@ describe('outcomeOf', () => {
     expect(outcomeOf(new AppApiError(401, 'sign in', 'Unauthenticated'))).toBe('refused');
     expect(outcomeOf(new AppApiError(403, 'no', 'Forbidden'))).toBe('refused');
     expect(outcomeOf(new AppApiError(400, 'schema', 'InvalidRequest'))).toBe('refused');
+    expect(outcomeOf(new AppApiError(403, 'change it', 'PasswordChangeRequired'))).toBe('refused');
+    expect(outcomeOf(new AppApiError(403, 'origin', 'CrossOrigin'))).toBe('refused');
+    expect(outcomeOf(new AppApiError(404, 'route', 'UndeclaredRoute'))).toBe('refused');
   });
 
   it('counts what may follow a stored commit as not known', () => {

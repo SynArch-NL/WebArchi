@@ -564,16 +564,28 @@ function ViewEditor({
   const generation = useRef(0);
   /** The preparations of edits that wait their turn, not handed over yet. */
   const preparing = useRef(0);
-  /** One edit under its guard: whether it was handed over, and whether its guard ended. */
+  /**
+   * One edit under its guard: the generation it belongs to, whether it was handed over to the
+   * command stack, and whether its guard ended.
+   */
   interface Guard {
+    readonly generation: number;
     handedOver: boolean;
     ended: boolean;
   }
+  /** The guard's edit leaves the preparations: handed over, or ended without being handed over. */
+  const handOver = (guard: Guard) => {
+    if (!guard.handedOver) {
+      guard.handedOver = true;
+      preparing.current -= 1;
+    }
+  };
   const endGuard = (guard: Guard, outcome: EditOutcome) => {
     if (guard.ended) {
       return;
     }
     guard.ended = true;
+    handOver(guard);
     // The answer came before the reads it set off began; a dropped edit has no answer.
     reads.current.editEnded(
       outcome,
@@ -594,9 +606,9 @@ function ViewEditor({
   };
   /**
    * Drops the edits of the view that wait behind a refused one, or one whose outcome is not
-   * known: the preparations not handed over yet; the edits in the command stack's queue left it
-   * with the failure (`takeDropped`). They were made on a scene that holds the refused edit
-   * (decision 10 of the performance plan). Answers how many.
+   * known: the preparations not handed over yet, also one whose ARM question is open; the edits
+   * in the command stack's queue left it with the failure (`takeDropped`). They were made on a
+   * scene that holds the refused edit (decision 10 of the performance plan). Answers how many.
    */
   const dropWaiting = (): number => {
     generation.current += 1;
@@ -619,7 +631,13 @@ function ViewEditor({
     revert?: { readonly before: Scene },
     refused?: (error: unknown) => boolean,
   ): Promise<OperationResult | undefined> => {
-    guard.handedOver = true;
+    // A preparation that outlived a refusal, or that ends while the view takes no change, hands
+    // nothing over: its edit was made on a scene that the model never got.
+    if (guard.generation !== generation.current || reads.current.isBlocked()) {
+      endGuard(guard, 'dropped');
+      return Promise.resolve(undefined);
+    }
+    handOver(guard);
     return editing
       .run(
         label,
@@ -640,7 +658,12 @@ function ViewEditor({
               current.update(revert.before);
               shown.current = revert.before;
             }
-            invalidateModel(queries, modelId);
+            // The view is read again: everything by the editing context for a conflict, a
+            // missing object, and no access; the view alone for the other refusals.
+            const status = error instanceof AppApiError ? error.status : undefined;
+            if (status !== 409 && status !== 404 && status !== 403) {
+              void readAgain(queries, { queryKey: queryKeys.view(modelId, viewId) });
+            }
           } else {
             current?.setFrozen(true);
           }
@@ -667,14 +690,12 @@ function ViewEditor({
       skipped?.();
       return;
     }
-    const started = generation.current;
-    const guard: Guard = { handedOver: false, ended: false };
+    const guard: Guard = { generation: generation.current, handedOver: false, ended: false };
     reads.current.editStarted();
     preparing.current += 1;
     order.current = order.current
       .then(async () => {
-        preparing.current -= 1;
-        if (started !== generation.current) {
+        if (guard.generation !== generation.current) {
           endGuard(guard, 'dropped');
           skipped?.();
           return;
@@ -1187,8 +1208,19 @@ function ViewEditor({
       return;
     }
     guardedInOrder(async (guard) => {
-      // ARM for what the move nested in an element's object, in the same edit.
-      const all = [...operations, ...(await armOfMoves(changed, moves))];
+      // ARM for what the move nested in an element's object, in the same edit. A preparation that
+      // fails makes no edit: the gesture goes back to where it started, and the failure shows.
+      let all: Operation[];
+      try {
+        all = [...operations, ...(await armOfMoves(changed, moves))];
+      } catch (error: unknown) {
+        editing.report(label, error);
+        if (shown.current === changed) {
+          diagram.current?.update(before);
+          shown.current = before;
+        }
+        return;
+      }
       const operation: Operation =
         all.length === 1
           ? single
@@ -2546,8 +2578,13 @@ function ViewEditor({
    */
   const onSceneShown = (taken: Scene) => {
     shown.current = taken;
-    shownRead.current = taken;
-    shownVersions.current = versionsOfScene.current.get(taken);
+    // The scene a refused gesture started from is an edited scene, not a read: the versions stay
+    // those of the last read, moved on by the client's own edits (ADR-0014).
+    const versions = versionsOfScene.current.get(taken);
+    if (versions !== undefined) {
+      shownRead.current = taken;
+      shownVersions.current = versions;
+    }
     selectCreated(taken);
   };
   /** Selects the new objects that wait for a scene that holds them, and edits a new one's name. */
@@ -2587,13 +2624,12 @@ function ViewEditor({
         [viewId]: content.data.version,
       });
     }
-    readScene.current = scene;
     const current = diagram.current;
     // The read is shown only when no edit of the view is under way and it began after the last
     // answer (ADR-0008, performance plan phase B); a read that came too early is dropped, as a
-    // newer one follows. The first read has no start to compare. A read whose answer equals the
-    // one before gives the same scene, which is shown again all the same: the engine may hold an
-    // edit's scene that the model never got.
+    // newer one follows, and is no read to go back to either. The first read has no start to
+    // compare. A read whose answer equals the one before gives the same scene, which is shown
+    // again all the same: the engine may hold an edit's scene that the model never got.
     const wasBlocked = reads.current.isBlocked();
     if (reads.current.readArrived(viewReadStartOf(modelId, viewId)) === 'drop') {
       // Dropped with no edit under way: no read follows by itself, so one is asked for.
@@ -2602,6 +2638,8 @@ function ViewEditor({
       }
       return;
     }
+    readScene.current = scene;
+    retries.current = 0;
     if (current !== undefined) {
       if (wasBlocked) {
         // The read after an edit whose outcome was not known: the view takes changes again.
@@ -2679,6 +2717,8 @@ function ViewEditor({
   // phase B).
   const contentError = content.isError ? content.error : undefined;
   const refetchContent = content.refetch;
+  /** The reads asked for again since the last one shown, for the growing wait between them. */
+  const retries = useRef(0);
   useEffect(() => {
     if (contentError === undefined) {
       return undefined;
@@ -2686,18 +2726,24 @@ function ViewEditor({
     const status = contentError instanceof AppApiError ? contentError.status : undefined;
     const decision = reads.current.readFailed(status);
     if (decision === 'gone') {
+      editing.notice(t('editing.viewGone'));
       latest.current.workbench.closeViews([viewId]);
       return undefined;
     }
     if (decision !== 'retry') {
       return undefined;
     }
+    // After a second, then twice as long each time, up to half a minute.
+    const wait = Math.min(30_000, 1000 * 2 ** retries.current);
+    retries.current += 1;
     const timer = setTimeout(() => {
       void refetchContent();
-    }, 1000);
+    }, wait);
     return () => {
       clearTimeout(timer);
     };
+    // The editing context and the texts are stable for the view's life.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contentError, refetchContent, viewId]);
   useEffect(() => {
     diagram.current?.setMode(modeOf(tool));

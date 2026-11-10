@@ -76,10 +76,13 @@ export const REFUSAL_CODES: ReadonlySet<string> = new Set([
   // Before the operation runs (apps/app-api/src/app.ts, access/).
   'Unauthenticated',
   'Forbidden',
+  'CrossOrigin',
+  'PasswordChangeRequired',
   'InvalidRequest',
   'RequestBodyTooLarge',
   'UnsupportedMediaType',
   'NotFound',
+  'UndeclaredRoute',
 ]);
 
 /** How an edit that did not succeed ended: refused, dropped behind another, or not known. */
@@ -153,7 +156,12 @@ export class ViewReads {
     return 'show';
   }
 
-  /** A read of the view failed with this status, or without one for no answer. */
+  /**
+   * A read of the view failed with this status, or without one for no answer. While the view
+   * waits for a fresh read: a `404` ends the wait, the view is gone; a `401` or `403` is not
+   * asked again, as the session or the access is what the workbench has to deal with; anything
+   * else is asked again.
+   */
   readFailed(status: number | undefined): FailedReadDecision {
     if (this.blockedSince === undefined) {
       return 'none';
@@ -161,6 +169,9 @@ export class ViewReads {
     if (status === 404) {
       this.blockedSince = undefined;
       return 'gone';
+    }
+    if (status === 401 || status === 403) {
+      return 'none';
     }
     return 'retry';
   }

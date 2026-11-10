@@ -213,7 +213,7 @@ export function EditingProvider({
         if (
           needsRereading(error) ||
           (error instanceof AppApiError && error.status === 403) ||
-          (!(error instanceof DroppedEdit) && outcomeUnknown(error))
+          outcomeUnknown(error)
         ) {
           reread();
         }
