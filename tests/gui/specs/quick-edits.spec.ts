@@ -77,10 +77,6 @@ class Holds {
     this.holding.add(kind);
   }
 
-  pass(kind: Kind): void {
-    this.holding.delete(kind);
-  }
-
   /** The next write is refused as a conflict, after a moment, without reaching the app-api. */
   refuseNextWrite(): void {
     this.refuse = async (route) => {

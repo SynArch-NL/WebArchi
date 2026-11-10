@@ -75,6 +75,8 @@ declare global {
       pending: number;
       samples: [number, string, string][];
       pointer: ['down' | 'up', number][];
+      /** Grows with every `instrument`; the sampling loop of an earlier one ends. */
+      run: number;
       stop: boolean;
     };
   }
@@ -92,7 +94,20 @@ async function prepare(page: Page): Promise<void> {
     });
   }
   await page.addInitScript(() => {
-    window.__measure = { pending: 0, samples: [], pointer: [], stop: true };
+    const state: NonNullable<Window['__measure']> = {
+      pending: 0,
+      samples: [],
+      pointer: [],
+      run: 0,
+      stop: true,
+    };
+    window.__measure = state;
+    window.addEventListener(
+      'pointerdown',
+      () => state.pointer.push(['down', performance.now()]),
+      true,
+    );
+    window.addEventListener('pointerup', () => state.pointer.push(['up', performance.now()]), true);
     const original = window.fetch.bind(window);
     window.fetch = async (...args: Parameters<typeof fetch>) => {
       const state = window.__measure;
@@ -134,9 +149,11 @@ async function instrument(page: Page, viewId: string, ids: readonly string[]): P
       state.samples = [];
       state.pointer = [];
       state.stop = false;
+      state.run += 1;
+      const run = state.run;
       const last = new Map<string, string>();
       const tick = () => {
-        if (state.stop) {
+        if (state.stop || state.run !== run) {
           return;
         }
         const now = performance.now();
@@ -151,10 +168,6 @@ async function instrument(page: Page, viewId: string, ids: readonly string[]): P
         requestAnimationFrame(tick);
       };
       tick();
-      const down = () => state.pointer.push(['down', performance.now()]);
-      const up = () => state.pointer.push(['up', performance.now()]);
-      window.addEventListener('pointerdown', down, true);
-      window.addEventListener('pointerup', up, true);
     },
     { view: viewId, watched: ids },
   );
@@ -230,6 +243,15 @@ const median = (values: readonly number[]) => {
 };
 const round = (value: number) => Math.round(value);
 const xOf = (transform: string) => Number(/translate\(([-\d.]+)/.exec(transform)?.[1]);
+/** The transform of an object's node as it is now, without waiting for the node: 'none' when gone. */
+const placeOf = (page: Page, viewId: string, id: string) =>
+  page.evaluate(
+    ({ view, object }) =>
+      document
+        .querySelector(`[data-view="${view}"] g[data-id="${object}"]`)
+        ?.getAttribute('transform') ?? 'none',
+    { view: viewId, object: id },
+  );
 const isOperation = (resource: Resource) => resource.url.endsWith('/operations');
 const isViewRead = (resource: Resource) => /\/views\/[^/]+$/.test(resource.url);
 
@@ -444,7 +466,7 @@ test.describe('a copy of Archisurance, its Layered View', () => {
       for (let drag = 0; drag < 5; drag++) {
         // The user presses where the object was dropped last.
         await dragBy(page, { x: centre.x + STEP * drag, y: centre.y }, STEP, 0);
-        drops.push((await client.getAttribute('transform').catch(() => null)) ?? 'none');
+        drops.push(await placeOf(page, LAYERED, id));
         await page.waitForTimeout(pause);
       }
       await settle(page);
