@@ -32,6 +32,6 @@ Not performed: a preview rollout for this change, as nothing that the preview ru
 ## Limitations and follow-up
 
 - The flows hold answers, so they prove the fault at any speed; the measurement's S2 shows it only when the timing of the machine lets the read arrive between two drags.
-- The plan's A1 also names a first `docs/measurements/` report; the numbers of 2026-11-06 are in the plan's sections 2 and 3, and the report comes with the preview's baseline (#68) and the budgets (#70).
+- The plan's A1 also names a first `docs/measurements/` report: `measurements/performance-drag.md`, added at the user's question of 2026-11-10 (the fourth commit of the pull request); the raw results stay in `test-results/measurements/`, outside Git, as those of the other measurements do.
 - The flows pass only after #69; until then they are expected failures in the GUI suite.
 - The plan's A2 names more flows than the issue: a drag that waits behind a refused edit, a read during ARM's dialog, and an outcome that is not known, with a drag while the read after it is held or fails. They guard what #69 defines and are issue #107, built with or right after #69.

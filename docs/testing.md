@@ -609,7 +609,7 @@ Options: `MEASURE_EXTRA_COPIES=5` imports that many more copies of Archisurance 
 pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm measure:drag'
 ```
 
-It runs in a real browser on the development machine, not in CI. The numbers of 2026-11-06 are in [performance-plan.md](performance-plan.md), sections 2 and 3.
+It runs in a real browser on the development machine, not in CI. Keep the result in [measurements/performance-drag.md](measurements/performance-drag.md); the numbers of the analysis of 2026-11-06 are in [performance-plan.md](performance-plan.md), sections 2 and 3.
 
 ## CI
 
