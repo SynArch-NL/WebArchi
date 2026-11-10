@@ -308,16 +308,31 @@ export const folderLabelPreviewQuery = (modelId: string, folderId: string, expre
       ),
   });
 
+/** When the latest completed read of each view began, on the page's clock (ADR-0008). */
+const viewReadStarts = new Map<string, number>();
+
+/**
+ * When the latest completed read of a view began, for the editor, which shows a read only when it
+ * began after the view's last own edit was answered; nothing before the first read. By the view
+ * and not by the answer, as an answer that equals the one before keeps the earlier object.
+ */
+export const viewReadStartOf = (modelId: string, viewId: string): number | undefined =>
+  viewReadStarts.get(`${modelId}\n${viewId}`);
+
 export const viewQuery = (modelId: string, viewId: string) =>
   queryOptions({
     queryKey: queryKeys.view(modelId, viewId),
-    queryFn: ({ signal }) =>
-      expectData(
+    queryFn: async ({ signal }) => {
+      const started = performance.now();
+      const answer = await expectData(
         api.GET('/api/models/{modelId}/views/{viewId}', {
           params: { path: { modelId, viewId } },
           signal,
         }),
-      ),
+      );
+      viewReadStarts.set(`${modelId}\n${viewId}`, started);
+      return answer;
+    },
   });
 
 /**

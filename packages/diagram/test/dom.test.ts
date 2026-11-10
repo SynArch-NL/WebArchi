@@ -184,6 +184,42 @@ describe('the DOM of the own engine', () => {
     expect(changes[0]?.objects[0]?.bounds).toEqual(at(20, 11, 300, 200));
   });
 
+  it('frozen, it takes no drag and no move by the keys, and a press still selects', () => {
+    const changes: Scene[] = [];
+    const { diagram, objects } = mount(scene, changes);
+    const before = objects?.children[0]?.getAttribute('transform');
+    diagram.setFrozen(true);
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    fire(diagram.svg, 'pointerup', 260, 190);
+    expect(objects?.children[0]?.getAttribute('transform')).toBe(before);
+    expect(changes).toHaveLength(0);
+    expect(diagram.selection().ids).toEqual(['a']);
+    diagram.nudge(10, 0);
+    diagram.flush();
+    expect(objects?.children[0]?.getAttribute('transform')).toBe(before);
+    expect(changes).toHaveLength(0);
+    // Thawed, a drag changes the scene again.
+    diagram.setFrozen(false);
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    fire(diagram.svg, 'pointerup', 260, 190);
+    expect(changes).toHaveLength(1);
+  });
+
+  it('freezing ends a drag under way without its result', () => {
+    const changes: Scene[] = [];
+    const { diagram, objects } = mount(scene, changes);
+    const before = objects?.children[0]?.getAttribute('transform');
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    expect(objects?.children[0]?.getAttribute('transform')).not.toBe(before);
+    diagram.setFrozen(true);
+    expect(objects?.children[0]?.getAttribute('transform')).toBe(before);
+    fire(diagram.svg, 'pointerup', 260, 190);
+    expect(changes).toHaveLength(0);
+  });
+
   it('draws a connection to a connection by a drag, with feedback on the way', () => {
     const changes: Scene[] = [];
     const connected: (ConnectionDrawn | undefined)[] = [];

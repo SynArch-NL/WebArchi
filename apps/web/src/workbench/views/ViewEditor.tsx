@@ -100,7 +100,12 @@ import {
   setPainterSource,
   usePainterSource,
 } from './formatPainter.ts';
-import type { Operation, ViewContent } from '@webarchi/app-api-client';
+import {
+  AppApiError,
+  type Operation,
+  type OperationResult,
+  type ViewContent,
+} from '@webarchi/app-api-client';
 import {
   DEFAULT_GRID,
   mountDiagram,
@@ -136,13 +141,16 @@ import {
   matchedBounds,
   matrixOf,
   nameText,
+  outcomeOf,
   pasteOf,
   reordered,
   TREE_DRAG_FORMAT,
+  ViewReads,
   type Alignment,
   type ArmInput,
   type ArmObject,
   type ArmPlan,
+  type EditOutcome,
   type KnownRelationship,
   type LabelEdit,
   type Match,
@@ -182,6 +190,8 @@ import {
   conceptQuery,
   metamodelQuery,
   modelQuery,
+  queryKeys,
+  readAgain,
   readSnapshot,
   readView,
   relationsQuery,
@@ -189,6 +199,7 @@ import {
   uncancelled,
   viewImagesQuery,
   viewQuery,
+  viewReadStartOf,
 } from '../../api/queries.ts';
 import { invalidateModel, useEditing } from '../../editing/EditingContext.tsx';
 import { applyOperation, OperationFailure } from '../../editing/operations.ts';
@@ -533,20 +544,169 @@ function ViewEditor({
   const [chosenRelationship, setChosenRelationship] = useState<string | undefined>(undefined);
   /**
    * The edits of the view in the order of the gestures and actions that made them: an edit that
-   * waits for ARM's reads or its dialog first (`inOrder`) holds back the edits after it, which
-   * would otherwise overtake it and meet its change as a conflict. The command stack runs the
-   * edits in the order they reach it.
+   * waits for ARM's reads or its dialog first (`guardedInOrder`) holds back the edits after it,
+   * which would otherwise overtake it and meet its change as a conflict. The command stack runs
+   * the edits in the order they reach it.
    */
   const order = useRef<Promise<unknown>>(Promise.resolve());
-  const runEdit = (...args: Parameters<typeof editing.run>): ReturnType<typeof editing.run> => {
-    const result = order.current.then(() => editing.run(...args));
-    order.current = result.catch(() => undefined);
-    return result;
+  /**
+   * The reads of this view against its own edits (ADR-0008, performance plan phase B): every edit
+   * of the view is guarded from the end of its gesture, or the action that asked for it, until
+   * its answer; a read that arrives meanwhile, or that began before the last answer, is not shown.
+   */
+  const reads = useRef(new ViewReads());
+  /** The group of this view's edits in the command stack, for dropping the ones that wait. */
+  const editGroup = `view:${viewId}`;
+  /**
+   * Grows when the edits of the view that wait are dropped, after one was refused or its outcome
+   * is not known: a preparation of an earlier generation does not hand its edit over.
+   */
+  const generation = useRef(0);
+  /** The preparations of edits that wait their turn, not handed over yet. */
+  const preparing = useRef(0);
+  /** One edit under its guard: whether it was handed over, and whether its guard ended. */
+  interface Guard {
+    handedOver: boolean;
+    ended: boolean;
+  }
+  const endGuard = (guard: Guard, outcome: EditOutcome) => {
+    if (guard.ended) {
+      return;
+    }
+    guard.ended = true;
+    // The answer came before the reads it set off began; a dropped edit has no answer.
+    reads.current.editEnded(
+      outcome,
+      outcome === 'dropped' ? undefined : editing.lastAnswerAt(editGroup),
+    );
+    // A read was dropped while the edits were under way, and none follows by itself.
+    if (reads.current.needsRead()) {
+      void readAgain(queries, { queryKey: queryKeys.view(modelId, viewId) });
+    }
   };
-  /** Prepares an edit in turn: the edits after it wait until it has handed its edit over. */
-  const inOrder = (prepare: () => Promise<void>) => {
-    order.current = order.current.then(prepare).catch(() => undefined);
+  /** Says that the edits of the view behind a refused one were not made, in one message. */
+  const noticeDropped = (count: number) => {
+    if (count === 1) {
+      editing.notice(t('editing.laterDroppedOne'));
+    } else if (count > 1) {
+      editing.notice(t('editing.laterDropped', { count }));
+    }
   };
+  /**
+   * Drops the edits of the view that wait behind a refused one, or one whose outcome is not
+   * known: the preparations not handed over yet; the edits in the command stack's queue left it
+   * with the failure (`takeDropped`). They were made on a scene that holds the refused edit
+   * (decision 10 of the performance plan). Answers how many.
+   */
+  const dropWaiting = (): number => {
+    generation.current += 1;
+    return editing.takeDropped(editGroup) + preparing.current;
+  };
+  /**
+   * Hands an edit of the view over to the command stack, under its guard. A refused edit takes
+   * along what was built on it: the waiting edits are dropped, a gesture under way ends, and the
+   * engine goes back to `revert.before`, the scene the refused gesture started from, which holds
+   * the edits stored before it and nothing after. An edit whose outcome is not known may be
+   * stored: nothing goes back, the waiting edits are dropped all the same, and the view takes no
+   * change until a read that began after this moment is shown (the engine frozen). `refused`
+   * handles a refusal itself; when it answers true, no notice shows.
+   */
+  const send = (
+    guard: Guard,
+    label: string,
+    operation: Operation,
+    hooks?: CommandHooksOf,
+    revert?: { readonly before: Scene },
+    refused?: (error: unknown) => boolean,
+  ): Promise<OperationResult | undefined> => {
+    guard.handedOver = true;
+    return editing
+      .run(
+        label,
+        operation,
+        hooks,
+        (error) => {
+          const outcome = outcomeOf(error);
+          endGuard(guard, outcome);
+          if (outcome === 'dropped') {
+            // The refusal before it said so.
+            return true;
+          }
+          const current = diagram.current;
+          const dropped = dropWaiting();
+          if (outcome === 'refused') {
+            current?.cancel();
+            if (revert !== undefined && current !== undefined) {
+              current.update(revert.before);
+              shown.current = revert.before;
+            }
+            invalidateModel(queries, modelId);
+          } else {
+            current?.setFrozen(true);
+          }
+          const handled = refused?.(error) === true;
+          noticeDropped(dropped);
+          return handled;
+        },
+        editGroup,
+      )
+      .then((result) => {
+        endGuard(guard, result === undefined ? 'dropped' : result.changed ? 'stored' : 'unchanged');
+        return result;
+      });
+  };
+  type CommandHooksOf = NonNullable<Parameters<typeof editing.run>[2]>;
+  /**
+   * Prepares an edit in turn, under its guard from now on: the edits after it wait until it has
+   * handed its edit over (`send`). Nothing starts while the view takes no change; a preparation
+   * that a refusal before it dropped, or that hands nothing over, ends its guard.
+   */
+  const guardedInOrder = (prepare: (guard: Guard) => Promise<void>, skipped?: () => void): void => {
+    if (reads.current.isBlocked()) {
+      editing.notice(t('editing.viewFrozen'));
+      skipped?.();
+      return;
+    }
+    const started = generation.current;
+    const guard: Guard = { handedOver: false, ended: false };
+    reads.current.editStarted();
+    preparing.current += 1;
+    order.current = order.current
+      .then(async () => {
+        preparing.current -= 1;
+        if (started !== generation.current) {
+          endGuard(guard, 'dropped');
+          skipped?.();
+          return;
+        }
+        try {
+          await prepare(guard);
+        } finally {
+          if (!guard.handedOver) {
+            endGuard(guard, 'dropped');
+            skipped?.();
+          }
+        }
+      })
+      .catch(() => undefined);
+  };
+  /** Runs an edit of the view in turn, under its guard; nothing when it was dropped or not started. */
+  const runEdit = (
+    label: string,
+    operation: Operation,
+    hooks?: CommandHooksOf,
+    refused?: (error: unknown) => boolean,
+  ): Promise<OperationResult | undefined> =>
+    new Promise((resolve) => {
+      guardedInOrder(
+        async (guard) => {
+          resolve(await send(guard, label, operation, hooks, undefined, refused));
+        },
+        () => {
+          resolve(undefined);
+        },
+      );
+    });
   /** The ARM dialog, with the answer. */
   const [armQuestion, setArmQuestion] = useState<
     | {
@@ -1026,7 +1186,7 @@ function ViewEditor({
       }
       return;
     }
-    inOrder(async () => {
+    guardedInOrder(async (guard) => {
       // ARM for what the move nested in an element's object, in the same edit.
       const all = [...operations, ...(await armOfMoves(changed, moves))];
       const operation: Operation =
@@ -1036,15 +1196,8 @@ function ViewEditor({
               type: 'compound',
               operations: all as Extract<Operation, { type: 'compound' }>['operations'],
             };
-      void editing.run(label, operation).then((result) => {
-        // Refused or failed (also a 503 or a lost connection), and no later gesture since: the
-        // engine shows the scene as last read again, until a read brings the truth.
-        const current = diagram.current;
-        const confirmed = readScene.current;
-        if (result === undefined && shown.current === changed && current && confirmed) {
-          current.update(confirmed);
-        }
-      });
+      // A refusal takes the gesture back to the scene it started from (`send`).
+      void send(guard, label, operation, undefined, { before });
     });
   };
   const edit = useRef(applyEdit);
@@ -1158,7 +1311,7 @@ function ViewEditor({
     if (used === tool && !keepTool) {
       setTool(SELECT_TOOL);
     }
-    inOrder(async () => {
+    guardedInOrder(async (guard) => {
       // ARM for a new element in an element's object (CreateDiagramArchimateObjectCommand), in
       // the same edit.
       const created = operation.type === 'compound' ? operation.operations[0] : undefined;
@@ -1195,7 +1348,7 @@ function ViewEditor({
       // Archi edits the name of a new object at once (EDIT_NAME_ON_NEW_OBJECT), not of a junction
       // nor of a legend, whose edit part has no direct edit (LegendEditPart).
       pendingEdit.current = elementType !== 'Junction' && !legend;
-      void editing.run(t('editing.labels.createDiagramObject'), all, {
+      void send(guard, t('editing.labels.createDiagramObject'), all, {
         redone: () => {
           pendingSelect.current = [id];
         },
@@ -2118,6 +2271,10 @@ function ViewEditor({
     if (current === undefined || !workbench.canEdit) {
       return;
     }
+    if (reads.current.isBlocked()) {
+      editing.notice(t('editing.viewFrozen'));
+      return;
+    }
     const { concepts: known, view: stored } = latest.current;
     const edit = labelEditOf(current.scene(), id, {
       conceptName: (conceptId) => known.get(conceptId)?.name ?? '',
@@ -2361,7 +2518,7 @@ function ViewEditor({
         return [];
       }
     };
-    inOrder(async () => {
+    guardedInOrder(async (guard) => {
       const nested = await nestedOf();
       const operation: Operation =
         nested.length === 0
@@ -2374,7 +2531,7 @@ function ViewEditor({
               >['operations'],
             };
       pendingSelect.current = plan.objectIds;
-      void editing.run(label, operation, {
+      void send(guard, label, operation, {
         redone: () => {
           pendingSelect.current = plan.objectIds;
         },
@@ -2432,7 +2589,24 @@ function ViewEditor({
     }
     readScene.current = scene;
     const current = diagram.current;
+    // The read is shown only when no edit of the view is under way and it began after the last
+    // answer (ADR-0008, performance plan phase B); a read that came too early is dropped, as a
+    // newer one follows. The first read has no start to compare. A read whose answer equals the
+    // one before gives the same scene, which is shown again all the same: the engine may hold an
+    // edit's scene that the model never got.
+    const wasBlocked = reads.current.isBlocked();
+    if (reads.current.readArrived(viewReadStartOf(modelId, viewId)) === 'drop') {
+      // Dropped with no edit under way: no read follows by itself, so one is asked for.
+      if (reads.current.needsRead()) {
+        void readAgain(queries, { queryKey: queryKeys.view(modelId, viewId) });
+      }
+      return;
+    }
     if (current !== undefined) {
+      if (wasBlocked) {
+        // The read after an edit whose outcome was not known: the view takes changes again.
+        current.setFrozen(false);
+      }
       // Shown at once, or after a gesture under way (sceneShown).
       current.update(scene);
       return;
@@ -2489,9 +2663,10 @@ function ViewEditor({
     shown.current = scene;
     shownRead.current = scene;
     shownVersions.current = versionsOfScene.current.get(scene);
-    // The scene decides; the rest is read through `latest`, `apply`, and `edit`.
+    // The scene and the time of its read decide; the rest is read through `latest`, `apply`, and
+    // `edit`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene]);
+  }, [scene, content.dataUpdatedAt]);
   useEffect(
     () => () => {
       diagram.current?.destroy();
@@ -2499,6 +2674,31 @@ function ViewEditor({
     },
     [],
   );
+  // After an edit whose outcome is not known, the view waits for a fresh read: one that fails is
+  // asked for again; a view that the edit itself deleted ends the recovery (performance plan,
+  // phase B).
+  const contentError = content.isError ? content.error : undefined;
+  const refetchContent = content.refetch;
+  useEffect(() => {
+    if (contentError === undefined) {
+      return undefined;
+    }
+    const status = contentError instanceof AppApiError ? contentError.status : undefined;
+    const decision = reads.current.readFailed(status);
+    if (decision === 'gone') {
+      latest.current.workbench.closeViews([viewId]);
+      return undefined;
+    }
+    if (decision !== 'retry') {
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      void refetchContent();
+    }, 1000);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [contentError, refetchContent, viewId]);
   useEffect(() => {
     diagram.current?.setMode(modeOf(tool));
   }, [tool]);
@@ -2613,12 +2813,21 @@ function ViewEditor({
     storeGrid(grid);
   }, [grid]);
 
-  // The concept or component that the view was opened for: each request selects and shows it.
+  // The concept or component that the view was opened for: each request selects and shows it,
+  // once, when the engine has a scene; a later read does not select it again (performance plan,
+  // B3).
+  const selectedRequest = useRef<number | undefined>(undefined);
   useEffect(() => {
     const current = diagram.current;
-    if (current === undefined || select === undefined) {
+    if (
+      current === undefined ||
+      select === undefined ||
+      scene === undefined ||
+      selectedRequest.current === request
+    ) {
       return;
     }
+    selectedRequest.current = request;
     const figures = figuresOf(current.scene(), select);
     current.select(figures);
     if (figures[0] !== undefined) {

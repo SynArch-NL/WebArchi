@@ -18,12 +18,11 @@ export interface AppApiOptions {
 
 export function createAppApi(options: AppApiOptions = {}): AppApi {
   const doFetch = options.fetch;
+  // Without a base URL, the origin of the page: the web app reaches the app-api through /api.
+  // Read without the DOM's types, as the app-api's tests import this module too.
+  const pageOrigin = (globalThis as { location?: { origin?: string } }).location?.origin ?? '';
   return createClient<paths>({
-    // Without a base URL, the origin of the page: the web app reaches the app-api through /api.
-    baseUrl: (options.baseUrl ?? (typeof location === 'undefined' ? '' : location.origin)).replace(
-      /\/+$/,
-      '',
-    ),
+    baseUrl: (options.baseUrl ?? pageOrigin).replace(/\/+$/, ''),
     // Late binding, so that a test or a mock can replace globalThis.fetch after the client exists.
     fetch: (request) => (doFetch ?? globalThis.fetch)(request),
   });

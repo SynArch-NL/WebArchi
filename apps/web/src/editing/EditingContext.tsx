@@ -8,8 +8,10 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { AppApiError, type Operation, type OperationResult } from '@webarchi/app-api-client';
 import {
   CommandStack,
+  DroppedEdit,
   HistoryStepFailed,
   OwnVersions,
+  outcomeOf,
   type CommandHooks,
   type StackState,
 } from '@webarchi/editing';
@@ -48,7 +50,22 @@ export interface Editing {
     hooks?: CommandHooks<OperationResult>,
     /** Handles a refusal itself; when it answers true, no notice shows. */
     refused?: (error: unknown) => boolean,
+    /** What the edit belongs to, such as the view it was made in, for `drop`. */
+    group?: string,
   ) => Promise<OperationResult | undefined>;
+  /**
+   * How many edits of a group were dropped behind one that failed, since the last call: when an
+   * edit of a group is refused, or its outcome is not known, the edits of the group that still
+   * wait were made on a state that never existed, and leave the queue before the next one starts
+   * (performance plan, phase B, decision 10). The owner of the group says so in one message.
+   */
+  readonly takeDropped: (group: string) => number;
+  /**
+   * When the last edit of a group was answered, on the page's clock, before the reads that the
+   * answer set off began; nothing before the first. A read of the group's view that began earlier
+   * is older than that edit (ADR-0008).
+   */
+  readonly lastAnswerAt: (group: string) => number | undefined;
   readonly undo: () => Promise<void>;
   readonly redo: () => Promise<void>;
   /**
@@ -90,6 +107,14 @@ function needsRereading(error: unknown): boolean {
   return error instanceof OperationFailure && (error.status === 409 || error.status === 404);
 }
 
+/**
+ * Whether the outcome of an edit is not known (no answer, or an answer that may follow a stored
+ * commit), so that everything is read again to show what is stored (performance plan, phase B).
+ */
+function outcomeUnknown(error: unknown): boolean {
+  return outcomeOf(error) === 'unknown';
+}
+
 /** Why an edit was not made, in the words of the catalogue where they are known. */
 function reasonOf(error: unknown, t: TFunction): string {
   if (error instanceof OperationFailure) {
@@ -110,6 +135,12 @@ export function failureText(label: string, error: unknown, t: TFunction): string
       label: error.label,
       reason: reasonOf(error.cause, t),
     });
+  }
+  if (error instanceof DroppedEdit) {
+    return t('editing.dropped', { label });
+  }
+  if (outcomeUnknown(error)) {
+    return t('editing.unknown', { label, reason: reasonOf(error, t) });
   }
   return t(needsRereading(error) ? 'editing.reread' : 'editing.refused', {
     label,
@@ -137,6 +168,10 @@ export function EditingProvider({
   const translate = useRef(t);
   translate.current = t;
 
+  /** The edits dropped behind a failed one, per group, until the group's owner takes the count. */
+  const dropped = useRef(new Map<string, number>());
+  /** When the last edit of each group was answered, before the reads that followed began. */
+  const answered = useRef(new Map<string, number>());
   const [stack] = useState(() => {
     const reread = () => {
       invalidateModel(client, modelId);
@@ -145,10 +180,13 @@ export function EditingProvider({
     // The versions of this client's own edits, so that an edit in a row with another one of the
     // same object, before the panel has read it again, does not meet its own change.
     const own = new OwnVersions();
-    return new CommandStack<Operation, OperationResult>(async (operation, step) => {
+    const stack = new CommandStack<Operation, OperationResult>(async (operation, step, group) => {
       const sent = step === 'run' ? own.rebase(operation) : operation;
       try {
         const result = await applyOperation(modelId, sent);
+        if (group !== undefined) {
+          answered.current.set(group, performance.now());
+        }
         if (step === 'run') {
           own.record(sent, result.versions);
         } else {
@@ -159,14 +197,30 @@ export function EditingProvider({
         }
         return result;
       } catch (error: unknown) {
+        // The edits of the group that wait behind this one leave the queue now, before the next
+        // one starts; the owner of the group hears how many (`takeDropped`).
+        if (group !== undefined) {
+          answered.current.set(group, performance.now());
+          const count = stack.drop(group);
+          if (count > 0) {
+            dropped.current.set(group, (dropped.current.get(group) ?? 0) + count);
+          }
+        }
         // A refused edit that says the model is not as read, or that the user may no longer
-        // change it (ADR-0016), reads the model and its `access` again.
-        if (needsRereading(error) || (error instanceof AppApiError && error.status === 403)) {
+        // change it (ADR-0016), reads the model and its `access` again; so does an edit whose
+        // outcome is not known, which may have been stored. A dropped edit never reached the
+        // app-api.
+        if (
+          needsRereading(error) ||
+          (error instanceof AppApiError && error.status === 403) ||
+          (!(error instanceof DroppedEdit) && outcomeUnknown(error))
+        ) {
           reread();
         }
         throw error;
       }
     });
+    return stack;
   });
   const state = useSyncExternalStore(stack.subscribe, stack.getState);
 
@@ -185,13 +239,14 @@ export function EditingProvider({
       operation: Operation,
       hooks?: CommandHooks<OperationResult>,
       refused?: (error: unknown) => boolean,
+      group?: string,
     ) => {
       if (!canEdit) {
         notify(translate.current('workbench.readOnly'));
         return undefined;
       }
       try {
-        return await stack.run(label, operation, hooks);
+        return await stack.run(label, operation, hooks, group);
       } catch (error: unknown) {
         if (refused?.(error) !== true) {
           notify(failureText(label, error, translate.current));
@@ -218,12 +273,44 @@ export function EditingProvider({
     [notify],
   );
   const settled = useCallback(() => stack.settled(), [stack]);
+  const takeDropped = useCallback((group: string) => {
+    const count = dropped.current.get(group) ?? 0;
+    dropped.current.delete(group);
+    return count;
+  }, []);
+  const lastAnswerAt = useCallback((group: string) => answered.current.get(group), []);
   const undo = useCallback(() => step('undo'), [step]);
   const redo = useCallback(() => step('redo'), [step]);
 
   const value = useMemo(
-    () => ({ state, run, undo, redo, settled, revision, notice: notify, notices, dismiss, report }),
-    [state, run, undo, redo, settled, revision, notify, notices, dismiss, report],
+    () => ({
+      state,
+      run,
+      takeDropped,
+      lastAnswerAt,
+      undo,
+      redo,
+      settled,
+      revision,
+      notice: notify,
+      notices,
+      dismiss,
+      report,
+    }),
+    [
+      state,
+      run,
+      takeDropped,
+      lastAnswerAt,
+      undo,
+      redo,
+      settled,
+      revision,
+      notify,
+      notices,
+      dismiss,
+      report,
+    ],
   );
   return <EditingContext.Provider value={value}>{children}</EditingContext.Provider>;
 }
