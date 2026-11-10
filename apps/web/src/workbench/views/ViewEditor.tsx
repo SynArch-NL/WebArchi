@@ -565,6 +565,13 @@ function ViewEditor({
   /** The preparations of edits that wait their turn, not handed over yet. */
   const preparing = useRef(0);
   /**
+   * Whether the engine went back already for the failure that is being handled, or must not: the
+   * refused gesture itself went back, or the outcome is not known. Otherwise the first dropped
+   * gesture behind a failed edit without a scene of its own (a menu's action) takes the engine
+   * back to where it started, so that its movement does not stay on the screen.
+   */
+  const wentBack = useRef(true);
+  /**
    * One edit under its guard: the generation it belongs to, whether it was handed over to the
    * command stack, and whether its guard ended.
    */
@@ -612,6 +619,7 @@ function ViewEditor({
    */
   const dropWaiting = (): number => {
     generation.current += 1;
+    wentBack.current = false;
     // ARM's question of a preparation that is dropped closes, with no relationship chosen: its
     // edit is not sent, and the guard ends with the preparation instead of with the user.
     const open = armOpen.current;
@@ -654,15 +662,22 @@ function ViewEditor({
         (error) => {
           const outcome = outcomeOf(error);
           endGuard(guard, outcome);
+          const current = diagram.current;
           if (outcome === 'dropped') {
-            // The refusal before it said so.
+            // The refusal before it said so. The first dropped gesture takes the engine back to
+            // where it started when the failed edit had no scene to go back to.
+            if (!wentBack.current && revert !== undefined && current !== undefined) {
+              wentBack.current = true;
+              current.update(revert.before);
+              shown.current = revert.before;
+            }
             return true;
           }
-          const current = diagram.current;
           const dropped = dropWaiting();
           if (outcome === 'refused') {
             current?.cancel();
             if (revert !== undefined && current !== undefined) {
+              wentBack.current = true;
               current.update(revert.before);
               shown.current = revert.before;
             }
@@ -673,6 +688,8 @@ function ViewEditor({
               void readAgain(queries, { queryKey: queryKeys.view(modelId, viewId) });
             }
           } else {
+            // Nothing goes back: the edit may be stored.
+            wentBack.current = true;
             current?.setFrozen(true);
           }
           const handled = refused?.(error) === true;
