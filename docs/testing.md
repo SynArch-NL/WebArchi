@@ -556,6 +556,7 @@ The GUI tests in `tests/gui` (the workspace package `@webarchi/gui-tests`) drive
 - a reader's workbench (`read-only.spec.ts`, iteration 20): a user made for the test, given `reader` on an imported model, signs in, the first time with the mailed code, and opens a view: no palette, no edits in the tree's menu, the name field disabled, and Delete refused with a message; the admin takes the grant away, and the next read sends the reader back to the library with "You no longer have access to Archisurance." (ADR-0016);
 - the session (`session.spec.ts`, iterations 20 and 20c): without the storage state of the other tests, the login by e-mail address in place of the screens with the link to a model kept, a wrong password told, the user's menu in the header with Sign Out (a reload stays at the login); a made user whose first password sign-in goes to the code step, where a wrong code is told and the mailed code signs in and verifies the address, and who must then change the given password before anything else, without the current one, as the session began with the code; and a user without a password who signs in by "E-mail Me a Code Instead", sets a first password without a current one, and signs in with it after (ADR-0016, ADR-0017);
 - the administration of users (`admin-users.spec.ts`, iteration 20): as the admin, "Users..." from the menu to `#/admin/users`; a user made with an address, shown as not verified yet, and a typed password, its level raised in "Edit...", a generated password set and shown once, which the user then uses to sign in with the bearer form, verifying the address with the mailed code, and create a model; "End Sessions", after which the user's token is refused; Delete with the confirmation that names the model, which the admin then owns in the library; "Clean Up Grants" with its count; and a user who signs in for the first time with the code, sees no "Users...", and is refused on the route (ADR-0016);
+- quick edits in a row (`quick-edits.spec.ts`, performance plan A2, issue #67): on a copy of Archisurance, two drags, two resizes, two bendpoint drags, two moves by the keys, and a drag that the app-api refuses after one that it stored, each with the read after the first edit held back by the flow until the second edit is on the screen; the object must end where it was dropped and never move by a read. The flows meet the fault of the plan's section 3.1 until issue #69 is fixed, and are marked with `test.fail`: Playwright expects the failure and reports a flow as failed once it passes, the moment to take the marks off; `QUICK_EDITS_FIXED=1` runs them without the marks;
 - the visual check above.
 
 Before the tests, a global setup checks that the web answers, signs in through the web as the smoke stack's first admin with the cookie form (the session tests start without that storage state and sign in themselves) (`tests/gui/auth.ts`; the credentials of `scripts/lib/app-api-secrets.mjs`, kept equal by its unit test; the codes of the users a test makes come from Mailpit through `tests/gui/mailpit.ts`, whose Mailpit address and mail domain `scripts/lib/mailpit.test.mjs` keeps equal to the scripts') and writes the cookie as the storage state `test-results/gui-auth/admin.json`, which every browser context and the `request` fixture load, and checks that the demo model is stored. A test's own mutation through `request` sends the web's origin (`MUTATION_HEADERS`), as the browser does, because the app-api refuses a cookie mutation from any other origin. The tests import models, as the smoke suite does, so they run against the smoke stack only. A test that edits works on a copy of Archisurance that it imports, never on the demo model; every model that a test imports or creates is deleted again afterwards, so that runs do not pile up models on the stack.
@@ -590,7 +591,25 @@ The comparison is meaningful on Windows with Segoe UI, the font that Archi draws
 pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm measure:view'
 ```
 
-It runs in a real browser on the development machine, not in CI. Keep the result in [measurements/iteration08-view-open.md](measurements/iteration08-view-open.md).
+It runs in a real browser on the development machine, not in CI. Keep the result in [measurements/iteration08-view-open.md](measurements/iteration08-view-open.md). The command selects its own file, as `pnpm measure:drag` does: neither runs the other's scenarios.
+
+## A drag in a view
+
+`pnpm measure:drag` (`tests/gui/measure/drag.spec.ts`, performance plan A1) measures what a drag in a view costs from the release until everything is read again, and what the screen shows during quick drags in a row. In the page it samples the place of the dragged object's node every frame, records the pointer's presses and releases, counts the fetches under way, and takes the requests with their `Server-Timing` from the browser's resource timing.
+
+- S1: one drag of one object in the Layered View of a copy of Archisurance, seven times, each until everything is read again: the write's time and HealthyData calls, every read after it with its time, calls, and bytes, and when the view is shown again.
+- S2: five drags of the same object, 24 px each, with 80, 250, and 600 ms between a release and the next press, every press where the object was dropped last: the jumps (a change of place outside a drag), the end against the expected end, and the writes and reads.
+- S3: one drag each of four different objects, 150 ms apart.
+- S4: 240 synthetic pointer moves over a pressed object, each timed with the style and layout the browser does before it paints.
+- S5: one drag in the view of 500 objects and 599 connections (`view-of-500.ts`, imported when the stack has none), and S4 on it.
+
+Options: `MEASURE_EXTRA_COPIES=5` imports that many more copies of Archisurance first, to bring the dataset near the size of an installation; `MEASURE_DELAY_MS=200` holds every call of the app-api that long before it is sent, as a stand-in for a slower server and a network; `MEASURE_LABEL` names the run. Every scenario writes `test-results/measurements/drag-<scenario>[-<label>].json` as soon as it ends. The measurement reports and does not fail on a jump; `specs/quick-edits.spec.ts` guards.
+
+```bash
+pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm measure:drag'
+```
+
+It runs in a real browser on the development machine, not in CI. The numbers of 2026-11-06 are in [performance-plan.md](performance-plan.md), sections 2 and 3.
 
 ## CI
 

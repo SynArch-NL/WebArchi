@@ -1,13 +1,13 @@
 // The measurement of opening a view of 500 objects in the workbench (development plan, iteration 8:
 // "A view with 500 objects opens within the budget"; docs/testing.md):
 //
-//   pnpm stack:test:up && pnpm measure:view
+//   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm measure:view'
 //
 // The view is generated: 20 groups that each hold 24 business processes in four rows, with 599
 // relationships between neighbours in a row, between rows, and between groups, as the synthetic
-// view of the engine measurement of iteration 6. The model is imported into the smoke stack once.
-// Each run opens the workbench on the model in a fresh page, waits until it has read what it shows
-// first, then opens the view by its link, and times:
+// view of the engine measurement of iteration 6 (`view-of-500.ts`). The model is imported into the
+// smoke stack once. Each run opens the workbench on the model in a fresh page, waits until it has
+// read what it shows first, then opens the view by its link, and times:
 // - the whole opening, from the link until every object is drawn and the browser has painted;
 // - the read of the view, from the browser's resource timing of its request;
 // - building the scene and drawing it, from the workbench's own timings (`webarchi:scene`,
@@ -17,136 +17,13 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 
-import { expect, test, type Browser } from '@playwright/test';
-import { MUTATION_HEADERS } from '../auth.ts';
+import { expect, test } from '@playwright/test';
 
-const FILE = 'view-of-500-objects.archimate';
-const VIEW = 'id-view-500';
+import { VIEW_OF_500 as VIEW, viewOf500ModelId } from './view-of-500.ts';
+
 const RUNS = 5;
 /** The budget of opening a view of 500 objects in the workbench (development agreements §9). */
 const BUDGET_MS = 2000;
-
-/** The model, as Archi saves one: business processes, their relationships, and the view. */
-function generatedModel(groups = 20, rows = 4, columns = 6): string {
-  const elements: string[] = [];
-  const relationships: string[] = [];
-  const targets = new Map<string, string[]>();
-  const connect = (type: string, id: string, source: string, target: string) => {
-    relationships.push(
-      `    <element xsi:type="archimate:${type}" id="r-${id}" source="c-${source}" target="c-${target}"/>`,
-    );
-    targets.set(target, [...(targets.get(target) ?? []), id]);
-    return { id, source, target };
-  };
-  const connections = new Map<string, { id: string; source: string; target: string }[]>();
-  const add = (connection: { id: string; source: string; target: string }) => {
-    connections.set(connection.source, [...(connections.get(connection.source) ?? []), connection]);
-  };
-  const id = (group: number, row: number, column: number) =>
-    `e-${String(group)}-${String(row)}-${String(column)}`;
-  for (let group = 0; group < groups; group++) {
-    for (let row = 0; row < rows; row++) {
-      for (let column = 0; column < columns; column++) {
-        const element = id(group, row, column);
-        elements.push(
-          `    <element xsi:type="archimate:BusinessProcess" name="Business Process ${String(group * 100 + row * 10 + column)}" id="c-${element}"/>`,
-        );
-        if (column + 1 < columns) {
-          add(
-            connect('TriggeringRelationship', `h-${element}`, element, id(group, row, column + 1)),
-          );
-        }
-        if (row + 1 < rows && column % 2 === 0) {
-          add(connect('FlowRelationship', `v-${element}`, element, id(group, row + 1, column)));
-        }
-      }
-    }
-    if (group + 1 < groups) {
-      add(
-        connect(
-          'AssociationRelationship',
-          `g-${String(group)}`,
-          id(group, 0, 0),
-          id(group + 1, 0, 0),
-        ),
-      );
-    }
-  }
-  const children: string[] = [];
-  for (let group = 0; group < groups; group++) {
-    const x = (group % 5) * 900 + 20;
-    const y = Math.floor(group / 5) * 420 + 20;
-    children.push(
-      `      <child xsi:type="archimate:Group" id="group-${String(group)}" name="Group ${String(group)}">`,
-      `        <bounds x="${String(x)}" y="${String(y)}" width="860" height="400"/>`,
-    );
-    for (let row = 0; row < rows; row++) {
-      for (let column = 0; column < columns; column++) {
-        const element = id(group, row, column);
-        const incoming = targets.get(element) ?? [];
-        children.push(
-          `        <child xsi:type="archimate:DiagramObject" id="${element}"${incoming.length > 0 ? ` targetConnections="${incoming.join(' ')}"` : ''} archimateElement="c-${element}">`,
-          `          <bounds x="${String(20 + column * 140)}" y="${String(40 + row * 90)}" width="120" height="55"/>`,
-          ...(connections.get(element) ?? []).map(
-            (connection) =>
-              `          <sourceConnection xsi:type="archimate:Connection" id="${connection.id}" source="${connection.source}" target="${connection.target}" archimateRelationship="r-${connection.id}"/>`,
-          ),
-          '        </child>',
-        );
-      }
-    }
-    children.push('      </child>');
-  }
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="A view of 500 objects" id="id-model-500" version="5.0.0">',
-    '  <folder name="Strategy" id="id-strategy" type="strategy"/>',
-    '  <folder name="Business" id="id-business" type="business">',
-    ...elements,
-    '  </folder>',
-    '  <folder name="Application" id="id-application" type="application"/>',
-    '  <folder name="Technology &amp; Physical" id="id-technology" type="technology"/>',
-    '  <folder name="Motivation" id="id-motivation" type="motivation"/>',
-    '  <folder name="Implementation &amp; Migration" id="id-implementation" type="implementation_migration"/>',
-    '  <folder name="Other" id="id-other" type="other"/>',
-    '  <folder name="Relations" id="id-relations" type="relations">',
-    ...relationships,
-    '  </folder>',
-    '  <folder name="Views" id="id-views" type="diagrams">',
-    `    <element xsi:type="archimate:ArchimateDiagramModel" name="A view of 500 objects" id="${VIEW}">`,
-    ...children,
-    '    </element>',
-    '  </folder>',
-    '</archimate:model>',
-    '',
-  ].join('\n');
-}
-
-/** The ID of the stored model, imported first when the smoke stack has none. */
-async function modelId(browser: Browser): Promise<string> {
-  const page = await browser.newPage();
-  try {
-    const list = (await (await page.request.get('/api/models')).json()) as {
-      items: { id: string; source?: string }[];
-    };
-    const stored = list.items.find((item) => item.source === FILE);
-    if (stored !== undefined) {
-      return stored.id;
-    }
-    const response = await page.request.post(`/api/models/import?fileName=${FILE}`, {
-      headers: {
-        ...MUTATION_HEADERS,
-        'content-type': 'application/octet-stream',
-      },
-      data: Buffer.from(generatedModel(), 'utf8'),
-      timeout: 120_000,
-    });
-    expect(response.ok(), await response.text()).toBe(true);
-    return ((await response.json()) as { id: string }).id;
-  } finally {
-    await page.close();
-  }
-}
 
 interface Run {
   readonly total: number;
@@ -162,9 +39,9 @@ const median = (values: readonly number[]) => {
   return sorted[Math.floor(sorted.length / 2)] ?? Number.NaN;
 };
 
-test('a view of 500 objects opens within its budget', async ({ browser }) => {
+test('a view of 500 objects opens within its budget', async ({ browser, request }) => {
   test.setTimeout(300_000);
-  const id = await modelId(browser);
+  const id = await viewOf500ModelId(request);
   const runs: Run[] = [];
   for (let run = 0; run < RUNS; run++) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
