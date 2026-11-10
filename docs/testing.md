@@ -595,9 +595,9 @@ It runs in a real browser on the development machine, not in CI. Keep the result
 
 ## A drag in a view
 
-`pnpm measure:drag` (`tests/gui/measure/drag.spec.ts`, performance plan A1) measures what a drag in a view costs from the release until everything is read again, and what the screen shows during quick drags in a row. In the page it samples the place of the dragged object's node every frame, records the pointer's presses and releases, counts the fetches under way, and takes the requests with their `Server-Timing` from the browser's resource timing.
+`pnpm measure:drag` (`tests/gui/measure/drag.spec.ts`, performance plan A1) measures what a drag in a view costs from the release until everything is read again, and what the screen shows during quick drags in a row. In the page it samples the place of the dragged object's node every frame, records the pointer's presses and releases and every change of the view's SVG, counts the fetches under way, and takes the requests with their `Server-Timing` from the browser's resource timing.
 
-- S1: one drag of one object in the Layered View of a copy of Archisurance, seven times, each until everything is read again: the write's time and HealthyData calls, every read after it with its time, calls, and bytes, and when the view is shown again.
+- S1: one drag of one object in the Layered View of a copy of Archisurance, seven times, each until everything is read again: the write's time and HealthyData calls, every read after it with its time, calls, and bytes, when the view's read arrived, and when the view was shown again (the engine's redraw: the first change of the SVG from the read's end on).
 - S2: five drags of the same object, 24 px each, with 80, 250, and 600 ms between a release and the next press, every press where the object was dropped last: the jumps (a change of place outside a drag), the end against the expected end, and the writes and reads.
 - S3: one drag each of four different objects, 150 ms apart.
 - S4: 240 synthetic pointer moves over a pressed object, each timed with the style and layout the browser does before it paints.

@@ -4,8 +4,9 @@
 //   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm measure:drag'
 //
 // In the page it samples the place of the dragged object's node every frame, records the pointer's
-// presses and releases, counts the fetches under way, and takes the requests with their
-// `Server-Timing` from the browser's resource timing. A run is settled when no fetch is under way
+// presses and releases and every change of the view's SVG (the redraw after a read), counts the
+// fetches under way, and takes the requests with their `Server-Timing` from the browser's resource
+// timing. A run is settled when no fetch is under way
 // and none started for a while. The scenarios, on a copy of Archisurance in its Layered View (37
 // objects, 28 connections) after one edit to warm the model up, and on the generated view of 500
 // objects (`view-of-500.ts`):
@@ -66,6 +67,8 @@ interface Collected {
   samples: [number, string, string][];
   /** The pointer's presses and releases, with their times. */
   pointer: ['down' | 'up', number][];
+  /** The times at which the view's SVG changed: a drag's frames, and the redraw after a read. */
+  redraws: number[];
   resources: Resource[];
 }
 
@@ -75,6 +78,9 @@ declare global {
       pending: number;
       samples: [number, string, string][];
       pointer: ['down' | 'up', number][];
+      redraws: number[];
+      /** Watches the view's SVG for `redraws`, from `instrument` to `collect`. */
+      observer?: MutationObserver;
       /** Grows with every `instrument`; the sampling loop of an earlier one ends. */
       run: number;
       stop: boolean;
@@ -98,6 +104,7 @@ async function prepare(page: Page): Promise<void> {
       pending: 0,
       samples: [],
       pointer: [],
+      redraws: [],
       run: 0,
       stop: true,
     };
@@ -136,18 +143,26 @@ async function prepare(page: Page): Promise<void> {
   });
 }
 
-/** Starts a scenario: the resource timing cleared, the watched objects sampled every frame. */
+/**
+ * Starts a scenario: the resource timing cleared, the watched objects sampled every frame, and
+ * every change of the view's SVG timed, which is how the redraw after a read is seen.
+ */
 async function instrument(page: Page, viewId: string, ids: readonly string[]): Promise<void> {
   await page.evaluate(
     ({ view, watched }) => {
       performance.setResourceTimingBufferSize(5000);
       performance.clearResourceTimings();
       const state = window.__measure;
-      if (state === undefined) {
-        throw new Error('the page was not prepared');
+      const svg = document.querySelector(`[data-view="${view}"] > svg`);
+      if (state === undefined || svg === null) {
+        throw new Error(`the page was not prepared, or there is no view ${view}`);
       }
       state.samples = [];
       state.pointer = [];
+      state.redraws = [];
+      state.observer?.disconnect();
+      state.observer = new MutationObserver(() => state.redraws.push(performance.now()));
+      state.observer.observe(svg, { subtree: true, childList: true, attributes: true });
       state.stop = false;
       state.run += 1;
       const run = state.run;
@@ -200,6 +215,7 @@ async function collect(page: Page): Promise<Collected> {
       throw new Error('the page was not prepared');
     }
     state.stop = true;
+    state.observer?.disconnect();
     const resources = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
       .filter((entry) => entry.name.includes('/api/'))
       .map((entry) => ({
@@ -216,7 +232,7 @@ async function collect(page: Page): Promise<Collected> {
           description: each.description,
         })),
       }));
-    return { samples: state.samples, pointer: state.pointer, resources };
+    return { samples: state.samples, pointer: state.pointer, redraws: state.redraws, resources };
   });
 }
 
@@ -253,6 +269,12 @@ const placeOf = (page: Page, viewId: string, id: string) =>
     { view: viewId, object: id },
   );
 const isOperation = (resource: Resource) => resource.url.endsWith('/operations');
+/**
+ * When the view was shown again after a read: the first change of its SVG from the read's end on,
+ * which is the engine's redraw (its paint follows within a frame); the read's end when none came.
+ */
+const shownAfter = (data: Collected, read: Resource) =>
+  data.redraws.find((at) => at >= read.end) ?? read.end;
 const isViewRead = (resource: Resource) => /\/views\/[^/]+$/.test(resource.url);
 
 /** The shape of a request's path, without the IDs. */
@@ -435,7 +457,8 @@ test.describe('a copy of Archisurance, its Layered View', () => {
           protocol: each.protocol,
         })),
         viewReadMs: view === undefined ? undefined : round(view.duration),
-        viewShownAfterUp: view === undefined ? undefined : round(view.end - up),
+        viewArrivedAfterUp: view === undefined ? undefined : round(view.end - up),
+        viewShownAfterUp: view === undefined ? undefined : round(shownAfter(data, view) - up),
         settledAfterUp: round(Math.max(...data.resources.map((each) => each.end)) - up),
       });
     }
@@ -446,6 +469,7 @@ test.describe('a copy of Archisurance, its Layered View', () => {
         writeCalls: median(runs.map((run) => run.write?.calls ?? Number.NaN)),
         reads: median(runs.map((run) => run.reads)),
         viewReadMs: median(runs.map((run) => run.viewReadMs ?? Number.NaN)),
+        viewArrivedAfterUp: median(runs.map((run) => run.viewArrivedAfterUp ?? Number.NaN)),
         viewShownAfterUp: median(runs.map((run) => run.viewShownAfterUp ?? Number.NaN)),
         settledAfterUp: median(runs.map((run) => run.settledAfterUp)),
       },
@@ -579,7 +603,8 @@ test('S5: the view of 500 objects: one drag, and the cost of a pointer move', as
       view: view === undefined ? undefined : timingOf(view),
       viewBytes: view?.decoded,
       viewWire: view?.transfer,
-      viewShownAfterUp: view === undefined ? undefined : round(view.end - up),
+      viewArrivedAfterUp: view === undefined ? undefined : round(view.end - up),
+      viewShownAfterUp: view === undefined ? undefined : round(shownAfter(data, view) - up),
       settledAfterUp: round(Math.max(...data.resources.map((each) => each.end)) - up),
       sceneMs: round(sceneMs),
     });
@@ -590,6 +615,7 @@ test('S5: the view of 500 objects: one drag, and the cost of a pointer move', as
     summary: {
       writeMs: median(later.map((run) => run.writeMs ?? Number.NaN)),
       viewReadMs: median(later.map((run) => run.viewReadMs ?? Number.NaN)),
+      viewArrivedAfterUp: median(later.map((run) => run.viewArrivedAfterUp ?? Number.NaN)),
       viewShownAfterUp: median(later.map((run) => run.viewShownAfterUp ?? Number.NaN)),
       settledAfterUp: median(later.map((run) => run.settledAfterUp)),
     },
