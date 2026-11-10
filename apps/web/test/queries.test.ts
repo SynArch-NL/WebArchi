@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // Reads outside a component (api/queries.ts): a read that a newer read of the same query cancelled
 // is read again, as happens when a panel refetches a folder that the model tree reads after an
 // edit (iteration 10, workset 6). A read under way when the model is written is started again, so
@@ -6,7 +7,7 @@
 import { CancelledError, QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 
-import { readAgain, uncancelled } from '../src/api/queries.ts';
+import { readAgain, uncancelled, viewQuery, viewReadStartOf } from '../src/api/queries.ts';
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -115,5 +116,42 @@ describe('reading again after a write', () => {
     model.state = 'after';
     await expect(client.query(reading(model))).resolves.toBe('after');
     client.clear();
+  });
+});
+
+describe('when a read of a view began', () => {
+  it("answers the start of the read that gave an answer, by that answer's time, also for an earlier one", async () => {
+    const original = globalThis.fetch;
+    let reads = 0;
+    globalThis.fetch = () => {
+      reads += 1;
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          resolve(new Response(JSON.stringify({ read: reads }), { status: 200 }));
+        }, 5);
+      });
+    };
+    try {
+      const client = new QueryClient();
+      const query = { ...viewQuery('m', 'v'), staleTime: 0 };
+      const before = performance.now();
+      await client.query(query);
+      const first = client.getQueryState(query.queryKey)?.dataUpdatedAt ?? 0;
+      const firstStart = viewReadStartOf('m', 'v', first);
+      await pause(5);
+      const between = performance.now();
+      await client.query(query);
+      const second = client.getQueryState(query.queryKey)?.dataUpdatedAt ?? 0;
+      const secondStart = viewReadStartOf('m', 'v', second);
+      expect(firstStart).toBeDefined();
+      expect(secondStart).toBeDefined();
+      expect(firstStart ?? 0).toBeGreaterThanOrEqual(before);
+      expect(secondStart ?? 0).toBeGreaterThanOrEqual(between);
+      // The first answer's time still gives the first read's start, after the second completed.
+      expect(viewReadStartOf('m', 'v', first)).toBe(firstStart);
+      expect(viewReadStartOf('m', 'v', 0)).toBeUndefined();
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 });

@@ -308,16 +308,36 @@ export const folderLabelPreviewQuery = (modelId: string, folderId: string, expre
       ),
   });
 
-/** When the latest completed read of each view began, on the page's clock (ADR-0008). */
-const viewReadStarts = new Map<string, number>();
+/** A completed read of a view: when it began, on the page's clock, and when it ended, on the wall clock. */
+interface ViewRead {
+  readonly started: number;
+  readonly ended: number;
+}
+
+/** The last completed reads of each view (ADR-0008); more than a few never matter. */
+const viewReads = new Map<string, ViewRead[]>();
+const VIEW_READS_KEPT = 16;
 
 /**
- * When the latest completed read of a view began, for the editor, which shows a read only when it
- * began after the view's last own edit was answered; nothing before the first read. By the view
- * and not by the answer, as an answer that equals the one before keeps the earlier object.
+ * When the read of a view that gave the answer updated at `updatedAt` (the query's
+ * `dataUpdatedAt`) began, for the editor, which shows a read only when it began after the view's
+ * last own edit was answered; nothing before the first read. By the answer's time and not by its
+ * object, as an answer that equals the one before keeps the earlier object; and by that time
+ * rather than the latest read, as a later read may complete before the editor looks at this one.
  */
-export const viewReadStartOf = (modelId: string, viewId: string): number | undefined =>
-  viewReadStarts.get(`${modelId}\n${viewId}`);
+export const viewReadStartOf = (
+  modelId: string,
+  viewId: string,
+  updatedAt: number,
+): number | undefined => {
+  let found: ViewRead | undefined;
+  for (const read of viewReads.get(`${modelId}\n${viewId}`) ?? []) {
+    if (read.ended <= updatedAt && (found === undefined || read.ended > found.ended)) {
+      found = read;
+    }
+  }
+  return found?.started;
+};
 
 export const viewQuery = (modelId: string, viewId: string) =>
   queryOptions({
@@ -330,7 +350,11 @@ export const viewQuery = (modelId: string, viewId: string) =>
           signal,
         }),
       );
-      viewReadStarts.set(`${modelId}\n${viewId}`, started);
+      // Kept before the query records the answer's time, which is at or after this moment.
+      const key = `${modelId}\n${viewId}`;
+      const reads = viewReads.get(key) ?? [];
+      reads.push({ started, ended: Date.now() });
+      viewReads.set(key, reads.slice(-VIEW_READS_KEPT));
       return answer;
     },
   });

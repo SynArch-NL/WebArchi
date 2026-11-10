@@ -2631,7 +2631,9 @@ function ViewEditor({
     // compare. A read whose answer equals the one before gives the same scene, which is shown
     // again all the same: the engine may hold an edit's scene that the model never got.
     const wasBlocked = reads.current.isBlocked();
-    if (reads.current.readArrived(viewReadStartOf(modelId, viewId)) === 'drop') {
+    if (
+      reads.current.readArrived(viewReadStartOf(modelId, viewId, content.dataUpdatedAt)) === 'drop'
+    ) {
       // Dropped with no edit under way: no read follows by itself, so one is asked for.
       if (reads.current.needsRead()) {
         void readAgain(queries, { queryKey: queryKeys.view(modelId, viewId) });
