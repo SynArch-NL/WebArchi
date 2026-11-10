@@ -612,6 +612,14 @@ function ViewEditor({
    */
   const dropWaiting = (): number => {
     generation.current += 1;
+    // ARM's question of a preparation that is dropped closes, with no relationship chosen: its
+    // edit is not sent, and the guard ends with the preparation instead of with the user.
+    const open = armOpen.current;
+    if (open !== undefined) {
+      armOpen.current = undefined;
+      setArmQuestion(undefined);
+      open(new Map<string, NestedRelationshipOption>());
+    }
     return editing.takeDropped(editGroup) + preparing.current;
   };
   /**
@@ -728,6 +736,10 @@ function ViewEditor({
         },
       );
     });
+  /** The answer of the ARM question that is open, for closing it when its edit is dropped. */
+  const armOpen = useRef<
+    ((chosen: ReadonlyMap<string, NestedRelationshipOption>) => void) | undefined
+  >(undefined);
   /** The ARM dialog, with the answer. */
   const [armQuestion, setArmQuestion] = useState<
     | {
@@ -1053,6 +1065,7 @@ function ViewEditor({
       plan.rows.length === 0
         ? new Map<string, NestedRelationshipOption>()
         : await new Promise<ReadonlyMap<string, NestedRelationshipOption>>((resolve) => {
+            armOpen.current = resolve;
             setArmQuestion({ plan, answer: resolve });
           });
     return armOperations(plan, chosen, createArchiId);
@@ -3545,6 +3558,7 @@ function ViewEditor({
         <ArmDialog
           plan={armQuestion.plan}
           onDone={(chosen) => {
+            armOpen.current = undefined;
             setArmQuestion(undefined);
             armQuestion.answer(chosen);
           }}
