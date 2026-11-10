@@ -99,7 +99,10 @@ export function outcomeOf(error: unknown): Extract<EditOutcome, 'refused' | 'unk
 /**
  * The reads of one view against its own edits. The editor tells it when an edit of the view
  * starts (its gesture ended with a change, or an action asked for it) and how it ended, and asks
- * what to do with a read, by the time the read began. Times come from one clock, the page's.
+ * what to do with a read, by the time the read began. The times are one order of events: numbers
+ * that grow from one event to the next, from a counter or a clock, so that a read that began
+ * before an answer has the smaller one; with a clock whose resolution could give both the same
+ * number, the caller counts instead.
  */
 export class ViewReads {
   private readonly now: () => number;
@@ -122,8 +125,9 @@ export class ViewReads {
   }
 
   /**
-   * An edit of the view ended. `answeredAt` is when its answer came, before the reads that the
-   * answer set off began; without it, now. A dropped edit never reached the app-api.
+   * An edit of the view ended. `answeredAt` is when its answer came, in the order of events,
+   * before the reads that the answer set off began; without it, now. A dropped edit never reached
+   * the app-api.
    */
   editEnded(outcome: EditOutcome, answeredAt?: number): void {
     this.pending = Math.max(0, this.pending - 1);

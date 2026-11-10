@@ -29,7 +29,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { readAgain } from '../api/queries.ts';
+import { nextEventSequence, readAgain } from '../api/queries.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 
 /** A message about an edit that was not made. */
@@ -61,9 +61,9 @@ export interface Editing {
    */
   readonly takeDropped: (group: string) => number;
   /**
-   * When the last edit of a group was answered, on the page's clock, before the reads that the
-   * answer set off began; nothing before the first. A read of the group's view that began earlier
-   * is older than that edit (ADR-0008).
+   * When the last edit of a group was answered, in the order of events that the reads of views
+   * share (`nextEventSequence`), before the reads that the answer set off began; nothing before
+   * the first. A read of the group's view that began earlier is older than that edit (ADR-0008).
    */
   readonly lastAnswerAt: (group: string) => number | undefined;
   readonly undo: () => Promise<void>;
@@ -170,7 +170,7 @@ export function EditingProvider({
 
   /** The edits dropped behind a failed one, per group, until the group's owner takes the count. */
   const dropped = useRef(new Map<string, number>());
-  /** When the last edit of each group was answered, before the reads that followed began. */
+  /** When the last edit of each group was answered, in the order of events, before the reads that followed began. */
   const answered = useRef(new Map<string, number>());
   const [stack] = useState(() => {
     const reread = () => {
@@ -185,7 +185,7 @@ export function EditingProvider({
       try {
         const result = await applyOperation(modelId, sent);
         if (group !== undefined) {
-          answered.current.set(group, performance.now());
+          answered.current.set(group, nextEventSequence());
         }
         if (step === 'run') {
           own.record(sent, result.versions);
@@ -200,7 +200,7 @@ export function EditingProvider({
         // The edits of the group that wait behind this one leave the queue now, before the next
         // one starts; the owner of the group hears how many (`takeDropped`).
         if (group !== undefined) {
-          answered.current.set(group, performance.now());
+          answered.current.set(group, nextEventSequence());
           const count = stack.drop(group);
           if (count > 0) {
             dropped.current.set(group, (dropped.current.get(group) ?? 0) + count);

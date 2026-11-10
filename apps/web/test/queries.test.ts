@@ -7,7 +7,13 @@
 import { CancelledError, QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 
-import { readAgain, uncancelled, viewQuery, viewReadStartOf } from '../src/api/queries.ts';
+import {
+  nextEventSequence,
+  readAgain,
+  uncancelled,
+  viewQuery,
+  viewReadStartOf,
+} from '../src/api/queries.ts';
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -134,19 +140,20 @@ describe('when a read of a view began', () => {
     try {
       const client = new QueryClient();
       const query = { ...viewQuery('m', 'v'), staleTime: 0 };
-      const before = performance.now();
+      const before = nextEventSequence();
       await client.query(query);
       const first = client.getQueryState(query.queryKey)?.dataUpdatedAt ?? 0;
       const firstStart = viewReadStartOf('m', 'v', first);
       await pause(5);
-      const between = performance.now();
+      const between = nextEventSequence();
       await client.query(query);
       const second = client.getQueryState(query.queryKey)?.dataUpdatedAt ?? 0;
       const secondStart = viewReadStartOf('m', 'v', second);
       expect(firstStart).toBeDefined();
       expect(secondStart).toBeDefined();
-      expect(firstStart ?? 0).toBeGreaterThanOrEqual(before);
-      expect(secondStart ?? 0).toBeGreaterThanOrEqual(between);
+      // The starts are in the order of events, after the marks taken before each read.
+      expect(firstStart ?? 0).toBeGreaterThan(before);
+      expect(secondStart ?? 0).toBeGreaterThan(between);
       // The first answer's time still gives the first read's start, after the second completed.
       expect(viewReadStartOf('m', 'v', first)).toBe(firstStart);
       expect(viewReadStartOf('m', 'v', 0)).toBeUndefined();
