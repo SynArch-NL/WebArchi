@@ -42,12 +42,12 @@ A lone edit was followed by 7 `GET` requests, as on the smoke stack; where a sec
 
 **The preview's own counts of HealthyData calls,** from the `Server-Timing` header of one write and the read of the view after it, read by the user in the browser's developer tools on 2026-11-11 (one sample each):
 
-| | HealthyData calls | In HealthyData | The whole request |
+| | HealthyData calls | In HealthyData | In the app-api, all told |
 | --- | ---: | ---: | ---: |
 | The write | 8 | 124 ms | 132 ms |
 | The read of the view | 8 | 113 ms | 114 ms |
 
-The write's 8 calls are the 6 of a write and the 2 of the credential cache, which this write met; the view's 8 are 3 fewer than the Layered View's 11, as the view nests less deeply. Nearly all of a request's time is HealthyData's: the app-api adds 8 ms to the write and 1 ms to the read.
+The write's 8 calls are the 6 of a write and the 2 of the credential cache, which this write met; the view's 8 are 3 fewer than the Layered View's 11: a view's read takes one call per level of nesting and more for its references and label expressions, and which of those this view has fewer of was not established. Nearly all of the app-api's time is HealthyData's: 8 ms of the write's and 1 ms of the read's are its own; the way to the browser and back is not in these numbers (the window's second row has it).
 
 **The window of the plan's section 3.1,** from the start of a write to the end of the read of the view after it, 43 samples:
 

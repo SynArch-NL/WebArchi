@@ -6,7 +6,7 @@ Issue #68 of the performance plan (its workset A3), on the branch `docs/68-previ
 
 ## Changes
 
-- **`docs/measurements/performance-preview-baseline.md`:** a table with the preview's own counts, one sample each: the write 8 calls, 124 ms in HealthyData of 132 ms; the read of the view 8 calls, 113 ms of 114 ms. The write's 8 are the 6 of a write and the 2 of the credential cache, which this write met; the view's 8 are 3 fewer than the Layered View's 11 on the smoke stack, as the view nests less deeply. The introduction, the section on the logs, and the limitations say that the counts come from the preview's answers and are one sample each, no longer that the issue stays open for them.
+- **`docs/measurements/performance-preview-baseline.md`:** a table with the preview's own counts, one sample each: the write 8 calls, 124 ms in HealthyData of 132 ms; the read of the view 8 calls, 113 ms of 114 ms. The write's 8 are the 6 of a write and the 2 of the credential cache, which this write met; the view's 8 are 3 fewer than the Layered View's 11 on the smoke stack; which of nesting, references, and label expressions this view has fewer of was not established. The introduction, the section on the logs, and the limitations say that the counts come from the preview's answers and are one sample each, no longer that the issue stays open for them.
 - **`docs/performance-plan.md`:** the A3 row and section 5 say that the workset is done, with the durations from the preview's logs and the calls from its answers.
 
 ## Archi sources
