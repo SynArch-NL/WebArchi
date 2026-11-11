@@ -45,6 +45,8 @@ type Kind = 'view read' | 'write';
 class Holds {
   private readonly held: { kind: Kind; release: () => void }[] = [];
   private readonly holding = new Set<Kind>();
+  /** How many requests of each kind the page has made. */
+  private readonly counts: Record<Kind, number> = { 'view read': 0, write: 0 };
   /** What answers the next requests of a kind instead of the app-api, in order. */
   private readonly next: Record<Kind, ((route: Route) => Promise<void>)[]> = {
     'view read': [],
@@ -67,6 +69,9 @@ class Holds {
         : request.method() === 'GET' && !request.url().endsWith('/operations')
           ? 'view read'
           : undefined;
+    if (kind !== undefined) {
+      this.counts[kind] += 1;
+    }
     const answer = kind === undefined ? undefined : this.next[kind].shift();
     if (answer !== undefined) {
       await answer(route);
@@ -86,6 +91,11 @@ class Holds {
 
   hold(kind: Kind): void {
     this.holding.add(kind);
+  }
+
+  /** How many requests of a kind the page has made so far. */
+  seen(kind: Kind): number {
+    return this.counts[kind];
   }
 
   /** Answers a request with the app-api's error envelope, without the app-api. */
@@ -514,6 +524,34 @@ test('a read that arrives while ARM asks about a move into an element leaves the
   await expect.poll(() => storedParentOf(request, SERVICE_OBJECT)).toBe(HANDLE_CLAIM_OBJECT);
   expect(await fromHandleClaim(request, modelId, SERVICE)).toEqual(['RealizationRelationship']);
   expect(await changesByReads(page)).toEqual([]);
+});
+
+test('a write answered while ARM asks about a later move starts no read, and one read follows the answer', async ({
+  page,
+  request,
+}) => {
+  // Drag 1 of Client is sent; its answer is held. Drag 2 moves the service into Handle Claim, and
+  // ARM asks; now drag 1 is answered, while the question is open.
+  const client = figure(page, LAYERED, 'Client');
+  const service = viewCanvas(page, LAYERED).locator(`[data-id="${SERVICE_OBJECT}"]`);
+  holds.hold('write');
+  await drag(page, await middleOf(client), 24, 0);
+  await holds.arrived('write');
+  await dragTo(page, service, await insideHandleClaim(page, LAYERED));
+  const dialog = page.getByRole('dialog', { name: 'New Relationship' });
+  await expect(dialog).toBeVisible();
+  const readsBefore = holds.seen('view read');
+  holds.release('write');
+  // The reads after drag 1 wait until the question is answered and its edit is done (phase C).
+  await page.waitForTimeout(700);
+  expect(holds.seen('view read')).toBe(readsBefore);
+  await expect(dialog).toBeVisible();
+  holds.releaseAll();
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await page.waitForLoadState('networkidle');
+  await expect.poll(() => storedParentOf(request, SERVICE_OBJECT)).toBe(HANDLE_CLAIM_OBJECT);
+  // One read of the view for the two edits.
+  expect(holds.seen('view read')).toBe(readsBefore + 1);
 });
 
 test('an edit whose answer is lost ends with the screen showing what is stored, and the view takes no change until then', async ({

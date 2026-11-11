@@ -425,12 +425,38 @@ const ACCESS_TYPES = [
 
 type AccessType = (typeof ACCESS_TYPES)[number]['value'];
 
+/**
+ * The Analysis tab of a concept: its relations and the views that use it, read while the tab shows
+ * them and not for every selection (performance plan, phase C).
+ */
+function ConceptAnalysis({ conceptId }: { conceptId: string }) {
+  const { t } = useTranslation();
+  const { modelId } = useWorkbench();
+  const relations = useQuery(relationsQuery(modelId, conceptId));
+  const views = useQuery(conceptViewsQuery(modelId, conceptId));
+  const failed = [relations, views].find((query) => query.isError);
+  if (failed?.error != null) {
+    return (
+      <p role="alert" className={styles.error}>
+        {t('properties.failed', { message: failed.error.message })}
+      </p>
+    );
+  }
+  if (!relations.isSuccess || !views.isSuccess) {
+    return <p className={styles.empty}>{t('workbench.tree.loading')}</p>;
+  }
+  return (
+    <>
+      <ModelRelations relations={relations.data} />
+      <UsedInViews views={views.data} conceptId={conceptId} />
+    </>
+  );
+}
+
 function useConceptSheet(conceptId: string, classFields: boolean): SheetResult {
   const { modelId } = useWorkbench();
   const concept = useQuery(conceptQuery(modelId, conceptId));
-  const relations = useQuery(relationsQuery(modelId, conceptId));
-  const views = useQuery(conceptViewsQuery(modelId, conceptId));
-  return settled([concept, relations, views], (data, relationsData, viewsData) => {
+  return settled([concept], (data) => {
     // Archi's title of a concept: "name (Type)", or the type; a relationship adds its ends.
     const typeName = TYPE_NAMES[data.type] ?? data.type;
     const named = data.name.trim() === '' ? typeName : `${data.name} (${typeName})`;
@@ -465,12 +491,7 @@ function useConceptSheet(conceptId: string, classFields: boolean): SheetResult {
           </>
         ),
         properties: <PropertiesTab />,
-        analysis: (
-          <>
-            <ModelRelations relations={relationsData} />
-            <UsedInViews views={viewsData} conceptId={conceptId} />
-          </>
-        ),
+        analysis: <ConceptAnalysis conceptId={conceptId} />,
       },
     };
   });

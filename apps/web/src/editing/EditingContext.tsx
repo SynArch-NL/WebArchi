@@ -3,16 +3,26 @@
 // through `run`, so that Undo and Redo of the workbench apply to every edit of the model, as
 // Archi's one command stack per model does for its tree, properties, and views. The history lives
 // while the workbench of the model is open in the browser tab.
+//
+// After an edit, only what it can have changed is read again (`readsChangedBy`), and only once the
+// edits handed over are done: when the stack has nothing under way, no gesture or preparation of
+// a view holds the reads (`hold`), and, for a read that only confirms what a gesture put on the
+// screen, a quiet moment has passed (performance plan, phase C, decision 2). A refusal that asks
+// for a re-read, and an edit whose outcome is not known, read everything at once, as before.
 
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { AppApiError, type Operation, type OperationResult } from '@webarchi/app-api-client';
 import {
   CommandStack,
   DroppedEdit,
+  EVERYTHING_READ,
   HistoryStepFailed,
   OwnVersions,
   outcomeOf,
+  readsChangedBy,
   type CommandHooks,
+  type ReadKind,
+  type ReadsChanged,
   type StackState,
 } from '@webarchi/editing';
 import type { TFunction } from 'i18next';
@@ -29,7 +39,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { nextEventSequence, readAgain } from '../api/queries.ts';
+import { nextEventSequence, readAgain, readKindOf, viewOfKey } from '../api/queries.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 
 /** A message about an edit that was not made. */
@@ -74,10 +84,19 @@ export interface Editing {
    */
   readonly settled: () => Promise<void>;
   /**
-   * Grows with every edit that may have changed the model, also a refused one that found it
-   * changed: what holds reads of its own, such as the model tree, reads them again.
+   * Grows each time the reads after the edits are marked stale, also after a refused edit that
+   * found the model changed: what holds reads of its own, such as the model tree, reads them again
+   * when `changed` names what it shows.
    */
   readonly revision: number;
+  /** The kinds of reads that the last revision marked stale (`readsChangedBy`). */
+  readonly changed: ReadonlySet<ReadKind>;
+  /**
+   * Keeps the reads after the edits waiting while a gesture or the preparation of an edit is
+   * under way in a view, so that they start when the user's hand is still (performance plan,
+   * phase C); the answer releases the hold, once.
+   */
+  readonly hold: () => () => void;
   /** Shows a message, as a refused edit shows its reason. */
   readonly notice: (text: string) => void;
   readonly notices: readonly Notice[];
@@ -88,6 +107,57 @@ export interface Editing {
 
 /** At most this many notices show at once; the oldest goes first. */
 const MAX_NOTICES = 3;
+
+/**
+ * The quiet time after the last answer and the last gesture before a read that only confirms what
+ * a gesture put on the screen starts (performance plan, phase C, decision 2): the screen shows the
+ * result already, and a read begun just before the next drag would be dropped for it. Set with
+ * the numbers of `pnpm measure:drag`: a write is answered about 130 ms after the release, so drags
+ * up to 250 ms apart make one read, and a lone drag is settled within 0.4 s of the release, inside
+ * the budget of the development agreements §9.
+ */
+export const CONFIRMING_READ_QUIET_MS = 200;
+
+/** The reads marked stale by the edits since the last flush, and what scopes them. */
+interface Stale {
+  readonly kinds: Set<ReadKind>;
+  /** The views whose reads can have changed, when not every view's. */
+  readonly views: Set<string>;
+  allViews: boolean;
+  /** Whether every edit since the last flush only confirms a gesture. */
+  confirmsOnly: boolean;
+}
+
+/** The view an edit was made in, from its group (`view:<id>`), if any. */
+const viewOfGroup = (group: string | undefined): string | undefined =>
+  group?.startsWith('view:') === true ? group.slice('view:'.length) : undefined;
+
+/**
+ * Marks the reads that the edits can have changed stale, so that what shows them reads them
+ * again; a read under way is started again (`readAgain`). Of the views, only those the edits were
+ * made in when every edit says so.
+ */
+export function invalidateReads(client: QueryClient, modelId: string, stale: Stale): void {
+  void readAgain(client, {
+    predicate: ({ queryKey }) => {
+      const kind = readKindOf(queryKey);
+      if (kind === undefined || !stale.kinds.has(kind)) {
+        return false;
+      }
+      if (kind === 'models') {
+        return true;
+      }
+      if (queryKey[1] !== modelId) {
+        return false;
+      }
+      if ((kind === 'view' || kind === 'componentLabelPreview') && !stale.allViews) {
+        const viewId = viewOfKey(queryKey);
+        return viewId !== undefined && stale.views.has(viewId);
+      }
+      return true;
+    },
+  });
+}
 
 /**
  * Marks every read of the model stale, and the library's list of models, so that what shows them
@@ -163,6 +233,7 @@ export function EditingProvider({
   const { t } = useTranslation();
   const client = useQueryClient();
   const [revision, setRevision] = useState(0);
+  const [changed, setChanged] = useState<ReadonlySet<ReadKind>>(() => new Set());
   const [notices, setNotices] = useState<readonly Notice[]>([]);
   const serial = useRef(0);
   const translate = useRef(t);
@@ -172,10 +243,86 @@ export function EditingProvider({
   const dropped = useRef(new Map<string, number>());
   /** When the last edit of each group was answered, in the order of events, before the reads that followed began. */
   const answered = useRef(new Map<string, number>());
-  const [stack] = useState(() => {
-    const reread = () => {
-      invalidateModel(client, modelId);
+  const [{ stack, hold, tryFlush }] = useState(() => {
+    /** The reads marked stale by the edits since the last flush. */
+    let stale: Stale | undefined;
+    /** The gestures and preparations of the views that hold the reads. */
+    let holds = 0;
+    /** When the last answer came or the last hold was released. */
+    let lastEventAt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = () => {
+      const pending = stale;
+      if (pending === undefined) {
+        return;
+      }
+      stale = undefined;
+      invalidateReads(client, modelId, pending);
+      setChanged(new Set(pending.kinds));
       setRevision((current) => current + 1);
+    };
+    /** Reads again what the edits changed, once the stack is idle and nothing holds the reads. */
+    const tryFlush = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      if (stale === undefined || holds > 0 || stack.getState().busy) {
+        return;
+      }
+      if (stale.confirmsOnly) {
+        const wait = lastEventAt + CONFIRMING_READ_QUIET_MS - Date.now();
+        if (wait > 0) {
+          timer = setTimeout(tryFlush, wait);
+          return;
+        }
+      }
+      flush();
+    };
+    const markStale = (reads: ReadsChanged, viewId: string | undefined) => {
+      const current = stale ?? {
+        kinds: new Set<ReadKind>(),
+        views: new Set<string>(),
+        allViews: false,
+        confirmsOnly: true,
+      };
+      for (const kind of reads.kinds) {
+        current.kinds.add(kind);
+      }
+      if (reads.kinds.has('view') || reads.kinds.has('componentLabelPreview')) {
+        if (reads.ownViewOnly && viewId !== undefined) {
+          current.views.add(viewId);
+        } else {
+          current.allViews = true;
+        }
+      }
+      current.confirmsOnly &&= reads.confirmsGesture;
+      stale = current;
+      lastEventAt = Date.now();
+    };
+    /** Everything at once: after a refusal that found the model changed, or an outcome not known. */
+    const reread = () => {
+      stale = undefined;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      invalidateModel(client, modelId);
+      setChanged(new Set(EVERYTHING_READ.kinds));
+      setRevision((current) => current + 1);
+    };
+    const hold = () => {
+      holds += 1;
+      let released = false;
+      return () => {
+        if (released) {
+          return;
+        }
+        released = true;
+        holds -= 1;
+        lastEventAt = Date.now();
+        tryFlush();
+      };
     };
     // The versions of this client's own edits, so that an edit in a row with another one of the
     // same object, before the panel has read it again, does not meet its own change.
@@ -193,7 +340,7 @@ export function EditingProvider({
           own.forget(result.versions);
         }
         if (result.changed) {
-          reread();
+          markStale(readsChangedBy(sent), viewOfGroup(group));
         }
         return result;
       } catch (error: unknown) {
@@ -220,9 +367,19 @@ export function EditingProvider({
         throw error;
       }
     });
-    return stack;
+    return { stack, hold, tryFlush };
   });
   const state = useSyncExternalStore(stack.subscribe, stack.getState);
+  // The reads after the edits start once the stack has nothing under way.
+  useEffect(
+    () =>
+      stack.subscribe(() => {
+        if (!stack.getState().busy) {
+          tryFlush();
+        }
+      }),
+    [stack, tryFlush],
+  );
 
   const notify = useCallback((text: string) => {
     serial.current += 1;
@@ -292,6 +449,8 @@ export function EditingProvider({
       redo,
       settled,
       revision,
+      changed,
+      hold,
       notice: notify,
       notices,
       dismiss,
@@ -306,6 +465,8 @@ export function EditingProvider({
       redo,
       settled,
       revision,
+      changed,
+      hold,
       notify,
       notices,
       dismiss,

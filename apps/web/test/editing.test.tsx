@@ -6,12 +6,14 @@
 // shows the model reads it again after an edit. The app-api's answers are recorded
 // (fixtures/operations.ts).
 
+import { useQuery } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
+import { useRef } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { useModel } from '../src/api/queries.ts';
+import { useModel, viewQuery } from '../src/api/queries.ts';
 import { useEditing, useUndoKeys } from '../src/editing/EditingContext.tsx';
 import { ConfirmDialog } from '../src/dialog/ConfirmDialog.tsx';
 import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
@@ -316,5 +318,135 @@ describe('reading the versions of a selection', () => {
     const versions = await readVersions(fixtures.MODEL_ID, [CLIENT, 'missing']);
     expect(versions.get(CLIENT)?.target).toEqual({ kind: 'concept', id: CLIENT });
     expect(recorded.versions.missing).toEqual(['missing']);
+  });
+});
+
+/** The Layered View of the fixtures, and its first object: a group at the top level. */
+const LAYERED = '4056';
+const GROUP = '4096';
+const move: Operation = {
+  type: 'setBounds',
+  changes: [
+    {
+      target: { kind: 'component', id: GROUP },
+      expected: 'v1',
+      bounds: { x: 24, y: 24, width: 300, height: 200 },
+    },
+  ],
+};
+const moveResult = {
+  ...recorded.renameResult,
+  versions: [{ target: { kind: 'view' as const, id: LAYERED }, version: 'v2' }],
+  inverse: move,
+};
+
+/** Reads the Layered View, as an open view does, and makes a move in it with a hold around it. */
+function MoveHarness() {
+  const editing = useEditing();
+  const view = useQuery(viewQuery(fixtures.MODEL_ID, LAYERED));
+  const release = useRef<(() => void) | undefined>(undefined);
+  return (
+    <>
+      <output aria-label="view">{view.data?.view.name}</output>
+      <button
+        type="button"
+        onClick={() => {
+          void editing.run('Move', move, undefined, undefined, `view:${LAYERED}`);
+        }}
+      >
+        Move
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          release.current = editing.hold();
+        }}
+      >
+        Hold
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          release.current?.();
+        }}
+      >
+        Release
+      </button>
+    </>
+  );
+}
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('reading again what an edit changed, once the hand is still', { timeout: 20_000 }, () => {
+  /** Counts the reads of the model and of the Layered View. */
+  function countReads() {
+    const reads = { model: 0, view: 0 };
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}`, () => {
+        reads.model += 1;
+        return HttpResponse.json(fixtures.model);
+      }),
+      http.get(`*/api/models/${fixtures.MODEL_ID}/views/${LAYERED}`, () => {
+        reads.view += 1;
+        return HttpResponse.json(fixtures.views[LAYERED]);
+      }),
+    );
+    return reads;
+  }
+
+  it('reads the view alone again after a move, after a quiet moment', async () => {
+    operationsRoute(HttpResponse.json(moveResult));
+    const reads = countReads();
+    renderHarness(<MoveHarness />);
+    await screen.findByText('Layered View');
+    await waitFor(() => {
+      expect(reads.model).toBeGreaterThan(0);
+    });
+    const before = { ...reads };
+    fireEvent.click(button('Move'));
+    // The answer comes at once; the read that only confirms the move waits for the quiet time.
+    await pause(120);
+    expect(reads.view).toBe(before.view);
+    await waitFor(() => {
+      expect(reads.view).toBe(before.view + 1);
+    });
+    await pause(100);
+    expect(reads.model).toBe(before.model);
+  });
+
+  it('holds the reads while a gesture or a preparation is under way, until it is released', async () => {
+    operationsRoute(HttpResponse.json(moveResult));
+    const reads = countReads();
+    renderHarness(<MoveHarness />);
+    await screen.findByText('Layered View');
+    const before = reads.view;
+    fireEvent.click(button('Hold'));
+    fireEvent.click(button('Move'));
+    await pause(600);
+    expect(reads.view).toBe(before);
+    fireEvent.click(button('Release'));
+    await waitFor(() => {
+      expect(reads.view).toBe(before + 1);
+    });
+  });
+
+  it('reads at once what the screen lacks: the model after a rename, without a quiet moment', async () => {
+    operationsRoute(HttpResponse.json(recorded.renameResult));
+    const reads = countReads();
+    renderHarness(<MoveHarness />);
+    await screen.findByText('Layered View');
+    await waitFor(() => {
+      expect(reads.model).toBeGreaterThan(0);
+    });
+    const before = { ...reads };
+    fireEvent.click(button('Rename Client'));
+    await waitFor(() => {
+      expect(reads.model).toBe(before.model + 1);
+    });
+    // A rename can change the labels of every view: the view is read again too.
+    await waitFor(() => {
+      expect(reads.view).toBe(before.view + 1);
+    });
   });
 });

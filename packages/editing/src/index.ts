@@ -13,6 +13,7 @@ export * from './operations.ts';
 export * from './own-versions.ts';
 export * from './position.ts';
 export * from './property-rows.ts';
+export * from './reads-of.ts';
 export * from './targets.ts';
 export * from './text.ts';
 export * from './tree-drop.ts';

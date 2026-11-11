@@ -26,6 +26,7 @@ import {
 } from '@headless-tree/core';
 import { useTree } from '@headless-tree/react';
 import { useQueryClient } from '@tanstack/react-query';
+import type { ReadKind } from '@webarchi/editing';
 import { useEffect, useRef, useState } from 'react';
 
 import {
@@ -57,6 +58,9 @@ import {
   useTreeState,
 } from './TreeRows.tsx';
 import { useMove, useTreeDrag } from './move.tsx';
+
+/** The reads that the tree shows: the model's own data, its top folders, and their folders. */
+const TREE_READS: readonly ReadKind[] = ['model', 'tree', 'folder'];
 
 /** The whole model tree; `hidden` while the filtered tree takes its place. */
 export function ModelTree({ hidden = false }: { hidden?: boolean }) {
@@ -186,14 +190,18 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // After an edit, the tree reads again what it has read.
-  const { revision } = useEditing();
+  // After an edit that can have changed what the tree shows, the tree reads again what it has
+  // read; an edit of a view alone, such as a move, leaves it as it is (performance plan, phase C).
+  const { revision, changed } = useEditing();
   const seenRevision = useRef(revision);
   useEffect(() => {
     if (revision === seenRevision.current) {
       return;
     }
     seenRevision.current = revision;
+    if (!TREE_READS.some((kind) => changed.has(kind))) {
+      return;
+    }
     const loaded = tree.getDataRef<AsyncDataLoaderDataRef<TreeItem>>().current.childrenIds;
     const open = new Set([ROOT_ITEM, MODEL_ITEM, ...expandedItems]);
     // The folder of each selected item, to select when the item leaves the model.
