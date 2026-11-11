@@ -1,14 +1,24 @@
-// Quick edits in a row keep the user's own edits (performance plan, worksets A2 and B; issues #67
-// and #69): a read of the view that began before a later edit was stored must not take that edit
-// off the screen, and an edit that the app-api refuses must not take the stored one before it off
-// the screen, while the edits that wait behind it are dropped with one message (decision 10 of
-// the plan). The flows hold the answers of the view's reads and of the writes so that they arrive
-// in the order that made the fault of the plan's section 3.1 certain before the fix: the read
-// after the first edit is let through once the second edit is on the screen and stored, but not
-// yet answered. A text under edit in the properties, the tree, and the view keeps what was typed
-// when such a read arrives. On a copy of Archisurance that each flow imports and deletes again.
+// Quick edits in a row keep the user's own edits (performance plan, worksets A2 and B; issues #67,
+// #69, and #107): a read of the view that began before a later edit was stored must not take that
+// edit off the screen, also while ARM's question of a move into an element is open, and an edit
+// that the app-api refuses must not take the stored one before it off the screen, while the edits
+// that wait behind it are dropped with one message (decision 10 of the plan). An edit whose answer
+// is lost, or is `StorageUnavailable`, may be stored: the view takes no change until a read after
+// it is shown, and then shows what is stored, the relations that ARM added included. The flows
+// hold the answers of the view's reads and of the writes so that they arrive in the order that
+// made the fault of the plan's section 3.1 certain before the fix: the read after the first edit is
+// let through once the second edit is on the screen and stored, but not yet answered. A text under
+// edit in the properties, the tree, and the view keeps what was typed when such a read arrives. On
+// a copy of Archisurance that each flow imports and deletes again.
 
-import { expect, test, type Page, type Route } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  type Route,
+} from '@playwright/test';
 
 import {
   boxOf,
@@ -17,11 +27,19 @@ import {
   importArchisurance,
   middleOf,
   openModel,
+  propertiesTab,
   treeRow,
   viewCanvas,
 } from '../support.ts';
 
 const LAYERED = '4056';
+/** Handle Claim, the business process that holds Register, Accept, Valuate, and Pay. */
+const HANDLE_CLAIM = '556';
+/** Its object in the Layered View. */
+const HANDLE_CLAIM_OBJECT = '4088';
+/** The object of Customer Information Service in the Layered View, and its concept. */
+const SERVICE_OBJECT = '4080';
+const SERVICE = '1214';
 
 type Kind = 'view read' | 'write';
 
@@ -33,7 +51,11 @@ type Kind = 'view read' | 'write';
 class Holds {
   private readonly held: { kind: Kind; release: () => void }[] = [];
   private readonly holding = new Set<Kind>();
-  private refuse: ((route: Route) => Promise<void>) | undefined;
+  /** What answers the next requests of a kind instead of the app-api, in order. */
+  private readonly next: Record<Kind, ((route: Route) => Promise<void>)[]> = {
+    'view read': [],
+    write: [],
+  };
 
   static async on(page: Page): Promise<Holds> {
     const holds = new Holds();
@@ -51,10 +73,9 @@ class Holds {
         : request.method() === 'GET' && !request.url().endsWith('/operations')
           ? 'view read'
           : undefined;
-    if (kind === 'write' && this.refuse !== undefined) {
-      const refuse = this.refuse;
-      this.refuse = undefined;
-      await refuse(route);
+    const answer = kind === undefined ? undefined : this.next[kind].shift();
+    if (answer !== undefined) {
+      await answer(route);
       return;
     }
     if (kind === undefined || !this.holding.has(kind)) {
@@ -78,14 +99,48 @@ class Holds {
    * refusal that stores nothing, late enough for the flow to make the edits behind it meanwhile.
    */
   refuseNextWrite(afterMs = 150): void {
-    this.refuse = async (route) => {
+    this.next.write.push(async (route) => {
       await new Promise((resolve) => setTimeout(resolve, afterMs));
       await route.fulfill({
         status: 409,
         contentType: 'application/json',
         body: JSON.stringify({ code: 'ConflictingChange', message: 'Refused by the flow' }),
       });
-    };
+    });
+  }
+
+  /**
+   * The outcome of the next write is not known to the page: `after storing`, the write reaches
+   * the app-api, which stores it, and then the connection fails before its answer arrives; `as
+   * StorageUnavailable`, the answer is `503 StorageUnavailable` and the write never reaches the
+   * app-api, as when something in front of it answers.
+   */
+  loseNextWrite(how: 'after storing' | 'as StorageUnavailable'): void {
+    this.next.write.push(async (route) => {
+      if (how === 'after storing') {
+        await route.fetch();
+        await route.abort('failed');
+        return;
+      }
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'StorageUnavailable', message: 'Lost by the flow' }),
+      });
+    });
+  }
+
+  /** The next `times` reads of the view fail with `503 StorageUnavailable`, unseen by the app-api. */
+  failNextViewReads(times: number): void {
+    for (let count = 0; count < times; count += 1) {
+      this.next['view read'].push(async (route) => {
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 'StorageUnavailable', message: 'Failed by the flow' }),
+        });
+      });
+    }
   }
 
   /** Waits until `count` answers of a kind are held. */
@@ -110,7 +165,8 @@ class Holds {
   /** Lets everything through, now and from now on. */
   releaseAll(): void {
     this.holding.clear();
-    this.refuse = undefined;
+    this.next['view read'].length = 0;
+    this.next.write.length = 0;
     for (const entry of this.held.splice(0)) {
       entry.release();
     }
@@ -220,8 +276,57 @@ async function connectionIds(page: Page, viewId: string): Promise<string[]> {
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-id') ?? ''));
 }
 
+/** Drags a figure by its middle to a point, in steps. */
+async function dragTo(page: Page, locator: Locator, to: { x: number; y: number }) {
+  const from = await middleOf(locator);
+  await drag(page, from, to.x - from.x, to.y - from.y);
+}
+
+/** A free place in Handle Claim, left of its label and above its processes (as `arm.spec.ts`). */
+async function insideHandleClaim(page: Page) {
+  const box = await boxOf(figure(page, LAYERED, 'Handle Claim'));
+  return { x: box.x + 30, y: box.y + 10 };
+}
+
 let modelId = '';
 let holds: Holds;
+
+/** The types of the stored relationships from Handle Claim to a concept. */
+async function fromHandleClaim(request: APIRequestContext, conceptId: string): Promise<string[]> {
+  const response = await request.get(`/api/models/${modelId}/concepts/${conceptId}/relations`);
+  expect(response.ok()).toBe(true);
+  const { items } = (await response.json()) as {
+    items: { relationship: { type: string }; source: { id: string } }[];
+  };
+  return items
+    .filter((item) => item.source.id === HANDLE_CLAIM)
+    .map((item) => item.relationship.type);
+}
+
+interface StoredComponent {
+  id: string;
+  children?: StoredComponent[];
+}
+
+/** The ID of the stored parent of an object of the Layered View; `view` for the view itself. */
+async function storedParentOf(request: APIRequestContext, objectId: string): Promise<string> {
+  const response = await request.get(`/api/models/${modelId}/views/${LAYERED}`);
+  expect(response.ok()).toBe(true);
+  const { view } = (await response.json()) as { view: StoredComponent };
+  const find = (parent: StoredComponent): string | undefined => {
+    for (const child of parent.children ?? []) {
+      if (child.id === objectId) {
+        return parent.id === LAYERED ? 'view' : parent.id;
+      }
+      const found = find(child);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
+  };
+  return find(view) ?? 'nowhere';
+}
 
 test.beforeEach(async ({ page, request }) => {
   modelId = await importArchisurance(request);
@@ -409,6 +514,102 @@ test('a drag that the app-api refuses leaves the stored drag before it where it 
   holds.releaseAll();
   await page.waitForLoadState('networkidle');
   await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(24);
+});
+
+test('a read that arrives while ARM asks about a move into an element leaves the move on the screen', async ({
+  page,
+  request,
+}) => {
+  const client = figure(page, LAYERED, 'Client');
+  // Its label runs over three lines: the figure by its ID.
+  const service = viewCanvas(page, LAYERED).locator(`[data-id="${SERVICE_OBJECT}"]`);
+  await watch(page, LAYERED, [SERVICE_OBJECT]);
+  // Drag 1 is stored; the read after it is held.
+  holds.hold('view read');
+  await drag(page, await middleOf(client), 24, 0);
+  await holds.arrived('view read');
+  // Drag 2 moves the service into Handle Claim, and ARM asks which relationship to add; now the
+  // read after drag 1 arrives, while the question is open.
+  await dragTo(page, service, await insideHandleClaim(page));
+  const dialog = page.getByRole('dialog', { name: 'New Relationship' });
+  await expect(dialog).toBeVisible();
+  const dropped = await service.getAttribute('transform');
+  holds.release('view read');
+  await page.waitForTimeout(400);
+  // The service stays where it was dropped, and the question stays open.
+  expect(await service.getAttribute('transform')).toBe(dropped);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(dialog).toHaveCount(0);
+  holds.releaseAll();
+  await page.waitForLoadState('networkidle');
+  // Stored: the service in Handle Claim, with the relationship that ARM added.
+  await expect.poll(() => storedParentOf(request, SERVICE_OBJECT)).toBe(HANDLE_CLAIM_OBJECT);
+  expect(await fromHandleClaim(request, SERVICE)).toEqual(['RealizationRelationship']);
+  expect(await changesByReads(page)).toEqual([]);
+});
+
+test('an edit whose answer is lost ends with the screen showing what is stored, and the view takes no change until then', async ({
+  page,
+  request,
+}) => {
+  const client = figure(page, LAYERED, 'Client');
+  const service = viewCanvas(page, LAYERED).locator(`[data-id="${SERVICE_OBJECT}"]`);
+  const start = xOf(await client.getAttribute('transform'));
+  // The service's relations are on the screen before the edit, so that the one ARM adds can only
+  // come from a read after it.
+  await service.click({ position: { x: 20, y: 30 } });
+  await propertiesTab(page, 'Analysis').click();
+  const relations = page.getByRole('list', { name: 'Model Relations:' });
+  const realization = relations.getByRole('button', {
+    name: 'Realization relation (Handle Claim - Customer Information Service)',
+  });
+  await expect(relations).toBeVisible();
+  await expect(realization).toHaveCount(0);
+
+  // The move into Handle Claim, with ARM's relationship, is stored, but its answer is lost; the
+  // reads after it are held.
+  holds.hold('view read');
+  holds.loseNextWrite('after storing');
+  await dragTo(page, service, await insideHandleClaim(page));
+  const dialog = page.getByRole('dialog', { name: 'New Relationship' });
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(page.getByText(/Whether Move\/Resize was done is not known/)).toBeVisible();
+  await holds.arrived('view read');
+  // While the view's read is held, a drag changes nothing. The notice moved the view down on the
+  // screen, so the press takes the object's place anew.
+  const shown = await service.getAttribute('transform');
+  await drag(page, await middleOf(service), 24, 24);
+  await page.waitForTimeout(300);
+  expect(await service.getAttribute('transform')).toBe(shown);
+  // The read arrives: the view shows what is stored, the service's relations included.
+  holds.releaseAll();
+  await page.waitForLoadState('networkidle');
+  await expect(realization).toBeVisible();
+  expect(await storedParentOf(request, SERVICE_OBJECT)).toBe(HANDLE_CLAIM_OBJECT);
+  // The view takes changes again.
+  await drag(page, await middleOf(client), 24, 0);
+  await expect.poll(async () => xOf(await client.getAttribute('transform')) - start).toBe(24);
+  await page.waitForLoadState('networkidle');
+
+  // A drag answered `StorageUnavailable` without being stored, whose read after it fails twice
+  // (the query's own retry and the view's): the view takes no change until the read that
+  // follows, which shows the place before the drag.
+  holds.loseNextWrite('as StorageUnavailable');
+  holds.failNextViewReads(2);
+  await drag(page, await middleOf(client), 24, 0);
+  await expect(page.getByText(/Whether Move\/Resize was done is not known/).last()).toBeVisible();
+  expect(xOf(await client.getAttribute('transform')) - start).toBe(48);
+  const frozen = await client.getAttribute('transform');
+  await drag(page, await middleOf(client), 24, 0);
+  await page.waitForTimeout(300);
+  expect(await client.getAttribute('transform')).toBe(frozen);
+  await expect
+    .poll(async () => xOf(await client.getAttribute('transform')) - start, { timeout: 10_000 })
+    .toBe(24);
+  holds.releaseAll();
+  await page.waitForLoadState('networkidle');
+  expect(xOf(await client.getAttribute('transform')) - start).toBe(24);
 });
 
 test('a text under edit keeps what was typed when a read arrives: the properties, the tree, and the view', async ({
