@@ -304,8 +304,23 @@ export function EditingProvider({
       flush();
     };
     /**
+     * A read of a query that is under way began before the write and would answer the state
+     * before it, over what the answer put in the cache: it is started again, and whoever waits
+     * for it gets the state after the write (as `readAgain` does for a stale read).
+     */
+    const restartUnderWay = (queryKey: readonly unknown[]) => {
+      for (const query of client
+        .getQueryCache()
+        .findAll({ queryKey, exact: true, fetchStatus: 'fetching' })) {
+        void query.cancel({ silent: true });
+        query.fetch().catch(() => undefined);
+      }
+    };
+    /**
      * The model's last change, which every operation rewrites and the validator and the list of
-     * models show, comes with the answer: it goes into what is read, without a read.
+     * models show, comes with the answer: it goes into what is read, without a read, and a read
+     * of the model or the list under way is started again, so that it cannot bring the state
+     * before the write over it.
      */
     const takeLastChange = (lastChange: OperationResult['lastChange']) => {
       if (lastChange === undefined) {
@@ -324,6 +339,8 @@ export function EditingProvider({
               ),
             },
       );
+      restartUnderWay(queryKeys.model(modelId));
+      restartUnderWay(queryKeys.models);
     };
     /** An undo or a redo puts nothing on the screen before its read: nothing confirms a gesture. */
     const markStale = (reads: ReadsChanged, viewId: string | undefined, step: Step) => {

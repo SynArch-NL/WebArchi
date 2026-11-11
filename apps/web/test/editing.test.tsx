@@ -6,7 +6,7 @@
 // shows the model reads it again after an edit. The app-api's answers are recorded
 // (fixtures/operations.ts).
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
@@ -343,6 +343,7 @@ const moveResult = {
 /** Reads the Layered View, as an open view does, and makes a move in it with a hold around it. */
 function MoveHarness() {
   const editing = useEditing();
+  const client = useQueryClient();
   const view = useQuery(viewQuery(fixtures.MODEL_ID, LAYERED));
   const model = useModel(fixtures.MODEL_ID);
   const release = useRef<(() => void) | undefined>(undefined);
@@ -350,6 +351,14 @@ function MoveHarness() {
     <>
       <output aria-label="view">{view.data?.view.name}</output>
       <output aria-label="last change">{model.data?.lastChange?.at ?? ''}</output>
+      <button
+        type="button"
+        onClick={() => {
+          void client.refetchQueries({ queryKey: ['models', fixtures.MODEL_ID], exact: true });
+        }}
+      >
+        Read the model
+      </button>
       <button
         type="button"
         onClick={() => {
@@ -416,6 +425,35 @@ describe('reading again what an edit changed, once the hand is still', { timeout
     await pause(100);
     expect(reads.model).toBe(before.model);
     // The model's last change came with the answer, without a read.
+    expect(screen.getByRole('status', { name: 'last change' }).textContent).toBe(
+      moveResult.lastChange?.at,
+    );
+  });
+
+  it('starts a read of the model under way again, so that it cannot bring the state before the write over the last change', async () => {
+    let moved = false;
+    server.use(
+      http.post('*/api/models/:modelId/operations', () => {
+        moved = true;
+        return HttpResponse.json(moveResult);
+      }),
+      http.get(`*/api/models/${fixtures.MODEL_ID}`, async () => {
+        // A slow read: one that began before the write answers after it.
+        await pause(300);
+        return HttpResponse.json(
+          moved ? { ...fixtures.model, lastChange: moveResult.lastChange } : fixtures.model,
+        );
+      }),
+    );
+    renderHarness(<MoveHarness />);
+    await screen.findByText('Layered View');
+    await waitFor(() => {
+      expect(screen.getByRole('status', { name: 'model' }).textContent).not.toBe('');
+    });
+    fireEvent.click(button('Read the model'));
+    await pause(50);
+    fireEvent.click(button('Move'));
+    await pause(800);
     expect(screen.getByRole('status', { name: 'last change' }).textContent).toBe(
       moveResult.lastChange?.at,
     );
