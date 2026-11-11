@@ -1,6 +1,6 @@
 # The preview's baseline of edits: the measurement of the performance plan (A3)
 
-The performance plan ([performance-plan.md](../performance-plan.md), workset A3, decision 9) holds the later phases to the numbers of a real stack: the durations and HealthyData calls of writes and of the reads of a view on the preview. This report reads them from the preview's own logs after the user edited a model there on 2026-11-11, beside the numbers of the smoke stack in [performance-drag.md](performance-drag.md) (A1). The counts of HealthyData calls of the preview's own answers are not in it yet: issue #68 stays open for them. The budgets of an edit (A4) come with issue #70.
+The performance plan ([performance-plan.md](../performance-plan.md), workset A3, decision 9) holds the later phases to the numbers of a real stack: the durations and HealthyData calls of writes and of the reads of a view on the preview. This report reads them from the preview's own logs after the user edited a model there on 2026-11-11, beside the numbers of the smoke stack in [performance-drag.md](performance-drag.md) (A1). The counts of HealthyData calls come from the preview's own answers, read by the user in the browser the same day, one write and one read of the view. The budgets of an edit (A4) come with issue #70.
 
 ## Setup
 
@@ -11,7 +11,7 @@ The performance plan ([performance-plan.md](../performance-plan.md), workset A3,
 
 ### What the logs do and do not hold
 
-The app-api logs the duration of a request but not its HealthyData calls: those are in the `Server-Timing` header of its answer, which the browser receives and nginx does not log (issue #113 would make it log them). HealthyData's audit lines hold its transactions (the dry run and the commit of a write) but not its reads. The agent holds no session on the preview and made no request of its own: a user of its own would be data on the preview, which the issue keeps unchanged. So the durations of writes and reads below are the preview's own, and the two transactions of every write are confirmed by HealthyData's audit, but the counts of HealthyData calls per request were not read from the preview. They are those of the smoke stack at the same revision ([performance-drag.md](performance-drag.md)): 6 for a write (the grant lookup, three reads, the dry run, and the commit) and 11 for the read of the Layered View, and two more for the request that meets the user's expired credential cache, once per 30 s ([performance-plan.md](../performance-plan.md), section 2). A write's count depends on the code and that moment, not on the installation; a view's read takes one call per level of nesting and more for its references and label expressions ([performance-plan.md](../performance-plan.md), section 2), so the preview's own views may need another number than the Layered View's 11. The preview's own counts can be read from the `Server-Timing` header of one write and one read of the view in the browser's developer tools, by a user of the preview; issue #68 stays open until they are.
+The app-api logs the duration of a request but not its HealthyData calls: those are in the `Server-Timing` header of its answer, which the browser receives and nginx does not log (issue #113 would make it log them). HealthyData's audit lines hold its transactions (the dry run and the commit of a write) but not its reads. The agent holds no session on the preview and made no request of its own: a user of its own would be data on the preview, which the issue keeps unchanged. So the durations of writes and reads below are the preview's own, and the two transactions of every write are confirmed by HealthyData's audit; the counts of HealthyData calls per request are in no log. The user read them from the `Server-Timing` header in the browser's developer tools, for one write and the read of the view after it (the table under the reads). For comparison, the smoke stack at the same revision ([performance-drag.md](performance-drag.md)) counted 6 for a write (the grant lookup, three reads, the dry run, and the commit), two more for the request that meets the user's expired credential cache, once per 30 s ([performance-plan.md](../performance-plan.md), section 2), and 11 for the read of the Layered View; a view's read takes one call per level of nesting and more for its references and label expressions, so views differ.
 
 ## Results
 
@@ -40,6 +40,15 @@ The other 14 ms of a median write are the grant lookup, the three reads before t
 
 A lone edit was followed by 7 `GET` requests, as on the smoke stack; where a second edit followed within the first one's reads, up to 14.
 
+**The preview's own counts of HealthyData calls,** from the `Server-Timing` header of one write and the read of the view after it, read by the user in the browser's developer tools on 2026-11-11 (one sample each):
+
+| | HealthyData calls | In HealthyData | The whole request |
+| --- | ---: | ---: | ---: |
+| The write | 8 | 124 ms | 132 ms |
+| The read of the view | 8 | 113 ms | 114 ms |
+
+The write's 8 calls are the 6 of a write and the 2 of the credential cache, which this write met; the view's 8 are 3 fewer than the Layered View's 11, as the view nests less deeply. Nearly all of a request's time is HealthyData's: the app-api adds 8 ms to the write and 1 ms to the read.
+
 **The window of the plan's section 3.1,** from the start of a write to the end of the read of the view after it, 43 samples:
 
 | | Median | 90th percentile | Smallest | Largest |
@@ -57,7 +66,7 @@ The server's times of the preview are those of the smoke stack in [performance-d
 
 ## Limitations
 
-- The counts of HealthyData calls per request come from the smoke stack, as above: nginx does not log the `Server-Timing` header (issue #113), HealthyData audits no reads, and the agent made no request of its own. Issue #68 stays open for the preview's own counts.
+- The counts of HealthyData calls are one sample each, read by hand: nginx does not log the `Server-Timing` header (issue #113), HealthyData audits no reads, and the agent made no request of its own.
 - The server's logs do not hold the client's side: the time from the release to the write, the network, and the redraw. `pnpm measure:drag` times those on the smoke stack; on the preview they are the user's experience.
 - nginx's log tells the browser family of every request, which gives the counts of the setup, but it holds no time and the app-api's log no client, so the durations of the phone's writes and the desktop's are not told apart here; the server's work does not depend on the client.
 - One session of 43 edits in a few small views of one model. The view of 500 objects of the smoke measurement has no counterpart on the preview.
