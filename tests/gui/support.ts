@@ -179,3 +179,44 @@ export async function openModel(page: Page, modelId: string): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
   await expect(treeRow(page, 'Views', 2)).toHaveAttribute('aria-expanded', 'true');
 }
+
+/** Handle Claim of Archisurance, the business process that holds Register, Accept, Valuate, and Pay. */
+export const HANDLE_CLAIM = '556';
+
+/** A free place in Handle Claim's object of a view, left of its label and above its processes. */
+export async function insideHandleClaim(
+  page: Page,
+  viewId: string,
+): Promise<{ x: number; y: number }> {
+  const box = await boxOf(figure(page, viewId, 'Handle Claim'));
+  return { x: box.x + 30, y: box.y + 10 };
+}
+
+/** The types of the stored relationships from Handle Claim to a concept of a copy of Archisurance. */
+export async function fromHandleClaim(
+  request: APIRequestContext,
+  modelId: string,
+  conceptId: string,
+): Promise<string[]> {
+  const response = await request.get(`/api/models/${modelId}/concepts/${conceptId}/relations`);
+  expect(response.ok()).toBe(true);
+  const { items } = (await response.json()) as {
+    items: { relationship: { type: string }; source: { id: string } }[];
+  };
+  return items
+    .filter((item) => item.source.id === HANDLE_CLAIM)
+    .map((item) => item.relationship.type);
+}
+
+/** Drags a figure by its middle to a point, in steps. */
+export async function dragTo(
+  page: Page,
+  locator: Locator,
+  to: { x: number; y: number },
+): Promise<void> {
+  const from = await middleOf(locator);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  await page.mouse.up();
+}
