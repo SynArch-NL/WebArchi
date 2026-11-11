@@ -111,7 +111,8 @@ export const READS_OF: {
   setStrength: 'everything but images',
   setSpecialization: 'everything but images',
   setJunctionType: 'everything but images',
-  setViewpoint: OWN_VIEW,
+  // A folder's label expression can show the viewpoint of its views (${viewpoint}): the tree too.
+  setViewpoint: 'everything but images',
   // An added component makes its concept used in views, which the tree and the relations show.
   addComponents: 'everything but images',
   setBounds: GESTURE,

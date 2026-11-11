@@ -56,6 +56,18 @@ describe('what an edit can have changed', () => {
     expect(reads.kinds.has('folderLabelPreview')).toBe(true);
   });
 
+  it('reads the tree too after a change of a viewpoint, which a folder expression can show', () => {
+    const reads = readsChangedBy({
+      type: 'setViewpoint',
+      target: { kind: 'view', id: 'v1' },
+      expected,
+      viewpoint: 'layered',
+    } as unknown as Operation);
+    expect(reads.kinds.has('folder')).toBe(true);
+    expect(reads.kinds.has('folderLabelPreview')).toBe(true);
+    expect(reads.kinds.has('images')).toBe(false);
+  });
+
   it('reads the image list too when a format sets or takes away an image', () => {
     const withImage = readsChangedBy({
       type: 'setFormat',
