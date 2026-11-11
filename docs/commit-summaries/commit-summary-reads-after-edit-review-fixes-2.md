@@ -17,7 +17,7 @@ None.
 
 ## Validation
 
-- The editing package's tests (121) pass; `pnpm typecheck` and `pnpm lint` pass.
+- The editing package's tests (120) pass; `pnpm typecheck` and `pnpm lint` pass.
 - The GUI and smoke suites ran on the commit before this one (the table's decisions, which this commit widens, are exercised by the unit tests; the suites run again in CI on this head).
 
 ## Limitations and follow-up
