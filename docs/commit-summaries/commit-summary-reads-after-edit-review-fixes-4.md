@@ -14,7 +14,7 @@ None.
 
 ## Validation
 
-- The web's editing tests (14) pass; `pnpm typecheck` and `pnpm lint` pass. The suites of the stack ran on the commit of the first review fixes and run again in CI on this head.
+- The web's editing tests (14) pass; `pnpm lint` passes. `pnpm typecheck` failed in CI on the test harness (the view's name, typed as unknown in the view's content, rendered as a child), which a local run of the web's own `tsc` had not covered; the commit after this one guards it, and the whole `pnpm typecheck` passes. The suites of the stack ran on the commit of the first review fixes and run again in CI on this head.
 
 ## Limitations and follow-up
 

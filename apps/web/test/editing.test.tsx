@@ -347,9 +347,10 @@ function MoveHarness() {
   const view = useQuery(viewQuery(fixtures.MODEL_ID, LAYERED));
   const model = useModel(fixtures.MODEL_ID);
   const release = useRef<(() => void) | undefined>(undefined);
+  const viewName: unknown = view.data?.view.name;
   return (
     <>
-      <output aria-label="view">{view.data?.view.name}</output>
+      <output aria-label="view">{typeof viewName === 'string' ? viewName : ''}</output>
       <output aria-label="last change">{model.data?.lastChange?.at ?? ''}</output>
       <button
         type="button"
