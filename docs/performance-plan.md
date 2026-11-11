@@ -181,7 +181,7 @@ On an ordinary view this is not what the user sees. On a view of hundreds of con
 
 ### 3.8 What no measurement covers today
 
-- No measurement or budget covers an edit as the user meets it: from the release until the screen is settled, the requests an edit causes, or edits in a row. The mutation budget is that of one request, the view's that of opening.
+- No measurement or budget covered an edit as the user meets it when this was written: from the release until the screen is settled, the requests an edit causes, or edits in a row. The mutation budget is that of one request, the view's that of opening. Workset A4 set the budgets of an edit in the development agreements §9 (issue #70).
 - No test makes two edits in a row faster than the read after the first: the GUI flows wait for each result.
 - The preview's own durations were not known here when this was written; workset A3 read them on 2026-11-11 from its app-api's log of every request's time and HealthyData's audit of every transaction, without touching its data ([measurements/performance-preview-baseline.md](measurements/performance-preview-baseline.md)). Its answers carry `Server-Timing` too, which no log keeps; the user read the counts of HealthyData calls from it in the browser the same day.
 
@@ -203,7 +203,7 @@ On an ordinary view this is not what the user sees. On a view of hundreds of con
 | A1 | `pnpm measure:drag`: the temporary measurement as `tests/gui/measure/drag.spec.ts` with scenarios S1 to S5, the option of a delay per request, and its results in `test-results/measurements/`. Each of the two measurement commands selects its own file: `pnpm measure:view` runs every file of the folder today, and it failed in this analysis on the temporary file beside it; `docs/testing.md` and a first `docs/measurements/` report with the numbers of section 3 | the baseline, repeatable |
 | A2 | A GUI flow in the suite that fails today: quick drags in a row, with the view's read held back by the test, end where they were dropped, and the object never moves outside a drag; the same for a resize, a bendpoint drag, and a move by the keys; and a drag that the app-api refuses, right after one that it stored, leaves the first where it was dropped, a drag that waits behind a failed one is not stored, a read that arrives while ARM's dialog of a move into an element's object is open does not take that move off the screen, and an edit whose answer the test drops or replaces by `StorageUnavailable` ends with the screen showing what is stored, the relations of a concept included when the edit was a move with a relationship that ARM added; while the read after it is held back or fails, a drag changes nothing | the guard of phase B |
 | A3 | The preview's baseline: the agent reads the durations and HealthyData calls of writes and view reads from the preview's own answers and logs, without changing its data (decision 9); done on 2026-11-11, the durations from its logs and the calls from its answers, [measurements/performance-preview-baseline.md](measurements/performance-preview-baseline.md) | the real window of section 3.1 |
-| A4 | The budgets of an edit in the development agreements §9 (decision 3), their times set with the numbers of A1 and A3, with the machine they hold on | what phases B to F are held to |
+| A4 | The budgets of an edit in the development agreements §9 (decision 3), their times set with the numbers of A1 and A3, with the machine they hold on; done with issue #70 | what phases B to F are held to |
 
 ### 4.3 Phase B: the screen keeps the user's own edits
 

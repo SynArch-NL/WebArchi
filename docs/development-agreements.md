@@ -244,6 +244,14 @@ Further:
   - `model-rdf` maps the large model to its 593,472 triples within 2 s and reads it back within 3 s (set in iteration 4, `docs/testing.md`).
   - the validator runs its eight checks on the large model within 2 s (set in iteration 16, `docs/testing.md`), and the validation read of a model answers within 1 s for a model of Archisurance size and within the hard limit of 10 s at the capacity budget.
   - `packages/exchange` writes the large model in the Open Group Exchange Format within 3 s, validates the file against the XSDs within 10 s, and reads it within 5 s (set in iteration 17, `docs/testing.md`).
+- **The budgets of an edit** (the performance plan's decision 3, set in its workset A4 on the numbers of [measurements/performance-drag.md](measurements/performance-drag.md), the smoke stack, and [measurements/performance-preview-baseline.md](measurements/performance-preview-baseline.md), the preview), measured by `pnpm measure:drag` and guarded by the flows of `tests/gui/specs/quick-edits.spec.ts`. Two rules hold at once:
+  - **no change on the screen after a release other than the user's own:** a read never moves what the user dropped, resized, or typed, and an edit that failed or whose outcome is not known is shown as the plan's phase B says. Met since issue #69 (performance plan, section 4.3; [ADR-0008](adr/0008-diagram-storage.md));
+  - **at most one read after a plain move** (a move, a resize, or a bendpoint drag, with nothing that ARM adds): the view's. Held to from the plan's phase C (issue #71). Measured before it: 7 reads and 61 HealthyData calls after a plain move, 13 at most.
+
+  Two are times, which hold on the host of those measurements, on which the preview runs as well; a slower host or a network between the browser and the web adds to them, and a measurement on another host says so:
+  - **the screen is settled within 0.5 s of the release** for a view of Archisurance on the smoke stack: the view shown again, and everything the edit causes read. Measured on 2026-11-10: the view shown 0.28 s after the release and everything read after 0.27 s; five drags in a row settled 0.25 s after the last release; on the preview, from the write's start to the end of the view's read, 0.25 s in the median and 0.41 s at the 90th percentile. The view of 500 objects is outside this time (0.65 s measured) until the plan's phase D; the first write of a session is outside it too (issue #112);
+  - **a pointer move during a drag, with the work it causes wherever that runs, within 4 ms at the 95th percentile** in the view of 500 objects. Not met today: 11.4 ms measured on 2026-11-10 (0.3 ms in a view of Archisurance); held to from the plan's phases D and E.
+
 
 ## 10. Environments
 
