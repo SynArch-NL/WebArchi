@@ -69,8 +69,12 @@ export type ReadsDecision =
       readonly confirmsGesture?: boolean;
     };
 
-const OWN_VIEW: ReadsDecision = { kinds: ['view'], ownViewOnly: true };
-const GESTURE: ReadsDecision = { kinds: ['view'], ownViewOnly: true, confirmsGesture: true };
+/**
+ * The view the edit was made in, with the label previews of its components, whose expressions can
+ * name the container, the view, and its viewpoint.
+ */
+const OWN_VIEW: ReadsDecision = { kinds: ['view', 'componentLabelPreview'], ownViewOnly: true };
+const GESTURE: ReadsDecision = { ...OWN_VIEW, confirmsGesture: true };
 const MODEL: ReadsDecision = { kinds: ['model'] };
 
 /**
@@ -86,7 +90,8 @@ export const READS_OF: {
   setDocumentation: 'everything but images',
   setContent: (operation) =>
     operation.target.kind === 'component' ? OWN_VIEW : 'everything but images',
-  setPurpose: MODEL,
+  // A label expression can show the model's purpose ($model{documentation}): the labels too.
+  setPurpose: 'everything but images',
   addProperty: 'everything but images',
   setProperty: 'everything but images',
   removeProperty: 'everything but images',
@@ -118,7 +123,11 @@ export const READS_OF: {
   invertRelationships: 'everything but images',
   setConnectionEnds: 'everything but images',
   setArmSettings: MODEL,
-  setFormat: OWN_VIEW,
+  // An image set or taken away changes whether the image is used, which the gallery shows.
+  setFormat: (operation) =>
+    'imagePath' in operation.formats
+      ? { kinds: [...OWN_VIEW.kinds, 'imageList'], ownViewOnly: true }
+      : OWN_VIEW,
   setLabelExpression: (operation) =>
     operation.target.kind === 'component' ? OWN_VIEW : 'everything but images',
   setAppearanceDefaults: MODEL,

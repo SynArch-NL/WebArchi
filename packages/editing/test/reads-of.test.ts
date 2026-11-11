@@ -27,9 +27,9 @@ const rename: Operation = {
 };
 
 describe('what an edit can have changed', () => {
-  it('reads the view alone after a move, which confirms its gesture', () => {
+  it('reads the view alone after a move, with the label previews in it, which confirms its gesture', () => {
     const reads = readsChangedBy(setBounds);
-    expect([...reads.kinds]).toEqual(['view']);
+    expect([...reads.kinds]).toEqual(['view', 'componentLabelPreview']);
     expect(reads.ownViewOnly).toBe(true);
     expect(reads.confirmsGesture).toBe(true);
   });
@@ -41,8 +41,37 @@ describe('what an edit can have changed', () => {
       expected,
       connectionRouterType: 2,
     });
-    expect([...reads.kinds]).toEqual(['view']);
+    expect([...reads.kinds]).toEqual(['view', 'componentLabelPreview']);
     expect(reads.confirmsGesture).toBe(false);
+  });
+
+  it('reads the model and the labels after a change of its purpose, which an expression can show', () => {
+    const reads = readsChangedBy({
+      type: 'setPurpose',
+      purpose: 'p',
+      expected,
+    } as unknown as Operation);
+    expect(reads.kinds.has('model')).toBe(true);
+    expect(reads.kinds.has('view')).toBe(true);
+    expect(reads.kinds.has('folderLabelPreview')).toBe(true);
+  });
+
+  it('reads the image list too when a format sets or takes away an image', () => {
+    const withImage = readsChangedBy({
+      type: 'setFormat',
+      target: { kind: 'component', id: 'o1' },
+      expected,
+      formats: { imagePath: null },
+    } as unknown as Operation);
+    expect([...withImage.kinds]).toEqual(['view', 'componentLabelPreview', 'imageList']);
+    expect(withImage.ownViewOnly).toBe(true);
+    const colour = readsChangedBy({
+      type: 'setFormat',
+      target: { kind: 'component', id: 'o1' },
+      expected,
+      formats: { fillColor: '#ffffff' },
+    } as unknown as Operation);
+    expect([...colour.kinds]).toEqual(['view', 'componentLabelPreview']);
   });
 
   it('reads everything but the images after a component is added, as its concept is then used in views', () => {
@@ -83,7 +112,7 @@ describe('what an edit can have changed', () => {
       content: 'text',
       expected,
     });
-    expect([...note.kinds]).toEqual(['view']);
+    expect([...note.kinds]).toEqual(['view', 'componentLabelPreview']);
     expect(note.ownViewOnly).toBe(true);
     const folder = readsChangedBy({
       type: 'setLabelExpression',
@@ -115,7 +144,7 @@ describe('what an edit can have changed', () => {
 
   it('keeps a compound of moves within the view, confirming the gesture', () => {
     const reads = readsChangedBy({ type: 'compound', operations: [setBounds, setBounds] });
-    expect([...reads.kinds]).toEqual(['view']);
+    expect([...reads.kinds]).toEqual(['view', 'componentLabelPreview']);
     expect(reads.ownViewOnly).toBe(true);
     expect(reads.confirmsGesture).toBe(true);
   });
