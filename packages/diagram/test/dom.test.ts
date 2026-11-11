@@ -240,6 +240,13 @@ describe('the DOM of the own engine', () => {
     expect(gestures.at(-1)).toBe(false);
     fire(diagram.svg, 'pointerup', 300, 200);
     expect(gestures).toHaveLength(8);
+    // So does destroying the engine.
+    diagram.setFrozen(false);
+    fire(diagram.svg, 'pointerdown', 280, 190);
+    expect(gestures).toHaveLength(9);
+    diagram.destroy();
+    mounted = undefined;
+    expect(gestures).toEqual([true, false, true, false, true, false, true, false, true, false]);
   });
 
   it('freezing ends a drag under way without its result', () => {

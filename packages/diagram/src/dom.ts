@@ -1562,10 +1562,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     },
     fit,
     destroy() {
-      // Nothing is taken into use any more: the moves by the keys are reported, and that is all.
+      // Nothing is taken into use any more: the moves by the keys are reported, and that is all;
+      // a pointer gesture under way ends for the host without its result.
       heldScene = undefined;
       flushNudge();
       heldScene = undefined;
+      gestureOver();
       selection.on('.zoom', null);
       svg.removeEventListener('pointerdown', onPointerDown);
       svg.removeEventListener('pointermove', onPointerMove);

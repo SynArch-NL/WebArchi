@@ -192,16 +192,14 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
 
   // After an edit that can have changed what the tree shows, the tree reads again what it has
   // read; an edit of a view alone, such as a move, leaves it as it is (performance plan, phase C).
-  const { revision, changed } = useEditing();
-  const seenRevision = useRef(revision);
+  const { stale } = useEditing();
+  const treeStale = TREE_READS.reduce((sum, kind) => sum + stale[kind], 0);
+  const seenStale = useRef(treeStale);
   useEffect(() => {
-    if (revision === seenRevision.current) {
+    if (treeStale === seenStale.current) {
       return;
     }
-    seenRevision.current = revision;
-    if (!TREE_READS.some((kind) => changed.has(kind))) {
-      return;
-    }
+    seenStale.current = treeStale;
     const loaded = tree.getDataRef<AsyncDataLoaderDataRef<TreeItem>>().current.childrenIds;
     const open = new Set([ROOT_ITEM, MODEL_ITEM, ...expandedItems]);
     // The folder of each selected item, to select when the item leaves the model.
@@ -239,9 +237,9 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
         prune(removed, (id) => parents.get(id));
       }
     });
-    // A new revision reads again; the open folders of the moment are what it reads.
+    // A new count reads again; the open folders of the moment are what it reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [revision]);
+  }, [treeStale]);
 
   useReveal(tree, {
     inSight: !hidden,

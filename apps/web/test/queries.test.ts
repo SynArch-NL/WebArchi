@@ -203,6 +203,11 @@ describe('the kind of a read, for what an edit can have changed', () => {
     }
   });
 
+  it('names the grants, and any other key under the model as other, so that nothing stays stale', () => {
+    expect(readKindOf(['models', 'm', 'access'])).toBe('access');
+    expect(readKindOf(['models', 'm', 'something-new', 'x'])).toBe('other');
+  });
+
   it('names the view of a read of a view, or of a label preview in one', () => {
     expect(viewOfKey(queryKeys.view('m', 'v'))).toBe('v');
     expect(viewOfKey(queryKeys.componentLabelPreview('m', 'v', 'o', 'e'))).toBe('v');

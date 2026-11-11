@@ -564,6 +564,8 @@ function ViewEditor({
   const generation = useRef(0);
   /** The preparations of edits that wait their turn, not handed over yet. */
   const preparing = useRef(0);
+  /** The holds on the reads of the guards that have not ended, released when the view closes. */
+  const guardHolds = useRef(new Set<() => void>());
   /**
    * Whether the engine went back already for the failure that is being handled, or must not: the
    * refused gesture itself went back, or the outcome is not known. Otherwise the first dropped
@@ -718,11 +720,17 @@ function ViewEditor({
       skipped?.();
       return;
     }
+    const held = editing.hold();
+    const release = () => {
+      guardHolds.current.delete(release);
+      held();
+    };
+    guardHolds.current.add(release);
     const guard: Guard = {
       generation: generation.current,
       handedOver: false,
       ended: false,
-      release: editing.hold(),
+      release,
     };
     reads.current.editStarted();
     preparing.current += 1;
@@ -2658,6 +2666,10 @@ function ViewEditor({
     () => () => {
       gestureHold.current?.();
       gestureHold.current = undefined;
+      // A preparation still waiting for the user, such as ARM's question, holds no read any more.
+      for (const release of [...guardHolds.current]) {
+        release();
+      }
     },
     [],
   );

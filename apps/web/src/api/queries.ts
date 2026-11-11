@@ -103,8 +103,9 @@ export const queryKeys = {
 
 /**
  * The kind of a read of a model, for what an edit can have changed (`readsChangedBy` of the
- * editing package); nothing for a key of something else, such as the metamodel. Every key of
- * `queryKeys` but the metamodel's has a kind (queries.test.ts).
+ * editing package); nothing for a key of something else, such as the metamodel, and `other` for a
+ * key under the model's that the kinds do not name, such as one added beside `queryKeys`. Every
+ * key of `queryKeys` but the metamodel's has a kind of its own (queries.test.ts).
  */
 export function readKindOf(queryKey: readonly unknown[]): ReadKind | undefined {
   if (queryKey[0] !== 'models') {
@@ -144,8 +145,10 @@ export function readKindOf(queryKey: readonly unknown[]): ReadKind | undefined {
       return 'profiles';
     case 'tree-path':
       return 'treePath';
+    case 'access':
+      return 'access';
     default:
-      return undefined;
+      return 'other';
   }
 }
 

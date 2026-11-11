@@ -344,10 +344,12 @@ const moveResult = {
 function MoveHarness() {
   const editing = useEditing();
   const view = useQuery(viewQuery(fixtures.MODEL_ID, LAYERED));
+  const model = useModel(fixtures.MODEL_ID);
   const release = useRef<(() => void) | undefined>(undefined);
   return (
     <>
       <output aria-label="view">{view.data?.view.name}</output>
+      <output aria-label="last change">{model.data?.lastChange?.at ?? ''}</output>
       <button
         type="button"
         onClick={() => {
@@ -413,6 +415,24 @@ describe('reading again what an edit changed, once the hand is still', { timeout
     });
     await pause(100);
     expect(reads.model).toBe(before.model);
+    // The model's last change came with the answer, without a read.
+    expect(screen.getByRole('status', { name: 'last change' }).textContent).toBe(
+      moveResult.lastChange?.at,
+    );
+  });
+
+  it('reads the view at once after an undo, which shows nothing before its read', async () => {
+    operationsRoute(HttpResponse.json(moveResult), HttpResponse.json(moveResult));
+    const reads = countReads();
+    renderHarness(<MoveHarness />);
+    await screen.findByText('Layered View');
+    fireEvent.click(button('Move'));
+    await waitFor(() => {
+      expect(reads.view).toBe(2);
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo Move' }));
+    await pause(120);
+    expect(reads.view).toBe(3);
   });
 
   it('holds the reads while a gesture or a preparation is under way, until it is released', async () => {

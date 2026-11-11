@@ -5,11 +5,16 @@
 // put other bytes under a path (an import and its inverse, the images, the profiles) read them
 // too. A compound reads the union of its operations. The table starts with the operations that
 // change one view only and keeps every other at everything; a narrower decision for one of them
-// comes with a test that shows what it changed on the screen.
+// comes with a test that shows what it changed on the screen. The model's last change, which every
+// operation rewrites, comes with the answer: a shell takes it from there, not from a read.
 
 import type { Operation } from '@webarchi/app-api-client';
 
-/** The read models of a model as a shell reads them (the web's `queryKeys`), and the list of models. */
+/**
+ * The read models of a model as a shell reads them (the web's `queryKeys`), the list of models,
+ * the model's grants (`access`), and `other`: any read under the model's key that the kinds do not
+ * name, read again whenever everything is, so that a key added beside them is never left stale.
+ */
 export const READ_KINDS = [
   'models',
   'model',
@@ -29,6 +34,8 @@ export const READ_KINDS = [
   'treePath',
   'componentLabelPreview',
   'folderLabelPreview',
+  'access',
+  'other',
 ] as const;
 export type ReadKind = (typeof READ_KINDS)[number];
 
@@ -100,7 +107,8 @@ export const READS_OF: {
   setSpecialization: 'everything but images',
   setJunctionType: 'everything but images',
   setViewpoint: OWN_VIEW,
-  addComponents: { kinds: ['view', 'conceptViews'], ownViewOnly: true },
+  // An added component makes its concept used in views, which the tree and the relations show.
+  addComponents: 'everything but images',
   setBounds: GESTURE,
   reparentComponents: GESTURE,
   reorderComponents: OWN_VIEW,

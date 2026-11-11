@@ -11,7 +11,13 @@
 // for a re-read, and an edit whose outcome is not known, read everything at once, as before.
 
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { AppApiError, type Operation, type OperationResult } from '@webarchi/app-api-client';
+import {
+  AppApiError,
+  type ModelDetails,
+  type ModelList,
+  type Operation,
+  type OperationResult,
+} from '@webarchi/app-api-client';
 import {
   CommandStack,
   DroppedEdit,
@@ -19,11 +25,13 @@ import {
   HistoryStepFailed,
   OwnVersions,
   outcomeOf,
+  READ_KINDS,
   readsChangedBy,
   type CommandHooks,
   type ReadKind,
   type ReadsChanged,
   type StackState,
+  type Step,
 } from '@webarchi/editing';
 import type { TFunction } from 'i18next';
 import {
@@ -39,7 +47,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { nextEventSequence, readAgain, readKindOf, viewOfKey } from '../api/queries.ts';
+import { nextEventSequence, queryKeys, readAgain, readKindOf, viewOfKey } from '../api/queries.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 
 /** A message about an edit that was not made. */
@@ -85,12 +93,15 @@ export interface Editing {
   readonly settled: () => Promise<void>;
   /**
    * Grows each time the reads after the edits are marked stale, also after a refused edit that
-   * found the model changed: what holds reads of its own, such as the model tree, reads them again
-   * when `changed` names what it shows.
+   * found the model changed: what resets on an edit, such as a text field, follows it.
    */
   readonly revision: number;
-  /** The kinds of reads that the last revision marked stale (`readsChangedBy`). */
-  readonly changed: ReadonlySet<ReadKind>;
+  /**
+   * How many times each kind of read was marked stale (`readsChangedBy`): what holds reads of
+   * its own, such as the model tree, reads them again when the count of a kind it shows grew
+   * since it looked, whatever the renders in between.
+   */
+  readonly stale: Readonly<Record<ReadKind, number>>;
   /**
    * Keeps the reads after the edits waiting while a gesture or the preparation of an edit is
    * under way in a view, so that they start when the user's hand is still (performance plan,
@@ -127,6 +138,10 @@ interface Stale {
   /** Whether every edit since the last flush only confirms a gesture. */
   confirmsOnly: boolean;
 }
+
+/** A count of zero for every kind of read. */
+const noStale = (): Record<ReadKind, number> =>
+  Object.fromEntries(READ_KINDS.map((kind) => [kind, 0])) as Record<ReadKind, number>;
 
 /** The view an edit was made in, from its group (`view:<id>`), if any. */
 const viewOfGroup = (group: string | undefined): string | undefined =>
@@ -233,7 +248,7 @@ export function EditingProvider({
   const { t } = useTranslation();
   const client = useQueryClient();
   const [revision, setRevision] = useState(0);
-  const [changed, setChanged] = useState<ReadonlySet<ReadKind>>(() => new Set());
+  const [staleCounts, setStaleCounts] = useState<Readonly<Record<ReadKind, number>>>(noStale);
   const [notices, setNotices] = useState<readonly Notice[]>([]);
   const serial = useRef(0);
   const translate = useRef(t);
@@ -251,6 +266,16 @@ export function EditingProvider({
     /** When the last answer came or the last hold was released. */
     let lastEventAt = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const bump = (kinds: Iterable<ReadKind>) => {
+      setStaleCounts((current) => {
+        const next = { ...current };
+        for (const kind of kinds) {
+          next[kind] += 1;
+        }
+        return next;
+      });
+      setRevision((current) => current + 1);
+    };
     const flush = () => {
       const pending = stale;
       if (pending === undefined) {
@@ -258,8 +283,7 @@ export function EditingProvider({
       }
       stale = undefined;
       invalidateReads(client, modelId, pending);
-      setChanged(new Set(pending.kinds));
-      setRevision((current) => current + 1);
+      bump(pending.kinds);
     };
     /** Reads again what the edits changed, once the stack is idle and nothing holds the reads. */
     const tryFlush = () => {
@@ -279,7 +303,30 @@ export function EditingProvider({
       }
       flush();
     };
-    const markStale = (reads: ReadsChanged, viewId: string | undefined) => {
+    /**
+     * The model's last change, which every operation rewrites and the validator and the list of
+     * models show, comes with the answer: it goes into what is read, without a read.
+     */
+    const takeLastChange = (lastChange: OperationResult['lastChange']) => {
+      if (lastChange === undefined) {
+        return;
+      }
+      client.setQueryData<ModelDetails>(queryKeys.model(modelId), (current) =>
+        current === undefined ? current : { ...current, lastChange },
+      );
+      client.setQueryData<ModelList>(queryKeys.models, (current) =>
+        current === undefined
+          ? current
+          : {
+              ...current,
+              items: current.items.map((item) =>
+                item.id === modelId ? { ...item, lastChange } : item,
+              ),
+            },
+      );
+    };
+    /** An undo or a redo puts nothing on the screen before its read: nothing confirms a gesture. */
+    const markStale = (reads: ReadsChanged, viewId: string | undefined, step: Step) => {
       const current = stale ?? {
         kinds: new Set<ReadKind>(),
         views: new Set<string>(),
@@ -296,7 +343,7 @@ export function EditingProvider({
           current.allViews = true;
         }
       }
-      current.confirmsOnly &&= reads.confirmsGesture;
+      current.confirmsOnly &&= step === 'run' && reads.confirmsGesture;
       stale = current;
       lastEventAt = Date.now();
     };
@@ -308,8 +355,7 @@ export function EditingProvider({
         timer = undefined;
       }
       invalidateModel(client, modelId);
-      setChanged(new Set(EVERYTHING_READ.kinds));
-      setRevision((current) => current + 1);
+      bump(EVERYTHING_READ.kinds);
     };
     const hold = () => {
       holds += 1;
@@ -340,7 +386,8 @@ export function EditingProvider({
           own.forget(result.versions);
         }
         if (result.changed) {
-          markStale(readsChangedBy(sent), viewOfGroup(group));
+          takeLastChange(result.lastChange);
+          markStale(readsChangedBy(sent), viewOfGroup(group), step);
         }
         return result;
       } catch (error: unknown) {
@@ -449,7 +496,7 @@ export function EditingProvider({
       redo,
       settled,
       revision,
-      changed,
+      stale: staleCounts,
       hold,
       notice: notify,
       notices,
@@ -465,7 +512,7 @@ export function EditingProvider({
       redo,
       settled,
       revision,
-      changed,
+      staleCounts,
       hold,
       notify,
       notices,

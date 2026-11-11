@@ -45,6 +45,18 @@ describe('what an edit can have changed', () => {
     expect(reads.confirmsGesture).toBe(false);
   });
 
+  it('reads everything but the images after a component is added, as its concept is then used in views', () => {
+    const reads = readsChangedBy({
+      type: 'addComponents',
+      target: { kind: 'view', id: 'v1' },
+      expected,
+      components: [],
+    } as unknown as Operation);
+    expect(reads.kinds.has('tree')).toBe(true);
+    expect(reads.kinds.has('relations')).toBe(true);
+    expect(reads.kinds.has('images')).toBe(false);
+  });
+
   it('reads everything but the images after a rename', () => {
     const reads = readsChangedBy(rename);
     expect(reads.kinds.has('tree')).toBe(true);
