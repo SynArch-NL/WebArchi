@@ -7,10 +7,15 @@
 import { CancelledError, QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 
+import { READ_KINDS } from '@webarchi/editing';
+
 import {
   nextEventSequence,
+  queryKeys,
   readAgain,
+  readKindOf,
   uncancelled,
+  viewOfKey,
   viewQuery,
   viewReadStartOf,
 } from '../src/api/queries.ts';
@@ -160,5 +165,52 @@ describe('when a read of a view began', () => {
     } finally {
       globalThis.fetch = original;
     }
+  });
+});
+
+describe('the kind of a read, for what an edit can have changed', () => {
+  const sample: Record<keyof typeof queryKeys, readonly unknown[]> = {
+    metamodel: queryKeys.metamodel,
+    models: queryKeys.models,
+    model: queryKeys.model('m'),
+    tree: queryKeys.tree('m'),
+    folder: queryKeys.folder('m', 'f'),
+    search: queryKeys.search('m', 'q'),
+    propertyKeys: queryKeys.propertyKeys('m'),
+    propertyKeyUsage: queryKeys.propertyKeyUsage('m'),
+    propertyValues: queryKeys.propertyValues('m', 'k'),
+    concept: queryKeys.concept('m', 'c'),
+    relations: queryKeys.relations('m', 'c'),
+    conceptViews: queryKeys.conceptViews('m', 'c'),
+    view: queryKeys.view('m', 'v'),
+    images: queryKeys.images('m', ['a.png']),
+    imageList: queryKeys.imageList('m'),
+    profiles: queryKeys.profiles('m'),
+    treePath: queryKeys.treePath('m', 'o'),
+    componentLabelPreview: queryKeys.componentLabelPreview('m', 'v', 'o', '${name}'),
+    folderLabelPreview: queryKeys.folderLabelPreview('m', 'f', '${name}'),
+  };
+
+  it('knows every key of the model but the metamodel, under its own name', () => {
+    for (const [name, key] of Object.entries(sample)) {
+      const kind = readKindOf(key);
+      if (name === 'metamodel') {
+        expect(kind).toBeUndefined();
+      } else {
+        expect(kind).toBe(name);
+        expect(READ_KINDS).toContain(kind);
+      }
+    }
+  });
+
+  it('names the grants, and any other key under the model as other, so that nothing stays stale', () => {
+    expect(readKindOf(['models', 'm', 'access'])).toBe('access');
+    expect(readKindOf(['models', 'm', 'something-new', 'x'])).toBe('other');
+  });
+
+  it('names the view of a read of a view, or of a label preview in one', () => {
+    expect(viewOfKey(queryKeys.view('m', 'v'))).toBe('v');
+    expect(viewOfKey(queryKeys.componentLabelPreview('m', 'v', 'o', 'e'))).toBe('v');
+    expect(viewOfKey(queryKeys.folder('m', 'f'))).toBeUndefined();
   });
 });

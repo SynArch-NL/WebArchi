@@ -251,7 +251,7 @@ describe('views in the editor area', { timeout: 30_000 }, () => {
       expect(heading()).toBe('Client (Business Actor)');
     });
     fireEvent.click(screen.getByRole('tab', { name: 'Analysis' }));
-    const views = screen.getByRole('list', { name: 'Used in Views:' });
+    const views = await screen.findByRole('list', { name: 'Used in Views:' });
     fireEvent.doubleClick(within(views).getByRole('button', { name: 'Layered View' }));
     await waitFor(() => {
       expect(layer(3)).toHaveLength(9);
@@ -281,11 +281,11 @@ describe('views in the editor area', { timeout: 30_000 }, () => {
     // The tree is not linked, so the open view has nothing selected yet.
     expect(layer(3)).toHaveLength(0);
     fireEvent.click(screen.getByRole('tab', { name: 'Analysis' }));
-    const openFromAnalysis = () => {
-      const views = screen.getByRole('list', { name: 'Used in Views:' });
+    const openFromAnalysis = async () => {
+      const views = await screen.findByRole('list', { name: 'Used in Views:' });
       fireEvent.doubleClick(within(views).getByRole('button', { name: 'Layered View' }));
     };
-    openFromAnalysis();
+    await openFromAnalysis();
     await waitFor(() => {
       expect(layer(3)).toHaveLength(9);
     });
@@ -304,7 +304,7 @@ describe('views in the editor area', { timeout: 30_000 }, () => {
       expect(heading()).toBe('Client (Business Actor)');
     });
     fireEvent.click(screen.getByRole('tab', { name: 'Analysis' }));
-    openFromAnalysis();
+    await openFromAnalysis();
     await waitFor(() => {
       expect(layer(3)).toHaveLength(9);
     });

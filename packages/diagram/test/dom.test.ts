@@ -207,6 +207,48 @@ describe('the DOM of the own engine', () => {
     expect(changes).toHaveLength(1);
   });
 
+  it('reports when a gesture that can change the scene begins and ends', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const gestures: boolean[] = [];
+    mounted = mountDiagram(host, scene, {
+      onChange: () => undefined,
+      onGesture: (underWay) => gestures.push(underWay),
+      grid: { size: 12, snap: false, visible: false, guides: false },
+    });
+    const diagram = mounted;
+    // A drag: from the press to the release.
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    expect(gestures).toEqual([true]);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    fire(diagram.svg, 'pointerup', 260, 190);
+    expect(gestures).toEqual([true, false]);
+    // A press without a move ends the same way.
+    fire(diagram.svg, 'pointerdown', 260, 190);
+    fire(diagram.svg, 'pointerup', 260, 190);
+    expect(gestures).toEqual([true, false, true, false]);
+    // Moves by the keys, until they rest.
+    diagram.nudge(10, 0);
+    expect(gestures).toEqual([true, false, true, false, true]);
+    diagram.nudge(10, 0);
+    diagram.flush();
+    expect(gestures).toEqual([true, false, true, false, true, false]);
+    // Freezing ends a drag under way.
+    fire(diagram.svg, 'pointerdown', 280, 190);
+    fire(diagram.svg, 'pointermove', 300, 200);
+    diagram.setFrozen(true);
+    expect(gestures.at(-1)).toBe(false);
+    fire(diagram.svg, 'pointerup', 300, 200);
+    expect(gestures).toHaveLength(8);
+    // So does destroying the engine.
+    diagram.setFrozen(false);
+    fire(diagram.svg, 'pointerdown', 280, 190);
+    expect(gestures).toHaveLength(9);
+    diagram.destroy();
+    mounted = undefined;
+    expect(gestures).toEqual([true, false, true, false, true, false, true, false, true, false]);
+  });
+
   it('freezing ends a drag under way without its result', () => {
     const changes: Scene[] = [];
     const { diagram, objects } = mount(scene, changes);

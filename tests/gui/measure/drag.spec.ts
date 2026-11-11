@@ -516,6 +516,7 @@ test.describe('a copy of Archisurance, its Layered View', () => {
           })),
           reads: reads.length,
           viewReads: reads.filter(isViewRead).length,
+          readList: reads.map((each) => shape(each.url)),
         },
         timeline,
       });
@@ -550,6 +551,9 @@ test.describe('a copy of Archisurance, its Layered View', () => {
           ...timingOf(each),
         })),
         reads: data.resources.length - writes.length,
+        readList: data.resources
+          .filter((each) => !isOperation(each))
+          .map((each) => shape(each.url)),
       },
       timeline,
     });

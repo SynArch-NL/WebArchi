@@ -18,6 +18,7 @@ import {
   type QueryClient,
   type QueryFilters,
 } from '@tanstack/react-query';
+import type { ReadKind } from '@webarchi/editing';
 import type { SceneImage } from '@webarchi/notation';
 
 export const api = createAppApi();
@@ -99,6 +100,63 @@ export const queryKeys = {
   folderLabelPreview: (modelId: string, folderId: string, expression: string) =>
     ['models', modelId, 'tree', folderId, 'label-preview', expression] as const,
 };
+
+/**
+ * The kind of a read of a model, for what an edit can have changed (`readsChangedBy` of the
+ * editing package); nothing for a key of something else, such as the metamodel, and `other` for a
+ * key under the model's that the kinds do not name, such as one added beside `queryKeys`. Every
+ * key of `queryKeys` but the metamodel's has a kind of its own (queries.test.ts).
+ */
+export function readKindOf(queryKey: readonly unknown[]): ReadKind | undefined {
+  if (queryKey[0] !== 'models') {
+    return undefined;
+  }
+  if (queryKey.length === 1) {
+    return 'models';
+  }
+  if (queryKey.length === 2) {
+    return 'model';
+  }
+  const [, , third, , fifth] = queryKey;
+  switch (third) {
+    case 'tree':
+      return queryKey.length === 3
+        ? 'tree'
+        : fifth === 'label-preview'
+          ? 'folderLabelPreview'
+          : 'folder';
+    case 'search':
+      return 'search';
+    case 'property-keys':
+      return 'propertyKeys';
+    case 'property-key-usage':
+      return 'propertyKeyUsage';
+    case 'property-values':
+      return 'propertyValues';
+    case 'concepts':
+      return fifth === 'relations' ? 'relations' : fifth === 'views' ? 'conceptViews' : 'concept';
+    case 'views':
+      return fifth === 'label-preview' ? 'componentLabelPreview' : 'view';
+    case 'images':
+      return 'images';
+    case 'image-list':
+      return 'imageList';
+    case 'profiles':
+      return 'profiles';
+    case 'tree-path':
+      return 'treePath';
+    case 'access':
+      return 'access';
+    default:
+      return 'other';
+  }
+}
+
+/** The view that a read of a view, or of a label preview in one, belongs to. */
+export function viewOfKey(queryKey: readonly unknown[]): string | undefined {
+  const [, , third, fourth] = queryKey;
+  return third === 'views' && typeof fourth === 'string' ? fourth : undefined;
+}
 
 /**
  * The metamodel that the app-api installed: the relationship rules, which the view applies for the

@@ -1,6 +1,6 @@
 # A drag in a view: the measurement of the performance plan (A1)
 
-`pnpm measure:drag` (`tests/gui/measure/drag.spec.ts`, `docs/testing.md`) measures what a drag in a view costs from the release until everything is read again, and what the screen shows during quick drags in a row. This report keeps its first results, of 2026-11-10, beside the numbers of the analysis of 2026-11-06 in [performance-plan.md](../performance-plan.md), sections 2 and 3. The budgets of an edit come with issue #70; the preview's own numbers are in [performance-preview-baseline.md](performance-preview-baseline.md) (A3).
+`pnpm measure:drag` (`tests/gui/measure/drag.spec.ts`, `docs/testing.md`) measures what a drag in a view costs from the release until everything is read again, and what the screen shows during quick drags in a row. This report keeps its first results, of 2026-11-10, beside the numbers of the analysis of 2026-11-06 in [performance-plan.md](../performance-plan.md), sections 2 and 3. The budgets of an edit come with issue #70; the preview's own numbers are in [performance-preview-baseline.md](performance-preview-baseline.md) (A3), and the numbers after phase C in [performance-phase-c.md](performance-phase-c.md).
 
 ## Setup
 

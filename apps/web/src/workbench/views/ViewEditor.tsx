@@ -564,6 +564,8 @@ function ViewEditor({
   const generation = useRef(0);
   /** The preparations of edits that wait their turn, not handed over yet. */
   const preparing = useRef(0);
+  /** The holds on the reads of the guards that have not ended, released when the view closes. */
+  const guardHolds = useRef(new Set<() => void>());
   /**
    * Whether the engine went back already for the failure that is being handled, or must not: the
    * refused gesture itself went back, or the outcome is not known. Otherwise the first dropped
@@ -579,6 +581,8 @@ function ViewEditor({
     readonly generation: number;
     handedOver: boolean;
     ended: boolean;
+    /** Releases the hold on the reads after the edits that the guard keeps (phase C). */
+    readonly release: () => void;
   }
   /** The guard's edit leaves the preparations: handed over, or ended without being handed over. */
   const handOver = (guard: Guard) => {
@@ -592,6 +596,7 @@ function ViewEditor({
       return;
     }
     guard.ended = true;
+    guard.release();
     handOver(guard);
     // The answer came before the reads it set off began; a dropped edit has no answer.
     reads.current.editEnded(
@@ -715,7 +720,18 @@ function ViewEditor({
       skipped?.();
       return;
     }
-    const guard: Guard = { generation: generation.current, handedOver: false, ended: false };
+    const held = editing.hold();
+    const release = () => {
+      guardHolds.current.delete(release);
+      held();
+    };
+    guardHolds.current.add(release);
+    const guard: Guard = {
+      generation: generation.current,
+      handedOver: false,
+      ended: false,
+      release,
+    };
     reads.current.editStarted();
     preparing.current += 1;
     order.current = order.current
@@ -2638,6 +2654,25 @@ function ViewEditor({
   };
   const sceneShown = useRef(onSceneShown);
   sceneShown.current = onSceneShown;
+  /** The hold on the reads after the edits while a gesture is under way (phase C). */
+  const gestureHold = useRef<(() => void) | undefined>(undefined);
+  const onGesture = (underWay: boolean) => {
+    gestureHold.current?.();
+    gestureHold.current = underWay ? editing.hold() : undefined;
+  };
+  const gesture = useRef(onGesture);
+  gesture.current = onGesture;
+  useEffect(
+    () => () => {
+      gestureHold.current?.();
+      gestureHold.current = undefined;
+      // A preparation still waiting for the user, such as ARM's question, holds no read any more.
+      for (const release of [...guardHolds.current]) {
+        release();
+      }
+    },
+    [],
+  );
   const createdShown = useRef(selectCreated);
   createdShown.current = selectCreated;
 
@@ -2708,6 +2743,9 @@ function ViewEditor({
         },
         onSceneShown: (taken) => {
           sceneShown.current(taken);
+        },
+        onGesture: (underWay) => {
+          gesture.current(underWay);
         },
         onEdit: (target) => {
           editLabel.current(target.id);

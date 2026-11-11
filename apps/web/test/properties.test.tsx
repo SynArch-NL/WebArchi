@@ -127,13 +127,13 @@ describe('the properties panel', () => {
     expect(await screen.findByRole('heading', { name: 'Client (Business Actor)' })).toBeTruthy();
     expect(chosen('Specialization:')).toBe(client.specializations[0]?.name ?? '(none)');
     fireEvent.click(tab('Analysis'));
-    const relations = screen.getByRole('list', { name: 'Model Relations:' });
+    const relations = await screen.findByRole('list', { name: 'Model Relations:' });
     expect(
       within(relations)
         .getAllByRole('button')
         .map((each) => each.textContent),
     ).toEqual((fixtures.relations[client.id]?.items ?? []).map((item) => item.relationship.text));
-    const views = screen.getByRole('list', { name: 'Used in Views:' });
+    const views = await screen.findByRole('list', { name: 'Used in Views:' });
     expect(
       within(views)
         .getAllByRole('button')
@@ -185,7 +185,7 @@ describe('the properties panel', () => {
     renderPanel(asSelected(client));
     await screen.findByRole('heading', { name: 'Client (Business Actor)' });
     fireEvent.click(tab('Analysis'));
-    const item = screen.getByRole('button', { name: first.relationship.text });
+    const item = await screen.findByRole('button', { name: first.relationship.text });
     expect(within(item).getByText(first.relationship.text).className).toMatch(/unused/);
   });
 
@@ -258,7 +258,7 @@ describe('the properties panel', () => {
     });
     await screen.findByRole('heading', { name: 'Client (Business Actor)' });
     fireEvent.click(tab('Analysis'));
-    fireEvent.doubleClick(screen.getByRole('button', { name: relation.relationship.text }));
+    fireEvent.doubleClick(await screen.findByRole('button', { name: relation.relationship.text }));
     await waitFor(() => {
       const selected = screen
         .getAllByRole('treeitem')

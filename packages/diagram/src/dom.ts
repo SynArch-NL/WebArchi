@@ -197,6 +197,12 @@ export interface DiagramOptions {
    * resize, or moves by the keys, once that gesture ended without a change.
    */
   readonly onSceneShown?: (scene: Scene) => void;
+  /**
+   * Called when a gesture that can change the scene begins (a press on an object, a resize, a
+   * bendpoint drag, or a move by the keys) and when it ends, with or without a change, so that
+   * the editor can hold the reads after its edits meanwhile (performance plan, phase C).
+   */
+  readonly onGesture?: (underWay: boolean) => void;
   /** No gestures change the scene: a press selects what is under the pointer. */
   readonly readOnly?: boolean;
   /** Called on a press in read-only mode, with the target, or nothing on the background. */
@@ -837,12 +843,27 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * The end of a gesture: a scene held during it is taken into use when the gesture changed
    * nothing, and dropped when it reported a change, since a newer scene follows its edit.
    */
+  /** Whether a gesture that can change the scene is under way, as reported through `onGesture`. */
+  let gestureUnderWay = false;
+  const beginGesture = () => {
+    if (!gestureUnderWay) {
+      gestureUnderWay = true;
+      options.onGesture?.(true);
+    }
+  };
+  const gestureOver = () => {
+    if (gestureUnderWay) {
+      gestureUnderWay = false;
+      options.onGesture?.(false);
+    }
+  };
   const endGesture = (changed: boolean) => {
     const held = heldScene;
     heldScene = undefined;
     if (held !== undefined && !changed) {
       takeScene(held);
     }
+    gestureOver();
   };
 
   const changeSelection = (next: Selection) => {
@@ -1006,6 +1027,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         original: bent.bendpoints,
         moved: false,
       };
+      beginGesture();
       capture(event);
       return;
     }
@@ -1022,6 +1044,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
           bounds: object.bounds,
           changed: false,
         };
+        beginGesture();
         capture(event);
         return;
       }
@@ -1044,6 +1067,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
     if (plain && target.kind === 'object' && editable) {
       drag = { ids: topLevelIds(scene, selected.ids), origin: at, base: scene, moved: false };
+      beginGesture();
       capture(event);
     }
   };
@@ -1480,7 +1504,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       if (ids.length === 0) {
         return;
       }
-      nudgeBase ??= scene;
+      if (nudgeBase === undefined) {
+        nudgeBase = scene;
+        beginGesture();
+      }
       const limited = limitedMove(scene, ids, dx, dy);
       scene = moveSelection(scene, ids, limited.dx, limited.dy);
       render();
@@ -1535,10 +1562,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     },
     fit,
     destroy() {
-      // Nothing is taken into use any more: the moves by the keys are reported, and that is all.
+      // Nothing is taken into use any more: the moves by the keys are reported, and that is all;
+      // a pointer gesture under way ends for the host without its result.
       heldScene = undefined;
       flushNudge();
       heldScene = undefined;
+      gestureOver();
       selection.on('.zoom', null);
       svg.removeEventListener('pointerdown', onPointerDown);
       svg.removeEventListener('pointermove', onPointerMove);
