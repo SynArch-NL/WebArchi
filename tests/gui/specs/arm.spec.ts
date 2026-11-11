@@ -4,15 +4,18 @@
 // the settings in the model's properties. On a copy of Archisurance that each test imports and
 // deletes again, never on the demo model.
 
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 import {
   boxOf,
-  middleOf,
   deleteModel,
+  dragTo,
   exportPassesTheChecker,
   figure,
+  fromHandleClaim,
+  HANDLE_CLAIM,
   importArchisurance,
+  insideHandleClaim,
   openFolders,
   openModel,
   treeRow,
@@ -20,8 +23,6 @@ import {
 } from '../support.ts';
 
 const LAYERED = '4056';
-/** Handle Claim, the business process that holds Register, Accept, Valuate, and Pay. */
-const HANDLE_CLAIM = '556';
 
 let modelId = '';
 
@@ -36,40 +37,13 @@ test.afterEach(async ({ request }) => {
   await deleteModel(request, modelId);
 });
 
-/** A free place in Handle Claim, left of its label and above its processes. */
-async function insideHandleClaim(page: Page) {
-  const box = await boxOf(figure(page, LAYERED, 'Handle Claim'));
-  return { x: box.x + 30, y: box.y + 10 };
-}
-
-/** The types of the relationships from Handle Claim to a concept. */
-async function fromHandleClaim(request: APIRequestContext, conceptId: string) {
-  const response = await request.get(`/api/models/${modelId}/concepts/${conceptId}/relations`);
-  expect(response.ok()).toBe(true);
-  const { items } = (await response.json()) as {
-    items: { relationship: { type: string }; source: { id: string } }[];
-  };
-  return items
-    .filter((item) => item.source.id === HANDLE_CLAIM)
-    .map((item) => item.relationship.type);
-}
-
-/** Drags a figure by its middle to a point, in steps. */
-async function dragTo(page: Page, locator: Locator, to: { x: number; y: number }) {
-  const from = await middleOf(locator);
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(to.x, to.y, { steps: 8 });
-  await page.mouse.up();
-}
-
 test('offers a relationship when an element moves into another, and none once the settings stop it', async ({
   page,
   request,
 }) => {
   // Its label runs over three lines: the figure by its ID.
   const service = viewCanvas(page, LAYERED).locator('[data-id="4080"]');
-  await dragTo(page, service, await insideHandleClaim(page));
+  await dragTo(page, service, await insideHandleClaim(page, LAYERED));
   const dialog = page.getByRole('dialog', { name: 'New Relationship' });
   await expect(dialog).toContainText(
     "Select a relationship type if you wish to create a new relationship between 'Handle Claim' and 'Customer Information Service'.",
@@ -82,9 +56,11 @@ test('offers a relationship when an element moves into another, and none once th
   await dialog.getByRole('button', { name: 'OK' }).click();
   // One edit: the move with the new relationship and its connection.
   await expect(page.getByRole('button', { name: 'Undo Move/Resize' })).toBeVisible();
-  await expect.poll(() => fromHandleClaim(request, '1214')).toEqual(['RealizationRelationship']);
+  await expect
+    .poll(() => fromHandleClaim(request, modelId, '1214'))
+    .toEqual(['RealizationRelationship']);
   await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
-  await expect.poll(() => fromHandleClaim(request, '1214')).toEqual([]);
+  await expect.poll(() => fromHandleClaim(request, modelId, '1214')).toEqual([]);
 
   // The model's ARM settings: no offer when moving.
   await treeRow(page, 'Archisurance', 1).click();
@@ -98,10 +74,10 @@ test('offers a relationship when an element moves into another, and none once th
   // The box shows the settings of the model as read, as the view editor uses them: once the model
   // is read again after the change, the move no longer offers a relationship.
   await expect(offerOnMove).not.toBeChecked();
-  await dragTo(page, service, await insideHandleClaim(page));
+  await dragTo(page, service, await insideHandleClaim(page, LAYERED));
   await expect(page.getByRole('button', { name: 'Undo Move/Resize' })).toBeVisible();
   await expect(dialog).toHaveCount(0);
-  expect(await fromHandleClaim(request, '1214')).toEqual([]);
+  expect(await fromHandleClaim(request, modelId, '1214')).toEqual([]);
   await exportPassesTheChecker(request, modelId);
 });
 
@@ -109,12 +85,12 @@ test('offers a relationship for a new element of the palette in an element, in i
   page,
   request,
 }) => {
-  const before = (await fromHandleClaim(request, HANDLE_CLAIM)).length;
+  const before = (await fromHandleClaim(request, modelId, HANDLE_CLAIM)).length;
   await page
     .getByRole('complementary', { name: 'Palette' })
     .getByRole('button', { name: 'Business Service', exact: true })
     .click();
-  const inside = await insideHandleClaim(page);
+  const inside = await insideHandleClaim(page, LAYERED);
   await page.mouse.click(inside.x, inside.y);
   const dialog = page.getByRole('dialog', { name: 'New Relationship' });
   await expect(
@@ -129,10 +105,12 @@ test('offers a relationship for a new element of the palette in an element, in i
   await editor.press('Enter');
   await expect(page.getByRole('button', { name: 'Undo Create Element' })).toBeVisible();
   await expect
-    .poll(async () => (await fromHandleClaim(request, HANDLE_CLAIM)).length)
+    .poll(async () => (await fromHandleClaim(request, modelId, HANDLE_CLAIM)).length)
     .toBe(before + 1);
   await page.getByRole('button', { name: 'Undo Create Element' }).click();
-  await expect.poll(async () => (await fromHandleClaim(request, HANDLE_CLAIM)).length).toBe(before);
+  await expect
+    .poll(async () => (await fromHandleClaim(request, modelId, HANDLE_CLAIM)).length)
+    .toBe(before);
   await exportPassesTheChecker(request, modelId);
 });
 
@@ -144,7 +122,7 @@ test('offers a relationship for each element dropped from the tree into an eleme
   await treeRow(page, 'Customer File', 4).click();
   await treeRow(page, 'Insurance Policy', 4).click({ modifiers: ['Control'] });
   const canvas = await boxOf(viewCanvas(page, LAYERED));
-  const inside = await insideHandleClaim(page);
+  const inside = await insideHandleClaim(page, LAYERED);
   await treeRow(page, 'Insurance Policy', 4).dragTo(viewCanvas(page, LAYERED), {
     targetPosition: { x: inside.x - canvas.x, y: inside.y - canvas.y },
   });
@@ -162,7 +140,7 @@ test('offers a relationship for each element dropped from the tree into an eleme
   await ofPolicy.selectOption({ label: 'Access relation: Handle Claim accesses Insurance Policy' });
   await dialog.getByRole('button', { name: 'OK' }).click();
   await expect(page.getByRole('button', { name: 'Undo Add Elements' })).toBeVisible();
-  await expect.poll(() => fromHandleClaim(request, '675')).toEqual(['AccessRelationship']);
-  expect(await fromHandleClaim(request, '674')).toEqual([]);
+  await expect.poll(() => fromHandleClaim(request, modelId, '675')).toEqual(['AccessRelationship']);
+  expect(await fromHandleClaim(request, modelId, '674')).toEqual([]);
   await exportPassesTheChecker(request, modelId);
 });
