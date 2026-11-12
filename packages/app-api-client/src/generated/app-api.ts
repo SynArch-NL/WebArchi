@@ -13423,6 +13423,29 @@ export interface paths {
           };
         };
         /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
         429: {
           headers: {
             [name: string]: unknown;
@@ -13545,6 +13568,29 @@ export interface paths {
         };
         /** @description Default Response */
         401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
           headers: {
             [name: string]: unknown;
           };
@@ -13730,6 +13776,8 @@ export interface paths {
           };
           content: {
             'application/json': {
+              /** @description Whether the password login is off for everyone but the first admin, who still signs in with it: the sign-in screen then keeps a way to the password form. */
+              breakGlass: boolean;
               /** @description Whether a one-time code by mail is offered: the local login with mail. */
               code: boolean;
               /** @description Whether the password login is offered. */
@@ -17569,7 +17617,7 @@ export interface paths {
                 /** Format: date-time */
                 linkedAt: string;
                 /** @description The actor that linked it, as an IRI. */
-                linkedBy: string;
+                linkedBy?: string;
                 /** @description The subject the issuer gives the user (sub). */
                 subject: string;
               }[];
@@ -17688,7 +17736,7 @@ export interface paths {
       requestBody: {
         content: {
           'application/json': {
-            /** @description The issuer, as its ID tokens name it. */
+            /** @description The issuer, as its ID tokens name it: an https URL without query or fragment, and the configured one when a provider is configured (400 UnknownIssuer otherwise). */
             issuer: string;
             /** @description The subject at the issuer. */
             subject: string;
@@ -17711,7 +17759,7 @@ export interface paths {
               /** Format: date-time */
               linkedAt: string;
               /** @description The actor that linked it, as an IRI. */
-              linkedBy: string;
+              linkedBy?: string;
               /** @description The subject the issuer gives the user (sub). */
               subject: string;
             };
@@ -17875,7 +17923,7 @@ export interface paths {
     post?: never;
     /**
      * Unlink an external identity
-     * @description For admins: the user no longer signs in through the provider with it.
+     * @description For admins: the user no longer signs in through the provider with it. The index is a non-negative integer (400 otherwise); 409 when every attempt met a competing write.
      */
     delete: {
       parameters: {
@@ -17895,6 +17943,29 @@ export interface paths {
             [name: string]: unknown;
           };
           content?: never;
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
         };
         /** @description Default Response */
         401: {

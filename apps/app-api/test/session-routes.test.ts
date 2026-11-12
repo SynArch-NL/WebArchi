@@ -911,28 +911,100 @@ describe('the ways to sign in (iteration 20b, workset O1)', () => {
   it('tells anyone the local login with mail and no provider, as this app is built', async () => {
     const response = await appOf().app.inject({ method: 'GET', url: '/api/session/methods' });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ password: true, code: true, provider: null });
+    expect(response.json()).toEqual({
+      password: true,
+      code: true,
+      provider: null,
+      breakGlass: false,
+    });
   });
 
-  it('leaves the code out without mail, and the local login out with a provider that replaces it', async () => {
+  it('leaves the code out without mail', async () => {
     const withoutMail = await operationsApp([], { access: { sendsMail: false } });
     try {
       const response = await withoutMail.app.inject({ method: 'GET', url: '/api/session/methods' });
-      expect(response.json()).toEqual({ password: true, code: false, provider: null });
+      expect(response.json()).toEqual({
+        password: true,
+        code: false,
+        provider: null,
+        breakGlass: false,
+      });
     } finally {
       await withoutMail.app.close();
     }
+  });
+
+  it('with the local login off, refuses the password and the code for everyone but the first admin', async () => {
     const providerOnly = await operationsApp([], {
-      access: { localLogin: false, provider: { name: 'Mock' } },
+      access: { localLogin: false, provider: { name: 'Mock' }, breakGlassEmail: ADMIN_EMAIL },
     });
+    const { app, access } = providerOnly;
+    if (access === undefined) {
+      throw new Error('no access');
+    }
     try {
-      const response = await providerOnly.app.inject({
-        method: 'GET',
-        url: '/api/session/methods',
+      await bootstrapAccess({
+        store: access.store,
+        grants: access.grants,
+        systemActor: SYSTEM_ACTOR,
+        passwordFile: join(dir, 'admin-password'),
+        email: ADMIN_EMAIL,
+        reset: false,
+        mustChangePassword: false,
+        log: silentLog,
       });
-      expect(response.json()).toEqual({ password: false, code: false, provider: { name: 'Mock' } });
+      const methods = await app.inject({ method: 'GET', url: '/api/session/methods' });
+      expect(methods.json()).toEqual({
+        password: false,
+        code: false,
+        provider: { name: 'Mock' },
+        breakGlass: true,
+      });
+      // The break-glass: the first admin signs in with the password.
+      const admin = await app.inject({
+        method: 'POST',
+        url: '/api/session',
+        payload: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, bearer: true },
+      });
+      expect(admin.statusCode).toBe(200);
+      const token = admin.json<{ token: string }>().token;
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers: { authorization: `Bearer ${token}` },
+        payload: {
+          email: 'sso@example.org',
+          displayName: 'Sso',
+          level: 'user',
+          password: 'a long enough password',
+          mustChangePassword: false,
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      // Everyone else is refused before any lookup, the same for a stored and an unknown address.
+      for (const email of ['sso@example.org', 'nobody@example.org']) {
+        const password = await app.inject({
+          method: 'POST',
+          url: '/api/session',
+          payload: { email, password: 'a long enough password', bearer: true },
+        });
+        expect(password.statusCode).toBe(403);
+        expect(password.json()).toMatchObject({ code: 'LocalLoginOff' });
+        const code = await app.inject({
+          method: 'POST',
+          url: '/api/session/code',
+          payload: { email },
+        });
+        expect(code.statusCode).toBe(403);
+        const verify = await app.inject({
+          method: 'POST',
+          url: '/api/session/code/verify',
+          payload: { email, code: '123456', bearer: true },
+        });
+        expect(verify.statusCode).toBe(403);
+      }
     } finally {
-      await providerOnly.app.close();
+      await app.close();
     }
   });
 });

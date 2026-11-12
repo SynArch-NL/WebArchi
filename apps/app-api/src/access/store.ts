@@ -74,8 +74,11 @@ export interface ExternalIdentity {
   readonly issuer: string;
   readonly subject: string;
   readonly linkedAt: string;
-  /** The actor that linked it: an admin, or the app-api's system actor for a provisioned user. */
-  readonly linkedBy: string;
+  /**
+   * The actor that linked it: an admin, or the app-api's system actor for a provisioned user;
+   * absent when the stored identity names none, which the shape allows.
+   */
+  readonly linkedBy?: string;
   readonly userIri: string;
 }
 
@@ -185,6 +188,9 @@ export interface AccessStore {
   /** Takes an identity away from a user: `IdentityNotFound` when the user has none with the index. */
   unlinkIdentity(userId: string, index: number, actor: string): Promise<void>;
 }
+
+/** The number of an identity in its IRI: digits without a sign, a space, or a leading zero. */
+const IDENTITY_INDEX = /^(?:0|[1-9][0-9]*)$/;
 
 function value(triples: readonly StoredTriple[], predicate: string): string | undefined {
   return triples.find((triple) => triple.predicate === predicate)?.object;
@@ -347,7 +353,9 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         predicate: ACC_TERMS.linkedAt,
         object: literal(identity.linkedAt, XSD_DATE_TIME),
       },
-      { subject, predicate: ACC_TERMS.linkedBy, object: iri(identity.linkedBy) },
+      ...(identity.linkedBy === undefined
+        ? []
+        : [{ subject, predicate: ACC_TERMS.linkedBy, object: iri(identity.linkedBy) }]),
     ];
   }
 
@@ -361,20 +369,16 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     if (!subject.startsWith(prefix)) {
       return undefined;
     }
-    const index = Number(subject.slice(prefix.length));
-    if (!Number.isInteger(index) || index < 0) {
+    const rest = subject.slice(prefix.length);
+    if (!IDENTITY_INDEX.test(rest)) {
       return undefined;
     }
+    const index = Number(rest);
     const issuer = value(triples, ACC_TERMS.issuer);
     const subjectClaim = value(triples, ACC_TERMS.subject);
     const linkedAt = value(triples, ACC_TERMS.linkedAt);
     const linkedBy = value(triples, ACC_TERMS.linkedBy);
-    if (
-      issuer === undefined ||
-      subjectClaim === undefined ||
-      linkedAt === undefined ||
-      linkedBy === undefined
-    ) {
+    if (issuer === undefined || subjectClaim === undefined || linkedAt === undefined) {
       throw new AccessError('StoredUserInvalid', `The identity ${subject} is incomplete`);
     }
     return {
@@ -383,7 +387,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       issuer,
       subject: subjectClaim,
       linkedAt: new Date(linkedAt).toISOString(),
-      linkedBy,
+      ...(linkedBy === undefined ? {} : { linkedBy }),
       userIri: userIriValue,
     };
   }

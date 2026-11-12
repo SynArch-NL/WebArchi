@@ -141,6 +141,11 @@ export interface SessionRouteDependencies {
 export interface SignInMethodsConfig {
   readonly localLogin: boolean;
   readonly provider: { readonly name: string } | undefined;
+  /**
+   * The first admin's address (`WEBARCHI_BOOTSTRAP_ADMIN_EMAIL`), which signs in locally also
+   * when the local login is off: the break-glass (decision 10.2).
+   */
+  readonly breakGlassEmail: string | undefined;
 }
 
 export const SignInMethods = Type.Object(
@@ -151,6 +156,11 @@ export const SignInMethods = Type.Object(
     }),
     provider: Type.Union([Type.Object({ name: Type.String() }), Type.Null()], {
       description: 'The provider of single sign-on, by its name; null without one.',
+    }),
+    breakGlass: Type.Boolean({
+      description:
+        'Whether the password login is off for everyone but the first admin, who still signs ' +
+        'in with it: the sign-in screen then keeps a way to the password form.',
     }),
   },
   {
@@ -188,6 +198,24 @@ function canSignIn(user: User | undefined): user is User & { readonly email: str
 
 export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDependencies): void {
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
+  /**
+   * Whether the local login takes the address (decision 10.2): everyone's when it is on, the
+   * first admin's when it is off. Decided on the address alone, before any lookup, so that the
+   * refusal tells nothing of who exists.
+   */
+  const localLoginTakes = (email: string): boolean =>
+    deps.methods.localLogin || email === deps.methods.breakGlassEmail?.toLowerCase();
+  const localLoginOff = (request: FastifyRequest, reply: FastifyReply) =>
+    reply
+      .code(403)
+      .send(
+        errorBody(
+          request,
+          403,
+          'The password and code logins are off: sign in through the provider',
+          'LocalLoginOff',
+        ),
+      );
 
   /** The session of a signed-in user: the cookie for the web, or the token for a bearer client. */
   function signedIn(
@@ -259,6 +287,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     async (request, reply) => {
       const { password, bearer = false } = request.body;
       const email = request.body.email.trim().toLowerCase();
+      if (!localLoginTakes(email)) {
+        return localLoginOff(request, reply);
+      }
       const address = request.ip;
       const at = now();
       // The attempt counts from here until it ends, so that parallel attempts never exceed the
@@ -360,6 +391,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         password: deps.methods.localLogin,
         code: deps.methods.localLogin && deps.mailer.available,
         provider: deps.methods.provider === undefined ? null : { name: deps.methods.provider.name },
+        breakGlass: !deps.methods.localLogin,
       }),
   );
 
@@ -378,6 +410,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         tags: ['session'],
         body: CodeRequest,
         response: {
+          403: SessionErrorResponse,
           202: CodeAccepted,
           429: SessionErrorResponse,
           503: SessionErrorResponse,
@@ -386,6 +419,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     },
     async (request, reply) => {
       const email = request.body.email.trim().toLowerCase();
+      if (!localLoginTakes(email)) {
+        return localLoginOff(request, reply);
+      }
       const at = now();
       if (!deps.mailer.available) {
         return reply
@@ -428,6 +464,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         tags: ['session'],
         body: CodeVerifyRequest,
         response: {
+          403: SessionErrorResponse,
           200: SessionResponse,
           401: SessionErrorResponse,
           429: SessionErrorResponse,
@@ -438,6 +475,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     async (request, reply) => {
       const email = request.body.email.trim().toLowerCase();
       const bearer = request.body.bearer ?? false;
+      if (!localLoginTakes(email)) {
+        return localLoginOff(request, reply);
+      }
       const address = request.ip;
       const at = now();
       const retryAfter = deps.limiter.begin(email, address, at);

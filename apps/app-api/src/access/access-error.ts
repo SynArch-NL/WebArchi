@@ -14,6 +14,8 @@ export type AccessErrorCode =
   | 'IdentityTaken'
   /** The user has no external identity with the index. */
   | 'IdentityNotFound'
+  /** The issuer of an identity to link is no URL, or not the configured provider's. */
+  | 'UnknownIssuer'
   /** The change would demote, disable, or delete the last enabled admin. */
   | 'LastAdmin'
   /** The change would take the last owner of a model away (decision 5.17). */

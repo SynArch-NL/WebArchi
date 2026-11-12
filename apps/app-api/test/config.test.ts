@@ -365,6 +365,7 @@ describe('single sign-on (iteration 20b)', () => {
         WEBARCHI_OIDC_NAME: 'Microsoft',
         WEBARCHI_OIDC_PROVISION: 'user',
         WEBARCHI_LOCAL_LOGIN: 'false',
+        WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'admin@example.org',
       }),
     ).toMatchObject({
       oidc: {
@@ -417,8 +418,19 @@ describe('single sign-on (iteration 20b)', () => {
     );
     // A stack's secret file alone is harmless.
     expect(loadConfig({ WEBARCHI_OIDC_CLIENT_SECRET_FILE: '/run/secrets/x' }).oidc).toBeUndefined();
-    // Without a provider nobody but the first admin could sign in.
-    expect(refused({ WEBARCHI_LOCAL_LOGIN: 'false' })).toThrow(/WEBARCHI_LOCAL_LOGIN=false needs/);
+    // Without a provider nobody but the first admin could sign in, and without the first admin's
+    // address there is no break-glass.
+    expect(refused({ WEBARCHI_LOCAL_LOGIN: 'false' })).toThrow(/needs WEBARCHI_OIDC_ISSUER/);
+    expect(refused({ ...sso, WEBARCHI_LOCAL_LOGIN: 'false' })).toThrow(
+      /needs WEBARCHI_BOOTSTRAP_ADMIN_EMAIL/,
+    );
+    expect(
+      loadConfig({
+        ...sso,
+        WEBARCHI_LOCAL_LOGIN: 'false',
+        WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'admin@example.org',
+      }).localLogin,
+    ).toBe(false);
     expect(refused({ ...sso, WEBARCHI_LOCAL_LOGIN: 'maybe' })).toThrow(/WEBARCHI_LOCAL_LOGIN/);
   });
 });

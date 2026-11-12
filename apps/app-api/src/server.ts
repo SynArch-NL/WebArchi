@@ -152,9 +152,10 @@ const app = await buildApp({
       methods: {
         localLogin: config.localLogin,
         provider: config.oidc === undefined ? undefined : { name: config.oidc.name },
+        breakGlassEmail: config.bootstrapAdminEmail,
       },
     },
-    users: { store: accessStore, authentication, mailer },
+    users: { store: accessStore, authentication, mailer, issuer: config.oidc?.issuer },
     baseIri: config.semanticBaseIri,
   },
 });

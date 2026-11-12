@@ -93,7 +93,9 @@ export async function operationsApp(
       readonly sendsMail?: boolean;
       /** The ways to sign in (iteration 20b): the local login on, no provider, by default. */
       readonly localLogin?: boolean;
-      readonly provider?: { readonly name: string };
+      readonly provider?: { readonly name: string; readonly issuer?: string };
+      /** The first admin's address, the break-glass when the local login is off. */
+      readonly breakGlassEmail?: string;
     };
   } & MemoryHealthyDataOptions = {},
 ): Promise<OperationsApp> {
@@ -172,8 +174,13 @@ export async function operationsApp(
             nowSeconds: accessOption.nowSeconds,
             methods: {
               localLogin: accessOption.localLogin ?? true,
-              provider: accessOption.provider,
+              provider:
+                accessOption.provider === undefined
+                  ? undefined
+                  : { name: accessOption.provider.name },
+              breakGlassEmail: accessOption.breakGlassEmail,
             },
+            issuer: accessOption.provider?.issuer,
             mailer:
               accessOption.sendsMail === false
                 ? {
@@ -215,6 +222,7 @@ export async function operationsApp(
               ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
             },
             users: {
+              issuer: access.issuer,
               store: access.store,
               authentication: access.authentication,
               mailer: access.mailer,

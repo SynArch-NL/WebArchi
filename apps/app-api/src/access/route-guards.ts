@@ -40,6 +40,7 @@ export const ACCESS_ERROR_STATUS: Readonly<
   UserNotFound: 404,
   IdentityTaken: 409,
   IdentityNotFound: 404,
+  UnknownIssuer: 400,
   LastAdmin: 400,
   LastOwner: 400,
   ModelNotFound: 404,

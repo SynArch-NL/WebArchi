@@ -26216,6 +26216,33 @@
             },
             "description": "Default Response"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -26406,6 +26433,33 @@
             },
             "description": "Default Response"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -26541,6 +26595,10 @@
                 "schema": {
                   "description": "The ways to sign in that this installation offers, for the sign-in screen (iteration 20b). The first admin signs in locally either way, the break-glass.",
                   "properties": {
+                    "breakGlass": {
+                      "description": "Whether the password login is off for everyone but the first admin, who still signs in with it: the sign-in screen then keeps a way to the password form.",
+                      "type": "boolean"
+                    },
                     "code": {
                       "description": "Whether a one-time code by mail is offered: the local login with mail.",
                       "type": "boolean"
@@ -26561,7 +26619,7 @@
                       "description": "The provider of single sign-on, by its name; null without one."
                     }
                   },
-                  "required": ["password", "code", "provider"],
+                  "required": ["password", "code", "provider", "breakGlass"],
                   "type": "object"
                 }
               }
@@ -32156,7 +32214,7 @@
                             "type": "string"
                           }
                         },
-                        "required": ["index", "iri", "issuer", "subject", "linkedAt", "linkedBy"],
+                        "required": ["index", "iri", "issuer", "subject", "linkedAt"],
                         "type": "object"
                       },
                       "type": "array"
@@ -32302,7 +32360,7 @@
                 "description": "An identity to link to the user; unique among the users that are not deleted.",
                 "properties": {
                   "issuer": {
-                    "description": "The issuer, as its ID tokens name it.",
+                    "description": "The issuer, as its ID tokens name it: an https URL without query or fragment, and the configured one when a provider is configured (400 UnknownIssuer otherwise).",
                     "maxLength": 512,
                     "minLength": 1,
                     "type": "string"
@@ -32349,7 +32407,7 @@
                       "type": "string"
                     }
                   },
-                  "required": ["index", "iri", "issuer", "subject", "linkedAt", "linkedBy"],
+                  "required": ["index", "iri", "issuer", "subject", "linkedAt"],
                   "type": "object"
                 }
               }
@@ -32526,7 +32584,7 @@
     },
     "/api/users/{userId}/identities/{index}": {
       "delete": {
-        "description": "For admins: the user no longer signs in through the provider with it.",
+        "description": "For admins: the user no longer signs in through the provider with it. The index is a non-negative integer (400 otherwise); 409 when every attempt met a competing write.",
         "parameters": [
           {
             "in": "path",
@@ -32546,6 +32604,33 @@
         ],
         "responses": {
           "204": { "description": "Default Response" },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
           "401": {
             "content": {
               "application/json": {

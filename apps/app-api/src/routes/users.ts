@@ -191,7 +191,7 @@ export const ExternalIdentityRecord = Type.Object(
     }),
     subject: Type.String({ description: 'The subject the issuer gives the user (sub).' }),
     linkedAt: Type.String({ format: 'date-time' }),
-    linkedBy: Type.String({ description: 'The actor that linked it, as an IRI.' }),
+    linkedBy: Type.Optional(Type.String({ description: 'The actor that linked it, as an IRI.' })),
   },
   {
     description:
@@ -210,7 +210,9 @@ export const NewIdentity = Type.Object(
     issuer: Type.String({
       minLength: 1,
       maxLength: 512,
-      description: 'The issuer, as its ID tokens name it.',
+      description:
+        'The issuer, as its ID tokens name it: an https URL without query or fragment, and the ' +
+        'configured one when a provider is configured (400 UnknownIssuer otherwise).',
     }),
     subject: Type.String({
       minLength: 1,
@@ -233,8 +235,35 @@ function toIdentityRecord(identity: ExternalIdentity): ExternalIdentityRecord {
     issuer: identity.issuer,
     subject: identity.subject,
     linkedAt: identity.linkedAt,
-    linkedBy: identity.linkedBy,
+    ...(identity.linkedBy === undefined ? {} : { linkedBy: identity.linkedBy }),
   };
+}
+
+/**
+ * The issuer of an identity to link, trimmed: a URL over HTTPS (or HTTP, as the smoke stack's
+ * mock) without query or fragment, and the configured issuer when a provider is configured, so
+ * that no identity is stored that an ID token can never match.
+ */
+function checkedIssuer(raw: string, configured: string | undefined): string {
+  const issuer = raw.trim();
+  let url: URL | undefined;
+  try {
+    url = new URL(issuer);
+  } catch {
+    url = undefined;
+  }
+  if (
+    url === undefined ||
+    (url.protocol !== 'https:' && url.protocol !== 'http:') ||
+    url.search !== '' ||
+    url.hash !== ''
+  ) {
+    throw new AccessError('UnknownIssuer', `The issuer must be a URL without query or fragment`);
+  }
+  if (configured !== undefined && issuer !== configured) {
+    throw new AccessError('UnknownIssuer', `The issuer is not the configured provider's`);
+  }
+  return issuer;
 }
 
 export interface UserRouteDependencies {
@@ -254,6 +283,8 @@ export interface UserRouteDependencies {
     | 'unlinkIdentity'
   >;
   readonly authentication: Pick<Authentication, 'forget'>;
+  /** The configured provider's issuer (iteration 20b), which a linked identity must name. */
+  readonly issuer?: string | undefined;
   readonly grants: Pick<GrantStore, 'grantsOfUser'>;
   readonly catalog: Pick<ModelCatalog, 'list'>;
   /**
@@ -720,9 +751,13 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
     async (request, reply) => {
       const session = sessionOf(request);
       try {
+        const subject = request.body.subject.trim();
+        if (subject === '') {
+          throw new AccessError('ValidationFailed', 'The subject is empty');
+        }
         const identity = await deps.store.linkIdentity(
           request.params.userId,
-          { issuer: request.body.issuer, subject: request.body.subject },
+          { issuer: checkedIssuer(request.body.issuer, deps.issuer), subject },
           session.user.iri,
         );
         request.log.info(
@@ -747,11 +782,14 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
       schema: {
         'x-access': { level: 'admin' },
         summary: 'Unlink an external identity',
-        description: 'For admins: the user no longer signs in through the provider with it.',
+        description:
+          'For admins: the user no longer signs in through the provider with it. The index is ' +
+          'a non-negative integer (400 otherwise); 409 when every attempt met a competing write.',
         tags: ['users'],
         params: IdentityParams,
         response: {
           204: Type.Null(),
+          400: AccessErrorResponse,
           401: AccessErrorResponse,
           403: AccessErrorResponse,
           404: AccessErrorResponse,

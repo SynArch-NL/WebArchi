@@ -689,6 +689,11 @@ function parseSingleSignOn(env: Environment): Pick<AppConfig, 'oidc' | 'localLog
     }
     return { oidc: undefined, localLogin };
   }
+  if (!localLogin && nonEmpty(env.WEBARCHI_BOOTSTRAP_ADMIN_EMAIL) === undefined) {
+    throw new ConfigError(
+      'WEBARCHI_LOCAL_LOGIN=false needs WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: the first admin is the break-glass that signs in locally',
+    );
+  }
   const issuerUrl = providerUrl('WEBARCHI_OIDC_ISSUER', issuer, allowHttp);
   if (issuerUrl.search !== '' || issuerUrl.hash !== '') {
     throw new ConfigError(`WEBARCHI_OIDC_ISSUER takes no query or fragment, got "${issuer}"`);
