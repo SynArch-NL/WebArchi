@@ -322,8 +322,13 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       expect(
         (await app.access.store.identitiesOf(stored?.id ?? '')).map((each) => each.subject),
       ).toEqual(['sub-v']);
-      // Unverified until a code, when the token does not say.
-      const unverified = await signInAs(app, { sub: 'sub-u', preferred_username: 'u@example.org' });
+      // Unverified when the token does not say, and when the address is preferred_username, for
+      // which email_verified vouches nothing.
+      const unverified = await signInAs(app, {
+        sub: 'sub-u',
+        preferred_username: 'u@example.org',
+        email_verified: 'true',
+      });
       expect(unverified.headers.location).toBe(`${WEB}/#/`);
       expect(
         (await app.access.store.userByEmail('u@example.org'))?.emailVerifiedAt,
@@ -337,6 +342,20 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       expect(inUse.headers.location).toBe(`${WEB}/#/?sso=unlinked`);
       const none = await signInAs(app, { sub: 'sub-none', name: 'No Address' });
       expect(none.headers.location).toBe(`${WEB}/#/?sso=unlinked`);
+      // An attempt names the address the token gave, verified only when it was the email claim.
+      const admin = await adminToken(app);
+      const attempts = await app.app.inject({
+        method: 'GET',
+        url: '/api/session/oidc/attempts',
+        headers: { authorization: `Bearer ${admin}` },
+      });
+      const bySubject = new Map(
+        attempts
+          .json<{ items: { subject: string; email?: string; emailVerified?: boolean }[] }>()
+          .items.map((each) => [each.subject, each]),
+      );
+      expect(bySubject.get('sub-admin')).toMatchObject({ email: ADMIN_EMAIL, emailVerified: true });
+      expect(bySubject.get('sub-none')?.email).toBeUndefined();
       expect(
         app.access.attempts
           .list(Math.floor(Date.now() / 1000))
@@ -344,6 +363,103 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
           .sort(),
       ).toEqual(['sub-admin', 'sub-none']);
       expect(await app.access.store.userByIdentity(mock.url, 'sub-admin')).toBeUndefined();
+    } finally {
+      await app.app.close();
+    }
+  });
+
+  it('refuses a token of another issuer or audience, an expired one, and a replayed state', async () => {
+    const app = await appWith('none');
+    try {
+      const user = await app.access.store.createUser(
+        {
+          email: 'noor@example.org',
+          displayName: 'Noor',
+          level: 'user',
+          mustChangePassword: false,
+        },
+        SYSTEM_ACTOR,
+      );
+      await app.access.store.linkIdentity(
+        user.id,
+        { issuer: mock.url, subject: 'sub-noor' },
+        SYSTEM_ACTOR,
+      );
+      const failed = `${WEB}/#/?sso=failed`;
+      for (const override of [
+        { issuer_override: 'https://other.example' },
+        { audience_override: 'another-client' },
+        { expires_in_override: '-600' },
+      ]) {
+        const response = await signInAs(app, { sub: 'sub-noor', ...override });
+        expect(response.headers.location, JSON.stringify(override)).toBe(failed);
+        expect(cookiesOf(response.headers).get('webarchi_session_test')).toBeUndefined();
+      }
+      // The client's metadata survives those refusals: the next start still goes to the provider.
+      const flow = await start(app);
+      const back = await authorize(flow.location, { sub: 'sub-noor' });
+      const first = await callback(app, back.search, flow.cookies);
+      expect(first.headers.location).toBe(`${WEB}/#/`);
+      // The same cookie and query a second time: the state is spent.
+      const again = await callback(app, back.search, flow.cookies);
+      expect(again.headers.location).toBe(failed);
+    } finally {
+      await app.app.close();
+    }
+  });
+
+  it('answers 503 while the discovery fails, and keeps the metadata it has when the provider goes away', async () => {
+    const unreachable = await operationsApp([], {
+      access: {
+        oidc: {
+          issuer: 'http://127.0.0.1:9',
+          discoveryUrl: 'http://127.0.0.1:9/.well-known/openid-configuration',
+          clientId: CLIENT_ID,
+          clientSecret: CLIENT_SECRET,
+          publicWebUrl: WEB,
+        },
+      },
+    });
+    try {
+      const response = await unreachable.app.inject({
+        method: 'GET',
+        url: '/api/session/oidc/start',
+      });
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toMatchObject({ code: 'ProviderUnavailable' });
+    } finally {
+      await unreachable.app.close();
+    }
+    // A provider that answered once and then goes away: the start still works from the metadata
+    // in hand, and the callback fails on the exchange alone.
+    const passing = await startMockProvider({ clients: { [CLIENT_ID]: CLIENT_SECRET } });
+    const app = await operationsApp([], {
+      access: {
+        oidc: {
+          issuer: passing.url,
+          discoveryUrl: `${passing.url}/.well-known/openid-configuration`,
+          clientId: CLIENT_ID,
+          clientSecret: CLIENT_SECRET,
+          publicWebUrl: WEB,
+        },
+      },
+    });
+    try {
+      const flow = await app.app.inject({ method: 'GET', url: '/api/session/oidc/start' });
+      expect(flow.statusCode).toBe(303);
+      const location = new URL(flow.headers.location ?? '');
+      location.searchParams.set('sub', 'sub-gone');
+      const sent = await fetch(location, { redirect: 'manual' });
+      const back = new URL(sent.headers.get('location') ?? '');
+      await passing.close();
+      const response = await app.app.inject({
+        method: 'GET',
+        url: `/api/session/oidc/callback${back.search}`,
+        headers: { cookie: cookieHeader(cookiesOf(flow.headers)) },
+      });
+      expect(response.headers.location).toBe(`${WEB}/#/?sso=failed`);
+      const next = await app.app.inject({ method: 'GET', url: '/api/session/oidc/start' });
+      expect(next.statusCode).toBe(303);
     } finally {
       await app.app.close();
     }
@@ -357,6 +473,21 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       const user = await app.access.store.userByEmail('d@example.org');
       expect(user?.enabled).toBe(false);
       expect((await app.access.store.userByIdentity(mock.url, 'sub-d'))?.user.id).toBe(user?.id);
+    } finally {
+      await app.app.close();
+    }
+  });
+
+  it('limits the callbacks per client address', async () => {
+    const app = await appWith('none');
+    try {
+      let last = 0;
+      for (let count = 0; count < 21; count += 1) {
+        last = (
+          await app.app.inject({ method: 'GET', url: '/api/session/oidc/callback?code=x&state=y' })
+        ).statusCode;
+      }
+      expect(last).toBe(429);
     } finally {
       await app.app.close();
     }

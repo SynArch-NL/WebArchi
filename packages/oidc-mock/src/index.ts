@@ -82,6 +82,10 @@ interface IssuedCode {
   readonly sub: string;
   readonly claims: AssertedClaims;
   readonly expiresAt: number;
+  /** What a test asked the token to say instead of the truth: the issuer, the audience, the expiry. */
+  readonly issuerOverride: string | undefined;
+  readonly audienceOverride: string | undefined;
+  readonly expiresInOverride: number | undefined;
 }
 
 const CODE_TTL_SECONDS = 60;
@@ -257,8 +261,9 @@ export async function createMockProvider(options: MockProviderOptions): Promise<
       response.end(authorizationForm(request, query));
       return;
     }
-    // What the mock asserts: the subject and the claims of the query; `nonce_override` lets a test
-    // mint a token whose nonce is not the request's, as a provider that mixed two requests would.
+    // What the mock asserts: the subject and the claims of the query. `nonce_override`,
+    // `issuer_override`, `audience_override`, and `expires_in_override` let a test mint a token
+    // that a client must refuse: another nonce, another issuer, another audience, or expired.
     const email = query.get('email');
     const name = query.get('name');
     const preferredUsername = query.get('preferred_username');
@@ -279,6 +284,12 @@ export async function createMockProvider(options: MockProviderOptions): Promise<
       sub,
       claims,
       expiresAt: now() + CODE_TTL_SECONDS,
+      issuerOverride: query.get('issuer_override') ?? undefined,
+      audienceOverride: query.get('audience_override') ?? undefined,
+      expiresInOverride:
+        query.get('expires_in_override') === null
+          ? undefined
+          : Number(query.get('expires_in_override')),
     });
     issued += 1;
     const back = new URL(request.redirectUri);
@@ -328,19 +339,27 @@ export async function createMockProvider(options: MockProviderOptions): Promise<
         return;
       }
     }
-    const idToken = await mintIdToken({
-      sub: entry.sub,
-      aud: clientId,
-      ...(entry.nonce === undefined ? {} : { nonce: entry.nonce }),
-      ...(entry.claims.email === undefined ? {} : { email: entry.claims.email }),
-      ...(entry.claims.name === undefined ? {} : { name: entry.claims.name }),
-      ...(entry.claims.preferredUsername === undefined
-        ? {}
-        : { preferred_username: entry.claims.preferredUsername }),
-      ...(entry.claims.emailVerified === undefined
-        ? {}
-        : { email_verified: entry.claims.emailVerified }),
-    });
+    const idToken = await mintIdToken(
+      {
+        sub: entry.sub,
+        aud: entry.audienceOverride ?? clientId,
+        ...(entry.nonce === undefined ? {} : { nonce: entry.nonce }),
+        ...(entry.claims.email === undefined ? {} : { email: entry.claims.email }),
+        ...(entry.claims.name === undefined ? {} : { name: entry.claims.name }),
+        ...(entry.claims.preferredUsername === undefined
+          ? {}
+          : { preferred_username: entry.claims.preferredUsername }),
+        ...(entry.claims.emailVerified === undefined
+          ? {}
+          : { email_verified: entry.claims.emailVerified }),
+      },
+      {
+        ...(entry.issuerOverride === undefined ? {} : { issuer: entry.issuerOverride }),
+        ...(entry.expiresInOverride === undefined
+          ? {}
+          : { expiresInSeconds: entry.expiresInOverride }),
+      },
+    );
     sendJson(response, 200, {
       access_token: base64url(randomBytes(24)),
       token_type: 'Bearer',

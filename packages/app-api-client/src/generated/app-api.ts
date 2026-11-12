@@ -13908,7 +13908,7 @@ export interface paths {
     };
     /**
      * The return from the provider
-     * @description Exchanges the code for the ID token, verifies it (the issuer, the audience, the nonce, the signature, the expiry), finds the user by the identity, and issues the session cookie with a redirect to the route the sign-in started from. Without a user for the identity, or with a disabled user, or on any failure, redirects to the sign-in screen with ?sso=unlinked, disabled, or failed; an unknown identity is kept for an admin (provisioning none), or made a user (user, disabled). Without a provider 404.
+     * @description Exchanges the code for the ID token, verifies it (the issuer, the audience, the nonce, the signature, the expiry), finds the user by the identity, and issues the session cookie with a redirect to the route the sign-in started from. Without a user for the identity, or with a disabled user, or on any failure, redirects to the sign-in screen with ?sso=unlinked, disabled, or failed; an unknown identity is kept for an admin (provisioning none), or made a user (user, disabled). A state is spent by its first callback; twenty callbacks per client address in fifteen minutes (429). Without a provider 404.
      */
     get: {
       parameters: {
@@ -13933,6 +13933,29 @@ export interface paths {
         };
         /** @description Default Response */
         404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        429: {
           headers: {
             [name: string]: unknown;
           };

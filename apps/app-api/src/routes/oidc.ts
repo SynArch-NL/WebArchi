@@ -11,7 +11,7 @@ import { Type } from 'typebox';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import * as oidc from 'openid-client';
 
-import type { OidcProvision } from '../config.ts';
+import { EMAIL_PATTERN, type OidcProvision } from '../config.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { errorBody } from '../errors.ts';
 import type { AttemptStore } from '../access/attempts.ts';
@@ -42,10 +42,7 @@ export interface OidcRouteDependencies {
   /** The client of the provider; none when no provider is configured. */
   readonly client: OidcClient | undefined;
   readonly settings: OidcRouteSettings | undefined;
-  readonly store: Pick<
-    AccessStore,
-    'userByIdentity' | 'userByEmail' | 'createUser' | 'linkIdentity' | 'setEnabled'
-  >;
+  readonly store: Pick<AccessStore, 'userByIdentity' | 'userByEmail' | 'createUser' | 'setEnabled'>;
   readonly authentication: Pick<Authentication, 'grant'>;
   readonly keys: SessionKeys;
   /** The session cookie's settings; the state cookie takes its name with a suffix. */
@@ -53,6 +50,8 @@ export interface OidcRouteDependencies {
   readonly attempts: AttemptStore;
   /** The limit on starts per client address. */
   readonly starts: RequestLimiter;
+  /** The limit on callbacks per client address: each one asks the provider for a token. */
+  readonly callbacks: RequestLimiter;
   /** The system actor: the actor of a provisioned user and its identity. */
   readonly systemActor: string;
   /** Seconds since the epoch. */
@@ -108,31 +107,69 @@ export const AttemptList = Type.Object({
   items: Type.Array(AttemptRecord, { description: 'The latest first.' }),
 });
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** The states spent by a callback, so that a kept cookie is not replayed; pruned as they expire. */
+interface SpentStates {
+  spend(state: string, expiresAt: number, nowSeconds: number): boolean;
+}
 
-/** The address an identity's claims name, if any: `email`, or `preferred_username` when an address. */
-export function addressOf(claims: OidcClaims): string | undefined {
-  const candidates = [claims.email, claims.preferredUsername];
-  for (const candidate of candidates) {
+function createSpentStates(): SpentStates {
+  const spent = new Map<string, number>();
+  return {
+    spend(state, expiresAt, nowSeconds) {
+      for (const [each, until] of spent) {
+        if (until <= nowSeconds) {
+          spent.delete(each);
+        }
+      }
+      if (spent.has(state)) {
+        return false;
+      }
+      spent.set(state, expiresAt);
+      return true;
+    },
+  };
+}
+
+/**
+ * The address an identity's claims name, if any, as the configuration takes an address: the
+ * `email` claim, or `preferred_username` when that is an address; verified only when it is the
+ * `email` claim and the token says `email_verified`, which vouches for no other claim.
+ */
+export function addressOf(
+  claims: OidcClaims,
+): { readonly address: string; readonly verified: boolean } | undefined {
+  for (const [candidate, fromEmail] of [
+    [claims.email, true],
+    [claims.preferredUsername, false],
+  ] as const) {
     const address = candidate?.trim().toLowerCase();
-    if (address !== undefined && EMAIL_PATTERN.test(address)) {
-      return address;
+    if (address !== undefined && address.length <= 320 && EMAIL_PATTERN.test(address)) {
+      return { address, verified: fromEmail && claims.emailVerified === true };
     }
   }
   return undefined;
 }
 
+/** The web's address with a trailing slash: a path, as behind a prefixed proxy, is kept. */
+function webBaseOf(publicWebUrl: URL): string {
+  const base = new URL(publicWebUrl.href);
+  base.search = '';
+  base.hash = '';
+  return base.href.endsWith('/') ? base.href : `${base.href}/`;
+}
+
 export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies): void {
-  const now = () => (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
+  const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
+  const spentStates = createSpentStates();
   // Read when a request comes, not at the registration: the contract is generated from an app
   // whose handlers never run.
   const stateCookie = (): CookieSettings => ({
     name: oidcCookieName(deps.cookie.name),
     secure: deps.cookie.secure,
   });
-  const webBase = (settings: OidcRouteSettings) => new URL('/', settings.publicWebUrl).href;
+  const webBase = (settings: OidcRouteSettings) => webBaseOf(settings.publicWebUrl);
   const redirectUri = (settings: OidcRouteSettings) =>
-    new URL(CALLBACK_PATH, settings.publicWebUrl).href;
+    new URL(CALLBACK_PATH.slice(1), webBase(settings)).href;
 
   const noProvider = (request: FastifyRequest, reply: FastifyReply) =>
     reply
@@ -255,10 +292,12 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
           'cookie with a redirect to the route the sign-in started from. Without a user for the ' +
           'identity, or with a disabled user, or on any failure, redirects to the sign-in screen ' +
           'with ?sso=unlinked, disabled, or failed; an unknown identity is kept for an admin ' +
-          '(provisioning none), or made a user (user, disabled). Without a provider 404.',
+          '(provisioning none), or made a user (user, disabled). A state is spent by its first ' +
+          'callback; twenty callbacks per client address in fifteen minutes (429). Without a ' +
+          'provider 404.',
         tags: ['session'],
         querystring: CallbackQuery,
-        response: { 303: Type.Null(), 404: AccessErrorResponse },
+        response: { 303: Type.Null(), 404: AccessErrorResponse, 429: AccessErrorResponse },
       },
     },
     async (request, reply) => {
@@ -266,6 +305,13 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
         return noProvider(request, reply);
       }
       const settings = deps.settings;
+      const retryAfter = deps.callbacks.take(request.ip, now());
+      if (retryAfter > 0) {
+        return reply
+          .code(429)
+          .header('retry-after', String(retryAfter))
+          .send(errorBody(request, 429, 'Too many sign-ins; try again later', 'TooManyAttempts'));
+      }
       const state = readOidcState(
         readCookie(request.headers.cookie, stateCookie().name),
         deps.keys,
@@ -280,6 +326,11 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
           { error: request.query.error, description: request.query.error_description },
           'the provider refused a sign-in',
         );
+        return backToSignIn(reply, settings, 'failed');
+      }
+      // A state is spent by its first callback: a kept cookie is not replayed.
+      if (!spentStates.spend(state.state, state.expiresAt, now())) {
+        request.log.warn('a sign-in through the provider came back a second time with its state');
         return backToSignIn(reply, settings, 'failed');
       }
       const currentUrl = new URL(redirectUri(settings));
@@ -336,13 +387,13 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
     claims: OidcClaims,
     returnTo: string,
   ) {
+    const named = addressOf(claims);
     const keep = (why: string) => {
       deps.attempts.record(
         {
           issuer: claims.issuer,
           subject: claims.subject,
-          ...(claims.email === undefined ? {} : { email: claims.email }),
-          ...(claims.emailVerified === undefined ? {} : { emailVerified: claims.emailVerified }),
+          ...(named === undefined ? {} : { email: named.address, emailVerified: named.verified }),
           ...(claims.name === undefined ? {} : { name: claims.name }),
         },
         now(),
@@ -356,29 +407,23 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
     if (settings.provision === 'none') {
       return keep('provisioning none');
     }
-    const address = addressOf(claims);
-    if (address === undefined) {
+    if (named === undefined) {
       return keep('the token names no address');
     }
-    if ((await deps.store.userByEmail(address)) !== undefined) {
+    if ((await deps.store.userByEmail(named.address)) !== undefined) {
       return keep('the address is in use');
     }
+    const name = claims.name?.trim();
+    // The user and its identity in one change, so that no user ever stands without the identity.
     const user = await deps.store.createUser(
       {
-        email: address,
-        emailVerified: claims.emailVerified === true,
-        displayName:
-          claims.name?.trim() === undefined || claims.name.trim() === ''
-            ? address
-            : claims.name.trim(),
+        email: named.address,
+        emailVerified: named.verified,
+        displayName: name === undefined || name === '' ? named.address : name,
         level: 'user',
         mustChangePassword: false,
+        identity: { issuer: claims.issuer, subject: claims.subject },
       },
-      deps.systemActor,
-    );
-    await deps.store.linkIdentity(
-      user.id,
-      { issuer: claims.issuer, subject: claims.subject },
       deps.systemActor,
     );
     if (settings.provision === 'disabled') {

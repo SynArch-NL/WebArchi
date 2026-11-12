@@ -3,9 +3,13 @@
 // `openid-client`. The discovery document is fetched by the app-api itself from the discovery
 // address and checked against the issuer, so that the two can differ where they must (decision
 // 10.7, the smoke stack's mock provider); it is fetched again, and the configuration rebuilt, after
-// a failed token exchange or verification, once per minute at most, as `openid-client` refreshes
-// the keys on an unknown key ID by itself but keeps the endpoints as fetched. The client secret is
-// read from its file at every exchange, so that a rotation needs no restart.
+// a failed token exchange or verification that implicates the metadata or the keys (the provider
+// not answering, answering with a failure of its own, or a token that does not verify), once per
+// minute at most, as `openid-client` refreshes the keys on an unknown key ID by itself but keeps
+// the endpoints as fetched. The metadata in hand stays while a refetch is throttled or fails, and a
+// wrong state, nonce, or code of a request refetches nothing: one wrong callback never takes the
+// sign-in down. The client secret is read from its file at every exchange, so that a rotation
+// needs no restart.
 
 import * as client from 'openid-client';
 
@@ -72,17 +76,40 @@ export function createOidcClient(options: OidcClientOptions): OidcClient {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
   const retryAfter = options.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS;
   let metadata: client.ServerMetadata | undefined;
-  let fetchedAt = -Infinity;
+  let lastFetchAt = -Infinity;
   let pending: Promise<client.ServerMetadata> | undefined;
 
-  /** The discovery document, fetched once and after a failure once the retry time has passed. */
-  async function serverMetadata(): Promise<client.ServerMetadata> {
-    if (metadata !== undefined) {
-      return metadata;
-    }
+  /** The discovery document in hand, or fetched now; a refetch within the retry time waits. */
+  function serverMetadata(): Promise<client.ServerMetadata> {
+    return metadata === undefined ? refresh() : Promise.resolve(metadata);
+  }
+
+  /**
+   * Fetches the discovery document again, once per retry time at most, and keeps the document in
+   * hand when the fetch is throttled or fails; without one in hand, the failure is the caller's.
+   */
+  function refresh(): Promise<client.ServerMetadata> {
     pending ??= (async () => {
       try {
-        return await fetchMetadata();
+        if (now() < lastFetchAt + retryAfter) {
+          if (metadata !== undefined) {
+            return metadata;
+          }
+          throw new OidcError(
+            'DiscoveryFailed',
+            'The provider is not reachable; tried a moment ago',
+          );
+        }
+        lastFetchAt = now();
+        try {
+          metadata = await fetchMetadata();
+          return metadata;
+        } catch (error: unknown) {
+          if (metadata !== undefined) {
+            return metadata;
+          }
+          throw error;
+        }
       } finally {
         pending = undefined;
       }
@@ -90,11 +117,22 @@ export function createOidcClient(options: OidcClientOptions): OidcClient {
     return pending;
   }
 
-  async function fetchMetadata(): Promise<client.ServerMetadata> {
-    if (now() < fetchedAt + retryAfter) {
-      throw new OidcError('DiscoveryFailed', 'The provider is not reachable; tried a moment ago');
+  /**
+   * Whether a failed exchange says something about the provider or its keys, which a fresh
+   * discovery document may put right: not a refusal of this request (a wrong state, nonce, or
+   * code, or the provider's own error answer), which says nothing about the metadata.
+   */
+  function implicatesMetadata(error: unknown): boolean {
+    if (error instanceof client.AuthorizationResponseError || error instanceof client.ClientError) {
+      return false;
     }
-    fetchedAt = now();
+    if (error instanceof client.ResponseBodyError) {
+      return error.status >= 500;
+    }
+    return true;
+  }
+
+  async function fetchMetadata(): Promise<client.ServerMetadata> {
     let document: unknown;
     try {
       const response = await fetchFn(config.discoveryUrl, {
@@ -122,8 +160,7 @@ export function createOidcClient(options: OidcClientOptions): OidcClient {
         `The discovery document of ${config.discoveryUrl.href} names another issuer than ${config.issuer}`,
       );
     }
-    metadata = document as client.ServerMetadata;
-    return metadata;
+    return document as client.ServerMetadata;
   }
 
   /** The configuration of a request: the metadata with the secret as read now. */
@@ -140,11 +177,6 @@ export function createOidcClient(options: OidcClientOptions): OidcClient {
       built[client.customFetch] = options.fetch as client.CustomFetch;
     }
     return built;
-  }
-
-  /** The metadata is dropped after a failure, so that the next request fetches it again. */
-  function forget(): void {
-    metadata = undefined;
   }
 
   return {
@@ -172,14 +204,16 @@ export function createOidcClient(options: OidcClientOptions): OidcClient {
           idTokenExpected: true,
         });
       } catch (error: unknown) {
-        forget();
+        if (implicatesMetadata(error)) {
+          // In the background: this request fails either way; the next one may find it right.
+          refresh().catch(() => undefined);
+        }
         throw new OidcError('ExchangeFailed', `The code could not be exchanged: ${String(error)}`, {
           cause: error,
         });
       }
       const claims = tokens.claims();
       if (claims === undefined || typeof claims.sub !== 'string' || claims.iss !== config.issuer) {
-        forget();
         throw new OidcError('ExchangeFailed', 'The ID token names no subject or another issuer');
       }
       const email = claims.email;

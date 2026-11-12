@@ -294,6 +294,7 @@ export async function operationsApp(
               cookie: { name: access.cookieName, secure: access.cookieSecure },
               attempts: access.attempts,
               starts: createRequestLimiter(STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS),
+              callbacks: createRequestLimiter(STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS),
               systemActor: SYSTEM_ACTOR,
               ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
             },

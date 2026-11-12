@@ -191,6 +191,7 @@ const app = await buildApp({
       cookie: { name: config.sessionCookieName, secure: config.sessionCookieSecure },
       attempts,
       starts: createRequestLimiter(STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS),
+      callbacks: createRequestLimiter(STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS),
       systemActor: config.systemActor,
     },
     baseIri: config.semanticBaseIri,

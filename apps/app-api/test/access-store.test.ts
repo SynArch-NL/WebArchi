@@ -384,6 +384,21 @@ describe('the external identities of the access store (iteration 20b)', () => {
     });
   });
 
+  it('writes a user with its identity in one change, and refuses an identity in use', async () => {
+    const { store } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    const identity = { issuer: ISSUER, subject: 'sub-provisioned' };
+    const user = await store.createUser({ ...NEW_USER, identity }, SYSTEM);
+    expect((await store.identitiesOf(user.id)).map((each) => [each.index, each.subject])).toEqual([
+      [0, 'sub-provisioned'],
+    ]);
+    expect((await store.userByIdentity(ISSUER, 'sub-provisioned'))?.user.id).toBe(user.id);
+    await expect(
+      store.createUser({ ...NEW_USER, email: 'other@example.org', identity }, SYSTEM),
+    ).rejects.toMatchObject({ code: 'IdentityTaken' });
+    expect(await store.userByEmail('other@example.org')).toBeUndefined();
+  });
+
   it('keeps an identity unique among the users that are not deleted', async () => {
     const { store } = storeOver();
     await store.ensureRegistry(SYSTEM);
