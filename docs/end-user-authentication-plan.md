@@ -401,8 +401,8 @@ Section 2.9 stands; this section adds what the provider and the stacks need.
 | 10.9 | The library | **`openid-client` 6** (on `oauth4webapi`), the discovery document fetched by the app-api | `oauth4webapi` alone; an own implementation |
 | 10.10 | The mock provider | **In the repository,** for the smoke stack (at `127.0.0.1:3012`) and the tests in process | A third-party mock image |
 | 10.11 | The preview's configuration | **A credentials file** under `.cache/`, optional: without it no single sign-on | Required, as the mail's |
-| 10.13 | An admin's link to an admin account | **Allowed** as the admin's deliberate act, with the claims of a verified token shown and the audit naming who linked what; "never to an admin" (5.20, section 2.9, ADR-0016) binds the automatic paths only, which never link an identity to an existing user and never create an admin. The first admins are the users who asked for single sign-on (the agent, 2026-11-12, confirmed in the review of the refinement) | The prohibition kept: no admin signs in through the provider |
 | 10.12 | The pull requests | **One per workset** (O1 to O5), each with its issue, as the way of working has it since the move to issues (2026-11-09); iteration 20 shipped in three (decision 5.19) | One pull request for the iteration |
+| 10.13 | An admin's link to an admin account | **Allowed** as the admin's deliberate act, with the claims of a verified token shown and the audit naming who linked what; "never to an admin" (5.20, section 2.9, ADR-0016) binds the automatic paths only, which never link an identity to an existing user and never create an admin. The first admins are the users who asked for single sign-on (the agent, 2026-11-12, confirmed in the review of the refinement) | The prohibition kept: no admin signs in through the provider |
 
 ### 10.5 Worksets (iteration 20b)
 
