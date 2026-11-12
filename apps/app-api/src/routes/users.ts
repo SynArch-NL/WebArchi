@@ -212,7 +212,8 @@ export const NewIdentity = Type.Object(
       maxLength: 512,
       description:
         'The issuer, as its ID tokens name it: an https URL without query or fragment, and the ' +
-        'configured one when a provider is configured (400 UnknownIssuer otherwise).',
+        'configured one when a provider is configured (400 UnknownIssuer otherwise); http only ' +
+        'where WEBARCHI_OIDC_ALLOW_HTTP is set.',
     }),
     subject: Type.String({
       minLength: 1,
@@ -244,7 +245,7 @@ function toIdentityRecord(identity: ExternalIdentity): ExternalIdentityRecord {
  * mock) without query or fragment, and the configured issuer when a provider is configured, so
  * that no identity is stored that an ID token can never match.
  */
-function checkedIssuer(raw: string, configured: string | undefined): string {
+function checkedIssuer(raw: string, configured: string | undefined, allowHttp: boolean): string {
   const issuer = raw.trim();
   let url: URL | undefined;
   try {
@@ -254,11 +255,14 @@ function checkedIssuer(raw: string, configured: string | undefined): string {
   }
   if (
     url === undefined ||
-    (url.protocol !== 'https:' && url.protocol !== 'http:') ||
+    !(url.protocol === 'https:' || (url.protocol === 'http:' && allowHttp)) ||
     url.search !== '' ||
     url.hash !== ''
   ) {
-    throw new AccessError('UnknownIssuer', `The issuer must be a URL without query or fragment`);
+    throw new AccessError(
+      'UnknownIssuer',
+      'The issuer must be an https URL without query or fragment (http only where WEBARCHI_OIDC_ALLOW_HTTP is set)',
+    );
   }
   if (configured !== undefined && issuer !== configured) {
     throw new AccessError('UnknownIssuer', `The issuer is not the configured provider's`);
@@ -285,6 +289,8 @@ export interface UserRouteDependencies {
   readonly authentication: Pick<Authentication, 'forget'>;
   /** The configured provider's issuer (iteration 20b), which a linked identity must name. */
   readonly issuer?: string | undefined;
+  /** Whether an issuer over plain HTTP is taken (`WEBARCHI_OIDC_ALLOW_HTTP`, the smoke stack's mock). */
+  readonly allowHttp?: boolean;
   readonly grants: Pick<GrantStore, 'grantsOfUser'>;
   readonly catalog: Pick<ModelCatalog, 'list'>;
   /**
@@ -757,7 +763,10 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
         }
         const identity = await deps.store.linkIdentity(
           request.params.userId,
-          { issuer: checkedIssuer(request.body.issuer, deps.issuer), subject },
+          {
+            issuer: checkedIssuer(request.body.issuer, deps.issuer, deps.allowHttp === true),
+            subject,
+          },
           session.user.iri,
         );
         request.log.info(

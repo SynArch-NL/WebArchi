@@ -13392,7 +13392,7 @@ export interface paths {
     put?: never;
     /**
      * Mail a one-time code to an address
-     * @description Answers 202 for every address of a valid form, the same way and as soon, and mails a code only to the address of an enabled user, after answering (ADR-0017): whether an account has the address is not told. The code is six digits, valid for ten minutes and one sign-in; a new code voids the earlier one. Three requests per address and twenty per client address in fifteen minutes (429); without mail, 503 MailUnavailable.
+     * @description Answers 202 for every address of a valid form, the same way and as soon, and mails a code only to the address of an enabled user, after answering (ADR-0017): whether an account has the address is not told. The code is six digits, valid for ten minutes and one sign-in; a new code voids the earlier one. Three requests per address and twenty per client address in fifteen minutes (429); without mail, 503 MailUnavailable. With the local login off (WEBARCHI_LOCAL_LOGIN=false, iteration 20b) every address but the first admin's is refused with 403 LocalLoginOff, before any lookup; the first admin's address gets a code only while an enabled admin holds it.
      */
     post: {
       parameters: {
@@ -13510,7 +13510,7 @@ export interface paths {
     put?: never;
     /**
      * Sign in with a one-time code
-     * @description Checks the code mailed to the address and answers the session as the password sign-in does; the address counts as verified from then on (ADR-0017). A wrong or expired code answers 401 InvalidCode; five wrong entries void the code, and wrong codes count in the limit of failed sign-ins of the address (429).
+     * @description Checks the code mailed to the address and answers the session as the password sign-in does; the address counts as verified from then on (ADR-0017). A wrong or expired code answers 401 InvalidCode; five wrong entries void the code, and wrong codes count in the limit of failed sign-ins of the address (429). With the local login off (iteration 20b) every address but the first admin's is refused with 403 LocalLoginOff, and the first admin's only while an enabled admin holds it.
      */
     post: {
       parameters: {
@@ -17736,7 +17736,7 @@ export interface paths {
       requestBody: {
         content: {
           'application/json': {
-            /** @description The issuer, as its ID tokens name it: an https URL without query or fragment, and the configured one when a provider is configured (400 UnknownIssuer otherwise). */
+            /** @description The issuer, as its ID tokens name it: an https URL without query or fragment, and the configured one when a provider is configured (400 UnknownIssuer otherwise); http only where WEBARCHI_OIDC_ALLOW_HTTP is set. */
             issuer: string;
             /** @description The subject at the issuer. */
             subject: string;

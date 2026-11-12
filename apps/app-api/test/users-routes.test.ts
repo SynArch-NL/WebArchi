@@ -684,7 +684,13 @@ describe('the external identities of a user (iteration 20b, workset O1)', () => 
     const trimmed = await link({ issuer: ` ${ISSUER} `, subject: ' sub-lena ' });
     expect(trimmed.statusCode).toBe(201);
     expect(trimmed.json()).toMatchObject({ index: 0, issuer: ISSUER, subject: 'sub-lena' });
-    for (const issuer of ['not a url', 'ftp://issuer.example', `${ISSUER}?x=1`, `${ISSUER}#f`]) {
+    for (const issuer of [
+      'not a url',
+      'ftp://issuer.example',
+      'http://issuer.example',
+      `${ISSUER}?x=1`,
+      `${ISSUER}#f`,
+    ]) {
       const refused = await link({ issuer, subject: 'sub-2' });
       expect(refused.statusCode, issuer).toBe(400);
       expect(refused.json()).toMatchObject({ code: 'UnknownIssuer' });
@@ -775,6 +781,49 @@ describe('the external identities of a user (iteration 20b, workset O1)', () => 
       expect((await link(ISSUER)).statusCode).toBe(201);
     } finally {
       await withProvider.app.close();
+    }
+  });
+
+  it("takes an issuer over plain HTTP only where the smoke stack's allowance is set", async () => {
+    const allowed = await operationsApp([], {
+      access: { provider: { name: 'Mock', issuer: 'http://127.0.0.1:3012', allowHttp: true } },
+    });
+    try {
+      const { app, access } = allowed;
+      if (access === undefined) {
+        throw new Error('no access');
+      }
+      await bootstrapAccess({
+        store: access.store,
+        grants: access.grants,
+        systemActor: SYSTEM_ACTOR,
+        passwordFile: join(dir, 'admin-password'),
+        email: ADMIN_EMAIL,
+        reset: false,
+        mustChangePassword: false,
+        log: silentLog,
+      });
+      const admin = await app.inject({
+        method: 'POST',
+        url: '/api/session',
+        payload: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, bearer: true },
+      });
+      const token = admin.json<{ token: string }>().token;
+      const me = await app.inject({
+        method: 'GET',
+        url: '/api/session',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      const adminUser = me.json<{ user: { id: string } }>().user;
+      const linked = await app.inject({
+        method: 'POST',
+        url: `/api/users/${adminUser.id}/identities`,
+        headers: { authorization: `Bearer ${token}` },
+        payload: { issuer: 'http://127.0.0.1:3012', subject: 'sub-admin' },
+      });
+      expect(linked.statusCode).toBe(201);
+    } finally {
+      await allowed.app.close();
     }
   });
 });

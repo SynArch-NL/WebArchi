@@ -205,6 +205,13 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
    */
   const localLoginTakes = (email: string): boolean =>
     deps.methods.localLogin || email === deps.methods.breakGlassEmail?.toLowerCase();
+  /**
+   * With the local login off, the break-glass holds for the first admin's address only while an
+   * enabled admin holds it: the bootstrap leaves the address on a user it did not make an admin,
+   * and an admin can demote the account, after which the address opens no door.
+   */
+  const breakGlassHolds = (found: User | undefined): boolean =>
+    deps.methods.localLogin || (found !== undefined && found.enabled && found.level === 'admin');
   const localLoginOff = (request: FastifyRequest, reply: FastifyReply) =>
     reply
       .code(403)
@@ -302,6 +309,10 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       let credential: Credential | undefined;
       try {
         const found = await deps.store.userByEmail(email);
+        if (!breakGlassHolds(found)) {
+          deps.limiter.release(email, address);
+          return await localLoginOff(request, reply);
+        }
         if (canSignIn(found)) {
           credential = await deps.store.credentialOf(found);
           user = credential === undefined ? undefined : found;
@@ -406,7 +417,10 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           'code only to the address of an enabled user, after answering (ADR-0017): whether an ' +
           'account has the address is not told. The code is six digits, valid for ten minutes ' +
           'and one sign-in; a new code voids the earlier one. Three requests per address and ' +
-          'twenty per client address in fifteen minutes (429); without mail, 503 MailUnavailable.',
+          'twenty per client address in fifteen minutes (429); without mail, 503 MailUnavailable. ' +
+          'With the local login off (WEBARCHI_LOCAL_LOGIN=false, iteration 20b) every address ' +
+          "but the first admin's is refused with 403 LocalLoginOff, before any lookup; the " +
+          "first admin's address gets a code only while an enabled admin holds it.",
         tags: ['session'],
         body: CodeRequest,
         response: {
@@ -439,7 +453,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       // After the answer, so that neither its content nor its time tells whether the user exists.
       try {
         const user = await deps.store.userByEmail(email);
-        if (canSignIn(user)) {
+        if (canSignIn(user) && breakGlassHolds(user)) {
           await sendCode(user);
           request.log.info({ userId: user.id }, 'a sign-in code was mailed');
         }
@@ -460,7 +474,10 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           'Checks the code mailed to the address and answers the session as the password ' +
           'sign-in does; the address counts as verified from then on (ADR-0017). A wrong or ' +
           'expired code answers 401 InvalidCode; five wrong entries void the code, and wrong ' +
-          'codes count in the limit of failed sign-ins of the address (429).',
+          'codes count in the limit of failed sign-ins of the address (429).' +
+          " With the local login off (iteration 20b) every address but the first admin's is " +
+          "refused with 403 LocalLoginOff, and the first admin's only while an enabled admin " +
+          'holds it.',
         tags: ['session'],
         body: CodeVerifyRequest,
         response: {
@@ -490,6 +507,10 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       } catch (error: unknown) {
         deps.limiter.release(email, address);
         return await accessFailure(request, reply, error);
+      }
+      if (!breakGlassHolds(user)) {
+        deps.limiter.release(email, address);
+        return localLoginOff(request, reply);
       }
       // The code counts for the address it was mailed to: the user's address now, as entered.
       const check = canSignIn(user)

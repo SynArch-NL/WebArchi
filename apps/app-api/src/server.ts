@@ -155,7 +155,13 @@ const app = await buildApp({
         breakGlassEmail: config.bootstrapAdminEmail,
       },
     },
-    users: { store: accessStore, authentication, mailer, issuer: config.oidc?.issuer },
+    users: {
+      store: accessStore,
+      authentication,
+      mailer,
+      issuer: config.oidc?.issuer,
+      allowHttp: config.oidc?.allowHttp ?? false,
+    },
     baseIri: config.semanticBaseIri,
   },
 });

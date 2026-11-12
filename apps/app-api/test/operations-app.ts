@@ -93,7 +93,11 @@ export async function operationsApp(
       readonly sendsMail?: boolean;
       /** The ways to sign in (iteration 20b): the local login on, no provider, by default. */
       readonly localLogin?: boolean;
-      readonly provider?: { readonly name: string; readonly issuer?: string };
+      readonly provider?: {
+        readonly name: string;
+        readonly issuer?: string;
+        readonly allowHttp?: boolean;
+      };
       /** The first admin's address, the break-glass when the local login is off. */
       readonly breakGlassEmail?: string;
     };
@@ -181,6 +185,7 @@ export async function operationsApp(
               breakGlassEmail: accessOption.breakGlassEmail,
             },
             issuer: accessOption.provider?.issuer,
+            allowHttp: accessOption.provider?.allowHttp ?? false,
             mailer:
               accessOption.sendsMail === false
                 ? {
@@ -223,6 +228,7 @@ export async function operationsApp(
             },
             users: {
               issuer: access.issuer,
+              allowHttp: access.allowHttp,
               store: access.store,
               authentication: access.authentication,
               mailer: access.mailer,

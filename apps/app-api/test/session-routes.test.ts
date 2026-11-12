@@ -1007,4 +1007,62 @@ describe('the ways to sign in (iteration 20b, workset O1)', () => {
       await app.close();
     }
   });
+
+  it("refuses the first admin's address too once no enabled admin holds it", async () => {
+    // The break-glass address on a user the bootstrap did not make an admin, or a demoted one.
+    const demoted = await operationsApp([], {
+      access: { localLogin: false, provider: { name: 'Mock' }, breakGlassEmail: 'sso@example.org' },
+    });
+    const { app, access } = demoted;
+    if (access === undefined) {
+      throw new Error('no access');
+    }
+    try {
+      await bootstrapAccess({
+        store: access.store,
+        grants: access.grants,
+        systemActor: SYSTEM_ACTOR,
+        passwordFile: join(dir, 'admin-password'),
+        email: ADMIN_EMAIL,
+        reset: false,
+        mustChangePassword: false,
+        log: silentLog,
+      });
+      await access.store.createUser(
+        {
+          email: 'sso@example.org',
+          displayName: 'Sso',
+          level: 'user',
+          passwordHash: await hashPassword('a long enough password'),
+          mustChangePassword: false,
+          emailVerified: true,
+        },
+        SYSTEM_ACTOR,
+      );
+      const password = await app.inject({
+        method: 'POST',
+        url: '/api/session',
+        payload: { email: 'sso@example.org', password: 'a long enough password', bearer: true },
+      });
+      expect(password.statusCode).toBe(403);
+      expect(password.json()).toMatchObject({ code: 'LocalLoginOff' });
+      const before = access.mailer.sent.length;
+      const code = await app.inject({
+        method: 'POST',
+        url: '/api/session/code',
+        payload: { email: 'sso@example.org' },
+      });
+      expect(code.statusCode).toBe(202);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(access.mailer.sent.length).toBe(before);
+      const verify = await app.inject({
+        method: 'POST',
+        url: '/api/session/code/verify',
+        payload: { email: 'sso@example.org', code: '123456', bearer: true },
+      });
+      expect(verify.statusCode).toBe(403);
+    } finally {
+      await app.close();
+    }
+  });
 });
