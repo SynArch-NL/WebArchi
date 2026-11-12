@@ -17,6 +17,10 @@
 #                                                       copied out to .cache/pki/smoke/
 #   web + web-cert                                      nginx over TLS (net-web), its server
 #                                                       certificate from the stack's CA (ADR-0016)
+#   mailpit                                             the stack's mail (net-mail)
+#   oidc-mock                                           the mock OpenID Connect provider (net-sso),
+#                                                       without a certificate: plain HTTP, the
+#                                                       smoke stack only (iteration 20b)
 #
 # The CA is a new one after every `pnpm stack:test:down`, which removes the volumes. Its
 # provisioner password is fixed and not secret (scripts/lib/pki.mjs), and so is the password of
@@ -462,6 +466,8 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+      oidc-mock:
+        condition: service_healthy
     environment:
       WEBARCHI_APP_API_HOST: 0.0.0.0
       WEBARCHI_APP_API_PORT: 3200
@@ -494,6 +500,19 @@ services:
       WEBARCHI_MAIL_FROM: WebArchi smoke <webarchi@webarchi-smoke.test>
       WEBARCHI_PUBLIC_WEB_URL: https://localhost:5274
       WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: admin@webarchi-smoke.test
+      # Single sign-on (iteration 20b, workset O3): the stack's mock provider. Its issuer is the
+      # host's loopback address, which the browser reaches; the discovery document, the token
+      # endpoint, and the keys are reached under the service's name over net-sso (decision 10.7),
+      # over plain HTTP, which only the mock may use. The client and its secret are fixed and
+      # documented non-secrets (scripts/lib/app-api-secrets.mjs, kept equal by its unit test); an
+      # identity no user holds is kept for the admin (provisioning none), as the suites expect.
+      WEBARCHI_OIDC_ISSUER: http://127.0.0.1:3012
+      WEBARCHI_OIDC_DISCOVERY_URL: http://oidc-mock:3012/.well-known/openid-configuration
+      WEBARCHI_OIDC_CLIENT_ID: webarchi-smoke-sso
+      WEBARCHI_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      WEBARCHI_OIDC_NAME: Mock provider
+      WEBARCHI_OIDC_PROVISION: none
+      WEBARCHI_OIDC_ALLOW_HTTP: 'true'
       # The app-api's client certificate (CN webarchi-app-api, the client without shapes:write and
       # validation:audit; ADR-0015), its only credential, presented on every connection to
       # HealthyData and read again when its sidecar renews it (plan W5). Edits change and delete
@@ -505,12 +524,14 @@ services:
     secrets:
       - session_key
       - bootstrap_admin_password
+      - oidc_client_secret
     volumes:
       - app_api_certs:/certs:ro
     networks:
       - net-api
       - net-web
       - net-mail
+      - net-sso
     ports:
       - '127.0.0.1:3201:3200'
     healthcheck:
@@ -539,6 +560,40 @@ services:
       - '127.0.0.1:1026:1025'
     healthcheck:
       test: ['CMD', '/mailpit', 'readyz']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # The smoke stack's mock OpenID Connect provider (iteration 20b, decision 10.10;
+  # packages/oidc-mock, infra/docker/oidc-mock/Dockerfile): it asserts whatever subject and claims
+  # the authorization request names, for the suites and the GUI tests. Its port on the loopback
+  # interface only: the browser reaches the authorization endpoint there, under the issuer, while
+  # the app-api reaches the discovery document, the token endpoint, and the keys over net-sso under
+  # the service's name, so that the callback is cross-site (127.0.0.1 against localhost) as it is in
+  # life. Its client and secret are fixed and documented (scripts/lib/app-api-secrets.mjs). A test
+  # double, never for an installation.
+  oidc-mock:
+    build:
+      context: ../..
+      dockerfile: infra/docker/oidc-mock/Dockerfile
+    environment:
+      OIDC_MOCK_ISSUER: http://127.0.0.1:3012
+      OIDC_MOCK_BACKEND_BASE: http://oidc-mock:3012
+      OIDC_MOCK_PORT: 3012
+      OIDC_MOCK_CLIENT_ID: webarchi-smoke-sso
+      OIDC_MOCK_CLIENT_SECRET: webarchi-smoke-sso-not-secret
+    networks:
+      - net-sso
+    ports:
+      - '127.0.0.1:3012:3012'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3012/.well-known/openid-configuration').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -654,6 +709,12 @@ networks:
     ipam:
       config:
         - subnet: 10.231.19.0/24
+  # The app-api to the mock provider (iteration 20b). Not internal: the mock publishes its port on
+  # the loopback interface for the browser.
+  net-sso:
+    ipam:
+      config:
+        - subnet: 10.231.10.0/24
 
 secrets:
   # Set by scripts/stack.mjs. Compose refuses to start when the variable is unset, but an empty
@@ -665,6 +726,9 @@ secrets:
     environment: WEBARCHI_SESSION_KEY
   bootstrap_admin_password:
     environment: WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD
+  # The app-api's client secret at the mock provider (iteration 20b), fixed and documented.
+  oidc_client_secret:
+    environment: WEBARCHI_OIDC_CLIENT_SECRET
 
 volumes:
   ca_data:

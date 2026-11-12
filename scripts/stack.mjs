@@ -31,7 +31,12 @@ import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { waitForMetamodel } from './lib/app-api-readiness.mjs';
-import { SMOKE_ADMIN_EMAIL, bootstrapAdminPassword, sessionKey } from './lib/app-api-secrets.mjs';
+import {
+  SMOKE_ADMIN_EMAIL,
+  SMOKE_OIDC_CLIENT_SECRET,
+  bootstrapAdminPassword,
+  sessionKey,
+} from './lib/app-api-secrets.mjs';
 import { chooseProfile, keepProfile } from './lib/install-profile.mjs';
 import {
   CACHE_DIR,
@@ -118,6 +123,10 @@ function composeEnv(state, profile, { generate = false, check = false } = {}) {
     // password, fixed for the smoke stack, generated once for the preview (scripts/lib/app-api-secrets.mjs).
     WEBARCHI_SESSION_KEY: sessionKey({ cacheDir: CACHE_DIR, stackName }),
     WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD: bootstrapAdminPassword({ cacheDir: CACHE_DIR, stackName }),
+    // The smoke stack's mock provider (iteration 20b, workset O3): the app-api's client secret at
+    // it, fixed and documented, a Compose secret of the smoke stack's compose file alone; the
+    // preview's provider comes with its credentials file (workset O5).
+    ...(stackName === 'preview' ? {} : { WEBARCHI_OIDC_CLIENT_SECRET: SMOKE_OIDC_CLIENT_SECRET }),
     // The preview's sidecars check the CA's root against the pinned fingerprint as well as
     // against the one ca-fingerprint hands on; the smoke stack pins none.
     WEBARCHI_CA_FINGERPRINT:
