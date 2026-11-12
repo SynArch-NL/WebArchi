@@ -13182,7 +13182,7 @@ export interface paths {
     put?: never;
     /**
      * Sign in with an e-mail address and a password
-     * @description Verifies the password and answers the session: a Secure, HttpOnly, SameSite=Strict cookie for the web, or the token in the body for a bearer client. Every refusal answers 401 InvalidCredentials and takes as long; five failures in fifteen minutes refuse the address for a minute (429). With the right password and an address that is not verified yet, a code is mailed to it and the answer is 403 EmailNotVerified: the code then signs in (POST /api/session/code/verify) and verifies the address (ADR-0017); without mail, 503 MailUnavailable.
+     * @description Verifies the password and answers the session: a Secure, HttpOnly, SameSite=Strict cookie for the web, or the token in the body for a bearer client. Every refusal answers 401 InvalidCredentials and takes as long; five failures in fifteen minutes refuse the address for a minute (429). With the right password and an address that is not verified yet, a code is mailed to it and the answer is 403 EmailNotVerified: the code then signs in (POST /api/session/code/verify) and verifies the address (ADR-0017); without mail, 503 MailUnavailable. With the local login off (WEBARCHI_LOCAL_LOGIN=false, iteration 20b) every address but the first admin's is refused with 403 LocalLoginOff before any lookup, and the first admin's only while an enabled admin holds it.
      */
     post: {
       parameters: {

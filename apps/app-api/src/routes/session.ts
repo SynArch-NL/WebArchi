@@ -279,7 +279,10 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           'refuse the address for a minute (429). With the right password and an address that ' +
           'is not verified yet, a code is mailed to it and the answer is 403 EmailNotVerified: ' +
           'the code then signs in (POST /api/session/code/verify) and verifies the address ' +
-          '(ADR-0017); without mail, 503 MailUnavailable.',
+          '(ADR-0017); without mail, 503 MailUnavailable. With the local login off ' +
+          "(WEBARCHI_LOCAL_LOGIN=false, iteration 20b) every address but the first admin's is " +
+          "refused with 403 LocalLoginOff before any lookup, and the first admin's only while " +
+          'an enabled admin holds it.',
         tags: ['session'],
         body: LoginRequest,
         response: {
