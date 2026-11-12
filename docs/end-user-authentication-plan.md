@@ -357,3 +357,70 @@ Added on 2026-11-02 at the user's request, after iteration 20 was merged and rol
 - **The existing preview users** without an address cannot sign in after the rollout until an admin gives them one; the bootstrap admin gets its address from the configuration at the first start. An existing user whose address is not verified yet asks for a code at its first sign-in, so it needs the mail provider; an admin whose address is `ADMIN_EMAIL` has it verified by configuration instead.
 - **Codes asked by someone else.** Anyone may ask codes for a known address; each voids the one before, and three make the limit refuse the user's own requests for up to fifteen minutes. The newest mail's code stays valid, so the user is delayed rather than locked out; the mails show the attempt.
 - **A mailbox that is compromised** now also opens WebArchi for a user who signs in by code; a password does not protect such a user. This is the trade-off the user asked for; multi-factor authentication remains out of scope (section 8).
+
+## 10. Addition (2026-11-12): single sign-on with Microsoft Entra ID (iteration 20b)
+
+### 10.1 Requirements (the user, 2026-11-12)
+
+- Single sign-on is the next piece of authentication to build: iteration 20b, as section 2.9 designed it and the development plan holds it.
+- The provider is Microsoft Entra ID, the Microsoft 365 tenant that the preview's mail already runs through; the users keep the accounts they have, with the tenant's multi-factor authentication.
+- The preview offers the provider beside the password and the code; the local login stays on.
+- A first sign-in by an identity that WebArchi does not know is refused until an admin has linked it (decision 5.20 confirmed).
+- The levels stay WebArchi's; nothing of Entra ID's groups or app roles becomes a level.
+
+### 10.2 What exists
+
+- The access vocabulary and its shapes hold `acc:ExternalIdentity` (`acc:issuer`, `acc:subject`, `acc:linkedAt`, `acc:linkedBy`, `acc:user`) since iteration 20 (workset 3), and `packages/core` gives an identity its IRI (`<base>user/<uuid>/identity/<n>`); nothing reads or writes them yet.
+- The session, the token, the cookie per stack, the `Origin` check, the `preHandler` with its user cache, the bootstrap admin, the login routes with the password and the code (iteration 20c, `POST /api/session`, `/code`, `/code/verify`), and the administration of users (`/api/users`) with its screen.
+- The mail's setup in a Microsoft 365 tenant (an app registration with a client secret, `docs/testing.md`), whose steps the provider's setup follows.
+
+### 10.3 Design
+
+Section 2.9 stands; this section adds what the provider and the stacks need.
+
+- **Entra ID as the provider:** one single-tenant app registration for WebArchi (the web platform, the redirect URI of the preview's callback, the ID token, a client secret, the scopes `openid profile email`), separate from the mail's. The issuer is the tenant's v2.0 endpoint; the identity's key is the ID token's `iss` and `sub`, as the OpenID Connect core defines them and as the vocabulary stores them: in Entra ID the subject is pairwise, stable for the user and the registration. The `oid` claim is not used; it is the provider's own.
+- **The discovery address apart from the issuer** (`WEBARCHI_OIDC_DISCOVERY_URL`, the issuer's well-known document by default): the app-api fetches the discovery document itself and checks its `issuer` against `WEBARCHI_OIDC_ISSUER`, so that the fetch address can differ from the issuer where it must (the smoke stack, below); `openid-client` 6 takes the document as its configuration. The provider is reached over HTTPS; plain HTTP only with `WEBARCHI_OIDC_ALLOW_HTTP=true`, which the smoke stack sets, as it sets `WEBARCHI_SMTP_ALLOW_PLAINTEXT`.
+- **Unlinked sign-ins are kept for an admin:** under `WEBARCHI_OIDC_PROVISION=none` the callback refuses an identity without a user and keeps the attempt in the app-api's memory (the issuer, the subject, the `email` or `preferred_username` and `name` claims, when; one hour, at most 100, as the codes are kept), and the administration lists them: an admin links an attempt to a user, or creates a user from it with the address verified as the claim gives it. Nothing links by itself; the admin decides with the claims of a verified ID token in front of them, and never has to type a subject.
+- **The web:** `GET /api/session/methods` says which of the password, the code, and the provider an environment offers (and the provider's name, `WEBARCHI_OIDC_NAME`, "Microsoft" on the preview); the login screen shows that. The start route keeps the route the user wanted and the callback returns to it; a failed sign-in returns to the login with its reason. The user menu shows the identity a session was signed in with; "Change Password..." is hidden for a user without a local credential, and an admin may still set one, after which both ways work.
+- **Sign-out** ends WebArchi's session only; the provider's session stays. No front-channel or RP-initiated logout: the provider's session is the tenant's, shared with the user's other applications.
+- **The mock provider** (`infra/docker/oidc-mock/`): a small Node service in the repository with the discovery document, an authorization page that takes the subject and the claims to assert, the token endpoint, and the keys; the same module serves the app-api's tests in process. In the smoke stack it runs as a service on the stack's network, published on the host's loopback at its own fixed port. Its issuer is the host's loopback address, which the browser reaches, and its token and keys endpoints carry the service's name, which the app-api reaches: the discovery address differs from the issuer, which is why the app-api takes them apart. The web is `localhost` and the provider `127.0.0.1`, so the callback is cross-site as it is in life and the `SameSite=Lax` cookie is tested as such.
+- **The preview:** `.cache/preview-oidc-credentials` with `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, and `OIDC_NAME`; `scripts/stack.mjs` passes them to the app-api as a secret and environment, and runs the preview without single sign-on when the file is absent (the mail's file stays required, as iteration 20c made it). The values are the installation's and stay out of Git.
+
+### 10.4 Decisions
+
+| # | Decision | Chosen | Alternatives |
+| --- | --- | --- | --- |
+| 10.1 | The provider | **Microsoft Entra ID,** the user's Microsoft 365 tenant, one single-tenant app registration (the user, 2026-11-12; issue #99) | Keycloak beside the application; Google Workspace |
+| 10.2 | The local login beside the provider | **Kept** on the preview (`WEBARCHI_LOCAL_LOGIN=true`): three ways to sign in (the user) | The provider only, the bootstrap admin as the break-glass |
+| 10.3 | A first sign-in by an unknown identity | **Refused until an admin links it** (`none`; decision 5.20 confirmed by the user) | Provisioned as `user`; provisioned disabled |
+| 10.4 | The levels | **WebArchi's,** administered as now (the user) | Entra ID's app roles or groups as the levels |
+| 10.5 | The identity's key | **`iss` and `sub`** of the ID token, as the vocabulary stores them | Entra ID's `oid` |
+| 10.6 | How an admin links an unknown identity | **From the kept attempt,** with its claims shown; no linking by itself | The user tells the admin a subject; linking by e-mail |
+| 10.7 | The discovery address | **Apart from the issuer,** the issuer's well-known document by default | The issuer's address only, with the mock provider under the web's host name |
+| 10.8 | Sign-out at the provider | **None:** WebArchi's session ends, the tenant's stays | RP-initiated logout |
+| 10.9 | The library | **`openid-client` 6** (on `oauth4webapi`), the discovery document fetched by the app-api | `oauth4webapi` alone; an own implementation |
+| 10.10 | The mock provider | **In the repository,** for the smoke stack and the tests in process | A third-party mock image |
+| 10.11 | The preview's configuration | **A credentials file** under `.cache/`, optional: without it no single sign-on | Required, as the mail's |
+| 10.12 | The pull requests | **One per workset** (O1 to O5), each with its issue, as the way of working has it since iteration 20 | One pull request for the iteration |
+
+### 10.5 Worksets (iteration 20b)
+
+| # | Workset | Contents | Size | Issue |
+| --- | --- | --- | --- | --- |
+| O1 | Configuration, identities, methods | The configuration checked at start; `GET /api/session/methods`; the store's identities with the registry's uniqueness and the deletion with the user; the identity routes for admins; the tests and the smoke steps | M | #119 |
+| O2 | The sign-in through the provider | The discovery, the start and callback routes, the state cookie, the ID token's checks, the user by identity, the provisioning modes with the kept attempts, the local login as an option with the break-glass, the audit, the tests with the mock issuer in process | L | #120 |
+| O3 | The mock provider and the smoke suite | The service in the repository and in the smoke stack, the app-api of the smoke stack configured, the smoke steps, CI | M | #121 |
+| O4 | The web | The methods on the login screen, the kept route, the reasons, the user menu, the identities and the attempts in the administration, the fixtures and the Playwright flows through the mock provider | L | #122 |
+| O5 | Acceptance and the rollout | The setup steps and the credentials file, the full suites, ADR-0016's sentences on 20b, the preview rollout with the user's registration and the linking of the accounts, the record | M | #123 |
+
+Order: O1 to O5, each on the one before it. Size of the iteration: L, as section 3 had it.
+
+### 10.6 Risks
+
+| Risk | Limit |
+| --- | --- |
+| The provider's keys rotate or the discovery document changes while the app-api runs | The document and the keys are fetched again after a failed verification, once per minute at most, as `openid-client` does |
+| The client secret expires (Entra ID gives at most two years) | The expiry is named in the setup steps and in `preview-notes.md`; the app-api logs a failed token exchange loudly |
+| An admin links an attempt to the wrong user | The claims of the verified token are shown; the link is undone with "Unlink"; the audit names who linked what |
+| The cross-site callback and the `SameSite=Lax` cookie differ between browsers | The GUI flow runs the real cross-site case through the mock provider; the cookie's path and age are as section 2.9 set them |
+| The mock provider in the smoke stack reaches the host's loopback port that another run uses | The port is the stack's own fixed one among the documented ports, under the repository's lock as the others |

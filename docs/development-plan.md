@@ -1380,8 +1380,9 @@ At the start of an iteration, the contents are refined into the issues of its mi
 #### Iteration 20b: Single sign-on
 
 - **Contents:** OpenID Connect with the authorization code flow and PKCE in the app-api as a confidential client against one pinned issuer; the state, nonce, PKCE verifier, and return route in a `SameSite=Lax` cookie; external identities linked to users by an admin (`provision=none`, decision 5.20; no linking by e-mail); the local login optional per environment with the bootstrap admin as the break-glass; `GET /api/session/methods` for the web's buttons; a mock provider in the smoke stack on another host name than the web.
-- **Depends on:** 20.
-- **Size:** L, as its own iteration with its own refinement when the provider is chosen.
+- **Refinement (2026-11-12):** [end-user-authentication-plan.md](end-user-authentication-plan.md), section 10 (the requirements, the design added to section 2.9, decisions 10.1 to 10.12, worksets O1 to O5 as issues #119 to #123 of the milestone). The user's decisions: the provider is Microsoft Entra ID, the Microsoft 365 tenant of the mail; the local login stays beside it; an unknown identity is refused until an admin links it (5.20 confirmed); the levels stay WebArchi's. The agent's: the identity's key is `iss` and `sub`, unlinked attempts are kept for the admin to link from, the discovery address is apart from the issuer for the smoke stack's mock provider, sign-out ends WebArchi's session only, `openid-client` 6, the mock provider in the repository, the preview's credentials in an optional file under `.cache/`.
+- **Depends on:** 20 and 20c (merged and rolled out); the preview's rollout on an app registration in the user's tenant.
+- **Size:** L: five worksets, one pull request each.
 
 #### Iteration 20c: The e-mail address as the login, and one-time codes
 
