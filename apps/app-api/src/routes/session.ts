@@ -131,7 +131,44 @@ export interface SessionRouteDependencies {
   readonly codeRequests: CodeRequestLimits;
   /** Seconds since the epoch. */
   readonly now?: () => number;
+  /**
+   * The ways to sign in that the installation offers (iteration 20b): whether the local login
+   * (the password and the code) is on, and the provider of single sign-on, by its name.
+   */
+  readonly methods: SignInMethodsConfig;
 }
+
+export interface SignInMethodsConfig {
+  readonly localLogin: boolean;
+  readonly provider: { readonly name: string } | undefined;
+  /**
+   * The first admin's address (`WEBARCHI_BOOTSTRAP_ADMIN_EMAIL`), which signs in locally also
+   * when the local login is off: the break-glass (decision 10.2).
+   */
+  readonly breakGlassEmail: string | undefined;
+}
+
+export const SignInMethods = Type.Object(
+  {
+    password: Type.Boolean({ description: 'Whether the password login is offered.' }),
+    code: Type.Boolean({
+      description: 'Whether a one-time code by mail is offered: the local login with mail.',
+    }),
+    provider: Type.Union([Type.Object({ name: Type.String() }), Type.Null()], {
+      description: 'The provider of single sign-on, by its name; null without one.',
+    }),
+    breakGlass: Type.Boolean({
+      description:
+        'Whether the password login is off for everyone but the first admin, who still signs ' +
+        'in with it: the sign-in screen then keeps a way to the password form.',
+    }),
+  },
+  {
+    description:
+      'The ways to sign in that this installation offers, for the sign-in screen (iteration ' +
+      '20b). The first admin signs in locally either way, the break-glass.',
+  },
+);
 
 function toSessionUser(
   user: User,
@@ -161,6 +198,31 @@ function canSignIn(user: User | undefined): user is User & { readonly email: str
 
 export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDependencies): void {
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
+  /**
+   * Whether the local login takes the address (decision 10.2): everyone's when it is on, the
+   * first admin's when it is off. Decided on the address alone, before any lookup, so that the
+   * refusal tells nothing of who exists.
+   */
+  const localLoginTakes = (email: string): boolean =>
+    deps.methods.localLogin || email === deps.methods.breakGlassEmail?.toLowerCase();
+  /**
+   * With the local login off, the break-glass holds for the first admin's address only while an
+   * enabled admin holds it: the bootstrap leaves the address on a user it did not make an admin,
+   * and an admin can demote the account, after which the address opens no door.
+   */
+  const breakGlassHolds = (found: User | undefined): boolean =>
+    deps.methods.localLogin || (found !== undefined && found.enabled && found.level === 'admin');
+  const localLoginOff = (request: FastifyRequest, reply: FastifyReply) =>
+    reply
+      .code(403)
+      .send(
+        errorBody(
+          request,
+          403,
+          'The password and code logins are off: sign in through the provider',
+          'LocalLoginOff',
+        ),
+      );
 
   /** The session of a signed-in user: the cookie for the web, or the token for a bearer client. */
   function signedIn(
@@ -217,7 +279,10 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           'refuse the address for a minute (429). With the right password and an address that ' +
           'is not verified yet, a code is mailed to it and the answer is 403 EmailNotVerified: ' +
           'the code then signs in (POST /api/session/code/verify) and verifies the address ' +
-          '(ADR-0017); without mail, 503 MailUnavailable.',
+          '(ADR-0017); without mail, 503 MailUnavailable. With the local login off ' +
+          "(WEBARCHI_LOCAL_LOGIN=false, iteration 20b) every address but the first admin's is " +
+          "refused with 403 LocalLoginOff before any lookup, and the first admin's only while " +
+          'an enabled admin holds it.',
         tags: ['session'],
         body: LoginRequest,
         response: {
@@ -232,6 +297,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     async (request, reply) => {
       const { password, bearer = false } = request.body;
       const email = request.body.email.trim().toLowerCase();
+      if (!localLoginTakes(email)) {
+        return localLoginOff(request, reply);
+      }
       const address = request.ip;
       const at = now();
       // The attempt counts from here until it ends, so that parallel attempts never exceed the
@@ -244,6 +312,10 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       let credential: Credential | undefined;
       try {
         const found = await deps.store.userByEmail(email);
+        if (!breakGlassHolds(found)) {
+          deps.limiter.release(email, address);
+          return await localLoginOff(request, reply);
+        }
         if (canSignIn(found)) {
           credential = await deps.store.credentialOf(found);
           user = credential === undefined ? undefined : found;
@@ -315,6 +387,28 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     },
   );
 
+  app.get(
+    '/api/session/methods',
+    {
+      schema: {
+        'x-access': { public: true },
+        summary: 'The ways to sign in',
+        description:
+          'Which of the password, the code by mail, and single sign-on this installation ' +
+          'offers, for the sign-in screen; no session needed.',
+        tags: ['session'],
+        response: { 200: SignInMethods },
+      },
+    },
+    async (_request, reply) =>
+      reply.code(200).send({
+        password: deps.methods.localLogin,
+        code: deps.methods.localLogin && deps.mailer.available,
+        provider: deps.methods.provider === undefined ? null : { name: deps.methods.provider.name },
+        breakGlass: !deps.methods.localLogin,
+      }),
+  );
+
   app.post(
     '/api/session/code',
     {
@@ -326,10 +420,14 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           'code only to the address of an enabled user, after answering (ADR-0017): whether an ' +
           'account has the address is not told. The code is six digits, valid for ten minutes ' +
           'and one sign-in; a new code voids the earlier one. Three requests per address and ' +
-          'twenty per client address in fifteen minutes (429); without mail, 503 MailUnavailable.',
+          'twenty per client address in fifteen minutes (429); without mail, 503 MailUnavailable. ' +
+          'With the local login off (WEBARCHI_LOCAL_LOGIN=false, iteration 20b) every address ' +
+          "but the first admin's is refused with 403 LocalLoginOff, before any lookup; the " +
+          "first admin's address gets a code only while an enabled admin holds it.",
         tags: ['session'],
         body: CodeRequest,
         response: {
+          403: SessionErrorResponse,
           202: CodeAccepted,
           429: SessionErrorResponse,
           503: SessionErrorResponse,
@@ -338,6 +436,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     },
     async (request, reply) => {
       const email = request.body.email.trim().toLowerCase();
+      if (!localLoginTakes(email)) {
+        return localLoginOff(request, reply);
+      }
       const at = now();
       if (!deps.mailer.available) {
         return reply
@@ -355,7 +456,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       // After the answer, so that neither its content nor its time tells whether the user exists.
       try {
         const user = await deps.store.userByEmail(email);
-        if (canSignIn(user)) {
+        if (canSignIn(user) && breakGlassHolds(user)) {
           await sendCode(user);
           request.log.info({ userId: user.id }, 'a sign-in code was mailed');
         }
@@ -376,10 +477,14 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           'Checks the code mailed to the address and answers the session as the password ' +
           'sign-in does; the address counts as verified from then on (ADR-0017). A wrong or ' +
           'expired code answers 401 InvalidCode; five wrong entries void the code, and wrong ' +
-          'codes count in the limit of failed sign-ins of the address (429).',
+          'codes count in the limit of failed sign-ins of the address (429).' +
+          " With the local login off (iteration 20b) every address but the first admin's is " +
+          "refused with 403 LocalLoginOff, and the first admin's only while an enabled admin " +
+          'holds it.',
         tags: ['session'],
         body: CodeVerifyRequest,
         response: {
+          403: SessionErrorResponse,
           200: SessionResponse,
           401: SessionErrorResponse,
           429: SessionErrorResponse,
@@ -390,6 +495,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     async (request, reply) => {
       const email = request.body.email.trim().toLowerCase();
       const bearer = request.body.bearer ?? false;
+      if (!localLoginTakes(email)) {
+        return localLoginOff(request, reply);
+      }
       const address = request.ip;
       const at = now();
       const retryAfter = deps.limiter.begin(email, address, at);
@@ -402,6 +510,10 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       } catch (error: unknown) {
         deps.limiter.release(email, address);
         return await accessFailure(request, reply, error);
+      }
+      if (!breakGlassHolds(user)) {
+        deps.limiter.release(email, address);
+        return localLoginOff(request, reply);
       }
       // The code counts for the address it was mailed to: the user's address now, as entered.
       const check = canSignIn(user)

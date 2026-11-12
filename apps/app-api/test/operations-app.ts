@@ -91,6 +91,15 @@ export async function operationsApp(
       readonly cookieSecure?: boolean;
       /** False for an installation without mail: every send is refused (ADR-0017). */
       readonly sendsMail?: boolean;
+      /** The ways to sign in (iteration 20b): the local login on, no provider, by default. */
+      readonly localLogin?: boolean;
+      readonly provider?: {
+        readonly name: string;
+        readonly issuer?: string;
+        readonly allowHttp?: boolean;
+      };
+      /** The first admin's address, the break-glass when the local login is off. */
+      readonly breakGlassEmail?: string;
     };
   } & MemoryHealthyDataOptions = {},
 ): Promise<OperationsApp> {
@@ -167,6 +176,16 @@ export async function operationsApp(
             authorization: createAuthorization({ grants, client, baseIri: BASE_IRI }),
             cookieName,
             nowSeconds: accessOption.nowSeconds,
+            methods: {
+              localLogin: accessOption.localLogin ?? true,
+              provider:
+                accessOption.provider === undefined
+                  ? undefined
+                  : { name: accessOption.provider.name },
+              breakGlassEmail: accessOption.breakGlassEmail,
+            },
+            issuer: accessOption.provider?.issuer,
+            allowHttp: accessOption.provider?.allowHttp ?? false,
             mailer:
               accessOption.sendsMail === false
                 ? {
@@ -204,9 +223,12 @@ export async function operationsApp(
               mailer: access.mailer,
               codes: createCodeStore({ key: access.keys.current }),
               codeRequests: createCodeRequestLimits(),
+              methods: access.methods,
               ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
             },
             users: {
+              issuer: access.issuer,
+              allowHttp: access.allowHttp,
               store: access.store,
               authentication: access.authentication,
               mailer: access.mailer,

@@ -149,8 +149,19 @@ const app = await buildApp({
       mailer,
       codes: createCodeStore({ key: sessionKeys.current }),
       codeRequests: createCodeRequestLimits(),
+      methods: {
+        localLogin: config.localLogin,
+        provider: config.oidc === undefined ? undefined : { name: config.oidc.name },
+        breakGlassEmail: config.bootstrapAdminEmail,
+      },
     },
-    users: { store: accessStore, authentication, mailer },
+    users: {
+      store: accessStore,
+      authentication,
+      mailer,
+      issuer: config.oidc?.issuer,
+      allowHttp: config.oidc?.allowHttp ?? false,
+    },
     baseIri: config.semanticBaseIri,
   },
 });
