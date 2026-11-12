@@ -13908,7 +13908,7 @@ export interface paths {
     };
     /**
      * The return from the provider
-     * @description Exchanges the code for the ID token, verifies it (the issuer, the audience, the nonce, the signature, the expiry), finds the user by the identity, and issues the session cookie with a redirect to the route the sign-in started from. Without a user for the identity, or with a disabled user, or on any failure, redirects to the sign-in screen with ?sso=unlinked, disabled, or failed; an unknown identity is kept for an admin (provisioning none), or made a user (user, disabled). A state is spent by its first callback; twenty callbacks per client address in fifteen minutes (429). Without a provider 404.
+     * @description Exchanges the code for the ID token, verifies it (the issuer, the audience, the nonce, the signature, the expiry), finds the user by the identity, and issues the session cookie with a redirect to the route the sign-in started from. Without a user for the identity, or with a disabled user, or on any failure, redirects to the sign-in screen with ?sso=unlinked, disabled, or failed; an unknown identity is kept for an admin (provisioning none), or made a user (user, disabled). A state is spent by its first callback; a hundred callbacks per client address in fifteen minutes (429). Without a provider 404.
      */
     get: {
       parameters: {

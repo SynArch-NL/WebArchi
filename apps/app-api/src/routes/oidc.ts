@@ -62,7 +62,14 @@ export interface OidcRouteDependencies {
 export type SsoReason = 'unlinked' | 'disabled' | 'failed';
 
 export const CALLBACK_PATH = '/api/session/oidc/callback';
-export const STARTS_PER_CLIENT = 20;
+/**
+ * The starts and the callbacks per client address in a window. A start is stateless and cheap
+ * (the cookie carries everything), and a callback costs one token request at the provider, which
+ * limits its own; the limit is against one abuser, not against the many users an office sends
+ * through one address (every user signs in through it, so the address is busy at the start of a
+ * day), nor against a test suite that signs in a few times per run.
+ */
+export const STARTS_PER_CLIENT = 100;
 export const STARTS_WINDOW_SECONDS = 15 * 60;
 
 const StartQuery = Type.Object({
@@ -293,7 +300,7 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
           'identity, or with a disabled user, or on any failure, redirects to the sign-in screen ' +
           'with ?sso=unlinked, disabled, or failed; an unknown identity is kept for an admin ' +
           '(provisioning none), or made a user (user, disabled). A state is spent by its first ' +
-          'callback; twenty callbacks per client address in fifteen minutes (429). Without a ' +
+          'callback; a hundred callbacks per client address in fifteen minutes (429). Without a ' +
           'provider 404.',
         tags: ['session'],
         querystring: CallbackQuery,

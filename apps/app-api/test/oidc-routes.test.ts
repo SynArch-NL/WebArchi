@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
 import type { OidcProvision } from '../src/config.ts';
+import { STARTS_PER_CLIENT } from '../src/routes/oidc.ts';
 import { SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
 
 const ADMIN_PASSWORD = 'the admin password';
@@ -482,7 +483,7 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
     const app = await appWith('none');
     try {
       let last = 0;
-      for (let count = 0; count < 21; count += 1) {
+      for (let count = 0; count <= STARTS_PER_CLIENT; count += 1) {
         last = (
           await app.app.inject({ method: 'GET', url: '/api/session/oidc/callback?code=x&state=y' })
         ).statusCode;
@@ -513,7 +514,7 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
     const app = await appWith('none');
     try {
       let last = 0;
-      for (let count = 0; count < 21; count += 1) {
+      for (let count = 0; count <= STARTS_PER_CLIENT; count += 1) {
         last = (await app.app.inject({ method: 'GET', url: '/api/session/oidc/start' })).statusCode;
       }
       expect(last).toBe(429);
