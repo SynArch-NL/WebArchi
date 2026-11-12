@@ -9,6 +9,7 @@
 import { ACCESS_ID_PATTERN } from '@webarchi/core';
 import { Type, type Static } from 'typebox';
 
+import type { AttemptStore } from '../access/attempts.ts';
 import type { Authentication } from '../access/authentication.ts';
 import type { GrantStore } from '../access/grants.ts';
 import {
@@ -291,6 +292,8 @@ export interface UserRouteDependencies {
   readonly issuer?: string | undefined;
   /** Whether an issuer over plain HTTP is taken (`WEBARCHI_OIDC_ALLOW_HTTP`, the smoke stack's mock). */
   readonly allowHttp?: boolean;
+  /** The sign-ins by unknown identities (iteration 20b): a linked one leaves the list. */
+  readonly attempts?: Pick<AttemptStore, 'take'>;
   readonly grants: Pick<GrantStore, 'grantsOfUser'>;
   readonly catalog: Pick<ModelCatalog, 'list'>;
   /**
@@ -769,6 +772,7 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
           },
           session.user.iri,
         );
+        deps.attempts?.take(identity.issuer, identity.subject);
         request.log.info(
           {
             userId: request.params.userId,

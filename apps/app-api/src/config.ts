@@ -123,6 +123,11 @@ export interface OidcConfig {
   readonly discoveryUrl: URL;
   /** `WEBARCHI_OIDC_CLIENT_ID`: the client (application) ID of the registration. */
   readonly clientId: string;
+  /**
+   * `WEBARCHI_PUBLIC_WEB_URL`: the web's address, of which the callback is
+   * `/api/session/oidc/callback` and to which the sign-in returns; required with a provider.
+   */
+  readonly publicWebUrl: URL;
   /** `WEBARCHI_OIDC_CLIENT_SECRET_FILE`: the client secret, read at every token request. */
   readonly clientSecretFile: string;
   /** `WEBARCHI_OIDC_NAME`: the provider's name on the sign-in screen ("Microsoft"). */
@@ -704,6 +709,12 @@ function parseSingleSignOn(env: Environment): Pick<AppConfig, 'oidc' | 'localLog
   if (clientSecretFile === undefined) {
     throw new ConfigError('WEBARCHI_OIDC_ISSUER needs WEBARCHI_OIDC_CLIENT_SECRET_FILE');
   }
+  const web = nonEmpty(env.WEBARCHI_PUBLIC_WEB_URL);
+  if (web === undefined) {
+    throw new ConfigError(
+      "WEBARCHI_OIDC_ISSUER needs WEBARCHI_PUBLIC_WEB_URL: the web's address, where the provider sends the browser back",
+    );
+  }
   if (provision !== undefined && !OIDC_PROVISIONS.includes(provision as OidcProvision)) {
     throw new ConfigError(
       `WEBARCHI_OIDC_PROVISION must be one of ${OIDC_PROVISIONS.join(', ')}, got "${provision}"`,
@@ -712,6 +723,7 @@ function parseSingleSignOn(env: Environment): Pick<AppConfig, 'oidc' | 'localLog
   return {
     oidc: {
       issuer,
+      publicWebUrl: parseUrl('WEBARCHI_PUBLIC_WEB_URL', web),
       discoveryUrl:
         discovery === undefined
           ? wellKnownOf(issuerUrl)

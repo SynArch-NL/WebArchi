@@ -27,8 +27,16 @@ import { createTemplateService } from '../src/models/templates.ts';
 import { createAuthentication, type Authentication } from '../src/access/authentication.ts';
 import { createAuthorization } from '../src/access/authorization.ts';
 import { createGrantStore, type GrantStore } from '../src/access/grants.ts';
-import { createCodeRequestLimits, createLoginLimiter } from '../src/access/rate-limit.ts';
+import {
+  createCodeRequestLimits,
+  createLoginLimiter,
+  createRequestLimiter,
+} from '../src/access/rate-limit.ts';
+import { createAttemptStore, type AttemptStore } from '../src/access/attempts.ts';
 import { createCodeStore } from '../src/access/codes.ts';
+import { createOidcClient } from '../src/access/oidc-client.ts';
+import type { OidcProvision } from '../src/config.ts';
+import { STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS } from '../src/routes/oidc.ts';
 import { NO_MAILER, recordingMailer, type MailMessage } from '../src/mail/mailer.ts';
 import { randomSessionKeys, type SessionKeys } from '../src/access/session-token.ts';
 import { createAccessStore, type AccessStore } from '../src/access/store.ts';
@@ -63,6 +71,8 @@ export interface OperationsApp {
     readonly cookieName: string;
     /** What the app-api mailed (ADR-0017): the one-time codes. */
     readonly mailer: ReturnType<typeof recordingMailer>;
+    /** The sign-ins by unknown identities (iteration 20b). */
+    readonly attempts: AttemptStore;
   };
 }
 
@@ -100,6 +110,18 @@ export async function operationsApp(
       };
       /** The first admin's address, the break-glass when the local login is off. */
       readonly breakGlassEmail?: string;
+      /**
+       * The provider of single sign-on (iteration 20b), as a client against a mock: its issuer and
+       * discovery address, the client ID and secret, and the provisioning.
+       */
+      readonly oidc?: {
+        readonly issuer: string;
+        readonly discoveryUrl: string;
+        readonly clientId: string;
+        readonly clientSecret: string;
+        readonly provision?: OidcProvision;
+        readonly publicWebUrl?: string;
+      };
     };
   } & MemoryHealthyDataOptions = {},
 ): Promise<OperationsApp> {
@@ -162,10 +184,11 @@ export async function operationsApp(
           });
           const keys = randomSessionKeys();
           const cookieName = 'webarchi_session_test';
+          const cookieSecure = accessOption.cookieSecure ?? true;
           const authentication = createAuthentication({
             store: accessStore,
             keys,
-            cookie: { name: cookieName, secure: accessOption.cookieSecure ?? true },
+            cookie: { name: cookieName, secure: cookieSecure },
             ...(accessOption.nowSeconds === undefined ? {} : { now: accessOption.nowSeconds }),
           });
           return {
@@ -175,6 +198,7 @@ export async function operationsApp(
             authentication,
             authorization: createAuthorization({ grants, client, baseIri: BASE_IRI }),
             cookieName,
+            cookieSecure,
             nowSeconds: accessOption.nowSeconds,
             methods: {
               localLogin: accessOption.localLogin ?? true,
@@ -184,8 +208,35 @@ export async function operationsApp(
                   : { name: accessOption.provider.name },
               breakGlassEmail: accessOption.breakGlassEmail,
             },
-            issuer: accessOption.provider?.issuer,
-            allowHttp: accessOption.provider?.allowHttp ?? false,
+            issuer: accessOption.provider?.issuer ?? accessOption.oidc?.issuer,
+            allowHttp: accessOption.provider?.allowHttp ?? accessOption.oidc !== undefined,
+            attempts: createAttemptStore(),
+            oidc:
+              accessOption.oidc === undefined
+                ? undefined
+                : {
+                    client: createOidcClient({
+                      config: {
+                        issuer: accessOption.oidc.issuer,
+                        discoveryUrl: new URL(accessOption.oidc.discoveryUrl),
+                        clientId: accessOption.oidc.clientId,
+                        clientSecretFile: '',
+                        publicWebUrl: new URL(accessOption.oidc.publicWebUrl ?? 'https://web.test'),
+                        name: 'Mock',
+                        provision: accessOption.oidc.provision ?? 'none',
+                        allowHttp: true,
+                      },
+                      readSecret: () => accessOption.oidc?.clientSecret ?? '',
+                      ...(accessOption.nowSeconds === undefined
+                        ? {}
+                        : { now: accessOption.nowSeconds }),
+                      retryAfterSeconds: 0,
+                    }),
+                    settings: {
+                      provision: accessOption.oidc.provision ?? 'none',
+                      publicWebUrl: new URL(accessOption.oidc.publicWebUrl ?? 'https://web.test'),
+                    },
+                  },
             mailer:
               accessOption.sendsMail === false
                 ? {
@@ -229,9 +280,22 @@ export async function operationsApp(
             users: {
               issuer: access.issuer,
               allowHttp: access.allowHttp,
+              attempts: access.attempts,
               store: access.store,
               authentication: access.authentication,
               mailer: access.mailer,
+            },
+            oidc: {
+              client: access.oidc?.client,
+              settings: access.oidc?.settings,
+              store: access.store,
+              authentication: access.authentication,
+              keys: access.keys,
+              cookie: { name: access.cookieName, secure: access.cookieSecure },
+              attempts: access.attempts,
+              starts: createRequestLimiter(STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS),
+              systemActor: SYSTEM_ACTOR,
+              ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
             },
           },
         }),
@@ -283,6 +347,7 @@ export async function operationsApp(
             authentication: access.authentication,
             cookieName: access.cookieName,
             mailer: access.mailer,
+            attempts: access.attempts,
           },
         }),
   };
