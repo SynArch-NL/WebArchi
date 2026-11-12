@@ -984,62 +984,78 @@ await step(
   },
 );
 
+/** `POST /api/users/:userId/identities` as the admin: the response and its JSON. */
+async function postIdentity(userId, body) {
+  const response = await fetch(`${APP_API_URL}/api/users/${userId}/identities`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+  });
+  return { response, json: await response.json() };
+}
+
+/**
+ * `DELETE /api/users/:userId/identities/:index` as the admin. A delete carries no body, so no
+ * content type: with one, an empty body is refused.
+ */
+function deleteIdentity(userId, index) {
+  return fetch(`${APP_API_URL}/api/users/${userId}/identities/${index}`, {
+    method: 'DELETE',
+    headers: { accept: 'application/json' },
+    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+  });
+}
+
+/** Links an identity of the mock provider to a user, as the admin, and answers how to unlink it. */
+async function linkIdentity(userId, subject) {
+  const { response, json: identity } = await postIdentity(userId, {
+    issuer: SMOKE_OIDC_ISSUER,
+    subject,
+  });
+  assert(
+    response.status === 201,
+    `the link answered HTTP ${response.status}: ${identity.code ?? ''}`,
+  );
+  return { identity, unlink: () => deleteIdentity(userId, identity.index) };
+}
+
 await step(
   'the admin links an external identity to the reader, which no other user can take, and unlinks it',
   async () => {
     if (ROLE_IDS.reader === undefined || ROLE_IDS.editor === undefined) {
       return skip('no reader or editor');
     }
-    // The configured provider's issuer: any other is refused (400 UnknownIssuer).
-    const issuer = SMOKE_OIDC_ISSUER;
     const subject = `smoke-reader-${Date.now()}`;
-    const identities = (userId) => `${APP_API_URL}/api/users/${userId}/identities`;
-    const link = (userId) =>
-      fetch(identities(userId), {
-        method: 'POST',
-        headers: JSON_HEADERS,
-        body: JSON.stringify({ issuer, subject }),
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-    const linked = await link(ROLE_IDS.reader);
-    const identity = await linked.json();
+    // The configured provider's issuer: any other is refused (400 UnknownIssuer, below).
+    const { identity, unlink } = await linkIdentity(ROLE_IDS.reader, subject);
     assert(
-      linked.status === 201,
-      `the link answered HTTP ${linked.status}: ${identity.code ?? ''}`,
+      identity.issuer === SMOKE_OIDC_ISSUER && identity.subject === subject,
+      'the identity differs',
     );
-    assert(identity.issuer === issuer && identity.subject === subject, 'the identity differs');
-    const taken = await link(ROLE_IDS.editor);
-    const refusal = await taken.json();
+    const taken = await postIdentity(ROLE_IDS.editor, { issuer: SMOKE_OIDC_ISSUER, subject });
     assert(
-      taken.status === 409 && refusal.code === 'IdentityTaken',
-      `a second user took the identity: HTTP ${taken.status} ${refusal.code ?? ''}`,
+      taken.response.status === 409 && taken.json.code === 'IdentityTaken',
+      `a second user took the identity: HTTP ${taken.response.status} ${taken.json.code ?? ''}`,
     );
-    const { json: listed } = await getJson(identities(ROLE_IDS.reader));
+    const { json: listed } = await getJson(
+      `${APP_API_URL}/api/users/${ROLE_IDS.reader}/identities`,
+    );
     assert(
       listed.items.some((each) => each.index === identity.index && each.subject === subject),
       'the identity is not listed',
     );
-    // A delete carries no body, so no content type: with one, an empty body is refused.
-    const unlink = () =>
-      fetch(`${identities(ROLE_IDS.reader)}/${identity.index}`, {
-        method: 'DELETE',
-        headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
     const unlinked = await unlink();
     assert(unlinked.status === 204, `the unlink answered HTTP ${unlinked.status}`);
     const again = await unlink();
     assert(again.status === 404, `a second unlink answered HTTP ${again.status}`);
-    const other = await fetch(identities(ROLE_IDS.reader), {
-      method: 'POST',
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ issuer: 'https://issuer.webarchi-smoke.test', subject }),
-      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    const other = await postIdentity(ROLE_IDS.reader, {
+      issuer: 'https://issuer.webarchi-smoke.test',
+      subject,
     });
-    const unknown = await other.json();
     assert(
-      other.status === 400 && unknown.code === 'UnknownIssuer',
-      `another issuer than the provider's: HTTP ${other.status} ${unknown.code ?? ''}`,
+      other.response.status === 400 && other.json.code === 'UnknownIssuer',
+      `another issuer than the provider's: HTTP ${other.response.status} ${other.json.code ?? ''}`,
     );
     return `identity ${identity.index} of the reader; another issuer refused`;
   },
@@ -1049,8 +1065,9 @@ await step(
 // is played by fetch without following redirects: the start through the web (localhost), the
 // mock's authorization endpoint at the issuer (127.0.0.1, so that the callback is cross-site as it
 // is in life, and the SameSite=Lax state cookie must travel), and the callback through the web
-// with that cookie. No call carries the admin's session: the start is anonymous, and the callback
-// and the session read carry the cookies, which the installed session leaves alone.
+// with that cookie. No call carries the admin's session: the start, and a callback sent without its
+// cookie, are marked anonymous, and the other calls carry the cookies, which the installed session
+// leaves alone.
 const OIDC_COOKIE = 'webarchi_session_smoke_oidc';
 const SESSION_COOKIE = 'webarchi_session_smoke';
 
@@ -1104,14 +1121,15 @@ async function signInThroughProvider({ subject, claims = {}, returnTo, tamper, w
     `the mock sends the browser to ${callback.href}`,
   );
   tamper?.(callback.searchParams);
-  const back = await fetch(callback, {
+  const callbackInit = {
     redirect: 'manual',
-    headers: {
-      accept: 'text/html',
-      ...(withoutCookie ? {} : { cookie: `${OIDC_COOKIE}=${stateCookie}` }),
-    },
+    headers: { accept: 'text/html', cookie: `${OIDC_COOKIE}=${stateCookie}` },
     signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-  });
+  };
+  const back = await fetch(
+    callback,
+    withoutCookie ? anonymous({ ...callbackInit, headers: { accept: 'text/html' } }) : callbackInit,
+  );
   assert(back.status === 303, `the callback answered HTTP ${back.status}`);
   return {
     landed: back.headers.get('location') ?? '',
@@ -1126,28 +1144,6 @@ async function sessionOf(cookie) {
     signal: AbortSignal.timeout(READ_BUDGET_MS),
   });
   return { response, json: await response.json() };
-}
-
-/** Links an identity of the mock provider to a user, as the admin, and answers how to unlink it. */
-async function linkIdentity(userId, subject) {
-  const identities = `${APP_API_URL}/api/users/${userId}/identities`;
-  const linked = await fetch(identities, {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify({ issuer: SMOKE_OIDC_ISSUER, subject }),
-    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-  });
-  const identity = await linked.json();
-  assert(linked.status === 201, `the link answered HTTP ${linked.status}: ${identity.code ?? ''}`);
-  return {
-    identity,
-    unlink: () =>
-      fetch(`${identities}/${identity.index}`, {
-        method: 'DELETE',
-        headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      }),
-  };
 }
 
 await step(

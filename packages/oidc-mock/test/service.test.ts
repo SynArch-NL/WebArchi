@@ -34,7 +34,7 @@ describe('the settings of the mock provider as a service', () => {
     expect(settingsFromEnv({ ...ENV, OIDC_MOCK_BACKEND_BASE: '' }).backendBase).toBeUndefined();
   });
 
-  it('refuses a missing setting, an address with a path, and a port that is none', () => {
+  it('refuses a missing setting, an address with a path or over https, and a port that is none', () => {
     for (const name of Object.keys(ENV).filter((each) => each !== 'OIDC_MOCK_BACKEND_BASE')) {
       expect(() => settingsFromEnv({ ...ENV, [name]: undefined }), name).toThrow(
         `${name} is required`,
@@ -45,10 +45,16 @@ describe('the settings of the mock provider as a service', () => {
     );
     expect(() =>
       settingsFromEnv({ ...ENV, OIDC_MOCK_BACKEND_BASE: 'http://oidc-mock:3012/base' }),
-    ).toThrow('OIDC_MOCK_BACKEND_BASE must be http(s)://host[:port] without a path');
-    expect(() => settingsFromEnv({ ...ENV, OIDC_MOCK_ISSUER: 'ftp://127.0.0.1:3012' })).toThrow(
-      'OIDC_MOCK_ISSUER must be http(s)://host[:port]',
-    );
+    ).toThrow('OIDC_MOCK_BACKEND_BASE must be http://host[:port] without a path');
+    // Plain HTTP only: an https address would be advertised and served by nothing.
+    for (const issuer of ['https://127.0.0.1:3012', 'ftp://127.0.0.1:3012']) {
+      expect(() => settingsFromEnv({ ...ENV, OIDC_MOCK_ISSUER: issuer }), issuer).toThrow(
+        'OIDC_MOCK_ISSUER must be http://host[:port]',
+      );
+    }
+    expect(() =>
+      settingsFromEnv({ ...ENV, OIDC_MOCK_BACKEND_BASE: 'https://oidc-mock:3012' }),
+    ).toThrow('OIDC_MOCK_BACKEND_BASE must be http://host[:port]');
     for (const port of ['0', '65536', 'many', '3012.5']) {
       expect(() => settingsFromEnv({ ...ENV, OIDC_MOCK_PORT: port }), port).toThrow(
         'OIDC_MOCK_PORT must be a port number',

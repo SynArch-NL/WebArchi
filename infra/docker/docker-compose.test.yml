@@ -677,7 +677,9 @@ services:
       - ca_fingerprint:/run/ca-fingerprint:ro
 
 # One network per hop, with fixed subnets from WebArchi's range 10.231.10.0/24 to 10.231.19.0/24:
-# the odd ones for the smoke stack, the even ones for the preview. The internal networks stand for
+# the odd ones for the smoke stack, the even ones for the preview, until the odd ones ran out with
+# net-mail (iteration 20c): net-sso (iteration 20b) takes 10.231.10.0/24, the range's last free
+# subnet, which the preview, without either network, never uses. The internal networks stand for
 # firewalls between hosts.
 networks:
   # The sidecars to the CA, nothing else.

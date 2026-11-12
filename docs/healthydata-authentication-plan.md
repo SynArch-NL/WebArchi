@@ -98,7 +98,7 @@ Prepares HD phase 0 and the TLS part of phase 1. HD stays on plain HTTP until HD
 **Layout principle: everything runs in Docker on one machine, as if on separate hosts.** HD's plan ("Stacks as if on separate hosts") is followed literally:
 
 - **Host groups.** A process and its certificate sidecar share one `*_certs` volume and nothing else: `ca` (with the one-shot `ca-fingerprint`); `healthydata-postgres` + `healthydata-postgres-cert`; `healthydata-api` + `healthydata-api-cert` (+ `healthydata-db-cert` in W5); `healthydata-schema` + `healthydata-schema-cert` (the migration host); `semantic-install` + `semantic-install-cert`; `app-api` + `app-api-cert`; `web`. No volume is mounted by two host groups. The services keep their existing names.
-- **One network per hop**, with fixed subnets from WebArchi's range `10.231.10.0/24` to `10.231.19.0/24` (smoke odd, preview even):
+- **One network per hop**, with fixed subnets from WebArchi's range `10.231.10.0/24` to `10.231.19.0/24` (smoke odd, preview even, until the odd ones ran out: the smoke stack's `net-mail` of iteration 20c took the last odd one, and its `net-sso` of iteration 20b the even `10.231.10.0/24`, which the preview never uses):
   - `net-ca` (`internal: true`; every sidecar ↔ `ca`, nothing else): `10.231.13.0/24`, `10.231.14.0/24`;
   - `net-db` (`internal: true`; `healthydata-api` and `healthydata-schema` ↔ `healthydata-postgres`): `10.231.11.0/24`, `10.231.12.0/24`; its subnet is the `API_HOST_CIDR` of `pg_hba.conf` in W5;
   - `net-api` (`app-api` and `semantic-install` ↔ `healthydata-api`): `10.231.15.0/24`, `10.231.16.0/24`;

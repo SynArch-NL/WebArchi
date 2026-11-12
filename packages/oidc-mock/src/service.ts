@@ -40,7 +40,11 @@ function required(env: Readonly<Record<string, string | undefined>>, name: strin
   return value;
 }
 
-/** An address the endpoints are built on: `http(s)://host[:port]`, without a path or a slash. */
+/**
+ * An address the endpoints are built on: `http://host[:port]`, without a path or a slash. Plain
+ * HTTP only: the service is `node:http`, and an `https:` address would be advertised and served by
+ * nothing.
+ */
 function base(name: string, value: string): string {
   let url: URL;
   try {
@@ -48,13 +52,10 @@ function base(name: string, value: string): string {
   } catch {
     throw new Error(`${name} must be a URL, got "${value}"`);
   }
-  if (
-    (url.protocol !== 'http:' && url.protocol !== 'https:') ||
-    url.pathname !== '/' ||
-    url.search !== '' ||
-    url.hash !== ''
-  ) {
-    throw new Error(`${name} must be http(s)://host[:port] without a path, got "${value}"`);
+  if (url.protocol !== 'http:' || url.pathname !== '/' || url.search !== '' || url.hash !== '') {
+    throw new Error(
+      `${name} must be http://host[:port] without a path (the service speaks plain HTTP), got "${value}"`,
+    );
   }
   return url.origin;
 }
