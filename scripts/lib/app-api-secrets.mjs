@@ -41,6 +41,19 @@ export function smokeRoleEmail(name) {
 }
 export const SMOKE_ROLE_PASSWORD = 'webarchi-smoke-role-not-secret';
 
+/**
+ * The smoke stack's mock OpenID Connect provider (iteration 20b, workset O3; decision 10.10): its
+ * issuer, the host's loopback address at which the browser and the suites reach it, the client the
+ * app-api is at it with its fixed secret (a Compose secret from WEBARCHI_OIDC_CLIENT_SECRET, which
+ * scripts/stack.mjs sets for the smoke stack only), and the name the sign-in screen gives it, all
+ * in its compose file and kept equal by the unit test. The preview's provider comes with its
+ * credentials file (workset O5).
+ */
+export const SMOKE_OIDC_ISSUER = 'http://127.0.0.1:3012';
+export const SMOKE_OIDC_CLIENT_ID = 'webarchi-smoke-sso';
+export const SMOKE_OIDC_CLIENT_SECRET = 'webarchi-smoke-sso-not-secret';
+export const SMOKE_OIDC_NAME = 'Mock provider';
+
 /** The preview's generated files, kept with its volumes and never committed. */
 export function sessionKeyFile(cacheDir) {
   return join(cacheDir, 'preview-session-key');
