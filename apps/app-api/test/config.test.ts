@@ -339,6 +339,7 @@ describe('single sign-on (iteration 20b)', () => {
     WEBARCHI_OIDC_ISSUER: 'https://login.example/tenant/v2.0',
     WEBARCHI_OIDC_CLIENT_ID: 'webarchi-client',
     WEBARCHI_OIDC_CLIENT_SECRET_FILE: '/run/secrets/oidc_client_secret',
+    WEBARCHI_PUBLIC_WEB_URL: 'https://web.example:5273',
   };
 
   it('has no provider and the local login on by default', () => {
@@ -353,6 +354,7 @@ describe('single sign-on (iteration 20b)', () => {
       issuer: 'https://login.example/tenant/v2.0',
       discoveryUrl: new URL('https://login.example/tenant/v2.0/.well-known/openid-configuration'),
       clientId: 'webarchi-client',
+      publicWebUrl: new URL('https://web.example:5273'),
       clientSecretFile: '/run/secrets/oidc_client_secret',
       name: 'Single sign-on',
       provision: 'none',
@@ -402,6 +404,8 @@ describe('single sign-on (iteration 20b)', () => {
     expect(refused({ ...sso, WEBARCHI_OIDC_CLIENT_SECRET_FILE: '' })).toThrow(
       /WEBARCHI_OIDC_CLIENT_SECRET_FILE/,
     );
+    // The callback and the return are under the web's address.
+    expect(refused({ ...sso, WEBARCHI_PUBLIC_WEB_URL: '' })).toThrow(/WEBARCHI_PUBLIC_WEB_URL/);
     expect(refused({ ...sso, WEBARCHI_OIDC_ISSUER: 'not a url' })).toThrow(/must be a URL/);
     expect(refused({ ...sso, WEBARCHI_OIDC_ISSUER: 'https://login.example/?x=1' })).toThrow(
       /no query or fragment/,

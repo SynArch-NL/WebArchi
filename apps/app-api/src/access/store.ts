@@ -97,6 +97,11 @@ export interface NewUser {
   /** The stored hash of the password (password.ts); none for a user who signs in externally. */
   readonly passwordHash?: string;
   readonly mustChangePassword: boolean;
+  /**
+   * An external identity written with the user in the same change (a user provisioned by a
+   * sign-in through the provider): `IdentityTaken` when a user that is not deleted holds it.
+   */
+  readonly identity?: NewIdentity;
 }
 
 /** The changes an admin makes to a user (`PATCH /api/users/:userId`). */
@@ -754,6 +759,15 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           // then sees what the competitor stored. Read after the lock, nothing is missed.
           const lock = await registry.lock(actor);
           await guardEmailFree(email, undefined);
+          if (
+            input.identity !== undefined &&
+            (await readUserByIdentity(input.identity.issuer, input.identity.subject)) !== undefined
+          ) {
+            throw new AccessError(
+              'IdentityTaken',
+              `Another user holds the identity ${input.identity.subject} at ${input.identity.issuer}`,
+            );
+          }
           const at = now().toISOString();
           const user: User = {
             id,
@@ -769,6 +783,19 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           };
           created = user;
           const inserts = userTriples(user);
+          if (input.identity !== undefined) {
+            inserts.push(
+              ...identityTriples({
+                iri: externalIdentityIri(subject, 0),
+                index: 0,
+                issuer: input.identity.issuer,
+                subject: input.identity.subject,
+                linkedAt: at,
+                linkedBy: actor,
+                userIri: subject,
+              }),
+            );
+          }
           if (input.passwordHash !== undefined) {
             inserts.push(
               ...credentialTriples(user, {

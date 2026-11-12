@@ -24,12 +24,14 @@
     "markdown-it": "^15.0.2",
     "markdown-it-ins": "^4.0.0",
     "nodemailer": "^10.3.1",
+    "openid-client": "^6.8.9",
     "re2js": "^2.8.6",
     "typebox": "^1.0.13"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@webarchi/editing": "workspace:*",
+    "@webarchi/oidc-mock": "workspace:*",
     "@webarchi/semantic-install": "workspace:*",
     "fast-check": "^4.10.2",
     "fflate": "^0.8.3",

@@ -1,0 +1,21 @@
+{
+  "name": "@webarchi/oidc-mock",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A mock OpenID Connect provider for the tests and the smoke stack (iteration 20b): the discovery document, an authorization endpoint that asserts whatever subject and claims it is asked for, the token endpoint with PKCE and the client secret, and the keys. Never for an installation.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "jose": "^6.2.17"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.2",
+    "vitest": "^5.0.0"
+  }
+}
