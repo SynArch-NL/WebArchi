@@ -96,6 +96,44 @@ export interface AppConfig {
   readonly bootstrapAdminEmail: string | undefined;
   /** The mail transport (ADR-0017); none when `WEBARCHI_SMTP_URL` is not set. */
   readonly mail: MailConfig | undefined;
+  /**
+   * The OpenID Connect provider for single sign-on (iteration 20b, decisions 10.1 and 10.7 of
+   * the authentication plan); none when `WEBARCHI_OIDC_ISSUER` is not set.
+   */
+  readonly oidc: OidcConfig | undefined;
+  /**
+   * `WEBARCHI_LOCAL_LOGIN` (true by default): whether the password and the code logins are
+   * offered to every user. `false` needs a provider, and the first admin signs in locally either
+   * way, the break-glass (decision 10.2).
+   */
+  readonly localLogin: boolean;
+}
+
+/** What a sign-in by an identity that no user holds does (decision 5.20). */
+export type OidcProvision = 'none' | 'user' | 'disabled';
+
+/** The OpenID Connect provider (iteration 20b): one issuer, pinned, as a confidential client. */
+export interface OidcConfig {
+  /** `WEBARCHI_OIDC_ISSUER`: the issuer, as the ID token's `iss` names it. */
+  readonly issuer: string;
+  /**
+   * `WEBARCHI_OIDC_DISCOVERY_URL`: where the discovery document is fetched, whose `issuer` must
+   * equal the issuer; the issuer's well-known document by default (decision 10.7).
+   */
+  readonly discoveryUrl: URL;
+  /** `WEBARCHI_OIDC_CLIENT_ID`: the client (application) ID of the registration. */
+  readonly clientId: string;
+  /** `WEBARCHI_OIDC_CLIENT_SECRET_FILE`: the client secret, read at every token request. */
+  readonly clientSecretFile: string;
+  /** `WEBARCHI_OIDC_NAME`: the provider's name on the sign-in screen ("Microsoft"). */
+  readonly name: string;
+  /** `WEBARCHI_OIDC_PROVISION`: `none` by default. */
+  readonly provision: OidcProvision;
+  /**
+   * `WEBARCHI_OIDC_ALLOW_HTTP`: the issuer and the discovery over plain HTTP, for the smoke
+   * stack's mock provider only; an ID token is a sign-in secret.
+   */
+  readonly allowHttp: boolean;
 }
 
 /**
@@ -286,6 +324,7 @@ export function loadConfig(env: Environment = process.env): AppConfig {
       nonEmpty(env.WEBARCHI_BOOTSTRAP_ADMIN_EMAIL),
     ),
     mail: parseMail(env),
+    ...parseSingleSignOn(env),
     // No default, so that a certificate is only ever presented when given on purpose.
     healthyDataClientCertificate: parseClientCertificate(
       nonEmpty(env.HEALTHYDATA_CLIENT_CERT_FILE),
@@ -589,6 +628,96 @@ function parseGraphMail(env: Environment): GraphMailConfig | undefined {
     clientSecretFile,
     from: senderAddress(from).toLowerCase(),
     publicWebUrl: parseUrl('WEBARCHI_PUBLIC_WEB_URL', web),
+  };
+}
+
+const OIDC_PROVISIONS: readonly OidcProvision[] = ['none', 'user', 'disabled'];
+
+/** The well-known discovery document of an issuer (OpenID Connect Discovery 1.0, section 4). */
+function wellKnownOf(issuer: URL): URL {
+  const base = issuer.href.endsWith('/') ? issuer.href : `${issuer.href}/`;
+  return new URL('.well-known/openid-configuration', base);
+}
+
+/** A URL of the provider: `https:`, or `http:` for the smoke stack's mock with `allowHttp`. */
+function providerUrl(name: string, raw: string, allowHttp: boolean): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new ConfigError(`${name} must be a URL, got "${raw}"`);
+  }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && allowHttp)) {
+    throw new ConfigError(
+      `${name} must be https:// (http:// only with WEBARCHI_OIDC_ALLOW_HTTP=true, for the smoke stack's mock provider), got "${raw}"`,
+    );
+  }
+  return url;
+}
+
+/**
+ * The provider of single sign-on (iteration 20b) from its variables, and whether the local login
+ * stays: without `WEBARCHI_OIDC_ISSUER` no provider, and then none of the other settings but the
+ * secret file, which a stack mounts always; with it, the client ID and the secret file.
+ */
+function parseSingleSignOn(env: Environment): Pick<AppConfig, 'oidc' | 'localLogin'> {
+  const issuer = nonEmpty(env.WEBARCHI_OIDC_ISSUER);
+  const clientId = nonEmpty(env.WEBARCHI_OIDC_CLIENT_ID);
+  const clientSecretFile = nonEmpty(env.WEBARCHI_OIDC_CLIENT_SECRET_FILE);
+  const discovery = nonEmpty(env.WEBARCHI_OIDC_DISCOVERY_URL);
+  const name = nonEmpty(env.WEBARCHI_OIDC_NAME);
+  const provision = nonEmpty(env.WEBARCHI_OIDC_PROVISION);
+  const allowHttp = parseBoolean('WEBARCHI_OIDC_ALLOW_HTTP', env.WEBARCHI_OIDC_ALLOW_HTTP, false);
+  const localLogin = parseBoolean('WEBARCHI_LOCAL_LOGIN', env.WEBARCHI_LOCAL_LOGIN, true);
+  if (issuer === undefined) {
+    const stray = [
+      clientId === undefined ? [] : ['WEBARCHI_OIDC_CLIENT_ID'],
+      discovery === undefined ? [] : ['WEBARCHI_OIDC_DISCOVERY_URL'],
+      name === undefined ? [] : ['WEBARCHI_OIDC_NAME'],
+      provision === undefined ? [] : ['WEBARCHI_OIDC_PROVISION'],
+      allowHttp ? ['WEBARCHI_OIDC_ALLOW_HTTP'] : [],
+    ].flat();
+    if (stray.length > 0) {
+      throw new ConfigError(
+        `${stray.join(', ')} need${stray.length === 1 ? 's' : ''} WEBARCHI_OIDC_ISSUER`,
+      );
+    }
+    if (!localLogin) {
+      throw new ConfigError(
+        'WEBARCHI_LOCAL_LOGIN=false needs WEBARCHI_OIDC_ISSUER: without a provider nobody but the first admin could sign in',
+      );
+    }
+    return { oidc: undefined, localLogin };
+  }
+  const issuerUrl = providerUrl('WEBARCHI_OIDC_ISSUER', issuer, allowHttp);
+  if (issuerUrl.search !== '' || issuerUrl.hash !== '') {
+    throw new ConfigError(`WEBARCHI_OIDC_ISSUER takes no query or fragment, got "${issuer}"`);
+  }
+  if (clientId === undefined) {
+    throw new ConfigError('WEBARCHI_OIDC_ISSUER needs WEBARCHI_OIDC_CLIENT_ID');
+  }
+  if (clientSecretFile === undefined) {
+    throw new ConfigError('WEBARCHI_OIDC_ISSUER needs WEBARCHI_OIDC_CLIENT_SECRET_FILE');
+  }
+  if (provision !== undefined && !OIDC_PROVISIONS.includes(provision as OidcProvision)) {
+    throw new ConfigError(
+      `WEBARCHI_OIDC_PROVISION must be one of ${OIDC_PROVISIONS.join(', ')}, got "${provision}"`,
+    );
+  }
+  return {
+    oidc: {
+      issuer,
+      discoveryUrl:
+        discovery === undefined
+          ? wellKnownOf(issuerUrl)
+          : providerUrl('WEBARCHI_OIDC_DISCOVERY_URL', discovery, allowHttp),
+      clientId,
+      clientSecretFile,
+      name: name ?? 'Single sign-on',
+      provision: (provision as OidcProvision | undefined) ?? 'none',
+      allowHttp,
+    },
+    localLogin,
   };
 }
 

@@ -959,6 +959,74 @@ await step('app-api has the role users of the suite, created once and signed in'
   return `${SMOKE_ROLE_USERS.join(', ')}, and the admin`;
 });
 
+// The ways to sign in and the external identities (iteration 20b, workset O1): the smoke stack
+// offers the local login with mail and, until its mock provider comes (O3), no provider.
+await step(
+  'app-api tells anyone the ways to sign in: the password and the code, no provider yet',
+  async () => {
+    const { response, json } = await getJson(
+      `${APP_API_URL}/api/session/methods`,
+      anonymous({ signal: AbortSignal.timeout(READ_BUDGET_MS) }),
+    );
+    assert(response.status === 200, `the methods answered HTTP ${response.status}`);
+    assert(
+      json.password === true && json.code === true,
+      `the local login is off: ${JSON.stringify(json)}`,
+    );
+    assert(json.provider === null, `a provider is offered: ${JSON.stringify(json.provider)}`);
+    return 'password, code';
+  },
+);
+
+await step(
+  'the admin links an external identity to the reader, which no other user can take, and unlinks it',
+  async () => {
+    if (ROLE_IDS.reader === undefined || ROLE_IDS.editor === undefined) {
+      return skip('no reader or editor');
+    }
+    const issuer = 'https://issuer.webarchi-smoke.test';
+    const subject = `smoke-reader-${Date.now()}`;
+    const identities = (userId) => `${APP_API_URL}/api/users/${userId}/identities`;
+    const link = (userId) =>
+      fetch(identities(userId), {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ issuer, subject }),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+    const linked = await link(ROLE_IDS.reader);
+    const identity = await linked.json();
+    assert(
+      linked.status === 201,
+      `the link answered HTTP ${linked.status}: ${identity.code ?? ''}`,
+    );
+    assert(identity.issuer === issuer && identity.subject === subject, 'the identity differs');
+    const taken = await link(ROLE_IDS.editor);
+    const refusal = await taken.json();
+    assert(
+      taken.status === 409 && refusal.code === 'IdentityTaken',
+      `a second user took the identity: HTTP ${taken.status} ${refusal.code ?? ''}`,
+    );
+    const { json: listed } = await getJson(identities(ROLE_IDS.reader));
+    assert(
+      listed.items.some((each) => each.index === identity.index && each.subject === subject),
+      'the identity is not listed',
+    );
+    // A delete carries no body, so no content type: with one, an empty body is refused.
+    const unlink = () =>
+      fetch(`${identities(ROLE_IDS.reader)}/${identity.index}`, {
+        method: 'DELETE',
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+    const unlinked = await unlink();
+    assert(unlinked.status === 204, `the unlink answered HTTP ${unlinked.status}`);
+    const again = await unlink();
+    assert(again.status === 404, `a second unlink answered HTTP ${again.status}`);
+    return `identity ${identity.index} of the reader`;
+  },
+);
+
 await step(
   'the admin gives the reader of the suite read access to the demo model and the imported kitchen sink',
   async () => {

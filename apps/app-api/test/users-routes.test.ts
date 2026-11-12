@@ -550,3 +550,115 @@ async function adminIdOf(app: OperationsApp, headers: Record<string, string>): P
   const me = await app.app.inject({ method: 'GET', url: '/api/session', headers });
   return me.json<{ user: { id: string } }>().user.id;
 }
+
+describe('the external identities of a user (iteration 20b, workset O1)', () => {
+  const ISSUER = 'https://login.example/tenant/v2.0';
+  const SVEN_PASSWORD = 'sven has a long password';
+
+  it('let an admin link, list, and unlink identities, which stay unique, and refuse anyone else', async () => {
+    const { app } = appOf();
+    const admin = await tokenOf(ADMIN_EMAIL, ADMIN_PASSWORD);
+    const create = async (email: string, displayName: string) => {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers: auth(admin),
+        payload: {
+          email,
+          displayName,
+          level: 'user',
+          password: SVEN_PASSWORD,
+          mustChangePassword: false,
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      return created.json<{ user: UserBody }>().user;
+    };
+    const sven = await create('sven@example.org', 'Sven');
+    const ines = await create('ines@example.org', 'Ines');
+    const identities = (userId: string) => `/api/users/${userId}/identities`;
+    const link = (userId: string, token: string, payload: Record<string, unknown>) =>
+      app.inject({ method: 'POST', url: identities(userId), headers: auth(token), payload });
+
+    const empty = await app.inject({
+      method: 'GET',
+      url: identities(sven.id),
+      headers: auth(admin),
+    });
+    expect(empty.statusCode).toBe(200);
+    expect(empty.json()).toEqual({ items: [] });
+
+    const linked = await link(sven.id, admin, { issuer: ISSUER, subject: 'sub-sven' });
+    expect(linked.statusCode).toBe(201);
+    const record = linked.json<{
+      index: number;
+      iri: string;
+      issuer: string;
+      subject: string;
+      linkedBy: string;
+    }>();
+    expect(record).toMatchObject({
+      index: 0,
+      iri: `${sven.iri}/identity/0`,
+      issuer: ISSUER,
+      subject: 'sub-sven',
+    });
+    expect(record.linkedBy).toMatch(/\/user\/[0-9a-f-]{36}$/);
+    const listed = await app.inject({
+      method: 'GET',
+      url: identities(sven.id),
+      headers: auth(admin),
+    });
+    expect(
+      listed.json<{ items: { subject: string }[] }>().items.map((each) => each.subject),
+    ).toEqual(['sub-sven']);
+    // Unique among the users that are not deleted: the same user and another one alike.
+    expect((await link(sven.id, admin, { issuer: ISSUER, subject: 'sub-sven' })).statusCode).toBe(
+      409,
+    );
+    const taken = await link(ines.id, admin, { issuer: ISSUER, subject: 'sub-sven' });
+    expect(taken.statusCode).toBe(409);
+    expect(taken.json()).toMatchObject({ code: 'IdentityTaken' });
+    // The body is checked, and an unknown user is not found.
+    expect((await link(sven.id, admin, { issuer: '', subject: 'x' })).statusCode).toBe(400);
+    const unknown = await link(UNKNOWN, admin, { issuer: ISSUER, subject: 'sub-x' });
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.json()).toMatchObject({ code: 'UserNotFound' });
+    // A user, their own identities included, is refused: the routes are the admin's.
+    const svenToken = await tokenOf('sven@example.org', SVEN_PASSWORD);
+    expect(
+      (await app.inject({ method: 'GET', url: identities(sven.id), headers: auth(svenToken) }))
+        .statusCode,
+    ).toBe(403);
+    expect((await link(sven.id, svenToken, { issuer: ISSUER, subject: 'sub-2' })).statusCode).toBe(
+      403,
+    );
+    expect(
+      (
+        await app.inject({
+          method: 'DELETE',
+          url: `${identities(sven.id)}/0`,
+          headers: auth(svenToken),
+        })
+      ).statusCode,
+    ).toBe(403);
+    // Unlinked once; a second time there is nothing to unlink.
+    const unlinked = await app.inject({
+      method: 'DELETE',
+      url: `${identities(sven.id)}/0`,
+      headers: auth(admin),
+    });
+    expect(unlinked.statusCode).toBe(204);
+    const again = await app.inject({
+      method: 'DELETE',
+      url: `${identities(sven.id)}/0`,
+      headers: auth(admin),
+    });
+    expect(again.statusCode).toBe(404);
+    expect(again.json()).toMatchObject({ code: 'IdentityNotFound' });
+    // Free again for another user.
+    expect((await link(ines.id, admin, { issuer: ISSUER, subject: 'sub-sven' })).statusCode).toBe(
+      201,
+    );
+  });
+});

@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import {
   ACC_TERMS,
   credentialIri,
+  externalIdentityIri,
   type Level,
   LEVEL_IRIS,
   levelOf,
@@ -61,6 +62,26 @@ export interface Credential {
   readonly passwordHash: string;
   readonly mustChangePassword: boolean;
   readonly passwordChangedAt: string;
+}
+
+/**
+ * An identity at an OpenID Connect provider linked to a user (iteration 20b): the issuer and the
+ * subject of the ID token, unique among the users that are not deleted, numbered per user.
+ */
+export interface ExternalIdentity {
+  readonly iri: string;
+  readonly index: number;
+  readonly issuer: string;
+  readonly subject: string;
+  readonly linkedAt: string;
+  /** The actor that linked it: an admin, or the app-api's system actor for a provisioned user. */
+  readonly linkedBy: string;
+  readonly userIri: string;
+}
+
+export interface NewIdentity {
+  readonly issuer: string;
+  readonly subject: string;
 }
 
 export interface NewUser {
@@ -149,6 +170,20 @@ export interface AccessStore {
   deleteUser(userId: string, actor: string): Promise<User>;
   /** Enables or disables a user; disabling ends every session. */
   setEnabled(userId: string, enabled: boolean, actor: string): Promise<User>;
+  /** The external identities of a user, by index; `UserNotFound` for no user. */
+  identitiesOf(userId: string): Promise<ExternalIdentity[]>;
+  /** The user that is not deleted with the identity, with the identity; `undefined` when none. */
+  userByIdentity(
+    issuer: string,
+    subject: string,
+  ): Promise<{ user: User; identity: ExternalIdentity } | undefined>;
+  /**
+   * Links an identity to a user that is not deleted: `IdentityTaken` when a user that is not
+   * deleted holds it already, `UserNotFound` for no user or a tombstone.
+   */
+  linkIdentity(userId: string, identity: NewIdentity, actor: string): Promise<ExternalIdentity>;
+  /** Takes an identity away from a user: `IdentityNotFound` when the user has none with the index. */
+  unlinkIdentity(userId: string, index: number, actor: string): Promise<void>;
 }
 
 function value(triples: readonly StoredTriple[], predicate: string): string | undefined {
@@ -298,6 +333,123 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         object: literal(credential.passwordChangedAt, XSD_DATE_TIME),
       },
     ];
+  }
+
+  function identityTriples(identity: ExternalIdentity): RdfTriple[] {
+    const subject = identity.iri;
+    return [
+      { subject, predicate: RDF_TERMS.type, object: iri(ACC_TERMS.externalIdentityClass) },
+      { subject, predicate: ACC_TERMS.user, object: iri(identity.userIri) },
+      { subject, predicate: ACC_TERMS.issuer, object: literal(identity.issuer, XSD_STRING) },
+      { subject, predicate: ACC_TERMS.subject, object: literal(identity.subject, XSD_STRING) },
+      {
+        subject,
+        predicate: ACC_TERMS.linkedAt,
+        object: literal(identity.linkedAt, XSD_DATE_TIME),
+      },
+      { subject, predicate: ACC_TERMS.linkedBy, object: iri(identity.linkedBy) },
+    ];
+  }
+
+  /** The identity of a user from its triples; `undefined` for a subject outside the user's. */
+  function identityFrom(
+    userIriValue: string,
+    subject: string,
+    triples: readonly StoredTriple[],
+  ): ExternalIdentity | undefined {
+    const prefix = `${userIriValue}/identity/`;
+    if (!subject.startsWith(prefix)) {
+      return undefined;
+    }
+    const index = Number(subject.slice(prefix.length));
+    if (!Number.isInteger(index) || index < 0) {
+      return undefined;
+    }
+    const issuer = value(triples, ACC_TERMS.issuer);
+    const subjectClaim = value(triples, ACC_TERMS.subject);
+    const linkedAt = value(triples, ACC_TERMS.linkedAt);
+    const linkedBy = value(triples, ACC_TERMS.linkedBy);
+    if (
+      issuer === undefined ||
+      subjectClaim === undefined ||
+      linkedAt === undefined ||
+      linkedBy === undefined
+    ) {
+      throw new AccessError('StoredUserInvalid', `The identity ${subject} is incomplete`);
+    }
+    return {
+      iri: subject,
+      index,
+      issuer,
+      subject: subjectClaim,
+      linkedAt: new Date(linkedAt).toISOString(),
+      linkedBy,
+      userIri: userIriValue,
+    };
+  }
+
+  /** The identities of a user with their triples, by index. */
+  async function readIdentities(
+    user: User,
+  ): Promise<{ identity: ExternalIdentity; triples: StoredTriple[] }[]> {
+    const graphs = await client.subjectGraphsMatching([
+      {
+        predicate: RDF_TERMS.type,
+        objects: [{ termType: 'iri', value: ACC_TERMS.externalIdentityClass }],
+      },
+      { predicate: ACC_TERMS.user, objects: [{ termType: 'iri', value: user.iri }] },
+    ]);
+    return graphs
+      .flatMap((graph) => {
+        const identity = identityFrom(user.iri, graph.subject, graph.triples);
+        return identity === undefined ? [] : [{ identity, triples: [...graph.triples] }];
+      })
+      .sort((a, b) => a.identity.index - b.identity.index);
+  }
+
+  /** The user that is not deleted with the identity, read for a sign-in and for the uniqueness. */
+  async function readUserByIdentity(
+    issuer: string,
+    subject: string,
+  ): Promise<{ user: User; identity: ExternalIdentity } | undefined> {
+    const graphs = await client.subjectGraphsMatching([
+      {
+        predicate: RDF_TERMS.type,
+        objects: [{ termType: 'iri', value: ACC_TERMS.externalIdentityClass }],
+      },
+      {
+        predicate: ACC_TERMS.issuer,
+        objects: [{ termType: 'literal', value: issuer, datatype: 'xsd:string' }],
+      },
+      {
+        predicate: ACC_TERMS.subject,
+        objects: [{ termType: 'literal', value: subject, datatype: 'xsd:string' }],
+      },
+    ]);
+    for (const graph of graphs) {
+      const owner = value(graph.triples, ACC_TERMS.user);
+      if (owner === undefined) {
+        continue;
+      }
+      const stored = await readUser(owner);
+      if (stored === undefined || stored.user.deletedAt !== undefined) {
+        continue;
+      }
+      const identity = identityFrom(owner, graph.subject, graph.triples);
+      if (identity !== undefined) {
+        return { user: stored.user, identity };
+      }
+    }
+    return undefined;
+  }
+
+  /** The deletion of a user's identities: a tombstone keeps none (iteration 20b). */
+  async function identitiesRemoval(user: User): Promise<TripleChange> {
+    const identities = await readIdentities(user);
+    return {
+      deleteTripleIds: identities.flatMap((each) => each.triples.map((triple) => triple.id)),
+      insert: [],
+    };
   }
 
   async function readUser(
@@ -757,8 +909,104 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
             : undefined,
         actor,
         guardLastAdmin,
-        (user) => grantsTakeover(user, actor),
+        async (user) =>
+          mergeChanges(await grantsTakeover(user, actor), await identitiesRemoval(user)),
       );
+    },
+
+    async identitiesOf(userId) {
+      try {
+        const stored = await readUser(userIri(baseIri, userId));
+        if (stored === undefined) {
+          throw new AccessError('UserNotFound', `No user ${userId} is stored`);
+        }
+        return (await readIdentities(stored.user)).map((each) => each.identity);
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `the identities of ${userId}`);
+      }
+    },
+
+    async userByIdentity(issuer, subject) {
+      try {
+        return await readUserByIdentity(issuer, subject);
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `the user of the identity ${subject} at ${issuer}`);
+      }
+    },
+
+    async linkIdentity(userId, input, actor) {
+      const subjectIri = userIri(baseIri, userId);
+      let linked: ExternalIdentity | undefined;
+      try {
+        await store.change(async () => {
+          // The registry first, as for an address: a competitor's commit meets the dry run's
+          // 409 and the reads are repeated, so the identity stays unique.
+          const lock = await registry.lock(actor);
+          const stored = await readUser(subjectIri);
+          if (stored === undefined || stored.user.deletedAt !== undefined) {
+            throw new AccessError('UserNotFound', `No user ${userId} is stored`);
+          }
+          const holder = await readUserByIdentity(input.issuer, input.subject);
+          if (holder !== undefined) {
+            throw new AccessError(
+              'IdentityTaken',
+              holder.user.id === userId
+                ? `User ${userId} holds the identity ${input.subject} at ${input.issuer} already`
+                : `Another user holds the identity ${input.subject} at ${input.issuer}`,
+            );
+          }
+          const existing = await readIdentities(stored.user);
+          const index = existing.reduce((max, each) => Math.max(max, each.identity.index), -1) + 1;
+          const identity: ExternalIdentity = {
+            iri: externalIdentityIri(stored.user.iri, index),
+            index,
+            issuer: input.issuer,
+            subject: input.subject,
+            linkedAt: now().toISOString(),
+            linkedBy: actor,
+            userIri: stored.user.iri,
+          };
+          linked = identity;
+          return mergeChanges(lock, {
+            deleteTripleIds: [],
+            insert: identityTriples(identity).map(toTripleInput),
+          });
+        });
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `the identity of ${userId}`);
+      }
+      if (linked === undefined) {
+        throw new AccessError('StorageUnavailable', `the identity of ${userId} was not written`);
+      }
+      return linked;
+    },
+
+    async unlinkIdentity(userId, index, actor) {
+      const subjectIri = userIri(baseIri, userId);
+      try {
+        await store.change(async () => {
+          const lock = await registry.lock(actor);
+          const stored = await readUser(subjectIri);
+          if (stored === undefined) {
+            throw new AccessError('UserNotFound', `No user ${userId} is stored`);
+          }
+          const found = (await readIdentities(stored.user)).find(
+            (each) => each.identity.index === index,
+          );
+          if (found === undefined) {
+            throw new AccessError(
+              'IdentityNotFound',
+              `User ${userId} has no identity ${String(index)}`,
+            );
+          }
+          return mergeChanges(lock, {
+            deleteTripleIds: found.triples.map((triple) => triple.id),
+            insert: [],
+          });
+        });
+      } catch (error: unknown) {
+        throw accessFailureOf(error, `the identity ${String(index)} of ${userId}`);
+      }
     },
   };
 }

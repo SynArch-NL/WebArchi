@@ -131,7 +131,34 @@ export interface SessionRouteDependencies {
   readonly codeRequests: CodeRequestLimits;
   /** Seconds since the epoch. */
   readonly now?: () => number;
+  /**
+   * The ways to sign in that the installation offers (iteration 20b): whether the local login
+   * (the password and the code) is on, and the provider of single sign-on, by its name.
+   */
+  readonly methods: SignInMethodsConfig;
 }
+
+export interface SignInMethodsConfig {
+  readonly localLogin: boolean;
+  readonly provider: { readonly name: string } | undefined;
+}
+
+export const SignInMethods = Type.Object(
+  {
+    password: Type.Boolean({ description: 'Whether the password login is offered.' }),
+    code: Type.Boolean({
+      description: 'Whether a one-time code by mail is offered: the local login with mail.',
+    }),
+    provider: Type.Union([Type.Object({ name: Type.String() }), Type.Null()], {
+      description: 'The provider of single sign-on, by its name; null without one.',
+    }),
+  },
+  {
+    description:
+      'The ways to sign in that this installation offers, for the sign-in screen (iteration ' +
+      '20b). The first admin signs in locally either way, the break-glass.',
+  },
+);
 
 function toSessionUser(
   user: User,
@@ -313,6 +340,27 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       request.log.info({ userId: user.id, carrier: bearer ? 'bearer' : 'cookie' }, 'signed in');
       return reply.code(200).send(signedIn(reply, user, credential, bearer, at));
     },
+  );
+
+  app.get(
+    '/api/session/methods',
+    {
+      schema: {
+        'x-access': { public: true },
+        summary: 'The ways to sign in',
+        description:
+          'Which of the password, the code by mail, and single sign-on this installation ' +
+          'offers, for the sign-in screen; no session needed.',
+        tags: ['session'],
+        response: { 200: SignInMethods },
+      },
+    },
+    async (_request, reply) =>
+      reply.code(200).send({
+        password: deps.methods.localLogin,
+        code: deps.methods.localLogin && deps.mailer.available,
+        provider: deps.methods.provider === undefined ? null : { name: deps.methods.provider.name },
+      }),
   );
 
   app.post(

@@ -13703,6 +13703,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/session/methods': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The ways to sign in
+     * @description Which of the password, the code by mail, and single sign-on this installation offers, for the sign-in screen; no session needed.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The ways to sign in that this installation offers, for the sign-in screen (iteration 20b). The first admin signs in locally either way, the break-glass. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Whether a one-time code by mail is offered: the local login with mail. */
+              code: boolean;
+              /** @description Whether the password login is offered. */
+              password: boolean;
+              /** @description The provider of single sign-on, by its name; null without one. */
+              provider: {
+                name: string;
+              } | null;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/session/password': {
     parameters: {
       query?: never;
@@ -17480,6 +17528,494 @@ export interface paths {
         };
       };
     };
+    trace?: never;
+  };
+  '/api/users/{userId}/identities': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A user's external identities
+     * @description For admins: the identities at the OpenID Connect provider that the user signs in through (iteration 20b), by index; a tombstone has none.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          userId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description By index. */
+              items: {
+                /** @description The number of the identity among the user's. */
+                index: number;
+                iri: string;
+                /** @description The OpenID Connect issuer, as the ID token's iss names it. */
+                issuer: string;
+                /** Format: date-time */
+                linkedAt: string;
+                /** @description The actor that linked it, as an IRI. */
+                linkedBy: string;
+                /** @description The subject the issuer gives the user (sub). */
+                subject: string;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    /**
+     * Link an external identity to a user
+     * @description For admins: the user then signs in through the provider with it. An identity that a user that is not deleted holds already is refused (409 IdentityTaken); a tombstone takes none (404). Nothing links an identity by itself (decision 5.20); an admin may link one to any user, an admin included (decision 10.13).
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          userId: string;
+        };
+        cookie?: never;
+      };
+      /** @description An identity to link to the user; unique among the users that are not deleted. */
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The issuer, as its ID tokens name it. */
+            issuer: string;
+            /** @description The subject at the issuer. */
+            subject: string;
+          };
+        };
+      };
+      responses: {
+        /** @description An identity at an OpenID Connect provider linked to the user (iteration 20b): the user signs in through the provider with it. */
+        201: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The number of the identity among the user's. */
+              index: number;
+              iri: string;
+              /** @description The OpenID Connect issuer, as the ID token's iss names it. */
+              issuer: string;
+              /** Format: date-time */
+              linkedAt: string;
+              /** @description The actor that linked it, as an IRI. */
+              linkedBy: string;
+              /** @description The subject the issuer gives the user (sub). */
+              subject: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/users/{userId}/identities/{index}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Unlink an external identity
+     * @description For admins: the user no longer signs in through the provider with it.
+     */
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          index: number;
+          userId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/api/users/{userId}/password': {

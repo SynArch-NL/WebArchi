@@ -333,3 +333,92 @@ describe('loadConfig', () => {
     });
   });
 });
+
+describe('single sign-on (iteration 20b)', () => {
+  const sso = {
+    WEBARCHI_OIDC_ISSUER: 'https://login.example/tenant/v2.0',
+    WEBARCHI_OIDC_CLIENT_ID: 'webarchi-client',
+    WEBARCHI_OIDC_CLIENT_SECRET_FILE: '/run/secrets/oidc_client_secret',
+  };
+
+  it('has no provider and the local login on by default', () => {
+    const config = loadConfig({});
+    expect(config.oidc).toBeUndefined();
+    expect(config.localLogin).toBe(true);
+  });
+
+  it("reads the provider with the issuer's well-known document, no provisioning, and a name", () => {
+    const config = loadConfig(sso);
+    expect(config.oidc).toEqual({
+      issuer: 'https://login.example/tenant/v2.0',
+      discoveryUrl: new URL('https://login.example/tenant/v2.0/.well-known/openid-configuration'),
+      clientId: 'webarchi-client',
+      clientSecretFile: '/run/secrets/oidc_client_secret',
+      name: 'Single sign-on',
+      provision: 'none',
+      allowHttp: false,
+    });
+    expect(
+      loadConfig({
+        ...sso,
+        WEBARCHI_OIDC_DISCOVERY_URL: 'https://discovery.example/openid-configuration',
+        WEBARCHI_OIDC_NAME: 'Microsoft',
+        WEBARCHI_OIDC_PROVISION: 'user',
+        WEBARCHI_LOCAL_LOGIN: 'false',
+      }),
+    ).toMatchObject({
+      oidc: {
+        discoveryUrl: new URL('https://discovery.example/openid-configuration'),
+        name: 'Microsoft',
+        provision: 'user',
+      },
+      localLogin: false,
+    });
+  });
+
+  it("takes plain HTTP for the smoke stack's mock provider only when allowed", () => {
+    const refused = (env: Record<string, string>) => () => loadConfig(env);
+    expect(refused({ ...sso, WEBARCHI_OIDC_ISSUER: 'http://127.0.0.1:3012' })).toThrow(
+      /WEBARCHI_OIDC_ISSUER must be https/,
+    );
+    expect(
+      loadConfig({
+        ...sso,
+        WEBARCHI_OIDC_ISSUER: 'http://127.0.0.1:3012',
+        WEBARCHI_OIDC_DISCOVERY_URL: 'http://oidc-mock:3012/.well-known/openid-configuration',
+        WEBARCHI_OIDC_ALLOW_HTTP: 'true',
+      }).oidc,
+    ).toMatchObject({
+      issuer: 'http://127.0.0.1:3012',
+      discoveryUrl: new URL('http://oidc-mock:3012/.well-known/openid-configuration'),
+      allowHttp: true,
+    });
+  });
+
+  it('refuses a provider that is incomplete or malformed, and settings without a provider', () => {
+    const refused = (env: Record<string, string>) => () => loadConfig(env);
+    expect(refused({ ...sso, WEBARCHI_OIDC_CLIENT_ID: '' })).toThrow(/WEBARCHI_OIDC_CLIENT_ID/);
+    expect(refused({ ...sso, WEBARCHI_OIDC_CLIENT_SECRET_FILE: '' })).toThrow(
+      /WEBARCHI_OIDC_CLIENT_SECRET_FILE/,
+    );
+    expect(refused({ ...sso, WEBARCHI_OIDC_ISSUER: 'not a url' })).toThrow(/must be a URL/);
+    expect(refused({ ...sso, WEBARCHI_OIDC_ISSUER: 'https://login.example/?x=1' })).toThrow(
+      /no query or fragment/,
+    );
+    expect(refused({ ...sso, WEBARCHI_OIDC_PROVISION: 'everyone' })).toThrow(
+      /WEBARCHI_OIDC_PROVISION/,
+    );
+    expect(refused({ ...sso, WEBARCHI_OIDC_DISCOVERY_URL: 'ftp://x' })).toThrow(
+      /WEBARCHI_OIDC_DISCOVERY_URL/,
+    );
+    expect(refused({ WEBARCHI_OIDC_CLIENT_ID: 'x' })).toThrow(/needs WEBARCHI_OIDC_ISSUER/);
+    expect(refused({ WEBARCHI_OIDC_NAME: 'x', WEBARCHI_OIDC_PROVISION: 'none' })).toThrow(
+      /need WEBARCHI_OIDC_ISSUER/,
+    );
+    // A stack's secret file alone is harmless.
+    expect(loadConfig({ WEBARCHI_OIDC_CLIENT_SECRET_FILE: '/run/secrets/x' }).oidc).toBeUndefined();
+    // Without a provider nobody but the first admin could sign in.
+    expect(refused({ WEBARCHI_LOCAL_LOGIN: 'false' })).toThrow(/WEBARCHI_LOCAL_LOGIN=false needs/);
+    expect(refused({ ...sso, WEBARCHI_LOCAL_LOGIN: 'maybe' })).toThrow(/WEBARCHI_LOCAL_LOGIN/);
+  });
+});

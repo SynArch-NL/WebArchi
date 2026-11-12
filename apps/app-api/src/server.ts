@@ -149,6 +149,10 @@ const app = await buildApp({
       mailer,
       codes: createCodeStore({ key: sessionKeys.current }),
       codeRequests: createCodeRequestLimits(),
+      methods: {
+        localLogin: config.localLogin,
+        provider: config.oidc === undefined ? undefined : { name: config.oidc.name },
+      },
     },
     users: { store: accessStore, authentication, mailer },
     baseIri: config.semanticBaseIri,

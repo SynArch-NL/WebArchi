@@ -906,3 +906,33 @@ describe('an installation without mail (ADR-0017)', () => {
     }
   }, 60_000);
 });
+
+describe('the ways to sign in (iteration 20b, workset O1)', () => {
+  it('tells anyone the local login with mail and no provider, as this app is built', async () => {
+    const response = await appOf().app.inject({ method: 'GET', url: '/api/session/methods' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ password: true, code: true, provider: null });
+  });
+
+  it('leaves the code out without mail, and the local login out with a provider that replaces it', async () => {
+    const withoutMail = await operationsApp([], { access: { sendsMail: false } });
+    try {
+      const response = await withoutMail.app.inject({ method: 'GET', url: '/api/session/methods' });
+      expect(response.json()).toEqual({ password: true, code: false, provider: null });
+    } finally {
+      await withoutMail.app.close();
+    }
+    const providerOnly = await operationsApp([], {
+      access: { localLogin: false, provider: { name: 'Mock' } },
+    });
+    try {
+      const response = await providerOnly.app.inject({
+        method: 'GET',
+        url: '/api/session/methods',
+      });
+      expect(response.json()).toEqual({ password: false, code: false, provider: { name: 'Mock' } });
+    } finally {
+      await providerOnly.app.close();
+    }
+  });
+});

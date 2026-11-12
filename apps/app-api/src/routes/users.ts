@@ -23,7 +23,12 @@ import {
   accessFailure,
   sessionOf,
 } from '../access/route-guards.ts';
-import { AccessError, type AccessStore, type User } from '../access/store.ts';
+import {
+  AccessError,
+  type AccessStore,
+  type ExternalIdentity,
+  type User,
+} from '../access/store.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { errorBody } from '../errors.ts';
 import type { Mailer } from '../mail/mailer.ts';
@@ -174,6 +179,64 @@ export const PasswordSetRequest = Type.Object({
 
 const UserParams = Type.Object({ userId: Type.String({ pattern: UUID }) });
 
+export const ExternalIdentityRecord = Type.Object(
+  {
+    index: Type.Integer({
+      minimum: 0,
+      description: "The number of the identity among the user's.",
+    }),
+    iri: Type.String(),
+    issuer: Type.String({
+      description: "The OpenID Connect issuer, as the ID token's iss names it.",
+    }),
+    subject: Type.String({ description: 'The subject the issuer gives the user (sub).' }),
+    linkedAt: Type.String({ format: 'date-time' }),
+    linkedBy: Type.String({ description: 'The actor that linked it, as an IRI.' }),
+  },
+  {
+    description:
+      'An identity at an OpenID Connect provider linked to the user (iteration 20b): the user ' +
+      'signs in through the provider with it.',
+  },
+);
+export type ExternalIdentityRecord = Static<typeof ExternalIdentityRecord>;
+
+export const ExternalIdentityList = Type.Object({
+  items: Type.Array(ExternalIdentityRecord, { description: 'By index.' }),
+});
+
+export const NewIdentity = Type.Object(
+  {
+    issuer: Type.String({
+      minLength: 1,
+      maxLength: 512,
+      description: 'The issuer, as its ID tokens name it.',
+    }),
+    subject: Type.String({
+      minLength: 1,
+      maxLength: 512,
+      description: 'The subject at the issuer.',
+    }),
+  },
+  { description: 'An identity to link to the user; unique among the users that are not deleted.' },
+);
+
+const IdentityParams = Type.Object({
+  userId: Type.String({ pattern: UUID }),
+  index: Type.Integer({ minimum: 0 }),
+});
+
+function toIdentityRecord(identity: ExternalIdentity): ExternalIdentityRecord {
+  return {
+    index: identity.index,
+    iri: identity.iri,
+    issuer: identity.issuer,
+    subject: identity.subject,
+    linkedAt: identity.linkedAt,
+    linkedBy: identity.linkedBy,
+  };
+}
+
 export interface UserRouteDependencies {
   /** The templates, for the ones a user owns. */
   readonly templates: Pick<TemplateService, 'list'>;
@@ -186,6 +249,9 @@ export interface UserRouteDependencies {
     | 'deleteUser'
     | 'setPassword'
     | 'endSessions'
+    | 'identitiesOf'
+    | 'linkIdentity'
+    | 'unlinkIdentity'
   >;
   readonly authentication: Pick<Authentication, 'forget'>;
   readonly grants: Pick<GrantStore, 'grantsOfUser'>;
@@ -589,6 +655,123 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
         const user = await deps.store.endSessions(request.params.userId, session.user.iri);
         deps.authentication.forget(user.id);
         request.log.info({ userId: user.id, by: session.user.id }, 'sessions ended by an admin');
+        return await reply.code(204).send(null);
+      } catch (error: unknown) {
+        return await accessFailure(request, reply, error);
+      }
+    },
+  );
+
+  app.get(
+    '/api/users/:userId/identities',
+    {
+      schema: {
+        'x-access': { level: 'admin' },
+        summary: "A user's external identities",
+        description:
+          'For admins: the identities at the OpenID Connect provider that the user signs in ' +
+          'through (iteration 20b), by index; a tombstone has none.',
+        tags: ['users'],
+        params: UserParams,
+        response: {
+          200: ExternalIdentityList,
+          401: AccessErrorResponse,
+          403: AccessErrorResponse,
+          404: AccessErrorResponse,
+          503: AccessErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const identities = await deps.store.identitiesOf(request.params.userId);
+        return await reply.code(200).send({ items: identities.map(toIdentityRecord) });
+      } catch (error: unknown) {
+        return await accessFailure(request, reply, error);
+      }
+    },
+  );
+
+  app.post(
+    '/api/users/:userId/identities',
+    {
+      schema: {
+        'x-access': { level: 'admin' },
+        summary: 'Link an external identity to a user',
+        description:
+          'For admins: the user then signs in through the provider with it. An identity that a ' +
+          'user that is not deleted holds already is refused (409 IdentityTaken); a tombstone ' +
+          'takes none (404). Nothing links an identity by itself (decision 5.20); an admin may ' +
+          'link one to any user, an admin included (decision 10.13).',
+        tags: ['users'],
+        params: UserParams,
+        body: NewIdentity,
+        response: {
+          201: ExternalIdentityRecord,
+          400: AccessErrorResponse,
+          401: AccessErrorResponse,
+          403: AccessErrorResponse,
+          404: AccessErrorResponse,
+          409: AccessErrorResponse,
+          503: AccessErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      const session = sessionOf(request);
+      try {
+        const identity = await deps.store.linkIdentity(
+          request.params.userId,
+          { issuer: request.body.issuer, subject: request.body.subject },
+          session.user.iri,
+        );
+        request.log.info(
+          {
+            userId: request.params.userId,
+            index: identity.index,
+            issuer: identity.issuer,
+            by: session.user.id,
+          },
+          'an external identity was linked by an admin',
+        );
+        return await reply.code(201).send(toIdentityRecord(identity));
+      } catch (error: unknown) {
+        return await accessFailure(request, reply, error);
+      }
+    },
+  );
+
+  app.delete(
+    '/api/users/:userId/identities/:index',
+    {
+      schema: {
+        'x-access': { level: 'admin' },
+        summary: 'Unlink an external identity',
+        description: 'For admins: the user no longer signs in through the provider with it.',
+        tags: ['users'],
+        params: IdentityParams,
+        response: {
+          204: Type.Null(),
+          401: AccessErrorResponse,
+          403: AccessErrorResponse,
+          404: AccessErrorResponse,
+          409: AccessErrorResponse,
+          503: AccessErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      const session = sessionOf(request);
+      try {
+        await deps.store.unlinkIdentity(
+          request.params.userId,
+          request.params.index,
+          session.user.iri,
+        );
+        request.log.info(
+          { userId: request.params.userId, index: request.params.index, by: session.user.id },
+          'an external identity was unlinked by an admin',
+        );
         return await reply.code(204).send(null);
       } catch (error: unknown) {
         return await accessFailure(request, reply, error);

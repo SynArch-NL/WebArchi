@@ -38,6 +38,8 @@ export const ACCESS_ERROR_STATUS: Readonly<
   EmailTaken: 409,
   MailUnavailable: 503,
   UserNotFound: 404,
+  IdentityTaken: 409,
+  IdentityNotFound: 404,
   LastAdmin: 400,
   LastOwner: 400,
   ModelNotFound: 404,

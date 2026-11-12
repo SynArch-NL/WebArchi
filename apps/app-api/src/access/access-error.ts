@@ -10,6 +10,10 @@ export type AccessErrorCode =
   /** No mail transport is configured, so nothing that needs mail can be done (ADR-0017). */
   | 'MailUnavailable'
   | 'UserNotFound'
+  /** Another user that is not deleted holds the external identity (iteration 20b). */
+  | 'IdentityTaken'
+  /** The user has no external identity with the index. */
+  | 'IdentityNotFound'
   /** The change would demote, disable, or delete the last enabled admin. */
   | 'LastAdmin'
   /** The change would take the last owner of a model away (decision 5.17). */

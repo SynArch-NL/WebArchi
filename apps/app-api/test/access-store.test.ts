@@ -18,6 +18,7 @@ import { APP_API_CLIENT, BASE_IRI } from './operations-app.ts';
 
 const SYSTEM = `${BASE_IRI}actor/system`;
 const NOW = new Date('2026-10-30T12:00:00.000Z');
+const UNKNOWN_USER = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
 function storeOver(memoryOptions: MemoryHealthyDataOptions = {}): {
   store: AccessStore;
@@ -344,5 +345,70 @@ describe('the registry lock before the reads it protects (the review of pull req
     });
     expect(race.done).toBe(true);
     expect((await store.listUsers()).map((user) => user.displayName)).toEqual(['The other Jip']);
+  });
+});
+
+describe('the external identities of the access store (iteration 20b)', () => {
+  const ISSUER = 'https://login.example/tenant/v2.0';
+
+  it('links an identity to a user, numbered from 0, finds the user by it, and unlinks it', async () => {
+    const { store } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    const user = await store.createUser(NEW_USER, SYSTEM);
+    expect(await store.identitiesOf(user.id)).toEqual([]);
+    expect(await store.userByIdentity(ISSUER, 'sub-1')).toBeUndefined();
+    const first = await store.linkIdentity(user.id, { issuer: ISSUER, subject: 'sub-1' }, SYSTEM);
+    expect(first).toEqual({
+      iri: `${user.iri}/identity/0`,
+      index: 0,
+      issuer: ISSUER,
+      subject: 'sub-1',
+      linkedAt: NOW.toISOString(),
+      linkedBy: SYSTEM,
+      userIri: user.iri,
+    });
+    const second = await store.linkIdentity(user.id, { issuer: ISSUER, subject: 'sub-2' }, SYSTEM);
+    expect(second.index).toBe(1);
+    expect((await store.identitiesOf(user.id)).map((each) => each.subject)).toEqual([
+      'sub-1',
+      'sub-2',
+    ]);
+    expect((await store.userByIdentity(ISSUER, 'sub-2'))?.user.id).toBe(user.id);
+    // The same subject at another issuer is another identity.
+    expect(await store.userByIdentity('https://other.example', 'sub-2')).toBeUndefined();
+    await store.unlinkIdentity(user.id, 0, SYSTEM);
+    expect((await store.identitiesOf(user.id)).map((each) => each.index)).toEqual([1]);
+    expect(await store.userByIdentity(ISSUER, 'sub-1')).toBeUndefined();
+    await expect(store.unlinkIdentity(user.id, 0, SYSTEM)).rejects.toMatchObject({
+      code: 'IdentityNotFound',
+    });
+  });
+
+  it('keeps an identity unique among the users that are not deleted', async () => {
+    const { store } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    const jip = await store.createUser(NEW_USER, SYSTEM);
+    const mila = await store.createUser({ ...NEW_USER, email: 'mila@example.org' }, SYSTEM);
+    await store.linkIdentity(jip.id, { issuer: ISSUER, subject: 'sub-1' }, SYSTEM);
+    await expect(
+      store.linkIdentity(mila.id, { issuer: ISSUER, subject: 'sub-1' }, SYSTEM),
+    ).rejects.toMatchObject({ code: 'IdentityTaken' });
+    await expect(
+      store.linkIdentity(jip.id, { issuer: ISSUER, subject: 'sub-1' }, SYSTEM),
+    ).rejects.toMatchObject({ code: 'IdentityTaken' });
+    // A deleted user's identities go with the user, and the identity is free again.
+    const admin = await store.createUser(
+      { ...NEW_USER, email: 'admin@example.org', level: 'admin' },
+      SYSTEM,
+    );
+    await store.deleteUser(jip.id, admin.iri);
+    expect(await store.userByIdentity(ISSUER, 'sub-1')).toBeUndefined();
+    expect(await store.identitiesOf(jip.id)).toEqual([]);
+    await expect(
+      store.linkIdentity(jip.id, { issuer: ISSUER, subject: 'sub-1' }, SYSTEM),
+    ).rejects.toMatchObject({ code: 'UserNotFound' });
+    const linked = await store.linkIdentity(mila.id, { issuer: ISSUER, subject: 'sub-1' }, SYSTEM);
+    expect(linked.index).toBe(0);
+    await expect(store.identitiesOf(UNKNOWN_USER)).rejects.toMatchObject({ code: 'UserNotFound' });
   });
 });

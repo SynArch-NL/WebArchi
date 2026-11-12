@@ -91,6 +91,9 @@ export async function operationsApp(
       readonly cookieSecure?: boolean;
       /** False for an installation without mail: every send is refused (ADR-0017). */
       readonly sendsMail?: boolean;
+      /** The ways to sign in (iteration 20b): the local login on, no provider, by default. */
+      readonly localLogin?: boolean;
+      readonly provider?: { readonly name: string };
     };
   } & MemoryHealthyDataOptions = {},
 ): Promise<OperationsApp> {
@@ -167,6 +170,10 @@ export async function operationsApp(
             authorization: createAuthorization({ grants, client, baseIri: BASE_IRI }),
             cookieName,
             nowSeconds: accessOption.nowSeconds,
+            methods: {
+              localLogin: accessOption.localLogin ?? true,
+              provider: accessOption.provider,
+            },
             mailer:
               accessOption.sendsMail === false
                 ? {
@@ -204,6 +211,7 @@ export async function operationsApp(
               mailer: access.mailer,
               codes: createCodeStore({ key: access.keys.current }),
               codeRequests: createCodeRequestLimits(),
+              methods: access.methods,
               ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
             },
             users: {
