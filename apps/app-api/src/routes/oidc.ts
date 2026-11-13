@@ -296,7 +296,10 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
         description:
           'Exchanges the code for the ID token, verifies it (the issuer, the audience, the nonce, ' +
           'the signature, the expiry), finds the user by the identity, and issues the session ' +
-          'cookie with a redirect to the route the sign-in started from. Without a user for the ' +
+          'cookie with a redirect to the route the sign-in started from. A GET, as the ' +
+          "provider's redirect with response_mode=query is, on which alone the SameSite=Lax " +
+          'state cookie travels; its effects are bound to the one-time signed state, the nonce, ' +
+          'and the PKCE verifier, so a replayed or forged request does nothing. Without a user for the ' +
           'identity, or with a disabled user, or on any failure, redirects to the sign-in screen ' +
           'with ?sso=unlinked, disabled, or failed; an unknown identity is kept for an admin ' +
           '(provisioning none), or made a user (user, disabled). A state is spent by its first ' +
@@ -421,7 +424,8 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
       return keep('the address is in use');
     }
     const name = claims.name?.trim();
-    // The user and its identity in one change, so that no user ever stands without the identity.
+    // The user, its identity, and its state in one change, so that no user ever stands without
+    // the identity, and one made disabled is never enabled for a moment.
     const user = await deps.store.createUser(
       {
         email: named.address,
@@ -430,11 +434,13 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
         level: 'user',
         mustChangePassword: false,
         identity: { issuer: claims.issuer, subject: claims.subject },
+        enabled: settings.provision !== 'disabled',
       },
       deps.systemActor,
     );
+    // An attempt kept earlier for this identity (no address then, or one in use) is settled.
+    deps.attempts.take(claims.issuer, claims.subject);
     if (settings.provision === 'disabled') {
-      await deps.store.setEnabled(user.id, false, deps.systemActor);
       request.log.info(
         { userId: user.id, issuer: claims.issuer },
         'a user was made disabled from a sign-in through the provider',

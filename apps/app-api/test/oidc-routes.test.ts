@@ -297,6 +297,12 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
   it('provisions a user under user, verified only when the token says so, and keeps one whose address is in use or missing', async () => {
     const app = await appWith('user');
     try {
+      // An attempt kept earlier for the identity (under none, or without an address) is settled
+      // by the provisioning: the admin no longer sees it.
+      app.access.attempts.record(
+        { issuer: mock.url, subject: 'sub-v', email: 'verified@example.org' },
+        Math.floor(Date.now() / 1000),
+      );
       const verified = await signInAs(app, {
         sub: 'sub-v',
         email: 'Verified@Example.org',
@@ -320,6 +326,9 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       });
       const stored = await app.access.store.userByEmail('verified@example.org');
       expect(stored?.createdBy).toBe(SYSTEM_ACTOR);
+      expect(
+        app.access.attempts.list(Math.floor(Date.now() / 1000)).map((each) => each.subject),
+      ).not.toContain('sub-v');
       expect(
         (await app.access.store.identitiesOf(stored?.id ?? '')).map((each) => each.subject),
       ).toEqual(['sub-v']);
@@ -466,9 +475,12 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
     }
   });
 
-  it('provisions a disabled user under disabled', async () => {
+  it('provisions a disabled user under disabled, in one change', async () => {
     const app = await appWith('disabled');
     try {
+      // Disabled from the start: nothing enables and then disables it.
+      const store = app.access.store as { setEnabled: typeof app.access.store.setEnabled };
+      store.setEnabled = () => Promise.reject(new Error('a user is never disabled afterwards'));
       const response = await signInAs(app, { sub: 'sub-d', email: 'd@example.org', name: 'D' });
       expect(response.headers.location).toBe(`${WEB}/#/?sso=disabled`);
       const user = await app.access.store.userByEmail('d@example.org');

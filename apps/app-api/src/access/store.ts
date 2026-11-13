@@ -102,6 +102,11 @@ export interface NewUser {
    * sign-in through the provider): `IdentityTaken` when a user that is not deleted holds it.
    */
   readonly identity?: NewIdentity;
+  /**
+   * Whether the user may sign in; true by default. False writes the user disabled in the same
+   * change, for a user provisioned under `disabled`: no moment at which it could sign in.
+   */
+  readonly enabled?: boolean;
 }
 
 /** The changes an admin makes to a user (`PATCH /api/users/:userId`). */
@@ -776,7 +781,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
             email,
             ...(input.emailVerified === true ? { emailVerifiedAt: at } : {}),
             level: input.level,
-            enabled: true,
+            enabled: input.enabled ?? true,
             credentialVersion: 0,
             createdAt: at,
             createdBy: actor,

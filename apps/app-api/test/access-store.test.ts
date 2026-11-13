@@ -384,6 +384,17 @@ describe('the external identities of the access store (iteration 20b)', () => {
     });
   });
 
+  it('writes a user disabled from the start when asked', async () => {
+    const { store } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    const user = await store.createUser({ ...NEW_USER, enabled: false }, SYSTEM);
+    expect(user.enabled).toBe(false);
+    expect((await store.userById(user.id))?.enabled).toBe(false);
+    expect((await store.createUser({ ...NEW_USER, email: 'on@example.org' }, SYSTEM)).enabled).toBe(
+      true,
+    );
+  });
+
   it('writes a user with its identity in one change, and refuses an identity in use', async () => {
     const { store } = storeOver();
     await store.ensureRegistry(SYSTEM);
