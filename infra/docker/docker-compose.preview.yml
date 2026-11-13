@@ -501,6 +501,15 @@ services:
       WEBARCHI_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
       WEBARCHI_MAIL_FROM: ${WEBARCHI_MAIL_FROM:-}
       WEBARCHI_PUBLIC_WEB_URL: ${WEBARCHI_PUBLIC_WEB_URL:-}
+      # Single sign-on (iteration 20b, decision 10.11): the app registration at the provider from
+      # .cache/preview-oidc-credentials (scripts/lib/preview-oidc.mjs), the installation's own values;
+      # empty without the file, and the preview then runs without a provider. The client secret is a
+      # Compose secret. The provisioning stays none and the local login on, the app-api's defaults
+      # and the user's choices; the discovery document is the issuer's well-known one.
+      WEBARCHI_OIDC_ISSUER: ${WEBARCHI_OIDC_ISSUER:-}
+      WEBARCHI_OIDC_CLIENT_ID: ${WEBARCHI_OIDC_CLIENT_ID:-}
+      WEBARCHI_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      WEBARCHI_OIDC_NAME: ${WEBARCHI_OIDC_NAME:-}
       # The break-glass (docs/testing.md, "The app-api's end users"): WEBARCHI_BOOTSTRAP_ADMIN_RESET=true
       # in the environment of one `pnpm stack:preview:update` passes through for that start.
       WEBARCHI_BOOTSTRAP_ADMIN_RESET: ${WEBARCHI_BOOTSTRAP_ADMIN_RESET:-false}
@@ -518,6 +527,7 @@ services:
       - bootstrap_admin_password
       - smtp_password
       - mail_graph_client_secret
+      - oidc_client_secret
     volumes:
       - app_api_certs:/certs:ro
     networks:
@@ -701,6 +711,11 @@ secrets:
   # .cache/preview-mail-credentials; empty without it, when the app-api does not read it.
   mail_graph_client_secret:
     environment: WEBARCHI_MAIL_GRAPH_CLIENT_SECRET
+  # The client secret of the app registration of single sign-on, from
+  # .cache/preview-oidc-credentials (scripts/lib/preview-oidc.mjs); empty without it, when the
+  # app-api does not read it.
+  oidc_client_secret:
+    environment: WEBARCHI_OIDC_CLIENT_SECRET
 
 volumes:
   ca_data:

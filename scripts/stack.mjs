@@ -64,6 +64,7 @@ import {
   rootFingerprint,
 } from './lib/pki.mjs';
 import { previewMailEnv } from './lib/preview-mail.mjs';
+import { previewOidcEnv } from './lib/preview-oidc.mjs';
 import { previewSettings } from './lib/preview-settings.mjs';
 import { previewWebEnv } from './lib/preview-web.mjs';
 import { requireStackLock } from './lib/stack-lock.mjs';
@@ -136,6 +137,9 @@ function composeEnv(state, profile, { generate = false, check = false } = {}) {
           required,
         })
       : {}),
+    // The preview's single sign-on (iteration 20b, decision 10.11): the app registration from its
+    // optional credentials file; without the file the preview runs without a provider.
+    ...(stackName === 'preview' ? previewOidcEnv({ cacheDir: CACHE_DIR, required }) : {}),
   };
 }
 
