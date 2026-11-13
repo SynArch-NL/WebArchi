@@ -125,10 +125,17 @@ const mailer =
     : config.mail.transport === 'graph'
       ? createGraphMailer(config.mail)
       : createSmtpMailer(config.mail);
+/** The ways to sign in (iteration 20b): the session routes answer them, the authentication reads them. */
+const signInMethods = {
+  localLogin: config.localLogin,
+  provider: config.oidc === undefined ? undefined : { name: config.oidc.name },
+  breakGlassEmail: config.bootstrapAdminEmail,
+};
 const authentication = createAuthentication({
   store: accessStore,
   keys: sessionKeys,
   cookie: { name: config.sessionCookieName, secure: config.sessionCookieSecure },
+  methods: signInMethods,
 });
 // Single sign-on (iteration 20b): the client of the provider, the attempts of unknown identities.
 const attempts = createAttemptStore();
@@ -165,11 +172,7 @@ const app = await buildApp({
       mailer,
       codes: createCodeStore({ key: sessionKeys.current }),
       codeRequests: createCodeRequestLimits(),
-      methods: {
-        localLogin: config.localLogin,
-        provider: config.oidc === undefined ? undefined : { name: config.oidc.name },
-        breakGlassEmail: config.bootstrapAdminEmail,
-      },
+      methods: signInMethods,
     },
     users: {
       store: accessStore,

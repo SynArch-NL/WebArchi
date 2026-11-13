@@ -9,6 +9,12 @@ import { Type, type Static } from 'typebox';
 
 import { SESSION_HEADER, type Authentication } from '../access/authentication.ts';
 import {
+  breakGlassHolds as breakGlassHeld,
+  localLoginOf as localLoginOfUser,
+  localLoginTakes as takesLocally,
+  type SignInMethodsConfig,
+} from '../access/local-login.ts';
+import {
   DUMMY_HASH,
   PASSWORD_PROBLEM_MESSAGES,
   checkPassword,
@@ -84,6 +90,19 @@ export const SessionUser = Type.Object({
     description:
       'Every route but the session routes answers 403 PasswordChangeRequired until then.',
   }),
+  signedInWith: Type.Union(
+    [Type.Literal('password'), Type.Literal('code'), Type.Literal('provider')],
+    {
+      description:
+        'How this session began: with the password, with a one-time code, or through the ' +
+        'OpenID Connect provider (iteration 20b); kept through every reissue.',
+    },
+  ),
+  localLogin: Type.Boolean({
+    description:
+      'Whether the password and the code take this user here: the local login is on, or the ' +
+      "user holds the first admin's break-glass (iteration 20b); the web offers a password only then.",
+  }),
 });
 
 export const SessionResponse = Type.Object({
@@ -138,15 +157,7 @@ export interface SessionRouteDependencies {
   readonly methods: SignInMethodsConfig;
 }
 
-export interface SignInMethodsConfig {
-  readonly localLogin: boolean;
-  readonly provider: { readonly name: string } | undefined;
-  /**
-   * The first admin's address (`WEBARCHI_BOOTSTRAP_ADMIN_EMAIL`), which signs in locally also
-   * when the local login is off: the break-glass (decision 10.2).
-   */
-  readonly breakGlassEmail: string | undefined;
-}
+export type { SignInMethodsConfig } from '../access/local-login.ts';
 
 export const SignInMethods = Type.Object(
   {
@@ -170,11 +181,13 @@ export const SignInMethods = Type.Object(
   },
 );
 
-function toSessionUser(
+export function toSessionUser(
   user: User,
   mustChangePassword: boolean,
   hasPassword: boolean,
   byCode: boolean,
+  byProvider: boolean,
+  localLogin: boolean,
 ): Static<typeof SessionUser> {
   return {
     id: user.id,
@@ -186,6 +199,8 @@ function toSessionUser(
     displayName: user.displayName,
     level: user.level,
     mustChangePassword,
+    signedInWith: byProvider ? 'provider' : byCode ? 'code' : 'password',
+    localLogin,
   };
 }
 
@@ -198,20 +213,12 @@ function canSignIn(user: User | undefined): user is User & { readonly email: str
 
 export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDependencies): void {
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
-  /**
-   * Whether the local login takes the address (decision 10.2): everyone's when it is on, the
-   * first admin's when it is off. Decided on the address alone, before any lookup, so that the
-   * refusal tells nothing of who exists.
-   */
-  const localLoginTakes = (email: string): boolean =>
-    deps.methods.localLogin || email === deps.methods.breakGlassEmail?.toLowerCase();
-  /**
-   * With the local login off, the break-glass holds for the first admin's address only while an
-   * enabled admin holds it: the bootstrap leaves the address on a user it did not make an admin,
-   * and an admin can demote the account, after which the address opens no door.
-   */
-  const breakGlassHolds = (found: User | undefined): boolean =>
-    deps.methods.localLogin || (found !== undefined && found.enabled && found.level === 'admin');
+  // The local login's reach (decision 10.2; access/local-login.ts): decided on the address alone
+  // before any lookup, so that a refusal tells nothing of who exists; the break-glass held by an
+  // enabled admin alone; and per user, which the session answers (iteration 20b).
+  const localLoginTakes = (email: string): boolean => takesLocally(deps.methods, email);
+  const breakGlassHolds = (found: User | undefined): boolean => breakGlassHeld(deps.methods, found);
+  const localLoginOf = (user: User): boolean => localLoginOfUser(deps.methods, user);
   const localLoginOff = (request: FastifyRequest, reply: FastifyReply) =>
     reply
       .code(403)
@@ -247,6 +254,8 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         credential?.mustChangePassword ?? false,
         credential !== undefined,
         byCode,
+        false,
+        localLoginOf(user),
       ),
       expiresAt: new Date(claims.expiresAt * 1000).toISOString(),
       ...(bearer ? { token } : {}),
@@ -565,6 +574,8 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           session.mustChangePassword,
           session.hasPassword,
           session.claims.byCode,
+          session.claims.byProvider,
+          localLoginOf(session.user),
         ),
         expiresAt: new Date(session.claims.expiresAt * 1000).toISOString(),
       });
@@ -600,13 +611,16 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           'one-time code, which proves the address as a reset link by mail would: a user who ' +
           'forgot the password, or never got a given one, signs in by code and sets a new one; a ' +
           'user who signs in by code only sets a first one (ADR-0017). Raises the credential ' +
-          'version, so every other session of the user ends; this one gets a new token.',
+          'version, so every other session of the user ends; this one gets a new token. Refused ' +
+          'with 403 LocalLoginOff for a user whom the password does not take: the local login ' +
+          "off and the user not the first admin's break-glass (iteration 20b).",
         tags: ['session'],
         body: PasswordChangeRequest,
         response: {
           200: SessionResponse,
           400: SessionErrorResponse,
           401: SessionErrorResponse,
+          403: SessionErrorResponse,
           503: SessionErrorResponse,
         },
       },
@@ -619,6 +633,11 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         return reply
           .code(400)
           .send(errorBody(request, 400, PASSWORD_PROBLEM_MESSAGES[problem], 'WeakPassword'));
+      }
+      // A password that no sign-in would take (the local login off, the user not the first admin)
+      // is not set or changed: the same refusal as the sign-in's.
+      if (!localLoginOf(session.user)) {
+        return localLoginOff(request, reply);
       }
       try {
         const credential = await deps.store.credentialOf(session.user);
@@ -642,7 +661,11 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         const at = now();
         const { token, claims } = issueToken(
           deps.keys,
-          { userId: user.id, credentialVersion: user.credentialVersion },
+          {
+            userId: user.id,
+            credentialVersion: user.credentialVersion,
+            byProvider: session.claims.byProvider,
+          },
           at,
         );
         if (session.carrier === 'cookie') {
@@ -650,7 +673,14 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         }
         request.log.info({ userId: user.id }, 'password changed');
         return await reply.code(200).send({
-          user: toSessionUser(user, false, true, false),
+          user: toSessionUser(
+            user,
+            false,
+            true,
+            false,
+            session.claims.byProvider,
+            localLoginOf(user),
+          ),
           expiresAt: new Date(claims.expiresAt * 1000).toISOString(),
           ...(session.carrier === 'bearer' ? { token } : {}),
         });

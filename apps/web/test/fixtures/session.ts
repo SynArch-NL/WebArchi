@@ -21,6 +21,8 @@ export const session: SessionResponse = {
     displayName: 'Administrator',
     level: 'admin',
     mustChangePassword: false,
+    signedInWith: 'password',
+    localLogin: true,
   },
   expiresAt: '2026-11-07T08:29:21.273Z',
 };

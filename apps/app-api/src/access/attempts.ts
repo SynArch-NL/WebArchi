@@ -23,6 +23,11 @@ export interface AttemptStore {
   record(attempt: Omit<Attempt, 'at'>, nowSeconds: number): void;
   /** The attempts kept, the latest first. */
   list(nowSeconds: number): Attempt[];
+  /**
+   * The attempt of an identity, kept and not expired: for the claims a user made from it takes.
+   * An attempt past its hour vouches for nothing, however long an admin kept its screen open.
+   */
+  peek(issuer: string, subject: string, nowSeconds: number): Attempt | undefined;
   /** Forgets the attempt of an identity, once it is linked or created. */
   take(issuer: string, subject: string): Attempt | undefined;
 }
@@ -62,6 +67,10 @@ export function createAttemptStore(
     list(nowSeconds) {
       prune(nowSeconds);
       return [...attempts.values()].sort((a, b) => b.at - a.at);
+    },
+    peek(issuer, subject, nowSeconds) {
+      prune(nowSeconds);
+      return attempts.get(keyOf(issuer, subject));
     },
     take(issuer, subject) {
       const key = keyOf(issuer, subject);

@@ -23,6 +23,11 @@ import type { SceneImage } from '@webarchi/notation';
 
 export const api = createAppApi();
 
+/** The message of a refusal or a failure, for the screens that show it as it is. */
+export function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
  * How long an answer of the app-api stays fresh: read models change only by an import or an edit,
  * and an edit marks them stale (`readAgain`). The query client's default (main.tsx), and the model

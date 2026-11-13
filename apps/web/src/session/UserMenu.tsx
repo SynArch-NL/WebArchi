@@ -1,15 +1,19 @@
 // The signed-in user in the header of the library and the workbench (the slice `session`): the
 // display name opens a menu with "Change Password...", "Sign Out Everywhere", and "Sign Out", and
-// for an admin "Users...", the administration (the slice `admin-users`).
+// for an admin "Users...", the administration (the slice `admin-users`). A session that began
+// through the provider says so (iteration 20b); a user who signed in that way and has no password
+// is offered none to set, an admin sets one (the plan's section 10.3); and the password entries
+// show only where the session says the local login takes the user (`localLogin`: on, or the first
+// admin's break-glass), as the web decides nothing itself (AGENTS.md).
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ContextMenu } from '../menu/ContextMenu.tsx';
 import { navigate } from '../routing.ts';
 import { ChangePasswordDialog } from './ChangePasswordDialog.tsx';
-import { signOut, signOutEverywhere } from './session.ts';
+import { methodsOptions, signOut, signOutEverywhere } from './session.ts';
 import { useSessionUser } from './SessionGate.tsx';
 import styles from './Session.module.css';
 
@@ -22,10 +26,14 @@ export function UserMenu() {
   const [changing, setChanging] = useState(false);
   const out = useMutation({ mutationFn: () => signOut(client) });
   const everywhere = useMutation({ mutationFn: () => signOutEverywhere(client) });
+  const methods = useQuery(methodsOptions());
   if (user === undefined) {
     return null;
   }
   const label = t('session.user.menu', { name: user.displayName });
+  const throughProvider = user.signedInWith === 'provider';
+  const providerName = methods.data?.provider?.name ?? t('session.login.providerFallback');
+  const passwordOffered = user.localLogin && (user.hasPassword || !throughProvider);
 
   return (
     <div className={styles.user}>
@@ -48,6 +56,17 @@ export function UserMenu() {
           label={label}
           at={menuAt}
           entries={[
+            ...(throughProvider
+              ? ([
+                  {
+                    kind: 'action',
+                    id: 'via',
+                    label: t('session.user.signedInWith', { name: providerName }),
+                    disabled: true,
+                  },
+                  { kind: 'separator' },
+                ] as const)
+              : []),
             // The administration is the admin's; the app-api refuses everyone else (ADR-0016).
             ...(user.level === 'admin'
               ? ([
@@ -55,14 +74,18 @@ export function UserMenu() {
                   { kind: 'separator' },
                 ] as const)
               : []),
-            {
-              kind: 'action',
-              id: 'password',
-              label: user.hasPassword
-                ? t('session.user.changePassword')
-                : t('session.user.setPassword'),
-            },
-            { kind: 'separator' },
+            ...(passwordOffered
+              ? ([
+                  {
+                    kind: 'action',
+                    id: 'password',
+                    label: user.hasPassword
+                      ? t('session.user.changePassword')
+                      : t('session.user.setPassword'),
+                  },
+                  { kind: 'separator' },
+                ] as const)
+              : []),
             { kind: 'action', id: 'everywhere', label: t('session.user.signOutEverywhere') },
             { kind: 'action', id: 'out', label: t('session.user.signOut') },
           ]}

@@ -8,6 +8,23 @@ import { ATTEMPTS_KEPT, ATTEMPT_TTL_SECONDS, createAttemptStore } from '../src/a
 
 const attempt = (subject: string) => ({ issuer: 'https://issuer.example', subject });
 
+describe('peeking at an attempt', () => {
+  it('answers the attempt kept without taking it, and none once its time has passed', () => {
+    const store = createAttemptStore({ ttlSeconds: 10 });
+    store.record({ issuer: 'https://p.example', subject: 'sub-1', email: 'a@example.org' }, 1000);
+    expect(store.peek('https://p.example', 'sub-1', 1005)).toMatchObject({
+      email: 'a@example.org',
+    });
+    expect(store.peek('https://p.example', 'sub-1', 1005)).toBeDefined();
+    expect(store.peek('https://p.example', 'sub-2', 1005)).toBeUndefined();
+    expect(store.take('https://p.example', 'sub-1')).toBeDefined();
+    expect(store.peek('https://p.example', 'sub-1', 1005)).toBeUndefined();
+    // Expired: a screen kept open past the hour vouches for nothing.
+    store.record({ issuer: 'https://p.example', subject: 'sub-3', emailVerified: true }, 1000);
+    expect(store.peek('https://p.example', 'sub-3', 1010)).toBeUndefined();
+  });
+});
+
 describe('the attempts of unknown identities', () => {
   it('keeps the latest first, replaces a repeated one, and takes one away', () => {
     const store = createAttemptStore();

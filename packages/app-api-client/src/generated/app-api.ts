@@ -13148,8 +13148,12 @@ export interface paths {
                 /** @description The actor of the provenance and of x-on-behalf-of. */
                 iri: string;
                 level: 'admin' | 'model-admin' | 'user';
+                /** @description Whether the password and the code take this user here: the local login is on, or the user holds the first admin's break-glass (iteration 20b); the web offers a password only then. */
+                localLogin: boolean;
                 /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
                 mustChangePassword: boolean;
+                /** @description How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue. */
+                signedInWith: 'password' | 'code' | 'provider';
               };
             };
           };
@@ -13231,8 +13235,12 @@ export interface paths {
                 /** @description The actor of the provenance and of x-on-behalf-of. */
                 iri: string;
                 level: 'admin' | 'model-admin' | 'user';
+                /** @description Whether the password and the code take this user here: the local login is on, or the user holds the first admin's break-glass (iteration 20b); the web offers a password only then. */
+                localLogin: boolean;
                 /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
                 mustChangePassword: boolean;
+                /** @description How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue. */
+                signedInWith: 'password' | 'code' | 'provider';
               };
             };
           };
@@ -13560,8 +13568,12 @@ export interface paths {
                 /** @description The actor of the provenance and of x-on-behalf-of. */
                 iri: string;
                 level: 'admin' | 'model-admin' | 'user';
+                /** @description Whether the password and the code take this user here: the local login is on, or the user holds the first admin's break-glass (iteration 20b); the web offers a password only then. */
+                localLogin: boolean;
                 /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
                 mustChangePassword: boolean;
+                /** @description How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue. */
+                signedInWith: 'password' | 'code' | 'provider';
               };
             };
           };
@@ -14107,7 +14119,7 @@ export interface paths {
     put?: never;
     /**
      * Change one's own password, or set a first one
-     * @description Needs the current password when the user has one, unless the session began with a one-time code, which proves the address as a reset link by mail would: a user who forgot the password, or never got a given one, signs in by code and sets a new one; a user who signs in by code only sets a first one (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token.
+     * @description Needs the current password when the user has one, unless the session began with a one-time code, which proves the address as a reset link by mail would: a user who forgot the password, or never got a given one, signs in by code and sets a new one; a user who signs in by code only sets a first one (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token. Refused with 403 LocalLoginOff for a user whom the password does not take: the local login off and the user not the first admin's break-glass (iteration 20b).
      */
     post: {
       parameters: {
@@ -14154,8 +14166,12 @@ export interface paths {
                 /** @description The actor of the provenance and of x-on-behalf-of. */
                 iri: string;
                 level: 'admin' | 'model-admin' | 'user';
+                /** @description Whether the password and the code take this user here: the local login is on, or the user holds the first admin's break-glass (iteration 20b); the web offers a password only then. */
+                localLogin: boolean;
                 /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
                 mustChangePassword: boolean;
+                /** @description How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue. */
+                signedInWith: 'password' | 'code' | 'provider';
               };
             };
           };
@@ -14185,6 +14201,29 @@ export interface paths {
         };
         /** @description Default Response */
         401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
           headers: {
             [name: string]: unknown;
           };
@@ -17152,7 +17191,7 @@ export interface paths {
     put?: never;
     /**
      * Create a user
-     * @description For admins. The address is stored in lower case and must be free among the users that are not deleted (409 EmailTaken); it is unverified until a code sent to it is entered (ADR-0017). The password is given within the policy, generated by the server and answered once (generatePassword), or none: such a user signs in by code. A user with a password must change it at the first login unless mustChangePassword is false. Without mail, no user is created (503 MailUnavailable): the address could not be verified.
+     * @description For admins. The address is stored in lower case and must be free among the users that are not deleted (409 EmailTaken); it is unverified until a code sent to it is entered (ADR-0017). The password is given within the policy, generated by the server and answered once (generatePassword), or none: such a user signs in by code. A user with a password must change it at the first login unless mustChangePassword is false. An identity (the configured provider's issuer, 400 UnknownIssuer otherwise; free among the users that are not deleted, 409 IdentityTaken otherwise) is linked in the same change, and its sign-in attempt leaves the list; the address is verified at once when that attempt's ID token said email_verified for this very address. Without mail, a user is created only with an identity (503 MailUnavailable otherwise): the address could not be verified.
      */
     post: {
       parameters: {
@@ -17161,7 +17200,7 @@ export interface paths {
         path?: never;
         cookie?: never;
       };
-      /** @description A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017). */
+      /** @description A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017), or through the provider with an identity linked in the same change (iteration 20b, from a sign-in attempt, whose verified ID token vouches for the address when it is the one the token named). */
       requestBody: {
         content: {
           'application/json': {
@@ -17170,6 +17209,13 @@ export interface paths {
             email: string;
             /** @description Generate the password on the server and answer it once, instead of a given one. */
             generatePassword?: boolean;
+            /** @description An identity to link to the user; unique among the users that are not deleted. */
+            identity?: {
+              /** @description The issuer, as its ID tokens name it: an https URL without query or fragment, and the configured one when a provider is configured (400 UnknownIssuer otherwise); http only where WEBARCHI_OIDC_ALLOW_HTTP is set. */
+              issuer: string;
+              /** @description The subject at the issuer. */
+              subject: string;
+            };
             /** @description The level (ADR-0016, section 2.2): admins and model admins administer grants. */
             level: 'admin' | 'model-admin' | 'user';
             /** @description Whether the user must change the password at the first login; on by default. */
