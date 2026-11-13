@@ -225,7 +225,7 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
         description:
           'Sends the browser to the OpenID Connect provider (the authorization code flow with ' +
           'PKCE) and keeps the state, the nonce, the verifier, and the route to return to in a ' +
-          'signed SameSite=Lax cookie under the callback for ten minutes. Twenty starts per ' +
+          'signed SameSite=Lax cookie under the callback for ten minutes. A hundred starts per ' +
           'client address in fifteen minutes (429); without a provider 404; a provider that ' +
           'cannot be reached, 503.',
         tags: ['session'],
@@ -330,6 +330,17 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
       if (state === undefined) {
         request.log.warn('a sign-in through the provider came back without its state cookie');
         return backToSignIn(reply, settings, 'failed');
+      }
+      // The query's state against the cookie's before anything is spent or cleared: a cross-site
+      // GET with a made-up state, on which the Lax cookie travels too, must not end the sign-in
+      // under way, so the cookie stays for the provider's own return.
+      if (request.query.state !== state.state) {
+        request.log.warn(
+          'a sign-in through the provider came back with another state than its cookie holds',
+        );
+        return reply
+          .header('cache-control', 'no-store')
+          .redirect(`${webBase(settings)}#/?sso=failed`, 303);
       }
       if (request.query.error !== undefined) {
         request.log.warn(

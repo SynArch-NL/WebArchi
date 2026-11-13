@@ -200,7 +200,9 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
         SYSTEM_ACTOR,
       );
       const failed = `${WEB}/#/?sso=failed`;
-      // A wrong state.
+      // A wrong state: refused before anything is spent or cleared, so that a cross-site request
+      // with a made-up state cannot end the sign-in under way; the provider's own return still
+      // signs in.
       let flow = await start(app);
       let back = await authorize(flow.location, { sub: 'sub-mila' });
       const tampered = new URLSearchParams(back.search);
@@ -208,6 +210,10 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       let response = await callback(app, `?${tampered.toString()}`, flow.cookies);
       expect(response.statusCode).toBe(303);
       expect(response.headers.location).toBe(failed);
+      expect(response.headers['set-cookie']).toBeUndefined();
+      const genuine = await callback(app, back.search, flow.cookies);
+      expect(genuine.headers.location).toBe(`${WEB}/#/`);
+      expect(cookiesOf(genuine.headers).get('webarchi_session_test')).toBeDefined();
       // A token with another nonce than the request's.
       flow = await start(app);
       back = await authorize(flow.location, { sub: 'sub-mila', nonce_override: 'other' });
@@ -218,9 +224,14 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       back = await authorize(flow.location, { sub: 'sub-mila' });
       response = await callback(app, back.search, new Map());
       expect(response.headers.location).toBe(failed);
-      // The provider refused.
+      // The provider refused, with the request's state as OAuth 2.0 has it answer.
       flow = await start(app);
-      response = await callback(app, '?error=access_denied&error_description=no', flow.cookies);
+      const refusedState = new URL(flow.location).searchParams.get('state') ?? '';
+      response = await callback(
+        app,
+        `?error=access_denied&error_description=no&state=${encodeURIComponent(refusedState)}`,
+        flow.cookies,
+      );
       expect(response.headers.location).toBe(failed);
       expect(cookiesOf(response.headers).get('webarchi_session_test')).toBeUndefined();
     } finally {

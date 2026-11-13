@@ -13996,7 +13996,7 @@ export interface paths {
     };
     /**
      * Start a sign-in through the provider
-     * @description Sends the browser to the OpenID Connect provider (the authorization code flow with PKCE) and keeps the state, the nonce, the verifier, and the route to return to in a signed SameSite=Lax cookie under the callback for ten minutes. Twenty starts per client address in fifteen minutes (429); without a provider 404; a provider that cannot be reached, 503.
+     * @description Sends the browser to the OpenID Connect provider (the authorization code flow with PKCE) and keeps the state, the nonce, the verifier, and the route to return to in a signed SameSite=Lax cookie under the callback for ten minutes. A hundred starts per client address in fifteen minutes (429); without a provider 404; a provider that cannot be reached, 503.
      */
     get: {
       parameters: {
