@@ -303,8 +303,9 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
           'identity, or with a disabled user, or on any failure, redirects to the sign-in screen ' +
           'with ?sso=unlinked, disabled, or failed; an unknown identity is kept for an admin ' +
           '(provisioning none), or made a user (user, disabled). A state is spent by its first ' +
-          'callback; a hundred callbacks per client address in fifteen minutes (429). Without a ' +
-          'provider 404.',
+          'callback; a hundred callbacks per client address in fifteen minutes (429), counted once ' +
+          "the state cookie and the query's state agree, so that a forged request charges nobody. " +
+          'Without a provider 404.',
         tags: ['session'],
         querystring: CallbackQuery,
         response: { 303: Type.Null(), 404: AccessErrorResponse, 429: AccessErrorResponse },
@@ -315,13 +316,6 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
         return noProvider(request, reply);
       }
       const settings = deps.settings;
-      const retryAfter = deps.callbacks.take(request.ip, now());
-      if (retryAfter > 0) {
-        return reply
-          .code(429)
-          .header('retry-after', String(retryAfter))
-          .send(errorBody(request, 429, 'Too many sign-ins; try again later', 'TooManyAttempts'));
-      }
       const state = readOidcState(
         readCookie(request.headers.cookie, stateCookie().name),
         deps.keys,
@@ -348,6 +342,15 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
           'the provider refused a sign-in',
         );
         return backToSignIn(reply, settings, 'failed');
+      }
+      // The limit counts a callback only once its cookie and state agree: a forged cross-site
+      // request from a victim's browser charges nobody. A refused one keeps its state for later.
+      const retryAfter = deps.callbacks.take(request.ip, now());
+      if (retryAfter > 0) {
+        return reply
+          .code(429)
+          .header('retry-after', String(retryAfter))
+          .send(errorBody(request, 429, 'Too many sign-ins; try again later', 'TooManyAttempts'));
       }
       // A state is spent by its first callback: a kept cookie is not replayed.
       if (!spentStates.spend(state.state, state.expiresAt, now())) {

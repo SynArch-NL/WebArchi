@@ -342,6 +342,19 @@ describe('single sign-on (iteration 20b)', () => {
     WEBARCHI_PUBLIC_WEB_URL: 'https://web.example:5273',
   };
 
+  it('refuses a web address over plain http with a provider, unless the allowance says so', () => {
+    expect(() =>
+      loadConfig({ ...sso, WEBARCHI_PUBLIC_WEB_URL: 'http://web.example:5272' }),
+    ).toThrow(/WEBARCHI_PUBLIC_WEB_URL must be https/);
+    expect(
+      loadConfig({
+        ...sso,
+        WEBARCHI_PUBLIC_WEB_URL: 'http://web.example:5272',
+        WEBARCHI_OIDC_ALLOW_HTTP: 'true',
+      }).oidc?.publicWebUrl.href,
+    ).toBe('http://web.example:5272/');
+  });
+
   it('has no provider and the local login on by default', () => {
     const config = loadConfig({});
     expect(config.oidc).toBeUndefined();

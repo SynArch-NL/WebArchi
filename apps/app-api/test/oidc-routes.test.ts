@@ -29,7 +29,7 @@ let dir: string;
 
 type App = OperationsApp & { access: NonNullable<OperationsApp['access']> };
 
-async function appWith(provision: OidcProvision): Promise<App> {
+async function appWith(provision: OidcProvision, callbackLimit?: number): Promise<App> {
   const built = await operationsApp([], {
     access: {
       oidc: {
@@ -39,6 +39,7 @@ async function appWith(provision: OidcProvision): Promise<App> {
         clientSecret: CLIENT_SECRET,
         provision,
         publicWebUrl: WEB,
+        ...(callbackLimit === undefined ? {} : { callbackLimit }),
       },
     },
   });
@@ -502,16 +503,42 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
     }
   });
 
-  it('limits the callbacks per client address', async () => {
-    const app = await appWith('none');
+  it('limits the callbacks per client address, counting none whose cookie and state disagree', async () => {
+    const app = await appWith('none', 2);
     try {
-      let last = 0;
-      for (let count = 0; count <= STARTS_PER_CLIENT; count += 1) {
-        last = (
-          await app.app.inject({ method: 'GET', url: '/api/session/oidc/callback?code=x&state=y' })
-        ).statusCode;
+      const user = await app.access.store.createUser(
+        { email: 'lim@example.org', displayName: 'Lim', level: 'user', mustChangePassword: false },
+        SYSTEM_ACTOR,
+      );
+      await app.access.store.linkIdentity(
+        user.id,
+        { issuer: mock.url, subject: 'sub-lim' },
+        SYSTEM_ACTOR,
+      );
+      // Forged callbacks, as a page could send them from a victim's browser: without the cookie,
+      // and with another state than the cookie's. None counts.
+      const held = await start(app);
+      for (let count = 0; count < 5; count += 1) {
+        const bare = await app.app.inject({
+          method: 'GET',
+          url: '/api/session/oidc/callback?code=x&state=y',
+        });
+        expect(bare.statusCode).toBe(303);
+        const forged = await callback(app, '?code=x&state=forged', held.cookies);
+        expect(forged.statusCode).toBe(303);
       }
-      expect(last).toBe(429);
+      // Two genuine callbacks count; the third is refused before its state is spent.
+      for (let count = 0; count < 2; count += 1) {
+        const flow = await start(app);
+        const back = await authorize(flow.location, { sub: 'sub-lim' });
+        expect((await callback(app, back.search, flow.cookies)).headers.location).toBe(`${WEB}/#/`);
+      }
+      const flow = await start(app);
+      const back = await authorize(flow.location, { sub: 'sub-lim' });
+      const refused = await callback(app, back.search, flow.cookies);
+      expect(refused.statusCode).toBe(429);
+      expect(refused.headers['set-cookie']).toBeUndefined();
+      expect(refused.json()).toMatchObject({ code: 'TooManyAttempts' });
     } finally {
       await app.app.close();
     }

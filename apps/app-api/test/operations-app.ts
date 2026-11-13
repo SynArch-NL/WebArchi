@@ -121,6 +121,8 @@ export async function operationsApp(
         readonly clientSecret: string;
         readonly provision?: OidcProvision;
         readonly publicWebUrl?: string;
+        /** The callbacks per client address in the window; the app-api's limit by default. */
+        readonly callbackLimit?: number;
       };
     };
   } & MemoryHealthyDataOptions = {},
@@ -236,6 +238,7 @@ export async function operationsApp(
                       provision: accessOption.oidc.provision ?? 'none',
                       publicWebUrl: new URL(accessOption.oidc.publicWebUrl ?? 'https://web.test'),
                     },
+                    callbackLimit: accessOption.oidc.callbackLimit ?? STARTS_PER_CLIENT,
                   },
             mailer:
               accessOption.sendsMail === false
@@ -294,7 +297,10 @@ export async function operationsApp(
               cookie: { name: access.cookieName, secure: access.cookieSecure },
               attempts: access.attempts,
               starts: createRequestLimiter(STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS),
-              callbacks: createRequestLimiter(STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS),
+              callbacks: createRequestLimiter(
+                access.oidc?.callbackLimit ?? STARTS_PER_CLIENT,
+                STARTS_WINDOW_SECONDS,
+              ),
               systemActor: SYSTEM_ACTOR,
               ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
             },

@@ -715,6 +715,14 @@ function parseSingleSignOn(env: Environment): Pick<AppConfig, 'oidc' | 'localLog
       "WEBARCHI_OIDC_ISSUER needs WEBARCHI_PUBLIC_WEB_URL: the web's address, where the provider sends the browser back",
     );
   }
+  // The callback under the web's address carries the code and sets the session cookie, which a
+  // browser keeps over https alone: plain http only where the mock provider is allowed.
+  const webUrl = parseUrl('WEBARCHI_PUBLIC_WEB_URL', web);
+  if (webUrl.protocol !== 'https:' && !(webUrl.protocol === 'http:' && allowHttp)) {
+    throw new ConfigError(
+      `WEBARCHI_PUBLIC_WEB_URL must be https:// with a provider (http:// only with WEBARCHI_OIDC_ALLOW_HTTP=true, for a development web), got "${web}"`,
+    );
+  }
   if (provision !== undefined && !OIDC_PROVISIONS.includes(provision as OidcProvision)) {
     throw new ConfigError(
       `WEBARCHI_OIDC_PROVISION must be one of ${OIDC_PROVISIONS.join(', ')}, got "${provision}"`,
@@ -723,7 +731,7 @@ function parseSingleSignOn(env: Environment): Pick<AppConfig, 'oidc' | 'localLog
   return {
     oidc: {
       issuer,
-      publicWebUrl: parseUrl('WEBARCHI_PUBLIC_WEB_URL', web),
+      publicWebUrl: webUrl,
       discoveryUrl:
         discovery === undefined
           ? wellKnownOf(issuerUrl)
