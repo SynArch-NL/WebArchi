@@ -55,6 +55,8 @@ Each stack is laid out as if its processes ran on separate hosts. A host group i
 | `net-db` (internal) | `healthydata-postgres`, `healthydata-schema`, `healthydata-api` | `10.231.11.0/24` | `10.231.12.0/24` |
 | `net-api` | `healthydata-api`, `semantic-install`, `app-api` | `10.231.15.0/24` | `10.231.16.0/24` |
 | `net-web` | `app-api`, `web`, and in the preview `web-acme`, which reaches Let's Encrypt and deSEC through it | `10.231.17.0/24` | `10.231.18.0/24` |
+| `net-mail` (smoke only) | `app-api`, `mailpit`, the stack's mail (ADR-0017) | `10.231.19.0/24` | |
+| `net-sso` (smoke only) | `app-api`, `oidc-mock`, the mock OpenID Connect provider (iteration 20b), which has no certificate: plain HTTP, for the smoke stack alone | `10.231.10.0/24` (the range's last free subnet, even though even: the odd ones had run out) | |
 
 WebArchi uses `10.231.10.0/24` to `10.231.19.0/24`; HealthyData's development stack uses `10.231.1.0/24` and the OneDB-Scheduler `10.231.20.0/24` to `10.231.29.0/24`. `docker network inspect` shows what else a machine uses. The network aliases `ca.`, `postgres.` and `healthydata.webarchi-<stack>.test` stand for the DNS names of production; HealthyData's `DB_HOST`, the schema service's `PGHOST` and `HEALTHYDATA_API_BASE_URL` use them. The app-api and the web are not on `net-db` and cannot reach PostgreSQL. PostgreSQL and the CA publish no port.
 

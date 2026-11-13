@@ -652,8 +652,10 @@ services:
       start_period: 180s
 
 # One network per hop, with fixed subnets from WebArchi's range 10.231.10.0/24 to 10.231.19.0/24:
-# the even ones for the preview, the odd ones for the smoke stack. The internal networks stand for
-# firewalls between hosts.
+# the even ones for the preview, the odd ones for the smoke stack; 10.231.10.0/24 is the smoke
+# stack's net-sso (iteration 20b), taken when the odd ones had run out, so the preview's next
+# network needs a subnet outside the range. The internal networks stand for firewalls between
+# hosts.
 networks:
   # The sidecars to the CA, nothing else.
   net-ca:

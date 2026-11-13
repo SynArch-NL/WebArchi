@@ -8,7 +8,11 @@ import { createAuthentication } from './access/authentication.ts';
 import { createAuthorization } from './access/authorization.ts';
 import { createGrantStore } from './access/grants.ts';
 import { bootstrapAccess, shouldRetryBootstrap } from './access/bootstrap.ts';
-import { createCodeRequestLimits, createLoginLimiter } from './access/rate-limit.ts';
+import {
+  createCodeRequestLimits,
+  createLoginLimiter,
+  createRequestLimiter,
+} from './access/rate-limit.ts';
 import { createCodeStore } from './access/codes.ts';
 import {
   hasNotSecretKey,
@@ -16,8 +20,11 @@ import {
   randomSessionKeys,
   type SessionKeys,
 } from './access/session-token.ts';
+import { createAttemptStore } from './access/attempts.ts';
+import { createOidcClient } from './access/oidc-client.ts';
 import { createAccessStore } from './access/store.ts';
 import { buildApp } from './app.ts';
+import { STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS } from './routes/oidc.ts';
 import { createGraphMailer } from './mail/graph.ts';
 import { NO_MAILER, createSmtpMailer } from './mail/mailer.ts';
 import { loadConfig } from './config.ts';
@@ -123,6 +130,15 @@ const authentication = createAuthentication({
   keys: sessionKeys,
   cookie: { name: config.sessionCookieName, secure: config.sessionCookieSecure },
 });
+// Single sign-on (iteration 20b): the client of the provider, the attempts of unknown identities.
+const attempts = createAttemptStore();
+const oidcClient =
+  config.oidc === undefined
+    ? undefined
+    : createOidcClient({
+        config: config.oidc,
+        readSecret: () => readSecretFile(config.oidc?.clientSecretFile),
+      });
 const authorization = createAuthorization({
   grants,
   client: healthyData,
@@ -161,6 +177,22 @@ const app = await buildApp({
       mailer,
       issuer: config.oidc?.issuer,
       allowHttp: config.oidc?.allowHttp ?? false,
+      attempts,
+    },
+    oidc: {
+      client: oidcClient,
+      settings:
+        config.oidc === undefined
+          ? undefined
+          : { provision: config.oidc.provision, publicWebUrl: config.oidc.publicWebUrl },
+      store: accessStore,
+      authentication,
+      keys: sessionKeys,
+      cookie: { name: config.sessionCookieName, secure: config.sessionCookieSecure },
+      attempts,
+      starts: createRequestLimiter(STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS),
+      callbacks: createRequestLimiter(STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS),
+      systemActor: config.systemActor,
     },
     baseIri: config.semanticBaseIri,
   },
@@ -248,3 +280,15 @@ void bootstrapUntilDone();
 // Load the metamodel in the background and keep retrying until it is loaded; the health
 // endpoint reports `degraded` until then, so the stack waits for it.
 metamodel.start();
+
+/** The client secret of the provider, read from its file at every exchange (a rotation needs no restart). */
+function readSecretFile(path: string | undefined): string {
+  if (path === undefined) {
+    throw new Error('No client secret file is configured');
+  }
+  const secret = readFileSync(path, 'utf8').trim();
+  if (secret === '') {
+    throw new Error(`${path} holds no client secret`);
+  }
+  return secret;
+}

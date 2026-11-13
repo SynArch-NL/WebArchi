@@ -76,6 +76,8 @@ import {
   SMOKE_ADMIN_PASSWORD,
   SMOKE_ADMIN_EMAIL,
   SMOKE_MAIL_DOMAIN,
+  SMOKE_OIDC_ISSUER,
+  SMOKE_OIDC_NAME,
   SMOKE_ROLE_PASSWORD,
   SMOKE_ROLE_USERS,
   smokeRoleEmail,
@@ -959,10 +961,10 @@ await step('app-api has the role users of the suite, created once and signed in'
   return `${SMOKE_ROLE_USERS.join(', ')}, and the admin`;
 });
 
-// The ways to sign in and the external identities (iteration 20b, workset O1): the smoke stack
-// offers the local login with mail and, until its mock provider comes (O3), no provider.
+// The ways to sign in and the external identities (iteration 20b, worksets O1 and O3): the smoke
+// stack offers the local login with mail beside its mock provider (`oidc-mock`, the compose file).
 await step(
-  'app-api tells anyone the ways to sign in: the password and the code, no provider yet',
+  'app-api tells anyone the ways to sign in: the password, the code, and the mock provider',
   async () => {
     const { response, json } = await getJson(
       `${APP_API_URL}/api/session/methods`,
@@ -973,10 +975,50 @@ await step(
       json.password === true && json.code === true,
       `the local login is off: ${JSON.stringify(json)}`,
     );
-    assert(json.provider === null, `a provider is offered: ${JSON.stringify(json.provider)}`);
-    return 'password, code';
+    assert(
+      json.provider?.name === SMOKE_OIDC_NAME,
+      `the provider is ${JSON.stringify(json.provider)}`,
+    );
+    assert(json.breakGlass === false, 'the break-glass is on while the local login is');
+    return `password, code, ${json.provider.name}`;
   },
 );
+
+/** `POST /api/users/:userId/identities` as the admin: the response and its JSON. */
+async function postIdentity(userId, body) {
+  const response = await fetch(`${APP_API_URL}/api/users/${userId}/identities`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+  });
+  return { response, json: await response.json() };
+}
+
+/**
+ * `DELETE /api/users/:userId/identities/:index` as the admin. A delete carries no body, so no
+ * content type: with one, an empty body is refused.
+ */
+function deleteIdentity(userId, index) {
+  return fetch(`${APP_API_URL}/api/users/${userId}/identities/${index}`, {
+    method: 'DELETE',
+    headers: { accept: 'application/json' },
+    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+  });
+}
+
+/** Links an identity of the mock provider to a user, as the admin, and answers how to unlink it. */
+async function linkIdentity(userId, subject) {
+  const { response, json: identity } = await postIdentity(userId, {
+    issuer: SMOKE_OIDC_ISSUER,
+    subject,
+  });
+  assert(
+    response.status === 201,
+    `the link answered HTTP ${response.status}: ${identity.code ?? ''}`,
+  );
+  return { identity, unlink: () => deleteIdentity(userId, identity.index) };
+}
 
 await step(
   'the admin links an external identity to the reader, which no other user can take, and unlinks it',
@@ -984,46 +1026,292 @@ await step(
     if (ROLE_IDS.reader === undefined || ROLE_IDS.editor === undefined) {
       return skip('no reader or editor');
     }
-    const issuer = 'https://issuer.webarchi-smoke.test';
     const subject = `smoke-reader-${Date.now()}`;
-    const identities = (userId) => `${APP_API_URL}/api/users/${userId}/identities`;
-    const link = (userId) =>
-      fetch(identities(userId), {
-        method: 'POST',
-        headers: JSON_HEADERS,
-        body: JSON.stringify({ issuer, subject }),
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
-    const linked = await link(ROLE_IDS.reader);
-    const identity = await linked.json();
+    // The configured provider's issuer: any other is refused (400 UnknownIssuer, below).
+    const { identity, unlink } = await linkIdentity(ROLE_IDS.reader, subject);
     assert(
-      linked.status === 201,
-      `the link answered HTTP ${linked.status}: ${identity.code ?? ''}`,
+      identity.issuer === SMOKE_OIDC_ISSUER && identity.subject === subject,
+      'the identity differs',
     );
-    assert(identity.issuer === issuer && identity.subject === subject, 'the identity differs');
-    const taken = await link(ROLE_IDS.editor);
-    const refusal = await taken.json();
+    const taken = await postIdentity(ROLE_IDS.editor, { issuer: SMOKE_OIDC_ISSUER, subject });
     assert(
-      taken.status === 409 && refusal.code === 'IdentityTaken',
-      `a second user took the identity: HTTP ${taken.status} ${refusal.code ?? ''}`,
+      taken.response.status === 409 && taken.json.code === 'IdentityTaken',
+      `a second user took the identity: HTTP ${taken.response.status} ${taken.json.code ?? ''}`,
     );
-    const { json: listed } = await getJson(identities(ROLE_IDS.reader));
+    const { json: listed } = await getJson(
+      `${APP_API_URL}/api/users/${ROLE_IDS.reader}/identities`,
+    );
     assert(
       listed.items.some((each) => each.index === identity.index && each.subject === subject),
       'the identity is not listed',
     );
-    // A delete carries no body, so no content type: with one, an empty body is refused.
-    const unlink = () =>
-      fetch(`${identities(ROLE_IDS.reader)}/${identity.index}`, {
-        method: 'DELETE',
-        headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      });
     const unlinked = await unlink();
     assert(unlinked.status === 204, `the unlink answered HTTP ${unlinked.status}`);
     const again = await unlink();
     assert(again.status === 404, `a second unlink answered HTTP ${again.status}`);
-    return `identity ${identity.index} of the reader`;
+    const other = await postIdentity(ROLE_IDS.reader, {
+      issuer: 'https://issuer.webarchi-smoke.test',
+      subject,
+    });
+    assert(
+      other.response.status === 400 && other.json.code === 'UnknownIssuer',
+      `another issuer than the provider's: HTTP ${other.response.status} ${other.json.code ?? ''}`,
+    );
+    return `identity ${identity.index} of the reader; another issuer refused`;
+  },
+);
+
+// Single sign-on through the smoke stack's mock provider (iteration 20b, workset O3). The browser
+// is played by fetch without following redirects: the start through the web (localhost), the
+// mock's authorization endpoint at the issuer (127.0.0.1, so that the callback is cross-site as it
+// is in life, and the SameSite=Lax state cookie must travel), and the callback through the web
+// with that cookie. No call carries the admin's session: the start, and a callback sent without its
+// cookie, are marked anonymous, and the other calls carry the cookies, which the installed session
+// leaves alone.
+const OIDC_COOKIE = 'webarchi_session_smoke_oidc';
+const SESSION_COOKIE = 'webarchi_session_smoke';
+
+/** The cookies a response sets, by name, as the browser would keep them. */
+function cookiesOf(response) {
+  const cookies = new Map();
+  for (const header of response.headers.getSetCookie()) {
+    const [pair] = header.split(';');
+    const separator = pair.indexOf('=');
+    cookies.set(pair.slice(0, separator).trim(), pair.slice(separator + 1).trim());
+  }
+  return cookies;
+}
+
+/**
+ * A sign-in through the provider as the browser does it: the start (303 to the mock with the
+ * state cookie), the mock's authorization as `subject` with `claims` (302 back to the callback),
+ * and the callback with the cookie (303), whose answer says where the browser lands (`landed`) and
+ * may set the session cookie (`session`). `tamper` changes the callback's query, and
+ * `withoutCookie` sends the callback bare, for the refusals.
+ */
+async function signInThroughProvider({ subject, claims = {}, returnTo, tamper, withoutCookie }) {
+  const startUrl = new URL(`${WEB_URL}/api/session/oidc/start`);
+  if (returnTo !== undefined) {
+    startUrl.searchParams.set('return', returnTo);
+  }
+  const start = await fetch(
+    startUrl,
+    anonymous({ redirect: 'manual', signal: AbortSignal.timeout(READ_BUDGET_MS) }),
+  );
+  assert(start.status === 303, `the start answered HTTP ${start.status}`);
+  const stateCookie = cookiesOf(start).get(OIDC_COOKIE);
+  assert(stateCookie !== undefined, 'the start set no state cookie');
+  const authorize = new URL(start.headers.get('location') ?? '');
+  assert(
+    authorize.origin === SMOKE_OIDC_ISSUER && authorize.pathname === '/authorize',
+    `the start sends the browser to ${authorize.href}`,
+  );
+  authorize.searchParams.set('sub', subject);
+  for (const [key, value] of Object.entries(claims)) {
+    authorize.searchParams.set(key, value);
+  }
+  const asserted = await fetch(authorize, {
+    redirect: 'manual',
+    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  });
+  assert(asserted.status === 302, `the mock answered HTTP ${asserted.status}`);
+  const callback = new URL(asserted.headers.get('location') ?? '');
+  assert(
+    callback.href.startsWith(`${WEB_URL}/api/session/oidc/callback?`),
+    `the mock sends the browser to ${callback.href}`,
+  );
+  tamper?.(callback.searchParams);
+  const callbackInit = {
+    redirect: 'manual',
+    headers: { accept: 'text/html', cookie: `${OIDC_COOKIE}=${stateCookie}` },
+    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+  };
+  const back = await fetch(
+    callback,
+    withoutCookie ? anonymous({ ...callbackInit, headers: { accept: 'text/html' } }) : callbackInit,
+  );
+  assert(back.status === 303, `the callback answered HTTP ${back.status}`);
+  return {
+    landed: back.headers.get('location') ?? '',
+    session: cookiesOf(back).get(SESSION_COOKIE),
+  };
+}
+
+/** The session a cookie holds, read as the web's page reads it. */
+async function sessionOf(cookie) {
+  const response = await fetch(`${WEB_URL}/api/session`, {
+    headers: { accept: 'application/json', cookie: `${SESSION_COOKIE}=${cookie}` },
+    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  });
+  return { response, json: await response.json() };
+}
+
+await step(
+  'the reader signs in through the mock provider, cross-site, and lands on the route it asked for',
+  async () => {
+    if (ROLE_IDS.reader === undefined) {
+      return skip('no reader');
+    }
+    const subject = `smoke-sso-reader-${Date.now().toString(36)}`;
+    const { identity, unlink } = await linkIdentity(ROLE_IDS.reader, subject);
+    try {
+      const { landed, session } = await signInThroughProvider({
+        subject,
+        claims: { email: smokeRoleEmail('smoke-reader') },
+        returnTo: '#/models',
+      });
+      assert(landed === `${WEB_URL}/#/models`, `the browser lands on ${landed}`);
+      assert(session !== undefined, 'the callback set no session cookie');
+      const me = await sessionOf(session);
+      assert(
+        me.response.status === 200 && me.json.user?.id === ROLE_IDS.reader,
+        `the session is ${me.json.user?.email ?? `HTTP ${me.response.status}`}`,
+      );
+      return `identity ${identity.index} of the reader; the session is the reader's`;
+    } finally {
+      await unlink();
+    }
+  },
+);
+
+await step(
+  'an identity no user holds is kept for the admin, who links it to the editor, who then signs in through it',
+  async () => {
+    if (ROLE_IDS.editor === undefined) {
+      return skip('no editor');
+    }
+    const subject = `smoke-sso-new-${Date.now().toString(36)}`;
+    const email = `${subject}@${SMOKE_MAIL_DOMAIN}`;
+    const first = await signInThroughProvider({
+      subject,
+      claims: { email, name: 'Smoke newcomer', email_verified: 'true' },
+    });
+    assert(
+      first.landed === `${WEB_URL}/#/?sso=unlinked` && first.session === undefined,
+      `the first sign-in landed on ${first.landed}${first.session === undefined ? '' : ' with a session'}`,
+    );
+    const attempts = () => getJson(`${APP_API_URL}/api/session/oidc/attempts`);
+    const { json: kept } = await attempts();
+    const attempt = kept.items.find((each) => each.subject === subject);
+    assert(
+      attempt !== undefined &&
+        attempt.issuer === SMOKE_OIDC_ISSUER &&
+        attempt.email === email &&
+        attempt.emailVerified === true &&
+        attempt.name === 'Smoke newcomer',
+      `the attempt is ${JSON.stringify(attempt)}`,
+    );
+    const { unlink } = await linkIdentity(ROLE_IDS.editor, subject);
+    try {
+      const { json: after } = await attempts();
+      assert(
+        !after.items.some((each) => each.subject === subject),
+        'the attempt is still listed after the link',
+      );
+      const second = await signInThroughProvider({ subject, claims: { email } });
+      assert(
+        second.landed === `${WEB_URL}/#/` && second.session !== undefined,
+        `the second sign-in landed on ${second.landed}`,
+      );
+      const me = await sessionOf(second.session);
+      assert(
+        me.json.user?.id === ROLE_IDS.editor,
+        `the session is ${me.json.user?.email ?? `HTTP ${me.response.status}`}`,
+      );
+      return 'kept (?sso=unlinked), listed with its address, linked, signed in as the editor';
+    } finally {
+      await unlink();
+    }
+  },
+);
+
+await step(
+  'a wrong state, a wrong nonce, and a callback without its cookie return to the sign-in screen with ?sso=failed',
+  async () => {
+    if (ROLE_IDS.reader === undefined) {
+      return skip('no reader');
+    }
+    const subject = `smoke-sso-refused-${Date.now().toString(36)}`;
+    const { unlink } = await linkIdentity(ROLE_IDS.reader, subject);
+    try {
+      const failed = `${WEB_URL}/#/?sso=failed`;
+      const refusals = [
+        ['a wrong state', { tamper: (query) => query.set('state', 'another') }],
+        ['a wrong nonce', { claims: { nonce_override: 'another' } }],
+        ['no cookie', { withoutCookie: true }],
+      ];
+      for (const [name, options] of refusals) {
+        const { landed, session } = await signInThroughProvider({ subject, ...options });
+        assert(
+          landed === failed && session === undefined,
+          `${name} landed on ${landed}${session === undefined ? '' : ' with a session'}`,
+        );
+      }
+      // The identity itself is fine: the flow untouched signs the reader in.
+      const { landed, session } = await signInThroughProvider({ subject });
+      assert(
+        landed === `${WEB_URL}/#/` && session !== undefined,
+        `the flow untouched landed on ${landed}`,
+      );
+      return refusals.map(([name]) => name).join(', ');
+    } finally {
+      await unlink();
+    }
+  },
+);
+
+await step(
+  'a disabled user is refused by the sign-in through the provider with ?sso=disabled',
+  async () => {
+    const stamp = Date.now().toString(36);
+    const email = `smoke-sso-disabled-${stamp}@${SMOKE_MAIL_DOMAIN}`;
+    const subject = `smoke-sso-disabled-${stamp}`;
+    const created = await fetch(`${APP_API_URL}/api/users`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        email,
+        displayName: 'Smoke disabled',
+        level: 'user',
+        password: 'a smoke password for the disabled',
+        mustChangePassword: false,
+      }),
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    const createdJson = await created.json();
+    assert(
+      created.status === 201,
+      `the create of the user answered HTTP ${created.status}: ${createdJson.code ?? ''}`,
+    );
+    const base = `${APP_API_URL}/api/users/${createdJson.user.id}`;
+    try {
+      await linkIdentity(createdJson.user.id, subject);
+      const disabled = await fetch(base, {
+        method: 'PATCH',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ enabled: false }),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      const disabledJson = await disabled.json();
+      assert(
+        disabled.status === 200 && disabledJson.enabled === false,
+        `the disable answered HTTP ${disabled.status}: ${disabledJson.code ?? ''}`,
+      );
+      const { landed, session } = await signInThroughProvider({ subject, claims: { email } });
+      assert(
+        landed === `${WEB_URL}/#/?sso=disabled` && session === undefined,
+        `the disabled user landed on ${landed}${session === undefined ? '' : ' with a session'}`,
+      );
+      return `${email}: ?sso=disabled`;
+    } finally {
+      // The tombstone (204): the identity goes with the user.
+      const deleted = await fetch(base, {
+        method: 'DELETE',
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      assert(deleted.status === 204, `the delete of the user answered HTTP ${deleted.status}`);
+    }
   },
 );
 
