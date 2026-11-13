@@ -15,6 +15,7 @@ import type {
 import { http, HttpResponse } from 'msw';
 
 import { session } from '../fixtures/session.ts';
+import { ISSUER, attempts, milaIdentities } from '../fixtures/sso.ts';
 import { milaRecord, users } from '../fixtures/users.ts';
 
 /** The password the fixture server generates. */
@@ -67,6 +68,8 @@ export const adminHandlers = [
       iri: `https://synarch.nl/id/user/${CREATED_ID}`,
       displayName: body.displayName,
       email: body.email.toLowerCase(),
+      // The app-api verifies the address of a user from an attempt by the attempt's token; this
+      // server has no attempts to consult, and answers unverified.
       emailVerified: false,
       level: body.level,
       enabled: true,
@@ -121,4 +124,38 @@ export const adminHandlers = [
       : new HttpResponse(null, { status: 204 }),
   ),
   http.post('*/api/access/cleanup', () => HttpResponse.json({ removed: 2 })),
+  // The external identities and the sign-in attempts (iteration 20b): Mila holds one identity;
+  // a link answers the record; an unlink answers nothing; the attempts are the fixture's.
+  http.get('*/api/users/:userId/identities', ({ params }) =>
+    params.userId === milaRecord.id
+      ? HttpResponse.json(milaIdentities)
+      : found(params.userId) === undefined
+        ? refusal(404, 'UserNotFound', `No user ${String(params.userId)}`)
+        : HttpResponse.json({ items: [] }),
+  ),
+  http.post('*/api/users/:userId/identities', async ({ params, request }) => {
+    const body = (await request.json()) as { issuer: string; subject: string };
+    if (body.issuer !== ISSUER) {
+      return refusal(400, 'UnknownIssuer', "The issuer is not the configured provider's");
+    }
+    if (body.subject === 'sub-mila') {
+      return refusal(409, 'IdentityTaken', 'Another user holds the identity');
+    }
+    return HttpResponse.json(
+      {
+        index: params.userId === milaRecord.id ? 1 : 0,
+        iri: `https://synarch.nl/id/user/${String(params.userId)}/identity/0`,
+        issuer: body.issuer,
+        subject: body.subject,
+        linkedAt: '2026-11-12T11:00:00.000Z',
+        linkedBy: session.user.iri,
+      },
+      { status: 201 },
+    );
+  }),
+  http.delete(
+    '*/api/users/:userId/identities/:index',
+    () => new HttpResponse(null, { status: 204 }),
+  ),
+  http.get('*/api/session/oidc/attempts', () => HttpResponse.json(attempts)),
 ];

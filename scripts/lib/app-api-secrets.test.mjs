@@ -8,6 +8,10 @@ import { composeService, composeValue } from './compose-text.mjs';
 import {
   SMOKE_ADMIN_EMAIL,
   SMOKE_ADMIN_PASSWORD,
+  SMOKE_OIDC_CLIENT_ID,
+  SMOKE_OIDC_CLIENT_SECRET,
+  SMOKE_OIDC_ISSUER,
+  SMOKE_OIDC_NAME,
   SMOKE_SESSION_KEY,
   adminPasswordFile,
   bootstrapAdminPassword,
@@ -60,6 +64,33 @@ describe("the app-api's secrets per stack", () => {
     const appApi = composeService(compose, 'app-api') ?? '';
     expect(composeValue(appApi, 'WEBARCHI_BOOTSTRAP_ADMIN_EMAIL')).toBe(SMOKE_ADMIN_EMAIL);
     expect(composeValue(appApi, 'WEBARCHI_SMTP_URL')).toBe('smtp://mailpit:1025');
+  });
+
+  it("names the smoke stack's mock provider the same in its compose file (iteration 20b)", () => {
+    const compose = readFileSync(
+      new URL('../../infra/docker/docker-compose.test.yml', import.meta.url),
+      'utf8',
+    );
+    const appApi = composeService(compose, 'app-api') ?? '';
+    expect(composeValue(appApi, 'WEBARCHI_OIDC_ISSUER')).toBe(SMOKE_OIDC_ISSUER);
+    expect(composeValue(appApi, 'WEBARCHI_OIDC_CLIENT_ID')).toBe(SMOKE_OIDC_CLIENT_ID);
+    expect(composeValue(appApi, 'WEBARCHI_OIDC_NAME')).toBe(SMOKE_OIDC_NAME);
+    expect(composeValue(appApi, 'WEBARCHI_OIDC_PROVISION')).toBe('none');
+    expect(composeValue(appApi, 'WEBARCHI_OIDC_CLIENT_SECRET_FILE')).toBe(
+      '/run/secrets/oidc_client_secret',
+    );
+    const mock = composeService(compose, 'oidc-mock') ?? '';
+    expect(composeValue(mock, 'OIDC_MOCK_ISSUER')).toBe(SMOKE_OIDC_ISSUER);
+    expect(composeValue(mock, 'OIDC_MOCK_CLIENT_ID')).toBe(SMOKE_OIDC_CLIENT_ID);
+    expect(composeValue(mock, 'OIDC_MOCK_CLIENT_SECRET')).toBe(SMOKE_OIDC_CLIENT_SECRET);
+    // The browser and the suites reach the mock at the issuer: its published port is the issuer's.
+    const port = new URL(SMOKE_OIDC_ISSUER).port;
+    expect(mock).toContain(`'127.0.0.1:${port}:${port}'`);
+    expect(composeValue(appApi, 'WEBARCHI_OIDC_DISCOVERY_URL')).toBe(
+      `http://oidc-mock:${port}/.well-known/openid-configuration`,
+    );
+    expect(composeValue(mock, 'OIDC_MOCK_BACKEND_BASE')).toBe(`http://oidc-mock:${port}`);
+    expect(SMOKE_OIDC_CLIENT_SECRET).toContain('not-secret');
   });
 
   it('refuses an empty file instead of passing an empty secret on', () => {

@@ -28,6 +28,11 @@ export interface SessionClaims {
    * through every reissue. Such a session sets a new password without the current one.
    */
   readonly byCode: boolean;
+  /**
+   * Whether the user signed in through the OpenID Connect provider (iteration 20b); kept through
+   * every reissue, so that the web can say so and hide the password for a user without one.
+   */
+  readonly byProvider: boolean;
 }
 
 interface Payload {
@@ -38,6 +43,8 @@ interface Payload {
   readonly e: number;
   /** `1` for a sign-in by code; absent otherwise, as in the tokens of before iteration 20c. */
   readonly c?: 1;
+  /** `1` for a sign-in through the provider; absent otherwise, as in the tokens of before 20b. */
+  readonly p?: 1;
 }
 
 export type TokenProblem = 'Malformed' | 'BadSignature' | 'Expired';
@@ -98,6 +105,7 @@ function encode(claims: SessionClaims): string {
     i: claims.issuedAt,
     e: claims.expiresAt,
     ...(claims.byCode ? { c: 1 as const } : {}),
+    ...(claims.byProvider ? { p: 1 as const } : {}),
   };
   return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
 }
@@ -114,6 +122,7 @@ export function issueToken(
     readonly userId: string;
     readonly credentialVersion: number;
     readonly byCode?: boolean;
+    readonly byProvider?: boolean;
   },
   nowSeconds: number,
 ): { readonly token: string; readonly claims: SessionClaims } {
@@ -128,6 +137,7 @@ export function reissueToken(
     readonly credentialVersion: number;
     readonly authTime: number;
     readonly byCode?: boolean;
+    readonly byProvider?: boolean;
   },
   nowSeconds: number,
 ): { readonly token: string; readonly claims: SessionClaims } {
@@ -138,6 +148,7 @@ export function reissueToken(
     issuedAt: nowSeconds,
     expiresAt: expiryOf(session.authTime, nowSeconds),
     byCode: session.byCode ?? false,
+    byProvider: session.byProvider ?? false,
   };
   const payload = encode(claims);
   return { token: `v1.${payload}.${sign(payload, keys.current)}`, claims };
@@ -191,6 +202,7 @@ export function verifyToken(
     issuedAt: parsed.i,
     expiresAt: parsed.e,
     byCode: parsed.c === 1,
+    byProvider: parsed.p === 1,
   };
   if (claims.expiresAt <= nowSeconds || claims.authTime + SESSION_ABSOLUTE_SECONDS <= nowSeconds) {
     return { problem: 'Expired' };
@@ -207,6 +219,7 @@ function isPayload(value: unknown): value is Payload {
     typeof record.u === 'string' &&
     record.u !== '' &&
     (record.c === undefined || record.c === 1) &&
+    (record.p === undefined || record.p === 1) &&
     [record.v, record.a, record.i, record.e].every(
       (field) => typeof field === 'number' && Number.isInteger(field) && field >= 0,
     )

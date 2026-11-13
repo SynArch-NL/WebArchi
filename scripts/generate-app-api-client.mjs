@@ -54,6 +54,7 @@ async function openApiDocument() {
       grants: {},
       session: {},
       users: {},
+      oidc: {},
       baseIri: 'https://example.invalid/',
     }),
   });

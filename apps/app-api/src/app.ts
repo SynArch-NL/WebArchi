@@ -30,6 +30,7 @@ import {
   type SessionRouteDependencies,
 } from './routes/session.ts';
 import { registerTemplateRoutes } from './routes/templates.ts';
+import { registerOidcRoutes, type OidcRouteDependencies } from './routes/oidc.ts';
 import { registerUserRoutes, type UserRouteDependencies } from './routes/users.ts';
 
 export interface AppDependencies {
@@ -53,6 +54,8 @@ export interface AppDependencies {
     readonly grants: GrantStore;
     readonly session: SessionRouteDependencies;
     readonly users: Omit<UserRouteDependencies, 'grants' | 'catalog' | 'templates'>;
+    /** The sign-in through the provider (iteration 20b); the routes answer 404 without one. */
+    readonly oidc: OidcRouteDependencies;
     /** The base of instance IRIs, for the access routes. */
     readonly baseIri: string;
   };
@@ -171,6 +174,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   });
   if (deps.access !== undefined) {
     registerSessionRoutes(app, deps.access.session);
+    registerOidcRoutes(app, deps.access.oidc);
     registerUserRoutes(app, {
       ...deps.access.users,
       grants: deps.access.grants,

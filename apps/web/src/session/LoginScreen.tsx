@@ -5,24 +5,38 @@
 // screen goes to the code step, whose code signs in and verifies the address. The hash route stays
 // as it is, so the screen the link named opens after the sign-in. The refusals of the app-api each
 // have their own text.
+//
+// Since iteration 20b the screen shows what GET /api/session/methods offers: the provider's button,
+// a plain navigation to the start route with the hash route to return to, beside the password and
+// the code, or alone when the local login is off (then "Sign in with a password instead" shows the
+// form for the first admin, the break-glass); the code only where mail is sent; and the reason of a
+// sign-in through the provider that returned (`#/?sso=…`), shown once and taken off the route.
+// Until the methods are read nothing is offered, and when they cannot be read the screen says so
+// with "Try again": the web guesses no way to sign in (AGENTS.md).
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppApiError } from '@webarchi/app-api-client';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
+import { messageOf } from '../api/queries.ts';
 import libraryStyles from '../library/ModelLibrary.module.css';
 import {
+  methodsOptions,
+  providerStartHref,
   requestCode,
   signIn,
   signInWithCode,
+  ssoReasonOf,
+  withoutSsoReason,
   type CodeCredentials,
   type Credentials,
+  type SsoReason,
 } from './session.ts';
 import styles from './Session.module.css';
 
-function loginMessage(error: unknown, t: TFunction): string {
+function loginMessage(error: unknown, t: TFunction, provider: string): string {
   if (error instanceof AppApiError) {
     if (error.code === 'InvalidCredentials') {
       return t('session.login.invalid');
@@ -38,6 +52,9 @@ function loginMessage(error: unknown, t: TFunction): string {
     }
     if (error.code === 'MailUnavailable') {
       return t('session.code.mailUnavailable');
+    }
+    if (error.code === 'LocalLoginOff') {
+      return t('session.login.localLoginOff', { name: provider });
     }
   }
   return t('session.login.failed', {
@@ -59,6 +76,12 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'password' | { readonly reason: CodeReason }>('password');
   const [resent, setResent] = useState(false);
+  /** The form shown where the local login is off: the first admin's break-glass. */
+  const [passwordForm, setPasswordForm] = useState(false);
+  const methods = useQuery(methodsOptions());
+  const offered = methods.data;
+  // The reason of a sign-in through the provider that returned, read once at the mount.
+  const [reason] = useState<SsoReason | undefined>(() => ssoReasonOf(window.location.hash));
   const login = useMutation({
     mutationFn: (credentials: Credentials) => signIn(client, credentials),
     onError: (error) => {
@@ -76,19 +99,27 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
   });
 
   useEffect(() => {
+    // Shown once: the route is clean again, and the provider's button returns to it.
+    if (reason !== undefined) {
+      const clean = withoutSsoReason(window.location.hash);
+      window.history.replaceState(null, '', clean === '' || clean === '#' ? '#/' : clean);
+    }
+  }, [reason]);
+
+  useEffect(() => {
     if (step === 'password') {
       emailField.current?.focus();
     } else {
       codeField.current?.focus();
     }
-  }, [step]);
+  }, [step, offered, passwordForm]);
 
-  const askForCode = (reason: CodeReason) => {
+  const askForCode = (codeReason: CodeReason) => {
     setResent(false);
     ask.mutate(email.trim(), {
       onSuccess: () => {
         if (step === 'password') {
-          setStep({ reason });
+          setStep({ reason: codeReason });
           setCode('');
         } else {
           setResent(true);
@@ -108,6 +139,36 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
       <p className={libraryStyles.tagline}>{t('app.tagline')}</p>
     </header>
   );
+
+  if (offered === undefined) {
+    return (
+      <main className={styles.login}>
+        {brand}
+        {methods.isError ? (
+          <div role="alert" className={styles.form}>
+            <p className={styles.error}>
+              {t('session.login.methodsFailed', { message: messageOf(methods.error) })}
+            </p>
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => {
+                void methods.refetch();
+              }}
+            >
+              {t('session.retry')}
+            </button>
+          </div>
+        ) : (
+          <p role="status" className={styles.notice}>
+            {t('session.login.methodsChecking')}
+          </p>
+        )}
+      </main>
+    );
+  }
+  const provider = offered.provider?.name;
+  const providerName = provider ?? t('session.login.providerFallback');
 
   if (step !== 'password') {
     const failure = verify.error ?? ask.error;
@@ -150,7 +211,7 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
           {resent ? <p className={styles.hint}>{t('session.code.resent')}</p> : null}
           {failure === null ? null : (
             <p role="alert" className={styles.error}>
-              {loginMessage(failure, t)}
+              {loginMessage(failure, t, providerName)}
             </p>
           )}
           <button type="submit" className={styles.primary} disabled={verify.isPending}>
@@ -185,6 +246,62 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
     );
   }
 
+  // The local login: on, or shown for the break-glass, or the only way without a provider.
+  const localLogin = offered.password || passwordForm || provider === undefined;
+  const heading = (
+    <h2 id={headingId} className={styles.heading}>
+      {t('session.login.heading')}
+    </h2>
+  );
+  const notices = (
+    <>
+      {ended ? (
+        <p role="status" className={styles.notice}>
+          {t('session.expired')}
+        </p>
+      ) : null}
+      {reason === undefined || provider === undefined ? null : (
+        <p role="alert" className={styles.error}>
+          {t(`session.login.sso.${reason}`, { name: provider })}
+        </p>
+      )}
+    </>
+  );
+  const providerLink =
+    provider === undefined ? null : (
+      <a
+        className={styles.providerLink}
+        href={providerStartHref(withoutSsoReason(window.location.hash) || '#/')}
+      >
+        {t('session.login.provider', { name: provider })}
+      </a>
+    );
+
+  if (!localLogin) {
+    return (
+      <main className={styles.login}>
+        {brand}
+        <section className={styles.form} aria-labelledby={headingId}>
+          {heading}
+          <p className={styles.intro}>{t('session.login.providerOnly', { name: providerName })}</p>
+          {notices}
+          {providerLink}
+          {offered.breakGlass ? (
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => {
+                setPasswordForm(true);
+              }}
+            >
+              {t('session.login.passwordInstead')}
+            </button>
+          ) : null}
+        </section>
+      </main>
+    );
+  }
+
   const failure = login.error ?? ask.error;
   return (
     <main className={styles.login}>
@@ -198,15 +315,13 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
           login.mutate({ email: email.trim(), password });
         }}
       >
-        <h2 id={headingId} className={styles.heading}>
-          {t('session.login.heading')}
-        </h2>
-        <p className={styles.intro}>{t('session.login.intro')}</p>
-        {ended ? (
-          <p role="status" className={styles.notice}>
-            {t('session.expired')}
-          </p>
-        ) : null}
+        {heading}
+        <p className={styles.intro}>
+          {offered.code ? t('session.login.intro') : t('session.login.introPassword')}
+        </p>
+        {notices}
+        {providerLink}
+        {provider === undefined ? null : <p className={styles.hint}>{t('session.login.or')}</p>}
         <label className={styles.field}>
           <span>{t('session.login.email')}</span>
           <input
@@ -237,7 +352,7 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
         </label>
         {failure === null ? null : (
           <p role="alert" className={styles.error}>
-            {loginMessage(failure, t)}
+            {loginMessage(failure, t, providerName)}
           </p>
         )}
         <button
@@ -247,17 +362,19 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
         >
           {login.isPending ? t('session.login.signingIn') : t('session.login.submit')}
         </button>
-        <button
-          type="button"
-          className={styles.secondary}
-          disabled={ask.isPending || !/^[^@\s]+@[^@\s]+$/.test(email.trim())}
-          onClick={() => {
-            login.reset();
-            askForCode('asked');
-          }}
-        >
-          {ask.isPending ? t('session.code.sending') : t('session.code.instead')}
-        </button>
+        {offered.code ? (
+          <button
+            type="button"
+            className={styles.secondary}
+            disabled={ask.isPending || !/^[^@\s]+@[^@\s]+$/.test(email.trim())}
+            onClick={() => {
+              login.reset();
+              askForCode('asked');
+            }}
+          >
+            {ask.isPending ? t('session.code.sending') : t('session.code.instead')}
+          </button>
+        ) : null}
       </form>
     </main>
   );

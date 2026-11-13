@@ -8,6 +8,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { errorBody } from '../errors.ts';
 import { setActor } from './actor-context.ts';
+import { localLoginOf, type SignInMethodsConfig } from './local-login.ts';
 import { isPublic } from './requirement.ts';
 import { clearedSessionCookie, readCookie, sessionCookie, type CookieSettings } from './cookies.ts';
 import {
@@ -46,6 +47,12 @@ export interface AuthenticationOptions {
   readonly store: Pick<AccessStore, 'userById' | 'credentialOf'>;
   readonly keys: SessionKeys;
   readonly cookie: CookieSettings;
+  /**
+   * The local login's reach (iteration 20b): a required password change binds only a user whom
+   * the password takes; one it does not take (the local login off, not the break-glass) would
+   * stand before a change the app-api refuses. Everyone's when absent.
+   */
+  readonly methods?: SignInMethodsConfig;
   /** Seconds since the epoch. */
   readonly now?: () => number;
 }
@@ -94,7 +101,11 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     const credential = user === undefined ? undefined : await options.store.credentialOf(user);
     const entry: CachedUser = {
       user,
-      mustChangePassword: credential?.mustChangePassword ?? false,
+      mustChangePassword:
+        (credential?.mustChangePassword ?? false) &&
+        (options.methods === undefined ||
+          user === undefined ||
+          localLoginOf(options.methods, user)),
       hasPassword: credential !== undefined,
       until: at + USER_CACHE_SECONDS,
     };

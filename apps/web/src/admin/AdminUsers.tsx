@@ -4,22 +4,29 @@
 // and creation, the tombstones on request; "New User..." with a generated password shown once or a
 // password typed by the admin; the edit of the names, the level, and the state; "Set Password...";
 // "End Sessions"; Delete with a confirmation that names the models the user owns, which the admin
-// takes over where nobody else owns them (decision 5.12b); and "Clean Up Grants". The web decides
-// nothing: a user who is not an admin is told so, and the app-api refuses every call anyway
-// (AGENTS.md). Archi has no counterpart; the texts are the web's own.
+// takes over where nobody else owns them (decision 5.12b); and "Clean Up Grants". Since iteration
+// 20b, with a provider configured: "Identities..." per user, and the sign-in attempts that no user
+// holds, each linked to a user or made a new user (AttemptsPanel). The web decides nothing: a user
+// who is not an admin is told so, and the app-api refuses every call anyway (AGENTS.md). Archi has
+// no counterpart; the texts are the web's own.
 
-import type { DirectoryEntry, UserWithPassword } from '@webarchi/app-api-client';
+import { useQuery } from '@tanstack/react-query';
+import type { AttemptRecord, DirectoryEntry, UserWithPassword } from '@webarchi/app-api-client';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { messageOf } from '../api/queries.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
 import styles from '../library/ModelLibrary.module.css';
 import { hrefOf } from '../routing.ts';
+import { methodsOptions } from '../session/session.ts';
 import { useSessionUser } from '../session/SessionGate.tsx';
 import { UserMenu } from '../session/UserMenu.tsx';
 import adminStyles from './Admin.module.css';
+import { AttemptsPanel } from './AttemptsPanel.tsx';
+import { IdentitiesDialog } from './IdentitiesDialog.tsx';
 import { SetPasswordDialog } from './SetPasswordDialog.tsx';
 import { UserDialog } from './UserDialog.tsx';
 import { useCleanupGrants, useDeleteUser, useEndSessions, useUser, useUsers } from './usersApi.ts';
@@ -29,11 +36,9 @@ type Dialog =
   | { readonly kind: 'edit'; readonly user: DirectoryEntry }
   | { readonly kind: 'password'; readonly user: DirectoryEntry }
   | { readonly kind: 'delete'; readonly user: DirectoryEntry }
-  | { readonly kind: 'shown'; readonly name: string; readonly password: string };
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+  | { readonly kind: 'shown'; readonly name: string; readonly password: string }
+  | { readonly kind: 'identities'; readonly user: DirectoryEntry }
+  | { readonly kind: 'fromAttempt'; readonly attempt: AttemptRecord };
 
 /** The header of the library, for the same place in the app. */
 function Header() {
@@ -181,6 +186,9 @@ export function AdminUsers() {
   const users = useUsers(showDeleted, admin);
   const endSessions = useEndSessions();
   const cleanup = useCleanupGrants();
+  // The provider (iteration 20b): with one, the identities and the attempts are shown.
+  const methods = useQuery(methodsOptions());
+  const providerName = methods.data?.provider?.name;
   const [dialog, setDialog] = useState<Dialog | undefined>();
   /** The outcome of the last action without a dialog of its own. */
   const [status, setStatus] = useState<string | undefined>();
@@ -360,6 +368,20 @@ export function AdminUsers() {
                             >
                               {t('admin.users.setPassword')}
                             </button>
+                            {providerName === undefined ? null : (
+                              <button
+                                type="button"
+                                className={styles.link}
+                                aria-label={t('admin.users.identitiesOf', {
+                                  name: user.displayName,
+                                })}
+                                onClick={() => {
+                                  setDialog({ kind: 'identities', user });
+                                }}
+                              >
+                                {t('admin.users.identities')}
+                              </button>
+                            )}
                             <button
                               type="button"
                               className={styles.link}
@@ -414,8 +436,36 @@ export function AdminUsers() {
             </table>
           ) : null}
         </section>
+        {providerName === undefined ? null : (
+          <AttemptsPanel
+            providerName={providerName}
+            users={items.filter((user) => user.deletedAt === undefined && user.enabled !== false)}
+            onNewUser={(attempt) => {
+              setDialog({ kind: 'fromAttempt', attempt });
+            }}
+            onStatus={setStatus}
+          />
+        )}
       </main>
 
+      {dialog?.kind === 'fromAttempt' ? (
+        <UserDialog
+          fromAttempt={dialog.attempt}
+          {...(providerName === undefined ? {} : { providerName })}
+          onClose={close}
+          onCreated={(result) => {
+            setStatus(undefined);
+            shown(result);
+          }}
+        />
+      ) : null}
+      {dialog?.kind === 'identities' ? (
+        <IdentitiesDialog
+          user={dialog.user}
+          providerName={providerName ?? t('session.login.providerFallback')}
+          onClose={close}
+        />
+      ) : null}
       {dialog?.kind === 'new' ? (
         <UserDialog
           onClose={close}

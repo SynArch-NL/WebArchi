@@ -13148,8 +13148,12 @@ export interface paths {
                 /** @description The actor of the provenance and of x-on-behalf-of. */
                 iri: string;
                 level: 'admin' | 'model-admin' | 'user';
+                /** @description Whether the password and the code take this user here: the local login is on, or the user holds the first admin's break-glass (iteration 20b); the web offers a password only then. */
+                localLogin: boolean;
                 /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
                 mustChangePassword: boolean;
+                /** @description How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue. */
+                signedInWith: 'password' | 'code' | 'provider';
               };
             };
           };
@@ -13231,8 +13235,12 @@ export interface paths {
                 /** @description The actor of the provenance and of x-on-behalf-of. */
                 iri: string;
                 level: 'admin' | 'model-admin' | 'user';
+                /** @description Whether the password and the code take this user here: the local login is on, or the user holds the first admin's break-glass (iteration 20b); the web offers a password only then. */
+                localLogin: boolean;
                 /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
                 mustChangePassword: boolean;
+                /** @description How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue. */
+                signedInWith: 'password' | 'code' | 'provider';
               };
             };
           };
@@ -13560,8 +13568,12 @@ export interface paths {
                 /** @description The actor of the provenance and of x-on-behalf-of. */
                 iri: string;
                 level: 'admin' | 'model-admin' | 'user';
+                /** @description Whether the password and the code take this user here: the local login is on, or the user holds the first admin's break-glass (iteration 20b); the web offers a password only then. */
+                localLogin: boolean;
                 /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
                 mustChangePassword: boolean;
+                /** @description How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue. */
+                signedInWith: 'password' | 'code' | 'provider';
               };
             };
           };
@@ -13799,6 +13811,303 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/session/oidc/attempts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The sign-ins by identities that no user holds
+     * @description For admins: the identities refused under provisioning none in the last hour, the latest first, with the claims of their verified tokens, to link to a user or to create a user from; a linked identity leaves the list.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The latest first. */
+              items: {
+                /**
+                 * Format: date-time
+                 * @description When the identity last tried.
+                 */
+                at: string;
+                /** @description The address the token named, as it gave it. */
+                email?: string;
+                emailVerified?: boolean;
+                issuer: string;
+                name?: string;
+                subject: string;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/session/oidc/callback': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The return from the provider
+     * @description Exchanges the code for the ID token, verifies it (the issuer, the audience, the nonce, the signature, the expiry), finds the user by the identity, and issues the session cookie with a redirect to the route the sign-in started from. A GET, as the provider's redirect with response_mode=query is, on which alone the SameSite=Lax state cookie travels; its effects are bound to the one-time signed state, the nonce, and the PKCE verifier, so a replayed or forged request does nothing. Without a user for the identity, or with a disabled user, or on any failure, redirects to the sign-in screen with ?sso=unlinked, disabled, or failed; an unknown identity is kept for an admin (provisioning none), or made a user (user, disabled). A state is spent by its first callback; a hundred callbacks per client address in fifteen minutes (429), counted once the state cookie and the query's state agree, so that a forged request charges nobody. Without a provider 404.
+     */
+    get: {
+      parameters: {
+        query?: {
+          code?: string;
+          error?: string;
+          error_description?: string;
+          state?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        303: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/session/oidc/start': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Start a sign-in through the provider
+     * @description Sends the browser to the OpenID Connect provider (the authorization code flow with PKCE) and keeps the state, the nonce, the verifier, and the route to return to in a signed SameSite=Lax cookie under the callback for ten minutes. A hundred starts per client address in fifteen minutes (429); without a provider 404; a provider that cannot be reached, 503.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description The hash route of the web to return to, such as #/models/<id>; the library without it. */
+          return?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        303: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/session/password': {
     parameters: {
       query?: never;
@@ -13810,7 +14119,7 @@ export interface paths {
     put?: never;
     /**
      * Change one's own password, or set a first one
-     * @description Needs the current password when the user has one, unless the session began with a one-time code, which proves the address as a reset link by mail would: a user who forgot the password, or never got a given one, signs in by code and sets a new one; a user who signs in by code only sets a first one (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token.
+     * @description Needs the current password when the user has one, unless the session began with a one-time code, which proves the address as a reset link by mail would: a user who forgot the password, or never got a given one, signs in by code and sets a new one; a user who signs in by code only sets a first one (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token. Refused with 403 LocalLoginOff for a user whom the password does not take: the local login off and the user not the first admin's break-glass (iteration 20b).
      */
     post: {
       parameters: {
@@ -13857,8 +14166,12 @@ export interface paths {
                 /** @description The actor of the provenance and of x-on-behalf-of. */
                 iri: string;
                 level: 'admin' | 'model-admin' | 'user';
+                /** @description Whether the password and the code take this user here: the local login is on, or the user holds the first admin's break-glass (iteration 20b); the web offers a password only then. */
+                localLogin: boolean;
                 /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
                 mustChangePassword: boolean;
+                /** @description How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue. */
+                signedInWith: 'password' | 'code' | 'provider';
               };
             };
           };
@@ -13888,6 +14201,29 @@ export interface paths {
         };
         /** @description Default Response */
         401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
           headers: {
             [name: string]: unknown;
           };
@@ -16855,7 +17191,7 @@ export interface paths {
     put?: never;
     /**
      * Create a user
-     * @description For admins. The address is stored in lower case and must be free among the users that are not deleted (409 EmailTaken); it is unverified until a code sent to it is entered (ADR-0017). The password is given within the policy, generated by the server and answered once (generatePassword), or none: such a user signs in by code. A user with a password must change it at the first login unless mustChangePassword is false. Without mail, no user is created (503 MailUnavailable): the address could not be verified.
+     * @description For admins. The address is stored in lower case and must be free among the users that are not deleted (409 EmailTaken); it is unverified until a code sent to it is entered (ADR-0017). The password is given within the policy, generated by the server and answered once (generatePassword), or none: such a user signs in by code. A user with a password must change it at the first login unless mustChangePassword is false. An identity (the configured provider's issuer, 400 UnknownIssuer otherwise; free among the users that are not deleted, 409 IdentityTaken otherwise) is linked in the same change, and its sign-in attempt leaves the list; the address is verified at once when that attempt's ID token said email_verified for this very address. Without mail, a user is created only with an identity (503 MailUnavailable otherwise): the address could not be verified.
      */
     post: {
       parameters: {
@@ -16864,7 +17200,7 @@ export interface paths {
         path?: never;
         cookie?: never;
       };
-      /** @description A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017). */
+      /** @description A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017), or through the provider with an identity linked in the same change (iteration 20b, from a sign-in attempt, whose verified ID token vouches for the address when it is the one the token named). */
       requestBody: {
         content: {
           'application/json': {
@@ -16873,6 +17209,13 @@ export interface paths {
             email: string;
             /** @description Generate the password on the server and answer it once, instead of a given one. */
             generatePassword?: boolean;
+            /** @description An identity to link to the user; unique among the users that are not deleted. */
+            identity?: {
+              /** @description The issuer, as its ID tokens name it: an https URL without query or fragment, and the configured one when a provider is configured (400 UnknownIssuer otherwise); http only where WEBARCHI_OIDC_ALLOW_HTTP is set. */
+              issuer: string;
+              /** @description The subject at the issuer. */
+              subject: string;
+            };
             /** @description The level (ADR-0016, section 2.2): admins and model admins administer grants. */
             level: 'admin' | 'model-admin' | 'user';
             /** @description Whether the user must change the password at the first login; on by default. */

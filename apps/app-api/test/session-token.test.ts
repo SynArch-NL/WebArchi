@@ -67,6 +67,23 @@ describe('session tokens', () => {
     });
   });
 
+  it('carry a sign-in through the provider through every reissue (iteration 20b), apart from one by code', () => {
+    const { token, claims } = issueToken(keys, { ...USER, byProvider: true }, NOW);
+    expect(claims).toMatchObject({ byProvider: true, byCode: false });
+    expect(verifyToken(keys, token, NOW + 1)).toEqual({ claims });
+    const renewed = reissueToken(keys, claims, NOW + SESSION_REISSUE_AFTER_SECONDS);
+    expect(renewed.claims.byProvider).toBe(true);
+    // A token of before iteration 20b has no `p` in its payload: no sign-in through the provider.
+    const plain = issueToken(keys, USER, NOW);
+    const payload = JSON.parse(
+      Buffer.from(plain.token.split('.')[1] ?? '', 'base64url').toString('utf8'),
+    ) as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('p');
+    expect(verifyToken(keys, plain.token, NOW + 1)).toEqual({
+      claims: expect.objectContaining({ byProvider: false }) as unknown,
+    });
+  });
+
   it('carry the user, the version, the login time, and expire after 7 days of no use', () => {
     const { token, claims } = issueToken(keys, USER, NOW);
     expect(token).toMatch(/^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
@@ -76,6 +93,7 @@ describe('session tokens', () => {
       issuedAt: NOW,
       expiresAt: NOW + SESSION_IDLE_SECONDS,
       byCode: false,
+      byProvider: false,
     });
     expect(verifyToken(keys, token, NOW + 100)).toEqual({ claims });
     expect(verifyToken(keys, token, NOW + SESSION_IDLE_SECONDS)).toEqual({ problem: 'Expired' });

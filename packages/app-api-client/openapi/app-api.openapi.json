@@ -25906,9 +25906,21 @@
                             { "enum": ["user"], "type": "string" }
                           ]
                         },
+                        "localLogin": {
+                          "description": "Whether the password and the code take this user here: the local login is on, or the user holds the first admin's break-glass (iteration 20b); the web offers a password only then.",
+                          "type": "boolean"
+                        },
                         "mustChangePassword": {
                           "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
                           "type": "boolean"
+                        },
+                        "signedInWith": {
+                          "anyOf": [
+                            { "enum": ["password"], "type": "string" },
+                            { "enum": ["code"], "type": "string" },
+                            { "enum": ["provider"], "type": "string" }
+                          ],
+                          "description": "How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue."
                         }
                       },
                       "required": [
@@ -25919,7 +25931,9 @@
                         "currentPasswordRequired",
                         "displayName",
                         "level",
-                        "mustChangePassword"
+                        "mustChangePassword",
+                        "signedInWith",
+                        "localLogin"
                       ],
                       "type": "object"
                     }
@@ -26036,9 +26050,21 @@
                             { "enum": ["user"], "type": "string" }
                           ]
                         },
+                        "localLogin": {
+                          "description": "Whether the password and the code take this user here: the local login is on, or the user holds the first admin's break-glass (iteration 20b); the web offers a password only then.",
+                          "type": "boolean"
+                        },
                         "mustChangePassword": {
                           "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
                           "type": "boolean"
+                        },
+                        "signedInWith": {
+                          "anyOf": [
+                            { "enum": ["password"], "type": "string" },
+                            { "enum": ["code"], "type": "string" },
+                            { "enum": ["provider"], "type": "string" }
+                          ],
+                          "description": "How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue."
                         }
                       },
                       "required": [
@@ -26049,7 +26075,9 @@
                         "currentPasswordRequired",
                         "displayName",
                         "level",
-                        "mustChangePassword"
+                        "mustChangePassword",
+                        "signedInWith",
+                        "localLogin"
                       ],
                       "type": "object"
                     }
@@ -26381,9 +26409,21 @@
                             { "enum": ["user"], "type": "string" }
                           ]
                         },
+                        "localLogin": {
+                          "description": "Whether the password and the code take this user here: the local login is on, or the user holds the first admin's break-glass (iteration 20b); the web offers a password only then.",
+                          "type": "boolean"
+                        },
                         "mustChangePassword": {
                           "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
                           "type": "boolean"
+                        },
+                        "signedInWith": {
+                          "anyOf": [
+                            { "enum": ["password"], "type": "string" },
+                            { "enum": ["code"], "type": "string" },
+                            { "enum": ["provider"], "type": "string" }
+                          ],
+                          "description": "How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue."
                         }
                       },
                       "required": [
@@ -26394,7 +26434,9 @@
                         "currentPasswordRequired",
                         "displayName",
                         "level",
-                        "mustChangePassword"
+                        "mustChangePassword",
+                        "signedInWith",
+                        "localLogin"
                       ],
                       "type": "object"
                     }
@@ -26632,9 +26674,302 @@
         "x-access": { "public": true }
       }
     },
+    "/api/session/oidc/attempts": {
+      "get": {
+        "description": "For admins: the identities refused under provisioning none in the last hour, the latest first, with the claims of their verified tokens, to link to a user or to create a user from; a linked identity leaves the list.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "description": "The latest first.",
+                      "items": {
+                        "description": "A sign-in through the provider by an identity that no user holds, kept for an hour for an admin to link to a user or to create a user from (decision 10.6).",
+                        "properties": {
+                          "at": {
+                            "description": "When the identity last tried.",
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "email": {
+                            "description": "The address the token named, as it gave it.",
+                            "type": "string"
+                          },
+                          "emailVerified": { "type": "boolean" },
+                          "issuer": { "type": "string" },
+                          "name": { "type": "string" },
+                          "subject": { "type": "string" }
+                        },
+                        "required": ["issuer", "subject", "at"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["items"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The sign-ins by identities that no user holds",
+        "tags": ["session"],
+        "x-access": { "level": "admin" }
+      }
+    },
+    "/api/session/oidc/callback": {
+      "get": {
+        "description": "Exchanges the code for the ID token, verifies it (the issuer, the audience, the nonce, the signature, the expiry), finds the user by the identity, and issues the session cookie with a redirect to the route the sign-in started from. A GET, as the provider's redirect with response_mode=query is, on which alone the SameSite=Lax state cookie travels; its effects are bound to the one-time signed state, the nonce, and the PKCE verifier, so a replayed or forged request does nothing. Without a user for the identity, or with a disabled user, or on any failure, redirects to the sign-in screen with ?sso=unlinked, disabled, or failed; an unknown identity is kept for an admin (provisioning none), or made a user (user, disabled). A state is spent by its first callback; a hundred callbacks per client address in fifteen minutes (429), counted once the state cookie and the query's state agree, so that a forged request charges nobody. Without a provider 404.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": { "maxLength": 4096, "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": { "maxLength": 1024, "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": { "maxLength": 256, "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "error_description",
+            "required": false,
+            "schema": { "maxLength": 2048, "type": "string" }
+          }
+        ],
+        "responses": {
+          "303": { "description": "Default Response" },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The return from the provider",
+        "tags": ["session"],
+        "x-access": { "public": true }
+      }
+    },
+    "/api/session/oidc/start": {
+      "get": {
+        "description": "Sends the browser to the OpenID Connect provider (the authorization code flow with PKCE) and keeps the state, the nonce, the verifier, and the route to return to in a signed SameSite=Lax cookie under the callback for ten minutes. A hundred starts per client address in fifteen minutes (429); without a provider 404; a provider that cannot be reached, 503.",
+        "parameters": [
+          {
+            "description": "The hash route of the web to return to, such as #/models/<id>; the library without it.",
+            "in": "query",
+            "name": "return",
+            "required": false,
+            "schema": { "maxLength": 2048, "type": "string" }
+          }
+        ],
+        "responses": {
+          "303": { "description": "Default Response" },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Start a sign-in through the provider",
+        "tags": ["session"],
+        "x-access": { "public": true }
+      }
+    },
     "/api/session/password": {
       "post": {
-        "description": "Needs the current password when the user has one, unless the session began with a one-time code, which proves the address as a reset link by mail would: a user who forgot the password, or never got a given one, signs in by code and sets a new one; a user who signs in by code only sets a first one (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token.",
+        "description": "Needs the current password when the user has one, unless the session began with a one-time code, which proves the address as a reset link by mail would: a user who forgot the password, or never got a given one, signs in by code and sets a new one; a user who signs in by code only sets a first one (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token. Refused with 403 LocalLoginOff for a user whom the password does not take: the local login off and the user not the first admin's break-glass (iteration 20b).",
         "requestBody": {
           "content": {
             "application/json": {
@@ -26701,9 +27036,21 @@
                             { "enum": ["user"], "type": "string" }
                           ]
                         },
+                        "localLogin": {
+                          "description": "Whether the password and the code take this user here: the local login is on, or the user holds the first admin's break-glass (iteration 20b); the web offers a password only then.",
+                          "type": "boolean"
+                        },
                         "mustChangePassword": {
                           "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
                           "type": "boolean"
+                        },
+                        "signedInWith": {
+                          "anyOf": [
+                            { "enum": ["password"], "type": "string" },
+                            { "enum": ["code"], "type": "string" },
+                            { "enum": ["provider"], "type": "string" }
+                          ],
+                          "description": "How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue."
                         }
                       },
                       "required": [
@@ -26714,7 +27061,9 @@
                         "currentPasswordRequired",
                         "displayName",
                         "level",
-                        "mustChangePassword"
+                        "mustChangePassword",
+                        "signedInWith",
+                        "localLogin"
                       ],
                       "type": "object"
                     }
@@ -26754,6 +27103,33 @@
             "description": "Default Response"
           },
           "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -31213,12 +31589,12 @@
         "x-access": { "signedIn": true }
       },
       "post": {
-        "description": "For admins. The address is stored in lower case and must be free among the users that are not deleted (409 EmailTaken); it is unverified until a code sent to it is entered (ADR-0017). The password is given within the policy, generated by the server and answered once (generatePassword), or none: such a user signs in by code. A user with a password must change it at the first login unless mustChangePassword is false. Without mail, no user is created (503 MailUnavailable): the address could not be verified.",
+        "description": "For admins. The address is stored in lower case and must be free among the users that are not deleted (409 EmailTaken); it is unverified until a code sent to it is entered (ADR-0017). The password is given within the policy, generated by the server and answered once (generatePassword), or none: such a user signs in by code. A user with a password must change it at the first login unless mustChangePassword is false. An identity (the configured provider's issuer, 400 UnknownIssuer otherwise; free among the users that are not deleted, 409 IdentityTaken otherwise) is linked in the same change, and its sign-in attempt leaves the list; the address is verified at once when that attempt's ID token said email_verified for this very address. Without mail, a user is created only with an identity (503 MailUnavailable otherwise): the address could not be verified.",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "description": "A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017).",
+                "description": "A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017), or through the provider with an identity linked in the same change (iteration 20b, from a sign-in attempt, whose verified ID token vouches for the address when it is the one the token named).",
                 "properties": {
                   "displayName": { "maxLength": 256, "minLength": 1, "type": "string" },
                   "email": {
@@ -31231,6 +31607,25 @@
                   "generatePassword": {
                     "description": "Generate the password on the server and answer it once, instead of a given one.",
                     "type": "boolean"
+                  },
+                  "identity": {
+                    "description": "An identity to link to the user; unique among the users that are not deleted.",
+                    "properties": {
+                      "issuer": {
+                        "description": "The issuer, as its ID tokens name it: an https URL without query or fragment, and the configured one when a provider is configured (400 UnknownIssuer otherwise); http only where WEBARCHI_OIDC_ALLOW_HTTP is set.",
+                        "maxLength": 512,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "subject": {
+                        "description": "The subject at the issuer.",
+                        "maxLength": 512,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": ["issuer", "subject"],
+                    "type": "object"
                   },
                   "level": {
                     "anyOf": [
@@ -31256,7 +31651,7 @@
               }
             }
           },
-          "description": "A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017).",
+          "description": "A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017), or through the provider with an identity linked in the same change (iteration 20b, from a sign-in attempt, whose verified ID token vouches for the address when it is the one the token named).",
           "required": true
         },
         "responses": {

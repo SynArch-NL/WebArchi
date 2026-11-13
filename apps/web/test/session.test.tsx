@@ -13,6 +13,7 @@ import { App } from '../src/App.tsx';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { ADMIN_CODE, ADMIN_PASSWORD, session } from './fixtures/session.ts';
+import { providerMethods, providerOnlyMethods } from './fixtures/sso.ts';
 import { refused } from './mocks/handlers.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 
@@ -299,5 +300,139 @@ describe('the session', () => {
       expect(screen.queryByRole('heading', { name: 'Change Password' })).toBeNull();
     });
     expect(screen.getByRole('heading', { name: 'Models' })).toBeDefined();
+  });
+});
+
+describe('the sign-in through the provider (iteration 20b)', () => {
+  const withProvider = (offered = providerMethods) => {
+    server.use(http.get('*/api/session/methods', () => HttpResponse.json(offered)));
+  };
+
+  it('offers the provider beside the password and the code, with the route kept in its link', async () => {
+    window.location.hash = `#/models/${fixtures.MODEL_ID}`;
+    withoutSession();
+    withProvider();
+    gate();
+    const link = await screen.findByRole('link', { name: 'Sign in with Mock provider' });
+    expect(link.getAttribute('href')).toBe(
+      `/api/session/oidc/start?return=${encodeURIComponent(`#/models/${fixtures.MODEL_ID}`)}`,
+    );
+    expect(screen.getByLabelText('Password')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'E-mail Me a Code Instead' })).toBeDefined();
+  });
+
+  it('says why a sign-in through the provider returned, once, and cleans the route', async () => {
+    window.location.hash = '#/?sso=unlinked';
+    withoutSession();
+    withProvider();
+    gate();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Your Mock provider account is not linked to a user here yet. An administrator can link it: your attempt is in their list.',
+    );
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/');
+    });
+    expect(
+      screen.getByRole('link', { name: 'Sign in with Mock provider' }).getAttribute('href'),
+    ).toBe('/api/session/oidc/start?return=%23%2F');
+  });
+
+  it('offers the provider alone when the local login is off, with the password behind the break-glass', async () => {
+    withoutSession();
+    withProvider(providerOnlyMethods);
+    server.use(
+      http.post('*/api/session', () =>
+        refused(403, 'LocalLoginOff', 'The password and code logins are off'),
+      ),
+    );
+    gate();
+    await screen.findByRole('link', { name: 'Sign in with Mock provider' });
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with a password instead' }));
+    expect(screen.getByLabelText('Password')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'E-mail Me a Code Instead' })).toBeNull();
+    signInAs('someone@example.org', 'a password');
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Signing in with a password or a code is off here. Use Mock provider.',
+    );
+  });
+
+  it('says when the ways to sign in cannot be read, and offers to try again', async () => {
+    withoutSession();
+    let failures = 0;
+    server.use(
+      http.get('*/api/session/methods', () => {
+        failures += 1;
+        return failures === 1
+          ? refused(503, 'Unavailable', 'The app-api is starting')
+          : HttpResponse.json(providerMethods);
+      }),
+    );
+    gate();
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'The ways to sign in could not be read: The app-api is starting',
+    );
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('link', { name: 'Sign in with Mock provider' });
+    expect(screen.getByLabelText('Password')).toBeDefined();
+  });
+
+  it('hides the code where no mail is sent', async () => {
+    withoutSession();
+    withProvider({ ...providerMethods, code: false, provider: null });
+    gate();
+    await screen.findByRole('heading', { name: 'Sign in' });
+    expect(screen.queryByRole('button', { name: 'E-mail Me a Code Instead' })).toBeNull();
+    expect(screen.getByText('Sign in with your e-mail address and your password.')).toBeDefined();
+    expect(screen.queryByRole('link', { name: /Sign in with/ })).toBeNull();
+  });
+
+  it('says in the menu that the session came through the provider, and offers no password to a user without one', async () => {
+    withProvider();
+    server.use(
+      http.get('*/api/session', () =>
+        HttpResponse.json({
+          ...session,
+          user: {
+            ...session.user,
+            hasPassword: false,
+            currentPasswordRequired: false,
+            level: 'user',
+            signedInWith: 'provider',
+          },
+        }),
+      ),
+    );
+    gate();
+    fireEvent.click(await screen.findByRole('button', { name: 'Signed in as Administrator' }));
+    const menu = screen.getByRole('menu', { name: 'Signed in as Administrator' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Signed in through Mock provider', 'Sign Out Everywhere', 'Sign Out']);
+    expect(
+      within(menu)
+        .getByRole('menuitem', { name: 'Signed in through Mock provider' })
+        .getAttribute('aria-disabled'),
+    ).toBe('true');
+  });
+
+  it('offers no password where the session says the local login does not take the user', async () => {
+    withProvider(providerOnlyMethods);
+    server.use(
+      http.get('*/api/session', () =>
+        HttpResponse.json({ ...session, user: { ...session.user, localLogin: false } }),
+      ),
+    );
+    gate();
+    fireEvent.click(await screen.findByRole('button', { name: 'Signed in as Administrator' }));
+    const menu = screen.getByRole('menu', { name: 'Signed in as Administrator' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Users...', 'Sign Out Everywhere', 'Sign Out']);
   });
 });
