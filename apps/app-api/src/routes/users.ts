@@ -489,7 +489,7 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
         const attempt =
           identity === undefined
             ? undefined
-            : deps.attempts?.peek(identity.issuer, identity.subject);
+            : deps.attempts?.peek(identity.issuer, identity.subject, Math.floor(Date.now() / 1000));
         const emailVerified =
           attempt?.emailVerified === true && attempt.email?.toLowerCase() === email;
         const user = await deps.store.createUser(

@@ -638,10 +638,16 @@ describe('the external identities of a user (iteration 20b, workset O1)', () => 
       { issuer: ISSUER, subject: 'sub-di', email: 'di@example.org', emailVerified: false },
       nowSeconds,
     );
+    // An attempt past its hour, as a screen kept open would still show it, vouches for nothing.
+    access.attempts.record(
+      { issuer: ISSUER, subject: 'sub-ex', email: 'ex@example.org', emailVerified: true },
+      nowSeconds - 60 * 60 - 1,
+    );
     for (const [email, subject] of [
       ['bo@example.org', 'sub-bo'],
       ['cy-elsewhere@example.org', 'sub-cy'],
       ['di@example.org', 'sub-di'],
+      ['ex@example.org', 'sub-ex'],
     ]) {
       const plain = await create({
         email,
