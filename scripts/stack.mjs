@@ -283,6 +283,14 @@ async function up() {
     env.WEBARCHI_CA_FINGERPRINT = fingerprint;
   }
   compose(['up', '--build', '--detach', '--wait', '--remove-orphans'], env);
+  if (stackName === 'preview') {
+    // A Compose secret from the environment (the mail's and the provider's client secrets) is
+    // copied into the app-api's container when it is created and never changes afterwards, and
+    // `up` recreates the container only when its image or configuration changed: a rotated secret
+    // in .cache/ would otherwise stay unread on an unchanged checkout. The app-api alone, without
+    // its dependencies; the web reaches it by name again within its resolver's ten seconds.
+    compose(['up', '--detach', '--wait', '--no-deps', '--force-recreate', 'app-api'], env);
+  }
   // The installation ran (compose fails otherwise), so a profile asked for is kept from now on.
   if (source === 'flag') {
     keepProfile({ cacheDir: CACHE_DIR, stackName, profile });

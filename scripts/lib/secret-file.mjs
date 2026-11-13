@@ -21,6 +21,28 @@ export function refuseOpenSecretFile(file, { platform = process.platform, stat =
   }
 }
 
+/**
+ * Parses a `KEY=VALUE` file: `#` comments and blank lines ignored, a value optionally in quotes,
+ * only the `known` keys, each once, so that a typo does not pass as an absent optional value.
+ * `what` names the file in the errors ("mail credentials").
+ */
+export function parseKeyValueFile(text, known, what) {
+  const values = {};
+  text.split(/\r?\n/).forEach((line, index) => {
+    const trimmed = line.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) {
+      return;
+    }
+    const match = /^([A-Z_]+)=(.*)$/.exec(trimmed);
+    if (match === null || !known.includes(match[1])) {
+      throw new Error(`line ${index + 1} of the ${what} is no KEY=VALUE of ${known.join(', ')}`);
+    }
+    refuseRepeatedKey(values, match[1], index + 1, what);
+    values[match[1]] = match[2].trim().replace(/^(['"])(.*)\1$/, '$2');
+  });
+  return values;
+}
+
 /** Refuses a key that a KEY=VALUE file has given before. */
 export function refuseRepeatedKey(values, key, line, what) {
   if (Object.hasOwn(values, key)) {

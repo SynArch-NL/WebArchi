@@ -11,7 +11,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { refuseOpenSecretFile, refuseRepeatedKey } from './secret-file.mjs';
+import { parseKeyValueFile, refuseOpenSecretFile } from './secret-file.mjs';
 
 /** The variables of the compose file that the file fills. */
 export const PREVIEW_OIDC_VARIABLES = Object.freeze({
@@ -27,27 +27,9 @@ export function oidcCredentialsFile(cacheDir) {
   return join(cacheDir, 'preview-oidc-credentials');
 }
 
-/**
- * Parses the file: `KEY=VALUE` lines, `#` comments and blank lines ignored, a value optionally in
- * quotes. Unknown keys are refused, so that a typo does not pass as an absent optional value.
- */
+/** Parses the file (`KEY=VALUE` lines, the known keys each once; scripts/lib/secret-file.mjs). */
 export function parseOidcCredentials(text) {
-  const values = {};
-  text.split(/\r?\n/).forEach((line, index) => {
-    const trimmed = line.trim();
-    if (trimmed === '' || trimmed.startsWith('#')) {
-      return;
-    }
-    const match = /^([A-Z_]+)=(.*)$/.exec(trimmed);
-    if (match === null || !KNOWN.includes(match[1])) {
-      throw new Error(
-        `line ${index + 1} of the single sign-on credentials is no KEY=VALUE of ${KNOWN.join(', ')}`,
-      );
-    }
-    refuseRepeatedKey(values, match[1], index + 1, 'single sign-on credentials');
-    values[match[1]] = match[2].trim().replace(/^(['"])(.*)\1$/, '$2');
-  });
-  return values;
+  return parseKeyValueFile(text, KNOWN, 'single sign-on credentials');
 }
 
 /** An issuer as the app-api takes it: https, without query or fragment. */
