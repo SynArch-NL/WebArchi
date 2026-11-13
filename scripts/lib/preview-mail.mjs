@@ -6,8 +6,10 @@
 // the app registration, and MAIL_FROM, the mailbox that sends; decision 9.8), or an SMTP relay
 // (SMTP_URL, SMTP_USER, SMTP_PASSWORD, MAIL_FROM). Without a transport the preview starts, and the
 // sign-in by code and the verification of new addresses answer 503 MailUnavailable. PUBLIC_WEB_URL,
-// optional, is the web's address that the mail names: https://<name>:5273 by default, and
-// https://<name> once Caddy on the host serves the name on 443 (infra/docker/README.md, "The web").
+// optional, is the web's address that the mail names and that the provider's callback is under
+// (iteration 20b): https://<name>:5273 by default, and https://<name> once Caddy on the host serves
+// the name on 443 (infra/docker/README.md, "The web"); the preview's address, set whether or not
+// there is a transport.
 // The smoke
 // stack has its own fixed values in its compose file (Mailpit) and needs no file.
 
@@ -173,7 +175,8 @@ export function previewMailEnv({ cacheDir, webName, required }) {
     [PREVIEW_MAIL_VARIABLES.graphClientId]: graph ? clientId : '',
     [PREVIEW_MAIL_VARIABLES.graphClientSecret]: graph ? clientSecret : '',
     [PREVIEW_MAIL_VARIABLES.mailFrom]: relay || graph ? mailFrom : '',
+    // The preview's own address, whatever the mail: the provider's callback is under it too.
     [PREVIEW_MAIL_VARIABLES.publicWebUrl]:
-      relay || graph ? publicWebUrl.replace(/\/$/, '') || `https://${webName}:5273` : '',
+      publicWebUrl.replace(/\/$/, '') || (webName === '' ? '' : `https://${webName}:5273`),
   };
 }

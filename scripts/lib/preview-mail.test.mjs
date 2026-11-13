@@ -34,7 +34,7 @@ describe("the preview's mail credentials (ADR-0017)", () => {
     expect(() => env()).toThrow(/no ADMIN_EMAIL/);
   });
 
-  it('takes the admin address alone: no relay, no mail variables', () => {
+  it("takes the admin address alone: no relay, no mail variables, the web's address still", () => {
     write('# the first admin\nADMIN_EMAIL=Office@Example.org\n');
     expect(env()).toEqual({
       WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'office@example.org',
@@ -45,8 +45,13 @@ describe("the preview's mail credentials (ADR-0017)", () => {
       WEBARCHI_MAIL_GRAPH_CLIENT_ID: '',
       WEBARCHI_MAIL_GRAPH_CLIENT_SECRET: '',
       WEBARCHI_MAIL_FROM: '',
-      WEBARCHI_PUBLIC_WEB_URL: '',
+      // The preview's address, whatever the mail (iteration 20b: the provider's callback).
+      WEBARCHI_PUBLIC_WEB_URL: 'https://preview.example.org:5273',
     });
+    // Without a name (an action that does not start the stack, no settings) nothing is made up.
+    expect(
+      previewMailEnv({ cacheDir: dir, webName: '', required: false }).WEBARCHI_PUBLIC_WEB_URL,
+    ).toBe('');
   });
 
   it('takes a complete relay, with the password as a secret and the web as the address the mail names', () => {
@@ -93,6 +98,9 @@ describe("the preview's mail credentials (ADR-0017)", () => {
     write(graph);
     expect(env().WEBARCHI_PUBLIC_WEB_URL).toBe('https://preview.example.org:5273');
     write(`${graph}PUBLIC_WEB_URL=https://preview.example.org/\n`);
+    expect(env().WEBARCHI_PUBLIC_WEB_URL).toBe('https://preview.example.org');
+    // The same without a transport: the address is the preview's, not the mail's.
+    write('ADMIN_EMAIL=a@b.nl\nPUBLIC_WEB_URL=https://preview.example.org\n');
     expect(env().WEBARCHI_PUBLIC_WEB_URL).toBe('https://preview.example.org');
     write(`${graph}PUBLIC_WEB_URL=http://preview.example.org\n`);
     expect(() => env()).toThrow(/PUBLIC_WEB_URL/);
