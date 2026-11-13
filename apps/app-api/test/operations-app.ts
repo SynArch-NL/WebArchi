@@ -187,10 +187,19 @@ export async function operationsApp(
           const keys = randomSessionKeys();
           const cookieName = 'webarchi_session_test';
           const cookieSecure = accessOption.cookieSecure ?? true;
+          const methods = {
+            localLogin: accessOption.localLogin ?? true,
+            provider:
+              accessOption.provider === undefined
+                ? undefined
+                : { name: accessOption.provider.name },
+            breakGlassEmail: accessOption.breakGlassEmail,
+          };
           const authentication = createAuthentication({
             store: accessStore,
             keys,
             cookie: { name: cookieName, secure: cookieSecure },
+            methods,
             ...(accessOption.nowSeconds === undefined ? {} : { now: accessOption.nowSeconds }),
           });
           return {
@@ -202,14 +211,7 @@ export async function operationsApp(
             cookieName,
             cookieSecure,
             nowSeconds: accessOption.nowSeconds,
-            methods: {
-              localLogin: accessOption.localLogin ?? true,
-              provider:
-                accessOption.provider === undefined
-                  ? undefined
-                  : { name: accessOption.provider.name },
-              breakGlassEmail: accessOption.breakGlassEmail,
-            },
+            methods,
             issuer: accessOption.provider?.issuer ?? accessOption.oidc?.issuer,
             allowHttp: accessOption.provider?.allowHttp ?? accessOption.oidc !== undefined,
             attempts: createAttemptStore(),

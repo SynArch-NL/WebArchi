@@ -993,17 +993,25 @@ describe('the ways to sign in (iteration 20b, workset O1)', () => {
         },
       });
       expect(created.statusCode).toBe(201);
+      // A second admin with a password that must change, as a provider sign-in finds it: the
+      // password takes nobody but the first admin here, so the change binds nothing, and the
+      // user is not held before a dialog whose only way out is refused.
       const second = await app.inject({
         method: 'POST',
         url: '/api/users',
         headers: { authorization: `Bearer ${token}` },
-        payload: { email: 'second-admin@example.org', displayName: 'Second', level: 'admin' },
+        payload: {
+          email: 'second-admin@example.org',
+          displayName: 'Second',
+          level: 'admin',
+          password: 'a password that must change',
+        },
       });
       expect(second.statusCode).toBe(201);
       const secondId = second.json<{ user: { id: string } }>().user.id;
       const minted = issueToken(
         access.keys,
-        { userId: secondId, credentialVersion: 0 },
+        { userId: secondId, credentialVersion: 0, byProvider: true },
         Math.floor(Date.now() / 1000),
       ).token;
       const secondSession = await app.inject({
@@ -1012,7 +1020,15 @@ describe('the ways to sign in (iteration 20b, workset O1)', () => {
         headers: { authorization: `Bearer ${minted}` },
       });
       expect(secondSession.statusCode).toBe(200);
-      expect(secondSession.json()).toMatchObject({ user: { level: 'admin', localLogin: false } });
+      expect(secondSession.json()).toMatchObject({
+        user: { level: 'admin', localLogin: false, mustChangePassword: false, hasPassword: true },
+      });
+      const models = await app.inject({
+        method: 'GET',
+        url: '/api/models',
+        headers: { authorization: `Bearer ${minted}` },
+      });
+      expect(models.statusCode).toBe(200);
       const change = await app.inject({
         method: 'POST',
         url: '/api/session/password',

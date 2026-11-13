@@ -9,6 +9,12 @@ import { Type, type Static } from 'typebox';
 
 import { SESSION_HEADER, type Authentication } from '../access/authentication.ts';
 import {
+  breakGlassHolds as breakGlassHeld,
+  localLoginOf as localLoginOfUser,
+  localLoginTakes as takesLocally,
+  type SignInMethodsConfig,
+} from '../access/local-login.ts';
+import {
   DUMMY_HASH,
   PASSWORD_PROBLEM_MESSAGES,
   checkPassword,
@@ -151,15 +157,7 @@ export interface SessionRouteDependencies {
   readonly methods: SignInMethodsConfig;
 }
 
-export interface SignInMethodsConfig {
-  readonly localLogin: boolean;
-  readonly provider: { readonly name: string } | undefined;
-  /**
-   * The first admin's address (`WEBARCHI_BOOTSTRAP_ADMIN_EMAIL`), which signs in locally also
-   * when the local login is off: the break-glass (decision 10.2).
-   */
-  readonly breakGlassEmail: string | undefined;
-}
+export type { SignInMethodsConfig } from '../access/local-login.ts';
 
 export const SignInMethods = Type.Object(
   {
@@ -215,23 +213,12 @@ function canSignIn(user: User | undefined): user is User & { readonly email: str
 
 export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDependencies): void {
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
-  /**
-   * Whether the local login takes the address (decision 10.2): everyone's when it is on, the
-   * first admin's when it is off. Decided on the address alone, before any lookup, so that the
-   * refusal tells nothing of who exists.
-   */
-  const localLoginTakes = (email: string): boolean =>
-    deps.methods.localLogin || email === deps.methods.breakGlassEmail?.toLowerCase();
-  /**
-   * With the local login off, the break-glass holds for the first admin's address only while an
-   * enabled admin holds it: the bootstrap leaves the address on a user it did not make an admin,
-   * and an admin can demote the account, after which the address opens no door.
-   */
-  const breakGlassHolds = (found: User | undefined): boolean =>
-    deps.methods.localLogin || (found !== undefined && found.enabled && found.level === 'admin');
-  /** Whether the password and the code take this user: the session says so (iteration 20b). */
-  const localLoginOf = (user: User): boolean =>
-    localLoginTakes(user.email?.toLowerCase() ?? '') && breakGlassHolds(user);
+  // The local login's reach (decision 10.2; access/local-login.ts): decided on the address alone
+  // before any lookup, so that a refusal tells nothing of who exists; the break-glass held by an
+  // enabled admin alone; and per user, which the session answers (iteration 20b).
+  const localLoginTakes = (email: string): boolean => takesLocally(deps.methods, email);
+  const breakGlassHolds = (found: User | undefined): boolean => breakGlassHeld(deps.methods, found);
+  const localLoginOf = (user: User): boolean => localLoginOfUser(deps.methods, user);
   const localLoginOff = (request: FastifyRequest, reply: FastifyReply) =>
     reply
       .code(403)
