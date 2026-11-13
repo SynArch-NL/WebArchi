@@ -201,7 +201,12 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
   ) => {
     const { token, claims } = issueToken(
       deps.keys,
-      { userId: user.id, credentialVersion: user.credentialVersion, byCode: false },
+      {
+        userId: user.id,
+        credentialVersion: user.credentialVersion,
+        byCode: false,
+        byProvider: true,
+      },
       now(),
     );
     deps.authentication.grant(reply, claims, token);

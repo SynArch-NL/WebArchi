@@ -13,9 +13,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../src/App.tsx';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import { MILA_ID } from './fixtures/access.ts';
+import { ISSUER, providerMethods } from './fixtures/sso.ts';
 import { session } from './fixtures/session.ts';
 import { milaRecord } from './fixtures/users.ts';
-import { GENERATED_PASSWORD } from './mocks/adminHandlers.ts';
+import { CREATED_ID, GENERATED_PASSWORD } from './mocks/adminHandlers.ts';
 import { refused } from './mocks/handlers.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 
@@ -341,5 +342,132 @@ describe('the administration of users', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Clean Up Grants' }));
     await screen.findByText('Orphan grants removed: 2.');
+  }, 30_000);
+});
+
+describe('the identities and the sign-in attempts (iteration 20b)', () => {
+  const withProvider = () => {
+    server.use(http.get('*/api/session/methods', () => HttpResponse.json(providerMethods)));
+  };
+
+  it('shows no identities and no attempts without a provider', async () => {
+    await openAdmin();
+    expect(screen.queryByRole('button', { name: 'Identities of Mila Jansen' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Sign-in attempts' })).toBeNull();
+  });
+
+  it('lists the identities of a user and unlinks one', async () => {
+    withProvider();
+    const unlinked: string[] = [];
+    server.use(
+      http.delete('*/api/users/:userId/identities/:index', ({ params }) => {
+        unlinked.push(`${String(params.userId)}/${String(params.index)}`);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await openAdmin();
+    fireEvent.click(screen.getByRole('button', { name: 'Identities of Mila Jansen' }));
+    const form = dialog('Identities of Mila Jansen');
+    await within(form).findByText('sub-mila');
+    expect(within(form).getByText('Mock provider')).toBeDefined();
+    fireEvent.click(within(form).getByRole('button', { name: 'Unlink sub-mila' }));
+    await waitFor(() => {
+      expect(unlinked).toEqual([`${MILA_ID}/0`]);
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('lists the attempts, links one to a user, and makes a user from another, verified as the claim says', async () => {
+    withProvider();
+    const linked: unknown[] = [];
+    const created: unknown[] = [];
+    server.use(
+      http.post('*/api/users/:userId/identities', async ({ params, request }) => {
+        linked.push({ userId: params.userId, ...((await request.json()) as object) });
+        return HttpResponse.json(
+          {
+            index: 0,
+            iri: `https://synarch.nl/id/user/${String(params.userId)}/identity/0`,
+            issuer: ISSUER,
+            subject: 'sub-bare',
+            linkedAt: '2026-11-12T11:00:00.000Z',
+          },
+          { status: 201 },
+        );
+      }),
+      http.post('*/api/users', async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        created.push(body);
+        return HttpResponse.json(
+          {
+            user: {
+              id: CREATED_ID,
+              iri: `https://synarch.nl/id/user/${CREATED_ID}`,
+              email: String(body.email).toLowerCase(),
+              emailVerified: body.emailVerified === true,
+              displayName: body.displayName,
+              level: body.level,
+              enabled: true,
+              createdAt: '2026-11-12T11:00:00.000Z',
+              createdBy: session.user.iri,
+            },
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    await openAdmin();
+    await screen.findByRole('heading', { level: 2, name: 'Sign-in attempts' });
+    const row = (await screen.findByText('new@example.org (verified)')).closest('tr');
+    expect(
+      row === null
+        ? []
+        : within(row)
+            .getAllByRole('cell')
+            .map((cell) => cell.textContent),
+    ).toContain('New One');
+    // The bare one, without an address, is linked to Mila; a disabled user is not offered.
+    fireEvent.click(screen.getByRole('button', { name: 'Link sub-bare to a user' }));
+    const linkDialog = dialog('Link to User');
+    const choice = within(linkDialog).getByLabelText<HTMLSelectElement>('User');
+    expect([...choice.options].map((option) => option.textContent)).toEqual([
+      'Administrator (admin@webarchi-smoke.test)',
+      'Mila Jansen (mila@example.org)',
+    ]);
+    fireEvent.change(choice, { target: { value: MILA_ID } });
+    fireEvent.click(within(linkDialog).getByRole('button', { name: 'Link' }));
+    await waitFor(() => {
+      expect(linked).toEqual([{ userId: MILA_ID, issuer: ISSUER, subject: 'sub-bare' }]);
+    });
+    await screen.findByText('sub-bare is linked to Mila Jansen.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // A new user from the verified one: prefilled, linked in the same change, verified.
+    fireEvent.click(screen.getByRole('button', { name: 'New user from sub-new' }));
+    const form = dialog('New User from Attempt');
+    expect(within(form).getByLabelText<HTMLInputElement>('E-mail address').value).toBe(
+      'new@example.org',
+    );
+    expect(within(form).getByLabelText<HTMLInputElement>('Name').value).toBe('New One');
+    expect(
+      within(form).getByText(
+        'The user signs in through Mock provider with the account sub-new; the e-mail address counts as verified: yes.',
+      ),
+    ).toBeDefined();
+    fireEvent.click(within(form).getByRole('button', { name: 'Create' }));
+    await waitFor(() => {
+      expect(created).toEqual([
+        {
+          email: 'new@example.org',
+          displayName: 'New One',
+          level: 'user',
+          identity: { issuer: ISSUER, subject: 'sub-new' },
+          emailVerified: true,
+        },
+      ]);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   }, 30_000);
 });

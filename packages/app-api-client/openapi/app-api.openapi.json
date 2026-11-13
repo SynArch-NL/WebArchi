@@ -25909,6 +25909,14 @@
                         "mustChangePassword": {
                           "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
                           "type": "boolean"
+                        },
+                        "signedInWith": {
+                          "anyOf": [
+                            { "enum": ["password"], "type": "string" },
+                            { "enum": ["code"], "type": "string" },
+                            { "enum": ["provider"], "type": "string" }
+                          ],
+                          "description": "How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue."
                         }
                       },
                       "required": [
@@ -25919,7 +25927,8 @@
                         "currentPasswordRequired",
                         "displayName",
                         "level",
-                        "mustChangePassword"
+                        "mustChangePassword",
+                        "signedInWith"
                       ],
                       "type": "object"
                     }
@@ -26039,6 +26048,14 @@
                         "mustChangePassword": {
                           "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
                           "type": "boolean"
+                        },
+                        "signedInWith": {
+                          "anyOf": [
+                            { "enum": ["password"], "type": "string" },
+                            { "enum": ["code"], "type": "string" },
+                            { "enum": ["provider"], "type": "string" }
+                          ],
+                          "description": "How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue."
                         }
                       },
                       "required": [
@@ -26049,7 +26066,8 @@
                         "currentPasswordRequired",
                         "displayName",
                         "level",
-                        "mustChangePassword"
+                        "mustChangePassword",
+                        "signedInWith"
                       ],
                       "type": "object"
                     }
@@ -26384,6 +26402,14 @@
                         "mustChangePassword": {
                           "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
                           "type": "boolean"
+                        },
+                        "signedInWith": {
+                          "anyOf": [
+                            { "enum": ["password"], "type": "string" },
+                            { "enum": ["code"], "type": "string" },
+                            { "enum": ["provider"], "type": "string" }
+                          ],
+                          "description": "How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue."
                         }
                       },
                       "required": [
@@ -26394,7 +26420,8 @@
                         "currentPasswordRequired",
                         "displayName",
                         "level",
-                        "mustChangePassword"
+                        "mustChangePassword",
+                        "signedInWith"
                       ],
                       "type": "object"
                     }
@@ -26997,6 +27024,14 @@
                         "mustChangePassword": {
                           "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
                           "type": "boolean"
+                        },
+                        "signedInWith": {
+                          "anyOf": [
+                            { "enum": ["password"], "type": "string" },
+                            { "enum": ["code"], "type": "string" },
+                            { "enum": ["provider"], "type": "string" }
+                          ],
+                          "description": "How this session began: with the password, with a one-time code, or through the OpenID Connect provider (iteration 20b); kept through every reissue."
                         }
                       },
                       "required": [
@@ -27007,7 +27042,8 @@
                         "currentPasswordRequired",
                         "displayName",
                         "level",
-                        "mustChangePassword"
+                        "mustChangePassword",
+                        "signedInWith"
                       ],
                       "type": "object"
                     }
@@ -31506,12 +31542,12 @@
         "x-access": { "signedIn": true }
       },
       "post": {
-        "description": "For admins. The address is stored in lower case and must be free among the users that are not deleted (409 EmailTaken); it is unverified until a code sent to it is entered (ADR-0017). The password is given within the policy, generated by the server and answered once (generatePassword), or none: such a user signs in by code. A user with a password must change it at the first login unless mustChangePassword is false. Without mail, no user is created (503 MailUnavailable): the address could not be verified.",
+        "description": "For admins. The address is stored in lower case and must be free among the users that are not deleted (409 EmailTaken); it is unverified until a code sent to it is entered (ADR-0017). The password is given within the policy, generated by the server and answered once (generatePassword), or none: such a user signs in by code. A user with a password must change it at the first login unless mustChangePassword is false. An identity (the configured provider's issuer, 400 UnknownIssuer otherwise; free among the users that are not deleted, 409 IdentityTaken otherwise) is linked in the same change, and its sign-in attempt leaves the list; emailVerified marks the address verified at once. Without mail, a user is created only with an identity or a verified address (503 MailUnavailable otherwise): the address could not be verified.",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "description": "A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017).",
+                "description": "A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017), or through the provider with an identity linked in the same change (iteration 20b, from a sign-in attempt).",
                 "properties": {
                   "displayName": { "maxLength": 256, "minLength": 1, "type": "string" },
                   "email": {
@@ -31521,9 +31557,32 @@
                     "pattern": "^[^@\\s]+@[^@\\s]+$",
                     "type": "string"
                   },
+                  "emailVerified": {
+                    "description": "Whether the address counts as verified at once (iteration 20b): for a user made from a sign-in attempt whose ID token said email_verified; the admin's word, not the user's.",
+                    "type": "boolean"
+                  },
                   "generatePassword": {
                     "description": "Generate the password on the server and answer it once, instead of a given one.",
                     "type": "boolean"
+                  },
+                  "identity": {
+                    "description": "An identity to link to the user; unique among the users that are not deleted.",
+                    "properties": {
+                      "issuer": {
+                        "description": "The issuer, as its ID tokens name it: an https URL without query or fragment, and the configured one when a provider is configured (400 UnknownIssuer otherwise); http only where WEBARCHI_OIDC_ALLOW_HTTP is set.",
+                        "maxLength": 512,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "subject": {
+                        "description": "The subject at the issuer.",
+                        "maxLength": 512,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": ["issuer", "subject"],
+                    "type": "object"
                   },
                   "level": {
                     "anyOf": [
@@ -31549,7 +31608,7 @@
               }
             }
           },
-          "description": "A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017).",
+          "description": "A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017), or through the provider with an identity linked in the same change (iteration 20b, from a sign-in attempt).",
           "required": true
         },
         "responses": {

@@ -4,10 +4,13 @@
 // app-api and shown once, or one typed now, with "must change at the first login". A new or changed
 // address is unverified until a code sent to it is entered. The policy and the refusals are the
 // app-api's (EmailTaken, WeakPassword, LastAdmin, OwnAccount); the dialog repeats what it says.
-// Archi has no counterpart; the texts are the web's own.
+// Since iteration 20b a new user can come from a sign-in attempt: the address and the name
+// prefilled from the ID token's claims, the account linked in the same change, and the address
+// verified as the claim gave it. Archi has no counterpart; the texts are the web's own.
 
 import {
   AppApiError,
+  type AttemptRecord,
   type DirectoryEntry,
   type NewUserRequest,
   type UserLevel,
@@ -31,6 +34,10 @@ export interface UserDialogProps {
   readonly user?: DirectoryEntry;
   /** Whether the user edited is the admin themselves: the level and the state are another's to change. */
   readonly self?: boolean;
+  /** A new user from a sign-in attempt (iteration 20b): its account linked, its claims prefilled. */
+  readonly fromAttempt?: AttemptRecord;
+  /** The provider's name on the sign-in screen, for the hint of an attempt. */
+  readonly providerName?: string;
   readonly onClose: () => void;
   /** A created user, with the generated password when the admin gave none. */
   readonly onCreated?: (result: UserWithPassword) => void;
@@ -151,13 +158,20 @@ export function PasswordChoice({
   );
 }
 
-export function UserDialog({ user, self = false, onClose, onCreated }: UserDialogProps) {
+export function UserDialog({
+  user,
+  self = false,
+  fromAttempt,
+  providerName,
+  onClose,
+  onCreated,
+}: UserDialogProps) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   const first = useRef<HTMLInputElement>(null);
   const titleId = useId();
-  const [displayName, setDisplayName] = useState(user?.displayName ?? '');
-  const [email, setEmail] = useState(user?.email ?? '');
+  const [displayName, setDisplayName] = useState(user?.displayName ?? fromAttempt?.name ?? '');
+  const [email, setEmail] = useState(user?.email ?? fromAttempt?.email ?? '');
   const [level, setLevel] = useState<UserLevel>(user?.level ?? 'user');
   const [enabled, setEnabled] = useState(user?.enabled ?? true);
   const [mode, setMode] = useState<PasswordMode>('none');
@@ -179,6 +193,12 @@ export function UserDialog({ user, self = false, onClose, onCreated }: UserDialo
         ...(mode === 'none' ? {} : { mustChangePassword: mustChange }),
         ...(mode === 'typed' ? { password } : {}),
         ...(mode === 'generate' ? { generatePassword: true } : {}),
+        ...(fromAttempt === undefined
+          ? {}
+          : {
+              identity: { issuer: fromAttempt.issuer, subject: fromAttempt.subject },
+              emailVerified: fromAttempt.emailVerified === true,
+            }),
       };
       create.mutate(body, {
         onSuccess: (result) => {
@@ -229,8 +249,24 @@ export function UserDialog({ user, self = false, onClose, onCreated }: UserDialo
         }}
       >
         <h2 id={titleId} className={dialogStyles.title}>
-          {user === undefined ? t('admin.userDialog.newTitle') : t('admin.userDialog.editTitle')}
+          {user !== undefined
+            ? t('admin.userDialog.editTitle')
+            : fromAttempt === undefined
+              ? t('admin.userDialog.newTitle')
+              : t('admin.userDialog.fromAttemptTitle')}
         </h2>
+        {fromAttempt === undefined ? null : (
+          <p className={sessionStyles.hint}>
+            {t('admin.userDialog.fromAttemptHint', {
+              name: providerName ?? t('session.login.providerFallback'),
+              subject: fromAttempt.subject,
+              verified:
+                fromAttempt.emailVerified === true
+                  ? t('admin.userDialog.yes')
+                  : t('admin.userDialog.no'),
+            })}
+          </p>
+        )}
         <label className={sessionStyles.field}>
           <span>{t('admin.userDialog.email')}</span>
           <input

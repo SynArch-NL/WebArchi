@@ -1,8 +1,9 @@
 // The administration of users (ADR-0016, the slice `admin-users`): the users as an admin sees
 // them, one user with the models it owns, and the changes an admin makes, as TanStack queries and
-// mutations over the app-api's user routes. The web decides nothing about who may: the app-api
-// refuses with its messages (`LastAdmin`, `OwnAccount`, `EmailTaken`, `WeakPassword`), which
-// the screen shows as they are (AGENTS.md).
+// mutations over the app-api's user routes; since iteration 20b also the external identities of a
+// user and the sign-in attempts that no user holds, with the link and the unlink. The web decides
+// nothing about who may: the app-api refuses with its messages (`LastAdmin`, `OwnAccount`,
+// `EmailTaken`, `WeakPassword`, `IdentityTaken`), which the screen shows as they are (AGENTS.md).
 
 import {
   useMutation,
@@ -13,7 +14,11 @@ import {
 } from '@tanstack/react-query';
 import {
   expectData,
+  type AttemptList,
   type CleanupResponse,
+  type ExternalIdentityRecord,
+  type IdentityLinkRequest,
+  type IdentityList,
   type NewUserRequest,
   type PasswordSetRequest,
   type UserPatch,
@@ -27,6 +32,8 @@ export const adminKeys = {
   /** Under `users`, as the directory is, so that a changed user makes both stale. */
   users: (includeDeleted: boolean) => ['users', 'admin', includeDeleted] as const,
   user: (userId: string) => ['users', 'admin', 'one', userId] as const,
+  identities: (userId: string) => ['users', 'admin', 'identities', userId] as const,
+  attempts: () => ['users', 'admin', 'attempts'] as const,
 };
 
 /** The users with their level, state, and creation, and the tombstones on request. */
@@ -136,5 +143,70 @@ export function useDeleteUser() {
 export function useCleanupGrants() {
   return useMutation({
     mutationFn: (): Promise<CleanupResponse> => expectData(api.POST('/api/access/cleanup')),
+  });
+}
+
+/** The external identities of a user at the provider (iteration 20b). */
+export const identitiesQuery = (userId: string) =>
+  queryOptions({
+    queryKey: adminKeys.identities(userId),
+    queryFn: ({ signal }): Promise<IdentityList> =>
+      expectData(
+        api.GET('/api/users/{userId}/identities', { params: { path: { userId } }, signal }),
+      ),
+  });
+
+export function useIdentities(userId: string) {
+  return useQuery(identitiesQuery(userId));
+}
+
+/** The sign-ins through the provider that no user holds, kept an hour for an admin. */
+export const attemptsQuery = () =>
+  queryOptions({
+    queryKey: adminKeys.attempts(),
+    queryFn: ({ signal }): Promise<AttemptList> =>
+      expectData(api.GET('/api/session/oidc/attempts', { signal })),
+  });
+
+export function useAttempts(enabled = true) {
+  return useQuery({ ...attemptsQuery(), enabled });
+}
+
+export interface IdentityLink {
+  readonly userId: string;
+  readonly identity: IdentityLinkRequest;
+}
+
+/** Links an identity to a user; its sign-in attempt leaves the list (the app-api takes it). */
+export function useLinkIdentity() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId, identity }: IdentityLink): Promise<ExternalIdentityRecord> =>
+      expectData(
+        api.POST('/api/users/{userId}/identities', {
+          params: { path: { userId } },
+          body: identity,
+        }),
+      ),
+    onSettled: () => changed(client),
+  });
+}
+
+export interface IdentityUnlink {
+  readonly userId: string;
+  readonly index: number;
+}
+
+/** Unlinks an identity; the account no longer signs the user in. */
+export function useUnlinkIdentity() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId, index }: IdentityUnlink) =>
+      expectOk(
+        api.DELETE('/api/users/{userId}/identities/{index}', {
+          params: { path: { userId, index } },
+        }),
+      ),
+    onSettled: () => changed(client),
   });
 }

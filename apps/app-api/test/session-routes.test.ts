@@ -780,7 +780,12 @@ describe('the sign-in by a one-time code and the verification of the address (AD
       true,
     );
     expect(signedIn.json()).toMatchObject({
-      user: { hasPassword: true, currentPasswordRequired: false, mustChangePassword: true },
+      user: {
+        hasPassword: true,
+        currentPasswordRequired: false,
+        mustChangePassword: true,
+        signedInWith: 'code',
+      },
     });
     const token = signedIn.json<{ token: string }>().token;
     const session = await appOf().app.inject({
@@ -788,7 +793,9 @@ describe('the sign-in by a one-time code and the verification of the address (AD
       url: '/api/session',
       headers: { authorization: `Bearer ${token}` },
     });
-    expect(session.json()).toMatchObject({ user: { currentPasswordRequired: false } });
+    expect(session.json()).toMatchObject({
+      user: { currentPasswordRequired: false, signedInWith: 'code' },
+    });
     const blocked = await appOf().app.inject({
       method: 'GET',
       url: '/api/models',
@@ -811,7 +818,9 @@ describe('the sign-in by a one-time code and the verification of the address (AD
       password: 'a password I will remember',
       bearer: true,
     });
-    expect(byPassword.json()).toMatchObject({ user: { currentPasswordRequired: true } });
+    expect(byPassword.json()).toMatchObject({
+      user: { currentPasswordRequired: true, signedInWith: 'password' },
+    });
     const without = await appOf().app.inject({
       method: 'POST',
       url: '/api/session/password',

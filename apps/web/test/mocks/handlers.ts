@@ -7,6 +7,7 @@ import { directory, grants } from '../fixtures/access.ts';
 import * as fixtures from '../fixtures/archisurance.ts';
 import { metamodel } from '../fixtures/metamodel.ts';
 import { ADMIN_CODE, ADMIN_PASSWORD, session } from '../fixtures/session.ts';
+import { methods } from '../fixtures/sso.ts';
 import { validation } from '../fixtures/validation.ts';
 import { adminHandlers } from './adminHandlers.ts';
 
@@ -46,6 +47,8 @@ export const handlers = [
   // its address with one password, or with the code ADMIN_CODE, which every code request "mails"
   // and whose session changes the password without the current one.
   http.get('*/api/session', () => HttpResponse.json(session)),
+  // The ways to sign in (iteration 20b): the local login alone; a test with a provider overrides it.
+  http.get('*/api/session/methods', () => HttpResponse.json(methods)),
   http.post('*/api/session', async ({ request }) => {
     const body = (await request.json()) as { email?: string; password?: string };
     return body.email?.toLowerCase() === session.user.email && body.password === ADMIN_PASSWORD

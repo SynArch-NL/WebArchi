@@ -84,6 +84,14 @@ export const SessionUser = Type.Object({
     description:
       'Every route but the session routes answers 403 PasswordChangeRequired until then.',
   }),
+  signedInWith: Type.Union(
+    [Type.Literal('password'), Type.Literal('code'), Type.Literal('provider')],
+    {
+      description:
+        'How this session began: with the password, with a one-time code, or through the ' +
+        'OpenID Connect provider (iteration 20b); kept through every reissue.',
+    },
+  ),
 });
 
 export const SessionResponse = Type.Object({
@@ -170,11 +178,12 @@ export const SignInMethods = Type.Object(
   },
 );
 
-function toSessionUser(
+export function toSessionUser(
   user: User,
   mustChangePassword: boolean,
   hasPassword: boolean,
   byCode: boolean,
+  byProvider = false,
 ): Static<typeof SessionUser> {
   return {
     id: user.id,
@@ -186,6 +195,7 @@ function toSessionUser(
     displayName: user.displayName,
     level: user.level,
     mustChangePassword,
+    signedInWith: byProvider ? 'provider' : byCode ? 'code' : 'password',
   };
 }
 
@@ -565,6 +575,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           session.mustChangePassword,
           session.hasPassword,
           session.claims.byCode,
+          session.claims.byProvider,
         ),
         expiresAt: new Date(session.claims.expiresAt * 1000).toISOString(),
       });
@@ -642,7 +653,11 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         const at = now();
         const { token, claims } = issueToken(
           deps.keys,
-          { userId: user.id, credentialVersion: user.credentialVersion },
+          {
+            userId: user.id,
+            credentialVersion: user.credentialVersion,
+            byProvider: session.claims.byProvider,
+          },
           at,
         );
         if (session.carrier === 'cookie') {
@@ -650,7 +665,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         }
         request.log.info({ userId: user.id }, 'password changed');
         return await reply.code(200).send({
-          user: toSessionUser(user, false, true, false),
+          user: toSessionUser(user, false, true, false, session.claims.byProvider),
           expiresAt: new Date(claims.expiresAt * 1000).toISOString(),
           ...(session.carrier === 'bearer' ? { token } : {}),
         });

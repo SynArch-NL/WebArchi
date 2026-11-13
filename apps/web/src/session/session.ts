@@ -7,11 +7,64 @@
 // login. The web decides nothing about access itself (AGENTS.md); it shows what the app-api answers.
 
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { AppApiError, expectData, type SessionUser } from '@webarchi/app-api-client';
+import {
+  AppApiError,
+  expectData,
+  type SessionUser,
+  type SignInMethods,
+} from '@webarchi/app-api-client';
 
 import { api } from '../api/queries.ts';
 
 export const SESSION_KEY = ['session'] as const;
+/** Under `session`, so that the end of a session keeps it: the methods do not change with it. */
+export const METHODS_KEY = ['session', 'methods'] as const;
+
+/**
+ * The ways to sign in that this installation offers (iteration 20b): the password, the code, the
+ * provider by its name, and whether the local login is the first admin's break-glass alone. Read
+ * once per page; the web shows what the app-api says and decides nothing (AGENTS.md).
+ */
+export function methodsOptions() {
+  return queryOptions({
+    queryKey: METHODS_KEY,
+    queryFn: ({ signal }): Promise<SignInMethods> =>
+      expectData(api.GET('/api/session/methods', { signal })),
+    staleTime: Infinity,
+  });
+}
+
+/**
+ * Where the provider's button goes: the start route, a plain navigation (the app-api answers a
+ * redirect to the provider and sets the state cookie), with the hash route to return to.
+ */
+export function providerStartHref(returnTo: string): string {
+  return `/api/session/oidc/start?return=${encodeURIComponent(returnTo)}`;
+}
+
+/** Why a sign-in through the provider returned to the login (`#/?sso=…`, the callback's answer). */
+export type SsoReason = 'unlinked' | 'disabled' | 'failed';
+
+export function ssoReasonOf(hash: string): SsoReason | undefined {
+  const query = hash.indexOf('?');
+  if (query < 0) {
+    return undefined;
+  }
+  const reason = new URLSearchParams(hash.slice(query + 1)).get('sso');
+  return reason === 'unlinked' || reason === 'disabled' || reason === 'failed' ? reason : undefined;
+}
+
+/** The hash route without the reason, shown once: the route the provider's button returns to. */
+export function withoutSsoReason(hash: string): string {
+  const query = hash.indexOf('?');
+  if (query < 0) {
+    return hash;
+  }
+  const params = new URLSearchParams(hash.slice(query + 1));
+  params.delete('sso');
+  const rest = params.toString();
+  return hash.slice(0, query) + (rest === '' ? '' : `?${rest}`);
+}
 
 export type SessionState =
   | { readonly kind: 'signedIn'; readonly user: SessionUser }

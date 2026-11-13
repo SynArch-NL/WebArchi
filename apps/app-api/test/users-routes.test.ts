@@ -523,6 +523,24 @@ describe('the user routes of an installation without mail (ADR-0017)', () => {
       expect(created.statusCode).toBe(503);
       expect(created.json()).toMatchObject({ code: 'MailUnavailable' });
       expect(await access.store.userByEmail('nomail@example.org')).toBeUndefined();
+      // A user from a sign-in attempt needs no mail (iteration 20b): the identity signs in, and
+      // the address is verified as the claim gave it.
+      const fromAttempt = await quiet.app.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers,
+        payload: {
+          email: 'attempt@example.org',
+          displayName: 'From an attempt',
+          level: 'user',
+          identity: { issuer: 'https://login.example/tenant/v2.0', subject: 'sub-attempt' },
+          emailVerified: true,
+        },
+      });
+      expect(fromAttempt.statusCode).toBe(201);
+      expect(fromAttempt.json()).toMatchObject({
+        user: { email: 'attempt@example.org', emailVerified: true },
+      });
       const me = await adminIdOf(quiet, headers);
       const moved = await quiet.app.inject({
         method: 'PATCH',
@@ -554,6 +572,65 @@ async function adminIdOf(app: OperationsApp, headers: Record<string, string>): P
 describe('the external identities of a user (iteration 20b, workset O1)', () => {
   const ISSUER = 'https://login.example/tenant/v2.0';
   const SVEN_PASSWORD = 'sven has a long password';
+
+  it('let an admin make a user from a sign-in attempt, with its identity and the address as the claim gave it (O4)', async () => {
+    const { app, access } = appOf();
+    const admin = await tokenOf(ADMIN_EMAIL, ADMIN_PASSWORD);
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    access.attempts.record(
+      { issuer: ISSUER, subject: 'sub-ada', email: 'ada@example.org', emailVerified: true },
+      nowSeconds,
+    );
+    const create = (payload: Record<string, unknown>) =>
+      app.inject({ method: 'POST', url: '/api/users', headers: auth(admin), payload });
+    const created = await create({
+      email: 'Ada@example.org',
+      displayName: 'Ada',
+      level: 'user',
+      identity: { issuer: ISSUER, subject: 'sub-ada' },
+      emailVerified: true,
+    });
+    expect(created.statusCode).toBe(201);
+    const ada = created.json<{ user: UserBody; password?: string }>();
+    expect(ada.password).toBeUndefined();
+    expect(ada.user).toMatchObject({ email: 'ada@example.org', emailVerified: true });
+    const identities = await app.inject({
+      method: 'GET',
+      url: `/api/users/${ada.user.id}/identities`,
+      headers: auth(admin),
+    });
+    expect(identities.json()).toMatchObject({
+      items: [{ index: 0, issuer: ISSUER, subject: 'sub-ada' }],
+    });
+    // The attempt is settled; the identity is taken; an issuer that is none is refused.
+    expect(access.attempts.list(nowSeconds).map((each) => each.subject)).not.toContain('sub-ada');
+    const taken = await create({
+      email: 'ada-again@example.org',
+      displayName: 'Ada again',
+      level: 'user',
+      identity: { issuer: ISSUER, subject: 'sub-ada' },
+    });
+    expect(taken.statusCode).toBe(409);
+    expect(taken.json()).toMatchObject({ code: 'IdentityTaken' });
+    expect(await access.store.userByEmail('ada-again@example.org')).toBeUndefined();
+    const unknown = await create({
+      email: 'ada-ftp@example.org',
+      displayName: 'Ada by ftp',
+      level: 'user',
+      identity: { issuer: 'ftp://login.example', subject: 'sub-ftp' },
+    });
+    expect(unknown.statusCode).toBe(400);
+    expect(unknown.json()).toMatchObject({ code: 'UnknownIssuer' });
+    // Without the claim's word, the address is unverified, as for any new user.
+    const plain = await create({
+      email: 'bo@example.org',
+      displayName: 'Bo',
+      level: 'user',
+      identity: { issuer: ISSUER, subject: 'sub-bo' },
+    });
+    expect(plain.statusCode).toBe(201);
+    expect(plain.json()).toMatchObject({ user: { emailVerified: false } });
+  });
 
   it('let an admin link, list, and unlink identities, which stay unique, and refuse anyone else', async () => {
     const { app } = appOf();

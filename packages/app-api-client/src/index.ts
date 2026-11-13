@@ -91,6 +91,18 @@ export type HealthResponse = GetResponse<'/api/health'>;
 /** The session of the signed-in user, as `GET /api/session` and the login answer it (ADR-0016). */
 export type SessionResponse = GetResponse<'/api/session'>;
 export type SessionUser = SessionResponse['user'];
+/** The ways to sign in that an installation offers, as `GET /api/session/methods` answers them (iteration 20b). */
+export type SignInMethods = GetResponse<'/api/session/methods'>;
+/** The external identities of a user, as an admin lists them (iteration 20b). */
+export type IdentityList = GetResponse<'/api/users/{userId}/identities'>;
+export type ExternalIdentityRecord = IdentityList['items'][number];
+/** An identity to link to a user: the issuer and the subject. */
+export type IdentityLinkRequest = NonNullable<
+  paths['/api/users/{userId}/identities']['post']['requestBody']
+>['content']['application/json'];
+/** The sign-ins through the provider that no user holds, kept for an admin (iteration 20b). */
+export type AttemptList = GetResponse<'/api/session/oidc/attempts'>;
+export type AttemptRecord = AttemptList['items'][number];
 /** The grants on a model, as `GET /api/models/{modelId}/access` answers them (ADR-0016). */
 export type AccessList = GetResponse<'/api/models/{modelId}/access'>;
 export type GrantRecord = AccessList['items'][number];

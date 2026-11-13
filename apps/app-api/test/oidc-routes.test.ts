@@ -174,7 +174,9 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
         headers: { cookie: `webarchi_session_test=${session ?? ''}` },
       });
       expect(me.statusCode).toBe(200);
-      expect(me.json()).toMatchObject({ user: { id: user.id, hasPassword: false } });
+      expect(me.json()).toMatchObject({
+        user: { id: user.id, hasPassword: false, signedInWith: 'provider' },
+      });
       // A route that is not the web's returns to the library.
       const elsewhere = await signInAs(app, { sub: 'sub-jip' }, 'https://evil.example/');
       expect(elsewhere.headers.location).toBe(`${WEB}/#/`);
