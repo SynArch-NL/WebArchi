@@ -357,6 +357,27 @@ describe('the sign-in through the provider (iteration 20b)', () => {
     );
   });
 
+  it('says when the ways to sign in cannot be read, and offers to try again', async () => {
+    withoutSession();
+    let failures = 0;
+    server.use(
+      http.get('*/api/session/methods', () => {
+        failures += 1;
+        return failures === 1
+          ? refused(503, 'Unavailable', 'The app-api is starting')
+          : HttpResponse.json(providerMethods);
+      }),
+    );
+    gate();
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'The ways to sign in could not be read: The app-api is starting',
+    );
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('link', { name: 'Sign in with Mock provider' });
+    expect(screen.getByLabelText('Password')).toBeDefined();
+  });
+
   it('hides the code where no mail is sent', async () => {
     withoutSession();
     withProvider({ ...providerMethods, code: false, provider: null });
@@ -396,5 +417,22 @@ describe('the sign-in through the provider (iteration 20b)', () => {
         .getByRole('menuitem', { name: 'Signed in through Mock provider' })
         .getAttribute('aria-disabled'),
     ).toBe('true');
+  });
+
+  it('offers no password where the session says the local login does not take the user', async () => {
+    withProvider(providerOnlyMethods);
+    server.use(
+      http.get('*/api/session', () =>
+        HttpResponse.json({ ...session, user: { ...session.user, localLogin: false } }),
+      ),
+    );
+    gate();
+    fireEvent.click(await screen.findByRole('button', { name: 'Signed in as Administrator' }));
+    const menu = screen.getByRole('menu', { name: 'Signed in as Administrator' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Users...', 'Sign Out Everywhere', 'Sign Out']);
   });
 });

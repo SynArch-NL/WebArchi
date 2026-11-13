@@ -15,7 +15,7 @@ import { bootstrapAccess } from '../src/access/bootstrap.ts';
 import { hashPassword } from '../src/access/password.ts';
 import { CODE_REQUESTS_PER_ADDRESS } from '../src/access/rate-limit.ts';
 import { SESSION_HEADER } from '../src/access/authentication.ts';
-import { SESSION_IDLE_SECONDS } from '../src/access/session-token.ts';
+import { SESSION_IDLE_SECONDS, issueToken } from '../src/access/session-token.ts';
 import { codeFor, latestCode } from './mail-codes.ts';
 import { BASE_IRI, SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
 
@@ -976,6 +976,9 @@ describe('the ways to sign in (iteration 20b, workset O1)', () => {
         payload: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, bearer: true },
       });
       expect(admin.statusCode).toBe(200);
+      // The session says the local login takes the first admin, and nobody else, an admin
+      // included: the web offers a password only then, and the password change refuses otherwise.
+      expect(admin.json()).toMatchObject({ user: { localLogin: true } });
       const token = admin.json<{ token: string }>().token;
       const created = await app.inject({
         method: 'POST',
@@ -990,6 +993,34 @@ describe('the ways to sign in (iteration 20b, workset O1)', () => {
         },
       });
       expect(created.statusCode).toBe(201);
+      const second = await app.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers: { authorization: `Bearer ${token}` },
+        payload: { email: 'second-admin@example.org', displayName: 'Second', level: 'admin' },
+      });
+      expect(second.statusCode).toBe(201);
+      const secondId = second.json<{ user: { id: string } }>().user.id;
+      const minted = issueToken(
+        access.keys,
+        { userId: secondId, credentialVersion: 0 },
+        Math.floor(Date.now() / 1000),
+      ).token;
+      const secondSession = await app.inject({
+        method: 'GET',
+        url: '/api/session',
+        headers: { authorization: `Bearer ${minted}` },
+      });
+      expect(secondSession.statusCode).toBe(200);
+      expect(secondSession.json()).toMatchObject({ user: { level: 'admin', localLogin: false } });
+      const change = await app.inject({
+        method: 'POST',
+        url: '/api/session/password',
+        headers: { authorization: `Bearer ${minted}` },
+        payload: { newPassword: 'a password nobody can use' },
+      });
+      expect(change.statusCode).toBe(403);
+      expect(change.json()).toMatchObject({ code: 'LocalLoginOff' });
       // Everyone else is refused before any lookup, the same for a stored and an unknown address.
       for (const email of ['sso@example.org', 'nobody@example.org']) {
         const password = await app.inject({

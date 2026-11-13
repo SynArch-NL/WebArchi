@@ -168,8 +168,8 @@ export const attemptsQuery = () =>
       expectData(api.GET('/api/session/oidc/attempts', { signal })),
   });
 
-export function useAttempts(enabled = true) {
-  return useQuery({ ...attemptsQuery(), enabled });
+export function useAttempts() {
+  return useQuery(attemptsQuery());
 }
 
 export interface IdentityLink {

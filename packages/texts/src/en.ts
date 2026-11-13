@@ -1249,7 +1249,7 @@ export const en = {
       newTitle: 'New User',
       fromAttemptTitle: 'New User from Attempt',
       fromAttemptHint:
-        'The user signs in through {{name}} with the account {{subject}}; the e-mail address counts as verified: {{verified}}.',
+        'The user signs in through {{name}} with the account {{subject}}; the e-mail address counts as verified when it is the one the token named: {{verified}}.',
       yes: 'yes',
       no: 'no',
       editTitle: 'Edit User',
@@ -1318,6 +1318,8 @@ export const en = {
       introPassword: 'Sign in with your e-mail address and your password.',
       passwordInstead: 'Sign in with a password instead',
       localLoginOff: 'Signing in with a password or a code is off here. Use {{name}}.',
+      methodsChecking: 'Reading the ways to sign in…',
+      methodsFailed: 'The ways to sign in could not be read: {{message}}',
       sso: {
         unlinked:
           'Your {{name}} account is not linked to a user here yet. An administrator can link it: your attempt is in their list.',

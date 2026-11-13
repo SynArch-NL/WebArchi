@@ -7,15 +7,12 @@ import type { DirectoryEntry } from '@webarchi/app-api-client';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { messageOf } from '../api/queries.ts';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
 import styles from '../library/ModelLibrary.module.css';
 import sessionStyles from '../session/Session.module.css';
 import { useIdentities, useUnlinkIdentity } from './usersApi.ts';
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export function IdentitiesDialog({
   user,

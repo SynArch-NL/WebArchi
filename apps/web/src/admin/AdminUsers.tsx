@@ -15,6 +15,7 @@ import type { AttemptRecord, DirectoryEntry, UserWithPassword } from '@webarchi/
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { messageOf } from '../api/queries.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
@@ -38,10 +39,6 @@ type Dialog =
   | { readonly kind: 'shown'; readonly name: string; readonly password: string }
   | { readonly kind: 'identities'; readonly user: DirectoryEntry }
   | { readonly kind: 'fromAttempt'; readonly attempt: AttemptRecord };
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** The header of the library, for the same place in the app. */
 function Header() {

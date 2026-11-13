@@ -11,13 +11,16 @@
 // the code, or alone when the local login is off (then "Sign in with a password instead" shows the
 // form for the first admin, the break-glass); the code only where mail is sent; and the reason of a
 // sign-in through the provider that returned (`#/?sso=…`), shown once and taken off the route.
+// Until the methods are read nothing is offered, and when they cannot be read the screen says so
+// with "Try again": the web guesses no way to sign in (AGENTS.md).
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AppApiError, type SignInMethods } from '@webarchi/app-api-client';
+import { AppApiError } from '@webarchi/app-api-client';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
+import { messageOf } from '../api/queries.ts';
 import libraryStyles from '../library/ModelLibrary.module.css';
 import {
   methodsOptions,
@@ -62,14 +65,6 @@ function loginMessage(error: unknown, t: TFunction, provider: string): string {
 /** Why the code step shows: the user asked for a code, or the address needs its verification. */
 type CodeReason = 'asked' | 'unverified';
 
-/** The methods when the app-api could not say: the local login, as before iteration 20b. */
-const LOCAL_LOGIN: SignInMethods = {
-  password: true,
-  code: true,
-  provider: null,
-  breakGlass: false,
-};
-
 export function LoginScreen({ ended }: { readonly ended: boolean }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -84,7 +79,7 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
   /** The form shown where the local login is off: the first admin's break-glass. */
   const [passwordForm, setPasswordForm] = useState(false);
   const methods = useQuery(methodsOptions());
-  const offered = methods.data ?? (methods.isError ? LOCAL_LOGIN : undefined);
+  const offered = methods.data;
   // The reason of a sign-in through the provider that returned, read once at the mount.
   const [reason] = useState<SsoReason | undefined>(() => ssoReasonOf(window.location.hash));
   const login = useMutation({
@@ -117,7 +112,7 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
     } else {
       codeField.current?.focus();
     }
-  }, [step, offered]);
+  }, [step, offered, passwordForm]);
 
   const askForCode = (codeReason: CodeReason) => {
     setResent(false);
@@ -149,9 +144,26 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
     return (
       <main className={styles.login}>
         {brand}
-        <p role="status" className={styles.notice}>
-          {t('session.checking')}
-        </p>
+        {methods.isError ? (
+          <div role="alert" className={styles.form}>
+            <p className={styles.error}>
+              {t('session.login.methodsFailed', { message: messageOf(methods.error) })}
+            </p>
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => {
+                void methods.refetch();
+              }}
+            >
+              {t('session.retry')}
+            </button>
+          </div>
+        ) : (
+          <p role="status" className={styles.notice}>
+            {t('session.login.methodsChecking')}
+          </p>
+        )}
       </main>
     );
   }

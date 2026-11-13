@@ -200,7 +200,9 @@ test('makes a user from an attempt, with the address verified as the claim says,
     const dialog = adminPage.getByRole('dialog', { name: 'New User from Attempt' });
     await expect(dialog.getByLabel('E-mail address')).toHaveValue(email);
     await expect(dialog.getByLabel('Name')).toHaveValue(name);
-    await expect(dialog).toContainText('the e-mail address counts as verified: yes');
+    await expect(dialog).toContainText(
+      'the e-mail address counts as verified when it is the one the token named: yes',
+    );
     await dialog.getByRole('button', { name: 'Create' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(attempt).toHaveCount(0);

@@ -449,20 +449,26 @@ describe('the identities and the sign-in attempts (iteration 20b)', () => {
       'new@example.org',
     );
     expect(within(form).getByLabelText<HTMLInputElement>('Name').value).toBe('New One');
-    expect(
-      within(form).getByText(
-        'The user signs in through Mock provider with the account sub-new; the e-mail address counts as verified: yes.',
-      ),
-    ).toBeDefined();
+    const hint = (verified: string) =>
+      `The user signs in through Mock provider with the account sub-new; the e-mail address counts as verified when it is the one the token named: ${verified}.`;
+    expect(within(form).getByText(hint('yes'))).toBeDefined();
+    // Another address than the token named is unverified, as the app-api will have it.
+    fireEvent.change(within(form).getByLabelText('E-mail address'), {
+      target: { value: 'other@example.org' },
+    });
+    expect(within(form).getByText(hint('no'))).toBeDefined();
+    fireEvent.change(within(form).getByLabelText('E-mail address'), {
+      target: { value: 'New@Example.org' },
+    });
+    expect(within(form).getByText(hint('yes'))).toBeDefined();
     fireEvent.click(within(form).getByRole('button', { name: 'Create' }));
     await waitFor(() => {
       expect(created).toEqual([
         {
-          email: 'new@example.org',
+          email: 'New@Example.org',
           displayName: 'New One',
           level: 'user',
           identity: { issuer: ISSUER, subject: 'sub-new' },
-          emailVerified: true,
         },
       ]);
     });

@@ -68,8 +68,9 @@ export const adminHandlers = [
       iri: `https://synarch.nl/id/user/${CREATED_ID}`,
       displayName: body.displayName,
       email: body.email.toLowerCase(),
-      // Verified at once only on the admin's word, from a sign-in attempt (iteration 20b).
-      emailVerified: body.emailVerified === true,
+      // The app-api verifies the address of a user from an attempt by the attempt's token; this
+      // server has no attempts to consult, and answers unverified.
+      emailVerified: false,
       level: body.level,
       enabled: true,
       createdAt: '2026-10-31T10:00:00.000Z',

@@ -167,19 +167,13 @@ export const NewUserRequest = Type.Object(
     generatePassword: Type.Optional(GeneratePassword),
     mustChangePassword: Type.Optional(MustChangePassword),
     identity: Type.Optional(NewIdentity),
-    emailVerified: Type.Optional(
-      Type.Boolean({
-        description:
-          'Whether the address counts as verified at once (iteration 20b): for a user made from ' +
-          "a sign-in attempt whose ID token said email_verified; the admin's word, not the user's.",
-      }),
-    ),
   },
   {
     description:
       'A new user with an address and a password given, generated, or none: a user without a ' +
       'password signs in by a one-time code (ADR-0017), or through the provider with an identity ' +
-      'linked in the same change (iteration 20b, from a sign-in attempt).',
+      'linked in the same change (iteration 20b, from a sign-in attempt, whose verified ID token ' +
+      'vouches for the address when it is the one the token named).',
   },
 );
 export type NewUserRequest = Static<typeof NewUserRequest>;
@@ -250,6 +244,15 @@ function toIdentityRecord(identity: ExternalIdentity): ExternalIdentityRecord {
   };
 }
 
+/** The subject of an identity to link, trimmed: never empty, as no ID token names an empty one. */
+function checkedSubject(raw: string): string {
+  const subject = raw.trim();
+  if (subject === '') {
+    throw new AccessError('ValidationFailed', 'The subject is empty');
+  }
+  return subject;
+}
+
 /**
  * The issuer of an identity to link, trimmed: a URL over HTTPS (or HTTP, as the smoke stack's
  * mock) without query or fragment, and the configured issuer when a provider is configured, so
@@ -302,7 +305,7 @@ export interface UserRouteDependencies {
   /** Whether an issuer over plain HTTP is taken (`WEBARCHI_OIDC_ALLOW_HTTP`, the smoke stack's mock). */
   readonly allowHttp?: boolean;
   /** The sign-ins by unknown identities (iteration 20b): a linked one leaves the list. */
-  readonly attempts?: Pick<AttemptStore, 'take'>;
+  readonly attempts?: Pick<AttemptStore, 'peek' | 'take'>;
   readonly grants: Pick<GrantStore, 'grantsOfUser'>;
   readonly catalog: Pick<ModelCatalog, 'list'>;
   /**
@@ -421,9 +424,10 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
           'a password must change it at the first login unless mustChangePassword is false. ' +
           "An identity (the configured provider's issuer, 400 UnknownIssuer otherwise; free " +
           'among the users that are not deleted, 409 IdentityTaken otherwise) is linked in the ' +
-          'same change, and its sign-in attempt leaves the list; emailVerified marks the address ' +
-          'verified at once. Without mail, a user is created only with an identity or a verified ' +
-          'address (503 MailUnavailable otherwise): the address could not be verified.',
+          'same change, and its sign-in attempt leaves the list; the address is verified at once ' +
+          "when that attempt's ID token said email_verified for this very address. Without mail, " +
+          'a user is created only with an identity (503 MailUnavailable otherwise): the address ' +
+          'could not be verified.',
         tags: ['users'],
         body: NewUserRequest,
         response: {
@@ -440,10 +444,9 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
       const session = sessionOf(request);
       const { displayName, level } = request.body;
       const email = request.body.email.trim().toLowerCase();
-      const emailVerified = request.body.emailVerified === true;
-      // A user with an identity signs in through the provider, and a verified address needs no
-      // code: only a user who must verify the address by mail needs the mail.
-      if (!deps.mailer.available && request.body.identity === undefined && !emailVerified) {
+      // A user with an identity signs in through the provider: only a user who must verify the
+      // address by mail needs the mail.
+      if (!deps.mailer.available && request.body.identity === undefined) {
         return reply
           .code(503)
           .send(errorBody(request, 503, NO_MAIL_FOR_ADDRESSES, 'MailUnavailable'));
@@ -478,8 +481,17 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
                   deps.issuer,
                   deps.allowHttp ?? false,
                 ),
-                subject: request.body.identity.subject.trim(),
+                subject: checkedSubject(request.body.identity.subject),
               };
+        // The address is verified by the attempt's ID token alone, and only for the address that
+        // token named (the plan's section 10.3): the admin's choice of another address is a new,
+        // unverified one, as any new address is (ADR-0017).
+        const attempt =
+          identity === undefined
+            ? undefined
+            : deps.attempts?.peek(identity.issuer, identity.subject);
+        const emailVerified =
+          attempt?.emailVerified === true && attempt.email?.toLowerCase() === email;
         const user = await deps.store.createUser(
           {
             email,
@@ -794,15 +806,11 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
     async (request, reply) => {
       const session = sessionOf(request);
       try {
-        const subject = request.body.subject.trim();
-        if (subject === '') {
-          throw new AccessError('ValidationFailed', 'The subject is empty');
-        }
         const identity = await deps.store.linkIdentity(
           request.params.userId,
           {
             issuer: checkedIssuer(request.body.issuer, deps.issuer, deps.allowHttp === true),
-            subject,
+            subject: checkedSubject(request.body.subject),
           },
           session.user.iri,
         );

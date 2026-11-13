@@ -92,6 +92,11 @@ export const SessionUser = Type.Object({
         'OpenID Connect provider (iteration 20b); kept through every reissue.',
     },
   ),
+  localLogin: Type.Boolean({
+    description:
+      'Whether the password and the code take this user here: the local login is on, or the ' +
+      "user holds the first admin's break-glass (iteration 20b); the web offers a password only then.",
+  }),
 });
 
 export const SessionResponse = Type.Object({
@@ -183,7 +188,8 @@ export function toSessionUser(
   mustChangePassword: boolean,
   hasPassword: boolean,
   byCode: boolean,
-  byProvider = false,
+  byProvider: boolean,
+  localLogin: boolean,
 ): Static<typeof SessionUser> {
   return {
     id: user.id,
@@ -196,6 +202,7 @@ export function toSessionUser(
     level: user.level,
     mustChangePassword,
     signedInWith: byProvider ? 'provider' : byCode ? 'code' : 'password',
+    localLogin,
   };
 }
 
@@ -222,6 +229,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
    */
   const breakGlassHolds = (found: User | undefined): boolean =>
     deps.methods.localLogin || (found !== undefined && found.enabled && found.level === 'admin');
+  /** Whether the password and the code take this user: the session says so (iteration 20b). */
+  const localLoginOf = (user: User): boolean =>
+    localLoginTakes(user.email?.toLowerCase() ?? '') && breakGlassHolds(user);
   const localLoginOff = (request: FastifyRequest, reply: FastifyReply) =>
     reply
       .code(403)
@@ -257,6 +267,8 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         credential?.mustChangePassword ?? false,
         credential !== undefined,
         byCode,
+        false,
+        localLoginOf(user),
       ),
       expiresAt: new Date(claims.expiresAt * 1000).toISOString(),
       ...(bearer ? { token } : {}),
@@ -576,6 +588,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           session.hasPassword,
           session.claims.byCode,
           session.claims.byProvider,
+          localLoginOf(session.user),
         ),
         expiresAt: new Date(session.claims.expiresAt * 1000).toISOString(),
       });
@@ -631,6 +644,11 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           .code(400)
           .send(errorBody(request, 400, PASSWORD_PROBLEM_MESSAGES[problem], 'WeakPassword'));
       }
+      // A password that no sign-in would take (the local login off, the user not the first admin)
+      // is not set or changed: the same refusal as the sign-in's.
+      if (!localLoginOf(session.user)) {
+        return localLoginOff(request, reply);
+      }
       try {
         const credential = await deps.store.credentialOf(session.user);
         if (
@@ -665,7 +683,14 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         }
         request.log.info({ userId: user.id }, 'password changed');
         return await reply.code(200).send({
-          user: toSessionUser(user, false, true, false, session.claims.byProvider),
+          user: toSessionUser(
+            user,
+            false,
+            true,
+            false,
+            session.claims.byProvider,
+            localLoginOf(user),
+          ),
           expiresAt: new Date(claims.expiresAt * 1000).toISOString(),
           ...(session.carrier === 'bearer' ? { token } : {}),
         });

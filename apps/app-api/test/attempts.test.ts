@@ -8,6 +8,18 @@ import { ATTEMPTS_KEPT, ATTEMPT_TTL_SECONDS, createAttemptStore } from '../src/a
 
 const attempt = (subject: string) => ({ issuer: 'https://issuer.example', subject });
 
+describe('peeking at an attempt', () => {
+  it('answers the attempt kept without taking it', () => {
+    const store = createAttemptStore();
+    store.record({ issuer: 'https://p.example', subject: 'sub-1', email: 'a@example.org' }, 1000);
+    expect(store.peek('https://p.example', 'sub-1')).toMatchObject({ email: 'a@example.org' });
+    expect(store.peek('https://p.example', 'sub-1')).toBeDefined();
+    expect(store.peek('https://p.example', 'sub-2')).toBeUndefined();
+    expect(store.take('https://p.example', 'sub-1')).toBeDefined();
+    expect(store.peek('https://p.example', 'sub-1')).toBeUndefined();
+  });
+});
+
 describe('the attempts of unknown identities', () => {
   it('keeps the latest first, replaces a repeated one, and takes one away', () => {
     const store = createAttemptStore();

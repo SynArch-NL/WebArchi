@@ -193,12 +193,11 @@ export function UserDialog({
         ...(mode === 'none' ? {} : { mustChangePassword: mustChange }),
         ...(mode === 'typed' ? { password } : {}),
         ...(mode === 'generate' ? { generatePassword: true } : {}),
+        // The address is verified by the app-api from the attempt's ID token, for the address
+        // that token named: the admin's word is not asked.
         ...(fromAttempt === undefined
           ? {}
-          : {
-              identity: { issuer: fromAttempt.issuer, subject: fromAttempt.subject },
-              emailVerified: fromAttempt.emailVerified === true,
-            }),
+          : { identity: { issuer: fromAttempt.issuer, subject: fromAttempt.subject } }),
       };
       create.mutate(body, {
         onSuccess: (result) => {
@@ -261,7 +260,8 @@ export function UserDialog({
               name: providerName ?? t('session.login.providerFallback'),
               subject: fromAttempt.subject,
               verified:
-                fromAttempt.emailVerified === true
+                fromAttempt.emailVerified === true &&
+                email.trim().toLowerCase() === (fromAttempt.email ?? '').toLowerCase()
                   ? t('admin.userDialog.yes')
                   : t('admin.userDialog.no'),
             })}

@@ -2,8 +2,9 @@
 // display name opens a menu with "Change Password...", "Sign Out Everywhere", and "Sign Out", and
 // for an admin "Users...", the administration (the slice `admin-users`). A session that began
 // through the provider says so (iteration 20b); a user who signed in that way and has no password
-// is offered none to set, an admin sets one (the plan's section 10.3), and where the local login is
-// off only an admin, the break-glass, keeps the password entries.
+// is offered none to set, an admin sets one (the plan's section 10.3); and the password entries
+// show only where the session says the local login takes the user (`localLogin`: on, or the first
+// admin's break-glass), as the web decides nothing itself (AGENTS.md).
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
@@ -32,9 +33,7 @@ export function UserMenu() {
   const label = t('session.user.menu', { name: user.displayName });
   const throughProvider = user.signedInWith === 'provider';
   const providerName = methods.data?.provider?.name ?? t('session.login.providerFallback');
-  const passwordOffered =
-    ((methods.data?.password ?? true) || user.level === 'admin') &&
-    (user.hasPassword || !throughProvider);
+  const passwordOffered = user.localLogin && (user.hasPassword || !throughProvider);
 
   return (
     <div className={styles.user}>

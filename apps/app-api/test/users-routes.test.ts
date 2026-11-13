@@ -525,6 +525,15 @@ describe('the user routes of an installation without mail (ADR-0017)', () => {
       expect(await access.store.userByEmail('nomail@example.org')).toBeUndefined();
       // A user from a sign-in attempt needs no mail (iteration 20b): the identity signs in, and
       // the address is verified as the claim gave it.
+      access.attempts.record(
+        {
+          issuer: 'https://login.example/tenant/v2.0',
+          subject: 'sub-attempt',
+          email: 'attempt@example.org',
+          emailVerified: true,
+        },
+        Math.floor(Date.now() / 1000),
+      );
       const fromAttempt = await quiet.app.inject({
         method: 'POST',
         url: '/api/users',
@@ -534,7 +543,6 @@ describe('the user routes of an installation without mail (ADR-0017)', () => {
           displayName: 'From an attempt',
           level: 'user',
           identity: { issuer: 'https://login.example/tenant/v2.0', subject: 'sub-attempt' },
-          emailVerified: true,
         },
       });
       expect(fromAttempt.statusCode).toBe(201);
@@ -588,7 +596,6 @@ describe('the external identities of a user (iteration 20b, workset O1)', () => 
       displayName: 'Ada',
       level: 'user',
       identity: { issuer: ISSUER, subject: 'sub-ada' },
-      emailVerified: true,
     });
     expect(created.statusCode).toBe(201);
     const ada = created.json<{ user: UserBody; password?: string }>();
@@ -621,15 +628,39 @@ describe('the external identities of a user (iteration 20b, workset O1)', () => 
     });
     expect(unknown.statusCode).toBe(400);
     expect(unknown.json()).toMatchObject({ code: 'UnknownIssuer' });
-    // Without the claim's word, the address is unverified, as for any new user.
-    const plain = await create({
-      email: 'bo@example.org',
-      displayName: 'Bo',
+    // Without the token's word, the address is unverified, as for any new user: no attempt, or an
+    // attempt whose token named another address, or one that did not say email_verified.
+    access.attempts.record(
+      { issuer: ISSUER, subject: 'sub-cy', email: 'cy@example.org', emailVerified: true },
+      nowSeconds,
+    );
+    access.attempts.record(
+      { issuer: ISSUER, subject: 'sub-di', email: 'di@example.org', emailVerified: false },
+      nowSeconds,
+    );
+    for (const [email, subject] of [
+      ['bo@example.org', 'sub-bo'],
+      ['cy-elsewhere@example.org', 'sub-cy'],
+      ['di@example.org', 'sub-di'],
+    ]) {
+      const plain = await create({
+        email,
+        displayName: email,
+        level: 'user',
+        identity: { issuer: ISSUER, subject },
+      });
+      expect(plain.statusCode, email).toBe(201);
+      expect(plain.json()).toMatchObject({ user: { emailVerified: false } });
+    }
+    // A whitespace subject is refused as the link route refuses it.
+    const blank = await create({
+      email: 'ed@example.org',
+      displayName: 'Ed',
       level: 'user',
-      identity: { issuer: ISSUER, subject: 'sub-bo' },
+      identity: { issuer: ISSUER, subject: '   ' },
     });
-    expect(plain.statusCode).toBe(201);
-    expect(plain.json()).toMatchObject({ user: { emailVerified: false } });
+    expect(blank.statusCode).toBe(400);
+    expect(blank.json()).toMatchObject({ code: 'ValidationFailed' });
   });
 
   it('let an admin link, list, and unlink identities, which stay unique, and refuse anyone else', async () => {
