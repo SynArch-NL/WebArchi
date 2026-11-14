@@ -25,10 +25,10 @@ declare class TextDecoder {
 export const IMAGES_FOLDER = 'images/';
 
 /**
- * The largest image that WebArchi stores, in bytes (decision K, ADR-0007): its bytes in
- * hexadecimal double its size in a request.
+ * The largest image that WebArchi stores, in bytes (decision K, ADR-0007; 2 MiB until the user's
+ * revision of 2026-11-14): its bytes in hexadecimal double its size in a request.
  */
-export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 /** The image names that Archi generates: `_`, 22 characters, and any extension. */
 const IMAGE_NAME = /^_[A-Za-z0-9+_/-]{22}.*$/;

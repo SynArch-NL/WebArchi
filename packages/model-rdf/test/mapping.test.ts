@@ -201,7 +201,7 @@ describe('what is stored', () => {
     expect(objectsOf(triples, `${M}/component/line`, `${MDL}targetPosition`)).toEqual(['0']);
   });
 
-  it('stores images as hexadecimal bytes and refuses one above 2 MiB', () => {
+  it('stores images as hexadecimal bytes and refuses one above 8 MiB', () => {
     const bytes = new Uint8Array([0, 1, 127, 128, 255]);
     expect(toHex(bytes)).toBe('00017F80FF');
     expect(fromHex('00017f80ff')).toEqual(bytes);

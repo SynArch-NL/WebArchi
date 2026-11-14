@@ -7500,7 +7500,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 2 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
+                              "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 8 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
                               "properties": {
                                 "data": {
                                   "description": "The bytes of the image file in base64.",
@@ -10049,7 +10049,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 2 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
+                                    "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 8 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
                                     "properties": {
                                       "data": {
                                         "description": "The bytes of the image file in base64.",
@@ -13689,7 +13689,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 2 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
+                            "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 8 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
                             "properties": {
                               "data": {
                                 "description": "The bytes of the image file in base64.",
@@ -16227,7 +16227,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 2 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
+                                  "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 8 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
                                   "properties": {
                                     "data": {
                                       "description": "The bytes of the image file in base64.",
@@ -18889,7 +18889,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 2 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
+                              "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 8 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
                               "properties": {
                                 "data": {
                                   "description": "The bytes of the image file in base64.",
@@ -21438,7 +21438,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 2 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
+                                    "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 8 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
                                     "properties": {
                                       "data": {
                                         "description": "The bytes of the image file in base64.",
@@ -27755,7 +27755,7 @@
                         "number": { "maximum": 50, "minimum": 1, "type": "integer" },
                         "png": {
                           "description": "The PNG file in base64.",
-                          "maxLength": 2796204,
+                          "maxLength": 11184812,
                           "pattern": "^[A-Za-z0-9+/]*={0,2}$",
                           "type": "string"
                         }

@@ -36,6 +36,7 @@ import {
 
 import type { HealthyDataClient, StoredTriple } from '../healthydata/client.ts';
 import type { TripleChange } from '../healthydata/client.ts';
+import { base64Bytes, base64Text } from './base64.ts';
 import { unknownClassAt } from './model-classes.ts';
 import { toTripleInput } from './model-store.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
@@ -113,16 +114,6 @@ export function contentVersion(triples: Iterable<RdfTriple>): string {
   }
   keys.sort();
   return createHash('sha256').update(keys.join('\n')).digest('hex').slice(0, 32);
-}
-
-function base64Text(bytes: Uint8Array): string {
-  return Buffer.from(bytes).toString('base64');
-}
-
-const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
-
-function base64Bytes(text: string): Uint8Array | undefined {
-  return BASE64.test(text) ? new Uint8Array(Buffer.from(text, 'base64')) : undefined;
 }
 
 export function modelReplacement(deps: ModelReplacementDeps) {

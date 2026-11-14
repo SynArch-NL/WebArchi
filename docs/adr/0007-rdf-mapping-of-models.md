@@ -59,7 +59,7 @@ Every resource has `mdl:model` (except the model) and, when it has an Archi ID, 
 - an SVG image (a path ending with `.svg`), as its SVG source in `mdl:imageSvg` (`xsd:string`), so that it reads and compares as code. That applies only when the UTF-8 encoding of the text gives back the exact bytes of the file and the text holds no U+0000, which PostgreSQL text cannot store;
 - any other image (PNG, JPEG, GIF, BMP, TIFF, ICO, the formats that Archi's image manager accepts besides SVG), and an SVG that fails those conditions, as its bytes in `mdl:imageData` (`xsd:hexBinary`). Archi models carry such images, and the export must give back their exact bytes.
 
-New images in WebArchi are preferably SVG. A shape (`sh:xone`) requires exactly one of the two forms. An image larger than 2 MiB is refused with a reason; the hexadecimal form doubles its size in the request.
+New images in WebArchi are preferably SVG. A shape (`sh:xone`) requires exactly one of the two forms. An image larger than 2 MiB is refused with a reason; the hexadecimal form doubles its size in the request. Since the user's revision of 2026-11-14 the limit is 8 MiB, so that Archi models with larger images import (the ADR index, "Other decisions").
 
 **Images added in WebArchi** (iteration 15, workset 3) follow Archi's archive manager (`ArchiveManager.addByteContentEntry`):
 - the operation `addImage` takes a file's bytes and a path in Archi's form (`images/_` and 22 characters, with the file's extension), which the client gives, as it gives the IDs of new objects (ADR-0014);

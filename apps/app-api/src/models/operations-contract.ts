@@ -1281,7 +1281,7 @@ export const AddImageOperation = Type.Object(
     description:
       "Adds an image to the model, as Archi's archive manager loads an image file " +
       '(ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO ' +
-      'file by its first bytes, or an SVG file by its text, of at most 2 MiB (decision K; 413 ' +
+      'file by its first bytes, or an SVG file by its text, of at most 8 MiB (decision K; 413 ' +
       'ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the ' +
       'same bytes, nothing changes and the answer names the path they have (image); otherwise the ' +
       'image takes the path, which no other image of the model may have (409 ObjectExists). A ' +

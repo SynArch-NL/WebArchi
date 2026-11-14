@@ -400,18 +400,18 @@ describe('a new image (iteration 15)', () => {
     expect(await lastSent(sent)).toEqual({ type: 'deleteImage', path: 'images/unused.png' });
   });
 
-  it('refuses a file above 2 MiB without reading it, and sends nothing', async () => {
+  it('refuses a file above 8 MiB without reading it, and sends nothing', async () => {
     const sent = uploads();
     withOwnImage();
     await openTab([client], 'Image');
-    const large = imageFile(new Uint8Array(2 * 1024 * 1024 + 1), 'large.png');
+    const large = imageFile(new Uint8Array(8 * 1024 * 1024 + 1), 'large.png');
     Object.defineProperty(large, 'arrayBuffer', {
       value: () => Promise.reject(new Error('read')),
     });
     fireEvent.drop(await screen.findByTestId('image-preview'), {
       dataTransfer: { files: [large], types: ['Files'] },
     });
-    expect(await screen.findByText(/at most 2097152 can be stored/)).toBeTruthy();
+    expect(await screen.findByText(/at most 8388608 can be stored/)).toBeTruthy();
     expect(sent).toHaveLength(0);
   });
 
