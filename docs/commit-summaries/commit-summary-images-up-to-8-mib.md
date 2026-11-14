@@ -53,9 +53,9 @@ None ported.
 
 - `pnpm generate:check` (the app-api client regenerated), `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm depcruise`: clean.
 - `pnpm test`: 248 files, 2,817 tests passed (fourteen more: the limit's four in `image-limit.test.ts` and the base64 check's ten); `pnpm test:performance`: 10 passed. `image-operations.test.ts` refused an image of 2 MiB and one byte and one of 3 MiB; it now takes the limit and one byte, and the limit and 4 MiB.
-- Smoke stack: see below.
+- Smoke stack: run on the commit of the review fixes, with this commit's steps (`commit-summary-images-up-to-8-mib-review-fixes.md`).
 
 ## Limitations and follow-up
 
 - `addImage` of an image of 8 MiB stays above the mutation budget of 1 s, as one of 2 MiB already did (#84, waiting for the user's decision).
-- The gallery's list of images (`GET /api/models/:id/images`) reads the bytes of every image to tell their sizes; a model with several large images makes that read heavier.
+- The gallery's list of images (`GET /api/models/:id/images`) reads the bytes of every image to tell their sizes; a model with several large images makes that read heavier (#136).

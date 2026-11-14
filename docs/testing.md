@@ -345,7 +345,7 @@ Every route of the app-api but `GET /api/health`, the sign-in routes (`POST /api
 | export | `GET /api/models/:id/export` gives a file that is canonically equal to the imported one (`loadArchimateFile` and `compareModels`), with byte-equal images and the imported file name |
 | reference models | every other reference model of `packages/model-rdf/test/reference-models.ts` that Archi's model checker accepts (eleven) imports, and its export is canonically equal to its file, with byte-equal images; one that the checker refuses is refused with `400` `ModelCheckFailed`. A file without a default folder gets one with a new ID at every opening, as in Archi, so the comparison takes the IDs of the stored copy for those folders |
 | round trip | the export of the kitchen sink imports again, and its export is byte for byte the first |
-| largest image | the kitchen sink with an image of the largest size that a model stores (`MAX_IMAGE_BYTES`, 8 MiB, decision K) imports through the web (`201`) and exports with the same bytes; with one byte more, the import answers `413` `ImageTooLarge` |
+| largest image | the kitchen sink with an image of the largest size that a model stores (`MAX_IMAGE_BYTES`, 8 MiB, decision K) imports through the web (`201`), exports with the same bytes, and is listed with its size by `GET /api/models/:id/images`; with one byte more, the import answers `413` `ImageTooLarge` |
 | exchange export | `GET /api/models/demo-archisurance/export?format=exchange&language=en`: an Open Exchange file, validated by the app-api against the XSDs of the format, within 10 seconds |
 | exchange round trip | that file imports (`201`, 17 views); the exchange export of the imported model imports again, and its export is the same text as the second |
 | CSV export | `GET /api/models/demo-archisurance/export?format=csv&prefix=demo-`: a zip with Archi's three files under the prefix |
@@ -503,7 +503,7 @@ The app-api only reads variables with their own names:
 
 - `WEBARCHI_APP_API_HOST`, `WEBARCHI_APP_API_PORT`, and `WEBARCHI_APP_API_LOG_LEVEL`;
 - `HEALTHYDATA_API_BASE_URL` and `HEALTHYDATA_TIMEOUT_MS` (a read, 5 s by default);
-- `HEALTHYDATA_WRITE_TIMEOUT_MS` (an import or a change, with its validation; 120 s by default) and `HEALTHYDATA_BODY_LIMIT_BYTES`;
+- `HEALTHYDATA_WRITE_TIMEOUT_MS` (an import or a change, with its validation; 120 s by default) and `HEALTHYDATA_BODY_LIMIT_BYTES` (8 MiB by default, HealthyData's own default; the stacks set 64 MiB, which a large model or an image above about 4 MiB needs, as hexadecimal doubles it: set it so for `pnpm dev` against the smoke stack);
 - `HEALTHYDATA_CLIENT_CERT_FILE` and `HEALTHYDATA_CLIENT_KEY_FILE`, the app-api's client certificate for HealthyData (W5c; its only credential since W5d, ADR-0015), both or neither, without a default; presented on every connection and read again when the files change. The app-api sends the signed-in user's IRI (`<WEBARCHI_SEMANTIC_BASE_IRI>user/<id>`) as `x-on-behalf-of`, and `<WEBARCHI_SEMANTIC_BASE_IRI>actor/system` for its own calls outside a request (ADR-0016). HealthyData answers `401` without a certificate, which `GET /api/health` reports as HealthyData `down` with the reason, and edits as `WritesDisabled`. For `pnpm dev`, give the scripts' copy (above). `HEALTHYDATA_CLIENT_ID` and `HEALTHYDATA_CLIENT_SECRET` were removed with W5d; the app-api refuses to start while one is set;
 - `WEBARCHI_SEMANTIC_BASE_IRI`, `WEBARCHI_IMPORT_MAX_BYTES`, and `WEBARCHI_DATASET_TRIPLE_BUDGET`;
 - `WEBARCHI_REVISION`;

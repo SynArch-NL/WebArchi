@@ -884,6 +884,12 @@ await step(
       image !== undefined && image.length === MAX_IMAGE_BYTES,
       `the export does not hold the largest image ${path}`,
     );
+    // The gallery's list tells its size, from its stored hexadecimal.
+    const { json: gallery } = await getJson(`${APP_API_URL}/api/models/${json.id}/images`);
+    assert(
+      gallery.items.some((item) => item.path === path && item.bytes === MAX_IMAGE_BYTES),
+      `the images of the model do not list ${path} with its size`,
+    );
 
     const tooLarge = await importModel(withImage(MAX_IMAGE_BYTES + 1).file, 'too-large.archimate');
     assert(
