@@ -337,7 +337,7 @@ The app-api gets two Compose secrets, `session_key` (`WEBARCHI_SESSION_KEY_FILE=
 
 ## The production stack
 
-`webarchi-production` (issue #137) is the installation that goes public, separate from the preview: its own data, `main` only, on a host of its own behind a reverse proxy there, which serves the public name over HTTPS on 443. Its commands, the files of the installation, the backup, and a rollout are in [docs/testing.md](../../docs/testing.md), "Production stack". It keeps the preview's layout, with its CA, its certificate sidecars, its database roles and its networks per hop, and differs where a development machine's needs end:
+`webarchi-production` (issue #137, [ADR-0018](../../docs/adr/0018-production-stack.md)) is the installation that goes public, separate from the preview: its own data, `main` only, on a host of its own behind a reverse proxy there, which serves the public name over HTTPS on 443. Its commands, the files of the installation, the backup, and a rollout are in [docs/testing.md](../../docs/testing.md), "Production stack". It keeps the preview's layout, with its CA, its certificate sidecars, its database roles and its networks per hop, and differs where a development machine's needs end:
 
 | | Preview | Production |
 | --- | --- | --- |
@@ -347,7 +347,7 @@ The app-api gets two Compose secrets, `session_key` (`WEBARCHI_SESSION_KEY_FILE=
 | Install profile | `empty` or `demo`, kept | `empty`, fixed in the compose file |
 | Trusted proxy | the installation's `WEB_TRUSTED_PROXY` | `net-web`'s gateway, fixed |
 | HSTS | a day | a year, as the plan sets for production (`docs/end-user-authentication-plan.md`, section 2.7) |
-| Lock, removal | the repository's stack lock; `down`, `destroy`, `reset` | no lock; no `down`, `destroy` or `reset` |
+| Lock, removal | the repository's stack lock; `down`, `destroy`, `reset` | no lock on its host (the lock where `STACK_LOCK_DIR` is set); no `down`, `destroy` or `reset` |
 | Subnets | `10.231.12.0/24` to `10.231.18.0/24` | `10.231.20.0/24` to `10.231.23.0/24`, so that a test run fits beside the development stacks |
 
 - **The hop from the proxy to the web.** The reverse proxy terminates TLS for the public name, as it does for the preview behind a proxy ("The web"), and opens TLS again to `https://127.0.0.1:5275`. The web's certificate comes from the stack's own CA (the plan's "or the organisation's CA" for production, section 2.7), so the stack needs no DNS credentials and no second public certificate; the proxy trusts `.cache/pki/production/root_ca.crt`, which `pnpm stack:prod:up` exports, for this hop alone, and verifies the name `localhost`. That root is pinned (`.cache/production-ca-fingerprint`) and stays while `ca_data` stays; its leaf is renewed every day by `web-cert`, and nginx reloads it itself. nginx keeps the one configuration of every stack (`apps/web/nginx.conf`): the proxy keeps the browser's `Host`, so the HSTS header names the public name and the app-api compares a cookie mutation's `Origin` with it.

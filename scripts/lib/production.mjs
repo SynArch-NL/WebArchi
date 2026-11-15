@@ -8,7 +8,7 @@
 //     answer through the web, over TLS verified against the stack's root by the name the reverse
 //     proxy uses; non-zero when anything fails, for a rollout to decide by;
 //   - the backup (`backup`): a dump of OneDB in pg_dump's custom format, read over PostgreSQL's
-//     local socket as on the database host, which changes nothing, checked by pg_restore --list
+//     local socket as on the database host, which changes nothing, read back in full by pg_restore
 //     before it gets its name.
 
 import { execFileSync, spawn } from 'node:child_process';
@@ -26,7 +26,7 @@ import {
 } from 'node:fs';
 import { get } from 'node:https';
 import { join } from 'node:path';
-import { Transform, Writable } from 'node:stream';
+import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { BOOTSTRAP_ROLE } from './healthydata-database.mjs';
@@ -353,33 +353,60 @@ export function backupName(date = new Date()) {
   return `webarchi-production-onedb-${stamp}.dump`;
 }
 
-/** The entries of `pg_restore --list` that hold a table's rows. */
-export function tableDataEntries(listing) {
-  return listing.split('\n').filter((line) => /^\d+;.* TABLE DATA /.test(line));
+/**
+ * The tables whose rows pg_restore read, from the lines that `pg_restore --verbose` prints on
+ * standard error ("processing data for table …").
+ */
+export function restoredTables(stderr) {
+  return stderr.split('\n').filter((line) => line.includes('processing data for table '));
 }
 
 /**
  * Runs a command with its standard input from the file `input`, if any, and its standard output
- * through the streams of `output`, with back pressure; resolves with its exit code and its stderr.
+ * through the streams of `output`, or nowhere, with back pressure. Resolves with its exit code, its
+ * stderr, and the error of a stream that failed (the command is then stopped), so that the caller
+ * reports both; throws only when the command cannot start. The exit is awaited on every path.
  */
-async function run(command, args, { input, output }) {
-  const child = spawn(command, args, { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+async function run(command, args, { input, output = [] }) {
+  const child = spawn(command, args, {
+    stdio: [input ? 'pipe' : 'ignore', output.length > 0 ? 'pipe' : 'ignore', 'pipe'],
+  });
   const stderr = [];
   child.stderr.on('data', (chunk) => stderr.push(chunk));
   const exited = new Promise((resolve, reject) => {
     child.on('error', reject);
     child.on('close', resolve);
   });
-  try {
-    await Promise.all([
-      pipeline(child.stdout, ...output),
-      input ? pipeline(createReadStream(input), child.stdin) : undefined,
-    ]);
-  } catch (error) {
+  const streams = Promise.all([
+    output.length > 0 ? pipeline(child.stdout, ...output) : undefined,
+    input ? pipeline(createReadStream(input), child.stdin) : undefined,
+  ]).catch((error) => {
     child.kill();
     throw error;
+  });
+  const [code, piped] = await Promise.allSettled([exited, streams]);
+  if (code.status === 'rejected') {
+    throw code.reason;
   }
-  return { code: await exited, stderr: Buffer.concat(stderr).toString('utf8') };
+  return {
+    code: code.value,
+    stderr: Buffer.concat(stderr).toString('utf8'),
+    streamError: piped.status === 'rejected' ? piped.reason : undefined,
+  };
+}
+
+/** What went wrong with a command of {@link run}, for an error message. */
+function failure(result) {
+  return [
+    result.streamError instanceof Error ? result.streamError.message : '',
+    result.stderr
+      .split('\n')
+      .filter((line) => !line.startsWith('pg_restore: ') || /error|warning/i.test(line))
+      .join('\n')
+      .trim(),
+  ]
+    .filter((part) => part !== '')
+    .join('; ');
 }
 
 /** A pass-through stream that feeds a hash. */
@@ -392,22 +419,13 @@ function hashing(hash) {
   });
 }
 
-/** A writable stream that keeps what it gets, for a short output. */
-function collecting(chunks) {
-  return new Writable({
-    write(chunk, _encoding, callback) {
-      chunks.push(chunk);
-      callback();
-    },
-  });
-}
-
 /**
  * Writes a dump of OneDB of the production stack's running PostgreSQL to `dir`, mode 0600: pg_dump
  * in its custom format as the bootstrap superuser over the local socket, which only reads, in one
- * snapshot. The dump is written under a temporary name, read back by pg_restore --list in the same
- * container, and named only when that lists the tables' rows; a metadata file beside it records
- * what it holds. Returns what it wrote.
+ * snapshot. The dump is written under a temporary name and read back in full by pg_restore in the
+ * same container (`--file=/dev/null`: every table's rows are decoded, nothing is restored), and
+ * named only when that succeeds and has read rows; a metadata file beside it records what it
+ * holds. Returns what it wrote.
  * @param {{ container: string, dir: string, date?: Date, healthyDataRevision: string,
  *   webarchiRevision: string }} options
  */
@@ -427,19 +445,22 @@ export async function writeBackup({ container, dir, date = new Date(), ...revisi
       ['exec', container, 'pg_dump', '-U', BOOTSTRAP_ROLE, '-d', 'onedb', '--format=custom'],
       { output: [hashing(hash), createWriteStream(partial, { mode: 0o600 })] },
     );
-    if (dump.code !== 0) {
-      throw new Error(`pg_dump failed with exit code ${dump.code}: ${dump.stderr.trim()}`);
+    if (dump.code !== 0 || dump.streamError !== undefined) {
+      throw new Error(`pg_dump failed with exit code ${dump.code}: ${failure(dump)}`);
     }
-    const chunks = [];
-    const list = await run('docker', ['exec', '-i', container, 'pg_restore', '--list'], {
-      input: partial,
-      output: [collecting(chunks)],
-    });
-    const tables = tableDataEntries(Buffer.concat(chunks).toString('utf8'));
-    if (list.code !== 0 || tables.length === 0) {
+    // The whole dump goes in, so pg_restore reads it to its end: a dump cut off fails here, which
+    // a listing of its table of contents alone would not notice.
+    const check = await run(
+      'docker',
+      ['exec', '-i', container, 'pg_restore', '--verbose', '--file=/dev/null'],
+      { input: partial },
+    );
+    const tables = restoredTables(check.stderr);
+    if (check.code !== 0 || check.streamError !== undefined || tables.length === 0) {
+      const reason = failure(check);
       throw new Error(
-        `pg_restore --list does not read the dump back (exit code ${list.code}, ` +
-          `${tables.length} tables' rows): ${list.stderr.trim()}`,
+        `pg_restore does not read the dump back (exit code ${check.code}, ` +
+          `${tables.length} tables' rows read)${reason ? `: ${reason}` : ''}`,
       );
     }
     renameSync(partial, file);

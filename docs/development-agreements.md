@@ -271,7 +271,7 @@ Further:
 - **Own HealthyData and PostgreSQL per stack.** Never share a HealthyData database with another application: SHACL validates the entire graph, so shapes of other applications would apply to WebArchi writes (and vice versa), and the triple limit would be shared.
 - **Preview:** manual review and demos, with persistent data. `stack:preview:update` keeps the data; `destroy` and `reset` are only used on explicit request.
 - **Smoke:** only for smoke tests and reproducible test scenarios. This stack may be rebuilt and polluted.
-- **Production** (issue #137): the public installation, on a host of its own behind a reverse proxy there, with its own data, from `main` only. `pnpm stack:prod:update` builds a clean checkout of `origin/main` and keeps every volume, `pnpm stack:prod:backup` writes a dump of its database first, and `pnpm stack:prod:status` is the health check by exit code; no script resets or deletes its data, it installs no demo data, and it needs no stack lock (`docs/testing.md`, "Production stack"). A development machine runs it only for a test run of the stack itself.
+- **Production** (issue #137): the public installation, on a host of its own behind a reverse proxy there, with its own data, from `main` only. `pnpm stack:prod:update` builds a clean checkout of `origin/main` and keeps every volume, `pnpm stack:prod:backup` writes a dump of its database first, and `pnpm stack:prod:status` is the health check by exit code; no script resets or deletes its data, it installs no demo data, and it needs no stack lock on its host (`docs/testing.md`, "Production stack"). A development machine runs it only for a test run of the stack itself.
 
 ### HealthyData always follows the current `main`
 

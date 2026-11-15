@@ -28,7 +28,8 @@
 // Let's Encrypt through its ACME sidecar, whose deSEC token and account e-mail the user keeps in
 // .cache/preview-dns-credentials (scripts/lib/preview-web.mjs); a preview start refuses without it.
 // The production stack (issue #137; scripts/lib/production.mjs) runs on a host of its own behind a
-// reverse proxy: it needs no stack lock, always installs `empty`, builds a clean checkout of
+// reverse proxy: it needs no stack lock there (it takes it where STACK_LOCK_DIR is set, on a
+// development machine), always installs `empty`, builds a clean checkout of
 // origin/main only (--allow-unmerged: a test run of the stack), and has no down, destroy or reset;
 // `status` is its health check, with an exit code, which `up` and `update` run last, and `backup`
 // writes a dump of its database. Its settings and secrets are .cache/production-* files.
@@ -329,6 +330,9 @@ async function up() {
     env.WEBARCHI_CA_FINGERPRINT = fingerprint;
   }
   compose(['up', '--build', '--detach', '--wait', '--remove-orphans'], env);
+  if (production) {
+    requireUnchangedCheckout(env.WEBARCHI_REVISION);
+  }
   // The installation ran (compose fails otherwise), so a profile asked for is kept from now on.
   if (source === 'flag') {
     keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
@@ -383,6 +387,23 @@ async function up() {
     console.warn(
       `${stackName}: app-api has not loaded the metamodel: ${readiness.status}` +
         (readiness.detail ? ` (${readiness.detail})` : ''),
+    );
+  }
+}
+
+/**
+ * Fails a production update whose checkout changed while its images were built from the working
+ * tree: the stack would run other code than the revision it reports. A rollout then restores the
+ * checkout and updates again.
+ */
+function requireUnchangedCheckout(built) {
+  const now = webarchiRevision();
+  const problem = checkoutProblem({ allowUnmerged: true });
+  if (now !== built || problem !== null) {
+    throw new Error(
+      `${stackName}: the checkout changed while the images were built (${built} before, ${now} ` +
+        `now${problem === null ? '' : ', with changes'}), so the stack may run other code than ` +
+        `${built}. Restore the checkout and run the update again.`,
     );
   }
 }
@@ -479,8 +500,11 @@ function downWithVolumes() {
 
 try {
   // Before anything changes: the development stacks share fixed ports and the checkout of
-  // HealthyData. The production stack runs on a host without them and needs no lock.
-  if (!production && ['up', 'update', 'reset'].includes(action)) {
+  // HealthyData. The production stack runs on a host without them, where STACK_LOCK_DIR is not set,
+  // and needs no lock there; on a machine that has the lock, a test run of it takes the lock as
+  // well, as its update syncs the same clone of HealthyData.
+  const needsLock = !production || (process.env.STACK_LOCK_DIR ?? '') !== '';
+  if (needsLock && ['up', 'update', 'reset'].includes(action)) {
     requireStackLock();
   }
   // The preview and the production stack always follow main; refuse before anything changes.

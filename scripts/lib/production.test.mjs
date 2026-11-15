@@ -32,7 +32,7 @@ import {
   checkContainers,
   checkWebAnswers,
   checkoutProblem,
-  tableDataEntries,
+  restoredTables,
   writeBackup,
 } from './production.mjs';
 
@@ -132,6 +132,32 @@ describe('the actions of the production stack (scripts/stack.mjs)', () => {
     expect(result.stderr).toContain('always installs the profile empty');
     expect(result.stderr).not.toContain('stack-lock');
   });
+
+  it('takes the stack lock on a machine that has one, as a test run syncs the shared clone', () => {
+    const result = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/stack.mjs'), 'production', 'up', '--profile', 'demo'],
+      { encoding: 'utf8', env: { PATH: process.env.PATH, STACK_LOCK_DIR: '/nonexistent' } },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('pnpm stack:session');
+  });
+
+  it.each(['healthydata-certificates.mjs', 'healthydata-fingerprint.mjs'])(
+    'leaves the production stack out of %s, which needs a client on the host',
+    (script) => {
+      const result = spawnSync(
+        process.execPath,
+        [join(REPO_ROOT, 'scripts', script), 'production'],
+        {
+          encoding: 'utf8',
+          env: { PATH: process.env.PATH, STACK_LOCK_DIR: 'none' },
+        },
+      );
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain('[preview|test]');
+    },
+  );
 
   it('refuses another HealthyData branch than main', () => {
     const result = spawnSync(
@@ -280,20 +306,21 @@ describe('the backup', () => {
     expect(backupDirectory({ cacheDir: '/c', env: { [BACKUP_DIR_VARIABLE]: ' /b ' } })).toBe('/b');
   });
 
-  it("counts the tables' rows in pg_restore's listing", () => {
-    const listing = [
-      ';',
-      '; Archive created at 2026-11-15 09:05:03 UTC',
-      '216; 1259 16390 TABLE public triples onedb_owner',
-      '3390; 0 16390 TABLE DATA public triples onedb_owner',
-      '3391; 0 16400 TABLE DATA public "dataTypes" onedb_owner',
+  it('counts the tables whose rows pg_restore --verbose read', () => {
+    const stderr = [
+      'pg_restore: creating TABLE "public.triples"',
+      'pg_restore: processing data for table "public.triples"',
+      'pg_restore: processing data for table "public.dataTypes"',
+      'pg_restore: creating INDEX "public.triples_subject"',
     ].join('\n');
-    expect(tableDataEntries(listing)).toHaveLength(2);
+    expect(restoredTables(stderr)).toHaveLength(2);
   });
 });
 
-// A stand-in for `docker` on the PATH: `exec … pg_dump` writes a fixed dump (or fails), and
-// `exec -i … pg_restore --list` reads it from standard input and lists one table's rows.
+// A stand-in for `docker` on the PATH: `exec … pg_dump` writes a dump of DUMP_BYTES bytes (or
+// fails), and `exec -i … pg_restore` reads it from standard input, to its end or, with
+// RESTORE_EARLY, only its first bytes, and reports the rows of one table on stderr as
+// `pg_restore --verbose` does.
 describe.runIf(process.platform === 'linux')('writeBackup with a stand-in for docker', () => {
   let dir;
   let bin;
@@ -309,14 +336,16 @@ describe.runIf(process.platform === 'linux')('writeBackup with a stand-in for do
     rmSync(dir, { recursive: true, force: true });
     rmSync(bin, { recursive: true, force: true });
   });
-  const docker = ({ dump = 0, list = 'TABLE DATA' } = {}) => {
+  const docker = ({ dump = 0, bytes = 0, rows = true, early = false } = {}) => {
     writeFileSync(
       join(bin, 'docker'),
       [
         '#!/bin/sh',
         'case "$*" in',
-        `  *pg_dump*) printf 'PGDMP-test-dump'; exit ${dump} ;;`,
-        `  *pg_restore*) input="$(cat)"; [ "$input" = PGDMP-test-dump ] || exit 3; echo "3390; 0 16390 ${list} public triples onedb_owner" ;;`,
+        `  *pg_dump*) printf 'PGDMP-test-dump'; head -c ${bytes} /dev/zero; exit ${dump} ;;`,
+        early
+          ? "  *pg_restore*) head -c 5 > /dev/null; echo 'pg_restore: error: did not find magic string in file header' >&2; exit 1 ;;"
+          : `  *pg_restore*) [ "$(head -c 15)" = PGDMP-test-dump ] || exit 3; [ "$(wc -c)" = ${bytes} ] || exit 4; ${rows ? 'echo \'pg_restore: processing data for table "public.triples"\' >&2' : 'true'} ;;`,
         '  *) exit 9 ;;',
         'esac',
       ].join('\n'),
@@ -347,6 +376,13 @@ describe.runIf(process.platform === 'linux')('writeBackup with a stand-in for do
     ).rejects.toThrow('exists already');
   });
 
+  it('reads a dump of many megabytes back to its end through the pipe', async () => {
+    const bytes = 24 * 1024 * 1024;
+    docker({ bytes });
+    const written = await writeBackup({ container: 'pg', dir, date, ...revisions });
+    expect(written.bytes).toBe(15 + bytes);
+  });
+
   it('leaves nothing behind when pg_dump fails', async () => {
     docker({ dump: 1 });
     await expect(writeBackup({ container: 'pg', dir, date, ...revisions })).rejects.toThrow(
@@ -355,12 +391,28 @@ describe.runIf(process.platform === 'linux')('writeBackup with a stand-in for do
     expect(readdirSync(dir)).toEqual([]);
   });
 
-  it('leaves nothing behind when pg_restore lists no rows', async () => {
-    docker({ list: 'TABLE' });
+  it('leaves nothing behind when pg_restore reads no rows', async () => {
+    docker({ rows: false });
     await expect(writeBackup({ container: 'pg', dir, date, ...revisions })).rejects.toThrow(
-      'pg_restore --list does not read the dump back',
+      "pg_restore does not read the dump back (exit code 0, 0 tables' rows read)",
+    );
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("reports pg_restore's error when it stops early on a large dump, and leaves nothing behind", async () => {
+    docker({ bytes: 8 * 1024 * 1024, early: true });
+    await expect(writeBackup({ container: 'pg', dir, date, ...revisions })).rejects.toThrow(
+      /exit code 1.*did not find magic string/,
     );
     expect(existsSync(join(dir, backupName(date)))).toBe(false);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('throws, without a crash or a partial file, when docker cannot start', async () => {
+    process.env.PATH = bin;
+    await expect(writeBackup({ container: 'pg', dir, date, ...revisions })).rejects.toThrow(
+      /ENOENT/,
+    );
     expect(readdirSync(dir)).toEqual([]);
   });
 });

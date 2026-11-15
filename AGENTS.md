@@ -67,7 +67,7 @@ This repository has two local Docker environments, each with its own HealthyData
    - Purpose: smoke tests and test data.
    - Data: may be changed, polluted, and rebuilt for smoke tests.
 
-A third stack, `webarchi-production` (`infra/docker/docker-compose.production.yml`), is not a local environment: the public installation runs it on a host of its own, behind a reverse proxy there, from `main` only, through `pnpm stack:prod:*` (`docs/testing.md`, "Production stack"). It has no reset, destroy, or down, and needs no stack lock. A development machine runs it only for a test run of the stack itself (`--allow-unmerged`), removed afterwards.
+A third stack, `webarchi-production` (`infra/docker/docker-compose.production.yml`), is not a local environment: the public installation runs it on a host of its own, behind a reverse proxy there, from `main` only, through `pnpm stack:prod:*` (`docs/testing.md`, "Production stack"). It has no reset, destroy, or down, and needs no stack lock on its host; on a machine with the lock, it takes it. A development machine runs it only for a test run of the stack itself (`--allow-unmerged`), removed afterwards.
 
 Do not run any additional permanent Docker or dev server environment without an explicit reason.
 
