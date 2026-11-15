@@ -14,10 +14,12 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  closeSync,
   createReadStream,
   createWriteStream,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -436,10 +438,23 @@ export async function writeBackup({ container, dir, date = new Date(), ...revisi
   if (existsSync(file)) {
     throw new Error(`${file} exists already; nothing has been written`);
   }
+  // The name is reserved exclusively for this run, so that a second backup of the same second
+  // (the name has seconds) neither shares nor removes this run's staged files.
+  const reservation = `${file}.lock`;
+  try {
+    closeSync(openSync(reservation, 'wx', 0o600));
+  } catch (error) {
+    if (error?.code === 'EEXIST') {
+      throw new Error(
+        `${reservation} exists: another backup of the same second runs, or one was interrupted; ` +
+          'nothing has been written',
+        { cause: error },
+      );
+    }
+    throw error;
+  }
   const partial = `${file}.partial`;
   const describing = `${file}.json.partial`;
-  rmSync(partial, { force: true });
-  rmSync(describing, { force: true });
   const hash = createHash('sha256');
   let published = false;
   try {
@@ -490,5 +505,7 @@ export async function writeBackup({ container, dir, date = new Date(), ...revisi
       rmSync(file, { force: true });
     }
     throw error;
+  } finally {
+    rmSync(reservation, { force: true });
   }
 }

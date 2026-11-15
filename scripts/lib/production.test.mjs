@@ -417,6 +417,21 @@ describe.runIf(process.platform === 'linux')('writeBackup with a stand-in for do
     expect(readdirSync(dir)).toEqual([`${backupName(date)}.json`]);
   });
 
+  it('refuses a second backup of the same second, leaving the first one alone', async () => {
+    docker({ bytes: 8 * 1024 * 1024 });
+    const results = await Promise.allSettled([
+      writeBackup({ container: 'pg', dir, date, ...revisions }),
+      writeBackup({ container: 'pg', dir, date, ...revisions }),
+    ]);
+    expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(results.find((result) => result.status === 'rejected')?.reason.message).toMatch(
+      /another backup of the same second runs/,
+    );
+    const name = backupName(date);
+    expect(readdirSync(dir).sort()).toEqual([name, `${name}.json`]);
+    expect(statSync(join(dir, name)).size).toBe(15 + 8 * 1024 * 1024);
+  });
+
   it('throws, without a crash or a partial file, when docker cannot start', async () => {
     process.env.PATH = bin;
     await expect(writeBackup({ container: 'pg', dir, date, ...revisions })).rejects.toThrow(
