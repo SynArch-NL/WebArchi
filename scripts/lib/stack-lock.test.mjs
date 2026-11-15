@@ -48,11 +48,13 @@ describe('the check', () => {
 describe('the paths with the check', () => {
   const source = (path) => readFileSync(join(REPO_ROOT, path), 'utf8');
 
-  it('stack.mjs checks up, update and reset, and nothing else', () => {
+  it('stack.mjs checks up, update and reset of the development stacks, and nothing else', () => {
     const text = source('scripts/stack.mjs');
     expect(text.match(/requireStackLock\(\)/g)).toHaveLength(1);
+    // The production stack runs on a host without the development stacks (issue #137).
+    expect(text).toMatch(/^const production = stackName === 'production';$/m);
     expect(text).toMatch(
-      /if \(\['up', 'update', 'reset'\]\.includes\(action\)\) \{\s+requireStackLock\(\);/,
+      /if \(!production && \['up', 'update', 'reset'\]\.includes\(action\)\) \{\s+requireStackLock\(\);/,
     );
   });
 

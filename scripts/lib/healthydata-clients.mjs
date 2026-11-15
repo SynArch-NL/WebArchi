@@ -44,13 +44,25 @@ export const CLIENTS = Object.freeze([
 export const CLIENT_IDS = Object.freeze(CLIENTS.map((client) => client.id));
 
 /**
- * HealthyData's `AUTH_CLIENTS` of both stacks: every client of {@link CLIENTS} with its scopes and
- * the CN of its client certificate, which is its ID (`certificateSubject`), and no `secretHashes`
- * (W5d; under `required` HealthyData's startup log would name them as unused).
+ * The clients of the production stack (issue #137): the app-api and the installer. No test script
+ * runs against production, so it has no client for the scripts on its host, which would hold
+ * `shapes:write` and `validation:audit` in a key on the host's disk.
  */
-export function authClients() {
+export const PRODUCTION_CLIENT_IDS = Object.freeze([APP_API_CLIENT_ID, INSTALLER_CLIENT_ID]);
+
+/**
+ * HealthyData's `AUTH_CLIENTS` of a stack: the clients of {@link CLIENTS} with the given IDs (every
+ * client for the smoke stack and the preview, {@link PRODUCTION_CLIENT_IDS} for production), each
+ * with its scopes and the CN of its client certificate, which is its ID (`certificateSubject`), and
+ * no `secretHashes` (W5d; under `required` HealthyData's startup log would name them as unused).
+ */
+export function authClients(ids = CLIENT_IDS) {
   return JSON.stringify(
-    CLIENTS.map(({ id, scopes }) => ({ id, scopes: [...scopes], certificateSubject: id })),
+    CLIENTS.filter(({ id }) => ids.includes(id)).map(({ id, scopes }) => ({
+      id,
+      scopes: [...scopes],
+      certificateSubject: id,
+    })),
   );
 }
 

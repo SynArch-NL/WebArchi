@@ -123,4 +123,25 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
     )?.[1];
     expect(documented).toBe(subnet?.replace(/\.0\/24$/, '.1'));
   });
+
+  it("trusts the production stack's gateway, where the reverse proxy on its host comes from (issue #137)", () => {
+    const production = read('infra/docker/docker-compose.production.yml');
+    const web = composeService(production, 'web') ?? '';
+    const subnet = unquote(composeValue(composeBlock(production, '  net-web:') ?? '', '- subnet'));
+    expect(subnet).toMatch(/^10\.231\.\d+\.0\/24$/);
+    expect(composeValue(web, 'WEBARCHI_WEB_TRUSTED_PROXY')).toBe(subnet?.replace(/\.0\/24$/, '.1'));
+    // nginx's own address is the one the app-api trusts, in the same subnet.
+    const address = composeValue(web, 'ipv4_address');
+    expect(address).toBe(subnet?.replace(/\.0\/24$/, '.10'));
+    expect(
+      composeValue(composeService(production, 'app-api') ?? '', 'WEBARCHI_APP_API_TRUST_PROXY'),
+    ).toBe(address);
+    // A year of HSTS for the public name alone, as the plan sets for production; the gate the
+    // trust rests on is the loopback interface, the one place the web publishes.
+    expect(composeValue(web, 'WEBARCHI_WEB_HSTS_HOST')).toBe(
+      '${WEBARCHI_PRODUCTION_WEB_NAME:?start via pnpm stack:prod:update}',
+    );
+    expect(composeValue(web, 'WEBARCHI_WEB_HSTS_MAX_AGE')).toBe('31536000');
+    expect(composeBlock(web, '    ports:')?.trim()).toBe("- '127.0.0.1:5275:443'");
+  });
 });

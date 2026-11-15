@@ -77,6 +77,7 @@ describe('healthyDataBranch', () => {
 
   it('keeps the preview on main', () => {
     expect(healthyDataBranch('preview', env)).toBe('main');
+    expect(healthyDataBranch('production', env)).toBe('main');
   });
 });
 

@@ -50,6 +50,28 @@ describe("the app-api's secrets per stack", () => {
     expect(bootstrapAdminPassword({ cacheDir, stackName: 'preview' })).toBe(password);
   });
 
+  it("generates the production stack's own key and password beside the preview's (issue #137)", () => {
+    const previewKey = sessionKey({ cacheDir, stackName: 'preview' });
+    const key = sessionKey({ cacheDir, stackName: 'production' });
+    expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(key).not.toBe(previewKey);
+    expect(sessionKeyFile(cacheDir, 'production')).toBe(join(cacheDir, 'production-session-key'));
+    expect(statSync(sessionKeyFile(cacheDir, 'production')).mode & 0o777).toBe(0o600);
+    const password = bootstrapAdminPassword({ cacheDir, stackName: 'production' });
+    expect(password).not.toBe(SMOKE_ADMIN_PASSWORD);
+    expect(readFileSync(adminPasswordFile(cacheDir, 'production'), 'utf8')).toBe(`${password}\n`);
+    expect(statSync(adminPasswordFile(cacheDir, 'production')).mode & 0o777).toBe(0o600);
+  });
+
+  it('refuses a stack that is neither the smoke stack nor one with generated secrets', () => {
+    expect(() => sessionKey({ cacheDir, stackName: 'staging' })).toThrow(
+      'keeps no generated session-key',
+    );
+    expect(() => bootstrapAdminPassword({ cacheDir, stackName: 'staging' })).toThrow(
+      'keeps no generated admin-password',
+    );
+  });
+
   it("names the GUI tests' admin the same (tests/gui/auth.ts)", () => {
     const auth = readFileSync(new URL('../../tests/gui/auth.ts', import.meta.url), 'utf8');
     expect(auth).toContain(`email: '${SMOKE_ADMIN_EMAIL}'`);

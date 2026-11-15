@@ -12,6 +12,42 @@ import {
   previewMailEnv,
 } from './preview-mail.mjs';
 
+describe("the production stack's mail credentials (issue #137)", () => {
+  let dir;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'webarchi-mail-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const env = (required = true) =>
+    previewMailEnv({
+      cacheDir: dir,
+      webName: 'webarchi.example.org',
+      required,
+      stackName: 'production',
+    });
+
+  it('reads a file of its own, and names the production stack when it is missing', () => {
+    expect(mailCredentialsFile(dir, 'production')).toBe(join(dir, 'production-mail-credentials'));
+    expect(() => env()).toThrow(/the production stack needs .* "Production stack"/);
+    // The preview's file does not count for production.
+    writeFileSync(mailCredentialsFile(dir), 'ADMIN_EMAIL=admin@example.org\n');
+    chmodSync(mailCredentialsFile(dir), 0o600);
+    expect(() => env()).toThrow(/production-mail-credentials is missing/);
+  });
+
+  it('names the public name on 443 in the mail by default', () => {
+    writeFileSync(
+      mailCredentialsFile(dir, 'production'),
+      'ADMIN_EMAIL=admin@example.org\nSMTP_URL=smtps://relay.example.org:465\nMAIL_FROM=webarchi@example.org\n',
+    );
+    chmodSync(mailCredentialsFile(dir, 'production'), 0o600);
+    expect(env().WEBARCHI_PUBLIC_WEB_URL).toBe('https://webarchi.example.org');
+    expect(env().WEBARCHI_BOOTSTRAP_ADMIN_EMAIL).toBe('admin@example.org');
+  });
+});
+
 describe("the preview's mail credentials (ADR-0017)", () => {
   let dir;
   beforeEach(() => {

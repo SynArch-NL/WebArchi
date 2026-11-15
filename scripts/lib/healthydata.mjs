@@ -2,7 +2,8 @@
 // (docs/development-agreements.md §10). This module manages the clone in .cache/healthydata
 // and compares the revision of running stacks with origin/main. For a readiness run against a
 // phase branch of HealthyData, the smoke stack may follow another branch instead
-// (WEBARCHI_HEALTHYDATA_REF, see healthyDataBranch); the preview always follows main.
+// (WEBARCHI_HEALTHYDATA_REF, see healthyDataBranch); the preview and the production stack always
+// follow main.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -32,6 +33,14 @@ export const STACKS = {
     appApiUrl: 'http://localhost:3201',
     webUrl: 'https://localhost:5274',
   },
+  // Behind the reverse proxy on its host (issue #137): the web alone is published, on the loopback
+  // interface; the app-api is reached through it (scripts/lib/production.mjs).
+  production: {
+    project: 'webarchi-production',
+    composeFile: join(REPO_ROOT, 'infra', 'docker', 'docker-compose.production.yml'),
+    appApiUrl: null,
+    webUrl: 'https://127.0.0.1:5275',
+  },
 };
 
 /**
@@ -57,9 +66,12 @@ export function requestedHealthyDataBranch(env = process.env) {
   return value;
 }
 
-/** The HealthyData branch a stack follows: the preview always main, the smoke stack as asked. */
+/**
+ * The HealthyData branch a stack follows: the smoke stack as asked, the preview and the production
+ * stack always main.
+ */
 export function healthyDataBranch(stackName, env = process.env) {
-  return stackName === 'preview' ? HEALTHYDATA_BRANCH : requestedHealthyDataBranch(env);
+  return stackName === 'test' ? requestedHealthyDataBranch(env) : HEALTHYDATA_BRANCH;
 }
 
 /** Returns the image of the first FROM instruction of a Dockerfile. */

@@ -1,8 +1,10 @@
-// Manages the two local Docker stacks (docs/development-agreements.md §10).
+// Manages the two local Docker stacks and the production stack (docs/development-agreements.md §10).
 //
 //   node scripts/stack.mjs preview <up|update|stop|down|destroy|reset> [--profile empty|demo] [--confirm]
 //   node scripts/stack.mjs preview certificate
 //   node scripts/stack.mjs test    <up|down|certificate>
+//   node scripts/stack.mjs production <up|update> [--allow-unmerged]
+//   node scripts/stack.mjs production <stop|status|backup>
 //
 // `up` and `update` first move HealthyData to origin/main and verify it afterwards.
 // `destroy` and `reset` delete preview data and require --confirm.
@@ -25,6 +27,11 @@
 // The web serves over TLS (ADR-0016): the smoke stack's from the stack's CA, the preview's from
 // Let's Encrypt through its ACME sidecar, whose deSEC token and account e-mail the user keeps in
 // .cache/preview-dns-credentials (scripts/lib/preview-web.mjs); a preview start refuses without it.
+// The production stack (issue #137; scripts/lib/production.mjs) runs on a host of its own behind a
+// reverse proxy: it needs no stack lock, always installs `empty`, builds a clean checkout of
+// origin/main only (--allow-unmerged: a test run of the stack), and has no down, destroy or reset;
+// `status` is its health check, with an exit code, which `up` and `update` run last, and `backup`
+// writes a dump of its database. Its settings and secrets are .cache/production-* files.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -50,6 +57,8 @@ import {
   healthyDataBranch,
   readSyncState,
   requestedHealthyDataBranch,
+  runningRevision,
+  serviceContainer,
   syncHealthyData,
 } from './lib/healthydata.mjs';
 import { SCRIPTS_CLIENT_ID, formerPreviewSecretsFile } from './lib/healthydata-clients.mjs';
@@ -71,12 +80,26 @@ import {
 import { previewMailEnv } from './lib/preview-mail.mjs';
 import { previewSettings } from './lib/preview-settings.mjs';
 import { previewWebEnv } from './lib/preview-web.mjs';
+import {
+  ALLOW_UNMERGED_FLAG,
+  PRODUCTION_WEB,
+  backupDirectory,
+  checkoutProblem,
+  productionStatus,
+  readProductionRoot,
+  runningWebArchiRevision,
+  webFetch,
+  writeBackup,
+} from './lib/production.mjs';
+import { productionSettings } from './lib/production-settings.mjs';
 import { requireStackLock } from './lib/stack-lock.mjs';
 import { SCRIPTS_SIDECAR, exportScriptsCertificate } from './lib/scripts-certificate.mjs';
 
+// The production stack has no down, destroy or reset: no script removes its data (issue #137).
 const ACTIONS = {
   preview: ['up', 'update', 'stop', 'down', 'destroy', 'reset', 'certificate'],
   test: ['up', 'down', 'certificate'],
+  production: ['up', 'update', 'stop', 'status', 'backup'],
 };
 
 const [stackName, action, ...flags] = process.argv.slice(2);
@@ -87,11 +110,16 @@ if (!stackName || !(stackName in ACTIONS) || !ACTIONS[stackName].includes(action
   );
   console.error('       node scripts/stack.mjs preview certificate');
   console.error('       node scripts/stack.mjs test <up|down|certificate>');
+  console.error(`       node scripts/stack.mjs production <up|update> [${ALLOW_UNMERGED_FLAG}]`);
+  console.error('       node scripts/stack.mjs production <stop|status|backup>');
   process.exit(2);
 }
 
 const stack = STACKS[stackName];
 const confirmed = flags.includes('--confirm');
+const production = stackName === 'production';
+/** The stacks that pin their CA's root and keep their secrets in generated files. */
+const persistent = stackName === 'preview' || production;
 
 function webarchiRevision() {
   const revision = git(['rev-parse', '--short', 'HEAD']);
@@ -108,9 +136,12 @@ function composeEnv(state, profile, { generate = false, check = false } = {}) {
   // `check`: refuse as a start would, without generating anything (before a reset deletes).
   const required = generate || check;
   // The preview's own settings (its DNS name, the proxies in front of its web), outside Git, read
-  // once per action.
+  // once per action; the production stack's (its public name) likewise.
   const settings =
     stackName === 'preview' ? previewSettings({ cacheDir: CACHE_DIR, required }) : undefined;
+  const productionWeb = production
+    ? productionSettings({ cacheDir: CACHE_DIR, required })
+    : undefined;
   return {
     ...process.env,
     ...(profile === undefined ? {} : { WEBARCHI_INSTALL_PROFILE: profile }),
@@ -126,23 +157,25 @@ function composeEnv(state, profile, { generate = false, check = false } = {}) {
     // The smoke stack's mock provider (iteration 20b, workset O3): the app-api's client secret at
     // it, fixed and documented, a Compose secret of the smoke stack's compose file alone; the
     // preview's provider comes with its credentials file (workset O5).
-    ...(stackName === 'preview' ? {} : { WEBARCHI_OIDC_CLIENT_SECRET: SMOKE_OIDC_CLIENT_SECRET }),
-    // The preview's sidecars check the CA's root against the pinned fingerprint as well as
-    // against the one ca-fingerprint hands on; the smoke stack pins none.
-    WEBARCHI_CA_FINGERPRINT:
-      stackName === 'preview' ? (readPinnedFingerprint(CACHE_DIR) ?? '') : '',
+    ...(stackName === 'test' ? { WEBARCHI_OIDC_CLIENT_SECRET: SMOKE_OIDC_CLIENT_SECRET } : {}),
+    // The sidecars of the preview and the production stack check the CA's root against the pinned
+    // fingerprint as well as against the one ca-fingerprint hands on; the smoke stack pins none.
+    WEBARCHI_CA_FINGERPRINT: persistent ? (readPinnedFingerprint(CACHE_DIR, stackName) ?? '') : '',
     // The preview's web: its DNS name and its ACME sidecar's credentials, required to start it.
     ...(settings === undefined
       ? {}
       : previewWebEnv({ cacheDir: CACHE_DIR, required, webName: settings.webName })),
     ...(settings === undefined ? {} : { WEBARCHI_WEB_TRUSTED_PROXY: settings.trustedProxy }),
-    // The preview's mail and its first admin's address (ADR-0017), required to start it since the
-    // e-mail address is the login; the relay is optional.
-    ...(stackName === 'preview'
+    // The production stack's public name, for the web's HSTS header.
+    ...(productionWeb === undefined ? {} : { WEBARCHI_PRODUCTION_WEB_NAME: productionWeb.webName }),
+    // The mail and the first admin's address (ADR-0017) of the preview or the production stack,
+    // required to start it since the e-mail address is the login; the relay is optional.
+    ...(persistent
       ? previewMailEnv({
           cacheDir: CACHE_DIR,
-          webName: settings?.webName ?? '',
+          webName: settings?.webName ?? productionWeb?.webName ?? '',
           required,
+          stackName,
         })
       : {}),
   };
@@ -173,10 +206,11 @@ function composeOutput(args, env) {
 }
 
 /**
- * Starts the stack's CA alone and checks its root before any sidecar trusts it: the preview's
- * against the pinned fingerprint (pinned at the CA's first start), so that a replaced CA stops
- * the update before anything else changes. Exports the root for the scripts on this machine, as
- * an operator hands a root certificate on, and returns its fingerprint.
+ * Starts the stack's CA alone and checks its root before any sidecar trusts it: the preview's and
+ * the production stack's against the pinned fingerprint (pinned at the CA's first start), so that
+ * a replaced CA stops the update before anything else changes. Exports the root for the scripts on
+ * this machine (and production's reverse proxy), as an operator hands a root certificate on, and
+ * returns its fingerprint.
  */
 function startCa(env) {
   // --build: the CA's image is WebArchi's own (infra/docker/ca.Dockerfile) since W5c, so that a
@@ -184,10 +218,10 @@ function startCa(env) {
   compose(['up', '--build', '--detach', '--wait', 'ca'], env);
   const pem = composeOutput(['exec', '-T', 'ca', 'cat', CA_ROOT_PATH], env);
   const fingerprint = rootFingerprint(pem);
-  if (stackName === 'preview') {
+  if (persistent) {
     const check = compareFingerprints({
       stack: stackName,
-      pinned: readPinnedFingerprint(CACHE_DIR),
+      pinned: readPinnedFingerprint(CACHE_DIR, stackName),
       actual: fingerprint,
     });
     if (!check.ok) {
@@ -195,7 +229,7 @@ function startCa(env) {
     }
     console.log(check.message);
     if (check.pin) {
-      pinFingerprint(CACHE_DIR, fingerprint);
+      pinFingerprint(CACHE_DIR, fingerprint, stackName);
     }
   }
   const rootFile = exportRoot({ cacheDir: CACHE_DIR, stackName, pem, fingerprint });
@@ -263,6 +297,13 @@ function requireDatabaseRoles() {
 async function up() {
   const { profile, source } = chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
   console.log(`${stackName}: install profile ${profile} (${source})`);
+  if (production) {
+    const problem = checkoutProblem({ allowUnmerged: flags.includes(ALLOW_UNMERGED_FLAG) });
+    if (problem !== null) {
+      throw new Error(`${stackName}: ${problem}`);
+    }
+    console.log(`${stackName}: builds WebArchi ${webarchiRevision()} from a clean checkout`);
+  }
   const branch = healthyDataBranch(stackName);
   if (branch !== HEALTHYDATA_BRANCH) {
     console.warn(
@@ -284,7 +325,7 @@ async function up() {
   }
   const env = composeEnv(state, profile, { generate: true });
   const fingerprint = startCa(env);
-  if (stackName === 'preview') {
+  if (persistent) {
     env.WEBARCHI_CA_FINGERPRINT = fingerprint;
   }
   compose(['up', '--build', '--detach', '--wait', '--remove-orphans'], env);
@@ -292,12 +333,19 @@ async function up() {
   if (source === 'flag') {
     keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
   }
-  exportScriptsCertificateOf(env);
+  // The production stack has no client for the scripts on its host.
+  if (!production) {
+    exportScriptsCertificateOf(env);
+  }
   noteFormerSecrets();
   const check = checkStack(stackName);
   console.log(check.message);
   if (!check.ok) {
     throw new Error(`HealthyData does not run origin/${branch}`);
+  }
+  if (production) {
+    await upProduction(env);
+    return;
   }
   // The stack runs; report whether the app-api is ready. A metamodel problem leaves the web
   // service running with a degraded app-api, so it is a warning here, not a failure.
@@ -339,6 +387,81 @@ async function up() {
   }
 }
 
+/**
+ * The end of a production start or update: waits for the metamodel through the web, as the reverse
+ * proxy reaches the app-api, and then runs the health check, whose failure fails the update, with
+ * the revision the update built, so that a rollout can decide by the exit code.
+ */
+async function upProduction(env) {
+  const root = readProductionRoot(CACHE_DIR);
+  if (root === null) {
+    throw new Error(`${stackName}: the CA's root was not exported`);
+  }
+  const readiness = await waitForMetamodel(PRODUCTION_WEB.url, {
+    fetch: webFetch({ ca: root.pem }),
+  });
+  console.log(
+    readiness.ok
+      ? `${stackName}: app-api loaded the metamodel (${Math.round(readiness.waitedMs / 1000)} s)`
+      : `${stackName}: app-api has not loaded the metamodel: ${readiness.status}` +
+          (readiness.detail ? ` (${readiness.detail})` : ''),
+  );
+  console.log(
+    `${stackName}: the web is at ${PRODUCTION_WEB.url} for the reverse proxy on this host, which ` +
+      `verifies it by the name ${PRODUCTION_WEB.servername} against ` +
+      `${relative(REPO_ROOT, root.file)}, and serves https://${env.WEBARCHI_PRODUCTION_WEB_NAME}`,
+  );
+  console.log(
+    `${stackName}: the first admin's address is ${env.WEBARCHI_BOOTSTRAP_ADMIN_EMAIL} ` +
+      '(ADMIN_EMAIL); .cache/production-admin-password creates the first admin while no user ' +
+      'exists, and serves the break-glass',
+  );
+  await reportStatus(env.WEBARCHI_REVISION);
+}
+
+/** Runs the production stack's health check, prints it, and fails the action when it fails. */
+async function reportStatus(expectedRevision) {
+  const status = await productionStatus({ cacheDir: CACHE_DIR, expectedRevision });
+  for (const line of status.lines) {
+    console.log(`${stackName}: ${line}`);
+  }
+  if (!status.ok) {
+    throw new Error(`${stackName}: the stack is not healthy`);
+  }
+  console.log(`${stackName}: healthy`);
+}
+
+/** Writes a backup of the production stack's database (scripts/lib/production.mjs). */
+async function backup() {
+  const container = serviceContainer(stackName, 'healthydata-postgres');
+  if (container === null) {
+    throw new Error(
+      `${stackName}: PostgreSQL does not run, so there is nothing to dump. Nothing has been written.`,
+    );
+  }
+  const dir = backupDirectory({ cacheDir: CACHE_DIR });
+  console.log(`${stackName}: dumping OneDB to ${dir} ...`);
+  const written = await writeBackup({
+    container,
+    dir,
+    healthyDataRevision: runningHealthyDataRevision(),
+    webarchiRevision: runningWebArchiRevision(),
+  });
+  console.log(
+    `${stackName}: wrote ${written.path} (${written.bytes} bytes, ${written.tables} tables' ` +
+      `rows, sha256 ${written.sha256}), with its description in ${written.path}.json`,
+  );
+}
+
+/** The revision label of the running HealthyData, or `unknown`. */
+function runningHealthyDataRevision() {
+  try {
+    return runningRevision(stackName) || 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 function requireConfirmation() {
   if (!confirmed) {
     throw new Error(
@@ -355,19 +478,20 @@ function downWithVolumes() {
 }
 
 try {
-  // Before anything changes: the stacks share fixed ports and the checkout of HealthyData.
-  if (['up', 'update', 'reset'].includes(action)) {
+  // Before anything changes: the development stacks share fixed ports and the checkout of
+  // HealthyData. The production stack runs on a host without them and needs no lock.
+  if (!production && ['up', 'update', 'reset'].includes(action)) {
     requireStackLock();
   }
-  // The preview always follows main; refuse before anything changes.
+  // The preview and the production stack always follow main; refuse before anything changes.
   if (
-    stackName === 'preview' &&
+    persistent &&
     ['up', 'update', 'reset'].includes(action) &&
     requestedHealthyDataBranch() !== HEALTHYDATA_BRANCH
   ) {
     throw new Error(
-      `${HEALTHYDATA_REF_VARIABLE} applies to the smoke stack only; the preview always follows ` +
-        `${HEALTHYDATA_BRANCH}. Unset it.`,
+      `${HEALTHYDATA_REF_VARIABLE} applies to the smoke stack only; the ${stackName} stack always ` +
+        `follows ${HEALTHYDATA_BRANCH}. Unset it.`,
     );
   }
   switch (action) {
@@ -399,6 +523,12 @@ try {
       break;
     case 'certificate':
       exportScriptsCertificateOf(composeEnv(readSyncState()));
+      break;
+    case 'status':
+      await reportStatus();
+      break;
+    case 'backup':
+      await backup();
       break;
   }
 } catch (error) {

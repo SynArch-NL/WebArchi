@@ -1,0 +1,462 @@
+// The production stack (issue #137; infra/docker/README.md, "The production stack"): what
+// scripts/stack.mjs needs beyond the preview's flow. Production runs behind a reverse proxy on its
+// host, publishes its web alone on the loopback interface, and has no reset, destroy or down:
+//
+//   - the checkout it builds from: clean, and a commit of origin/main (a rollback to an earlier one
+//     included) unless --allow-unmerged asks for a test run of the stack itself;
+//   - the health check (`status`): every service in its state, the web's answer, and the app-api's
+//     answer through the web, over TLS verified against the stack's root by the name the reverse
+//     proxy uses; non-zero when anything fails, for a rollout to decide by;
+//   - the backup (`backup`): a dump of OneDB in pg_dump's custom format, read over PostgreSQL's
+//     local socket as on the database host, which changes nothing, checked by pg_restore --list
+//     before it gets its name.
+
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { get } from 'node:https';
+import { join } from 'node:path';
+import { Transform, Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+
+import { BOOTSTRAP_ROLE } from './healthydata-database.mjs';
+import { STACKS, git, serviceContainer } from './healthydata.mjs';
+import { pkiDir } from './pki.mjs';
+
+export const PRODUCTION = 'production';
+
+/** The web as the reverse proxy reaches it: the loopback address and the certificate's name. */
+export const PRODUCTION_WEB = Object.freeze({
+  url: STACKS.production.webUrl,
+  servername: 'localhost',
+});
+
+/** The services that keep running, each with a health check (the compose file). */
+export const LONG_RUNNING_SERVICES = Object.freeze([
+  'ca',
+  'healthydata-postgres',
+  'healthydata-postgres-cert',
+  'healthydata-schema-cert',
+  'healthydata-api',
+  'healthydata-api-cert',
+  'healthydata-db-cert',
+  'semantic-install-cert',
+  'app-api',
+  'app-api-cert',
+  'web',
+  'web-cert',
+]);
+
+/** The services that run once per start and exit 0 (`restart: 'no'`). */
+export const ONE_SHOT_SERVICES = Object.freeze([
+  'ca-fingerprint',
+  'healthydata-schema',
+  'semantic-install',
+]);
+
+/** The variable that names another folder for the backups than .cache/production-backups. */
+export const BACKUP_DIR_VARIABLE = 'WEBARCHI_PRODUCTION_BACKUP_DIR';
+
+/** The flag that lets a test run build a commit that is not on origin/main. */
+export const ALLOW_UNMERGED_FLAG = '--allow-unmerged';
+
+/**
+ * Why the checkout may not be built into the production stack, or null. Every image is built from
+ * the working tree (the compose files' build contexts), so a change that is not committed, or a
+ * file Git does not ignore, would ship unseen; and production takes main only, an earlier commit of
+ * it included (a rollback), unless the flag asks for a test run of the stack.
+ * @param {{ allowUnmerged: boolean, run?: (args: string[]) => string }} options
+ */
+export function checkoutProblem({ allowUnmerged, run = git }) {
+  const changes = run(['status', '--porcelain']);
+  if (changes !== '') {
+    const count = changes.split('\n').length;
+    return (
+      `The checkout has ${count} change${count === 1 ? '' : 's'} that ${count === 1 ? 'is' : 'are'} ` +
+      'not committed, or files Git does not ignore (git status): the images are built from the ' +
+      'working tree, so production builds a clean checkout only. Nothing has been changed.'
+    );
+  }
+  if (allowUnmerged) {
+    return null;
+  }
+  try {
+    run(['merge-base', '--is-ancestor', 'HEAD', 'origin/main']);
+    return null;
+  } catch {
+    return (
+      'HEAD is no commit of origin/main (git merge-base --is-ancestor HEAD origin/main): production ' +
+      `takes main only. Fetch and check out main, or pass ${ALLOW_UNMERGED_FLAG} for a test run of ` +
+      'the stack itself. Nothing has been changed.'
+    );
+  }
+}
+
+/**
+ * GET over HTTPS that trusts the given root alone and verifies the certificate by `servername`.
+ * @returns {Promise<{ status: number, headers: import('node:http').IncomingHttpHeaders, body: string }>}
+ */
+export function httpsGet(url, { ca, servername, headers = {}, timeoutMs = 10_000 }) {
+  return new Promise((resolve, reject) => {
+    const request = get(url, { ca, servername, headers, timeout: timeoutMs }, (response) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.on('error', reject);
+      response.on('end', () =>
+        resolve({
+          status: response.statusCode ?? 0,
+          headers: response.headers,
+          body: Buffer.concat(chunks).toString('utf8'),
+        }),
+      );
+    });
+    request.on('timeout', () => request.destroy(new Error(`no answer within ${timeoutMs} ms`)));
+    request.on('error', reject);
+  });
+}
+
+/** The exported root of the production stack's CA, or null before its first start. */
+export function readProductionRoot(cacheDir) {
+  const file = join(pkiDir(cacheDir, PRODUCTION), 'root_ca.crt');
+  return existsSync(file) ? { file, pem: readFileSync(file, 'utf8') } : null;
+}
+
+/**
+ * A `fetch` for {@link import('./app-api-readiness.mjs').waitForMetamodel} that reaches the
+ * app-api through the production web, as the reverse proxy does.
+ */
+export function webFetch({ ca, servername = PRODUCTION_WEB.servername }) {
+  return async (url, init = {}) => {
+    const answer = await httpsGet(String(url), { ca, servername, headers: init.headers ?? {} });
+    return {
+      ok: answer.status >= 200 && answer.status < 300,
+      status: answer.status,
+      json: async () => JSON.parse(answer.body),
+    };
+  };
+}
+
+/**
+ * The containers of the production stack as `docker inspect` describes them, one-off containers of
+ * `docker compose run` left out.
+ * @returns {{ service: string, state: string, health: string | undefined, exitCode: number }[]}
+ */
+export function readContainers(project = STACKS.production.project) {
+  const ids = execFileSync(
+    'docker',
+    ['ps', '--all', '--quiet', '--filter', `label=com.docker.compose.project=${project}`],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+  )
+    .trim()
+    .split(/\s+/)
+    .filter((id) => id !== '');
+  if (ids.length === 0) {
+    return [];
+  }
+  const inspected = JSON.parse(
+    execFileSync('docker', ['inspect', ...ids], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }),
+  );
+  return inspected
+    .filter((container) => container.Config?.Labels?.['com.docker.compose.oneoff'] !== 'True')
+    .map((container) => ({
+      service: container.Config?.Labels?.['com.docker.compose.service'] ?? container.Name,
+      state: container.State?.Status ?? 'unknown',
+      health: container.State?.Health?.Status,
+      exitCode: container.State?.ExitCode ?? -1,
+    }));
+}
+
+/**
+ * Checks the containers against the compose file's services: every long-running one running and,
+ * with a health check, healthy; every one-shot one exited 0.
+ * @param {{ service: string, state: string, health?: string, exitCode: number }[]} containers
+ * @returns {{ ok: boolean, lines: string[] }}
+ */
+export function checkContainers(containers) {
+  const lines = [];
+  let ok = true;
+  const of = (service) => containers.filter((container) => container.service === service);
+  for (const service of LONG_RUNNING_SERVICES) {
+    const found = of(service);
+    if (found.length === 0) {
+      ok = false;
+      lines.push(`FAIL ${service}: no container`);
+      continue;
+    }
+    for (const container of found) {
+      const healthy =
+        container.state === 'running' &&
+        (container.health === undefined || container.health === 'healthy');
+      ok &&= healthy;
+      lines.push(
+        `${healthy ? 'OK  ' : 'FAIL'} ${service}: ${container.state}` +
+          (container.health === undefined ? '' : ` (${container.health})`),
+      );
+    }
+  }
+  for (const service of ONE_SHOT_SERVICES) {
+    const found = of(service);
+    if (found.length === 0) {
+      ok = false;
+      lines.push(`FAIL ${service}: no container`);
+      continue;
+    }
+    for (const container of found) {
+      const done = container.state === 'exited' && container.exitCode === 0;
+      ok &&= done;
+      lines.push(
+        `${done ? 'OK  ' : 'FAIL'} ${service}: ${container.state}` +
+          (container.state === 'exited' ? ` with exit code ${container.exitCode}` : ''),
+      );
+    }
+  }
+  return { ok, lines };
+}
+
+/**
+ * Checks the web's answers: the page at `/` with 200 and HTML, and the app-api's health through
+ * the web's `/api` proxy with 200 and `ok` (HealthyData up and the metamodel loaded), and, when an
+ * update asks, the revision the update built.
+ * @param {{ page: { status: number, headers: Record<string, unknown> } | Error,
+ *   health: { status: number, body: string } | Error, expectedRevision?: string }} answers
+ * @returns {{ ok: boolean, lines: string[], revision?: string }}
+ */
+export function checkWebAnswers({ page, health, expectedRevision }) {
+  const lines = [];
+  let ok = true;
+  if (page instanceof Error) {
+    ok = false;
+    lines.push(`FAIL the web does not answer ${PRODUCTION_WEB.url}/: ${page.message}`);
+  } else {
+    const html = String(page.headers['content-type'] ?? '').startsWith('text/html');
+    const pageOk = page.status === 200 && html;
+    ok &&= pageOk;
+    lines.push(
+      `${pageOk ? 'OK  ' : 'FAIL'} the web answers ${PRODUCTION_WEB.url}/ with ${page.status}` +
+        (html ? '' : ', not HTML'),
+    );
+  }
+  if (health instanceof Error) {
+    ok = false;
+    lines.push(`FAIL the app-api does not answer through the web: ${health.message}`);
+    return { ok, lines };
+  }
+  let body;
+  try {
+    body = JSON.parse(health.body);
+  } catch {
+    body = undefined;
+  }
+  if (health.status !== 200 || body?.service !== 'webarchi-app-api') {
+    lines.push(
+      `FAIL the app-api does not answer through the web: /api/health answers ${health.status}`,
+    );
+    return { ok: false, lines };
+  }
+  const dependencies = body.dependencies ?? {};
+  const healthOk = body.status === 'ok';
+  const revisionOk = expectedRevision === undefined || body.revision === expectedRevision;
+  lines.push(
+    `${healthOk ? 'OK  ' : 'FAIL'} the app-api answers through the web: ${body.status} ` +
+      `(HealthyData ${dependencies.healthyData?.status ?? 'unknown'}, metamodel ` +
+      `${dependencies.metamodel?.status ?? 'unknown'}` +
+      `${dependencies.metamodel?.code ? ` ${dependencies.metamodel.code}` : ''})`,
+  );
+  lines.push(
+    `${revisionOk ? 'OK  ' : 'FAIL'} the app-api runs WebArchi ${body.revision}` +
+      (expectedRevision === undefined || revisionOk
+        ? ''
+        : `, but the update built ${expectedRevision}`),
+  );
+  return { ok: ok && healthOk && revisionOk, lines, revision: body.revision };
+}
+
+/**
+ * The health check of the production stack: the containers, the web, and the app-api through the
+ * web, verified against the exported root by the name localhost, as the reverse proxy reaches it.
+ * @param {{ cacheDir: string, expectedRevision?: string }} options
+ * @returns {Promise<{ ok: boolean, lines: string[] }>}
+ */
+export async function productionStatus({ cacheDir, expectedRevision }) {
+  const containers = checkContainers(readContainers());
+  const root = readProductionRoot(cacheDir);
+  if (root === null) {
+    return {
+      ok: false,
+      lines: [
+        ...containers.lines,
+        `FAIL no exported root in ${join(pkiDir(cacheDir, PRODUCTION), 'root_ca.crt')}: ` +
+          'the stack has not started yet (pnpm stack:prod:up)',
+      ],
+    };
+  }
+  const options = { ca: root.pem, servername: PRODUCTION_WEB.servername };
+  const settle = (promise) => promise.catch((error) => error);
+  const [page, health] = await Promise.all([
+    settle(httpsGet(`${PRODUCTION_WEB.url}/`, options)),
+    settle(
+      httpsGet(`${PRODUCTION_WEB.url}/api/health`, {
+        ...options,
+        headers: { accept: 'application/json' },
+      }),
+    ),
+  ]);
+  const web = checkWebAnswers({ page, health, expectedRevision });
+  return { ok: containers.ok && web.ok, lines: [...containers.lines, ...web.lines] };
+}
+
+/**
+ * The WebArchi revision the running app-api was built from (`WEBARCHI_REVISION` in its container's
+ * environment), or `unknown`: the revision a backup was taken of. The checkout's may already be
+ * the next one, as a rollout checks it out before the backup.
+ */
+export function runningWebArchiRevision(stackName = PRODUCTION) {
+  const container = serviceContainer(stackName, 'app-api');
+  if (container === null) {
+    return 'unknown';
+  }
+  const env = JSON.parse(
+    execFileSync('docker', ['inspect', '--format', '{{json .Config.Env}}', container], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }),
+  );
+  const entry = (env ?? []).find((line) => line.startsWith('WEBARCHI_REVISION='));
+  return entry?.slice('WEBARCHI_REVISION='.length) || 'unknown';
+}
+
+/** The folder of the backups: WEBARCHI_PRODUCTION_BACKUP_DIR, or .cache/production-backups. */
+export function backupDirectory({ cacheDir, env = process.env }) {
+  const asked = (env[BACKUP_DIR_VARIABLE] ?? '').trim();
+  return asked === '' ? join(cacheDir, 'production-backups') : asked;
+}
+
+/** The name of a backup taken at `date`, in UTC, which sorts by time. */
+export function backupName(date = new Date()) {
+  const stamp = date
+    .toISOString()
+    .replace(/\.\d{3}Z$/, 'Z')
+    .replace(/[-:]/g, '');
+  return `webarchi-production-onedb-${stamp}.dump`;
+}
+
+/** The entries of `pg_restore --list` that hold a table's rows. */
+export function tableDataEntries(listing) {
+  return listing.split('\n').filter((line) => /^\d+;.* TABLE DATA /.test(line));
+}
+
+/**
+ * Runs a command with its standard input from the file `input`, if any, and its standard output
+ * through the streams of `output`, with back pressure; resolves with its exit code and its stderr.
+ */
+async function run(command, args, { input, output }) {
+  const child = spawn(command, args, { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+  const stderr = [];
+  child.stderr.on('data', (chunk) => stderr.push(chunk));
+  const exited = new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', resolve);
+  });
+  try {
+    await Promise.all([
+      pipeline(child.stdout, ...output),
+      input ? pipeline(createReadStream(input), child.stdin) : undefined,
+    ]);
+  } catch (error) {
+    child.kill();
+    throw error;
+  }
+  return { code: await exited, stderr: Buffer.concat(stderr).toString('utf8') };
+}
+
+/** A pass-through stream that feeds a hash. */
+function hashing(hash) {
+  return new Transform({
+    transform(chunk, _encoding, callback) {
+      hash.update(chunk);
+      callback(null, chunk);
+    },
+  });
+}
+
+/** A writable stream that keeps what it gets, for a short output. */
+function collecting(chunks) {
+  return new Writable({
+    write(chunk, _encoding, callback) {
+      chunks.push(chunk);
+      callback();
+    },
+  });
+}
+
+/**
+ * Writes a dump of OneDB of the production stack's running PostgreSQL to `dir`, mode 0600: pg_dump
+ * in its custom format as the bootstrap superuser over the local socket, which only reads, in one
+ * snapshot. The dump is written under a temporary name, read back by pg_restore --list in the same
+ * container, and named only when that lists the tables' rows; a metadata file beside it records
+ * what it holds. Returns what it wrote.
+ * @param {{ container: string, dir: string, date?: Date, healthyDataRevision: string,
+ *   webarchiRevision: string }} options
+ */
+export async function writeBackup({ container, dir, date = new Date(), ...revisions }) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const name = backupName(date);
+  const file = join(dir, name);
+  if (existsSync(file)) {
+    throw new Error(`${file} exists already; nothing has been written`);
+  }
+  const partial = `${file}.partial`;
+  rmSync(partial, { force: true });
+  const hash = createHash('sha256');
+  try {
+    const dump = await run(
+      'docker',
+      ['exec', container, 'pg_dump', '-U', BOOTSTRAP_ROLE, '-d', 'onedb', '--format=custom'],
+      { output: [hashing(hash), createWriteStream(partial, { mode: 0o600 })] },
+    );
+    if (dump.code !== 0) {
+      throw new Error(`pg_dump failed with exit code ${dump.code}: ${dump.stderr.trim()}`);
+    }
+    const chunks = [];
+    const list = await run('docker', ['exec', '-i', container, 'pg_restore', '--list'], {
+      input: partial,
+      output: [collecting(chunks)],
+    });
+    const tables = tableDataEntries(Buffer.concat(chunks).toString('utf8'));
+    if (list.code !== 0 || tables.length === 0) {
+      throw new Error(
+        `pg_restore --list does not read the dump back (exit code ${list.code}, ` +
+          `${tables.length} tables' rows): ${list.stderr.trim()}`,
+      );
+    }
+    renameSync(partial, file);
+    const backup = {
+      file: name,
+      createdAt: date.toISOString(),
+      format: 'pg_dump --format=custom',
+      database: 'onedb',
+      bytes: statSync(file).size,
+      sha256: hash.digest('hex'),
+      tables: tables.length,
+      ...revisions,
+    };
+    writeFileSync(`${file}.json`, `${JSON.stringify(backup, null, 2)}\n`, { mode: 0o600 });
+    return { ...backup, path: file };
+  } catch (error) {
+    rmSync(partial, { force: true });
+    throw error;
+  }
+}

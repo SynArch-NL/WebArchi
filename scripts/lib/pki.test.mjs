@@ -193,7 +193,64 @@ describe('exportRoot and forgetCa', () => {
   });
 
   it('refuses an unknown stack', () => {
-    expect(() => pkiDir(cacheDir, 'production')).toThrow('Unknown stack');
+    expect(() => pkiDir(cacheDir, 'staging')).toThrow('Unknown stack');
+  });
+
+  it("never forgets the production stack's CA (issue #137)", () => {
+    pinFingerprint(cacheDir, ROOT_FINGERPRINT, 'production');
+    exportRoot({ cacheDir, stackName: 'production', pem: ROOT_PEM, fingerprint: ROOT_FINGERPRINT });
+
+    expect(() => forgetCa({ cacheDir, stackName: 'production' })).toThrow('never forgotten');
+
+    expect(existsSync(join(pkiDir(cacheDir, 'production'), 'root_ca.crt'))).toBe(true);
+    expect(readPinnedFingerprint(cacheDir, 'production')).toBe(ROOT_FINGERPRINT);
+  });
+});
+
+describe('the production stack (issue #137)', () => {
+  it('generates its own provisioner password and pins its own fingerprint, beside the preview', () => {
+    const preview = caProvisionerPassword({ cacheDir, stackName: 'preview' });
+    const production = caProvisionerPassword({ cacheDir, stackName: 'production' });
+    expect(production).toMatch(/^[0-9a-f]{64}$/);
+    expect(production).not.toBe(preview);
+    expect(production).not.toBe(SMOKE_CA_PROVISIONER_PASSWORD);
+    expect(caPasswordFile(cacheDir, 'production')).toBe(join(cacheDir, 'production-ca-password'));
+    if (process.platform !== 'win32') {
+      expect(statSync(caPasswordFile(cacheDir, 'production')).mode & 0o777).toBe(0o600);
+    }
+    pinFingerprint(cacheDir, ROOT_FINGERPRINT, 'production');
+    expect(fingerprintPinFile(cacheDir, 'production')).toBe(
+      join(cacheDir, 'production-ca-fingerprint'),
+    );
+    expect(readPinnedFingerprint(cacheDir, 'production')).toBe(ROOT_FINGERPRINT);
+    expect(readPinnedFingerprint(cacheDir)).toBeNull();
+  });
+
+  it('exports its root to .cache/pki/production, for the reverse proxy on its host', () => {
+    expect(
+      exportRoot({
+        cacheDir,
+        stackName: 'production',
+        pem: ROOT_PEM,
+        fingerprint: ROOT_FINGERPRINT,
+      }),
+    ).toBe(join(cacheDir, 'pki', 'production', 'root_ca.crt'));
+  });
+
+  it("names the production stack's pin in a refusal", () => {
+    const result = compareFingerprints({
+      stack: 'production',
+      pinned: ROOT_FINGERPRINT,
+      actual: 'a'.repeat(64),
+    });
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('remove .cache/production-ca-fingerprint');
+  });
+
+  it('refuses a stack that keeps no generated password', () => {
+    expect(() => caProvisionerPassword({ cacheDir, stackName: 'staging' })).toThrow(
+      'keeps no generated ca-password',
+    );
   });
 });
 
