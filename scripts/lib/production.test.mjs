@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -406,6 +407,14 @@ describe.runIf(process.platform === 'linux')('writeBackup with a stand-in for do
     );
     expect(existsSync(join(dir, backupName(date)))).toBe(false);
     expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('leaves neither file when the description cannot be named, the dump already named', async () => {
+    docker();
+    // A folder where the description goes: the last rename fails, after the dump's.
+    mkdirSync(join(dir, `${backupName(date)}.json`));
+    await expect(writeBackup({ container: 'pg', dir, date, ...revisions })).rejects.toThrow();
+    expect(readdirSync(dir)).toEqual([`${backupName(date)}.json`]);
   });
 
   it('throws, without a crash or a partial file, when docker cannot start', async () => {

@@ -424,8 +424,8 @@ function hashing(hash) {
  * in its custom format as the bootstrap superuser over the local socket, which only reads, in one
  * snapshot. The dump is written under a temporary name and read back in full by pg_restore in the
  * same container (`--file=/dev/null`: every table's rows are decoded, nothing is restored), and
- * named only when that succeeds and has read rows; a metadata file beside it records what it
- * holds. Returns what it wrote.
+ * named only when that succeeds and has read rows, together with a metadata file beside it that
+ * records what it holds; a failure leaves neither. Returns what it wrote.
  * @param {{ container: string, dir: string, date?: Date, healthyDataRevision: string,
  *   webarchiRevision: string }} options
  */
@@ -437,8 +437,11 @@ export async function writeBackup({ container, dir, date = new Date(), ...revisi
     throw new Error(`${file} exists already; nothing has been written`);
   }
   const partial = `${file}.partial`;
+  const describing = `${file}.json.partial`;
   rmSync(partial, { force: true });
+  rmSync(describing, { force: true });
   const hash = createHash('sha256');
+  let published = false;
   try {
     const dump = await run(
       'docker',
@@ -463,21 +466,29 @@ export async function writeBackup({ container, dir, date = new Date(), ...revisi
           `${tables.length} tables' rows read)${reason ? `: ${reason}` : ''}`,
       );
     }
-    renameSync(partial, file);
+    // Both files are staged first and named last, the dump before its description, so that a
+    // failure leaves neither under its name: a rollout finds a complete backup or none.
     const backup = {
       file: name,
       createdAt: date.toISOString(),
       format: 'pg_dump --format=custom',
       database: 'onedb',
-      bytes: statSync(file).size,
+      bytes: statSync(partial).size,
       sha256: hash.digest('hex'),
       tables: tables.length,
       ...revisions,
     };
-    writeFileSync(`${file}.json`, `${JSON.stringify(backup, null, 2)}\n`, { mode: 0o600 });
+    writeFileSync(describing, `${JSON.stringify(backup, null, 2)}\n`, { mode: 0o600 });
+    renameSync(partial, file);
+    published = true;
+    renameSync(describing, `${file}.json`);
     return { ...backup, path: file };
   } catch (error) {
     rmSync(partial, { force: true });
+    rmSync(describing, { force: true });
+    if (published) {
+      rmSync(file, { force: true });
+    }
     throw error;
   }
 }
