@@ -10,6 +10,7 @@ import {
   CLIENTS,
   CLIENT_IDS,
   INSTALLER_CLIENT_ID,
+  PRODUCTION_CLIENT_IDS,
   SCRIPTS_CLIENT_ID,
   authClients,
   formerPreviewSecretsFile,
@@ -20,9 +21,12 @@ const smokeCompose = () =>
   readFileSync(join(REPO_ROOT, 'infra/docker/docker-compose.test.yml'), 'utf8');
 const previewCompose = () =>
   readFileSync(join(REPO_ROOT, 'infra/docker/docker-compose.preview.yml'), 'utf8');
+const productionCompose = () =>
+  readFileSync(join(REPO_ROOT, 'infra/docker/docker-compose.production.yml'), 'utf8');
 const stacks = () => [
   ['smoke', smokeCompose()],
   ['preview', previewCompose()],
+  ['production', productionCompose()],
 ];
 
 describe("WebArchi's clients of HealthyData (decision 6.1)", () => {
@@ -63,12 +67,21 @@ describe("WebArchi's clients of HealthyData (decision 6.1)", () => {
   });
 });
 
-describe('both stacks (W5d)', () => {
-  it.each(stacks())('the %s stack hands HealthyData the fixed AUTH_CLIENTS', (_name, compose) => {
+describe('every stack (W5d)', () => {
+  it.each(stacks())('the %s stack hands HealthyData the fixed AUTH_CLIENTS', (name, compose) => {
     expect(JSON.parse(composeValue(compose, 'AUTH_CLIENTS') ?? '')).toEqual(
-      JSON.parse(authClients()),
+      JSON.parse(authClients(name === 'production' ? PRODUCTION_CLIENT_IDS : CLIENT_IDS)),
     );
     expect(compose).not.toMatch(/secretHashes/);
+  });
+
+  it('gives the production stack the app-api and the installer only, no client for scripts (issue #137)', () => {
+    expect([...PRODUCTION_CLIENT_IDS]).toEqual([APP_API_CLIENT_ID, INSTALLER_CLIENT_ID]);
+    expect(JSON.parse(authClients(PRODUCTION_CLIENT_IDS)).map((client) => client.id)).toEqual([
+      APP_API_CLIENT_ID,
+      INSTALLER_CLIENT_ID,
+    ]);
+    expect(productionCompose()).not.toContain(SCRIPTS_CLIENT_ID);
   });
 
   it.each(stacks())(

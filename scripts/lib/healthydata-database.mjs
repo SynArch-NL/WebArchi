@@ -17,6 +17,7 @@ import { join } from 'node:path';
 
 import { CERTIFICATE_LIFETIME_MS } from './healthydata-access.mjs';
 import { STACKS, serviceContainer } from './healthydata.mjs';
+import { stackFile } from './secret-file.mjs';
 
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -75,31 +76,34 @@ const POSTGRES_IMAGE = 'postgres:16-alpine';
  */
 export const SMOKE_POSTGRES_PASSWORD = 'webarchi-smoke-postgres-password-not-secret';
 
-/** The preview's superuser password, generated once by scripts/stack.mjs (W6). */
-export function postgresPasswordFile(cacheDir) {
-  return join(cacheDir, 'preview-postgres-password');
+/**
+ * The superuser password of the preview or the production stack, generated once by
+ * scripts/stack.mjs into .cache/<stack>-postgres-password (W6; issue #137).
+ */
+export function postgresPasswordFile(cacheDir, stackName = 'preview') {
+  return stackFile(cacheDir, stackName, 'postgres-password');
 }
 
 /**
- * What scripts/stack.mjs passes as the preview's password for the actions that start nothing
- * (`stop`, `down`, `destroy`, `certificate`), for which Compose needs the variable but not its
- * value, when the preview has no generated password yet.
+ * What scripts/stack.mjs passes as the password of the preview or the production stack for the
+ * actions that start nothing (`stop`, `down`, `destroy`, `certificate`), for which Compose needs
+ * the variable but not its value, when the stack has no generated password yet.
  */
 export const POSTGRES_PASSWORD_PLACEHOLDER = 'not-used-by-this-action';
 
 /**
  * The password of PostgreSQL's bootstrap superuser (`POSTGRES_PASSWORD`, W6): fixed for the smoke
- * stack; for the preview generated once into .cache/preview-postgres-password and read back on
- * every later call. Only `generate` (the actions that start the stack) writes the file; the others
- * get {@link POSTGRES_PASSWORD_PLACEHOLDER} without it. On an existing volume it is not used:
- * initdb set the password once (the preview's rollout of W6 sets it to this value by hand, and so
- * after a lost file was generated again).
+ * stack; for the preview and the production stack generated once into
+ * .cache/<stack>-postgres-password and read back on every later call. Only `generate` (the actions
+ * that start the stack) writes the file; the others get {@link POSTGRES_PASSWORD_PLACEHOLDER}
+ * without it. On an existing volume it is not used: initdb set the password once (the preview's
+ * rollout of W6 sets it to this value by hand, and so after a lost file was generated again).
  */
 export function postgresPassword({ cacheDir, stackName, generate = true }) {
-  if (stackName !== 'preview') {
+  if (stackName === 'test') {
     return SMOKE_POSTGRES_PASSWORD;
   }
-  const file = postgresPasswordFile(cacheDir);
+  const file = postgresPasswordFile(cacheDir, stackName);
   if (!existsSync(file)) {
     if (!generate) {
       return POSTGRES_PASSWORD_PLACEHOLDER;

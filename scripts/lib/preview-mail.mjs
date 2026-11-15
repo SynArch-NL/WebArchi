@@ -8,13 +8,14 @@
 // sign-in by code and the verification of new addresses answer 503 MailUnavailable. PUBLIC_WEB_URL,
 // optional, is the web's address that the mail names: https://<name>:5273 by default, and
 // https://<name> once Caddy on the host serves the name on 443 (infra/docker/README.md, "The web").
-// The smoke
-// stack has its own fixed values in its compose file (Mailpit) and needs no file.
+// The production stack (issue #137) reads a file of its own in the same form,
+// .cache/production-mail-credentials, whose PUBLIC_WEB_URL defaults to https://<name>, the public
+// name that the reverse proxy on its host serves on 443. The smoke stack has its own fixed values
+// in its compose file (Mailpit) and needs no file.
 
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 
-import { refuseOpenSecretFile, refuseRepeatedKey } from './secret-file.mjs';
+import { refuseOpenSecretFile, refuseRepeatedKey, stackFile } from './secret-file.mjs';
 
 /** The variables of the compose file that the file fills. */
 export const PREVIEW_MAIL_VARIABLES = Object.freeze({
@@ -44,8 +45,16 @@ const KNOWN = [
   'PUBLIC_WEB_URL',
 ];
 
-export function mailCredentialsFile(cacheDir) {
-  return join(cacheDir, 'preview-mail-credentials');
+export function mailCredentialsFile(cacheDir, stackName = 'preview') {
+  return stackFile(cacheDir, stackName, 'mail-credentials');
+}
+
+/** How the messages name a stack. */
+const STACK_LABELS = { preview: 'the preview', production: 'the production stack' };
+
+/** The web's address that the mail names by default: the preview's port, production's proxy on 443. */
+function defaultPublicWebUrl(stackName, webName) {
+  return stackName === 'production' ? `https://${webName}` : `https://${webName}:5273`;
 }
 
 /**
@@ -72,20 +81,21 @@ export function parseMailCredentials(text) {
 }
 
 /**
- * The compose variables of the preview's mail. `required` (an action that starts the stack)
- * refuses without the file or without ADMIN_EMAIL, and an incomplete relay; otherwise the
- * variables are empty. Nothing of the file is ever printed.
- * @param {{ cacheDir: string, webName: string, required: boolean }} options
+ * The compose variables of the mail of the preview or the production stack. `required` (an action
+ * that starts the stack) refuses without the file or without ADMIN_EMAIL, and an incomplete relay;
+ * otherwise the variables are empty. Nothing of the file is ever printed.
+ * @param {{ cacheDir: string, webName: string, required: boolean, stackName?: 'preview' | 'production' }} options
  * @returns {Record<string, string>}
  */
-export function previewMailEnv({ cacheDir, webName, required }) {
-  const file = mailCredentialsFile(cacheDir);
+export function previewMailEnv({ cacheDir, webName, required, stackName = 'preview' }) {
+  const file = mailCredentialsFile(cacheDir, stackName);
+  const label = STACK_LABELS[stackName];
   const empty = Object.fromEntries(Object.values(PREVIEW_MAIL_VARIABLES).map((name) => [name, '']));
   if (!existsSync(file)) {
     if (required) {
       throw new Error(
-        `${file} is missing. Since the e-mail address is the login (ADR-0017), the preview needs ` +
-          'its first admin\'s address (docs/testing.md, "Preview stack"): a file with the line ' +
+        `${file} is missing. Since the e-mail address is the login (ADR-0017), ${label} needs ` +
+          `its first admin's address (docs/testing.md, "${stackName === 'production' ? 'Production' : 'Preview'} stack"): a file with the line ` +
           'ADMIN_EMAIL=<address>, mode 0600, and, for the sign-in by code, the mail: ' +
           'GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET, and MAIL_FROM for Microsoft 365, ' +
           'or SMTP_URL=smtp://host:587 (or smtps://host:465), SMTP_USER, SMTP_PASSWORD, and ' +
@@ -107,7 +117,7 @@ export function previewMailEnv({ cacheDir, webName, required }) {
       });
     }
     console.warn(
-      `${file} could not be read; the preview's mail variables stay empty for this action`,
+      `${file} could not be read; the mail variables of ${label} stay empty for this action`,
     );
     return empty;
   }
@@ -174,6 +184,8 @@ export function previewMailEnv({ cacheDir, webName, required }) {
     [PREVIEW_MAIL_VARIABLES.graphClientSecret]: graph ? clientSecret : '',
     [PREVIEW_MAIL_VARIABLES.mailFrom]: relay || graph ? mailFrom : '',
     [PREVIEW_MAIL_VARIABLES.publicWebUrl]:
-      relay || graph ? publicWebUrl.replace(/\/$/, '') || `https://${webName}:5273` : '',
+      relay || graph
+        ? publicWebUrl.replace(/\/$/, '') || defaultPublicWebUrl(stackName, webName)
+        : '',
   };
 }

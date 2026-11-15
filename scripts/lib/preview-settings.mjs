@@ -26,6 +26,11 @@ export const NO_PREVIEW_WEB_NAME = 'preview.invalid';
 
 const DNS_NAME = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/;
 
+/** A DNS name with at least one dot in lowercase, and no IP address, as a certificate takes it. */
+export function isDnsName(name) {
+  return DNS_NAME.test(name) && isIP(name) === 0;
+}
+
 /**
  * The proxies, comma-separated: each an IP address, or a CIDR range of at least /8 (IPv4) or /16
  * (IPv6), as infra/docker/web-config.sh takes them, so that a mistake fails before a rebuild. An
@@ -100,7 +105,7 @@ export function previewSettings({ cacheDir, env = process.env, required }) {
             'name> (docs/testing.md, "Preview stack"), or WEBARCHI_PREVIEW_WEB_NAME. Nothing has been changed.',
         );
       }
-    } else if (!DNS_NAME.test(webName) || isIP(webName) !== 0) {
+    } else if (!isDnsName(webName)) {
       throw new Error(`The preview's WEB_NAME is no DNS name: ${webName}`);
     }
     return { webName: webName || NO_PREVIEW_WEB_NAME, trustedProxy };

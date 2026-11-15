@@ -67,6 +67,8 @@ This repository has two local Docker environments, each with its own HealthyData
    - Purpose: smoke tests and test data.
    - Data: may be changed, polluted, and rebuilt for smoke tests.
 
+A third stack, `webarchi-production` (`infra/docker/docker-compose.production.yml`), is not a local environment: the public installation runs it on a host of its own, behind a reverse proxy there, from `main` only, through `pnpm stack:prod:*` (`docs/testing.md`, "Production stack"). It has no reset, destroy, or down, and needs no stack lock on its host; on a machine with the lock, it takes it. A development machine runs it only for a test run of the stack itself (`--allow-unmerged`), removed afterwards.
+
 Do not run any additional permanent Docker or dev server environment without an explicit reason.
 
 ### The installation's own values stay out of Git
@@ -75,7 +77,7 @@ The values of an installation (the preview's DNS name and the proxies in front o
 
 ## HealthyData always follows the current `main`
 
-Every WebArchi environment (preview, smoke, and CI) runs HealthyData at the current `main` of `https://github.com/SynArch-NL/HealthyData`.
+Every WebArchi environment (preview, smoke, CI, and production at each update) runs HealthyData at the current `main` of `https://github.com/SynArch-NL/HealthyData`.
 
 - The stacks build HealthyData from the script-managed clone `.cache/healthydata/`, not from the developer's own checkout of HealthyData. Never edit files in `.cache/healthydata/` by hand.
 - Start and update stacks only through the `pnpm stack:*` scripts (`scripts/stack.mjs`), never with plain `docker compose` commands. The scripts first move HealthyData to `origin/main` (`pnpm healthydata:sync`) and then also rebuild the HealthyData API, keeping the PostgreSQL volume.

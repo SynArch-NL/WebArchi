@@ -1,6 +1,7 @@
 // The certificate authority of each stack, seen from the host (infra/docker/README.md, "PKI"):
-// the provisioner password, the root fingerprint that the preview pins, and the root certificate
-// exported for the scripts on this machine. Nothing here is ever written to the repository: the
+// the provisioner password, the root fingerprint that the preview and the production stack pin,
+// and the root certificate exported for the scripts on this machine (and, of the production stack,
+// for the reverse proxy on its host, which verifies the web by it; issue #137). Nothing here is ever written to the repository: the
 // files live in .cache/, which Git ignores.
 
 import { X509Certificate, createPrivateKey, randomBytes } from 'node:crypto';
@@ -8,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from 'node:path';
 
 import { SCRIPTS_CLIENT_ID } from './healthydata-clients.mjs';
+import { stackFile } from './secret-file.mjs';
 
 /** The root certificate inside the CA container (STEPPATH of the step-ca image). */
 export const CA_ROOT_PATH = '/home/step/certs/root_ca.crt';
@@ -19,9 +21,9 @@ export const CA_ROOT_PATH = '/home/step/certs/root_ca.crt';
 export const SMOKE_CA_PROVISIONER_PASSWORD = 'webarchi-smoke-ca-password-not-secret';
 
 /** The folder under .cache/pki per stack, as the test scripts name the stacks. */
-const PKI_FOLDERS = { preview: 'preview', test: 'smoke' };
+const PKI_FOLDERS = { preview: 'preview', test: 'smoke', production: 'production' };
 
-/** The folder that holds the exported root of a stack: `.cache/pki/<preview|smoke>`. */
+/** The folder that holds the exported root of a stack: `.cache/pki/<preview|smoke|production>`. */
 export function pkiDir(cacheDir, stackName) {
   const folder = PKI_FOLDERS[stackName];
   if (folder === undefined) {
@@ -30,26 +32,27 @@ export function pkiDir(cacheDir, stackName) {
   return join(cacheDir, 'pki', folder);
 }
 
-/** The preview's provisioner password, generated once by scripts/stack.mjs. */
-export function caPasswordFile(cacheDir) {
-  return join(cacheDir, 'preview-ca-password');
+/** The provisioner password of the preview or the production stack, generated once by scripts/stack.mjs. */
+export function caPasswordFile(cacheDir, stackName = 'preview') {
+  return stackFile(cacheDir, stackName, 'ca-password');
 }
 
-/** The preview's pinned root fingerprint, written at the first start of its CA. */
-export function fingerprintPinFile(cacheDir) {
-  return join(cacheDir, 'preview-ca-fingerprint');
+/** The pinned root fingerprint of the preview or the production stack, written at its CA's first start. */
+export function fingerprintPinFile(cacheDir, stackName = 'preview') {
+  return stackFile(cacheDir, stackName, 'ca-fingerprint');
 }
 
 /**
- * The provisioner password of a stack's CA: fixed for the smoke stack; for the preview generated
- * once into .cache/preview-ca-password and read back on every later call. The password must not
- * be empty: Compose silently gives a secret from an empty variable no file.
+ * The provisioner password of a stack's CA: fixed for the smoke stack; for the preview and the
+ * production stack generated once into .cache/<stack>-ca-password and read back on every later
+ * call. The password must not be empty: Compose silently gives a secret from an empty variable no
+ * file.
  */
 export function caProvisionerPassword({ cacheDir, stackName }) {
-  if (stackName !== 'preview') {
+  if (stackName === 'test') {
     return SMOKE_CA_PROVISIONER_PASSWORD;
   }
-  const file = caPasswordFile(cacheDir);
+  const file = caPasswordFile(cacheDir, stackName);
   if (!existsSync(file)) {
     mkdirSync(cacheDir, { recursive: true });
     writeFileSync(file, `${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
@@ -57,8 +60,8 @@ export function caProvisionerPassword({ cacheDir, stackName }) {
   const password = readFileSync(file, 'utf8').trim();
   if (password === '') {
     throw new Error(
-      `${file} is empty. Restore the preview's CA provisioner password from a copy; without it ` +
-        'the certificate sidecars cannot get certificates from the preview CA.',
+      `${file} is empty. Restore the CA provisioner password of ${stackName} from a copy; ` +
+        "without it the certificate sidecars cannot get certificates from the stack's CA.",
     );
   }
   return password;
@@ -99,18 +102,18 @@ export function rootFingerprint(pem) {
   return normalizeFingerprint(certificate.fingerprint256);
 }
 
-/** The preview's pinned fingerprint, or null before its CA's first start. */
-export function readPinnedFingerprint(cacheDir) {
-  const file = fingerprintPinFile(cacheDir);
+/** The pinned fingerprint of the preview or the production stack, or null before its CA's first start. */
+export function readPinnedFingerprint(cacheDir, stackName = 'preview') {
+  const file = fingerprintPinFile(cacheDir, stackName);
   if (!existsSync(file)) {
     return null;
   }
   return normalizeFingerprint(readFileSync(file, 'utf8'));
 }
 
-export function pinFingerprint(cacheDir, fingerprint) {
+export function pinFingerprint(cacheDir, fingerprint, stackName = 'preview') {
   mkdirSync(cacheDir, { recursive: true });
-  writeFileSync(fingerprintPinFile(cacheDir), `${normalizeFingerprint(fingerprint)}\n`);
+  writeFileSync(fingerprintPinFile(cacheDir, stackName), `${normalizeFingerprint(fingerprint)}\n`);
 }
 
 /**
@@ -137,16 +140,17 @@ export function compareFingerprints({ stack, pinned, actual }) {
     pin: false,
     message:
       `${stack}: the CA's root has the fingerprint ${actual}, but ` +
-      `.cache/preview-ca-fingerprint pins ${pinned}. The CA was re-initialised (its volume ` +
+      `.cache/${stack}-ca-fingerprint pins ${pinned}. The CA was re-initialised (its volume ` +
       'replaced) or another CA answers; nothing else was started. Only when the CA was replaced ' +
-      'deliberately: remove .cache/preview-ca-fingerprint and run the update again, which pins ' +
+      `deliberately: remove .cache/${stack}-ca-fingerprint and run the update again, which pins ` +
       'the new root and issues every certificate anew.',
   };
 }
 
 /**
- * Writes the root of a stack's CA and its fingerprint to .cache/pki/<preview|smoke>/, for the
- * scripts on this machine that call into the stack. Returns the path of the root.
+ * Writes the root of a stack's CA and its fingerprint to .cache/pki/<preview|smoke|production>/,
+ * for the scripts on this machine that call into the stack (and the production stack's reverse
+ * proxy). Returns the path of the root.
  */
 export function exportRoot({ cacheDir, stackName, pem, fingerprint }) {
   const dir = pkiDir(cacheDir, stackName);
@@ -223,9 +227,13 @@ export function exportClientCertificate({
 /**
  * Forgets a stack's CA once its volumes are removed: the exported root and client certificate,
  * and for the preview the pinned fingerprint, so that the next start pins the new CA. The
- * preview's provisioner password stays; the new CA is initialised with it.
+ * preview's provisioner password stays; the new CA is initialised with it. The production stack's
+ * volumes are never removed by a script (issue #137), so its CA is never forgotten either.
  */
 export function forgetCa({ cacheDir, stackName }) {
+  if (stackName === 'production') {
+    throw new Error("The production stack's CA is never forgotten: no script removes its volumes");
+  }
   rmSync(pkiDir(cacheDir, stackName), { recursive: true, force: true });
   if (stackName === 'preview') {
     rmSync(fingerprintPinFile(cacheDir), { force: true });

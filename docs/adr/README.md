@@ -25,6 +25,7 @@ A letter is the letter of a decision in the development plan and the development
 | [0015](0015-access-to-healthydata.md) | Access to HealthyData: one client per caller with the least scopes, the actor as `x-on-behalf-of`, the secrets per stack, and the certificates | Accepted |
 | [0016](0016-end-user-authentication-and-https.md) | End-user authentication, authorization, and HTTPS: local accounts, levels and roles as grants, stateless sessions, and TLS for the web (decision H) | Accepted |
 | [0017](0017-email-login-and-one-time-codes.md) | The e-mail address as the login, its verification, and one-time codes by mail (iteration 20c) | Accepted |
+| [0018](0018-production-stack.md) | The production stack behind the host's reverse proxy: the web alone published, with a certificate of the stack's own CA, the gateway trusted for the client's address, no client for test scripts, and nothing that removes its data (issue #137) | Accepted |
 
 ## Other decisions
 

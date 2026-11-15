@@ -105,6 +105,14 @@ export function healthyDataAccess(
  * @returns {{ url: string, caFile: string }}
  */
 export function healthyDataEndpoint(stackName = 'test', env = process.env, cacheDir = CACHE_DIR) {
+  // The production stack publishes no HealthyData port and has no client for the scripts on its
+  // host (issue #137): no script reaches its HealthyData from outside.
+  if (stackName !== 'preview' && stackName !== 'test') {
+    throw new Error(
+      `The scripts on the host do not reach HealthyData of the ${stackName} stack: it publishes ` +
+        'no port and has no client for them. Use preview or test.',
+    );
+  }
   const caDefault = join(pkiDir(cacheDir, stackName), 'root_ca.crt');
   if (stackName === 'preview') {
     return { url: DEFAULT_URLS.preview, caFile: caDefault };

@@ -4,6 +4,7 @@
 // so that a placeholder or an old secret further down never silently replaces the real one.
 
 import { statSync } from 'node:fs';
+import { join } from 'node:path';
 
 /**
  * Refuses a secret file that its group or others may read or write. Windows, where the
@@ -26,4 +27,22 @@ export function refuseRepeatedKey(values, key, line, what) {
   if (Object.hasOwn(values, key)) {
     throw new Error(`line ${line} of the ${what} gives ${key} a second time: keep one line for it`);
   }
+}
+
+/**
+ * The stacks whose secrets scripts/stack.mjs generates once into .cache/ (the preview and, from
+ * issue #137, the production stack); the smoke stack's are fixed and documented instead.
+ */
+export const GENERATED_SECRET_STACKS = Object.freeze(['preview', 'production']);
+
+/**
+ * The file of a generated secret or setting of a stack: `.cache/<stack>-<name>`. Refuses a stack
+ * whose secrets are not generated, so that a stack added later gets no file by accident and no
+ * fixed smoke value either: the caller returns the smoke stack's own before it asks.
+ */
+export function stackFile(cacheDir, stackName, name) {
+  if (!GENERATED_SECRET_STACKS.includes(stackName)) {
+    throw new Error(`The stack "${stackName}" keeps no generated ${name} in .cache/`);
+  }
+  return join(cacheDir, `${stackName}-${name}`);
 }
