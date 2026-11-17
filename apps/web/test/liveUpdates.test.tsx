@@ -3,14 +3,14 @@
 // Another tab's change in the open workbench (ADR-0019): the model's event stream opens with the
 // workbench, a change is read again by what its operations can have changed (a rename the tree and
 // the model, a move the views alone, with its last change in the model's details without a read),
-// a hello with another last change reads everything, a changed grant the model with its access,
-// a refused stream the model and a later try, and a deleted model sends the user back to the
-// library saying it was deleted. The stream is a
-// fake EventSource; the reads are the fixtures' (mocks/handlers.ts).
+// a hello with another last change reads everything, also when it comes before the first read, a
+// changed grant the model with its access, a refused stream the model and a later try, and a
+// deleted model sends the user back to the library saying it was deleted. The stream is a fake
+// EventSource; the reads are the fixtures' (mocks/handlers.ts).
 
 import { cleanup, fireEvent, waitFor } from '@testing-library/react';
 import type { ModelDetails } from '@webarchi/app-api-client';
-import { http } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FIRST_RETRY_MS } from '../src/api/modelEvents.ts';
@@ -110,6 +110,29 @@ describe("another tab's change in the open workbench", () => {
     await openWorkbench();
     await settled();
     expect(reads).toEqual([]);
+  }, 30_000);
+
+  it('a hello before the first read of the model compares when that read arrives', async () => {
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get('*/api/models/:modelId', async () => {
+        await held;
+        return HttpResponse.json(fixtures.model);
+      }),
+    );
+    renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
+    await waitFor(() => {
+      expect(FakeEventSource.opened).toHaveLength(1);
+    });
+    // The stream tells a last change that the read under way began before.
+    stream().emit('hello', { stream: 'S1', lastChange: CHANGE });
+    answer();
+    await waitFor(() => {
+      expect(reads.filter((path) => path === MODEL).length).toBeGreaterThanOrEqual(2);
+    });
   }, 30_000);
 
   it('a rename reads the tree, the model, and the open view again', async () => {

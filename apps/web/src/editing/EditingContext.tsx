@@ -53,7 +53,15 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { followModel, sameChange } from '../api/modelEvents.ts';
-import { nextEventSequence, queryKeys, readAgain, readKindOf, viewOfKey } from '../api/queries.ts';
+import {
+  modelQuery,
+  nextEventSequence,
+  queryKeys,
+  readAgain,
+  readKindOf,
+  uncancelled,
+  viewOfKey,
+} from '../api/queries.ts';
 import { markDeleted } from '../library/lostAccess.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 
@@ -491,13 +499,26 @@ export function EditingProvider({
       followModel(modelId, {
         hello: (data, again) => {
           // A last change other than the one read means that changes were missed: before the
-          // stream opened, or while it was away. Without a read yet, the first read shows them.
+          // stream opened, or while it was away. Without a read yet, the comparison waits for the
+          // first read, which may have begun before a change that the stream no longer tells.
+          const compare = (read: ModelDetails) => {
+            if (!sameChange(read.lastChange, data.lastChange)) {
+              remote(EVERYTHING_READ);
+            } else if (again) {
+              remote(ACCESS_READ);
+            }
+          };
           const read = client.getQueryData<ModelDetails>(queryKeys.model(modelId));
-          if (read !== undefined && !sameChange(read.lastChange, data.lastChange)) {
-            remote(EVERYTHING_READ);
-          } else if (again) {
-            remote(ACCESS_READ);
+          if (read !== undefined) {
+            compare(read);
+            return;
           }
+          // The read under way, not a second one (a restarted read is waited for again); a failed
+          // read shows itself on the workbench.
+          uncancelled(() => client.query({ ...modelQuery(modelId), staleTime: 'static' })).then(
+            compare,
+            () => undefined,
+          );
         },
         change: (data) => {
           takeLastChange(data.lastChange);

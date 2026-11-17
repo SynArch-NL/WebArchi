@@ -15,6 +15,8 @@ import { modelIri } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import Fastify from 'fastify';
 import { buildApp } from '../src/app.ts';
 import { createMetamodelService } from '../src/metamodel/service.ts';
 import type { ModelReader } from '../src/models/reader.ts';
@@ -22,6 +24,7 @@ import { createModelChanges, operationTypes, type ModelChange } from '../src/mod
 import { fakeHealthyData } from './fake-healthydata.ts';
 import { codeFor } from './mail-codes.ts';
 import { BASE_IRI, SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
+import { registerModelEventRoutes } from '../src/routes/model-events.ts';
 import { UNUSED_EDITOR, UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
 
 const ARCHISURANCE = new URL(
@@ -676,6 +679,93 @@ describe('the event stream of a model', () => {
       expect(text.indexOf('event: hello')).toBeGreaterThanOrEqual(0);
       expect(text.indexOf('event: change')).toBeGreaterThan(text.indexOf('event: hello'));
       expect(text).toContain(JSON.stringify(during));
+      controller.abort();
+    } finally {
+      const closing = app.close();
+      app.server.closeAllConnections();
+      await closing;
+    }
+  });
+
+  it('tells no change that comes while a revoked grant is checked, and ends', async () => {
+    const changes = createModelChanges();
+    let release: (allowed: boolean) => void = () => undefined;
+    const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
+    registerModelEventRoutes(app, {
+      changes,
+      reader: { lastChange: () => Promise.resolve(undefined) },
+      baseIri: BASE_IRI,
+      // The check of the grant waits until the test releases it.
+      allowed: () =>
+        new Promise<boolean>((resolve) => {
+          release = resolve;
+        }),
+    });
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    try {
+      const response = await fetch(`${address}/api/models/m1/events`);
+      expect(response.status).toBe(200);
+      const text = new Response(response.body).text();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const model = modelIri(BASE_IRI, 'm1');
+      changes.publish({ kind: 'access', model, user: 'someone' });
+      changes.publish({
+        kind: 'change',
+        model,
+        lastChange: { by: 'someone else', at: '2026-11-17T12:00:00.000Z', operation: 'rename' },
+        operations: ['rename'],
+        origin: undefined,
+      });
+      release(false);
+      const told = await text;
+      expect(told).toContain('event: hello');
+      expect(told).toContain('event: access');
+      expect(told).not.toContain('event: change');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('tells the changes held during a check once the caller may still read the model', async () => {
+    const changes = createModelChanges();
+    let release: (allowed: boolean) => void = () => undefined;
+    const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
+    registerModelEventRoutes(app, {
+      changes,
+      reader: { lastChange: () => Promise.resolve(undefined) },
+      baseIri: BASE_IRI,
+      allowed: () =>
+        new Promise<boolean>((resolve) => {
+          release = resolve;
+        }),
+    });
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    try {
+      const controller = new AbortController();
+      const response = await fetch(`${address}/api/models/m1/events`, {
+        signal: controller.signal,
+      });
+      const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const model = modelIri(BASE_IRI, 'm1');
+      changes.publish({ kind: 'access', model, user: 'someone' });
+      changes.publish({
+        kind: 'change',
+        model,
+        lastChange: { by: 'someone else', at: '2026-11-17T12:00:00.000Z', operation: 'rename' },
+        operations: ['rename'],
+        origin: undefined,
+      });
+      release(true);
+      let text = '';
+      while (reader !== undefined && !text.includes('event: change')) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        text += value;
+      }
+      expect(text.indexOf('event: change')).toBeGreaterThan(text.indexOf('event: access'));
       controller.abort();
     } finally {
       const closing = app.close();

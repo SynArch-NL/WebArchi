@@ -230,6 +230,11 @@ export function registerModelEventRoutes(
       let checking = false;
       /** A check asked for while one ran, and whether it announces; it runs after that one. */
       let queued: boolean | undefined;
+      /**
+       * The changes heard while a check runs: told once it finds the caller may still read the
+       * model, dropped when it does not, so that a revoked caller hears nothing after (fail closed).
+       */
+      let held: ModelChange[] | undefined;
       // The heartbeat and the recheck below are set before anything calls end().
       function end(): void {
         if (ended) {
@@ -270,8 +275,10 @@ export function registerModelEventRoutes(
           return;
         }
         checking = true;
+        held = [];
+        let still = false;
         try {
-          const still = await allowed();
+          still = await allowed();
           if (announce || !still) {
             send({ event: 'access', data: {} });
           }
@@ -280,6 +287,13 @@ export function registerModelEventRoutes(
           }
         } finally {
           checking = false;
+          const kept = held;
+          held = undefined;
+          if (still) {
+            for (const change of kept) {
+              heard(change);
+            }
+          }
         }
         if (queued !== undefined) {
           const next = queued;
@@ -291,7 +305,9 @@ export function registerModelEventRoutes(
       function heard(change: ModelChange): void {
         switch (change.kind) {
           case 'change':
-            if (change.origin !== stream) {
+            if (held !== undefined) {
+              held.push(change);
+            } else if (change.origin !== stream) {
               send({
                 event: 'change',
                 data: { lastChange: change.lastChange, operations: [...change.operations] },
