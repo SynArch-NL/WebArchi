@@ -4100,6 +4100,33 @@
             },
             "description": "The stream, one message after another."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
           "404": {
             "content": {
               "application/json": {

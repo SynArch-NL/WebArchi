@@ -145,6 +145,7 @@ export function registerModelEventRoutes(
             description: 'The stream, one message after another.',
             content: { 'text/event-stream': { schema: ModelEventMessage } },
           },
+          403: ErrorResponse,
           404: ErrorResponse,
           429: ErrorResponse,
           500: ErrorResponse,
@@ -190,9 +191,22 @@ export function registerModelEventRoutes(
       const unsubscribe = deps.changes.subscribe(model, (change) => {
         deliver(change);
       });
+      // The caller's access is checked once more after the stream listens: a grant taken away
+      // between the route's authorization and the listening is told to no one (fail closed).
+      const permitted =
+        deps.allowed === undefined
+          ? Promise.resolve(true)
+          : deps.allowed(request, model).catch((error: unknown) => {
+              request.log.warn({ err: error }, 'event stream not checked; refusing it');
+              return false;
+            });
       let lastChange;
+      let stillAllowed: boolean;
       try {
-        lastChange = await deps.reader.lastChange(request.params.modelId);
+        [lastChange, stillAllowed] = await Promise.all([
+          deps.reader.lastChange(request.params.modelId),
+          permitted,
+        ]);
       } catch (error: unknown) {
         unsubscribe();
         giveBack();
@@ -204,6 +218,13 @@ export function registerModelEventRoutes(
         const status =
           error.code === 'ModelNotFound' ? 404 : error.code === 'StorageUnavailable' ? 503 : 500;
         return reply.code(status).send(errorBody(request, status, error.message, error.code));
+      }
+      if (!stillAllowed) {
+        unsubscribe();
+        giveBack();
+        return reply
+          .code(403)
+          .send(errorBody(request, 403, 'You may no longer read this model', 'Forbidden'));
       }
 
       const raw = reply.raw;

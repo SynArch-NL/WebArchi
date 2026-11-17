@@ -687,19 +687,48 @@ describe('the event stream of a model', () => {
     }
   });
 
-  it('tells no change that comes while a revoked grant is checked, and ends', async () => {
+  it('refuses to open when the caller may no longer read the model once it listens', async () => {
     const changes = createModelChanges();
-    let release: (allowed: boolean) => void = () => undefined;
+    let checks = 0;
     const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
     registerModelEventRoutes(app, {
       changes,
       reader: { lastChange: () => Promise.resolve(undefined) },
       baseIri: BASE_IRI,
-      // The check of the grant waits until the test releases it.
+      // As if the grant was taken away after the route's authorization.
+      allowed: () => {
+        checks += 1;
+        return Promise.resolve(false);
+      },
+    });
+    try {
+      const response = await app.inject({ url: '/api/models/m1/events' });
+      expect(response.statusCode).toBe(403);
+      expect(response.json<{ code: string }>().code).toBe('Forbidden');
+      expect(checks).toBe(1);
+      // It stopped listening: a change of the model reaches no stream.
+      changes.publish({ kind: 'deleted', model: modelIri(BASE_IRI, 'm1') });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('tells no change that comes while a revoked grant is checked, and ends', async () => {
+    const changes = createModelChanges();
+    let release: (allowed: boolean) => void = () => undefined;
+    let opened = false;
+    const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
+    registerModelEventRoutes(app, {
+      changes,
+      reader: { lastChange: () => Promise.resolve(undefined) },
+      baseIri: BASE_IRI,
+      // The check at the opening passes; the next one waits until the test releases it.
       allowed: () =>
-        new Promise<boolean>((resolve) => {
-          release = resolve;
-        }),
+        opened
+          ? new Promise<boolean>((resolve) => {
+              release = resolve;
+            })
+          : Promise.resolve((opened = true)),
     });
     const address = await app.listen({ host: '127.0.0.1', port: 0 });
     try {
@@ -729,15 +758,18 @@ describe('the event stream of a model', () => {
   it('tells the changes held during a check once the caller may still read the model', async () => {
     const changes = createModelChanges();
     let release: (allowed: boolean) => void = () => undefined;
+    let opened = false;
     const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
     registerModelEventRoutes(app, {
       changes,
       reader: { lastChange: () => Promise.resolve(undefined) },
       baseIri: BASE_IRI,
       allowed: () =>
-        new Promise<boolean>((resolve) => {
-          release = resolve;
-        }),
+        opened
+          ? new Promise<boolean>((resolve) => {
+              release = resolve;
+            })
+          : Promise.resolve((opened = true)),
     });
     const address = await app.listen({ host: '127.0.0.1', port: 0 });
     try {
