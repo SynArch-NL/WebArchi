@@ -193,13 +193,20 @@ export function registerModelEventRoutes(
       });
       // The caller's access is checked once more after the stream listens: a grant taken away
       // between the route's authorization and the listening is told to no one (fail closed).
-      const permitted =
+      const check = (): Promise<boolean> =>
         deps.allowed === undefined
           ? Promise.resolve(true)
           : deps.allowed(request, model).catch((error: unknown) => {
               request.log.warn({ err: error }, 'event stream not checked; refusing it');
               return false;
             });
+      /** The changes of the caller's grant heard while the stream opens. */
+      const accessHeard = () =>
+        (early ?? []).filter(
+          (change) =>
+            change.kind === 'access' && (request.session === undefined || change.user === user),
+        ).length;
+      const permitted = check();
       let lastChange;
       let stillAllowed: boolean;
       try {
@@ -218,6 +225,12 @@ export function registerModelEventRoutes(
         const status =
           error.code === 'ModelNotFound' ? 404 : error.code === 'StorageUnavailable' ? 503 : 500;
         return reply.code(status).send(errorBody(request, status, error.message, error.code));
+      }
+      // A change of the grant heard while the stream opened may have come after that check: the
+      // stream checks again before it tells the caller anything of the model.
+      for (let checked = 0; stillAllowed && accessHeard() > checked;) {
+        checked = accessHeard();
+        stillAllowed = await check();
       }
       if (!stillAllowed) {
         unsubscribe();

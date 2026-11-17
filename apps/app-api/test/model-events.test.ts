@@ -713,6 +713,37 @@ describe('the event stream of a model', () => {
     }
   });
 
+  it('checks again before hello when the grant changed while it opened', async () => {
+    const changes = createModelChanges();
+    const model = modelIri(BASE_IRI, 'm1');
+    let checks = 0;
+    const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
+    registerModelEventRoutes(app, {
+      changes,
+      // The grant is taken away after the first check, while the last change is still read.
+      reader: {
+        lastChange: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          changes.publish({ kind: 'access', model, user: 'someone' });
+          return undefined;
+        },
+      },
+      baseIri: BASE_IRI,
+      allowed: () => {
+        checks += 1;
+        return Promise.resolve(checks === 1);
+      },
+    });
+    try {
+      const response = await app.inject({ url: '/api/models/m1/events' });
+      expect(response.statusCode).toBe(403);
+      expect(response.body).not.toContain('event: hello');
+      expect(checks).toBe(2);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('tells no change that comes while a revoked grant is checked, and ends', async () => {
     const changes = createModelChanges();
     let release: (allowed: boolean) => void = () => undefined;
