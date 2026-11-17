@@ -104,6 +104,7 @@ Nothing ported. Archi is a desktop application with one user per model file. It 
 
 - A level changed or a user disabled reaches an open stream with the next check, at most 60 s later, as these are no change of a grant.
 - Changes written outside the app-api, such as the semantic installation at a stack update, are not announced. The 60 s freshness and the `hello` after the app-api's restart cover them.
+- After a lost connection, the web compares the last change (who, when to the millisecond, which operation). Two changes of the same type by the same user in the same millisecond look the same; a reconnection exactly between them misses the second until the next change, a return to the window, or a reload (`commit-summary-live-updates-codex-fixes.md`).
 - The changes meet in the memory of one app-api process. A second process per stack would need a shared channel (ADR-0019).
 - Another tab's change reads every open view, as the view of the edit is not known. Reading only the changed objects belongs with [#73](https://github.com/SynArch-NL/WebArchi/issues/73), and an unchanged read with conditional reads, [#77](https://github.com/SynArch-NL/WebArchi/issues/77).
 - A proxy in front of a published web must pass `text/event-stream` unbuffered and uncompressed. The compression of [#72](https://github.com/SynArch-NL/WebArchi/issues/72) must leave it out.

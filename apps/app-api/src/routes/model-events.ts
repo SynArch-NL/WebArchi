@@ -179,10 +179,22 @@ export function registerModelEventRoutes(
           perUser.delete(user);
         }
       };
+      // The stream listens before it reads the last change, so that no change falls between the
+      // read and the listening: what comes during the read is kept and told after `hello`. A change
+      // that the read already saw is then told once more, which costs the client one read.
+      const stream = newStreamId();
+      let early: ModelChange[] | undefined = [];
+      let deliver = (change: ModelChange): void => {
+        early?.push(change);
+      };
+      const unsubscribe = deps.changes.subscribe(model, (change) => {
+        deliver(change);
+      });
       let lastChange;
       try {
         lastChange = await deps.reader.lastChange(request.params.modelId);
       } catch (error: unknown) {
+        unsubscribe();
         giveBack();
         if (!(error instanceof ModelReadError)) {
           throw error;
@@ -194,7 +206,6 @@ export function registerModelEventRoutes(
         return reply.code(status).send(errorBody(request, status, error.message, error.code));
       }
 
-      const stream = newStreamId();
       const raw = reply.raw;
       // The headers that hooks put on the reply, such as CORS for another shell, go with the
       // stream: a hijacked reply no longer writes them itself.
@@ -219,7 +230,7 @@ export function registerModelEventRoutes(
       let checking = false;
       /** A check asked for while one ran, and whether it announces; it runs after that one. */
       let queued: boolean | undefined;
-      // The listener, the heartbeat, and the recheck below are set before anything calls end().
+      // The heartbeat and the recheck below are set before anything calls end().
       function end(): void {
         if (ended) {
           return;
@@ -299,7 +310,6 @@ export function registerModelEventRoutes(
         }
       }
 
-      const unsubscribe = deps.changes.subscribe(model, heard);
       const heartbeat = setInterval(() => {
         if (!ended) {
           raw.write(': keep-alive\n\n');
@@ -313,6 +323,13 @@ export function registerModelEventRoutes(
       open.add(end);
       raw.on('close', end);
       raw.on('error', end);
+      // From now on a change is told as it comes, after the ones that came during the read.
+      const missed = early;
+      early = undefined;
+      deliver = heard;
+      for (const change of missed) {
+        heard(change);
+      }
       // A client that left while the last change was read closed the connection already.
       if (raw.destroyed) {
         end();

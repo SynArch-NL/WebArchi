@@ -481,6 +481,37 @@ describe('what the writes announce', () => {
   });
 });
 
+/** The app with its event streams alone, over a stand-in reader, for the stream's own mechanics. */
+async function standAloneApp(options: {
+  readonly corsOrigins?: readonly string[];
+  readonly changes?: ReturnType<typeof createModelChanges>;
+  readonly lastChange?: () => Promise<undefined>;
+}) {
+  return buildApp({
+    config: {
+      logLevel: 'silent',
+      revision: 'test',
+      importMaxBytes: 1024,
+      corsOrigins: options.corsOrigins ?? [],
+    },
+    models: UNUSED_IMPORTER,
+    catalog: {
+      list: () => Promise.reject(new Error('unused')),
+      exportFile: () => Promise.reject(new Error('unused')),
+      validate: () => Promise.reject(new Error('unused')),
+      readModel: () => Promise.reject(new Error('unused')),
+    },
+    healthyData: fakeHealthyData(),
+    reader: {
+      lastChange: options.lastChange ?? (() => Promise.resolve(undefined)),
+    } as unknown as ModelReader,
+    editor: UNUSED_EDITOR,
+    templates: UNUSED_TEMPLATES,
+    metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
+    events: { changes: options.changes ?? createModelChanges(), baseIri: BASE_IRI },
+  });
+}
+
 describe('the event stream of a model', () => {
   it('answers 401 without a session, 403 without a grant, and 404 for a model that is not stored', async () => {
     const anonymous = await open(undefined);
@@ -606,29 +637,56 @@ describe('the event stream of a model', () => {
     }
   });
 
+  it('tells a change that came while it read the last change, after hello', async () => {
+    const changes = createModelChanges();
+    const during = {
+      by: `${BASE_IRI}user/someone`,
+      at: '2026-11-17T12:00:00.000Z',
+      operation: 'rename',
+    };
+    const app = await standAloneApp({
+      changes,
+      lastChange: () => {
+        changes.publish({
+          kind: 'change',
+          model: modelIri(BASE_IRI, 'm1'),
+          lastChange: during,
+          operations: ['rename'],
+          origin: undefined,
+        });
+        return Promise.resolve(undefined);
+      },
+    });
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    try {
+      const controller = new AbortController();
+      const response = await fetch(`${address}/api/models/m1/events`, {
+        signal: controller.signal,
+      });
+      expect(response.status).toBe(200);
+      const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
+      let text = '';
+      while (reader !== undefined && !text.includes('event: change')) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        text += value;
+      }
+      expect(text.indexOf('event: hello')).toBeGreaterThanOrEqual(0);
+      expect(text.indexOf('event: change')).toBeGreaterThan(text.indexOf('event: hello'));
+      expect(text).toContain(JSON.stringify(during));
+      controller.abort();
+    } finally {
+      const closing = app.close();
+      app.server.closeAllConnections();
+      await closing;
+    }
+  });
+
   it('keeps the headers that hooks set, such as CORS for another shell', async () => {
     const shell = 'https://shell.example';
-    const app = await buildApp({
-      config: {
-        logLevel: 'silent',
-        revision: 'test',
-        importMaxBytes: 1024,
-        corsOrigins: [shell],
-      },
-      models: UNUSED_IMPORTER,
-      catalog: {
-        list: () => Promise.reject(new Error('unused')),
-        exportFile: () => Promise.reject(new Error('unused')),
-        validate: () => Promise.reject(new Error('unused')),
-        readModel: () => Promise.reject(new Error('unused')),
-      },
-      healthyData: fakeHealthyData(),
-      reader: { lastChange: () => Promise.resolve(undefined) } as unknown as ModelReader,
-      editor: UNUSED_EDITOR,
-      templates: UNUSED_TEMPLATES,
-      metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
-      events: { changes: createModelChanges(), baseIri: BASE_IRI },
-    });
+    const app = await standAloneApp({ corsOrigins: [shell] });
     const address = await app.listen({ host: '127.0.0.1', port: 0 });
     try {
       const controller = new AbortController();
