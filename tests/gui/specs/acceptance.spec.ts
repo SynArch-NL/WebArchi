@@ -132,9 +132,14 @@ test('creates, renames, moves, undoes, redoes, and deletes in the model tree', a
   await expect.poll(() => folderOf(page, id)).toBeUndefined();
 });
 
-/** A second browser session on the same model, as another user would have it. */
+/**
+ * A second browser session on the same model, as another user would have it. Its event stream
+ * (ADR-0019) never connects: the session hears of no change by another one and shows what it
+ * read, as a session does before its stream has told it, so that its edit meets the change.
+ */
 async function secondSession(browser: Browser, baseURL: string | undefined): Promise<Page> {
   const context = await browser.newContext(baseURL === undefined ? {} : { baseURL });
+  await context.route('**/api/models/*/events', (route) => route.abort());
   return context.newPage();
 }
 
@@ -384,12 +389,15 @@ test('two sessions move the same object: the later move meets the conflict, and 
  * (Playwright's `waitForLoadState('networkidle')` would not do: it answers at once once the page
  * has loaded.) Made before the page opens anything, so that it sees every request start. The
  * requests are kept by identity, not counted: a request that started before would otherwise end
- * below zero, and the page would never be quiet.
+ * below zero, and the page would never be quiet. The model's event stream (ADR-0019) is under way
+ * as long as the model is open, and is no read.
  */
 function quietOf(page: Page): () => Promise<void> {
   const underWay = new Set<Request>();
   page.on('request', (started) => {
-    underWay.add(started);
+    if (started.resourceType() !== 'eventsource') {
+      underWay.add(started);
+    }
   });
   const done = (ended: Request) => {
     underWay.delete(ended);

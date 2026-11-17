@@ -2362,6 +2362,184 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/models/{modelId}/events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Follow the model's changes
+     * @description Server-Sent Events (`text/event-stream`): `hello` first, then `change` for every operation that another tab commits, `access` when the caller’s grant changes, and `deleted` when the model is deleted; a comment line every 25 s keeps the connection alive. An event names what changed, never content: the client reads that again through the read routes (ADR-0019). The stream ends when the model is deleted, when the caller may no longer read it, when the session ends, and when the app-api stops; the client connects again and compares the `lastChange` of the new `hello` with the one it read. The tab that made a change names its stream in `x-webarchi-stream` on the write and is not told. At most 32 streams per user (429).
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The stream, one message after another. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'text/event-stream':
+              | {
+                  data: {
+                    /** @description The model's last change when the stream opened, null when it has none: a client that read another one, or none, missed a change and reads the model again. */
+                    lastChange: {
+                      /** Format: date-time */
+                      at: string;
+                      /** @description The actor, as an IRI. */
+                      by: string;
+                      /** @description The type of the operation, such as rename. */
+                      operation: string;
+                    } | null;
+                    /** @description The ID of this stream. A write that names it in `x-webarchi-stream` is not told to it again: the tab that made a change reads what it changed itself. */
+                    stream: string;
+                  };
+                  /** @enum {string} */
+                  event: 'hello';
+                }
+              | {
+                  data: {
+                    /** @description The last change of a model. */
+                    lastChange: {
+                      /** Format: date-time */
+                      at: string;
+                      /** @description The actor, as an IRI. */
+                      by: string;
+                      /** @description The type of the operation, such as rename. */
+                      operation: string;
+                    };
+                    /** @description The types of the operation's parts in their order, one for an operation that is no compound: what a client reads again (`readsChangedBy` of the editing package). */
+                    operations: string[];
+                  };
+                  /** @enum {string} */
+                  event: 'change';
+                }
+              | {
+                  data: Record<string, never>;
+                  /** @enum {string} */
+                  event: 'access';
+                }
+              | {
+                  data: Record<string, never>;
+                  /** @enum {string} */
+                  event: 'deleted';
+                };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              /** @description With 403 Forbidden: the level or the role the route needs (ADR-0016). */
+              required?: {
+                level?: string;
+                role?: string;
+              };
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/models/{modelId}/export': {
     parameters: {
       query?: never;

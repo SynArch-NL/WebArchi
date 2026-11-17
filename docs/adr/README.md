@@ -26,6 +26,7 @@ A letter is the letter of a decision in the development plan and the development
 | [0016](0016-end-user-authentication-and-https.md) | End-user authentication, authorization, and HTTPS: local accounts, levels and roles as grants, stateless sessions, and TLS for the web (decision H) | Accepted |
 | [0017](0017-email-login-and-one-time-codes.md) | The e-mail address as the login, its verification, and one-time codes by mail (iteration 20c) | Accepted |
 | [0018](0018-production-stack.md) | The production stack behind the host's reverse proxy: the web alone published, with a certificate of the stack's own CA, the gateway trusted for the client's address, no client for test scripts, and nothing that removes its data (issue #137) | Accepted |
+| [0019](0019-model-event-streams.md) | An event stream per open model: Server-Sent Events from the app-api's memory that name what changed, never content; the tab that made a change names its stream and is not told; ended when the model or the access to it goes (issue #145) | Accepted |
 
 ## Other decisions
 

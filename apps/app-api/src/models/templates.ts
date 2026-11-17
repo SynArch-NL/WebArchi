@@ -68,6 +68,7 @@ import {
 } from '../healthydata/client.ts';
 import { ModelCatalogError, storedExtra, type ModelCatalog } from './catalog.ts';
 import { requestActor } from './actor.ts';
+import type { ModelChanges } from './changes.ts';
 import {
   ModelStoreError,
   toTripleInput,
@@ -203,6 +204,8 @@ export interface TemplateServiceOptions {
   readonly extraTriples?: (templateIri: string, at: string) => readonly RdfTriple[];
   /** The IDs of the triples outside the template's scope that go with it when it is deleted (its grants). */
   readonly relatedTripleIds?: (templateIri: string) => Promise<readonly string[]>;
+  /** Hears the deletion of a template's model (ADR-0019), for its open streams. */
+  readonly changes?: Pick<ModelChanges, 'publish'>;
 }
 
 function storageFailure(error: unknown): unknown {
@@ -662,6 +665,7 @@ export function createTemplateService(options: TemplateServiceOptions): Template
           };
         }),
       );
+      options.changes?.publish({ kind: 'deleted', model: subject });
     },
 
     async newModel(id) {

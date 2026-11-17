@@ -75,6 +75,13 @@ export interface Authentication {
   revoke(reply: FastifyReply): void;
   /** Forgets a cached user, after a write that changed it or its credential. */
   forget(userId: string): void;
+  /**
+   * Whether a session that a request authenticated still holds, for a response that outlives the
+   * request (an event stream, ADR-0019): its token not expired, its user stored, enabled, of the
+   * same credential version, and not bound to a password change. The user is read as a request
+   * reads it, from the cache of 30 s.
+   */
+  holds(session: Session): Promise<boolean>;
 }
 
 /** The routes a user with a required password change may still call. */
@@ -244,6 +251,20 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
 
     forget(userId) {
       cache.delete(userId);
+    },
+
+    async holds(session) {
+      if (session.claims.expiresAt <= now()) {
+        return false;
+      }
+      const { user, mustChangePassword } = await cachedUser(session.claims.userId);
+      return (
+        user !== undefined &&
+        user.deletedAt === undefined &&
+        user.enabled &&
+        user.credentialVersion === session.claims.credentialVersion &&
+        !mustChangePassword
+      );
     },
   };
 }

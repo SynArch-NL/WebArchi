@@ -3977,6 +3977,243 @@
         "x-access": { "model": "reader" }
       }
     },
+    "/api/models/{modelId}/events": {
+      "get": {
+        "description": "Server-Sent Events (`text/event-stream`): `hello` first, then `change` for every operation that another tab commits, `access` when the caller’s grant changes, and `deleted` when the model is deleted; a comment line every 25 s keeps the connection alive. An event names what changed, never content: the client reads that again through the read routes (ADR-0019). The stream ends when the model is deleted, when the caller may no longer read it, when the session ends, and when the app-api stops; the client connects again and compares the `lastChange` of the new `hello` with the one it read. The tab that made a change names its stream in `x-webarchi-stream` on the write and is not told. At most 32 streams per user (429).",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "description": "The first message.",
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "lastChange": {
+                              "anyOf": [
+                                {
+                                  "description": "The last change of a model.",
+                                  "properties": {
+                                    "at": { "format": "date-time", "type": "string" },
+                                    "by": {
+                                      "description": "The actor, as an IRI.",
+                                      "type": "string"
+                                    },
+                                    "operation": {
+                                      "description": "The type of the operation, such as rename.",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["by", "at", "operation"],
+                                  "type": "object"
+                                },
+                                { "type": "null" }
+                              ],
+                              "description": "The model's last change when the stream opened, null when it has none: a client that read another one, or none, missed a change and reads the model again."
+                            },
+                            "stream": {
+                              "description": "The ID of this stream. A write that names it in `x-webarchi-stream` is not told to it again: the tab that made a change reads what it changed itself.",
+                              "type": "string"
+                            }
+                          },
+                          "required": ["stream", "lastChange"],
+                          "type": "object"
+                        },
+                        "event": { "enum": ["hello"], "type": "string" }
+                      },
+                      "required": ["event", "data"],
+                      "type": "object"
+                    },
+                    {
+                      "description": "Another tab changed the model with one operation.",
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "lastChange": {
+                              "description": "The last change of a model.",
+                              "properties": {
+                                "at": { "format": "date-time", "type": "string" },
+                                "by": { "description": "The actor, as an IRI.", "type": "string" },
+                                "operation": {
+                                  "description": "The type of the operation, such as rename.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["by", "at", "operation"],
+                              "type": "object"
+                            },
+                            "operations": {
+                              "description": "The types of the operation's parts in their order, one for an operation that is no compound: what a client reads again (`readsChangedBy` of the editing package).",
+                              "items": { "type": "string" },
+                              "type": "array"
+                            }
+                          },
+                          "required": ["lastChange", "operations"],
+                          "type": "object"
+                        },
+                        "event": { "enum": ["change"], "type": "string" }
+                      },
+                      "required": ["event", "data"],
+                      "type": "object"
+                    },
+                    {
+                      "description": "The caller's grant on the model changed: read the model's `access` again. When the caller may no longer read the model, the stream ends after this message.",
+                      "properties": {
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "event": { "enum": ["access"], "type": "string" }
+                      },
+                      "required": ["event", "data"],
+                      "type": "object"
+                    },
+                    {
+                      "description": "The model is deleted; the stream ends after this message.",
+                      "properties": {
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "event": { "enum": ["deleted"], "type": "string" }
+                      },
+                      "required": ["event", "data"],
+                      "type": "object"
+                    }
+                  ],
+                  "description": "One message of the stream."
+                }
+              }
+            },
+            "description": "The stream, one message after another."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Follow the model's changes",
+        "tags": ["models"],
+        "x-access": { "model": "reader" }
+      }
+    },
     "/api/models/{modelId}/export": {
       "get": {
         "description": "Reads the model from HealthyData and writes it as Archi saves it; with format=exchange, as Archi's Export Model To Open Exchange File writes it, validated against the XSDs of the format unless validate=false; with format=csv, as Archi's Export Model to CSV writes its three files, in one zip. The file name is the imported file or the model name; an exchange file and the zip are named after the model.",

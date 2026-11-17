@@ -184,6 +184,11 @@ export interface ModelReader {
   /** The model with its purpose, properties, metadata, and specializations. */
   /** The model's details; the route adds the caller's `access` (ADR-0016). */
   model(modelId: string): Promise<Omit<ModelDetails, 'access'>>;
+  /**
+   * The model's last change alone, from the model's own triples in one call: what a client
+   * compares with the details it read, to know whether it missed a change (ADR-0019).
+   */
+  lastChange(modelId: string): Promise<LastChange | undefined>;
   /** The top-level folders. */
   tree(modelId: string): Promise<TreeResponse>;
   /** One folder and its contents, in the order of Archi's model tree. */
@@ -1378,6 +1383,15 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
   }
 
   return {
+    lastChange: (modelId) =>
+      guarded(async () => {
+        const own = await subjectTriples(modelIriOf(modelId));
+        if (!isModel(own)) {
+          throw new ModelReadError('ModelNotFound', `No model ${modelId} is stored`);
+        }
+        return lastChangeOf(own).lastChange;
+      }),
+
     model: (modelId) =>
       guarded(() =>
         consistent(modelId, async () => {

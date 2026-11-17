@@ -1401,6 +1401,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - model history, named versions or snapshots, and restoring, according to ADR B;
   - a comparison between versions.
 - **Size:** L.
+- **Taken first (2026-11-17):** the change notifications, after two users testing the production installation did not see each other's changes ([#145](https://github.com/SynArch-NL/WebArchi/issues/145), [ADR-0019](adr/0019-model-event-streams.md)). An event stream per open model tells the workbench of another tab's change, and the workbench reads what it changed again. Who else is working, the conflicts in the UI, the history, and the comparison stay for the refinement ([#100](https://github.com/SynArch-NL/WebArchi/issues/100)).
 
 #### Iteration 22: Production-ready
 

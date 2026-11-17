@@ -51,6 +51,11 @@ export interface Authorization {
   authorize(request: FastifyRequest, reply: FastifyReply): Promise<void>;
   /** The caller's standing on a model, for the lists and details that carry `access`. */
   accessTo(session: Session, modelIri: string): Promise<ModelAccess>;
+  /**
+   * Whether the user may still read a model, by the rule of `{ model: 'reader' }`: a grant, or a
+   * template's model; for a response that outlives the request (an event stream, ADR-0019).
+   */
+  mayRead(session: Session, modelIri: string): Promise<boolean>;
 }
 
 function paramOf(request: FastifyRequest, name: string): string | undefined {
@@ -212,5 +217,10 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
       }
     },
     accessTo,
+
+    async mayRead(session, iri) {
+      const { role } = await accessTo(session, iri);
+      return hasRole(role, 'reader') || (role === undefined && (await isTemplateModel(iri)));
+    },
   };
 }

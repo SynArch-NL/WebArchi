@@ -167,7 +167,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
   const lostName = model.data?.name ?? modelId;
   useEffect(() => {
     if (model.isError && lostAccess(model.error, true)) {
-      markLostAccess(lostName);
+      markLostAccess(lostName, modelId);
       client.removeQueries({ queryKey: queryKeys.model(modelId) });
       navigate({ screen: 'library' });
     }

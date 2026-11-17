@@ -203,7 +203,11 @@ export function ModelLibrary() {
               </p>
             ) : null}
             {lost === undefined ? null : (
-              <p className={styles.notice}>{t('library.lostAccess', { name: lost })}</p>
+              <p className={styles.notice}>
+                {t(lost.deleted ? 'library.deletedElsewhere' : 'library.lostAccess', {
+                  name: lost.name,
+                })}
+              </p>
             )}
             {giveMyself.isError ? (
               <p className={styles.error}>

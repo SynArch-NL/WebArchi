@@ -60,7 +60,12 @@ export async function accessMatrix({
               signal: AbortSignal.timeout(readBudgetMs),
             };
             const answer = await fetch(url, token === undefined ? anonymous(init) : init);
-            await answer.arrayBuffer();
+            // An event stream does not end by itself (ADR-0019): its status is the answer.
+            if (answer.headers.get('content-type')?.startsWith('text/event-stream')) {
+              await answer.body?.cancel();
+            } else {
+              await answer.arrayBuffer();
+            }
             const refused = answer.status === 401 || answer.status === 403;
             const matches = expected === 'ok' ? !refused : answer.status === expected;
             if (!matches) {

@@ -71,6 +71,7 @@ import {
 } from '../../scripts/lib/healthydata-database.mjs';
 import { operationsSmoke } from './operations-smoke.mjs';
 import { accessMatrix } from './access-matrix.mjs';
+import { modelEventsSmoke } from './model-events-smoke.mjs';
 import { readSmoke } from './read-smoke.mjs';
 import {
   SMOKE_ADMIN_PASSWORD,
@@ -2561,6 +2562,20 @@ await step(
     return 'the model and the audit log name the editor';
   },
 );
+
+// The event streams of open models (ADR-0019), through the web: the reader hears the editor's
+// edit, the editor's own stream does not, a grant taken away and the model's deletion end them.
+await modelEventsSmoke({
+  step,
+  assert,
+  skip,
+  anonymous,
+  webUrl: WEB_URL,
+  budgetMs: IMPORT_BUDGET_MS,
+  roles: ROLES,
+  roleIds: ROLE_IDS,
+  roleIris: ROLE_IRIS,
+});
 
 await step(
   "a model the owner imports is the owner's, with the grant in the import's batch",
