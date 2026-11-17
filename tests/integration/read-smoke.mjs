@@ -1,7 +1,7 @@
 // The read smoke (ADR-0011, development agreements §9): every read route on stored models,
 // compared with the in-memory model of the same file as the oracle, with the HealthyData calls of
-// Server-Timing within the bounds of the route table. A dataset fingerprint before and after the
-// group proves that reading writes nothing.
+// Server-Timing within the bounds of the route table, and the event stream of each model (ADR-0019).
+// A dataset fingerprint before and after the group proves that reading writes nothing.
 
 import { createHash } from 'node:crypto';
 
@@ -26,6 +26,7 @@ import {
 } from '../../packages/core/src/index.ts';
 import { modelToTriples } from '../../packages/model-rdf/src/index.ts';
 import { markdownText } from '../../apps/app-api/src/models/markdown-text.ts';
+import { openEventStream } from './model-events-smoke.mjs';
 
 /** The calls of the check of a read against the model's last change: before and after (ADR-0011). */
 const READ_CHECK_CALLS = 2;
@@ -425,6 +426,25 @@ export async function readSmoke({
         maxCalls = Math.max(maxCalls, calls);
       });
       return `${folders.length} folders, at most ${maxCalls} calls`;
+    });
+
+    // The event stream of an open model (ADR-0019) opens with the model's last change, and opening
+    // it writes nothing: it is inside the fingerprint's window.
+    await step(`the event stream of ${label} opens with its last change`, async () => {
+      const { json: details } = await read(`/api/models/${id}`);
+      const stream = await openEventStream(`${appApiUrl}/api/models/${id}/events`);
+      try {
+        assert(stream.status === 200, `the stream answered HTTP ${stream.status}`);
+        const hello = await stream.next(readBudgetMs);
+        assert(hello !== 'end' && hello.event === 'hello', `the stream began with ${hello}`);
+        assert(
+          JSON.stringify(hello.data.lastChange) === JSON.stringify(details.lastChange ?? null),
+          `the stream's last change ${JSON.stringify(hello.data.lastChange)} is not the model's`,
+        );
+        return hello.data.lastChange === null ? 'no last change' : hello.data.lastChange.at;
+      } finally {
+        stream.close();
+      }
     });
 
     await step(`every concept of ${label} reads as in its file`, async () => {

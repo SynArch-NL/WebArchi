@@ -117,6 +117,7 @@ import type {
   TripleChange,
 } from '../healthydata/client.ts';
 import { requestActor } from './actor.ts';
+import { changeOrigin, operationTypes, type ModelChanges } from './changes.ts';
 import {
   classOf,
   gatherDeletion,
@@ -306,6 +307,11 @@ export interface ModelEditorOptions {
    * (ADR-0016: its grants), read in the same transaction.
    */
   readonly relatedTripleIds?: (modelIri: string) => Promise<readonly string[]>;
+  /**
+   * Hears every committed change and deletion (ADR-0019), for the event streams of the open
+   * models; a dry run and an operation that changes nothing are no change.
+   */
+  readonly changes?: Pick<ModelChanges, 'publish'>;
 }
 
 /** The expected class of each stored reference, from the generated metamodel and mapping. */
@@ -5809,6 +5815,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       } catch (error: unknown) {
         throw storeFailure(error);
       }
+      options.changes?.publish({ kind: 'deleted', model });
     },
 
     async apply(modelId, request) {
@@ -5865,6 +5872,17 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       } catch (error: unknown) {
         throw storeFailure(error);
       }
+      const lastChange =
+        latest.change === undefined ? undefined : { by: actorNow(), at, operation: operation.type };
+      if (lastChange !== undefined) {
+        options.changes?.publish({
+          kind: 'change',
+          model,
+          lastChange,
+          operations: operationTypes(operation),
+          origin: changeOrigin(),
+        });
+      }
       return {
         dryRun: false,
         changed: latest.change !== undefined,
@@ -5877,9 +5895,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ...(latest.pasted === undefined ? {} : { pasted: [...latest.pasted] }),
         ...(latest.image === undefined ? {} : { image: latest.image }),
         ...(latest.importLog === undefined ? {} : { importLog: [...latest.importLog] }),
-        ...(latest.change === undefined
-          ? {}
-          : { lastChange: { by: actorNow(), at, operation: operation.type } }),
+        ...(lastChange === undefined ? {} : { lastChange }),
       };
     },
   };

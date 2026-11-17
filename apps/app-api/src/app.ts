@@ -14,6 +14,7 @@ import { currentCallLog, serverTiming, withCallLog } from './healthydata/call-lo
 import type { HealthyDataClient } from './healthydata/client.ts';
 import type { MetamodelService } from './metamodel/service.ts';
 import type { ModelCatalog } from './models/catalog.ts';
+import { STREAM_HEADER, withChangeOrigin } from './models/changes.ts';
 import type { ModelImporter } from './models/import.ts';
 import type { ModelEditor } from './models/operations.ts';
 import type { ModelReader } from './models/reader.ts';
@@ -21,6 +22,10 @@ import type { TemplateService } from './models/templates.ts';
 import { registerAccessRoutes } from './routes/access.ts';
 import { registerHealthRoute } from './routes/health.ts';
 import { registerMetamodelRoute } from './routes/metamodel.ts';
+import {
+  registerModelEventRoutes,
+  type ModelEventRouteDependencies,
+} from './routes/model-events.ts';
 import { registerModelRoutes } from './routes/models.ts';
 import { registerOperationRoutes } from './routes/operations.ts';
 import { registerReadModelRoutes } from './routes/read-models.ts';
@@ -43,6 +48,14 @@ export interface AppDependencies {
   readonly reader: ModelReader;
   readonly editor: ModelEditor;
   readonly templates: TemplateService;
+  /**
+   * The changes of the models as they happen (ADR-0019), which the event stream of every open
+   * model follows; without them the app-api has no event streams.
+   */
+  readonly events?: Pick<
+    ModelEventRouteDependencies,
+    'changes' | 'baseIri' | 'heartbeatMs' | 'recheckMs' | 'maxStreamsPerUser'
+  >;
   /**
    * The end users (ADR-0016): the authentication of every request and the session routes. Without
    * it the app-api serves anonymous requests only, as a test of something else needs.
@@ -88,7 +101,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     await app.register(cors, {
       origin: [...corsOrigins],
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-      allowedHeaders: ['content-type', 'if-none-match', 'authorization'],
+      allowedHeaders: ['content-type', 'if-none-match', 'authorization', STREAM_HEADER],
       exposedHeaders: ['content-disposition', 'etag', 'location', 'server-timing', SESSION_HEADER],
       credentials: false,
       maxAge: 600,
@@ -111,10 +124,13 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   // fills in (ADR-0016). A route that sets the header itself keeps its own.
   app.decorateRequest('session', undefined);
   app.decorateRequest('modelAccess', undefined);
-  app.addHook('onRequest', (_request, _reply, done) => {
+  // A write also names the event stream of its tab, which then does not hear of it (ADR-0019).
+  app.addHook('onRequest', (request, _reply, done) => {
     withCallLog(() => {
       withActorHolder(() => {
-        done();
+        withChangeOrigin(request.headers[STREAM_HEADER], () => {
+          done();
+        });
       });
     });
   });
@@ -202,6 +218,21 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     ...grants,
   });
   registerReadModelRoutes(app, { reader: deps.reader });
+  if (deps.events !== undefined) {
+    const access = deps.access;
+    registerModelEventRoutes(app, {
+      ...deps.events,
+      reader: deps.reader,
+      ...(access === undefined
+        ? {}
+        : {
+            allowed: async (request, model) =>
+              request.session !== undefined &&
+              (await access.authentication.holds(request.session)) &&
+              (await access.authorization.mayRead(request.session, model)),
+          }),
+    });
+  }
   registerOperationRoutes(app, { editor: deps.editor, bodyLimit: deps.config.importMaxBytes });
 
   // Every error answers in the error shape of the app-api, which is HealthyData's (§7).

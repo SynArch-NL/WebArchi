@@ -1,0 +1,70 @@
+# 0019. An event stream per open model
+
+- Status: Accepted
+- Date: 2026-11-17
+
+## Context
+
+Two users who work on the same model do not see each other's changes (issue #145). A user's open view, model tree, and properties are read again only after the 60 s of freshness (`FRESH_FOR_MS`), on a return to the window, on a reload, or after their own edit. That edit then often meets `409 ConflictingChange` ([ADR-0014](0014-operations-api.md)). The development plan lists "change notifications to open sessions (SSE)" under iteration 21. The performance plan set push from the server aside for that iteration.
+
+Earlier decisions frame it:
+
+- [ADR-0011](0011-read-models-over-healthydata.md): the read models are read over HealthyData, without a cache. GET routes have no side effects (`AGENTS.md`).
+- [ADR-0014](0014-operations-api.md): every edit is one operation, with versions per object and the model's last change (who, when, which operation).
+- [ADR-0016](0016-end-user-authentication-and-https.md): every route declares what it needs, and its enforcement fails closed. Sessions are stateless and signed. Grants give the roles per model.
+- The web reads again only what an edit can have changed, once the user's own edits and gestures leave the reads free (`readsChangedBy` of `packages/editing`; performance plan, phase C).
+- The app-api is the only writer of models (`AGENTS.md`), and one app-api process serves a stack.
+
+## Options
+
+1. **The channel:**
+   - (a) the web asks for a cheap token of the model every few seconds;
+   - (b) Server-Sent Events, one stream per open model;
+   - (c) a WebSocket.
+2. **What an event carries:**
+   - (a) the changed content;
+   - (b) what changed, never content: the client reads it through the read routes.
+3. **Where the changes meet:** in the app-api's memory, or in a shared channel, such as PostgreSQL's `LISTEN`/`NOTIFY` or a broker.
+4. **The tab that made a change:**
+   - (a) it hears of it too, and reads again;
+   - (b) it names its stream on the write, and the app-api leaves that stream out.
+
+## Decision
+
+1. **(b), Server-Sent Events:** `GET /api/models/:modelId/events`, declared `{ model: 'reader' }` like the model's other reads.
+   - It passes the web's nginx, HTTP/2, and the session cookie as a GET does. The browser connects again by itself.
+   - The communication is one-way: the writes stay with the operations route.
+   - (a) adds a read per open tab every few seconds and still comes late. (c) needs a second protocol through every proxy for nothing that SSE cannot do.
+2. **(b), what changed, never content.**
+   - `hello` opens the stream. It carries the stream's ID and the model's last change.
+   - `change` carries an operation's last change and the types of its parts.
+   - `access` says that the caller's grant changed. `deleted` says that the model is gone.
+   - The web reads again what the types can have changed: `readsChangedByTypes`, the table of the user's own edits. A decision that depends on the operation's target takes everything but the images, and every view is read, as the view of the edit is not known. The reads wait while the user's own edits or gestures hold them, so an edit under way keeps its place.
+   - Content in an event would duplicate the read models and their access rules.
+3. **In the app-api's memory** (`models/changes.ts`).
+   - Three places announce committed writes: the model editor (operations, imports into a model, deletions), the grant store (grants given, changed, or taken away), and the template service (the deletion of a template's model).
+   - A dry run and an operation that changes nothing are no change.
+   - A shared channel is needed only once a stack runs more than one app-api process.
+4. **(b), the tab names its stream:** a write with `x-webarchi-stream: <ID>` is not told to that stream.
+   - The tab already reads what its own edit changed, after its answer.
+   - The ID is 128 random bits from the stream's `hello`. Knowing another tab's ID only keeps that tab from hearing one change.
+
+With these:
+
+- **The stream ends** when the model is deleted, and when the app-api stops.
+- **It also ends when the caller may no longer read the model.** This is checked at once on a change of the caller's grant, and every 60 s otherwise: the session's expiry, the user's state and credential version, and the grant. A check that fails, or cannot be made, ends the stream (fail closed).
+- **Opening the stream listens first, then reads the model's own triples once** for the last change, and checks the caller's access once more, as a grant can be taken away after the route's authorization. It writes nothing. What comes while it opens is told after `hello`. A comment line every 25 s keeps it alive through proxies with idle timeouts. `X-Accel-Buffering: no` keeps nginx from buffering it.
+- **At most 32 streams per user;** one more answers `429 TooManyStreams`.
+- **After a lost connection or a refusal,** the web connects again. The browser does so after `retry` (3 s); the web retries a refusal from 5 s, doubling to 60 s. It compares the `lastChange` of the new `hello` with the one it read. When they differ, it reads everything again. When they are equal after a reconnection, it reads the model's `access` again.
+- **A refused stream reads the model again,** so a session or a grant that ended shows as on any read. A `deleted` stream sends the user back to the library with "<model> was deleted."
+
+## Consequences
+
+- **A proxy in front of the web must pass `text/event-stream` unbuffered and uncompressed,** and must not end a connection that is idle for less than 25 s. This holds for the web's nginx and for a host's proxy in front of a published web. Compression of the web's responses ([#72](https://github.com/SynArch-NL/WebArchi/issues/72)) must leave out `text/event-stream`.
+- **Each open tab holds one connection to the app-api** through nginx. HTTP/2 to the browser keeps it from taking one of the browser's six HTTP/1.1 connections per origin.
+- **What the stream does not cover:**
+  - changes written outside the app-api, such as the semantic installation at a stack update;
+  - a level changed or a user disabled, until the next check, at most 60 s, as these are no change of a grant;
+  - the library's list of models.
+- **Iteration 21 keeps the rest** ([#100](https://github.com/SynArch-NL/WebArchi/issues/100)): who else is working, conflicts resolved in the UI, and model history.
+- **A second app-api process** needs a shared channel in place of the memory. The route and its messages stay as they are.

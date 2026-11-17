@@ -61,7 +61,7 @@ describe('the CORS headers for another shell', () => {
     expect(response.headers['access-control-allow-origin']).toBe(SHELL);
     expect(response.headers['access-control-allow-methods']).toBe('GET, POST, PUT, PATCH, DELETE');
     expect(response.headers['access-control-allow-headers']).toBe(
-      'content-type, if-none-match, authorization',
+      'content-type, if-none-match, authorization, x-webarchi-stream',
     );
     expect(response.headers['access-control-max-age']).toBe('600');
     expect(response.headers['access-control-allow-credentials']).toBeUndefined();

@@ -206,6 +206,28 @@ export function readsChangedByAll(parts: readonly ReadsChanged[]): ReadsChanged 
   return { kinds, ownViewOnly, confirmsGesture };
 }
 
+/**
+ * What another tab's operation can have changed, from the types of its parts alone, as a model's
+ * event stream names them (ADR-0019): a decision that depends on the operation's target takes
+ * everything but the images, which covers each of its outcomes, and an unknown type everything.
+ * The view the edit was made in is not known, so a view's read is every view's; and the user's own
+ * gesture is not what it confirms.
+ */
+export function readsChangedByTypes(types: readonly string[]): ReadsChanged {
+  if (types.length === 0) {
+    return EVERYTHING_READ;
+  }
+  const parts = types.map((type) => {
+    const entry = (READS_OF as Record<string, (typeof READS_OF)[SingleType] | undefined>)[type];
+    if (entry === undefined) {
+      return EVERYTHING_READ;
+    }
+    return decided(typeof entry === 'function' ? 'everything but images' : entry);
+  });
+  const union = readsChangedByAll(parts);
+  return { kinds: union.kinds, ownViewOnly: false, confirmsGesture: false };
+}
+
 /** What an operation can have changed, by the table; a compound takes the union of its parts. */
 export function readsChangedBy(operation: Operation): ReadsChanged {
   if (operation.type === 'compound') {

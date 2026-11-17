@@ -17,6 +17,7 @@ import { buildApp } from '../src/app.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
 import { createMetamodelService } from '../src/metamodel/service.ts';
 import { createModelCatalog } from '../src/models/catalog.ts';
+import { createModelChanges, type ModelChanges } from '../src/models/changes.ts';
 import { createModelImporter } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
 import type { Operation, Target } from '../src/models/operations-contract.ts';
@@ -62,6 +63,8 @@ export const APP_API_CLIENT: MemoryClient = {
 export interface OperationsApp {
   readonly app: AppInstance;
   readonly healthyData: MemoryHealthyData;
+  /** The changes that the editor, the grants, and the templates announce (ADR-0019). */
+  readonly changes: ModelChanges;
   /** The end users (ADR-0016), when the app was built with `access`. */
   readonly access?: {
     readonly store: AccessStore;
@@ -92,6 +95,12 @@ export async function operationsApp(
     readonly rules?: () => Promise<RelationshipsMatrix>;
     /** The images of the models, by model ID and then by their path in the archive. */
     readonly images?: Readonly<Record<string, ReadonlyMap<string, Uint8Array>>>;
+    /** The timing and the limit of the event streams (ADR-0019); the app-api's by default. */
+    readonly events?: {
+      readonly heartbeatMs?: number;
+      readonly recheckMs?: number;
+      readonly maxStreamsPerUser?: number;
+    };
     /**
      * The end users: the authentication of every request and the session routes, over the same
      * HealthyData; `nowSeconds` is the clock of the tokens.
@@ -133,6 +142,7 @@ export async function operationsApp(
     rules,
     images,
     access: accessOption,
+    events,
     ...memoryOptions
   } = options;
   const healthyData = memoryHealthyData(
@@ -156,6 +166,7 @@ export async function operationsApp(
     // The request's actor, or the system actor, as the server does (ADR-0016).
     onBehalfOf: () => requestActor(BASE_IRI),
   });
+  const changes = createModelChanges();
   const store = createModelStore(client, {
     writeTimeoutMs: 1000,
     maxBodyBytes: 64 * 1024 * 1024,
@@ -182,6 +193,7 @@ export async function operationsApp(
             client,
             store,
             baseIri: BASE_IRI,
+            changes,
             ...(now === undefined ? {} : { now }),
           });
           const keys = randomSessionKeys();
@@ -263,6 +275,7 @@ export async function operationsApp(
   const app = await buildApp({
     config: { logLevel: 'silent', revision: 'test', importMaxBytes: 32 * 1024 * 1024 },
     healthyData: client,
+    events: { ...events, changes, baseIri: BASE_IRI },
     ...(access === undefined
       ? {}
       : {
@@ -323,6 +336,7 @@ export async function operationsApp(
       baseIri: BASE_IRI,
       rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
       viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
+      changes,
       ...(now === undefined ? {} : { now }),
       ...(access === undefined
         ? {}
@@ -334,6 +348,7 @@ export async function operationsApp(
       catalog,
       baseIri: BASE_IRI,
       newTemplateId: () => `template-${String(++created)}`,
+      changes,
       ...(now === undefined ? {} : { now }),
       ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
       ...(access === undefined
@@ -346,6 +361,7 @@ export async function operationsApp(
   return {
     app,
     healthyData,
+    changes,
     ...(access === undefined
       ? {}
       : {

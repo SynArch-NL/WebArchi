@@ -163,7 +163,7 @@ describe("a reader's workbench", () => {
     const notice = screen.queryByText('You no longer have access to Archisurance.');
     if (notice === null) {
       // Without a hashchange event in this DOM the library did not render; the mark is there.
-      expect(takeLostAccess()).toBe('Archisurance');
+      expect(takeLostAccess()).toEqual({ name: 'Archisurance', deleted: false });
     }
   }, 30_000);
 });

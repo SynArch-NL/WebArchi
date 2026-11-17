@@ -9,6 +9,10 @@
 // a view holds the reads (`hold`), and, for a read that only confirms what a gesture put on the
 // screen, a quiet moment has passed (performance plan, phase C, decision 2). A refusal that asks
 // for a re-read, and an edit whose outcome is not known, read everything at once, as before.
+//
+// Another tab's change comes through the model's event stream (ADR-0019) and is read the same way:
+// what its operations can have changed is marked stale and read once the user's own edits and
+// gestures leave the reads free, so that an edit under way keeps its place on the screen.
 
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
@@ -27,6 +31,7 @@ import {
   outcomeOf,
   READ_KINDS,
   readsChangedBy,
+  readsChangedByTypes,
   type CommandHooks,
   type ReadKind,
   type ReadsChanged,
@@ -47,7 +52,17 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { nextEventSequence, queryKeys, readAgain, readKindOf, viewOfKey } from '../api/queries.ts';
+import { followModel, sameChange } from '../api/modelEvents.ts';
+import {
+  modelQuery,
+  nextEventSequence,
+  queryKeys,
+  readAgain,
+  readKindOf,
+  uncancelled,
+  viewOfKey,
+} from '../api/queries.ts';
+import { markDeleted } from '../library/lostAccess.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 
 /** A message about an edit that was not made. */
@@ -128,6 +143,17 @@ const MAX_NOTICES = 3;
  * the budget of the development agreements §9.
  */
 export const CONFIRMING_READ_QUIET_MS = 200;
+
+/**
+ * The reads of the user's standing on the model (ADR-0016): the model's details with its `access`,
+ * the grants, and the list of models; read again when the event stream says the grant changed, and
+ * when it was refused or connected again, so that a session or a grant that ended shows.
+ */
+const ACCESS_READ: ReadsChanged = {
+  kinds: new Set<ReadKind>(['model', 'access', 'models']),
+  ownViewOnly: false,
+  confirmsGesture: false,
+};
 
 /** The reads marked stale by the edits since the last flush, and what scopes them. */
 interface Stale {
@@ -258,7 +284,7 @@ export function EditingProvider({
   const dropped = useRef(new Map<string, number>());
   /** When the last edit of each group was answered, in the order of events, before the reads that followed began. */
   const answered = useRef(new Map<string, number>());
-  const [{ stack, hold, tryFlush }] = useState(() => {
+  const [{ stack, hold, tryFlush, remote, reread, takeLastChange }] = useState(() => {
     /** The reads marked stale by the edits since the last flush. */
     let stale: Stale | undefined;
     /** The gestures and preparations of the views that hold the reads. */
@@ -364,6 +390,28 @@ export function EditingProvider({
       stale = current;
       lastEventAt = Date.now();
     };
+    /**
+     * Another tab's change (ADR-0019): its reads are marked stale as an edit's, for every view, and
+     * read once the user's own edits and gestures leave the reads free.
+     */
+    const remote = (reads: ReadsChanged) => {
+      const current = stale ?? {
+        kinds: new Set<ReadKind>(),
+        views: new Set<string>(),
+        allViews: false,
+        confirmsOnly: false,
+      };
+      for (const kind of reads.kinds) {
+        current.kinds.add(kind);
+      }
+      if (reads.kinds.has('view') || reads.kinds.has('componentLabelPreview')) {
+        current.allViews = true;
+      }
+      current.confirmsOnly = false;
+      stale = current;
+      lastEventAt = Date.now();
+      tryFlush();
+    };
     /** Everything at once: after a refusal that found the model changed, or an outcome not known. */
     const reread = () => {
       stale = undefined;
@@ -431,7 +479,7 @@ export function EditingProvider({
         throw error;
       }
     });
-    return { stack, hold, tryFlush };
+    return { stack, hold, tryFlush, remote, reread, takeLastChange };
   });
   const state = useSyncExternalStore(stack.subscribe, stack.getState);
   // The reads after the edits start once the stack has nothing under way.
@@ -443,6 +491,51 @@ export function EditingProvider({
         }
       }),
     [stack, tryFlush],
+  );
+
+  // The changes that other tabs make (ADR-0019), while the model is open.
+  useEffect(
+    () =>
+      followModel(modelId, {
+        hello: (data, again) => {
+          // A last change other than the one read means that changes were missed: before the
+          // stream opened, or while it was away. Without a read yet, the comparison waits for the
+          // first read, which may have begun before a change that the stream no longer tells.
+          const compare = (read: ModelDetails) => {
+            if (!sameChange(read.lastChange, data.lastChange)) {
+              remote(EVERYTHING_READ);
+            } else if (again) {
+              remote(ACCESS_READ);
+            }
+          };
+          const read = client.getQueryData<ModelDetails>(queryKeys.model(modelId));
+          if (read !== undefined) {
+            compare(read);
+            return;
+          }
+          // The read under way, not a second one (a restarted read is waited for again); a failed
+          // read shows itself on the workbench.
+          uncancelled(() => client.query({ ...modelQuery(modelId), staleTime: 'static' })).then(
+            compare,
+            () => undefined,
+          );
+        },
+        change: (data) => {
+          takeLastChange(data.lastChange);
+          remote(readsChangedByTypes(data.operations));
+        },
+        access: () => {
+          remote(ACCESS_READ);
+        },
+        deleted: () => {
+          markDeleted(modelId);
+          reread();
+        },
+        refused: () => {
+          remote(ACCESS_READ);
+        },
+      }),
+    [modelId, client, remote, reread, takeLastChange],
   );
 
   const notify = useCallback((text: string) => {

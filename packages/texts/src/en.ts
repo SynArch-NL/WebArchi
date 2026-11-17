@@ -63,6 +63,7 @@ export const en = {
     deleting: 'Deleting {{name}}…',
     deleteFailed: 'The model {{name}} could not be deleted: {{message}}',
     lostAccess: 'You no longer have access to {{name}}.',
+    deletedElsewhere: '{{name}} was deleted.',
   },
   workbench: {
     allModels: 'All models',

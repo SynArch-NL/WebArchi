@@ -32,6 +32,7 @@ import { createHealthyDataClient } from './healthydata/client.ts';
 import { loadInstalledMetamodel } from './metamodel/installed-metamodel.ts';
 import { createMetamodelService } from './metamodel/service.ts';
 import { createModelCatalog } from './models/catalog.ts';
+import { createModelChanges } from './models/changes.ts';
 import { createModelImporter } from './models/import.ts';
 import { createTemplateService } from './models/templates.ts';
 import { createModelStore } from './models/model-store.ts';
@@ -75,7 +76,19 @@ const store = createModelStore(healthyData, {
 });
 // The grants (ADR-0016): the owner's grant of a new model or template travels in its batch, for
 // the request's user; nothing is granted outside a request (the installer writes no models here).
-const grants = createGrantStore({ client: healthyData, store, baseIri: config.semanticBaseIri });
+// The changes of the models as they happen (ADR-0019): the editor, the grants, and the templates
+// announce them, and the event stream of every open model follows them.
+const changes = createModelChanges({
+  onListenerError: (error) => {
+    app.log.error({ err: error }, 'an event stream failed on a change');
+  },
+});
+const grants = createGrantStore({
+  client: healthyData,
+  store,
+  baseIri: config.semanticBaseIri,
+  changes,
+});
 function ownerGrant(modelIri: string, at: string): RdfTriple[] {
   const actor = currentActor(config.systemActor);
   return actor === config.systemActor ? [] : grants.ownerGrantTriples(modelIri, actor, at);
@@ -100,6 +113,7 @@ const editor = createModelEditor({
   rules: async () => (await metamodel.get()).matrix,
   viewpoints: async () => (await metamodel.get()).viewpoints.map((viewpoint) => viewpoint.id),
   relatedTripleIds: (modelIri) => grants.tripleIdsOfModel(modelIri),
+  changes,
 });
 const templates = createTemplateService({
   client: healthyData,
@@ -109,6 +123,7 @@ const templates = createTemplateService({
   newTemplateId: randomUUID,
   extraTriples: ownerGrant,
   relatedTripleIds: (templateIri) => grants.tripleIdsOfModel(templateIri),
+  changes,
 });
 // The end users (ADR-0016): the store over HealthyData, the keys that sign the session tokens, the
 // authentication of every request, and the limits on failed logins.
@@ -160,6 +175,7 @@ const app = await buildApp({
   reader,
   editor,
   templates,
+  events: { changes, baseIri: config.semanticBaseIri },
   access: {
     authentication,
     authorization,

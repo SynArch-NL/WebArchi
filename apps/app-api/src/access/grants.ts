@@ -13,6 +13,7 @@ import { ACC_TERMS, RDF_TERMS, type Role } from '@webarchi/core';
 import type { RdfTriple } from '@webarchi/model-rdf';
 
 import type { HealthyDataClient, StoredTriple, SubjectGraph } from '../healthydata/client.ts';
+import type { ModelChanges } from '../models/changes.ts';
 import { toTripleInput, type ModelStore } from '../models/model-store.ts';
 import { AccessError, accessFailureOf } from './access-error.ts';
 import { grantFrom, grantTriples, newGrant, type Grant } from './grant-triples.ts';
@@ -25,6 +26,8 @@ export interface GrantStoreOptions {
   readonly baseIri: string;
   readonly now?: () => Date;
   readonly newId?: () => string;
+  /** Hears every grant given, changed, or taken away (ADR-0019), for the open models' streams. */
+  readonly changes?: Pick<ModelChanges, 'publish'>;
 }
 
 /** A stored grant with the IDs of its triples, for a write that replaces or deletes it. */
@@ -225,6 +228,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
       if (result === undefined) {
         throw new AccessError('StorageUnavailable', 'The grant was not written');
       }
+      options.changes?.publish({ kind: 'access', model: input.model, user: input.user });
       return result;
     },
 
@@ -253,7 +257,12 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
       } catch (error: unknown) {
         throw accessFailureOf(error, `the grant of ${userIri} on ${modelIri}`);
       }
-      return removed;
+      // Set in the transaction, which the linter does not follow.
+      const changed = removed as boolean;
+      if (changed) {
+        options.changes?.publish({ kind: 'access', model: modelIri, user: userIri });
+      }
+      return changed;
     },
 
     async tripleIdsOfModel(modelIri) {

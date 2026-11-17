@@ -47,6 +47,8 @@ async function openApiDocument() {
     models: { importFile: unused },
     catalog: { list: unused, exportFile: unused },
     reader: /** @type {never} */ ({}),
+    // The event streams (ADR-0019) belong to the contract; no change is announced here.
+    events: { changes: { subscribe: () => () => undefined }, baseIri: 'https://example.invalid/' },
     // The session routes (ADR-0016) belong to the contract; their handlers never run here.
     access: /** @type {never} */ ({
       authentication: {},

@@ -56,6 +56,11 @@ export type ConceptDetails = GetResponse<'/api/models/{modelId}/concepts/{concep
 export type RelationsResponse = GetResponse<'/api/models/{modelId}/concepts/{conceptId}/relations'>;
 export type ConceptViewsResponse = GetResponse<'/api/models/{modelId}/concepts/{conceptId}/views'>;
 export type ViewContent = GetResponse<'/api/models/{modelId}/views/{viewId}'>;
+/** The last change of a model: who, when, and which operation. */
+export type LastChange = NonNullable<ModelDetails['lastChange']>;
+/** One message of a model's event stream (ADR-0019): the event's name and its data. */
+export type ModelEventMessage =
+  paths['/api/models/{modelId}/events']['get']['responses'][200]['content']['text/event-stream'];
 export type SearchQuery = GetQuery<'/api/models/{modelId}/search'>;
 export type SearchResponse = GetResponse<'/api/models/{modelId}/search'>;
 /** A node of the filtered tree: a match or a folder, with the folders above it. */

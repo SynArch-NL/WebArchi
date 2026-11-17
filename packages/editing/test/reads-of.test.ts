@@ -1,11 +1,18 @@
 // The table of what an edit can have changed (performance plan, phase C): the operations of one
 // view read that view alone, a move confirms its gesture, a compound takes the union, and what the
-// table does not decide reads everything but the images.
+// table does not decide reads everything but the images. Another tab's operation, known by the
+// types of its parts alone (ADR-0019), reads every view and confirms no gesture.
 
 import type { Operation } from '@webarchi/app-api-client';
 import { describe, expect, it } from 'vitest';
 
-import { READ_KINDS, READS_OF, readsChangedBy, readsChangedByAll } from '../src/reads-of.ts';
+import {
+  READ_KINDS,
+  READS_OF,
+  readsChangedBy,
+  readsChangedByAll,
+  readsChangedByTypes,
+} from '../src/reads-of.ts';
 
 type Single = Exclude<Operation, { type: 'compound' }>;
 const expected = 'v1';
@@ -172,5 +179,42 @@ describe('what an edit can have changed', () => {
 
   it('has a decision for every operation type the client knows', () => {
     expect(Object.keys(READS_OF).length).toBeGreaterThan(40);
+  });
+});
+
+describe("what another tab's operation can have changed, from its types", () => {
+  it('reads every view after a move, and confirms no gesture of this tab', () => {
+    const reads = readsChangedByTypes(['setBounds']);
+    expect([...reads.kinds]).toEqual(['view', 'componentLabelPreview']);
+    expect(reads.ownViewOnly).toBe(false);
+    expect(reads.confirmsGesture).toBe(false);
+  });
+
+  it('takes the union of the parts of a compound', () => {
+    const reads = readsChangedByTypes(['setBounds', 'setArmSettings']);
+    expect([...reads.kinds].sort()).toEqual(['componentLabelPreview', 'model', 'view']);
+  });
+
+  it('reads everything but the images for a decision that depends on the target', () => {
+    for (const type of ['setContent', 'setFormat', 'setLabelExpression']) {
+      const reads = readsChangedByTypes([type]);
+      expect(reads.kinds.has('images'), type).toBe(false);
+      expect(reads.kinds.size, type).toBe(READ_KINDS.length - 1);
+    }
+  });
+
+  it('reads the kinds of the edit itself for every type with a fixed decision', () => {
+    for (const [type, entry] of Object.entries(READS_OF)) {
+      if (typeof entry === 'function') {
+        continue;
+      }
+      const own = readsChangedBy({ type } as unknown as Operation);
+      expect([...readsChangedByTypes([type]).kinds], type).toEqual([...own.kinds]);
+    }
+  });
+
+  it('reads everything for a type it does not know, and for no type at all', () => {
+    expect(readsChangedByTypes(['somethingNew']).kinds.size).toBe(READ_KINDS.length);
+    expect(readsChangedByTypes([]).kinds.size).toBe(READ_KINDS.length);
   });
 });

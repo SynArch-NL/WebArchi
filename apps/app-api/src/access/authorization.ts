@@ -51,6 +51,11 @@ export interface Authorization {
   authorize(request: FastifyRequest, reply: FastifyReply): Promise<void>;
   /** The caller's standing on a model, for the lists and details that carry `access`. */
   accessTo(session: Session, modelIri: string): Promise<ModelAccess>;
+  /**
+   * Whether the user may still read a model, by the rule of `{ model: 'reader' }`: a grant, or a
+   * template's model; for a response that outlives the request (an event stream, ADR-0019).
+   */
+  mayRead(session: Session, modelIri: string): Promise<boolean>;
 }
 
 function paramOf(request: FastifyRequest, name: string): string | undefined {
@@ -68,6 +73,16 @@ function bodyModelId(request: FastifyRequest): string | undefined {
 export function createAuthorization(options: AuthorizationOptions): Authorization {
   async function isTemplateModel(iri: string): Promise<boolean> {
     return isTemplate(await options.client.triplesOfSubject(iri));
+  }
+
+  /**
+   * The rule of `{ model: 'reader' }`, for a request and for a stream that outlives it: a grant,
+   * or a template's model, which every signed-in user reads (decision 5.16).
+   */
+  async function readable(access: ModelAccess, iri: string): Promise<boolean> {
+    return (
+      hasRole(access.role, 'reader') || (access.role === undefined && (await isTemplateModel(iri)))
+    );
   }
 
   async function accessTo(session: Session, iri: string): Promise<ModelAccess> {
@@ -152,14 +167,10 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
           }
           return;
         }
-        if (hasRole(access.role, requirement.model)) {
-          return;
-        }
-        // A template's model is read by every signed-in user (decision 5.16).
         if (
-          access.role === undefined &&
-          requirement.model === 'reader' &&
-          (await isTemplateModel(iri))
+          requirement.model === 'reader'
+            ? await readable(access, iri)
+            : hasRole(access.role, requirement.model)
         ) {
           return;
         }
@@ -212,5 +223,9 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
       }
     },
     accessTo,
+
+    async mayRead(session, iri) {
+      return readable(await accessTo(session, iri), iri);
+    },
   };
 }
