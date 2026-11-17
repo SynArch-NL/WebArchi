@@ -4,7 +4,8 @@
 // workbench, a change is read again by what its operations can have changed (a rename the tree and
 // the model, a move the views alone, with its last change in the model's details without a read),
 // a hello with another last change reads everything, a changed grant the model with its access,
-// and a deleted model sends the user back to the library saying it was deleted. The stream is a
+// a refused stream the model and a later try, and a deleted model sends the user back to the
+// library saying it was deleted. The stream is a
 // fake EventSource; the reads are the fixtures' (mocks/handlers.ts).
 
 import { cleanup, fireEvent, waitFor } from '@testing-library/react';
@@ -12,45 +13,14 @@ import type { ModelDetails } from '@webarchi/app-api-client';
 import { http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { FIRST_RETRY_MS } from '../src/api/modelEvents.ts';
 import { queryKeys } from '../src/api/queries.ts';
 import { takeLostAccess } from '../src/library/lostAccess.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
+import { FakeEventSource } from './fakeEventSource.ts';
 import { refused } from './mocks/handlers.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
-
-/** The EventSource of the workbench, which the test drives. */
-class FakeEventSource {
-  static readonly opened: FakeEventSource[] = [];
-  readyState = 0;
-  onopen: ((event: Event) => void) | null = null;
-  onerror: ((event: Event) => void) | null = null;
-  closed = false;
-  private readonly listeners = new Map<string, ((event: MessageEvent<string>) => void)[]>();
-
-  readonly url: string;
-
-  constructor(url: string) {
-    this.url = url;
-    FakeEventSource.opened.push(this);
-  }
-
-  addEventListener(type: string, listener: (event: MessageEvent<string>) => void): void {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
-  }
-
-  close(): void {
-    this.closed = true;
-    this.readyState = 2;
-  }
-
-  emit(type: string, data: unknown): void {
-    this.readyState = 1;
-    for (const listener of this.listeners.get(type) ?? []) {
-      listener(new MessageEvent(type, { data: JSON.stringify(data) }));
-    }
-  }
-}
 
 const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
 beforeAll(() => {
@@ -198,6 +168,30 @@ describe("another tab's change in the open workbench", () => {
       expect(window.location.hash).toBe('#/');
     });
     expect(takeLostAccess()).toEqual({ name: 'Archisurance', deleted: true });
+  }, 30_000);
+
+  it('a refused stream reads the model again, and tries again later until the workbench closes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { unmount } = await openWorkbench();
+      const first = stream();
+      first.fail(2);
+      expect(first.closed).toBe(true);
+      await waitFor(() => {
+        expect(reads).toContain(MODEL);
+      });
+      expect(reads).not.toContain(`${MODEL}/tree`);
+      // The next try comes after FIRST_RETRY_MS, as a new stream that opens with hello.
+      await vi.advanceTimersByTimeAsync(FIRST_RETRY_MS);
+      expect(FakeEventSource.opened.at(-1)).not.toBe(first);
+      const second = stream();
+      second.fail(2);
+      unmount();
+      await vi.advanceTimersByTimeAsync(FIRST_RETRY_MS * 4);
+      expect(stream()).toBe(second);
+    } finally {
+      vi.useRealTimers();
+    }
   }, 30_000);
 
   it('closes the stream when the workbench closes', async () => {

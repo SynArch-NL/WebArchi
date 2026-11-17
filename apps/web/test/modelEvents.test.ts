@@ -15,46 +15,10 @@ import {
   followModel,
   sameChange,
   streamOf,
-  type EventSourceLike,
   type ModelEventHandlers,
 } from '../src/api/modelEvents.ts';
 import { api } from '../src/api/queries.ts';
-
-/** An EventSource that the test drives. */
-class FakeSource implements EventSourceLike {
-  readyState = 0;
-  onopen: ((event: Event) => void) | null = null;
-  onerror: ((event: Event) => void) | null = null;
-  closed = false;
-  private readonly listeners = new Map<string, ((event: MessageEvent<string>) => void)[]>();
-
-  readonly url: string;
-
-  constructor(url: string) {
-    this.url = url;
-  }
-
-  addEventListener(type: string, listener: (event: MessageEvent<string>) => void): void {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
-  }
-
-  close(): void {
-    this.closed = true;
-    this.readyState = 2;
-  }
-
-  emit(type: string, data: unknown): void {
-    this.readyState = 1;
-    for (const listener of this.listeners.get(type) ?? []) {
-      listener(new MessageEvent(type, { data: JSON.stringify(data) }));
-    }
-  }
-
-  fail(readyState: 0 | 2): void {
-    this.readyState = readyState;
-    this.onerror?.(new Event('error'));
-  }
-}
+import { FakeEventSource } from './fakeEventSource.ts';
 
 const CHANGE = {
   by: 'https://synarch.nl/id/user/u1',
@@ -75,11 +39,11 @@ function recorder() {
 }
 
 function follow(modelId = 'm1', retryMs?: number) {
-  const sources: FakeSource[] = [];
+  const sources: FakeEventSource[] = [];
   const { calls, handlers } = recorder();
   const stop = followModel(modelId, handlers, {
     connect: (url) => {
-      const source = new FakeSource(url);
+      const source = new FakeEventSource(url);
       sources.push(source);
       return source;
     },
@@ -211,15 +175,8 @@ describe('following a model', () => {
 
   it('ignores a message whose data is not JSON', () => {
     const { calls, stop, last } = follow();
-    for (const listener of ['hello', 'change']) {
-      (
-        last() as unknown as { listeners: Map<string, ((event: MessageEvent<string>) => void)[]> }
-      ).listeners
-        .get(listener)
-        ?.forEach((handle) => {
-          handle(new MessageEvent(listener, { data: 'not JSON' }));
-        });
-    }
+    last().send('hello', 'not JSON');
+    last().send('change', 'not JSON');
     expect(calls).toEqual([]);
     stop();
   });

@@ -2,9 +2,9 @@
 // the editor, the grants, and the templates announce, and what the stream tells whom: `hello`
 // with the stream's ID and the last change, `change` for another tab's operation and never for
 // the tab's own, `access` when the caller's grant changes, `deleted` with the model, the refusals,
-// the end of a stream whose session or grant is gone, the heartbeat, the limit per user, and the
-// end of every stream when the app-api stops. Over HealthyData in memory, with the app listening,
-// as a stream does not end by itself.
+// the end of a stream whose session or grant is gone, the heartbeat, the limit per user, the
+// headers that hooks set, and the end of every stream when the app-api stops. Over HealthyData in
+// memory, with the app listening, as a stream does not end by itself.
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,9 +15,14 @@ import { modelIri } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
+import { buildApp } from '../src/app.ts';
+import { createMetamodelService } from '../src/metamodel/service.ts';
+import type { ModelReader } from '../src/models/reader.ts';
 import { createModelChanges, operationTypes, type ModelChange } from '../src/models/changes.ts';
+import { fakeHealthyData } from './fake-healthydata.ts';
 import { codeFor } from './mail-codes.ts';
 import { BASE_IRI, SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
+import { UNUSED_EDITOR, UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
 
 const ARCHISURANCE = new URL(
   '../../../packages/semantic-install/assets/generated/Archisurance.archimate',
@@ -577,11 +582,14 @@ describe('the event stream of a model', () => {
     expect(await reader.next()).toBe('end');
   });
 
-  it(`holds at most ${String(MAX_STREAMS)} streams per user, and frees a place when one closes`, async () => {
+  it(`holds at most ${String(MAX_STREAMS)} streams per user, also asked for at once, and frees a place when one closes`, async () => {
     await tokenOf('owner');
-    const streams = await Promise.all(Array.from({ length: MAX_STREAMS }, () => open('owner')));
+    // Two more than the limit at the same moment: each waits for its read of the last change.
+    const asked = await Promise.all(Array.from({ length: MAX_STREAMS + 2 }, () => open('owner')));
+    const streams = asked.filter((stream) => stream.status === 200);
+    expect(streams).toHaveLength(MAX_STREAMS);
+    expect(asked.filter((stream) => stream.status === 429)).toHaveLength(2);
     for (const stream of streams) {
-      expect(stream.status).toBe(200);
       await hello(stream);
     }
     const over = await open('owner');
@@ -595,6 +603,47 @@ describe('the event stream of a model', () => {
     expect(again.status).toBe(200);
     for (const stream of [...streams.slice(1), reader, again]) {
       stream.close();
+    }
+  });
+
+  it('keeps the headers that hooks set, such as CORS for another shell', async () => {
+    const shell = 'https://shell.example';
+    const app = await buildApp({
+      config: {
+        logLevel: 'silent',
+        revision: 'test',
+        importMaxBytes: 1024,
+        corsOrigins: [shell],
+      },
+      models: UNUSED_IMPORTER,
+      catalog: {
+        list: () => Promise.reject(new Error('unused')),
+        exportFile: () => Promise.reject(new Error('unused')),
+        validate: () => Promise.reject(new Error('unused')),
+        readModel: () => Promise.reject(new Error('unused')),
+      },
+      healthyData: fakeHealthyData(),
+      reader: { lastChange: () => Promise.resolve(undefined) } as unknown as ModelReader,
+      editor: UNUSED_EDITOR,
+      templates: UNUSED_TEMPLATES,
+      metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
+      events: { changes: createModelChanges(), baseIri: BASE_IRI },
+    });
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    try {
+      const controller = new AbortController();
+      const response = await fetch(`${address}/api/models/m1/events`, {
+        headers: { origin: shell },
+        signal: controller.signal,
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('access-control-allow-origin')).toBe(shell);
+      expect(response.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
+      controller.abort();
+    } finally {
+      const closing = app.close();
+      app.server.closeAllConnections();
+      await closing;
     }
   });
 

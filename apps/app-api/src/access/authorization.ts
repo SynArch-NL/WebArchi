@@ -75,6 +75,16 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
     return isTemplate(await options.client.triplesOfSubject(iri));
   }
 
+  /**
+   * The rule of `{ model: 'reader' }`, for a request and for a stream that outlives it: a grant,
+   * or a template's model, which every signed-in user reads (decision 5.16).
+   */
+  async function readable(access: ModelAccess, iri: string): Promise<boolean> {
+    return (
+      hasRole(access.role, 'reader') || (access.role === undefined && (await isTemplateModel(iri)))
+    );
+  }
+
   async function accessTo(session: Session, iri: string): Promise<ModelAccess> {
     const role = await options.grants.roleOf(session.user.iri, iri);
     return { role, manage: role === 'owner' || isGrantAdministrator(session.user.level) };
@@ -157,14 +167,10 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
           }
           return;
         }
-        if (hasRole(access.role, requirement.model)) {
-          return;
-        }
-        // A template's model is read by every signed-in user (decision 5.16).
         if (
-          access.role === undefined &&
-          requirement.model === 'reader' &&
-          (await isTemplateModel(iri))
+          requirement.model === 'reader'
+            ? await readable(access, iri)
+            : hasRole(access.role, requirement.model)
         ) {
           return;
         }
@@ -219,8 +225,7 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
     accessTo,
 
     async mayRead(session, iri) {
-      const { role } = await accessTo(session, iri);
-      return hasRole(role, 'reader') || (role === undefined && (await isTemplateModel(iri)));
+      return readable(await accessTo(session, iri), iri);
     },
   };
 }

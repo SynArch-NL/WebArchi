@@ -155,7 +155,10 @@ export function registerModelEventRoutes(
     async (request, reply) => {
       const model = modelIri(deps.baseIri, request.params.modelId);
       const user = request.session?.user.iri ?? '';
-      if ((perUser.get(user) ?? 0) >= maxStreams) {
+      // The place is taken before the read below, so that streams asked for together count each
+      // other, and given back when the stream does not open.
+      const taken = perUser.get(user) ?? 0;
+      if (taken >= maxStreams) {
         return reply
           .code(429)
           .send(
@@ -167,10 +170,20 @@ export function registerModelEventRoutes(
             ),
           );
       }
+      perUser.set(user, taken + 1);
+      const giveBack = () => {
+        const count = (perUser.get(user) ?? 1) - 1;
+        if (count > 0) {
+          perUser.set(user, count);
+        } else {
+          perUser.delete(user);
+        }
+      };
       let lastChange;
       try {
         lastChange = await deps.reader.lastChange(request.params.modelId);
       } catch (error: unknown) {
+        giveBack();
         if (!(error instanceof ModelReadError)) {
           throw error;
         }
@@ -183,8 +196,16 @@ export function registerModelEventRoutes(
 
       const stream = newStreamId();
       const raw = reply.raw;
+      // The headers that hooks put on the reply, such as CORS for another shell, go with the
+      // stream: a hijacked reply no longer writes them itself.
+      const hooked = Object.fromEntries(
+        Object.entries(reply.getHeaders()).filter(
+          (entry): entry is [string, string | number | string[]] => entry[1] !== undefined,
+        ),
+      );
       reply.hijack();
       raw.writeHead(200, {
+        ...hooked,
         'content-type': 'text/event-stream; charset=utf-8',
         // Never stored, and never transformed: a proxy that compresses or buffers holds events back.
         'cache-control': 'no-store, no-transform',
@@ -193,7 +214,6 @@ export function registerModelEventRoutes(
       });
       raw.write(`retry: ${String(RETRY_MS)}\n\n`);
       raw.write(message({ event: 'hello', data: { stream, lastChange: lastChange ?? null } }));
-      perUser.set(user, (perUser.get(user) ?? 0) + 1);
 
       let ended = false;
       let checking = false;
@@ -209,12 +229,7 @@ export function registerModelEventRoutes(
         clearInterval(recheck);
         unsubscribe();
         open.delete(end);
-        const count = (perUser.get(user) ?? 1) - 1;
-        if (count > 0) {
-          perUser.set(user, count);
-        } else {
-          perUser.delete(user);
-        }
+        giveBack();
         raw.end();
       }
       function send(event: ModelEventMessage): void {
