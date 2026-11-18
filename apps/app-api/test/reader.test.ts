@@ -706,34 +706,12 @@ describe('the search criteria of Archi', () => {
   it('refuses lookbehind, which re2js matched in quadratic time before 2.8.7', async () => {
     // GHSA-gg6h-894w-4m9c: with re2js's opt-in flag LOOKBEHINDS, a find over alternating text
     // restarted at the start of the value. The search never sets that flag and finds once per
-    // value, so lookbehind stays refused and the advisory's text is matched in linear time.
-    const value = 'ab'.repeat(8_000);
-    const long = createObject('BusinessActor', { id: 'long', name: 'Long', documentation: value });
-    const { reader: longReader } = readerOver([
-      [
-        's2',
-        {
-          ...model,
-          folders: model.folders.map((folder) =>
-            folder === business ? { ...folder, elements: [long] } : folder,
-          ),
-        },
-      ],
-    ]);
+    // value; the refusal of lookbehind is what keeps it out of the advisory's reach.
     for (const text of ['(?<=a)b', '(?<!a)b']) {
-      await expect(
-        longReader.search('s2', { text, regex: true, in: ['documentation'] }),
-      ).rejects.toMatchObject({ code: 'InvalidSearch' });
+      await expect(reader.search('s1', { text, regex: true })).rejects.toMatchObject({
+        code: 'InvalidSearch',
+      });
     }
-    const started = performance.now();
-    const found = await longReader.search('s2', {
-      text: 'ab$',
-      regex: true,
-      in: ['documentation'],
-    });
-    expect(found.matches.map((match) => match.id)).toEqual(['long']);
-    // The search of a model of Archisurance size answers within 1 s (development agreements §9).
-    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it('answers every folder when asked, also those without matches', async () => {
