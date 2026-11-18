@@ -703,6 +703,17 @@ describe('the search criteria of Archi', () => {
     });
   });
 
+  it('refuses lookbehind, which re2js matched in quadratic time before 2.8.7', async () => {
+    // GHSA-gg6h-894w-4m9c: with re2js's opt-in flag LOOKBEHINDS, a find over alternating text
+    // restarted at the start of the value. The search never sets that flag and finds once per
+    // value; the refusal of lookbehind is what keeps it out of the advisory's reach.
+    for (const text of ['(?<=a)b', '(?<!a)b']) {
+      await expect(reader.search('s1', { text, regex: true })).rejects.toMatchObject({
+        code: 'InvalidSearch',
+      });
+    }
+  });
+
   it('answers every folder when asked, also those without matches', async () => {
     const some = await reader.search('s1', { text: 'insurant' });
     expect(some.folders.map((folder) => folder.id)).toEqual([business?.id]);

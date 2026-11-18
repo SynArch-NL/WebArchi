@@ -22,7 +22,7 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 | Typecheck | all TypeScript workspaces | `pnpm typecheck` | nothing beyond Node |
 | Lint and formatting | whole repository | `pnpm lint`, `pnpm format:check` | nothing beyond Node |
 | Architecture rules | `.dependency-cruiser.cjs` | `pnpm depcruise` | nothing beyond Node |
-| Performance budgets | `packages/*/test/**/*.performance.ts` | `pnpm test:performance` | nothing beyond Node |
+| Performance budgets | `apps/*/test/**/*.performance.ts`, `packages/*/test/**/*.performance.ts` | `pnpm test:performance` | nothing beyond Node |
 | Smoke / integration | `tests/integration` | `pnpm smoke:integration` | a running `webarchi-smoke` stack |
 | GUI | `tests/gui` (Playwright, desktop Chromium) | `pnpm test:gui` | a running `webarchi-smoke` stack with the demo model, and a Chromium (see below) |
 

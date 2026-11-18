@@ -11,7 +11,7 @@ import { createServer, type Server } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { TLSSocket } from 'node:tls';
+import { TLSSocket } from 'node:tls';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -140,7 +140,10 @@ beforeAll(async () => {
       rejectUnauthorized: false,
     },
     (request, response) => {
-      const socket = request.socket as TLSSocket;
+      const socket = request.socket;
+      if (!(socket instanceof TLSSocket)) {
+        throw new Error('The test server answers over TLS only.');
+      }
       const peer = socket.getPeerCertificate();
       const subject = socket.authorized && 'subject' in peer ? peer.subject.CN : null;
       response.setHeader('content-type', 'application/json');
