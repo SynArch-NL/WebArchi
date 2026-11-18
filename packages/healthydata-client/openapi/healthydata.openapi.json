@@ -479,7 +479,8 @@
       "get": {
         "operationId": "HealthController_getHealth",
         "parameters": [],
-        "responses": { "200": {} }
+        "responses": { "200": {} },
+        "tags": ["Health"]
       }
     },
     "/triples": {
