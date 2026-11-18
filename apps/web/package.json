@@ -22,9 +22,9 @@
     "@webarchi/notation": "workspace:*",
     "@webarchi/texts": "workspace:*",
     "dockview-react": "^8.4.1",
-    "dompurify": "^3.4.16",
+    "dompurify": "^3.4.18",
     "i18next": "^26.4.2",
-    "markdown-it": "^15.0.2",
+    "markdown-it": "^15.0.3",
     "markdown-it-ins": "^4.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -42,7 +42,7 @@
     "jsdom": "^30.1.2",
     "msw": "^3.0.2",
     "typescript": "~6.0.2",
-    "vite": "^8.0.0",
+    "vite": "^8.3.8",
     "vitest": "^5.0.0"
   }
 }
