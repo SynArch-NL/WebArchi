@@ -15,7 +15,7 @@
     "@webarchi/core": "workspace:*",
     "@webarchi/healthydata-client": "workspace:*",
     "@webarchi/model-rdf": "workspace:*",
-    "n3": "^1.26.0"
+    "n3": "^2.13.12"
   },
   "devDependencies": {
     "@rdfjs/data-model": "2.1.1",
