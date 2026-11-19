@@ -96,6 +96,14 @@ describe('contractOf', () => {
       },
     });
   });
+
+  it('leaves a document without paths, and a path item that is no object, as they are', () => {
+    expect(contractOf({ tags: [], info: { title: 'T' } })).toEqual({ info: { title: 'T' } });
+    expect(contractOf({ paths: { '/a': null, '/b': 'x' } })).toEqual({
+      paths: { '/a': null, '/b': 'x' },
+    });
+    expect(contractOf(null)).toBeNull();
+  });
 });
 
 describe('compareSnapshots', () => {
