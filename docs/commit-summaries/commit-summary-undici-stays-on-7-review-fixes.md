@@ -14,3 +14,7 @@ Nothing ported.
 ## Validation
 
 Documentation only: `pnpm format:check` and `git diff --check`; the new link's anchor checked against the heading of W5.
+
+## The external review
+
+The external review of `b7b6571` found one point (P3), fixed in the commit after it: `commit-summary-undici-stays-on-7.md` said that Node 24.22 bundles undici 7.30.1, but 24.22 is a release line: 24.22.2, on which the trial ran, bundles 7.30.1, and 24.22.3 bundles 7.30.2. The sentence now names the major and the exact Node release of the trial.

@@ -8,7 +8,7 @@ Closes #143.
 
 ## Assessment
 
-- The client gives Node's own `fetch` an undici `Agent` as its `dispatcher`, carrying the client certificate and the stack's CA (ADR-0015, `client-certificate.ts`). Node's documentation asks for an Agent of the same major version as the undici bundled in Node. Node 24.22, which the repository runs, bundles undici 7.30.1. Node 26 bundles undici 8 (26.13.1: 8.12.4).
+- The client gives Node's own `fetch` an undici `Agent` as its `dispatcher`, carrying the client certificate and the stack's CA (ADR-0015, `client-certificate.ts`). Node's documentation asks for an Agent of the same major version as the undici bundled in Node. Node 24, which the repository runs, bundles undici 7 (the trial ran on Node 24.22.2, with undici 7.30.1; 24.22.3 has 7.30.2). Node 26 bundles undici 8 (26.13.1: 8.12.4).
 - A trial with undici 8.12.4 confirmed it: four of the client-certificate tests that call a TLS server through Node 24's `fetch` failed with "fetch failed: invalid onRequestStart method", because Node's undici 7 does not accept the handler interface of an undici 8 Agent. The trial was reverted.
 - Moving to undici 8 on Node 24 would mean using undici's own `fetch` instead of Node's, which changes every call path of the client and its `openapi-fetch` wiring. That buys nothing while undici 7 is supported: undici's support table ties 7.x to Node 24 with an end of life on 2028-04-30, and no advisory concerns 7.30.2.
 - The client therefore moves to undici 8 together with Node 26, which #91 covers. The tests above fail at once if the majors of Node's undici and the client's undici differ, as the header comment of `client-certificate.ts` already says.
