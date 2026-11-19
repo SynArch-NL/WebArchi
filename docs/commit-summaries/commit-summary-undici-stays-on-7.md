@@ -15,7 +15,7 @@ Closes #143.
 
 ## Acceptance criteria of #143
 
-- The client presents its certificate and checks HealthyData's against the stack's CA. The existing tests cover this, among them "refuses HealthyData's certificate when it does not chain to the root given" (`packages/healthydata-client/test/client-certificate.test.ts`), which calls a TLS server whose certificate comes from another CA. The smoke suite covers it against HealthyData too.
+- The client presents its certificate and checks HealthyData's against the stack's CA. The existing tests cover this, among them "refuses HealthyData's certificate when it does not chain to the root given" (`packages/healthydata-client/test/client-certificate.test.ts`), in which the client is given another CA's root and refuses the server's certificate, which does not chain to it. The smoke suite covers it against HealthyData too.
 
 ## Archi
 
