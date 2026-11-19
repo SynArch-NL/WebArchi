@@ -41,7 +41,7 @@ The generated metamodel in `packages/core/src/generated/` and the generated Turt
 
 The icons of the web app in `apps/web/public/icons/` are copies of the images that Archi shows for each class, chosen from its UI providers by `pnpm generate:icons` (`scripts/generate-icons.mjs`), with the module `apps/web/src/generated/icons.ts` that names them. They are committed, because the web image is built without the Archi submodule. `pnpm generate:check` compares them byte for byte with the submodule. The hints of the web app (`apps/web/src/generated/hints.ts`) are generated in the same way by `pnpm generate:hints` (`scripts/generate-hints.mjs`) from the hint pages of Archi's help plugin: their titles, and their bodies, which may hold only text and simple tags without attributes; the generator refuses a page with anything else.
 
-The types of the HealthyData client in `packages/healthydata-client/src/generated/` are generated from `packages/healthydata-client/openapi/healthydata.openapi.json`, a committed snapshot of HealthyData's OpenAPI document without its prose (descriptions, summaries, and examples, which are in Dutch). When HealthyData `main` changes its contract, the smoke step "HealthyData contract" fails, also in the daily CI run. Then:
+The types of the HealthyData client in `packages/healthydata-client/src/generated/` are generated from `packages/healthydata-client/openapi/healthydata.openapi.json`, a committed snapshot of HealthyData's OpenAPI document without its prose (descriptions, summaries, and examples, which are in Dutch) and without the tags that group its operations in the Swagger UI, which shape no request, answer, or type. When HealthyData `main` changes its contract, the smoke step "HealthyData contract" fails, also in the daily CI run. Then:
 
 1. update the snapshot from the running smoke stack (`pnpm healthydata:contract:update`, or `pnpm healthydata:contract` to only compare);
 2. regenerate the types (`pnpm generate:healthydata-client`);
@@ -367,7 +367,7 @@ Every route of the app-api but `GET /api/health`, the sign-in routes (`POST /api
 | HealthyData's role | as `onedb_api` (`SET ROLE` over the local socket, in a transaction that is never committed), `CREATE TABLE`, `TRUNCATE "Triples"`, `DROP TABLE "Triples"` and `DELETE FROM "dataTypes"` are refused with `42501`, and a read and a row write of `Triples` succeed (W6) |
 | the schema service | its container exited 0, and its last run printed `schema applied as onedb_owner with /CN=onedb_owner` (W6) |
 | SHACL Core 1.0 | `GET /validation/capabilities` reports the profile `SHACL Core 1.0` |
-| HealthyData contract | the OpenAPI document of the running HealthyData, without its prose, equals the snapshot that `packages/healthydata-client` is generated from |
+| HealthyData contract | the OpenAPI document of the running HealthyData, without its prose and operation tags, equals the snapshot that `packages/healthydata-client` is generated from |
 | semantic assets | the viewpoints, a relationship rule, the `mdl:` vocabulary, and the model shapes are installed |
 | installation profile | the installer's read-only comparison (`readInstallationState`) finds the assets and the demo model of the profile `demo` current |
 | dataset audit | `POST /validation/dataset` is valid before the imports, after the imports and edits, and after the deletes of the cleanup |

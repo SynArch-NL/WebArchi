@@ -479,8 +479,7 @@
       "get": {
         "operationId": "HealthController_getHealth",
         "parameters": [],
-        "responses": { "200": {} },
-        "tags": ["Health"]
+        "responses": { "200": {} }
       }
     },
     "/triples": {
@@ -628,7 +627,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:read"]
       },
       "post": {
@@ -658,7 +656,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:write"]
       }
     },
@@ -694,7 +691,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:write"]
       }
     },
@@ -730,7 +726,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:read"]
       }
     },
@@ -769,7 +764,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:read"]
       }
     },
@@ -814,7 +808,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:read"]
       }
     },
@@ -839,7 +832,6 @@
         },
         "responses": { "200": {}, "401": {}, "403": {} },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:transaction"]
       }
     },
@@ -866,7 +858,6 @@
           "404": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:read"]
       }
     },
@@ -883,7 +874,6 @@
         ],
         "responses": { "200": {}, "401": {}, "403": {} },
         "security": [{ "bearer": [] }],
-        "tags": ["validation"],
         "x-required-scopes": ["validation:read"]
       }
     },
@@ -900,7 +890,6 @@
         ],
         "responses": { "200": {}, "401": {}, "403": {} },
         "security": [{ "bearer": [] }],
-        "tags": ["validation"],
         "x-required-scopes": ["validation:audit"]
       }
     },
@@ -942,7 +931,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["validation"],
         "x-required-scopes": ["validation:audit"]
       }
     },
@@ -975,7 +963,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["validation"],
         "x-required-scopes": ["validation:audit"]
       }
     },
@@ -1014,11 +1001,9 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["validation"],
         "x-required-scopes": ["validation:read"]
       }
     }
   },
-  "servers": [],
-  "tags": []
+  "servers": []
 }
