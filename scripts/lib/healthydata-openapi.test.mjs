@@ -55,6 +55,47 @@ describe('contractOf', () => {
     });
     expect(Object.keys(contract)).toEqual(['components', 'info', 'paths']);
   });
+
+  it("drops the document's and the operations' tags but keeps a schema property named tags", () => {
+    const document = {
+      tags: [{ name: 'Health' }],
+      paths: {
+        '/health': {
+          parameters: [{ name: 'tags', in: 'query' }],
+          get: { operationId: 'HealthController_health', tags: ['Health'] },
+          post: { operationId: 'HealthController_check', tags: [] },
+        },
+      },
+      components: {
+        schemas: {
+          Item: {
+            type: 'object',
+            properties: { tags: { type: 'array', items: { type: 'string' } } },
+            required: ['tags'],
+          },
+        },
+      },
+    };
+
+    expect(contractOf(document)).toEqual({
+      components: {
+        schemas: {
+          Item: {
+            properties: { tags: { items: { type: 'string' }, type: 'array' } },
+            required: ['tags'],
+            type: 'object',
+          },
+        },
+      },
+      paths: {
+        '/health': {
+          get: { operationId: 'HealthController_health' },
+          parameters: [{ in: 'query', name: 'tags' }],
+          post: { operationId: 'HealthController_check' },
+        },
+      },
+    });
+  });
 });
 
 describe('compareSnapshots', () => {
