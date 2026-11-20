@@ -50,7 +50,7 @@ Useful, however, is **Archi itself as a test oracle.** Archi's headless command 
 
 ### Language and runtime settings
 
-- TypeScript with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and `verbatimModuleSyntax`; ESM everywhere.
+- TypeScript 6.0 with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and `verbatimModuleSyntax`; ESM everywhere. TypeScript 7 waits until typescript-eslint, dependency-cruiser, and `@hey-api/openapi-ts`, which read the compiler's API, support it, which is expected with TypeScript 7.1 (#140 and #163, the decision table of the [ADR index](adr/README.md)).
 - Runtime validation at every system boundary: HealthyData responses, imports, and request bodies.
 - **Node.js 26**: scheduled to become LTS in October 2026. Until that promotion, Node 24 LTS is the fallback. From Node 27 onwards, Node.js releases one major per year (in April, with LTS in October). Deno and Bun offer no advantage that outweighs Node's broader compatibility with Docker images, Playwright, and tooling.
 
@@ -135,7 +135,7 @@ Visual comparison with Archi exports: pixel diffs differ because of font renderi
 
 | Area | Choice | Status |
 | --- | --- | --- |
-| Language and runtime | TypeScript (strict, ESM), Node.js 26 LTS (fallback 24 LTS) | recommended |
+| Language and runtime | TypeScript 6.0 (strict, ESM; 7 waits, see above), Node.js 26 LTS (fallback 24 LTS) | recommended |
 | Architecture | isomorphic core (`core`, `notation`, `archimate-io`) shared by web and app-api | recommended |
 | Workspaces | pnpm, with TypeScript project references | decided ([ADR-0002](adr/0002-pnpm-workspaces.md)) |
 | App-api | Fastify, TypeBox, OpenAPI, generated HealthyData client | recommended |
