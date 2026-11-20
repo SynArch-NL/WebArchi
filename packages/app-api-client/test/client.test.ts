@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppApiError, createAppApi, expectData, type FolderResponse } from '../src/index.ts';
+import {
+  AppApiError,
+  createAppApi,
+  expectData,
+  type FolderResponse,
+  getApiModelsByModelIdTreeByFolderId,
+  getApiModelsByModelId,
+} from '../src/index.ts';
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -30,9 +37,7 @@ describe('the app-api client', () => {
       },
     });
     const data = await expectData(
-      api.GET('/api/models/{modelId}/tree/{folderId}', {
-        params: { path: { modelId: 'm 1', folderId: 'f' } },
-      }),
+      getApiModelsByModelIdTreeByFolderId({ client: api, path: { modelId: 'm 1', folderId: 'f' } }),
     );
     expect(data).toEqual(folder);
     expect(urls).toEqual(['http://app-api.test/api/models/m%201/tree/f']);
@@ -46,9 +51,7 @@ describe('the app-api client', () => {
           json(404, { statusCode: 404, message: 'No model nope', code: 'ModelNotFound' }),
         ),
     });
-    const failure = expectData(
-      api.GET('/api/models/{modelId}', { params: { path: { modelId: 'nope' } } }),
-    );
+    const failure = expectData(getApiModelsByModelId({ client: api, path: { modelId: 'nope' } }));
     await expect(failure).rejects.toBeInstanceOf(AppApiError);
     await expect(failure).rejects.toMatchObject({
       status: 404,

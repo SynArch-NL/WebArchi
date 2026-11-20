@@ -14,6 +14,7 @@ import {
 } from '@tanstack/react-query';
 import {
   expectData,
+  expectOk,
   type AttemptList,
   type CleanupResponse,
   type ExternalIdentityRecord,
@@ -24,6 +25,18 @@ import {
   type UserPatch,
   type UserRecord,
   type UserWithPassword,
+  getApiUsers,
+  getApiUsersByUserId,
+  postApiUsers,
+  patchApiUsersByUserId,
+  postApiUsersByUserIdPassword,
+  postApiUsersByUserIdSessionsEnd,
+  deleteApiUsersByUserId,
+  postApiAccessCleanup,
+  getApiUsersByUserIdIdentities,
+  getApiSessionOidcAttempts,
+  postApiUsersByUserIdIdentities,
+  deleteApiUsersByUserIdIdentitiesByIndex,
 } from '@webarchi/app-api-client';
 
 import { api, queryKeys, readAgain } from '../api/queries.ts';
@@ -41,7 +54,7 @@ export const usersQuery = (includeDeleted: boolean) =>
   queryOptions({
     queryKey: adminKeys.users(includeDeleted),
     queryFn: ({ signal }) =>
-      expectData(api.GET('/api/users', { params: { query: { includeDeleted } }, signal })),
+      expectData(getApiUsers({ client: api, query: { includeDeleted }, signal })),
   });
 
 export function useUsers(includeDeleted: boolean, enabled = true) {
@@ -52,7 +65,7 @@ export const userQuery = (userId: string) =>
   queryOptions({
     queryKey: adminKeys.user(userId),
     queryFn: ({ signal }): Promise<UserRecord> =>
-      expectData(api.GET('/api/users/{userId}', { params: { path: { userId } }, signal })),
+      expectData(getApiUsersByUserId({ client: api, path: { userId }, signal })),
   });
 
 /** One user with the models it owns, read for the confirmation of a delete. */
@@ -65,20 +78,12 @@ function changed(client: QueryClient): Promise<void> {
   return readAgain(client, { queryKey: ['users'] });
 }
 
-/** A call without a body to expect: its refusal, when there is one, as an AppApiError. */
-async function expectOk(call: Promise<{ error?: unknown; response: Response }>): Promise<void> {
-  const { error, response } = await call;
-  if (!response.ok) {
-    await expectData(Promise.resolve({ error, response }));
-  }
-}
-
 /** Creates a user; the answer carries the generated password when the admin gave none. */
 export function useCreateUser() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: NewUserRequest): Promise<UserWithPassword> =>
-      expectData(api.POST('/api/users', { body })),
+      expectData(postApiUsers({ client: api, body })),
     onSettled: () => changed(client),
   });
 }
@@ -93,7 +98,7 @@ export function useChangeUser() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ userId, patch }: UserChange): Promise<UserRecord> =>
-      expectData(api.PATCH('/api/users/{userId}', { params: { path: { userId } }, body: patch })),
+      expectData(patchApiUsersByUserId({ client: api, path: { userId }, body: patch })),
     onSettled: () => changed(client),
   });
 }
@@ -108,12 +113,7 @@ export function useSetPassword() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ userId, request }: PasswordSet): Promise<UserWithPassword> =>
-      expectData(
-        api.POST('/api/users/{userId}/password', {
-          params: { path: { userId } },
-          body: request,
-        }),
-      ),
+      expectData(postApiUsersByUserIdPassword({ client: api, path: { userId }, body: request })),
     onSettled: () => changed(client),
   });
 }
@@ -122,7 +122,7 @@ export function useSetPassword() {
 export function useEndSessions() {
   return useMutation({
     mutationFn: ({ userId }: { readonly userId: string }) =>
-      expectOk(api.POST('/api/users/{userId}/sessions/end', { params: { path: { userId } } })),
+      expectOk(postApiUsersByUserIdSessionsEnd({ client: api, path: { userId } })),
   });
 }
 
@@ -131,7 +131,7 @@ export function useDeleteUser() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ userId }: { readonly userId: string }) =>
-      expectOk(api.DELETE('/api/users/{userId}', { params: { path: { userId } } })),
+      expectOk(deleteApiUsersByUserId({ client: api, path: { userId } })),
     // The takeover changes the roles the library shows.
     onSettled: async () => {
       await Promise.all([changed(client), readAgain(client, { queryKey: queryKeys.models })]);
@@ -142,7 +142,7 @@ export function useDeleteUser() {
 /** Removes the grants whose model or user is gone; answers their count. */
 export function useCleanupGrants() {
   return useMutation({
-    mutationFn: (): Promise<CleanupResponse> => expectData(api.POST('/api/access/cleanup')),
+    mutationFn: (): Promise<CleanupResponse> => expectData(postApiAccessCleanup({ client: api })),
   });
 }
 
@@ -151,9 +151,7 @@ export const identitiesQuery = (userId: string) =>
   queryOptions({
     queryKey: adminKeys.identities(userId),
     queryFn: ({ signal }): Promise<IdentityList> =>
-      expectData(
-        api.GET('/api/users/{userId}/identities', { params: { path: { userId } }, signal }),
-      ),
+      expectData(getApiUsersByUserIdIdentities({ client: api, path: { userId }, signal })),
   });
 
 export function useIdentities(userId: string) {
@@ -165,7 +163,7 @@ export const attemptsQuery = () =>
   queryOptions({
     queryKey: adminKeys.attempts(),
     queryFn: ({ signal }): Promise<AttemptList> =>
-      expectData(api.GET('/api/session/oidc/attempts', { signal })),
+      expectData(getApiSessionOidcAttempts({ client: api, signal })),
   });
 
 export function useAttempts() {
@@ -182,12 +180,7 @@ export function useLinkIdentity() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ userId, identity }: IdentityLink): Promise<ExternalIdentityRecord> =>
-      expectData(
-        api.POST('/api/users/{userId}/identities', {
-          params: { path: { userId } },
-          body: identity,
-        }),
-      ),
+      expectData(postApiUsersByUserIdIdentities({ client: api, path: { userId }, body: identity })),
     onSettled: () => changed(client),
   });
 }
@@ -202,11 +195,7 @@ export function useUnlinkIdentity() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ userId, index }: IdentityUnlink) =>
-      expectOk(
-        api.DELETE('/api/users/{userId}/identities/{index}', {
-          params: { path: { userId, index } },
-        }),
-      ),
+      expectOk(deleteApiUsersByUserIdIdentitiesByIndex({ client: api, path: { userId, index } })),
     onSettled: () => changed(client),
   });
 }

@@ -4,7 +4,16 @@
 // the models and from these calls (AGENTS.md).
 
 import { useMutation, useQuery, useQueryClient, queryOptions } from '@tanstack/react-query';
-import { expectData, type GrantRecord, type GrantRole } from '@webarchi/app-api-client';
+import {
+  expectData,
+  expectOk,
+  type GrantRecord,
+  type GrantRole,
+  getApiModelsByModelIdAccess,
+  getApiUsers,
+  putApiModelsByModelIdAccessByUserId,
+  deleteApiModelsByModelIdAccessByUserId,
+} from '@webarchi/app-api-client';
 
 import { api, queryKeys, readAgain } from '../api/queries.ts';
 
@@ -18,9 +27,7 @@ export const grantsQuery = (modelId: string) =>
   queryOptions({
     queryKey: accessKeys.grants(modelId),
     queryFn: ({ signal }) =>
-      expectData(
-        api.GET('/api/models/{modelId}/access', { params: { path: { modelId } }, signal }),
-      ),
+      expectData(getApiModelsByModelIdAccess({ client: api, path: { modelId }, signal })),
   });
 
 export function useGrants(modelId: string) {
@@ -31,8 +38,7 @@ export function useGrants(modelId: string) {
 export const directoryQuery = (query: string) =>
   queryOptions({
     queryKey: accessKeys.directory(query),
-    queryFn: ({ signal }) =>
-      expectData(api.GET('/api/users', { params: { query: { query } }, signal })),
+    queryFn: ({ signal }) => expectData(getApiUsers({ client: api, query: { query }, signal })),
   });
 
 export function useDirectory(query: string, enabled: boolean) {
@@ -60,8 +66,9 @@ export function useGiveAccess() {
   return useMutation({
     mutationFn: ({ modelId, userId, role }: GrantChange): Promise<GrantRecord> =>
       expectData(
-        api.PUT('/api/models/{modelId}/access/{userId}', {
-          params: { path: { modelId, userId } },
+        putApiModelsByModelIdAccessByUserId({
+          client: api,
+          path: { modelId, userId },
           body: { role },
         }),
       ),
@@ -73,14 +80,8 @@ export function useGiveAccess() {
 export function useTakeAccess() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ modelId, userId }: Omit<GrantChange, 'role'>): Promise<void> => {
-      const { error, response } = await api.DELETE('/api/models/{modelId}/access/{userId}', {
-        params: { path: { modelId, userId } },
-      });
-      if (!response.ok) {
-        await expectData(Promise.resolve({ error, response }));
-      }
-    },
+    mutationFn: ({ modelId, userId }: Omit<GrantChange, 'role'>): Promise<void> =>
+      expectOk(deleteApiModelsByModelIdAccessByUserId({ client: api, path: { modelId, userId } })),
     onSettled: (_data, _error, { modelId }) => changed(client, modelId),
   });
 }

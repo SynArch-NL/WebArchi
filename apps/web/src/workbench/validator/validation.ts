@@ -8,7 +8,7 @@
 
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import type { ValidationCheckName } from '@webarchi/app-api-client';
-import { expectData } from '@webarchi/app-api-client';
+import { expectData, getApiModelsByModelIdValidation } from '@webarchi/app-api-client';
 import type { Translate } from '@webarchi/texts';
 import type { TFunction } from 'i18next';
 
@@ -27,8 +27,10 @@ export const validationQuery = (modelId: string, checks: () => readonly Validati
     queryKey: validationKey(modelId),
     queryFn: ({ signal }) =>
       expectData(
-        api.GET('/api/models/{modelId}/validation', {
-          params: { path: { modelId }, query: { checks: [...checks()] } },
+        getApiModelsByModelIdValidation({
+          client: api,
+          path: { modelId },
+          query: { checks: [...checks()] },
           signal,
         }),
       ),

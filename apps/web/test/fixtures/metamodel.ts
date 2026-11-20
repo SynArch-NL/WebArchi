@@ -1,9 +1,9 @@
 // Recorded by scripts/record-web-fixtures.mjs from the app-api of the smoke stack: the metamodel
 // that the semantic installation put in OneDB. Frozen: record again only deliberately. Do not edit.
 
-import type { GetResponse } from '@webarchi/app-api-client';
+import type { MetamodelResponse } from '@webarchi/app-api-client';
 
-export const metamodel: GetResponse<'/api/metamodel'> = {
+export const metamodel: MetamodelResponse = {
   source: {
     iri: 'https://github.com/archimatetool/archi/tree/fbfa4474c414477ce88257c956999fb9efdf9e69',
     versionInfo: 'relationships.xml 3.2, viewpoints.xml 3.0',

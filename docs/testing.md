@@ -41,11 +41,11 @@ The generated metamodel in `packages/core/src/generated/` and the generated Turt
 
 The icons of the web app in `apps/web/public/icons/` are copies of the images that Archi shows for each class, chosen from its UI providers by `pnpm generate:icons` (`scripts/generate-icons.mjs`), with the module `apps/web/src/generated/icons.ts` that names them. They are committed, because the web image is built without the Archi submodule. `pnpm generate:check` compares them byte for byte with the submodule. The hints of the web app (`apps/web/src/generated/hints.ts`) are generated in the same way by `pnpm generate:hints` (`scripts/generate-hints.mjs`) from the hint pages of Archi's help plugin: their titles, and their bodies, which may hold only text and simple tags without attributes; the generator refuses a page with anything else.
 
-The types of the HealthyData client in `packages/healthydata-client/src/generated/` are generated from `packages/healthydata-client/openapi/healthydata.openapi.json`, a committed snapshot of HealthyData's OpenAPI document without its prose (descriptions, summaries, and examples, which are in Dutch) and without the tags that group its operations in the Swagger UI, which shape no request, answer, or type. When HealthyData `main` changes its contract, the smoke step "HealthyData contract" fails, also in the daily CI run. Then:
+The HealthyData client in `packages/healthydata-client/src/generated/` (its types, one function per operation, and the fetch client, by `@hey-api/openapi-ts` through `scripts/lib/openapi-client.mjs`) is generated from `packages/healthydata-client/openapi/healthydata.openapi.json`, a committed snapshot of HealthyData's OpenAPI document without its prose (descriptions, summaries, and examples, which are in Dutch) and without the tags that group its operations in the Swagger UI, which shape no request, answer, or type. When HealthyData `main` changes its contract, the smoke step "HealthyData contract" fails, also in the daily CI run. Then:
 
 1. update the snapshot from the running smoke stack (`pnpm healthydata:contract:update`, or `pnpm healthydata:contract` to only compare);
-2. regenerate the types (`pnpm generate:healthydata-client`);
-3. adapt the clients to what changed, and review the diff of both files.
+2. regenerate the client (`pnpm generate:healthydata-client`);
+3. adapt the callers to what changed, and review the diff of the snapshot and of `types.gen.ts` and `sdk.gen.ts`.
 
 Some HealthyData responses have no schema in its OpenAPI (the validation capabilities, the triple transaction, and the dataset audit). Their types are written by hand in `packages/healthydata-client/src/untyped.ts`, and the contract check does not cover them.
 
