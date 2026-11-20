@@ -656,15 +656,15 @@ It runs in a real browser on the development machine, not in CI. Keep the result
 
 ## CI
 
-`.github/workflows/ci.yml` runs on pull requests (opened, pushed to, reopened, or marked ready for review), daily at 05:00 UTC, and manually; not on pushes (since iteration 11, see the assessment below):
+`.github/workflows/ci.yml` runs on a pull request when it is opened, reopened, or marked ready for review, daily at 05:00 UTC, and manually; not on pushes (since iteration 11, see the assessment below), and since 2026-11-20 also not on a push to a pull request branch (the user's decision, #154). A pull request goes back to draft before a push and is marked ready after its last commit (`AGENTS.md`), so every head that can merge gets one run. A push to a ready pull request gets none: the required check is missing for the new head, and the pull request cannot merge until it is marked ready again. Before, a push while a pull request was a draft and its marking as ready a moment later ran the same head twice, and GitHub could count the red run of the draft (pull request #153). A pull request opened or reopened as a draft runs nothing but `ci-result`, which is red for it:
 
 - **`checks`:** install, typecheck, lint, formatting, architecture rules, unit tests, and build. Not in the daily run: its code ran at the last pull request, and only HealthyData is new then.
-- **`integration-smoke`,** after green checks on a pull request that is ready for review (a draft pull request gets the checks only), and daily on its own:
+- **`integration-smoke`,** after green checks on a pull request that is ready for review, and daily on its own:
   1. checks WebArchi out with the Archi submodule (the suite imports Archisurance from it), installs the dependencies (the suite compares models with `archimate-io` and `core`), and checks HealthyData `main` out into `.cache/healthydata`;
   2. starts the smoke stack, with a new CA of its own and HealthyData's clients, which authenticate by the client certificates that CA issues, nothing secret (W0, W2, W5d), and runs the smoke suite;
   3. installs Playwright's Chromium and runs the GUI tests against the same stack, without retries;
   4. keeps `test-results/` (with the GUI report, and container logs on failure) as an artifact.
-- **`ci-result`** ("CI result", since 2026-11-05): the one check the ruleset of `main` requires. It runs always, after the other jobs, and fails when one of them failed, was cancelled, or was skipped, and on a draft pull request, as GitHub counts a job that its `if:` skips as passed, also as a required check: a required `integration-smoke` would be green on a draft. The daily run, which has no `checks`, is judged by `integration-smoke` alone. `scripts/lib/ci-workflow.test.mjs` runs its judgement with bash for the draft, the green, the failed, the cancelled, and the skipped cases.
+- **`ci-result`** ("CI result", since 2026-11-05): the one check the ruleset of `main` requires. It runs always, after the other jobs, and fails when one of them failed, was cancelled, or was skipped, and on a draft pull request, as GitHub counts a job that its `if:` skips as passed, also as a required check: on a draft every other job is skipped, so a required check of one of them would be green there. The daily run, which has no `checks`, is judged by `integration-smoke` alone. `scripts/lib/ci-workflow.test.mjs` runs its judgement with bash for the draft, the green, the failed, the cancelled, and the skipped cases, and checks the events the workflow runs on.
 
 This job requires the repository secrets `HD_READ_APP_ID` and `HD_READ_APP_KEY`, of a GitHub App with read access to `SynArch-NL/HealthyData` only. The job creates a token per run from them. Without those secrets, it fails with a clear message.
 
@@ -690,11 +690,11 @@ What the local runs cover: before a merge, the agent runs `pnpm check`, the smok
 
 | Step | Runs on GitHub | Why, or why not |
 | --- | --- | --- |
-| `checks` on a pull request | yes | the merge gate of the branch protection (backlog), and the only run of the unit tests on Linux; about 6 minutes once per push |
+| `checks` on a pull request | yes | the merge gate of the branch protection (backlog), and the only run of the unit tests on Linux; about 6 minutes once per push, and since 2026-11-20 once per marking as ready |
 | `checks` on a push without a pull request | no longer | the same commit ran again as the pull request update; the work before the pull request is covered by `pnpm check` locally |
 | `checks` in the daily run | no longer | the code is the code of the last pull request; only HealthyData is new |
 | the smoke suite on a pull request | yes | a build of the stack from scratch on Linux, HealthyData `main` at the moment of the merge rather than of the local run, and the evidence attached to the pull request for the review; 3 minutes |
-| the GUI tests on a pull request | yes | the same flows on Linux with Playwright's Chromium, which a local run on Windows does not give; 3 minutes. On a draft pull request they wait until it is ready for review |
+| the GUI tests on a pull request | yes | the same flows on Linux with Playwright's Chromium, which a local run on Windows does not give; 3 minutes. A draft pull request runs nothing until it is ready for review |
 | the smoke suite and GUI tests daily | yes | the only run that notices a breaking HealthyData `main` without a WebArchi commit (§10 of the agreements) |
 | the pixel comparison with Archi, the measurements | no | manual, as before: they need a stack with time to spare and a reviewer of their figures |
 

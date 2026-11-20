@@ -115,7 +115,7 @@ Every pull request gets an independent review before it is marked ready or put f
 
 The steps are in "Shared agreements". For this project:
 
-- CI runs its checks on a draft and its smoke suite once the pull request is ready; the collecting job `CI result`, the required check of `main`, is red on a draft.
+- CI runs when a pull request is opened, reopened, or marked ready, not on a push to its branch (#154): a draft runs nothing, and the collecting job `CI result`, the required check of `main`, is red on it. A push to a ready pull request gets no run, so its head cannot merge until it is marked ready again; set it back to draft before a push, as below.
 - The agent's own review is posted unless the change is a correction (above). Its review body holds a summary of all findings, marked "Claude review". Findings are also reported to the user in the chat.
 - Findings are fixed in a separate commit with its own commit summary (`commit-summary-<iteration>-review-fixes.md`), which names the review and its outcome and lists the findings not fixed with the reason; a review with nothing to fix gets a review summary of its own (`commit-summary-<iteration>-review.md`), committed by itself.
 - A thread is resolved fixed or not, so that an open thread always means a finding not yet handled. In a thread that GitHub marks outdated, check whether the head commit still has the problem.

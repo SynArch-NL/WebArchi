@@ -1,11 +1,14 @@
 name: CI
 
-# Runs on pull requests, daily against the latest HealthyData main, and by hand; not on pushes,
-# since every push of a pull request branch ran twice (docs/testing.md, "CI"). The checks job is
-# left out of the daily run: its code ran at the last pull request, only HealthyData is new then.
+# Runs on a pull request when it is opened, reopened, or marked ready for review, daily against the
+# latest HealthyData main, and by hand; not on pushes, also not on a push to a pull request branch
+# (docs/testing.md, "CI"). A pull request goes back to draft before a push and is marked ready after
+# its last commit, so every head that can merge gets one run; a push to a ready pull request gets
+# none, and its required check stays missing until it is marked ready again. The checks job is left
+# out of the daily run: its code ran at the last pull request, only HealthyData is new then.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, reopened, ready_for_review]
   schedule:
     # Daily against the latest HealthyData main (docs/development-agreements.md §10).
     - cron: '0 5 * * *'
@@ -22,8 +25,11 @@ jobs:
   # A pull request against main that only changes documentation (docs/** and Markdown files in the
   # root) skips the checks
   # and the smoke suite. Any other event, and a pull request with no changed files, counts as code.
+  # A pull request opened or reopened as a draft runs nothing: every job but CI result is skipped,
+  # and CI result is red for it.
   changes:
     name: Determine changed paths
+    if: github.event.pull_request.draft != true
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_RUNS_ON || fromJSON('["self-hosted","Linux","X64"]') }}
     outputs:
       code: ${{ steps.filter.outputs.code }}
@@ -121,7 +127,7 @@ jobs:
     name: Docker smoke suite against HealthyData main
     needs: [changes, checks]
     # After green checks on a pull request that is ready for review, and daily without them; a
-    # draft pull request gets the checks only.
+    # draft pull request runs neither.
     if: >-
       always() &&
       (github.event_name == 'schedule' || needs.checks.result == 'success') &&
@@ -238,8 +244,8 @@ jobs:
           if [ -f "$RUNNER_TEMP/repository-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/repository-lock.pid")" 2>/dev/null || true; fi
 
   # The one check the ruleset requires. GitHub counts a job that its
-  # `if:` skips as passed, also as a required check; integration-smoke is skipped on a draft, so a
-  # required smoke check would be green there. This job fails when a job it needs failed, was
+  # `if:` skips as passed, also as a required check; every other job is skipped on a draft, so a
+  # required check of one of them would be green there. This job fails when a job it needs failed, was
   # cancelled, or was skipped, and on a draft, so that the green of a draft's run never counts.
   # The daily run has no checks job and only needs the smoke suite. A pull request with documentation
   # only may skip the checks and the smoke suite, but only when the changes job said so.
