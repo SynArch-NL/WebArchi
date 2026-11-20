@@ -15,3 +15,11 @@ Nothing ported.
 
 - In one session on a fresh smoke stack with HealthyData `main` at `b9b68fa`: `pnpm stack:test:up`, which built the web image with the new lockfile, and `pnpm smoke:integration`, 151 of 151 steps.
 - `pnpm check`.
+
+## The external review
+
+The external review of `19e7606` raised three points.
+
+- **P1, "keep review fixes in a separate commit": refuted.** The dependency update is `be350c8` and the review fixes with this summary are `19e7606`, a separate commit. The review read the head commit as if it held both.
+- **P3, the claim "in no image": fixed.** `commit-summary-happy-dom-21.md` is changed, as it was factually incorrect. It now separates the web image's build stage, which installs the packages, from the final images, which hold neither.
+- **P3, a second Node 24.5 requirement: fixed.** `docs/testing.md`, the section on how the smoke suite reaches HealthyData, still said that WebArchi requires Node 24.5. It now says 24.15 and keeps 24.5 as the floor of `tls.setDefaultCACertificates`. The test scripts' own error message still names Node 24.5, as the floor of that function.

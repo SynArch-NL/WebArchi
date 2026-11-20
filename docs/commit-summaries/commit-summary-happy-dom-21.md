@@ -23,7 +23,7 @@ Nothing ported.
 - `pnpm test` before and after: 251 files and 2925 tests passed, with 1 skipped in both runs. That skip is `scripts/lib/healthydata-database.test.mjs`, which is skipped when its shell is missing and is unrelated to this update.
 - `pnpm check`, the performance tests among them.
 - `pnpm audit`: no known vulnerabilities.
-- No smoke run: both packages are dev dependencies of the unit tests only, in no image and not in the GUI tests (Playwright's Chromium), so no smoke test is affected.
+- No smoke run in this commit: both packages are dev dependencies of the unit tests only, not in the GUI tests (Playwright's Chromium) and not in any final image. The build stage of the web image does install them (`apps/web/Dockerfile`, `pnpm install --frozen-lockfile` with dev dependencies), so that image was built and smoke tested in the review fixes (`commit-summary-happy-dom-21-review-fixes.md`).
 
 ## Known limitations and follow-up
 
