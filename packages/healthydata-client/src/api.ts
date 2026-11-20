@@ -1,17 +1,21 @@
-// The typed HealthyData API (openapi-fetch over the generated types) and the error handling that
-// every call shares. Generic: nothing here knows about models or ArchiMate.
-
-import createClient, { type Client } from 'openapi-fetch';
+// The typed HealthyData API (the fetch client and the functions per operation that
+// @hey-api/openapi-ts generates from the contract snapshot) and the error handling that every call
+// shares. Generic: nothing here knows about models or ArchiMate.
 
 import {
   ClientCertificate,
   type ClientCertificateFiles,
   type ClientCertificateOptions,
 } from './client-certificate.ts';
+import { createClient, type Client } from './generated/client/index.ts';
 import { isOnBehalfOf, ON_BEHALF_OF_MAX_LENGTH } from './on-behalf-of.ts';
-import type { paths } from './generated/healthydata-api.ts';
+import { rejectWithoutAnswer } from './reject-without-answer.ts';
 
-export type HealthyDataApi = Client<paths>;
+/**
+ * The client of one caller, which every generated function of the contract takes as its `client`,
+ * such as `triplesControllerFindTriples({ client: api, query })`.
+ */
+export type HealthyDataApi = Client;
 
 /**
  * The largest page that HealthyData serves for `GET /triples` and `POST /triples/subjects/search`:
@@ -78,10 +82,15 @@ export function createHealthyDataApi(options: HealthyDataApiOptions): HealthyDat
   if (typeof onBehalfOf === 'string') {
     checkOnBehalfOf(onBehalfOf);
   }
-  return createClient<paths>({
+  const client = createClient({
     baseUrl: String(options.baseUrl).replace(/\/+$/, ''),
+    // HealthyData answers JSON; anything else fails as "answered without JSON" (see send), where
+    // the client's default would take the response's content type at its word.
+    parseAs: 'json',
     // Late binding, so that a test can replace globalThis.fetch after the client exists.
-    fetch: (request) => {
+    fetch: (input, init) => {
+      // The generated client passes a Request; anything else is made one, to set its header.
+      const request = input instanceof Request ? input : new Request(input, init);
       const actor = typeof onBehalfOf === 'function' ? onBehalfOf() : onBehalfOf;
       if (actor !== undefined) {
         request.headers.set('x-on-behalf-of', checkOnBehalfOf(actor));
@@ -92,6 +101,8 @@ export function createHealthyDataApi(options: HealthyDataApiOptions): HealthyDat
         : doFetch(request, { dispatcher: certificate.dispatcher() });
     },
   });
+  rejectWithoutAnswer(client);
+  return client;
 }
 
 /** One SHACL violation of a write that HealthyData refused. */
@@ -139,11 +150,14 @@ export const UNAUTHORIZED = 401;
 /** HealthyData's answer to a client without the scope a call needs. */
 export const FORBIDDEN = 403;
 
-/** What an openapi-fetch call resolves to. */
+/**
+ * What a call of the generated client resolves to: the data, or the error body with the response.
+ * A failure without an answer rejects instead (reject-without-answer.ts).
+ */
 interface FetchResult {
   readonly data?: unknown;
   readonly error?: unknown;
-  readonly response: Response;
+  readonly response?: Response;
 }
 
 /**
@@ -152,7 +166,7 @@ interface FetchResult {
  * status), an error status (with HealthyData's message, reason code, and violations), or a
  * response that is not JSON.
  * @param route the method and path for messages, such as `POST /triples/batch`
- * @param run the openapi-fetch call, with the signal that ends it after `timeoutMs`
+ * @param run the call of a generated function, with the signal that ends it after `timeoutMs`
  */
 export async function send<T>(
   route: string,
@@ -171,6 +185,10 @@ export async function send<T>(
     });
   }
   const { response } = result;
+  if (response === undefined) {
+    // Not reached: a call without a response rejects (reject-without-answer.ts).
+    throw new HealthyDataError(`HealthyData ${route}: no response`);
+  }
   if (!response.ok) {
     const payload = result.error;
     const record = typeof payload === 'object' && payload !== null ? payload : undefined;

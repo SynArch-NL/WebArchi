@@ -9,6 +9,11 @@ import {
   createHealthyDataApi,
   isOnBehalfOf,
   send,
+  triplesControllerFindTriples,
+  triplesControllerCreateTripleBatch,
+  healthControllerGetHealth,
+  triplesControllerFindSubjectGraphs,
+  tripleTransactionControllerExecute,
 } from '../src/index.ts';
 
 const json = (body: unknown, status = 200) =>
@@ -46,8 +51,9 @@ describe('send over the typed API', () => {
     const page = await send<{ items: unknown[] }>(
       'GET /triples',
       (signal) =>
-        api.GET('/triples', {
-          params: { query: { predicateValue: 'https://example.org/p', limit: 100 } },
+        triplesControllerFindTriples({
+          client: api,
+          query: { predicateValue: 'https://example.org/p', limit: 100 },
           signal,
         }),
       1000,
@@ -81,7 +87,8 @@ describe('send over the typed API', () => {
     const error = await send(
       'POST /triples/batch',
       (signal) =>
-        api.POST('/triples/batch', {
+        triplesControllerCreateTripleBatch({
+          client: api,
           body: { mode: 'all-or-nothing', includeItems: false, items: [] },
           signal,
         }),
@@ -105,7 +112,7 @@ describe('send over the typed API', () => {
     });
 
     await expect(
-      send('GET /health', (signal) => api.GET('/health', { signal }), 1000),
+      send('GET /health', (signal) => healthControllerGetHealth({ client: api, signal }), 1000),
     ).rejects.toMatchObject({
       message: 'HealthyData GET /health answered HTTP 502: <html>Bad Gateway</html>',
       status: 502,
@@ -119,7 +126,11 @@ describe('send over the typed API', () => {
         Promise.reject(new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED') })),
     });
     await expect(
-      send('GET /health', (signal) => unreachable.GET('/health', { signal }), 1000),
+      send(
+        'GET /health',
+        (signal) => healthControllerGetHealth({ client: unreachable, signal }),
+        1000,
+      ),
     ).rejects.toMatchObject({
       message: 'HealthyData GET /health: fetch failed: connect ECONNREFUSED',
       status: undefined,
@@ -131,7 +142,7 @@ describe('send over the typed API', () => {
       fetch: () => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError')),
     });
     await expect(
-      send('GET /health', (signal) => slow.GET('/health', { signal }), 1000),
+      send('GET /health', (signal) => healthControllerGetHealth({ client: slow, signal }), 1000),
     ).rejects.toMatchObject({ detail: 'timeout', status: undefined });
   });
 
@@ -141,7 +152,7 @@ describe('send over the typed API', () => {
       fetch: () => Promise.resolve(new Response('not json', { status: 200 })),
     });
     await expect(
-      send('GET /triples', (signal) => api.GET('/triples', { signal }), 1000),
+      send('GET /triples', (signal) => triplesControllerFindTriples({ client: api, signal }), 1000),
     ).rejects.toThrow('HealthyData GET /triples answered without JSON');
   });
 });
@@ -174,10 +185,11 @@ describe('the headers of every call', () => {
       },
       ...options,
     });
-    await api.GET('/health');
-    await api.GET('/triples', { params: { query: { limit: 1 } } });
-    await api.POST('/triples/subjects/search', { body: { patterns: [] } as never });
-    await api.POST('/triples/transaction', {
+    await healthControllerGetHealth({ client: api });
+    await triplesControllerFindTriples({ client: api, query: { limit: 1 } });
+    await triplesControllerFindSubjectGraphs({ client: api, body: { patterns: [] } });
+    await tripleTransactionControllerExecute({
+      client: api,
       body: { deleteTripleIds: [], insert: [], dryRun: true },
     });
     return seen.map((request) => ({
@@ -235,7 +247,10 @@ describe('the headers of every call', () => {
       fetch: () => Promise.resolve(json({ status: 'ok' })),
       onBehalfOf: () => 'line\nbreak',
     });
-    await expect(api.GET('/health')).rejects.toThrow(/x-on-behalf-of/);
+    await expect(healthControllerGetHealth({ client: api })).rejects.toThrow(/x-on-behalf-of/);
+    await expect(
+      send('GET /health', (signal) => healthControllerGetHealth({ client: api, signal }), 1000),
+    ).rejects.toThrow(/x-on-behalf-of/);
   });
 
   it('refuse an x-on-behalf-of beyond HealthyData limits before any call', () => {
@@ -262,7 +277,7 @@ describe('the headers of every call', () => {
     });
     const error = await send(
       'GET /triples',
-      (signal) => api.GET('/triples', { signal }),
+      (signal) => triplesControllerFindTriples({ client: api, signal }),
       1000,
     ).catch((failure: unknown) => failure);
     expect(error).toBeInstanceOf(HealthyDataError);
@@ -287,7 +302,8 @@ describe('the headers of every call', () => {
       send(
         'POST /triples/batch',
         (signal) =>
-          api.POST('/triples/batch', {
+          triplesControllerCreateTripleBatch({
+            client: api,
             body: { mode: 'all-or-nothing', includeItems: false, items: [] },
             signal,
           }),

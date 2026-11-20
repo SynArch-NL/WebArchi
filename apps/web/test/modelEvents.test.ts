@@ -17,6 +17,8 @@ import {
   streamOf,
   type ModelEventHandlers,
 } from '../src/api/modelEvents.ts';
+import { getApiModelsByModelId, postApiModelsByModelIdOperations } from '@webarchi/app-api-client';
+
 import { api } from '../src/api/queries.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 
@@ -102,18 +104,21 @@ describe('following a model', () => {
       }),
     );
     const operation = { type: 'setPurpose' as const, purpose: '', expected: 'v' };
-    await api.POST('/api/models/{modelId}/operations', {
-      params: { path: { modelId: 'm1' } },
+    await postApiModelsByModelIdOperations({
+      client: api,
+      path: { modelId: 'm1' },
       body: { operation },
     });
-    await api.POST('/api/models/{modelId}/operations', {
-      params: { path: { modelId: 'm2' } },
+    await postApiModelsByModelIdOperations({
+      client: api,
+      path: { modelId: 'm2' },
       body: { operation },
     });
-    await api.GET('/api/models/{modelId}', { params: { path: { modelId: 'm1' } } });
+    await getApiModelsByModelId({ client: api, path: { modelId: 'm1' } });
     stop();
-    await api.POST('/api/models/{modelId}/operations', {
-      params: { path: { modelId: 'm1' } },
+    await postApiModelsByModelIdOperations({
+      client: api,
+      path: { modelId: 'm1' },
       body: { operation },
     });
     expect(seen).toEqual(['S2', null, null, null]);

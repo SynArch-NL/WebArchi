@@ -4,8 +4,10 @@ module.exports = {
   forbidden: [
     {
       name: 'no-circular',
+      // The fetch client that @hey-api/openapi-ts generates has a cycle of its own between its
+      // types and utilities (scripts/lib/openapi-client.mjs); it is third-party code.
       severity: 'error',
-      from: {},
+      from: { pathNot: '^packages/(healthydata|app-api)-client/src/generated/client/' },
       to: { circular: true },
     },
     {

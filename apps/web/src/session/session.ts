@@ -8,10 +8,19 @@
 
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import {
+  answered,
   AppApiError,
   expectData,
   type SessionUser,
   type SignInMethods,
+  getApiSessionMethods,
+  getApiSession,
+  postApiSession,
+  postApiSessionCode,
+  postApiSessionCodeVerify,
+  deleteApiSession,
+  postApiSessionEndAll,
+  postApiSessionPassword,
 } from '@webarchi/app-api-client';
 
 import { api } from '../api/queries.ts';
@@ -29,7 +38,7 @@ export function methodsOptions() {
   return queryOptions({
     queryKey: METHODS_KEY,
     queryFn: ({ signal }): Promise<SignInMethods> =>
-      expectData(api.GET('/api/session/methods', { signal })),
+      expectData(getApiSessionMethods({ client: api, signal })),
     staleTime: Infinity,
   });
 }
@@ -105,9 +114,9 @@ function refusal(response: Response, error: unknown): AppApiError {
 
 /** The session as the app-api has it: a 401 is no error here, it is the absence of a session. */
 export async function readSession(signal?: AbortSignal): Promise<SessionState> {
-  const { data, error, response } = await api.GET('/api/session', {
-    ...(signal === undefined ? {} : { signal }),
-  });
+  const { data, error, response } = answered(
+    await getApiSession({ client: api, ...(signal === undefined ? {} : { signal }) }),
+  );
   if (response.status === 401) {
     return { kind: 'anonymous' };
   }
@@ -139,7 +148,7 @@ export function endSession(client: QueryClient, ended: boolean): void {
 }
 
 export async function signIn(client: QueryClient, credentials: Credentials): Promise<SessionUser> {
-  const data = await expectData(api.POST('/api/session', { body: { ...credentials } }));
+  const data = await expectData(postApiSession({ client: api, body: { ...credentials } }));
   const user: SessionUser = data.user;
   client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
   const state: SessionState = { kind: 'signedIn', user };
@@ -149,7 +158,7 @@ export async function signIn(client: QueryClient, credentials: Credentials): Pro
 
 /** Asks for a code by mail; the app-api answers the same for every address (ADR-0017). */
 export async function requestCode(email: string): Promise<void> {
-  const { error, response } = await api.POST('/api/session/code', { body: { email } });
+  const { error, response } = answered(await postApiSessionCode({ client: api, body: { email } }));
   if (!response.ok) {
     throw refusal(response, error);
   }
@@ -160,7 +169,9 @@ export async function signInWithCode(
   client: QueryClient,
   credentials: CodeCredentials,
 ): Promise<SessionUser> {
-  const data = await expectData(api.POST('/api/session/code/verify', { body: { ...credentials } }));
+  const data = await expectData(
+    postApiSessionCodeVerify({ client: api, body: { ...credentials } }),
+  );
   const user: SessionUser = data.user;
   client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
   const state: SessionState = { kind: 'signedIn', user };
@@ -170,7 +181,7 @@ export async function signInWithCode(
 
 export async function signOut(client: QueryClient): Promise<void> {
   try {
-    const { error, response } = await api.DELETE('/api/session');
+    const { error, response } = answered(await deleteApiSession({ client: api }));
     if (!response.ok && response.status !== 401) {
       throw refusal(response, error);
     }
@@ -181,7 +192,7 @@ export async function signOut(client: QueryClient): Promise<void> {
 
 export async function signOutEverywhere(client: QueryClient): Promise<void> {
   try {
-    const { error, response } = await api.POST('/api/session/end-all');
+    const { error, response } = answered(await postApiSessionEndAll({ client: api }));
     if (!response.ok && response.status !== 401) {
       throw refusal(response, error);
     }
@@ -195,7 +206,8 @@ export async function changePassword(
   change: PasswordChange,
 ): Promise<SessionUser> {
   const data = await expectData(
-    api.POST('/api/session/password', {
+    postApiSessionPassword({
+      client: api,
       body: {
         newPassword: change.newPassword,
         ...(change.currentPassword === undefined

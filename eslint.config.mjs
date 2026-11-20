@@ -13,6 +13,9 @@ export default defineConfig(
       '.cache/**',
       'archi-master/**',
       'test-results/**',
+      // The API clients that @hey-api/openapi-ts generates (scripts/lib/openapi-client.mjs): its
+      // own code, regenerated from the contracts and checked by `pnpm generate:check`.
+      'packages/{healthydata,app-api}-client/src/generated/**',
     ],
   },
   js.configs.recommended,
@@ -33,11 +36,6 @@ export default defineConfig(
       '@typescript-eslint/consistent-type-imports': 'error',
       '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true }],
     },
-  },
-  {
-    // openapi-typescript writes open headers as index signatures; the file is generated.
-    files: ['packages/{healthydata,app-api}-client/src/generated/**/*.ts'],
-    rules: { '@typescript-eslint/consistent-indexed-object-style': 'off' },
   },
   {
     // The editing package runs in any shell: its own code names no browser global and no type of

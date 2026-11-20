@@ -62,18 +62,16 @@ export function streamOf(modelId: string): string | undefined {
 }
 
 // Every write of the tab to a model names the tab's stream of that model.
-api.use({
-  onRequest({ request, params }) {
-    const modelId = (params.path as { modelId?: unknown } | undefined)?.modelId;
-    if (request.method === 'GET' || typeof modelId !== 'string') {
-      return undefined;
-    }
-    const stream = streams.get(modelId);
-    if (stream !== undefined) {
-      request.headers.set('x-webarchi-stream', stream);
-    }
+api.interceptors.request.use((request, options) => {
+  const modelId = (options.path as { modelId?: unknown } | undefined)?.modelId;
+  if (request.method === 'GET' || typeof modelId !== 'string') {
     return request;
-  },
+  }
+  const stream = streams.get(modelId);
+  if (stream !== undefined) {
+    request.headers.set('x-webarchi-stream', stream);
+  }
+  return request;
 });
 
 /** Whether two last changes are the same change; none and none are. */

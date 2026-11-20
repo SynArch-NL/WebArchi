@@ -21,6 +21,7 @@ import {
   createHealthyDataApi,
   send,
   type ClientCertificateOptions,
+  healthControllerGetHealth,
 } from '../src/index.ts';
 
 // A test CA made with openssl, as the CI runner and the machines have it: a server certificate for
@@ -113,7 +114,11 @@ interface Seen {
 
 /** One call to the server's `/health` through the typed API; resolves to what the server saw. */
 function seen(api: ReturnType<typeof createHealthyDataApi>): Promise<Seen> {
-  return send<Seen>('GET /health', (signal) => api.GET('/health', { signal }), 5000);
+  return send<Seen>(
+    'GET /health',
+    (signal) => healthControllerGetHealth({ client: api, signal }),
+    5000,
+  );
 }
 
 beforeAll(async () => {
@@ -309,7 +314,7 @@ describe('a client certificate for HealthyData', () => {
       clientCertificate: certificate,
     });
 
-    await send('GET /health', (signal) => api.GET('/health', { signal }), 1000);
+    await send('GET /health', (signal) => healthControllerGetHealth({ client: api, signal }), 1000);
 
     expect(fetchStub.mock.calls[0]?.[1]).toEqual({ dispatcher: certificate.dispatcher() });
   });
@@ -325,7 +330,7 @@ describe('a client certificate for HealthyData', () => {
       clientCertificate: clientCertificate(),
     });
 
-    await send('GET /health', (signal) => api.GET('/health', { signal }), 1000);
+    await send('GET /health', (signal) => healthControllerGetHealth({ client: api, signal }), 1000);
 
     const request = fetchStub.mock.calls[0]?.[0] as Request;
     expect(request.headers.get('authorization')).toBeNull();

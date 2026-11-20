@@ -6,12 +6,15 @@
 
 import {
   AppApiError,
+  answered,
   type AppApi,
   type ObjectVersion,
   type Operation,
   type OperationConflict,
   type OperationErrorResponse,
   type OperationResult,
+  postApiModelsByModelIdOperations,
+  getApiModelsByModelIdVersions,
 } from '@webarchi/app-api-client';
 
 import { targetOf, type Addressable, type Target } from './targets.ts';
@@ -47,10 +50,12 @@ export async function applyOperation(
   operation: Operation,
   options: { readonly dryRun?: boolean } = {},
 ): Promise<OperationResult> {
-  const { data, error, response } = await api.POST('/api/models/{modelId}/operations', {
-    params: { path: { modelId } },
+  const result = await postApiModelsByModelIdOperations({
+    client: api,
+    path: { modelId },
     body: { operation, ...(options.dryRun === true ? { dryRun: true } : {}) },
   });
+  const { data, error, response } = answered(result);
   if (data !== undefined && response.ok) {
     return data;
   }
@@ -94,9 +99,12 @@ export async function readVersions(
   }
   const answers = await Promise.all(
     batches.map(async (each) => {
-      const { data, error, response } = await api.GET('/api/models/{modelId}/versions', {
-        params: { path: { modelId }, query: { ids: each } },
+      const result = await getApiModelsByModelIdVersions({
+        client: api,
+        path: { modelId },
+        query: { ids: each },
       });
+      const { data, error, response } = answered(result);
       if (data === undefined || !response.ok) {
         const body: unknown = error;
         throw new OperationFailure(response.status, errorBody(body));
