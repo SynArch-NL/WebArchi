@@ -12,16 +12,16 @@ A trial moved every package to `typescript` 7.0.2 (`pnpm update -r --latest type
 
 | Part | On TypeScript 7.0.2 |
 | --- | --- |
-| `tsc -b`, the project references | One error in all packages: TS1516, "A character class range must not be bounded by another character class", in `xmlText` of `packages/editing/src/text.ts`, whose class `[^\t\n\r -퟿-�\u{10000}-\u{10FFFF}]` writes U+D7FF, U+E000, and U+FFFD as the characters themselves. JavaScript accepts it; written as `퟿`, ``, and `�` it passes both versions. |
+| `tsc -b`, the project references | One error in all packages: TS1516, "A character class range must not be bounded by another character class", in `xmlText` of `packages/editing/src/text.ts`. Its class, `[^\t\n\r -\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]` as written here with escapes, has U+D7FF, U+E000, and U+FFFD as the characters themselves in the source. JavaScript accepts it; written with the escapes `\uD7FF`, `\uE000`, and `\uFFFD`, it passes both versions. |
 | typescript-eslint 8.73 | Refuses to load: "typescript-eslint does not support TS 7.0". Its peer range is `>=4.8.4 <6.1.0`, and its support is tracked for TypeScript 7.1 (typescript-eslint/typescript-eslint#10940). |
 | dependency-cruiser | Warns that 7.0's API lacks what it needs, and would miss TypeScript sources; it supports `>=7.1.0 <8.0.0`. |
 | `@hey-api/openapi-ts` 0.99.0 | Fails to load (`ts.SyntaxKind` is undefined), so `pnpm generate:check` and the two test files that load it fail. Its build of 2026-09-30 on the `next` tag generates with TypeScript 7 (#157). |
 | Vitest, the Vite build | Pass: they do not compile with `tsc`. All other unit tests pass. |
 | The editors' language service | Not assessed: TypeScript 7 brings its own, which matters only once the repository runs it. |
 
-Running the tools side by side with a TypeScript 6 for their API, as TypeScript 7's announcement offers, would keep two compilers in the repository for the checks that matter most (lint and the dependency rules). It is not taken: the gap closes with TypeScript 7.1, and 6.0 is current.
+Running the tools side by side with a TypeScript 6 for their API, as TypeScript 7's announcement offers, would keep two compilers in the repository for the checks that matter most (lint and the dependency rules). It is not taken: the gap is expected to close with TypeScript 7.1, and the repository stays a major behind until then on purpose.
 
-The repository therefore stays on TypeScript 6.0 until TypeScript 7.1 is out with typescript-eslint, dependency-cruiser, and `@hey-api/openapi-ts` on it, or earlier when each of them supports 7.0. The move then also writes `xmlText`'s character class with escapes.
+The repository therefore stays on TypeScript 6.0 until typescript-eslint, dependency-cruiser, and `@hey-api/openapi-ts` all support a TypeScript 7, which is expected with 7.1. The move then also writes `xmlText`'s character class with escapes.
 
 ## Changes
 
