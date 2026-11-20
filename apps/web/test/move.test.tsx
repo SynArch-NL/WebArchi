@@ -96,7 +96,6 @@ describe("Archi's rules of a move in the tree", () => {
   });
 });
 
-// happy-dom lays nothing out; the tree's virtualiser reads the height of its scroll element.
 useLayoutHeight(2000);
 useFixtureServer();
 afterEach(() => {

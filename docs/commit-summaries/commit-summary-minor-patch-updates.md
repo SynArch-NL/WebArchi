@@ -13,7 +13,7 @@ Closes #156.
   - the app-api: `@fastify/*`, typebox 1.4, nodemailer 10.6, openid-client 6.9, elkjs 0.12.1;
   - the tooling: vitest 5.1, prettier 3.10, dependency-cruiser 18.8, eslint-plugin-react-hooks 7.1, `@vitejs/plugin-react` 6.3, msw 3.0.7, TypeScript 6.0.3, `@types/node` 24.19.
 
-  The lockfile changed only through these packages. Prettier 3.10 and the lint plugins found nothing to change.
+  The lockfile changed through these packages and their dependencies; the move of the SHACL engine below also moved its Comunica dependencies from 4.5 to 5.4, as HealthyData has them. Prettier 3.10 and the lint plugins found nothing to change.
 - **vitest 5.1 and `maxWorkers`.** The run stopped: "Projects "@webarchi/web" and "scripts" have different 'maxWorkers' but same 'sequence.groupOrder'". The cause:
   - `maxWorkers: '50%'` in `vitest.config.mjs` only ever reached the inline project `scripts`.
   - The projects of `apps/*` and `packages/*` got half the processors before 5.1 only because they took the watch mode of a terminal (vitest #11721, fixed in 5.1.0). Now they get the default of a run, all processors but one, so the counts differ.
@@ -23,7 +23,7 @@ Closes #156.
   - A helper, `apps/web/test/layoutHeight.ts` (`useLayoutHeight`), replaces their 14 copies of the stub. It gives every element the `offsetHeight` as before, and the tree's scroll element (the element around the one with the role `tree`) the same `clientHeight`.
   - Other elements keep a `clientHeight` of 0. A global one moved the centre of the view's zoom and broke the test of a drop on a zoomed view.
   - The GUI tests confirm the tree in Chromium.
-- **The SHACL engine of the installer's tests follows HealthyData again.** HealthyData `main` validates with `shacl-engine` 1.1.3, `@rdfjs/data-model` 2.1.2, and `@rdfjs/dataset` 2.0.3 (its commit `a5987dd`); the tests had 1.1.2, 2.1.1, and 2.0.2.
+- **The SHACL engine of the installer's tests follows HealthyData again.** HealthyData `main` validates with `shacl-engine` 1.1.3, `@rdfjs/data-model` 2.1.2, and `@rdfjs/dataset` 2.0.3 (its commit `a5987dd`); the tests had 1.1.2, 2.1.1, and 2.0.2. Its transitive rdf-validation is held at HealthyData's 0.1.1 by the review fixes (`commit-summary-minor-patch-updates-review-fixes.md`).
   - 1.1.3 checks each of several `sh:not` of a shape, where 1.1.2 took one. WebArchi's shapes have no shape with more than one, and the installer's 94 tests pass.
   - `docs/testing.md`, `docs/technology-choices.md`, the header of `packages/semantic-install/test/shacl.ts`, and a comment in `scripts/lib/metamodel-turtle.mjs` name 1.1.3. ADR-0007 and the storage measurement of iteration 4 keep 1.1.2 as the version of their time.
   - `docs/technology-choices.md` said that the contract check in CI reports a version difference with HealthyData. No check does, so the row now says so.

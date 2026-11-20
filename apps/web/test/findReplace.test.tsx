@@ -18,7 +18,6 @@ import { useLayoutHeight } from './layoutHeight.ts';
 
 const LAYERED = '4056';
 
-// happy-dom lays nothing out; the tree's virtualiser reads the height of its scroll element.
 useLayoutHeight(4000);
 useFixtureServer();
 beforeEach(() => {

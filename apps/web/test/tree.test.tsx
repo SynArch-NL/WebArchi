@@ -11,7 +11,6 @@ import * as fixtures from './fixtures/archisurance.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
-// happy-dom lays nothing out; the tree's virtualiser reads the height of its scroll element.
 useLayoutHeight(2000);
 useFixtureServer();
 afterEach(() => {

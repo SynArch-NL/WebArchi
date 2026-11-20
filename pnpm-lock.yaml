@@ -162,6 +162,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  shacl-engine>rdf-validation: 0.1.1
+
 importers:
 
   .:
@@ -3281,8 +3284,8 @@ packages:
   rdf-terms@2.0.0:
     resolution: {integrity: sha512-9O+ifVcvY4ZktOr+uXKswoOV6airAsIKeqCr+C47kFZBB8X+NyPSqDRGgI6X+je8It6z2e9jZhWwjJiEZ8Yn5Q==}
 
-  rdf-validation@0.1.2:
-    resolution: {integrity: sha512-K4Hl5UqqE/B5ODmujnz+oP2t3ptOSG3zvzPB3FlGw/yaT1iC4KEQxfMsq1UabyaGrh46LbRqAQiN7PnM/Ftx6g==}
+  rdf-validation@0.1.1:
+    resolution: {integrity: sha512-z2RbRcsKOM+CWa7qoI4LWCQQTji64eoBNLvbP3++0ZE4pO4EP1xkV5asSH4TULeLfDEuMhzyDXRnAjA+8R2l4w==}
 
   rdfa-streaming-parser@3.1.0:
     resolution: {integrity: sha512-eAaWlVOqOqYT+mr18HVyg6ZvSQ4UTsSQmpwZaSnP/eYMnb7Wztu3XG7F0A2sCa67hBhshD2XCPXN62uwvGv5jg==}
@@ -8238,7 +8241,7 @@ snapshots:
       rdf-data-factory: 2.1.0
       rdf-string: 2.0.1
 
-  rdf-validation@0.1.2:
+  rdf-validation@0.1.1:
     dependencies:
       '@rdfjs/data-model': 2.1.1
       '@rdfjs/namespace': 2.0.1
@@ -8393,7 +8396,7 @@ snapshots:
       grapoi: 1.3.0
       lodash: 4.18.1
       rdf-literal: 2.0.0
-      rdf-validation: 0.1.2
+      rdf-validation: 0.1.1
       readable-stream: 4.8.0
     transitivePeerDependencies:
       - encoding
