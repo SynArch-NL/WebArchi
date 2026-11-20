@@ -4,7 +4,7 @@ Refs #140. The own review of pull request #164 at its first commit was the light
 
 ## Fixed
 
-- **The fix of TS1516 was shown with the characters themselves.** `commit-summary-typescript-7-waits.md` named the escapes as U+D7FF, U+E000, and U+FFFD written out, the form that fails. It now writes them as the ASCII escapes `퟿`, ``, and `�`.
+- **The fix of TS1516 was shown with the characters themselves.** `commit-summary-typescript-7-waits.md` named the escapes as U+D7FF, U+E000, and U+FFFD written out, the form that fails. It now writes them as the ASCII escapes `\uD7FF`, `\uE000`, and `\uFFFD`.
 - **The quoted class left out U+E000.** It is now quoted with escapes, as it is in the source, U+E000 included, and says that the source has the characters themselves.
 - **"6.0 is current"** contradicted "npm's latest is 7.0.2". The sentence now says that the repository stays a major behind on purpose.
 - **"at the latest with TypeScript 7.1"** read as a promise. `docs/technology-choices.md` and the summary now say that support is expected with 7.1.
