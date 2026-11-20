@@ -50,7 +50,7 @@ Useful, however, is **Archi itself as a test oracle.** Archi's headless command 
 
 ### Language and runtime settings
 
-- TypeScript with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and `verbatimModuleSyntax`; ESM everywhere.
+- TypeScript 6.0 with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and `verbatimModuleSyntax`; ESM everywhere. TypeScript 7 waits until typescript-eslint, dependency-cruiser, and `@hey-api/openapi-ts`, which read the compiler's API, support it, at the latest with TypeScript 7.1 (#140 and #163, the decision table of the [ADR index](adr/README.md)).
 - Runtime validation at every system boundary: HealthyData responses, imports, and request bodies.
 - **Node.js 26**: scheduled to become LTS in October 2026. Until that promotion, Node 24 LTS is the fallback. From Node 27 onwards, Node.js releases one major per year (in April, with LTS in October). Deno and Bun offer no advantage that outweighs Node's broader compatibility with Docker images, Playwright, and tooling.
 
