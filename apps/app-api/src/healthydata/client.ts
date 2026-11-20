@@ -333,7 +333,7 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
           signal: AbortSignal.timeout(options.timeoutMs),
           parseAs: 'stream',
         });
-        // The generated client does not throw: no response is a network failure or the timeout.
+        // A network failure or the timeout rejects (the catch below); this only tells the type.
         if (response === undefined) {
           return { status: 'down', durationMs: elapsed(), detail: describeError(error) };
         }

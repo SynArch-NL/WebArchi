@@ -2,7 +2,7 @@
 // holds no truth of its own: everything it shows comes from these calls (AGENTS.md).
 
 import {
-  answered,
+  expectOk,
   AppApiError,
   createAppApi,
   expectData,
@@ -628,23 +628,8 @@ export function useCreateModel() {
 export function useDeleteModel() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (modelId: string) => {
-      const { error, response } = answered(
-        await deleteApiModelsByModelId({ client: api, path: { modelId } }),
-      );
-      if (!response.ok) {
-        const body: unknown = error;
-        const { message, code } =
-          typeof body === 'object' && body !== null
-            ? (body as { message?: unknown; code?: unknown })
-            : {};
-        throw new AppApiError(
-          response.status,
-          typeof message === 'string' ? message : `The app-api answered ${String(response.status)}`,
-          typeof code === 'string' ? code : undefined,
-        );
-      }
-    },
+    mutationFn: (modelId: string) =>
+      expectOk(deleteApiModelsByModelId({ client: api, path: { modelId } })),
     onSettled: (_data, _error, modelId) => {
       client.removeQueries({ queryKey: queryKeys.model(modelId) });
       return readAgain(client, { queryKey: queryKeys.models, exact: true });

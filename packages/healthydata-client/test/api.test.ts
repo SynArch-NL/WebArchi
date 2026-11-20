@@ -247,11 +247,7 @@ describe('the headers of every call', () => {
       fetch: () => Promise.resolve(json({ status: 'ok' })),
       onBehalfOf: () => 'line\nbreak',
     });
-    // The generated client does not throw: the refusal comes back as its error, without a
-    // response, and send turns it into a HealthyDataError.
-    const result = await healthControllerGetHealth({ client: api });
-    expect(result.response).toBeUndefined();
-    expect(String(result.error)).toMatch(/x-on-behalf-of/);
+    await expect(healthControllerGetHealth({ client: api })).rejects.toThrow(/x-on-behalf-of/);
     await expect(
       send('GET /health', (signal) => healthControllerGetHealth({ client: api, signal }), 1000),
     ).rejects.toThrow(/x-on-behalf-of/);

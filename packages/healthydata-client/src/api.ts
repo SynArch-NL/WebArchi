@@ -9,6 +9,7 @@ import {
 } from './client-certificate.ts';
 import { createClient, type Client } from './generated/client/index.ts';
 import { isOnBehalfOf, ON_BEHALF_OF_MAX_LENGTH } from './on-behalf-of.ts';
+import { rejectWithoutAnswer } from './reject-without-answer.ts';
 
 /**
  * The client of one caller, which every generated function of the contract takes as its `client`,
@@ -81,7 +82,7 @@ export function createHealthyDataApi(options: HealthyDataApiOptions): HealthyDat
   if (typeof onBehalfOf === 'string') {
     checkOnBehalfOf(onBehalfOf);
   }
-  return createClient({
+  const client = createClient({
     baseUrl: String(options.baseUrl).replace(/\/+$/, ''),
     // HealthyData answers JSON; anything else fails as "answered without JSON" (see send), where
     // the client's default would take the response's content type at its word.
@@ -100,6 +101,8 @@ export function createHealthyDataApi(options: HealthyDataApiOptions): HealthyDat
         : doFetch(request, { dispatcher: certificate.dispatcher() });
     },
   });
+  rejectWithoutAnswer(client);
+  return client;
 }
 
 /** One SHACL violation of a write that HealthyData refused. */
@@ -148,9 +151,8 @@ export const UNAUTHORIZED = 401;
 export const FORBIDDEN = 403;
 
 /**
- * What a call of the generated client resolves to. It does not throw: a network failure or a
- * timeout comes back as `error` without a `response`, and a response that is not JSON as a
- * `SyntaxError` beside the response.
+ * What a call of the generated client resolves to: the data, or the error body with the response.
+ * A failure without an answer rejects instead (reject-without-answer.ts).
  */
 interface FetchResult {
   readonly data?: unknown;
@@ -175,16 +177,17 @@ export async function send<T>(
   try {
     result = await run(AbortSignal.timeout(timeoutMs));
   } catch (error: unknown) {
-    result = { error };
+    if (error instanceof SyntaxError) {
+      throw new HealthyDataError(`HealthyData ${route} answered without JSON`);
+    }
+    throw new HealthyDataError(`HealthyData ${route}: ${describeError(error)}`, {
+      detail: describeError(error),
+    });
   }
   const { response } = result;
   if (response === undefined) {
-    throw new HealthyDataError(`HealthyData ${route}: ${describeError(result.error)}`, {
-      detail: describeError(result.error),
-    });
-  }
-  if (response.ok && result.error instanceof SyntaxError) {
-    throw new HealthyDataError(`HealthyData ${route} answered without JSON`);
+    // Not reached: a call without a response rejects (reject-without-answer.ts).
+    throw new HealthyDataError(`HealthyData ${route}: no response`);
   }
   if (!response.ok) {
     const payload = result.error;

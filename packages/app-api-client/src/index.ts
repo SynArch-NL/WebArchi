@@ -4,6 +4,7 @@
 // share.
 
 import { createClient, type Client } from './generated/client/index.ts';
+import { rejectWithoutAnswer } from './reject-without-answer.ts';
 import type {
   GetApiHealthResponses,
   GetApiMetamodelResponses,
@@ -71,7 +72,7 @@ export function createAppApi(options: AppApiOptions = {}): AppApi {
   // Without a base URL, the origin of the page: the web app reaches the app-api through /api.
   // Read without the DOM's types, as the app-api's tests import this module too.
   const pageOrigin = (globalThis as { location?: { origin?: string } }).location?.origin ?? '';
-  return createClient({
+  const client = createClient({
     baseUrl: (options.baseUrl ?? pageOrigin).replace(/\/+$/, ''),
     // The app-api answers JSON; anything else fails as a SyntaxError (see expectData), where the
     // client's default would take the response's content type at its word.
@@ -79,6 +80,8 @@ export function createAppApi(options: AppApiOptions = {}): AppApi {
     // Late binding, so that a test or a mock can replace globalThis.fetch after the client exists.
     fetch: (input, init) => (doFetch ?? globalThis.fetch)(input, init),
   });
+  rejectWithoutAnswer(client);
+  return client;
 }
 
 export type ModelList = GetApiModelsResponses[200];
@@ -181,15 +184,16 @@ export class AppApiError extends Error {
 }
 
 /**
- * The result of a call that got an answer to judge. A call without one, a network failure or an
- * abort such as React Query's, or a successful response that is not JSON, throws the client's own
- * error, as a rejected `fetch` would.
+ * The result of a call with its response. A call without an answer (a network failure, an abort
+ * such as React Query's, a failed read of the body, or a successful response that is not JSON)
+ * rejects with the client's own error, as a plain `fetch` would (reject-without-answer.ts); this
+ * only makes the response's presence known to the type, and throws the error should it be missing.
  */
 export function answered<
   Result extends { readonly error?: unknown; readonly response?: Response | undefined },
 >(result: Result): Result & { readonly response: Response } {
   const { response } = result;
-  if (response === undefined || (response.ok && result.error instanceof SyntaxError)) {
+  if (response === undefined) {
     throw result.error;
   }
   return { ...result, response };
