@@ -5,7 +5,7 @@ import type { SearchResponse, TreeNode } from '@webarchi/app-api-client';
 import { isFiltering, NO_FILTER, searchParams } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
 import { useEffect } from 'react';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { useEditing } from '../src/editing/EditingContext.tsx';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
@@ -18,20 +18,10 @@ import {
 import * as fixtures from './fixtures/archisurance.ts';
 import * as operations from './fixtures/operations.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { useLayoutHeight } from './layoutHeight.ts';
 
 // happy-dom lays nothing out; the tree's virtualiser reads the height of its scroll element.
-const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
-beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-    configurable: true,
-    get: () => 4000,
-  });
-});
-afterAll(() => {
-  if (offsetHeight !== undefined) {
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
-  }
-});
+useLayoutHeight(4000);
 useFixtureServer();
 afterEach(() => {
   cleanup();

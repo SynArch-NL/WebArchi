@@ -7,7 +7,7 @@
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { App } from '../src/App.tsx';
 import { takeLostAccess } from '../src/library/lostAccess.ts';
@@ -15,20 +15,10 @@ import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { refused } from './mocks/handlers.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { useLayoutHeight } from './layoutHeight.ts';
 
 // happy-dom lays nothing out; the tree's virtualiser reads the height of its scroll element.
-const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
-beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-    configurable: true,
-    get: () => 4000,
-  });
-});
-afterAll(() => {
-  if (offsetHeight !== undefined) {
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
-  }
-});
+useLayoutHeight(4000);
 useFixtureServer();
 beforeEach(() => {
   window.localStorage.clear();

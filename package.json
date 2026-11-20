@@ -16,7 +16,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "depcruise": "depcruise --config .dependency-cruiser.cjs apps packages scripts tests",
-    "test": "vitest run",
+    "test": "vitest run --maxWorkers=50%",
     "test:performance": "vitest run --config vitest.performance.config.mjs",
     "test:gui": "pnpm --filter @webarchi/gui-tests test:gui",
     "compare:archi": "pnpm --filter @webarchi/gui-tests compare:archi",
@@ -62,17 +62,17 @@
     "measure:drag": "pnpm --filter @webarchi/gui-tests measure:drag"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.0",
-    "dependency-cruiser": "^18.0.0",
+    "@eslint/js": "^10.0.1",
+    "dependency-cruiser": "^18.8.0",
     "eslint": "^10.15.0",
-    "eslint-plugin-react-hooks": "^7.0.0",
-    "globals": "^17.0.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
     "openapi-typescript": "^7.13.0",
-    "prettier": "^3.6.0",
+    "prettier": "^3.10.1",
     "saxes": "^6.0.0",
-    "typescript": "~6.0.2",
+    "typescript": "~6.0.3",
     "typescript-eslint": "^8.73.0",
-    "vitest": "^5.0.0",
+    "vitest": "^5.1.1",
     "yaml": "^2.9.1"
   }
 }

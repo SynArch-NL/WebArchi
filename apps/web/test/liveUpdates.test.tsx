@@ -11,7 +11,7 @@
 import { cleanup, fireEvent, waitFor } from '@testing-library/react';
 import type { ModelDetails } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FIRST_RETRY_MS } from '../src/api/modelEvents.ts';
 import { queryKeys } from '../src/api/queries.ts';
@@ -21,19 +21,10 @@ import * as fixtures from './fixtures/archisurance.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import { refused } from './mocks/handlers.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { useLayoutHeight } from './layoutHeight.ts';
 
-const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
-beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-    configurable: true,
-    get: () => 4000,
-  });
-});
-afterAll(() => {
-  if (offsetHeight !== undefined) {
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
-  }
-});
+// happy-dom lays nothing out; the tree's virtualiser reads the height of its scroll element.
+useLayoutHeight(4000);
 useFixtureServer();
 
 /** The paths of the reads since the last `forget`. */
