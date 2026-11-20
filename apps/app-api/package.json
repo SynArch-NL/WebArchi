@@ -10,32 +10,32 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@fastify/cors": "^11.3.1",
-    "@fastify/swagger": "^9.0.0",
-    "@fastify/type-provider-typebox": "^6.0.0",
+    "@fastify/cors": "^11.4.3",
+    "@fastify/swagger": "^9.9.5",
+    "@fastify/type-provider-typebox": "^6.3.0",
     "@webarchi/archimate-io": "workspace:*",
     "@webarchi/core": "workspace:*",
     "@webarchi/exchange": "workspace:*",
     "@webarchi/healthydata-client": "workspace:*",
     "@webarchi/model-rdf": "workspace:*",
     "@webarchi/notation": "workspace:*",
-    "elkjs": "^0.12.0",
+    "elkjs": "^0.12.1",
     "fastify": "^5.12.8",
     "markdown-it": "^15.0.3",
     "markdown-it-ins": "^4.0.0",
-    "nodemailer": "^10.3.1",
-    "openid-client": "^6.8.9",
+    "nodemailer": "^10.6.0",
+    "openid-client": "^6.9.0",
     "re2js": "^2.10.0",
-    "typebox": "^1.0.13"
+    "typebox": "^1.4.7"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
+    "@types/node": "^24.19.2",
     "@webarchi/editing": "workspace:*",
     "@webarchi/oidc-mock": "workspace:*",
     "@webarchi/semantic-install": "workspace:*",
-    "fast-check": "^4.10.2",
+    "fast-check": "^4.10.3",
     "fflate": "^0.8.3",
-    "typescript": "~6.0.2",
-    "vitest": "^5.0.0"
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.1"
   }
 }

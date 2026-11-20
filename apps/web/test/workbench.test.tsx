@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { hrefOf, routeOf } from '../src/routing.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { renderWithProviders, useFixtureServer } from './render.tsx';
+import { useLayoutHeight } from './layoutHeight.ts';
 
 const LAYOUT_KEY = 'webarchi.workbench.layout.v1';
 const PANEL_TITLES = ['Views', 'Models', 'Outline', 'Properties', 'Hints'];
@@ -14,19 +15,7 @@ const PANEL_TITLES = ['Views', 'Models', 'Outline', 'Properties', 'Hints'];
 const tabTitles = () =>
   Array.from(document.querySelectorAll('.dv-default-tab-content'), (tab) => tab.textContent);
 
-// happy-dom lays nothing out; the tree's virtualiser reads the height of its scroll element.
-const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
-beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-    configurable: true,
-    get: () => 2000,
-  });
-});
-afterAll(() => {
-  if (offsetHeight !== undefined) {
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
-  }
-});
+useLayoutHeight(2000);
 useFixtureServer();
 
 /** Waits until the model tree has read its folders, so that no read is under way. */

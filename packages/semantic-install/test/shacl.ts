@@ -1,4 +1,4 @@
-// Validates data the way HealthyData does: shacl-engine 1.1.2 with @rdfjs/data-model and
+// Validates data the way HealthyData does: shacl-engine 1.1.3 with @rdfjs/data-model and
 // @rdfjs/dataset, with the shapes stored in the same graph as the data.
 
 import dataModel from '@rdfjs/data-model';
