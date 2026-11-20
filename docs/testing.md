@@ -698,7 +698,7 @@ What the local runs cover: before a merge, the agent runs `pnpm check`, the smok
 | the smoke suite and GUI tests daily | yes | the only run that notices a breaking HealthyData `main` without a WebArchi commit (§10 of the agreements) |
 | the pixel comparison with Archi, the measurements | no | manual, as before: they need a stack with time to spare and a reviewer of their figures |
 
-The saving is about half the minutes of an iteration day: one run per push of a pull request branch instead of two, and 6 minutes less per day. A further saving would be the GUI tests only on `ready_for_review` and the daily run weekly; both weaken what the run adds, and are not taken.
+The saving is about half the minutes of an iteration day: one run per push of a pull request branch instead of two, and 6 minutes less per day. A further saving would be the GUI tests only on `ready_for_review` and the daily run weekly; both weaken what the run adds, and were not taken then. Since 2026-11-20 the whole run is on `ready_for_review` only (#154), for another reason: two runs of the same head could leave its red draft run as the one GitHub counts. That takes nothing from what a run adds, as every head that can merge is marked ready; the daily run stays daily.
 
 ## Minimum checks per change
 
