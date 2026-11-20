@@ -35,3 +35,9 @@ Nothing ported.
 
 - `pnpm check`: 2935 unit tests, the same 1 skipped as before.
 - In one session on a fresh smoke stack with HealthyData `main` at `b9b68fa`, with the code of this commit: `pnpm healthydata:contract` (the contract equals the snapshot), `pnpm smoke:integration`, 151 of 151 steps, and `pnpm test:gui`, 126 of 126.
+
+## The external review
+
+The external review of `06ad205` found one point (P2), fixed in the commit after it. The interceptor rejected an empty successful body only without a `Content-Length`. A `200` with `Content-Length: 0` still became `{}`, a success without its data, where openapi-fetch gave no data and `expectData` refused it. Every empty successful body other than a 204 now rejects as a `SyntaxError`. Every bodyless success of the app-api's contract is a 204, and so is every one of HealthyData's. Two tests cover a 200 of length 0 and a 204.
+
+Validation of that commit: `pnpm check` (2937 unit tests, the same 1 skipped), and on a fresh smoke stack with HealthyData `main` at `b9b68fa` `pnpm smoke:integration`, 151 of 151, and `pnpm test:gui`, 126 of 126.

@@ -107,6 +107,24 @@ describe('the app-api client', () => {
       await expect(call(empty)).rejects.toBeInstanceOf(SyntaxError);
     });
 
+    it('a successful answer with an empty body of length 0', async () => {
+      await expect(
+        call(() =>
+          Promise.resolve(new Response('', { status: 200, headers: { 'content-length': '0' } })),
+        ),
+      ).rejects.toBeInstanceOf(SyntaxError);
+    });
+
+    it('but not a 204, which has no content to parse', async () => {
+      const api = createAppApi({
+        baseUrl: 'http://app-api.test',
+        fetch: () => Promise.resolve(new Response(null, { status: 204 })),
+      });
+      await expect(
+        expectOk(getApiModelsByModelId({ client: api, path: { modelId: 'm' } })),
+      ).resolves.toBeUndefined();
+    });
+
     it('a body whose read fails after a successful status', async () => {
       const broken = () => {
         const body = new ReadableStream<Uint8Array>({

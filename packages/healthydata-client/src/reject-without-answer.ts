@@ -13,14 +13,15 @@ const NO_CONTENT = 204;
 
 /** Makes a generated client reject where a plain `fetch` would, as above. */
 export function rejectWithoutAnswer(client: Client): void {
-  // An empty body of a successful answer without a length: the client would parse it as `{}`,
-  // where `response.json()` fails. A body with `Content-Length: 0` is no answer to parse, as before.
+  // An empty body of a successful answer other than 204: the client would parse it as `{}`, a
+  // success without its data, where `response.json()` fails. Every bodyless success of the app-api
+  // and HealthyData is a 204. A body without a length is read from a copy to see whether it is empty.
   client.interceptors.response.use(async (response) => {
+    const length = response.headers.get('content-length');
     if (
       response.ok &&
       response.status !== NO_CONTENT &&
-      response.headers.get('content-length') === null &&
-      (await response.clone().text()) === ''
+      (length === '0' || (length === null && (await response.clone().text()) === ''))
     ) {
       throw new SyntaxError('Unexpected end of JSON input');
     }
