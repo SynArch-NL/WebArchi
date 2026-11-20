@@ -45,4 +45,4 @@ Nothing ported.
 
 ## Known limitations and follow-up
 
-- Nothing checks that the SHACL engine of the tests stays on HealthyData's version. It drifted unnoticed from 1.1.2 to HealthyData's 1.1.3.
+- Nothing checks that the SHACL engine of the tests stays on HealthyData's version. It drifted unnoticed from 1.1.2 to HealthyData's 1.1.3. A check is issue [#160](https://github.com/SynArch-NL/WebArchi/issues/160).

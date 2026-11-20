@@ -28,3 +28,7 @@ Nothing ported.
 - `pnpm check`: 2925 unit tests, the same 1 skipped as before; the installer's tests on rdf-validation 0.1.1.
 - `pnpm audit`: no known vulnerabilities.
 - No new smoke run: the changes are the tests' SHACL engine, test helpers, comments, and documents. The smoke and GUI run of the first commit covers the application.
+
+## The external review
+
+The external review of `064dd92` found one point (P1), fixed in the commit after it: the limitation "nothing checks that the SHACL engine of the tests stays on HealthyData's version" in `commit-summary-minor-patch-updates.md` linked to no issue, as `AGENTS.md` asks of follow-up work. It is issue [#160](https://github.com/SynArch-NL/WebArchi/issues/160), and the limitation links it.
