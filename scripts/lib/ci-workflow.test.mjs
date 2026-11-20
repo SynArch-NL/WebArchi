@@ -155,3 +155,28 @@ describe('the job CI result', () => {
     ).toBe(1);
   });
 });
+
+describe('when the workflow runs', () => {
+  it('runs on a pull request when it is opened, reopened, or marked ready, not on a push', () => {
+    expect(workflow.on.pull_request.types).toEqual(['opened', 'reopened', 'ready_for_review']);
+    expect(workflow.on.push).toBeUndefined();
+    expect(Object.keys(workflow.on).sort()).toEqual([
+      'pull_request',
+      'schedule',
+      'workflow_dispatch',
+    ]);
+  });
+
+  it('runs nothing on a draft but CI result, which is red for it', () => {
+    expect(workflow.jobs.changes.if).toBe('github.event.pull_request.draft != true');
+    // checks and integration-smoke need changes, and only integration-smoke runs `always()`, which
+    // its own draft condition stops.
+    expect(workflow.jobs.checks.if).not.toContain('always()');
+    expect(workflow.jobs['integration-smoke'].if).toContain(
+      'github.event.pull_request.draft != true',
+    );
+    expect(judge({ draft: 'true', changes: 'skipped', checks: 'skipped', smoke: 'skipped' })).toBe(
+      1,
+    );
+  });
+});
