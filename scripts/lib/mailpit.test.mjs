@@ -15,6 +15,13 @@ describe("the smoke stack's Mailpit (ADR-0017)", () => {
       ),
     ).toBe('012345');
     expect(codeIn('no code here')).toBeUndefined();
+    // The line of the code alone, with either line ending: a display name that holds such a
+    // sentence stands in the salutation and is not taken for the code.
+    expect(
+      codeIn('Beste Uw code is 999999.,\r\n\r\nUw code is 012345.\r\nDeze is 10 minuten geldig.'),
+    ).toBe('012345');
+    expect(codeIn('Beste code is 999999,\n\nUw code is 012345.\n')).toBe('012345');
+    expect(codeIn('Beste Mila,\n\nYour code is 012345.\n')).toBeUndefined();
   });
 
   it("answers the code of the newest mail to the address after the time given, through Mailpit's API", async () => {
@@ -105,5 +112,16 @@ describe("the smoke stack's Mailpit (ADR-0017)", () => {
     expect(gui).toContain(`process.env.WEBARCHI_SMOKE_MAILPIT_URL ?? '${DEFAULT_URL}'`);
     expect(gui).toContain(`GUI_MAIL_DOMAIN = '${SMOKE_MAIL_DOMAIN}'`);
     expect(compose).toContain(`127.0.0.1:${new URL(DEFAULT_URL).port}:8025`);
+  });
+
+  it("reads the code as the other readers do: the code's own line (tests/gui/mailpit.ts, the app-api's mail-codes.ts)", () => {
+    const reader = String.raw`/^Uw code is (\d{6})\.\r?$/m.exec(`;
+    for (const file of [
+      './mailpit.mjs',
+      '../../tests/gui/mailpit.ts',
+      '../../apps/app-api/test/mail-codes.ts',
+    ]) {
+      expect(readFileSync(new URL(file, import.meta.url), 'utf8'), file).toContain(reader);
+    }
   });
 });

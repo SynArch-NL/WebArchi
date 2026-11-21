@@ -5,9 +5,12 @@
 /** Mailpit's API of the smoke stack (`WEBARCHI_SMOKE_MAILPIT_URL` points elsewhere). */
 export const SMOKE_MAILPIT_URL = process.env.WEBARCHI_SMOKE_MAILPIT_URL ?? 'http://127.0.0.1:8026';
 
-/** The code in a mail's text, or undefined. */
+/**
+ * The code in a mail's text, or undefined: the code of the line "Uw code is <code>." alone, so that
+ * no other text of the mail, such as a display name in the salutation, is taken for it.
+ */
 export function codeIn(text) {
-  return /code is (\d{6})/.exec(text ?? '')?.[1];
+  return /^Uw code is (\d{6})\.\r?$/m.exec(text ?? '')?.[1];
 }
 
 /**
