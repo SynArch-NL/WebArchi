@@ -125,6 +125,31 @@ describe('the access store', () => {
     expect((await store.listUsers()).length).toBe(1);
   });
 
+  it('stores a display name on one line and refuses one without a visible character, at a create and at a change', async () => {
+    const { store } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    const created = await store.createUser(
+      { ...NEW_USER, displayName: ' Jip\r\n Jansen\t' },
+      SYSTEM,
+    );
+    expect(created.displayName).toBe('Jip Jansen');
+    expect((await store.userById(created.id))?.displayName).toBe('Jip Jansen');
+    for (const displayName of ['', ' \n ', '\u200B']) {
+      await expect(
+        store.createUser({ ...NEW_USER, email: 'other@example.org', displayName }, SYSTEM),
+        JSON.stringify(displayName),
+      ).rejects.toMatchObject({ code: 'ValidationFailed' });
+      await expect(
+        store.updateUser(created.id, { displayName }, SYSTEM),
+        JSON.stringify(displayName),
+      ).rejects.toMatchObject({ code: 'ValidationFailed' });
+    }
+    const changed = await store.updateUser(created.id, { displayName: 'Jip\nF.' }, SYSTEM);
+    expect(changed.displayName).toBe('Jip F.');
+    expect((await store.userById(created.id))?.displayName).toBe('Jip F.');
+    expect((await store.listUsers()).length).toBe(1);
+  });
+
   it('refuses the address when a competing create stored it between the read and the dry run', async () => {
     // Another instance stores the same address after this one's uniqueness read: its dry run
     // meets the replaced registry (409), the change is built again, and the read then finds it.

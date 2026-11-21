@@ -320,7 +320,8 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       const verified = await signInAs(app, {
         sub: 'sub-v',
         email: 'Verified@Example.org',
-        name: 'Verified',
+        // A name claim is stored on one line, as every display name is (#168).
+        name: ' Verified\n User ',
         email_verified: 'true',
       });
       expect(verified.headers.location).toBe(`${WEB}/#/`);
@@ -334,7 +335,7 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
         user: {
           email: 'verified@example.org',
           emailVerified: true,
-          displayName: 'Verified',
+          displayName: 'Verified User',
           level: 'user',
         },
       });
@@ -352,11 +353,13 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
         sub: 'sub-u',
         preferred_username: 'u@example.org',
         email_verified: 'true',
+        // A name without a visible character is none: the address stands in for it.
+        name: '\u200B',
       });
       expect(unverified.headers.location).toBe(`${WEB}/#/`);
-      expect(
-        (await app.access.store.userByEmail('u@example.org'))?.emailVerifiedAt,
-      ).toBeUndefined();
+      const provisioned = await app.access.store.userByEmail('u@example.org');
+      expect(provisioned?.emailVerifiedAt).toBeUndefined();
+      expect(provisioned?.displayName).toBe('u@example.org');
       // An address in use, or none: kept for an admin, nothing linked.
       const inUse = await signInAs(app, {
         sub: 'sub-admin',

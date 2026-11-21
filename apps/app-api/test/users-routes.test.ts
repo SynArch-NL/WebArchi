@@ -283,6 +283,22 @@ describe('the user routes', () => {
       expect((await post({ email, displayName: 'x', level: 'user' })).statusCode, email).toBe(400);
     }
     expect((await post({ displayName: 'No address', level: 'user' })).statusCode).toBe(400);
+    // The display name is as mandatory as the address, and one without a visible character is
+    // none (#168).
+    expect((await post({ email: 'tom@example.org', level: 'user' })).statusCode).toBe(400);
+    for (const displayName of ['', ' ', '\u200B']) {
+      const unnamed = await post({ email: 'tom@example.org', displayName, level: 'user' });
+      expect(unnamed.statusCode, JSON.stringify(displayName)).toBe(400);
+    }
+    const invisible = await post({
+      email: 'tom@example.org',
+      displayName: ' \u200B ',
+      level: 'user',
+    });
+    expect(invisible.json()).toMatchObject({
+      code: 'ValidationFailed',
+      message: 'The display name needs a visible character',
+    });
     const badLevel = await post({ email: 'tom@example.org', displayName: 'Tom', level: 'root' });
     expect(badLevel.statusCode).toBe(400);
     const list = await app.inject({ method: 'GET', url: '/api/users', headers: auth(admin) });
@@ -294,7 +310,11 @@ describe('the user routes', () => {
     const admin = await tokenOf(ADMIN_EMAIL, ADMIN_PASSWORD);
     const patch = (userId: string, payload: Record<string, unknown>) =>
       app.inject({ method: 'PATCH', url: `/api/users/${userId}`, headers: auth(admin), payload });
-    const renamed = await patch(mila.id, { displayName: 'Mila J.' });
+    // A display name is stored on one line, and one without a visible character is refused (#168).
+    const unnamed = await patch(mila.id, { displayName: '\u200B' });
+    expect(unnamed.statusCode).toBe(400);
+    expect(unnamed.json()).toMatchObject({ code: 'ValidationFailed' });
+    const renamed = await patch(mila.id, { displayName: ' Mila\r\n J. ' });
     expect(renamed.statusCode).toBe(200);
     expect(renamed.json()).toMatchObject({
       displayName: 'Mila J.',

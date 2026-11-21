@@ -158,10 +158,19 @@ export const NewIdentity = Type.Object(
   { description: 'An identity to link to the user; unique among the users that are not deleted.' },
 );
 
+const DisplayName = Type.String({
+  minLength: 1,
+  maxLength: 256,
+  description:
+    'The name the user is shown and addressed by, mandatory as the address is. Stored on one ' +
+    'line: every run of white space and control characters becomes one space. Without a ' +
+    'visible character it is refused (400 ValidationFailed).',
+});
+
 export const NewUserRequest = Type.Object(
   {
     email: EmailAddress,
-    displayName: Type.String({ minLength: 1, maxLength: 256 }),
+    displayName: DisplayName,
     level: Level,
     password: Type.Optional(Password),
     generatePassword: Type.Optional(GeneratePassword),
@@ -188,7 +197,7 @@ export const UserWithPasswordResponse = Type.Object({
 });
 
 export const UserPatch = Type.Object({
-  displayName: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+  displayName: Type.Optional(DisplayName),
   email: Type.Optional(EmailAddress),
   level: Type.Optional(Level),
   enabled: Type.Optional(Type.Boolean()),

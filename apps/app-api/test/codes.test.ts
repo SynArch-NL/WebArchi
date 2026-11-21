@@ -18,6 +18,8 @@ import {
 
 const NOW = 1_800_000_000;
 const JIP = 'jip@example.org';
+/** The user a mail is written to. */
+const user = (displayName: string) => ({ displayName, email: JIP });
 const other = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
 
 describe('the one-time codes', () => {
@@ -61,7 +63,7 @@ describe('the one-time codes', () => {
   });
 
   it('are mailed as a Dutch letter to the user with its English translation below, with their validity and the web, and no link that signs in', () => {
-    const mail = codeMail('012345', 'Jip Jansen', new URL('https://webarchi.example:5273'));
+    const mail = codeMail('012345', user('Jip Jansen'), new URL('https://webarchi.example:5273'));
     expect(mail.subject).toBe('Uw aangevraagde WebArchi inlogcode.');
     expect(mail.text).toBe(
       [
@@ -96,37 +98,38 @@ describe('the one-time codes', () => {
   });
 
   it('name the web with its path when it has one, and leave the sentence out without a web', () => {
-    const withPath = codeMail('012345', 'Jip', new URL('https://example.org/webarchi/')).text;
+    const withPath = codeMail('012345', user('Jip'), new URL('https://example.org/webarchi/')).text;
     expect(withPath).toContain(
       'Deze is 10 minuten geldig. Gebruik hem om in te loggen op https://example.org/webarchi/\n',
     );
     expect(withPath).toContain(
       'It is valid for 10 minutes. Use it to sign in at https://example.org/webarchi/\n',
     );
-    const without = codeMail('012345', 'Jip', undefined).text;
+    const without = codeMail('012345', user('Jip'), undefined).text;
     expect(without).toContain('Deze is 10 minuten geldig.\n');
     expect(without).toContain('It is valid for 10 minutes.\n');
     expect(without).not.toContain('Gebruik hem');
     expect(without).not.toContain('Use it');
   });
 
-  it('keep a display name on the lines of the salutations', () => {
-    const plain = codeMail('012345', 'Jip', undefined).text.split('\n');
-    const mail = codeMail('012345', ' Jip\r\n\r\nUw code is 999999.\u2028\u0007x\t', undefined);
+  it('keep a display name stored before the one-line rule on the lines of the salutations, and write the address for one without a visible character', () => {
+    const plain = codeMail('012345', user('Jip'), undefined).text.split('\n');
+    const mail = codeMail(
+      '012345',
+      user(' Jip\r\n\r\nUw code is 999999.\u2028\u0007x\t'),
+      undefined,
+    );
     const lines = mail.text.split('\n');
     expect(lines).toHaveLength(plain.length);
     expect(lines.filter((line) => line.includes('999999'))).toEqual([
       'Beste Jip Uw code is 999999. x,',
       'Dear Jip Uw code is 999999. x,',
     ]);
-    // A name without a visible character is no name: white space, or zero-width characters alone.
-    for (const empty of [' \n ', '\u200B', ' \u200B\u2060\t']) {
-      const unnamed = codeMail('012345', empty, undefined).text.split('\n');
-      expect(unnamed[0]).toBe('Beste gebruiker,');
-      expect(unnamed).toContain('Dear user,');
+    for (const empty of [' \n ', '\u200B']) {
+      const unnamed = codeMail('012345', user(empty), undefined).text.split('\n');
+      expect(unnamed[0]).toBe('Beste jip@example.org,');
+      expect(unnamed).toContain('Dear jip@example.org,');
     }
-    // A joiner inside a name is part of it.
-    expect(codeMail('012345', 'Ji\u200Dp', undefined).text.split('\n')[0]).toBe('Beste Ji\u200Dp,');
   });
 });
 

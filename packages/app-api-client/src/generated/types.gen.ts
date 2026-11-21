@@ -20665,6 +20665,9 @@ export type PostApiUsersData = {
    * A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017), or through the provider with an identity linked in the same change (iteration 20b, from a sign-in attempt, whose verified ID token vouches for the address when it is the one the token named).
    */
   body: {
+    /**
+     * The name the user is shown and addressed by, mandatory as the address is. Stored on one line: every run of white space and control characters becomes one space. Without a visible character it is refused (400 ValidationFailed).
+     */
     displayName: string;
     /**
      * The address the user signs in with, in any case; stored and compared in lower case.
@@ -21178,6 +21181,9 @@ export type GetApiUsersByUserIdResponse =
 
 export type PatchApiUsersByUserIdData = {
   body: {
+    /**
+     * The name the user is shown and addressed by, mandatory as the address is. Stored on one line: every run of white space and control characters becomes one space. Without a visible character it is refused (400 ValidationFailed).
+     */
     displayName?: string;
     /**
      * The address the user signs in with, in any case; stored and compared in lower case.

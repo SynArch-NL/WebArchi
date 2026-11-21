@@ -8,6 +8,8 @@
 
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 
+import { oneLineName } from './display-name.ts';
+
 export const CODE_DIGITS = 6;
 export const CODE_TTL_SECONDS = 10 * 60;
 export const CODE_TRIES = 5;
@@ -80,16 +82,6 @@ export function createCodeStore(options: { readonly key: Buffer }): CodeStore {
 }
 
 /**
- * The name on a salutation's line: the user's display name on one line, since a line break or a
- * control character in it would add lines of the user's own to the mail; `undefined` when nothing
- * visible is left of it, as of a name of zero-width characters alone.
- */
-function salutationName(displayName: string): string | undefined {
-  const name = displayName.replace(/[\s\p{Cc}]+/gu, ' ').trim();
-  return /[^\s\p{Cf}]/u.test(name) ? name : undefined;
-}
-
-/**
  * The web's address as the mail writes it: without the slash of a bare origin, and at the end of its
  * line with nothing after it, so that whatever reads the address up to the next white space reads
  * the address alone.
@@ -105,22 +97,24 @@ const LETTER_SEPARATOR = '----------';
 
 /**
  * The mail with a code: a letter to the user by the display name, with the code, its validity, the
- * web's address, and no link that signs in (ADR-0017). The letter is Dutch, as the installation's
+ * web's address, and no link that signs in (ADR-0017). A display name is stored as one line with a
+ * visible character (display-name.ts); one stored before that rule is written on one line here too,
+ * and the address stands in for one without a visible character. The letter is Dutch, as the installation's
  * users are, with its English translation below it, while the interface is English (ADR-0013; the
  * decision is in the ADR index). The subject is Dutch alone.
  */
 export function codeMail(
   code: string,
-  displayName: string,
+  user: { readonly displayName: string; readonly email: string },
   publicWebUrl: URL | undefined,
 ): { subject: string; text: string } {
-  const name = salutationName(displayName);
+  const name = oneLineName(user.displayName) ?? user.email;
   const minutes = String(CODE_TTL_SECONDS / 60);
   const web = publicWebUrl === undefined ? undefined : webAddress(publicWebUrl);
   return {
     subject: 'Uw aangevraagde WebArchi inlogcode.',
     text: [
-      `Beste ${name ?? 'gebruiker'},`,
+      `Beste ${name},`,
       '',
       'Hierbij verzenden we uw aangevraagde code om in te loggen op WebArchi.',
       `Uw code is ${code}.`,
@@ -134,7 +128,7 @@ export function codeMail(
       '',
       LETTER_SEPARATOR,
       '',
-      `Dear ${name ?? 'user'},`,
+      `Dear ${name},`,
       '',
       'We are sending you the code you requested to sign in to WebArchi.',
       `Your code is ${code}.`,

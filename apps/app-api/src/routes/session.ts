@@ -267,7 +267,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
     const code = deps.codes.issue(user.id, user.email, now());
     await deps.mailer.send({
       to: user.email,
-      ...codeMail(code, user.displayName, deps.mailer.publicWebUrl),
+      ...codeMail(code, user, deps.mailer.publicWebUrl),
     });
   }
 
