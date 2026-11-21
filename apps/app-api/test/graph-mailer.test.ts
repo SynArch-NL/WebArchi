@@ -16,8 +16,8 @@ const TENANT = '72f988bf-86f1-41af-91ab-2d7cd011db47';
 const CLIENT = '0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d';
 const message = {
   to: 'jip@example.org',
-  subject: 'Your WebArchi sign-in code',
-  text: 'Your code is 123456.',
+  subject: 'Uw aangevraagde WebArchi inlogcode.',
+  text: 'Uw code is 123456.',
 };
 
 interface Call {
@@ -97,8 +97,8 @@ describe('the mail through Microsoft Graph (decision 9.8)', () => {
     expect(send?.headers.get('authorization')).toBe('Bearer token-one');
     expect(JSON.parse(send?.body ?? '{}')).toEqual({
       message: {
-        subject: 'Your WebArchi sign-in code',
-        body: { contentType: 'Text', content: 'Your code is 123456.' },
+        subject: 'Uw aangevraagde WebArchi inlogcode.',
+        body: { contentType: 'Text', content: 'Uw code is 123456.' },
         toRecipients: [{ emailAddress: { address: 'jip@example.org' } }],
       },
       saveToSentItems: false,

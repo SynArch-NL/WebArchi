@@ -79,18 +79,69 @@ export function createCodeStore(options: { readonly key: Buffer }): CodeStore {
   };
 }
 
-/** The text of the mail with a code: the code, its validity, the web's address, and no link that signs in. */
+/**
+ * The name on a salutation's line: the user's display name on one line, since a line break or a
+ * control character in it would add lines of the user's own to the mail; `undefined` when nothing
+ * of it is left.
+ */
+function salutationName(displayName: string): string | undefined {
+  const name = displayName.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  return name === '' ? undefined : name;
+}
+
+/** The web's address as the mail writes it: without the slash of a bare origin, before the full stop. */
+function webAddress(publicWebUrl: URL): string {
+  return publicWebUrl.pathname === '/' && publicWebUrl.search === '' && publicWebUrl.hash === ''
+    ? publicWebUrl.origin
+    : publicWebUrl.href;
+}
+
+/** The line between the Dutch letter and its translation; not `-- `, which begins a signature. */
+const LETTER_SEPARATOR = '----------';
+
+/**
+ * The mail with a code: a letter to the user by the display name, with the code, its validity, the
+ * web's address, and no link that signs in (ADR-0017). The letter is Dutch, as the installation's
+ * users are, with its English translation below it, while the interface is English (ADR-0013; the
+ * decision is in the ADR index). The subject is Dutch alone.
+ */
 export function codeMail(
   code: string,
+  displayName: string,
   publicWebUrl: URL | undefined,
 ): { subject: string; text: string } {
-  const web =
-    publicWebUrl === undefined ? '' : `\nSign in at ${publicWebUrl.href} and enter it there.\n`;
+  const name = salutationName(displayName);
+  const minutes = String(CODE_TTL_SECONDS / 60);
+  const web = publicWebUrl === undefined ? undefined : webAddress(publicWebUrl);
   return {
-    subject: 'Your WebArchi sign-in code',
-    text:
-      `Your WebArchi sign-in code is ${code}.\n\n` +
-      `It is valid for ${String(CODE_TTL_SECONDS / 60)} minutes and for one sign-in.${web}\n` +
-      'If you did not ask for it, you can ignore this mail: nobody can sign in without the code.\n',
+    subject: 'Uw aangevraagde WebArchi inlogcode.',
+    text: [
+      `Beste ${name ?? 'gebruiker'},`,
+      '',
+      'Hierbij verzenden we uw aangevraagde code om in te loggen op WebArchi.',
+      `Uw code is ${code}.`,
+      `Deze is ${minutes} minuten geldig.${web === undefined ? '' : ` Gebruik hem om in te loggen op ${web}.`}`,
+      '',
+      'Als u de code niet verzocht hebt kunt u deze mail als niet verzonden beschouwen.',
+      '',
+      'Met vriendelijke groeten,',
+      '',
+      'WebArchi',
+      '',
+      LETTER_SEPARATOR,
+      '',
+      `Dear ${name ?? 'user'},`,
+      '',
+      'We are sending you the code you requested to sign in to WebArchi.',
+      `Your code is ${code}.`,
+      `It is valid for ${minutes} minutes.${web === undefined ? '' : ` Use it to sign in at ${web}.`}`,
+      '',
+      'If you did not request the code, you can disregard this mail.',
+      '',
+      'Kind regards,',
+      '',
+      'WebArchi',
+      '',
+    ].join('\n'),
   };
 }

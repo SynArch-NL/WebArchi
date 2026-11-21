@@ -60,14 +60,75 @@ describe('the one-time codes', () => {
     expect(codes.check('jip', JIP, second, NOW)).toBe('accepted');
   });
 
-  it('are mailed with their validity and the web, and no link that signs in', () => {
-    const mail = codeMail('012345', new URL('https://webarchi.example:5273'));
-    expect(mail.subject).toBe('Your WebArchi sign-in code');
-    expect(mail.text).toContain('012345');
-    expect(mail.text).toContain('valid for 10 minutes and for one sign-in');
-    expect(mail.text).toContain('https://webarchi.example:5273/');
-    expect(mail.text).not.toContain('012345/');
-    expect(codeMail('012345', undefined).text).not.toContain('Sign in at');
+  it('are mailed as a Dutch letter to the user with its English translation below, with their validity and the web, and no link that signs in', () => {
+    const mail = codeMail('012345', 'Jip Jansen', new URL('https://webarchi.example:5273'));
+    expect(mail.subject).toBe('Uw aangevraagde WebArchi inlogcode.');
+    expect(mail.text).toBe(
+      [
+        'Beste Jip Jansen,',
+        '',
+        'Hierbij verzenden we uw aangevraagde code om in te loggen op WebArchi.',
+        'Uw code is 012345.',
+        'Deze is 10 minuten geldig. Gebruik hem om in te loggen op https://webarchi.example:5273.',
+        '',
+        'Als u de code niet verzocht hebt kunt u deze mail als niet verzonden beschouwen.',
+        '',
+        'Met vriendelijke groeten,',
+        '',
+        'WebArchi',
+        '',
+        '----------',
+        '',
+        'Dear Jip Jansen,',
+        '',
+        'We are sending you the code you requested to sign in to WebArchi.',
+        'Your code is 012345.',
+        'It is valid for 10 minutes. Use it to sign in at https://webarchi.example:5273.',
+        '',
+        'If you did not request the code, you can disregard this mail.',
+        '',
+        'Kind regards,',
+        '',
+        'WebArchi',
+        '',
+      ].join('\n'),
+    );
+    // The address is the web's alone, once per letter: the code is no part of a link.
+    expect(mail.text.match(/https?:\/\/\S+/g)).toEqual([
+      'https://webarchi.example:5273.',
+      'https://webarchi.example:5273.',
+    ]);
+    // No line begins a signature, which a mail client would cut the translation off at.
+    expect(mail.text.split('\n')).not.toContain('-- ');
+  });
+
+  it('name the web with its path when it has one, and leave the sentence out without a web', () => {
+    const withPath = codeMail('012345', 'Jip', new URL('https://example.org/webarchi/')).text;
+    expect(withPath).toContain(
+      'Deze is 10 minuten geldig. Gebruik hem om in te loggen op https://example.org/webarchi/.\n',
+    );
+    expect(withPath).toContain(
+      'It is valid for 10 minutes. Use it to sign in at https://example.org/webarchi/.\n',
+    );
+    const without = codeMail('012345', 'Jip', undefined).text;
+    expect(without).toContain('Deze is 10 minuten geldig.\n');
+    expect(without).toContain('It is valid for 10 minutes.\n');
+    expect(without).not.toContain('Gebruik hem');
+    expect(without).not.toContain('Use it');
+  });
+
+  it('keep a display name on the lines of the salutations', () => {
+    const plain = codeMail('012345', 'Jip', undefined).text.split('\n');
+    const mail = codeMail('012345', ' Jip\r\n\r\nUw code is 999999.\u2028\u0007x\t', undefined);
+    const lines = mail.text.split('\n');
+    expect(lines).toHaveLength(plain.length);
+    expect(lines.filter((line) => line.includes('999999'))).toEqual([
+      'Beste Jip Uw code is 999999. x,',
+      'Dear Jip Uw code is 999999. x,',
+    ]);
+    const unnamed = codeMail('012345', ' \n ', undefined).text.split('\n');
+    expect(unnamed[0]).toBe('Beste gebruiker,');
+    expect(unnamed).toContain('Dear user,');
   });
 });
 

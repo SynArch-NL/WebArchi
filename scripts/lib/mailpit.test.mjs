@@ -9,9 +9,11 @@ const DEFAULT_URL = 'http://127.0.0.1:8026';
 
 describe("the smoke stack's Mailpit (ADR-0017)", () => {
   it('reads the code of a mail as the app-api writes it', () => {
-    expect(codeIn('Your WebArchi sign-in code is 012345.\n\nIt is valid for 10 minutes.')).toBe(
-      '012345',
-    );
+    expect(
+      codeIn(
+        'Beste Role User,\n\nHierbij verzenden we uw aangevraagde code om in te loggen op WebArchi.\nUw code is 012345.\nDeze is 10 minuten geldig.\n\n----------\n\nDear Role User,\n\nYour code is 012345.\nIt is valid for 10 minutes.',
+      ),
+    ).toBe('012345');
     expect(codeIn('no code here')).toBeUndefined();
   });
 
@@ -36,7 +38,7 @@ describe("the smoke stack's Mailpit (ADR-0017)", () => {
       return Promise.resolve(
         new Response(
           JSON.stringify({
-            Text: `Your WebArchi sign-in code is ${id === 'new' ? '654321' : '111111'}.`,
+            Text: `Uw code is ${id === 'new' ? '654321' : '111111'}.`,
           }),
         ),
       );
@@ -80,7 +82,7 @@ describe("the smoke stack's Mailpit (ADR-0017)", () => {
       return Promise.resolve(
         new Response(
           JSON.stringify({
-            Text: `Your WebArchi sign-in code is ${id === 'fresh' ? '222222' : '111111'}.`,
+            Text: `Uw code is ${id === 'fresh' ? '222222' : '111111'}.`,
           }),
         ),
       );
