@@ -6,6 +6,7 @@ The detailed agreements are in `docs/development-agreements.md`, and the rationa
 
 - All repository content is in English: documentation, code, comments, commit messages, commit summaries, ADRs, API descriptions, and issues.
 - Conversation with the user may be in Dutch. Do not let the chat language leak into the repository.
+- A text that the product shows or sends to its users is in the language decided for it (`docs/adr/README.md`): the interface is English (ADR-0013), and the mail with a one-time code is Dutch with its English translation. That mail's text, with the tests and documents that quote it, is the exception to the rule above.
 
 ## Way of working
 

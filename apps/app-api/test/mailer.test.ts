@@ -84,8 +84,8 @@ afterEach(async () => {
 
 const message = {
   to: 'jip@example.org',
-  subject: 'Your WebArchi sign-in code',
-  text: 'Your code is 123456.\nIt is valid for ten minutes.',
+  subject: 'Uw aangevraagde WebArchi inlogcode.',
+  text: 'Uw code is 123456.\nDeze is 10 minuten geldig.',
 };
 
 describe("the app-api's mail", () => {
@@ -114,8 +114,8 @@ describe("the app-api's mail", () => {
     const [mail] = received;
     expect(mail?.from).toContain('<webarchi@example.org>');
     expect(mail?.to).toEqual([expect.stringContaining('<jip@example.org>')]);
-    expect(mail?.data).toContain('Subject: Your WebArchi sign-in code');
-    expect(mail?.data).toContain('Your code is 123456.');
+    expect(mail?.data).toContain('Subject: Uw aangevraagde WebArchi inlogcode.');
+    expect(mail?.data).toContain('Uw code is 123456.');
     expect(mail?.data).toMatch(/Content-Type: text\/plain/);
     expect(mail?.commands).not.toContain('AUTH');
   });

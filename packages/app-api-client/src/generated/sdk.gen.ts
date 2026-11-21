@@ -1223,7 +1223,7 @@ export const getApiUsersByUserId = <ThrowOnError extends boolean = false>(
 /**
  * Change a user
  *
- * For admins: the display name, the address (unverified again when it changes, and free among the users that are not deleted: 409 EmailTaken; without mail, 503 MailUnavailable), the level, or the state. Disabling ends every session of the user. An admin never changes their own level or disables their own account (400 OwnAccount); the last enabled admin is never demoted or disabled (400 LastAdmin).
+ * For admins: the display name, the address (unverified again when it changes, and free among the users that are not deleted: 409 EmailTaken; without mail, 503 MailUnavailable), the level, or the state. A display name without a visible character is refused (400 ValidationFailed). Disabling ends every session of the user. An admin never changes their own level or disables their own account (400 OwnAccount); the last enabled admin is never demoted or disabled (400 LastAdmin).
  */
 export const patchApiUsersByUserId = <ThrowOnError extends boolean = false>(
   options: Options<PatchApiUsersByUserIdData, ThrowOnError>,

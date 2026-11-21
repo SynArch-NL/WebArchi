@@ -265,7 +265,10 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
   /** Mails a new code to the user's address (ADR-0017); the earlier code is void. */
   async function sendCode(user: User & { readonly email: string }): Promise<void> {
     const code = deps.codes.issue(user.id, user.email, now());
-    await deps.mailer.send({ to: user.email, ...codeMail(code, deps.mailer.publicWebUrl) });
+    await deps.mailer.send({
+      to: user.email,
+      ...codeMail(code, user, deps.mailer.publicWebUrl),
+    });
   }
 
   function tooMany(request: FastifyRequest, reply: FastifyReply, retryAfter: number) {

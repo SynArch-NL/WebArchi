@@ -18,6 +18,7 @@ import type { AttemptStore } from '../access/attempts.ts';
 import type { Authentication } from '../access/authentication.ts';
 import type { CookieSettings } from '../access/cookies.ts';
 import { readCookie } from '../access/cookies.ts';
+import { oneLineName } from '../access/display-name.ts';
 import { OidcError, type OidcClaims, type OidcClient } from '../access/oidc-client.ts';
 import {
   clearedOidcStateCookie,
@@ -417,13 +418,16 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
     returnTo: string,
   ) {
     const named = addressOf(claims);
+    // The name claim on one line, as a display name is stored (#168): for the user made here, and
+    // for the attempt an admin makes a user from. Without a visible character it is no name.
+    const name = claims.name === undefined ? undefined : oneLineName(claims.name);
     const keep = (why: string) => {
       deps.attempts.record(
         {
           issuer: claims.issuer,
           subject: claims.subject,
           ...(named === undefined ? {} : { email: named.address, emailVerified: named.verified }),
-          ...(claims.name === undefined ? {} : { name: claims.name }),
+          ...(name === undefined ? {} : { name }),
         },
         now(),
       );
@@ -442,14 +446,14 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
     if ((await deps.store.userByEmail(named.address)) !== undefined) {
       return keep('the address is in use');
     }
-    const name = claims.name?.trim();
     // The user, its identity, and its state in one change, so that no user ever stands without
     // the identity, and one made disabled is never enabled for a moment.
     const user = await deps.store.createUser(
       {
         email: named.address,
         emailVerified: named.verified,
-        displayName: name === undefined || name === '' ? named.address : name,
+        // The address stands in for a missing name, as before.
+        displayName: name ?? named.address,
         level: 'user',
         mustChangePassword: false,
         identity: { issuer: claims.issuer, subject: claims.subject },

@@ -32,6 +32,7 @@ import {
 } from '../access/store.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { errorBody } from '../errors.ts';
+import { DISPLAY_NAME_PROBLEM, oneLineName } from '../access/display-name.ts';
 import type { Mailer } from '../mail/mailer.ts';
 import type { ModelCatalog } from '../models/catalog.ts';
 import type { TemplateService } from '../models/templates.ts';
@@ -158,10 +159,20 @@ export const NewIdentity = Type.Object(
   { description: 'An identity to link to the user; unique among the users that are not deleted.' },
 );
 
+const DisplayName = Type.String({
+  minLength: 1,
+  maxLength: 256,
+  description:
+    'The name the user is shown and addressed by, mandatory as the address is. Stored on one ' +
+    'line: every run of white space and control characters becomes one space, and the controls ' +
+    'of the direction of text are left out. An empty one is refused by the schema, and one ' +
+    'without a visible character with 400 ValidationFailed.',
+});
+
 export const NewUserRequest = Type.Object(
   {
     email: EmailAddress,
-    displayName: Type.String({ minLength: 1, maxLength: 256 }),
+    displayName: DisplayName,
     level: Level,
     password: Type.Optional(Password),
     generatePassword: Type.Optional(GeneratePassword),
@@ -188,7 +199,7 @@ export const UserWithPasswordResponse = Type.Object({
 });
 
 export const UserPatch = Type.Object({
-  displayName: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+  displayName: Type.Optional(DisplayName),
   email: Type.Optional(EmailAddress),
   level: Type.Optional(Level),
   enabled: Type.Optional(Type.Boolean()),
@@ -442,8 +453,15 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
     },
     async (request, reply) => {
       const session = sessionOf(request);
-      const { displayName, level } = request.body;
+      const { level } = request.body;
       const email = request.body.email.trim().toLowerCase();
+      // Refused before anything else: a body that could never be stored needs no mail and no hash.
+      const displayName = oneLineName(request.body.displayName);
+      if (displayName === undefined) {
+        return reply
+          .code(400)
+          .send(errorBody(request, 400, DISPLAY_NAME_PROBLEM, 'ValidationFailed'));
+      }
       // A user with an identity signs in through the provider: only a user who must verify the
       // address by mail needs the mail.
       if (!deps.mailer.available && request.body.identity === undefined) {
@@ -595,7 +613,8 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
         description:
           'For admins: the display name, the address (unverified again when it changes, and ' +
           'free among the users that are not deleted: 409 EmailTaken; without mail, 503 ' +
-          'MailUnavailable), the level, or the state. ' +
+          'MailUnavailable), the level, or the state. A display name without a visible character ' +
+          'is refused (400 ValidationFailed). ' +
           'Disabling ends every session of the user. An admin never changes their own level or ' +
           'disables their own account (400 OwnAccount); the last enabled admin is never demoted ' +
           'or disabled (400 LastAdmin).',
@@ -617,6 +636,11 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
       const session = sessionOf(request);
       const { userId } = request.params;
       const changes = request.body;
+      if (changes.displayName !== undefined && oneLineName(changes.displayName) === undefined) {
+        return reply
+          .code(400)
+          .send(errorBody(request, 400, DISPLAY_NAME_PROBLEM, 'ValidationFailed'));
+      }
       if (
         userId === session.user.id &&
         ((changes.level !== undefined && changes.level !== session.user.level) ||

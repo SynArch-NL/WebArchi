@@ -9,7 +9,8 @@ export function latestCode(
   to: string,
 ): string | undefined {
   const mail = [...mailer.sent].reverse().find((message) => message.to === to.toLowerCase());
-  return mail === undefined ? undefined : /code is (\d{6})/.exec(mail.text)?.[1];
+  // The line of the code alone: a display name in the salutation is never taken for it.
+  return mail === undefined ? undefined : /^Uw code is (\d{6})\.\r?$/m.exec(mail.text)?.[1];
 }
 
 /** Waits until a mail to the address has come (a code request mails after its answer). */

@@ -31,6 +31,7 @@ import {
 import type { HealthyDataClient, StoredTriple, TripleChange } from '../healthydata/client.ts';
 import { toTripleInput, type ModelStore } from '../models/model-store.ts';
 import { AccessError, accessFailureOf } from './access-error.ts';
+import { DISPLAY_NAME_PROBLEM, oneLineName } from './display-name.ts';
 import { grantFrom, grantTriples, newGrant } from './grant-triples.ts';
 import { createRegistry, mergeChanges } from './registry.ts';
 
@@ -38,6 +39,18 @@ export { AccessError, type AccessErrorCode } from './access-error.ts';
 
 /** OneDB stores `xsd:integer`; model-rdf names only the datatypes of the mapping. */
 export const XSD_INTEGER = 'http://www.w3.org/2001/XMLSchema#integer';
+
+/**
+ * A display name as it is stored: on one line (display-name.ts). One without a visible character
+ * is refused, so that every user has a name to be shown and addressed by.
+ */
+function storedDisplayName(raw: string): string {
+  const name = oneLineName(raw);
+  if (name === undefined) {
+    throw new AccessError('ValidationFailed', DISPLAY_NAME_PROBLEM);
+  }
+  return name;
+}
 
 export interface User {
   readonly id: string;
@@ -754,6 +767,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
 
     async createUser(input, actor) {
       const email = input.email.trim().toLowerCase();
+      const displayName = storedDisplayName(input.displayName);
       const id = newId();
       const subject = userIri(baseIri, id);
       let created: User | undefined;
@@ -777,7 +791,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           const user: User = {
             id,
             iri: subject,
-            displayName: input.displayName,
+            displayName,
             email,
             ...(input.emailVerified === true ? { emailVerifiedAt: at } : {}),
             level: input.level,
@@ -883,11 +897,14 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       );
     },
 
-    updateUser(userId, changes, actor) {
+    async updateUser(userId, changes, actor) {
       const takesAdminAway =
         (changes.level !== undefined && changes.level !== 'admin') || changes.enabled === false;
       const address = changes.email?.trim().toLowerCase();
-      return changeUser(
+      // Refused before anything is read, as at a create.
+      const displayName =
+        changes.displayName === undefined ? undefined : storedDisplayName(changes.displayName);
+      return await changeUser(
         userId,
         `user ${userId}`,
         (user) => {
@@ -904,7 +921,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
               id: user.id,
               iri: user.iri,
               ...(user.username === undefined ? {} : { username: user.username }),
-              displayName: changes.displayName ?? user.displayName,
+              displayName: displayName ?? user.displayName,
               ...(email === undefined ? {} : { email }),
               ...(verifiedAt === undefined ? {} : { emailVerifiedAt: verifiedAt }),
               level: changes.level ?? user.level,
