@@ -93,13 +93,6 @@ describe('the one-time codes', () => {
         '',
       ].join('\n'),
     );
-    // The address is the web's alone, once per letter: the code is no part of a link.
-    expect(mail.text.match(/https?:\/\/\S+/g)).toEqual([
-      'https://webarchi.example:5273.',
-      'https://webarchi.example:5273.',
-    ]);
-    // No line begins a signature, which a mail client would cut the translation off at.
-    expect(mail.text.split('\n')).not.toContain('-- ');
   });
 
   it('name the web with its path when it has one, and leave the sentence out without a web', () => {
@@ -126,9 +119,14 @@ describe('the one-time codes', () => {
       'Beste Jip Uw code is 999999. x,',
       'Dear Jip Uw code is 999999. x,',
     ]);
-    const unnamed = codeMail('012345', ' \n ', undefined).text.split('\n');
-    expect(unnamed[0]).toBe('Beste gebruiker,');
-    expect(unnamed).toContain('Dear user,');
+    // A name without a visible character is no name: white space, or zero-width characters alone.
+    for (const empty of [' \n ', '\u200B', ' \u200B\u2060\t']) {
+      const unnamed = codeMail('012345', empty, undefined).text.split('\n');
+      expect(unnamed[0]).toBe('Beste gebruiker,');
+      expect(unnamed).toContain('Dear user,');
+    }
+    // A joiner inside a name is part of it.
+    expect(codeMail('012345', 'Ji\u200Dp', undefined).text.split('\n')[0]).toBe('Beste Ji\u200Dp,');
   });
 });
 

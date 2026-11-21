@@ -78,5 +78,5 @@ Nothing ported.
 ## Known limitations and follow-up
 
 - Every user gets both letters; there is no language choice (the decision above), and the subject is Dutch for every user.
-- The mail's wording speaks of a requested code also when a password sign-in sends it to verify the address: the user did not ask for that code by name, though it follows from the user's own sign-in.
+- The mail's wording speaks of a requested code also when a password sign-in sends it to verify the address: the user did not ask for that code by name, though it follows from the user's own sign-in (#167).
 - A preview shows the new mail only when it has a mail transport; the smoke stack's Mailpit always shows it.

@@ -82,11 +82,11 @@ export function createCodeStore(options: { readonly key: Buffer }): CodeStore {
 /**
  * The name on a salutation's line: the user's display name on one line, since a line break or a
  * control character in it would add lines of the user's own to the mail; `undefined` when nothing
- * of it is left.
+ * visible is left of it, as of a name of zero-width characters alone.
  */
 function salutationName(displayName: string): string | undefined {
   const name = displayName.replace(/[\s\p{Cc}]+/gu, ' ').trim();
-  return name === '' ? undefined : name;
+  return /[^\s\p{Cf}]/u.test(name) ? name : undefined;
 }
 
 /** The web's address as the mail writes it: without the slash of a bare origin, before the full stop. */

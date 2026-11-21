@@ -152,7 +152,7 @@ docs/                   agreements, plan, analysis, ADRs, commit summaries
 archi-master/           read-only Archi reference source (see §8)
 ```
 
-Language: all repository content is in English, including documentation, code, comments, identifiers, API fields and descriptions, commit messages, commit summaries, ADRs, and issues. Conversation with the user may be in Dutch. Commit messages follow conventional commits (`feat:`, `fix:`, `docs:`, `test:`).
+Language: all repository content is in English, including documentation, code, comments, identifiers, API fields and descriptions, commit messages, commit summaries, ADRs, and issues. Conversation with the user may be in Dutch. A text that the product shows or sends to its users is in the language decided for it: the interface is English ([ADR-0013](adr/0013-ui-language.md)), and the mail with a one-time code is Dutch with its English translation ([the decision table](adr/README.md#other-decisions)); that mail's text, with the tests and documents that quote it, is the exception to the rule above. Commit messages follow conventional commits (`feat:`, `fix:`, `docs:`, `test:`).
 
 ## 6. Identity
 
