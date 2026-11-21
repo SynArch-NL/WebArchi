@@ -89,7 +89,11 @@ function salutationName(displayName: string): string | undefined {
   return /[^\s\p{Cf}]/u.test(name) ? name : undefined;
 }
 
-/** The web's address as the mail writes it: without the slash of a bare origin, before the full stop. */
+/**
+ * The web's address as the mail writes it: without the slash of a bare origin, and at the end of its
+ * line with nothing after it, so that whatever reads the address up to the next white space reads
+ * the address alone.
+ */
 function webAddress(publicWebUrl: URL): string {
   return publicWebUrl.pathname === '/' && publicWebUrl.search === '' && publicWebUrl.hash === ''
     ? publicWebUrl.origin
@@ -120,7 +124,7 @@ export function codeMail(
       '',
       'Hierbij verzenden we uw aangevraagde code om in te loggen op WebArchi.',
       `Uw code is ${code}.`,
-      `Deze is ${minutes} minuten geldig.${web === undefined ? '' : ` Gebruik hem om in te loggen op ${web}.`}`,
+      `Deze is ${minutes} minuten geldig.${web === undefined ? '' : ` Gebruik hem om in te loggen op ${web}`}`,
       '',
       'Als u de code niet verzocht hebt kunt u deze mail als niet verzonden beschouwen.',
       '',
@@ -134,7 +138,7 @@ export function codeMail(
       '',
       'We are sending you the code you requested to sign in to WebArchi.',
       `Your code is ${code}.`,
-      `It is valid for ${minutes} minutes.${web === undefined ? '' : ` Use it to sign in at ${web}.`}`,
+      `It is valid for ${minutes} minutes.${web === undefined ? '' : ` Use it to sign in at ${web}`}`,
       '',
       'If you did not request the code, you can disregard this mail.',
       '',

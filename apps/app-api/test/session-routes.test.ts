@@ -674,20 +674,23 @@ describe('the sign-in by a one-time code and the verification of the address (AD
     expect(unknown.json()).toEqual(known.json());
     const code = await codeFor(appOf().access.mailer, addr('coded'));
     expect(code).toMatch(/^\d{6}$/);
-    expect(latestCode(appOf().access.mailer, 'nobody-at-all@example.org')).toBeUndefined();
+    // An address that is no user's gets no mail at all, with a code or without (#167).
+    expect(appOf().access.mailer.sent.filter((m) => m.to === 'nobody-at-all@example.org')).toEqual(
+      [],
+    );
     const mail = [...appOf().access.mailer.sent].reverse().find((m) => m.to === addr('coded'));
     expect(mail?.subject).toBe('Uw aangevraagde WebArchi inlogcode.');
     // The letter is to the user by the display name, which is the name the test gave.
     expect(mail?.text).toMatch(/^Beste coded,\n\n/);
     expect(mail?.text).toContain(`Uw code is ${code}.\n`);
     expect(mail?.text).toContain(
-      'Deze is 10 minuten geldig. Gebruik hem om in te loggen op https://web.example.\n',
+      'Deze is 10 minuten geldig. Gebruik hem om in te loggen op https://web.example\n',
     );
     // Its English translation follows it, with the same name, code, and address.
     expect(mail?.text).toContain('\nDear coded,\n\n');
     expect(mail?.text).toContain(`Your code is ${code}.\n`);
     expect(mail?.text).toContain(
-      'It is valid for 10 minutes. Use it to sign in at https://web.example.\n',
+      'It is valid for 10 minutes. Use it to sign in at https://web.example\n',
     );
     expect(mail?.text).not.toMatch(/https?:\/\/\S*code/);
   });

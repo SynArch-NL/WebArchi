@@ -69,7 +69,7 @@ describe('the one-time codes', () => {
         '',
         'Hierbij verzenden we uw aangevraagde code om in te loggen op WebArchi.',
         'Uw code is 012345.',
-        'Deze is 10 minuten geldig. Gebruik hem om in te loggen op https://webarchi.example:5273.',
+        'Deze is 10 minuten geldig. Gebruik hem om in te loggen op https://webarchi.example:5273',
         '',
         'Als u de code niet verzocht hebt kunt u deze mail als niet verzonden beschouwen.',
         '',
@@ -83,7 +83,7 @@ describe('the one-time codes', () => {
         '',
         'We are sending you the code you requested to sign in to WebArchi.',
         'Your code is 012345.',
-        'It is valid for 10 minutes. Use it to sign in at https://webarchi.example:5273.',
+        'It is valid for 10 minutes. Use it to sign in at https://webarchi.example:5273',
         '',
         'If you did not request the code, you can disregard this mail.',
         '',
@@ -98,10 +98,10 @@ describe('the one-time codes', () => {
   it('name the web with its path when it has one, and leave the sentence out without a web', () => {
     const withPath = codeMail('012345', 'Jip', new URL('https://example.org/webarchi/')).text;
     expect(withPath).toContain(
-      'Deze is 10 minuten geldig. Gebruik hem om in te loggen op https://example.org/webarchi/.\n',
+      'Deze is 10 minuten geldig. Gebruik hem om in te loggen op https://example.org/webarchi/\n',
     );
     expect(withPath).toContain(
-      'It is valid for 10 minutes. Use it to sign in at https://example.org/webarchi/.\n',
+      'It is valid for 10 minutes. Use it to sign in at https://example.org/webarchi/\n',
     );
     const without = codeMail('012345', 'Jip', undefined).text;
     expect(without).toContain('Deze is 10 minuten geldig.\n');
