@@ -63,11 +63,11 @@ describe('the one-time codes', () => {
   });
 
   it('are mailed as a Dutch letter to the user with its English translation below, with their validity and the web, and no link that signs in', () => {
-    const mail = codeMail('012345', user('Jip Jansen'), new URL('https://webarchi.example:5273'));
+    const mail = codeMail('012345', user('Mila Jansen'), new URL('https://webarchi.example:5273'));
     expect(mail.subject).toBe('Uw aangevraagde WebArchi inlogcode.');
     expect(mail.text).toBe(
       [
-        'Beste Jip Jansen,',
+        'Beste Mila Jansen,',
         '',
         'Hierbij verzenden we uw aangevraagde code om in te loggen op WebArchi.',
         'Uw code is 012345.',
@@ -81,7 +81,7 @@ describe('the one-time codes', () => {
         '',
         '----------',
         '',
-        'Dear Jip Jansen,',
+        'Dear Mila Jansen,',
         '',
         'We are sending you the code you requested to sign in to WebArchi.',
         'Your code is 012345.',
@@ -98,14 +98,18 @@ describe('the one-time codes', () => {
   });
 
   it('name the web with its path when it has one, and leave the sentence out without a web', () => {
-    const withPath = codeMail('012345', user('Jip'), new URL('https://example.org/webarchi/')).text;
+    const withPath = codeMail(
+      '012345',
+      user('Mila'),
+      new URL('https://example.org/webarchi/'),
+    ).text;
     expect(withPath).toContain(
       'Deze is 10 minuten geldig. Gebruik hem om in te loggen op https://example.org/webarchi/\n',
     );
     expect(withPath).toContain(
       'It is valid for 10 minutes. Use it to sign in at https://example.org/webarchi/\n',
     );
-    const without = codeMail('012345', user('Jip'), undefined).text;
+    const without = codeMail('012345', user('Mila'), undefined).text;
     expect(without).toContain('Deze is 10 minuten geldig.\n');
     expect(without).toContain('It is valid for 10 minutes.\n');
     expect(without).not.toContain('Gebruik hem');
@@ -113,17 +117,17 @@ describe('the one-time codes', () => {
   });
 
   it('keep a display name stored before the one-line rule on the lines of the salutations, and write the address for one without a visible character', () => {
-    const plain = codeMail('012345', user('Jip'), undefined).text.split('\n');
+    const plain = codeMail('012345', user('Mila'), undefined).text.split('\n');
     const mail = codeMail(
       '012345',
-      user(' Jip\r\n\r\nUw code is 999999.\u2028\u0007x\t'),
+      user(' Mila\r\n\r\nUw code is 999999.\u2028\u0007x\t'),
       undefined,
     );
     const lines = mail.text.split('\n');
     expect(lines).toHaveLength(plain.length);
     expect(lines.filter((line) => line.includes('999999'))).toEqual([
-      'Beste Jip Uw code is 999999. x,',
-      'Dear Jip Uw code is 999999. x,',
+      'Beste Mila Uw code is 999999. x,',
+      'Dear Mila Uw code is 999999. x,',
     ]);
     for (const empty of [' \n ', '\u200B']) {
       const unnamed = codeMail('012345', user(empty), undefined).text.split('\n');

@@ -314,6 +314,10 @@ describe('the user routes', () => {
     const unnamed = await patch(mila.id, { displayName: '\u200B' });
     expect(unnamed.statusCode).toBe(400);
     expect(unnamed.json()).toMatchObject({ code: 'ValidationFailed' });
+    // Told before the user is looked up: the name is wrong for any user.
+    const nobody = await patch('00000000-0000-4000-8000-000000000000', { displayName: ' ' });
+    expect(nobody.statusCode).toBe(400);
+    expect(nobody.json()).toMatchObject({ code: 'ValidationFailed' });
     const renamed = await patch(mila.id, { displayName: ' Mila\r\n J. ' });
     expect(renamed.statusCode).toBe(200);
     expect(renamed.json()).toMatchObject({
@@ -543,6 +547,15 @@ describe('the user routes of an installation without mail (ADR-0017)', () => {
       expect(created.statusCode).toBe(503);
       expect(created.json()).toMatchObject({ code: 'MailUnavailable' });
       expect(await access.store.userByEmail('nomail@example.org')).toBeUndefined();
+      // A display name that could never be stored is told first, also without mail (#168).
+      const unnamed = await quiet.app.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers,
+        payload: { email: 'nomail@example.org', displayName: '\u200B', level: 'user' },
+      });
+      expect(unnamed.statusCode).toBe(400);
+      expect(unnamed.json()).toMatchObject({ code: 'ValidationFailed' });
       // A user from a sign-in attempt needs no mail (iteration 20b): the identity signs in, and
       // the address is verified as the claim gave it.
       access.attempts.record(

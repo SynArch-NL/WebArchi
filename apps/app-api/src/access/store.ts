@@ -31,7 +31,7 @@ import {
 import type { HealthyDataClient, StoredTriple, TripleChange } from '../healthydata/client.ts';
 import { toTripleInput, type ModelStore } from '../models/model-store.ts';
 import { AccessError, accessFailureOf } from './access-error.ts';
-import { oneLineName } from './display-name.ts';
+import { DISPLAY_NAME_PROBLEM, oneLineName } from './display-name.ts';
 import { grantFrom, grantTriples, newGrant } from './grant-triples.ts';
 import { createRegistry, mergeChanges } from './registry.ts';
 
@@ -47,7 +47,7 @@ export const XSD_INTEGER = 'http://www.w3.org/2001/XMLSchema#integer';
 function storedDisplayName(raw: string): string {
   const name = oneLineName(raw);
   if (name === undefined) {
-    throw new AccessError('ValidationFailed', 'The display name needs a visible character');
+    throw new AccessError('ValidationFailed', DISPLAY_NAME_PROBLEM);
   }
   return name;
 }
@@ -897,11 +897,14 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       );
     },
 
-    updateUser(userId, changes, actor) {
+    async updateUser(userId, changes, actor) {
       const takesAdminAway =
         (changes.level !== undefined && changes.level !== 'admin') || changes.enabled === false;
       const address = changes.email?.trim().toLowerCase();
-      return changeUser(
+      // Refused before anything is read, as at a create.
+      const displayName =
+        changes.displayName === undefined ? undefined : storedDisplayName(changes.displayName);
+      return await changeUser(
         userId,
         `user ${userId}`,
         (user) => {
@@ -918,10 +921,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
               id: user.id,
               iri: user.iri,
               ...(user.username === undefined ? {} : { username: user.username }),
-              displayName:
-                changes.displayName === undefined
-                  ? user.displayName
-                  : storedDisplayName(changes.displayName),
+              displayName: displayName ?? user.displayName,
               ...(email === undefined ? {} : { email }),
               ...(verifiedAt === undefined ? {} : { emailVerifiedAt: verifiedAt }),
               level: changes.level ?? user.level,

@@ -20666,7 +20666,7 @@ export type PostApiUsersData = {
    */
   body: {
     /**
-     * The name the user is shown and addressed by, mandatory as the address is. Stored on one line: every run of white space and control characters becomes one space. Without a visible character it is refused (400 ValidationFailed).
+     * The name the user is shown and addressed by, mandatory as the address is. Stored on one line: every run of white space and control characters becomes one space, and the controls of the direction of text are left out. An empty one is refused by the schema, and one without a visible character with 400 ValidationFailed.
      */
     displayName: string;
     /**
@@ -21182,7 +21182,7 @@ export type GetApiUsersByUserIdResponse =
 export type PatchApiUsersByUserIdData = {
   body: {
     /**
-     * The name the user is shown and addressed by, mandatory as the address is. Stored on one line: every run of white space and control characters becomes one space. Without a visible character it is refused (400 ValidationFailed).
+     * The name the user is shown and addressed by, mandatory as the address is. Stored on one line: every run of white space and control characters becomes one space, and the controls of the direction of text are left out. An empty one is refused by the schema, and one without a visible character with 400 ValidationFailed.
      */
     displayName?: string;
     /**

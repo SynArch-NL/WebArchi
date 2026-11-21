@@ -23,7 +23,10 @@ export type AccessErrorCode =
   | 'ModelNotFound'
   /** The stored triples of a user do not form one (a defect, or a write by another client). */
   | 'StoredUserInvalid'
-  /** The shapes refused the change. */
+  /**
+   * The shapes refused the change, or a value is none that the store takes: a display name
+   * without a visible character.
+   */
   | 'ValidationFailed'
   /** Every attempt met a competing write. */
   | 'ConflictingChange'

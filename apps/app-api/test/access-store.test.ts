@@ -129,11 +129,11 @@ describe('the access store', () => {
     const { store } = storeOver();
     await store.ensureRegistry(SYSTEM);
     const created = await store.createUser(
-      { ...NEW_USER, displayName: ' Jip\r\n Jansen\t' },
+      { ...NEW_USER, displayName: ' Mila\r\n Jansen\t' },
       SYSTEM,
     );
-    expect(created.displayName).toBe('Jip Jansen');
-    expect((await store.userById(created.id))?.displayName).toBe('Jip Jansen');
+    expect(created.displayName).toBe('Mila Jansen');
+    expect((await store.userById(created.id))?.displayName).toBe('Mila Jansen');
     for (const displayName of ['', ' \n ', '\u200B']) {
       await expect(
         store.createUser({ ...NEW_USER, email: 'other@example.org', displayName }, SYSTEM),
@@ -144,9 +144,13 @@ describe('the access store', () => {
         JSON.stringify(displayName),
       ).rejects.toMatchObject({ code: 'ValidationFailed' });
     }
-    const changed = await store.updateUser(created.id, { displayName: 'Jip\nF.' }, SYSTEM);
-    expect(changed.displayName).toBe('Jip F.');
-    expect((await store.userById(created.id))?.displayName).toBe('Jip F.');
+    const changed = await store.updateUser(created.id, { displayName: 'Mila\nde Vries' }, SYSTEM);
+    expect(changed.displayName).toBe('Mila de Vries');
+    expect((await store.userById(created.id))?.displayName).toBe('Mila de Vries');
+    // A change of a user that does not exist is refused for its name before the user is read.
+    await expect(
+      store.updateUser('no-such-user', { displayName: '\u200B' }, SYSTEM),
+    ).rejects.toMatchObject({ code: 'ValidationFailed' });
     expect((await store.listUsers()).length).toBe(1);
   });
 

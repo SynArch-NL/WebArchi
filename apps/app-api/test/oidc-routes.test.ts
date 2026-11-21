@@ -248,7 +248,8 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       const response = await signInAs(app, {
         sub: 'sub-new',
         email: 'new@example.org',
-        name: 'New One',
+        // The attempt keeps the name claim on one line, as the user made from it stores it (#168).
+        name: ' New\nOne ',
         email_verified: 'true',
       });
       expect(response.statusCode).toBe(303);
@@ -365,6 +366,8 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
         sub: 'sub-admin',
         email: ADMIN_EMAIL,
         email_verified: 'true',
+        // A name claim without a visible character is no name for the attempt either (#168).
+        name: '\u200B',
       });
       expect(inUse.headers.location).toBe(`${WEB}/#/?sso=unlinked`);
       const none = await signInAs(app, { sub: 'sub-none', name: 'No Address' });
@@ -378,10 +381,14 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       });
       const bySubject = new Map(
         attempts
-          .json<{ items: { subject: string; email?: string; emailVerified?: boolean }[] }>()
+          .json<{
+            items: { subject: string; email?: string; emailVerified?: boolean; name?: string }[];
+          }>()
           .items.map((each) => [each.subject, each]),
       );
       expect(bySubject.get('sub-admin')).toMatchObject({ email: ADMIN_EMAIL, emailVerified: true });
+      expect(bySubject.get('sub-admin')).not.toHaveProperty('name');
+      expect(bySubject.get('sub-none')?.name).toBe('No Address');
       expect(bySubject.get('sub-none')?.email).toBeUndefined();
       expect(
         app.access.attempts

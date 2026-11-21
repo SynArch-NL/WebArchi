@@ -5,12 +5,39 @@
 // access store, for every writer), and whatever writes a name stored before the rule reads it
 // through the same function.
 
+/** What a refusal of a display name says. */
+export const DISPLAY_NAME_PROBLEM = 'The display name needs a visible character';
+
 /**
- * The name on one line: every run of white space and control characters is one space, and the ends
- * are trimmed. `undefined` when no visible character is left, as of an empty name or one of
- * zero-width characters alone; a format character inside a name, such as a joiner, stays.
+ * The controls that embed, override, or isolate the direction of text. They have no place in a
+ * name, and one left open reorders whatever follows the name on its line.
+ */
+const DIRECTION_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/gu;
+
+/**
+ * A character that shows: a letter, a digit, a punctuation mark, or a symbol, but none that
+ * Unicode has ignored by default (a zero-width space, a Hangul filler, a variation selector), and
+ * not the blank braille pattern. Marks and format characters alone show nothing.
+ */
+const VISIBLE = /(?![\p{Default_Ignorable_Code_Point}\u2800])[\p{L}\p{N}\p{P}\p{S}]/u;
+
+/**
+ * White space at an end of a name, with the zero-width spaces (a zero-width space, a word joiner,
+ * a byte order mark) that would otherwise shield a space beside them from the trim.
+ */
+const ENDS = /^[\s\u200B\u2060\uFEFF]+|[\s\u200B\u2060\uFEFF]+$/gu;
+
+/**
+ * The name on one line: the direction controls are left out, every run of white space and control
+ * characters is one space, and the white space at the ends is trimmed, zero-width spaces included.
+ * `undefined` when no visible character is left, as of an empty name or one of zero-width
+ * characters alone. Any other format character stays where it is, as a joiner inside a name or the
+ * tags that end a flag: it may be part of what shows.
  */
 export function oneLineName(raw: string): string | undefined {
-  const name = raw.replace(/[\s\p{Cc}]+/gu, ' ').trim();
-  return /[^\s\p{Cf}]/u.test(name) ? name : undefined;
+  const name = raw
+    .replace(DIRECTION_CONTROLS, '')
+    .replace(/[\s\p{Cc}]+/gu, ' ')
+    .replace(ENDS, '');
+  return VISIBLE.test(name) ? name : undefined;
 }
