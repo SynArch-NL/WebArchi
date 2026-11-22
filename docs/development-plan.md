@@ -65,6 +65,7 @@ flowchart LR
   i20b --> M4(("M4 Collaboration"))
   i20c --> M4
   i22 --> M4
+  i20 --> i23["23 Touch shell"]
 ```
 
 **Size per iteration**, in worksets (a workset = one commit with a commit summary):
@@ -1414,6 +1415,24 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - the product name according to decision F.
 - **Size:** L.
 - **Milestone M4.**
+
+### Phase F: The touch shell
+
+#### Iteration 23: The touch shell
+
+- **Goal:** a second shell of the web app, built for touch on a phone, a tablet, and a PC, in which the view takes the screen, and which does everything that the classic shell does; the user switches between the two at any moment without losing the open model's state ([ADR-0020](adr/0020-touch-shell.md)).
+- **Contents:**
+  - touch in the diagram engine: the pinch, two fingers, the long press, the double tap, hit areas by the type of pointer, and the `⊕` handle;
+  - the touch shell in `apps/web/src/touch/`, beside the classic shell, on the web's own origin, with the switch that keeps the route, the selection, the command stack, and the read models;
+  - one bar, the view on the rest of the screen, an action bar and context menus at the selection, and the details sheet;
+  - one picker that finds the model's elements and creates new ones, opened by a double tap, the context menu, Shift+A, or `⊕`; the magic connector asking for the target first;
+  - the search over the model, elements created without a view, and every other function of the classic shell, as the plan's section 2.7 lists them.
+- **Archi sources:** none ported anew; the functions are the classic shell's. For the deviations of the presentation: `NewElementHandler`, `MagicConnectionCreationTool`, `ArchimateDiagramEditorPalette`.
+- **Acceptance:** every row of the plan's section 2.7 has its place in the touch shell, with a GUI flow in the phone, tablet, and PC projects or a reason why not; the switch keeps the open model's state both ways; a pinch, a move of the view, and a drag on the view of 500 objects stay within a frame with the CPU slowed down four times; the classic shell's GUI suite and the smoke suite stay green.
+- **Tests:** unit tests of the engine's gestures and the picker; the touch projects of the GUI suite and a WebKit run of their flows; the measurement; checks by the user on real devices on the preview.
+- **Depends on:** M2 (editing) and 20 (the session and the access answers); [#73](https://github.com/SynArch-NL/WebArchi/issues/73) and [#74](https://github.com/SynArch-NL/WebArchi/issues/74) of the performance plan for the measurement.
+- **Size:** XL: eleven worksets (T1 to T11, issues [#169](https://github.com/SynArch-NL/WebArchi/issues/169) to [#179](https://github.com/SynArch-NL/WebArchi/issues/179)), one pull request each.
+- **Refinement (2026-11-22):** the plan [touch-shell-plan.md](touch-shell-plan.md) (the requirements, the design, the worksets as the issues of the milestone, thirteen decisions, the risks), with [ADR-0020](adr/0020-touch-shell.md). The user chose the next iteration for it; its number follows iteration 22, as iteration 20 came before 18 and 19.
 
 ## 5. Decision points
 

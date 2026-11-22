@@ -1,0 +1,312 @@
+# The touch shell: plan for iteration 23
+
+Written on 2026-11-22, on `main` at `479a452`, for issue [#83](https://github.com/SynArch-NL/WebArchi/issues/83). Nothing is built yet. The user set the shell's purpose and answered the open questions on 2026-11-22, chose the next iteration for it, left the framework to the agent, and approved the agent's advice on the origin and the framework the same day (section 5, recorded in [ADR-0020](adr/0020-touch-shell.md)). The worksets of section 3 are the issues of the milestone "Iteration 23".
+
+## 0. Requirements (the user, 2026-11-22)
+
+- **The view takes as much of the screen as possible.** Fewer menus and fewer places from which objects are created or dragged onto the view.
+- **Actions come from context menus where possible.** A right click on the view offers to add an object, in a small popup that searches the model's existing objects and creates a new one from the same place. A double click on an empty spot creates an object directly.
+- **Touch is the starting point,** on a phone, a tablet, and a PC. The phone is not the main target, but the shell must work effectively on it; that is one more reason to give the view the screen.
+- **A small bar on top stays:** at least searching the existing views and creating a new one. Creating objects in the model without a view should be possible too. In every case, the number of buttons stays small.
+- **The shell is a complete alternative to the current web interface, not a partial one:** every function of the current interface returns in it.
+- **It stands beside the current interface,** with a live switch between the two.
+- **On touch, only a selected object moves;** dragging an object that is not selected moves the view.
+- **The magic connector asks for the target first, then for the relationship.**
+- **The framework** is the agent's choice, as long as it fits the existing stack and this design.
+- **The origin:** the web's own origin, with both shells in the one web app (the agent's advice A1, approved).
+- **The place in the plan:** the next iteration.
+
+## 1. What exists (verified on `main` `479a452`)
+
+- **The web app** (`apps/web`): React 19, Vite, TanStack Query, i18next on `packages/texts`, and `dockview` for Archi's panel layout. Three hash routes (`routing.ts`): the library (`#/`), the workbench of a model (`#/models/<id>[/views/<viewId>]`), and the administration (`#/admin/users`). `App.tsx` loads the workbench and the administration lazily. The editing state of an open model (the command stack, the own versions, and the holds on reads of `packages/editing`) lives in `EditingProvider` (`apps/web/src/editing/EditingContext.tsx`), inside the workbench (`WorkbenchContext.tsx`), so it ends when the workbench ends. The session (`session/`), the access answers (`access/`), the read models (`api/queries.ts`), and the event stream of an open model (`api/modelEvents.ts`, [ADR-0019](adr/0019-model-event-streams.md)) are React modules of the web app.
+- **The diagram engine** (`packages/diagram`) is framework-independent. It takes pointer events and sets `touch-action: none` on the canvas; the wheel zooms, the middle button or a drag with the space bar held pans, and `dblclick` edits a label or opens an object. It has no pinch, no pan with two fingers, no long press, and no double tap of its own, and its handles and hit areas have the size of a mouse.
+- **The client side of editing** (`packages/editing`): the operations protocol of [ADR-0014](adr/0014-operations-api.md), the command stack, the own versions, the reads that wait for the user's own edits (`ViewReads`), the plans of the editor's gestures (ARM, drops from the tree, drawing connections, direct editing, order and position, copy and paste), the tree filter, the property rows, and the Validator's wording and the magic connector's operation.
+- **`packages/core`** holds the relationship rules, the viewpoints, and Quick Add's entries and matching (`quickAddEntries`, `quickAddMatch`). **`packages/texts`** holds every visible text in English ([ADR-0013](adr/0013-ui-language.md)).
+- **The app-api** offers every function of the web: the operations, the read models (the model tree, a view, a concept with its relations and its views, `search` with the criteria of Archi's filter, `find`), a view as an SVG image, the exchange routes, templates, grants, users, sessions, and the event stream. Every route declares its requirement ([ADR-0016](adr/0016-end-user-authentication-and-https.md)). The bearer session and the CORS setting for a shell on another origin exist; the touch shell, on the web's origin, needs neither.
+- **What the classic shell still keeps in its own folders** that the touch shell needs too (the backlog of the second shell, 2026-10-28, and section 2.7): the magic connector's menus with their labels, the URL builders and remembered options of the exports and imports (`exchange/`), the template thumbnails and the PNG export drawn in the browser, the hints (`apps/web/src/generated/hints.ts`), and logic in its components, such as the clipboard, the tree's items, and Find/Replace.
+
+## 2. Design
+
+### 2.1 Principles
+
+1. **The view is the screen.** One slim bar on top; nothing else stays on the screen. Panels, the palette, the tree, and the outline become sheets and menus that appear when asked for.
+2. **Actions come where the user points.** Selecting shows a few actions at the selection; the full context menu comes with a long press, a right click, or `⋯`.
+3. **Touch first, mouse and keyboard as accelerators.** Every target is at least 44 by 44 CSS pixels, nothing depends on hover, and every function is reached without a keyboard. The classic shell's keyboard shortcuts work in the touch shell too.
+4. **One picker adds everything.** The same popup finds existing objects and creates new ones.
+5. **What is used often is in front; the rest is behind `⋯`.**
+6. **The same functions, another presentation.** Every function comes from the same app-api routes and the same packages as in the classic shell; the touch shell decides nothing that the classic shell does not decide (`AGENTS.md`, "Architecture boundaries").
+
+### 2.2 The screen
+
+```text
+┌──────────────────────────────────────────┐
+│ ☰  Archisurance › Layered View ▾   ↶  🔍  ⋯ │  the bar (44 px)
+├──────────────────────────────────────────┤
+│                                          │
+│            ┌──────────┐ ⊕                │  ⊕: connect, or add a connected element
+│            │ Customer │                  │
+│            └──────────┘                  │
+│       [Rename] [Style] [Details] [⋯]     │  the action bar of the selection
+│                                          │
+│                                  ⚠ 3  ⤢  │  the Validator's count, fit
+└──────────────────────────────────────────┘
+```
+
+- **The bar:**
+  - `☰` opens the library: the models, with new, import, and from a template.
+  - The model's and the view's names open the view picker: a search over the views, the recent views, and `New view`; a view's own menu renames, duplicates, or deletes it, or shows its properties.
+  - `↶` undoes. Redo is next to it on wider screens and in `⋯` on a phone; after each edit a short message offers "Undo". A small indicator shows that an edit is being saved, and short messages tell of a refused or conflicting edit, as the classic shell's messages do.
+  - `🔍` opens the search over the whole model (section 2.6).
+  - `⋯` holds the rest: redo, Find/Replace, the Validator, the model's properties and managers, images, import and export, templates, access, the switch to the classic shell, the account, and the administration.
+- **The canvas** fills the rest of the screen, under the safe areas of the device.
+- **The action bar** shows three or four actions of the selection and `⋯`. On a phone it is docked at the bottom edge, in reach of the thumb; on wider screens it floats next to the selection and stays on the screen.
+- **The details sheet** shows what is selected: its properties, documentation, relations, and the views it is in. On a phone it comes up from the bottom in three heights (the name and type, half, full); on a wide screen it is a panel on the right that collapses.
+- **Widths:** compact below 600 px (a phone upright), medium from 600 px (a phone on its side, a tablet), and expanded from 1024 px (a tablet on its side, a PC). Only the places of the action bar, the details sheet, and the picker change with the width; the functions do not.
+
+### 2.3 Gestures
+
+| Action | Touch | Mouse and keyboard |
+| --- | --- | --- |
+| Select | tap | click |
+| Move the view | drag on an empty spot, or on an object that is not selected; or with two fingers | drag with the middle button or with the space bar held, as in the classic shell |
+| Zoom | pinch | the wheel, as in the classic shell |
+| Move an object | drag a selected object | drag |
+| Resize | drag a handle of the selection | drag a handle |
+| Add | double tap on an empty spot | double click on an empty spot, or Shift+A |
+| Rename | double tap on an object | double click, or F2 |
+| Context menu | long press, or `⋯` in the action bar | right click |
+| Connect | drag `⊕` onto another object, or tap `⊕` | the same |
+| Select several | `Select` in the context menu: then taps add and remove, and a drag on an empty spot draws a marquee | Shift and click, or a marquee on an empty spot |
+
+- **Only a selected object moves on touch** (the user's decision): a drag that starts on an object that is not selected moves the view. No edit mode is needed, and moving the view on a phone does not move objects by accident. With a mouse, a press on an object selects it and a drag moves it, as in the classic shell.
+- **A long press** is 500 ms without moving more than 10 px; **a double tap** is two taps within 300 ms and 30 px. Both are the agent's choices and may be tuned in the slice.
+- **A pen** works as a finger.
+
+### 2.4 The picker
+
+The picker adds objects to the view. It opens from a double tap or double click on an empty spot, `Add…` in the context menu of the canvas, Shift+A, and the `⊕` of a selected object.
+
+```text
+┌ Add to view ─────────────────────────────┐
+│ 🔍 crm                                   │
+│ [All] [Business] [Application] [Tech] …  │  the layers, in their colours
+│ In this model                            │
+│  ▣ CRM System    Application Component ✓ │  ✓: already in this view
+│  ▣ CRM Service   Application Service     │
+│ New                                      │
+│  + "crm" as Application Component        │
+│  + "crm" as Application Service          │
+│  + "crm" as Business Actor            ⌄  │
+│  + Note · Group · Junction · Legend      │
+└──────────────────────────────────────────┘
+```
+
+- **"In this model"** filters the model tree that the shell already holds, with the tree filter of `packages/editing`, so typing makes no request. It lists the elements, and on request the relationships and the views, as the tree can drop all three. Choosing an element adds a reference to it where the picker was opened, with its connections to what the view holds, as a drop from the tree does (`tree-drop.ts`); "Add without connections" in the result's menu is the drop with Ctrl. A relationship brings its ends, and a view becomes a reference to it, as their drops do.
+- **"New"** lists the types that the view's viewpoint allows, in the palette's order, as Quick Add does (`quickAddEntries`, `quickAddMatch`), the model's specializations, as the palette has them, and the view's own objects (Note, Group, Junction, Legend). Choosing one creates the element with the typed text as its name in one step. With an empty field, the types used last in this browser come first.
+- **Placed in another object,** the new object is nested, and ARM asks for the relationship as in the classic shell.
+- **From `⊕`, the target comes first, then the relationship** (the user's decision). The list holds only the elements and types for which the rules allow a relationship from the source. After the choice, the valid relationships appear as buttons with the magic connector's phrases, forward and in reverse ("Serves", "Served by"); when only one is valid, nothing is asked. From a note or a group, `⊕` draws a plain connection. When a relationship of that type already exists between the two, the choice of the classic shell's New Connection dialog follows (reuse it, or create a new one). Dragging `⊕` onto an object already in the view asks for the relationship only.
+- **On a phone** the picker is a sheet of the full height with the keyboard open; on a wide screen it is a popover at the pointer, as Quick Add is now.
+
+### 2.5 Context menus and the action bar
+
+The action bar shows the first actions of the menu; `⋯`, a long press, or a right click shows all of them. The menus have the classic shell's entries, ordered by use.
+
+| Target | Action bar | The rest of the menu |
+| --- | --- | --- |
+| Empty canvas | (none) | Add…, Paste, Select, Select All, Fit, Zoom, the view's properties, Connection Router, Export View As Image, Grid and snapping |
+| Element | Rename, Style, Details | Connect, Cut, Copy, Delete from View, Delete from View (keep children), Delete from Model, Show in Model, Select Objects of Same Type, Generate View For…, Order, Default Size, Reset Image Aspect Ratio, Copy Style, Paste Style |
+| Note, Group, Legend, view reference | Edit text or open, Style, Details | Cut, Copy, Delete, Delete (keep children), Order, Default Size, Reset Image Aspect Ratio, Copy Style, Paste Style |
+| Connection | Style, Details | Connect, Invert Connection Direction, Delete Bendpoints, Delete from View, Delete from Model, Show in Model |
+| Several objects | Align, Style, Delete | Match Width, Match Height, Match Size, Default Size, Order, Cut, Copy, Delete from Model |
+
+On touch, the menu is a list of large rows anchored at the finger, or a sheet on a phone; with a mouse, it is an ordinary context menu.
+
+### 2.6 The model without a view
+
+- **`🔍` opens the search over the model:** a field with the filters of the classic shell's tree search (name, documentation, property values, types, specializations, views, match case, regular expressions), on the `search` route. `New element` creates an element in its folder without a view.
+- **`Browse`** in the same sheet shows the model tree's folders, for what only folders do: new folder, rename, move, duplicate, and delete.
+- **Choosing a result opens its details sheet:** its properties (editable, as the classic shell's properties panel), its relations, and the views it is in, with "Add to current view", "Open view", "Generate View For…", and "Delete from Model" with the impact that the classic shell shows.
+
+### 2.7 Every function of the classic shell
+
+The touch shell is complete when every row has its place (the user's requirement). The last workset checks the list (T11).
+
+| Area | The classic shell | The touch shell | Workset |
+| --- | --- | --- | --- |
+| Sign-in | The session check, the password, the mailed code, single sign-on with the password as the way around it, the messages on return, an ended session that keeps the route, the forced password change | The same screen for both shells, checked on a phone | T10 |
+| Account | The user menu: the way of signing in, Users… for admins, Change or Set Password, Sign Out Everywhere, Sign Out | `⋯` → the account | T10 |
+| Library | The list of models with the role; Open | `☰` | T2 |
+| Library | New Empty Model, New Model From Template, Import file… with the import report and its problems, Export per model, Delete, Access…, Give Myself Access, the notices after losing a model | `☰`, a model's own menu | T9, T10 |
+| Library | The system status of the app-api and HealthyData | `☰`, below the list | T9 |
+| Workbench | Undo and Redo with the command's name, "Saving…", the messages of refused and conflicting edits, a reader's message | `↶`, redo, the bar's indicator, short messages | T2, T3 |
+| Workbench | The docked panels, their rearranging, Reset layout | None: sheets and menus instead (section 2.1); the touch shell has no layout to reset | – |
+| Workbench | Several views open as tabs | One view at a time; the view picker's recent views switch between them | T2 |
+| Workbench | A link to a view opens it; losing access sends back to the library; the reader's workbench | The same routes and behaviour | T2 |
+| Model tree | The folders, concepts in italics when no view uses them, greyed outside the view's viewpoint | `🔍` → `Browse`, with the same marks | T5 |
+| Model tree | Select, open a view, Link to Editor | Open from `Browse` or the view picker; Show in Model instead of the link | T2, T5 |
+| Model tree | The search filter with its options (name, documentation, property values and keys, specializations, types, views, all folders, match case, regular expressions) | `🔍` | T5 |
+| Model tree | New ▸: a folder, an ArchiMate view, a sketch view, the layer's element types and specializations | New folder in `Browse`; `New element`; `New view` in the view picker | T5, T6 |
+| Model tree | Cut and Paste into a folder, a drag onto a folder, Delete with what it takes along, Duplicate, Rename, Expand and Collapse all | `Browse` and the details sheet | T5 |
+| Model tree | A drag into a view, with Ctrl without the element's connections, and ARM | The picker's "In this model", and "Add without connections" in a result's menu | T3 |
+| Model tree | Generate View For…, Validate Model, Find/Replace, the managers, Import ▸, Export ▸, Save As Template, Properties | The details sheet and `⋯` | T5, T8, T9 |
+| Properties | Model: name, purpose, properties; ARM settings; default colours and figures per class | `⋯` → the model's properties | T5, T8 |
+| Properties | Folder: name, documentation, properties, the label expression of its contents | The details sheet | T5 |
+| Properties | Concept: name, documentation in Markdown, specialization with its manager, access type, directed, strength, junction type; properties; model relations and the views it is in | The details sheet | T2 (read), T5 |
+| Properties | View: name, documentation, viewpoint, properties, connection router | The view's properties | T6 |
+| Properties | A component's appearance (fill, gradient, opacity, border, line colour, width, opacity, and style, icon colour, text alignment and position, font, a connection's label and arrows, a junction's arrowheads), label expression, alternate figure, image (icon, source, choice, removal, position), legend settings, a note's content | `Style`, the details sheet | T6, T7 |
+| Properties | The table of properties: new, new multiple, remove, manage, rename and reorder rows, sort, suggestions, links | The details sheet | T5 |
+| View editor | Zoom in, out, 100 %, fit; the wheel | Pinch, the wheel, `⤢`, Zoom in the canvas's menu | T1, T2 |
+| View editor | The palette: Select, Marquee, Format Painter; the relationship types, Junction, Magic Connector; Note, Group, Legend, Connection; specializations; the layers' elements | The picker, `⊕`, `Select`, Copy Style and Paste Style | T3, T4, T6, T7 |
+| View editor | Creating by a tool with a click or a drawn size, then renaming in place; Quick Add | The picker, then renaming in place; the handles for the size | T3 |
+| View editor | Selecting, adding to it with Ctrl or Shift, the primary selection, the marquee, Select All, the view itself in Properties | Tap, `Select`, Select All, a tap on an empty spot for the view's details | T2, T3 |
+| View editor | Moving the selection with its children, resizing, the grid, the guides, nudging by the arrows, panning by space or the middle button | A drag of the selection, the handles, the arrows with a keyboard, the gestures of section 2.3 | T1, T3 |
+| View editor | Renaming in place; a double click that opens a view reference or the properties | A double tap; `Details`; a view reference's `Open` | T3, T6 |
+| View editor | Relationships by a tool, valid targets highlighted, the New Connection choice; the magic connector both ways, with Ctrl for elements first | `⊕`, the target first (section 2.4) | T4 |
+| View editor | Bendpoints added, moved, removed, without snapping by Alt; reconnecting an end with the warning | Handles on a selected connection | T4 |
+| View editor | ARM when nesting, for one or several children, the hidden relationships' connections | The same dialog as a sheet | T3 |
+| View editor | Cut, Copy, Paste at the pressed point, Paste Special, Copy As Image | The menus | T7 |
+| View editor | Delete from View, keeping the children, Delete from Model, Delete Bendpoints, Invert Connection Direction | The menus | T3, T4 |
+| View editor | Select in Model Tree, Select Objects of Same Type, Generate View For… | Show in Model, the menus | T5, T7 |
+| View editor | Order, Snap to Grid, Grid Visible, Snap to Alignment Guides, Align, Match, Default Size, Reset Image Aspect Ratio, Connection Router | The menus | T6, T7 |
+| View editor | Export as SVG or PNG at 100 % or 200 % | Export View As Image | T6 |
+| View editor | The Outline: the view in small, panning by its rectangle | Pinch and `⤢` | T2 |
+| Find/Replace | Find, Find All, Replace, Replace All, the history, direction, case, whole word, folders, relations | `⋯` → Find/Replace, on the view or the model | T8 |
+| Generate View | The name, the viewpoints that allow the elements, all connections | From the details sheet and the menus | T5 |
+| Validator | Validate, the issues by category with their columns and sorting, the explanation, Reveal Object, the rules to check, the state of the last run | The count on the canvas, the sheet of issues, the explanation in it | T8 |
+| Hints | The hint of the selected class or viewpoint, or of an issue | "About this type" in the details sheet; the explanation in the Validator's sheet | T8 |
+| Managers | The Properties Manager: rename and delete keys, the use count | `⋯` and the details sheet | T8 |
+| Managers | The Specializations Manager: new, rename, restrict to a type, delete, image | `⋯` and the details sheet | T8 |
+| Images | The gallery of this model's and other models' images, an image from a file, deleting an unused image, dropping a file on the preview | The image choice of `Style` and the managers; a file chosen by the device's picker | T7, T8 |
+| Exchange | The Open Exchange export with its options and metadata, the CSV export with its options | A model's menu in `☰`, and `⋯` | T9 |
+| Exchange | Another model into the model, with its options and the status log; CSV into the model | `⋯` → Import | T9 |
+| Templates | New from a template in the gallery, from a file, Manage (add, remove, rename, describe, download), Save As Template with thumbnails | `☰` and `⋯` | T9 |
+| Access | The grants of a model: change a role, remove one, give one to a found user; the last owner kept | A model's menu in `☰`, and `⋯` | T10 |
+| Administration | The users with deleted ones shown on request, New User with its password choices, Clean Up Grants, Edit, Set Password, Identities, End Sessions, Delete with the takeover, the sign-in attempts to link | `⋯` → Users, for admins | T10 |
+| Live updates | Another tab's or user's edits read through the event stream, a reconnecting stream, reads on a return to the window, a view frozen while its outcome is unknown, a deleted view closed | The same, shared | T2 |
+| Keyboard | The classic shell's shortcuts | The same, where the function exists, with each function's workset | T2 to T10 |
+| Theme | Light and dark from the system | The same | T2 |
+
+### 2.8 Two shells in one web app (A1)
+
+- **The origin:** the touch shell is served by the web's nginx on the web's origin, as part of the same build. It shares the session cookie (`HttpOnly`, `SameSite=Strict`, [ADR-0016](adr/0016-end-user-authentication-and-https.md)), so one sign-in serves both shells, no script holds a token, and the app-api's check of `Origin` holds as it does. No DNS name, certificate, port, or proxy rule is added, and the app-api's CORS setting stays empty.
+- **The layout:** the touch shell is `apps/web/src/touch/`. The classic shell stays where it is. What both use is shared: the session, the access answers, the read models, the event stream, the editing state, the routes, the texts, and the downloads. Logic that the touch shell needs and that lives in a classic component moves to a shared module, or to `packages/editing` when it is framework-independent, in the workset that first needs it, without a change of behaviour.
+- **The boundary:** rules of dependency-cruiser keep `src/touch/` from importing the classic shell's components (`workbench/`, `library/`, `admin/`, the dialogs) and the classic shell from importing `src/touch/`. Each shell loads lazily, so a browser downloads only the shell it shows; `dockview` and `headless-tree` stay with the classic shell.
+- **The routes are the same** for both shells, so a link to a model or a view opens in whichever shell the browser shows.
+- **The switch:** `⋯` → `Classic interface` in the touch shell, and `Touch interface` in the classic shell's user menu, which every screen of it has. The switch keeps the route (the model and the view), the selection in the open view, the command stack of the open model (undo and redo), the read models already read, the event stream, and the session. For that, `EditingProvider` moves from the workbench to a provider per open model above both shells, and the selection is handed over on the switch. The classic shell's panel layout is kept per browser as it is now.
+- **The first choice:** the shell is remembered per browser. Until the iteration is complete, a browser starts in the classic shell, and the switch names the touch shell as a preview. From T11 on, a browser whose only pointer is coarse (`(pointer: coarse)` without `(any-pointer: fine)`) starts in the touch shell.
+- **The sign-in** comes before either shell and stays one screen for both; T10 checks it on a phone.
+
+### 2.9 Touch in the diagram engine
+
+The engine stays framework-independent and gets the gestures itself, so that both shells have them:
+
+- several pointers at once: a pinch zooms around the centre of the fingers, and two fingers move the view;
+- the long press and the double tap of section 2.3, as events of the engine, beside `dblclick` for the mouse;
+- the type of pointer per gesture: on touch and pen, handles and hit areas of at least 44 CSS pixels, a wider hit area for connections, and the corners only on a figure that is too small on the screen for eight handles;
+- the `⊕` handle of a selected element or connection, at a fixed size on the screen, with its drag and its tap as gestures of the engine;
+- what a drag on an object that is not selected does, as an option of the shell: the touch shell moves the view, the classic shell keeps its behaviour.
+
+The classic shell turns on the pinch and the two fingers, which take nothing away from its mouse gestures; the rest of its behaviour stays as it is.
+
+### 2.10 Framework and dependencies
+
+- **React 19, Vite, TypeScript, TanStack Query, and i18next on `packages/texts`,** as the web app has them: the shells share the data layer, the tests, and the build, which A1 needs.
+- **React Aria Components** (Apache-2.0) for the touch shell's controls: its presses treat touch, mouse, pen, and keyboard alike, with a long press, and it gives accessible menus, popovers, dialogs, and the combo box of the picker, with the focus, the virtual keyboard, and scrolling handled on a phone. It is already the choice of [technology-choices.md](technology-choices.md) for accessible primitives; this is its first use. It is the only new dependency.
+- **`@tanstack/react-virtual`,** already a dependency, for long lists: the picker, the search, and the folders.
+- **The canvas** is `packages/diagram`, and editing goes through `packages/editing`, as in the classic shell.
+- **Weighed and dropped:** Svelte 5 and SolidJS, lighter, but a second framework cannot share the data layer, so A1 and the live switch would not be possible; a native app (React Native, Capacitor), which is no web interface and not asked for.
+
+### 2.11 Screens, keyboard, and accessibility
+
+- The bar, the sheets, and the action bar keep out of the device's safe areas (`env(safe-area-inset-*)`), and a sheet with a field stays above the virtual keyboard (the Visual Viewport API).
+- The canvas takes the browser's gestures (`touch-action: none`, `overscroll-behavior: none`), so a pinch on the view zooms the view and not the page; the rest of the page keeps the browser's zoom.
+- Every control has a label and is reached by the keyboard; React Aria manages the focus of menus, sheets, and dialogs. Targets of 44 px meet WCAG 2.2's target size; the shell is built towards iteration 22's WCAG 2.2 AA.
+- The texts are English ([ADR-0013](adr/0013-ui-language.md)); the touch shell's own texts go into `packages/texts` under `touch`.
+
+### 2.12 Archi as the reference
+
+The functions stay Archi's, as the classic shell implements them; the touch shell reuses that logic and ports nothing new. The presentation is rebuilt and improved for touch (`docs/archi-analysis.md`, §2: the workbench). Deliberate deviations from Archi, with their reasons:
+
+- **No palette and no dockable panels:** the view gets the screen (the user's requirement); the picker, the menus, and the sheets take their functions.
+- **The picker finds existing elements too,** where Archi's Quick Add (`NewElementHandler`) creates new elements only and existing ones come by a drag from the model tree: one place to add, without a tree on the screen.
+- **The magic connector always asks for the target first, then for the relationship.** Archi's `MagicConnectionCreationTool` asks for the relationship first when the target is new, unless its preference puts the elements first (`MAGIC_CONNECTOR_POLARITY`) or Ctrl is held; the touch shell fixes the order with the elements first, which is the user's decision, as "what do I connect to" reads more naturally on touch, and one searchable list holds existing and new targets.
+- **A double tap or double click on an empty spot opens the picker:** a WebArchi addition (the user's requirement).
+
+### 2.13 Tests and measurements
+
+- **Unit tests** (Vitest): the engine's gestures from sequences of pointer events (pinch, two fingers, long press, double tap, the drag rule, `⊕`); the picker's merge of existing elements and types; the switch and what it keeps; the dependency rules.
+- **GUI tests** (Playwright, Chromium): the touch shell's flows in three projects, a phone, a tablet, and a PC with touch, with taps by touch and pinches and long presses through Chromium's touch input. The classic shell's suite stays as it is.
+- **A WebKit run** of the touch shell's flows, as tablets and phones often run Safari.
+- **A measurement** of a pinch, a move of the view, and a drag on the view of 500 objects with the CPU slowed down four times, against the budget of a frame (16 ms), after [#73](https://github.com/SynArch-NL/WebArchi/issues/73) and [#74](https://github.com/SynArch-NL/WebArchi/issues/74) of the performance plan.
+- **The app-api** keeps its contracts; the integration smoke suite runs when a workset changes one (data-first, development agreements §4).
+- **On real devices,** the user checks each workset on the preview with a tablet and a phone.
+
+## 3. Worksets
+
+One issue per workset, one pull request each, in the milestone "Iteration 23". Each leaves the classic shell as it is, but for what the workset names.
+
+| # | Workset | Contents | Issue |
+| --- | --- | --- | --- |
+| T1 | Touch in the diagram engine | The gestures of section 2.9 in `packages/diagram`, with unit tests from sequences of pointer events; the classic shell turns on the pinch and the two fingers; a GUI flow of a pinch in the classic shell | [#169](https://github.com/SynArch-NL/WebArchi/issues/169) |
+| T2 | The touch shell views models beside the classic shell | The shared provider per open model and the hand-over of the selection; the dependency rules; the switch in both shells, with the classic shell first; the bar, the library's list to open a model, the view picker, the canvas with the touch gestures and fit, the selection, the details sheet to read; readers, a lost grant, and the event stream as in the classic shell; React Aria Components; the GUI projects for a phone, a tablet, and a PC | [#170](https://github.com/SynArch-NL/WebArchi/issues/170) |
+| T3 | Elements are added, moved, resized, renamed, and deleted | The picker of section 2.4 without `⊕`; the double tap, the context menu, and Shift+A; the action bar; moving a selected object, the handles, renaming in place; Delete from View and from Model with the impact; undo and redo; nesting with ARM; selecting several, with the marquee | [#171](https://github.com/SynArch-NL/WebArchi/issues/171) |
+| T4 | Relationships are drawn with `⊕` | `⊕` on elements and connections, the target first and then the relationship, the New Connection choice; dragging `⊕` onto an object in the view; the connection's menu; bendpoints and reconnecting the ends by touch; the magic connector's menus and labels out of the classic component | [#172](https://github.com/SynArch-NL/WebArchi/issues/172) |
+| T5 | The model is searched and edited without a view | The search of section 2.6 with the tree search's filters; `Browse` with the folders' actions; New element without a view; the details sheet editable as the classic properties panel, with the relations and the views of an element; Generate View For… | [#173](https://github.com/SynArch-NL/WebArchi/issues/173) |
+| T6 | Views are created and managed | `New view` with its viewpoint, or a sketch view as the classic shell creates one, and renaming, duplicating, and deleting views from the view picker; the view's properties; Notes, Groups, Junctions, Legends, and view references; Export View As Image | [#174](https://github.com/SynArch-NL/WebArchi/issues/174) |
+| T7 | Objects are formatted, aligned, ordered, copied, and pasted | Style with every formatting section of the classic properties panel; Copy Style and Paste Style for the Format Painter; Align, Match Size, Default Size, and Order; grid and snapping; Select Objects of Same Type; Cut, Copy, Paste, and Paste Special, and Copy As Image | [#175](https://github.com/SynArch-NL/WebArchi/issues/175) |
+| T8 | The model's tools | Find/Replace, the Validator with its count on the canvas, the hints as "About this type", the Properties Manager, the Specializations Manager, images, the model's properties with its appearance defaults and ARM settings | [#176](https://github.com/SynArch-NL/WebArchi/issues/176) |
+| T9 | Models, exchange, and templates | The library complete: new, from a template, delete, and the import report; the imports and exports of `.archimate`, the Exchange Format, and CSV, with their options and the status log; Save As Template and the template manager | [#177](https://github.com/SynArch-NL/WebArchi/issues/177) |
+| T10 | Access, the account, and the administration | Access… with the grants; the account (change the password, sign out, sign out everywhere); the administration of users, their identities and attempts; the sign-in and the forced password change checked on a phone | [#178](https://github.com/SynArch-NL/WebArchi/issues/178) |
+| T11 | Complete, and the first choice on touch | Every row of section 2.7 checked, with a GUI flow or a reason; the coarse pointer chooses the touch shell first; the WebKit run; the measurement of section 2.13; the documents of section 7 | [#179](https://github.com/SynArch-NL/WebArchi/issues/179) |
+
+## 4. Order, dependencies, and what stays green
+
+- **T1 comes first,** as every later workset needs the gestures; T2 then gives the shell, the switch, and the viewer, and the preview carries the touch shell as a preview from then on.
+- **T3 to T10 follow in their order,** each usable on its own through the switch: what the touch shell does not have yet, the classic shell still does, one switch away.
+- **[#74](https://github.com/SynArch-NL/WebArchi/issues/74) (one update per frame during a drag) and [#73](https://github.com/SynArch-NL/WebArchi/issues/73) (a redraw that touches only what changed)** of the performance plan run beside the iteration, #74 before T3; T11's measurement needs both.
+- **T11 closes the iteration:** the list of section 2.7 complete, the first choice by the pointer, and the documents of section 7.
+- Every workset keeps the classic shell's GUI suite, the smoke suite, and `pnpm check` green, and is rolled out to the preview (`AGENTS.md`, "The preview must be current").
+
+## 5. Decisions
+
+| # | Decision | By |
+| --- | --- | --- |
+| 1 | The purpose of section 0: touch first, the view on the whole screen, actions from context menus, one picker, the model without a view, a small bar | the user, 2026-11-22 |
+| 2 | On touch only a selected object moves; dragging an object that is not selected moves the view | the user, 2026-11-22 |
+| 3 | A complete alternative: every function of the classic shell returns | the user, 2026-11-22 |
+| 4 | Beside the classic shell, with a live switch | the user, 2026-11-22 |
+| 5 | The magic connector asks for the target first, then for the relationship | the user, 2026-11-22 |
+| 6 | The web's own origin, both shells in the one web app, each loaded lazily (A1) | the agent's advice, approved by the user, 2026-11-22 |
+| 7 | React 19, Vite, TanStack Query, i18next on `packages/texts`, and React Aria Components; the gestures in `packages/diagram`; editing through `packages/editing` | the agent's choice, approved by the user, 2026-11-22 |
+| 8 | The next iteration, numbered 23 | the user, 2026-11-22 |
+| 9 | The switch keeps the route, the selection, the command stack, the read models, the event stream, and the session | the agent |
+| 10 | The shell is remembered per browser, not per user; the classic shell is the first choice until T11, after it the coarse pointer decides | the agent |
+| 11 | The sign-in stays one screen for both shells | the agent |
+| 12 | A long press of 500 ms within 10 px, a double tap within 300 ms and 30 px, targets of 44 px | the agent |
+| 13 | No new app-api contract is planned; a workset that needs one follows data-first | the agent |
+
+## 6. Risks
+
+- **The size.** A complete alternative is ten pull requests after T1, and the classic shell keeps growing beside it. The live switch keeps every workset useful on its own, and T11's list holds the end state.
+- **The browsers' own gestures** (the page's zoom, swiping back from the edge, pull to refresh) can take a gesture from the canvas, on Safari most of all. `touch-action` and `overscroll-behavior` cover most of it; the WebKit run and the checks on real devices show the rest.
+- **Large views on a phone or tablet** are slow while #73 and #74 are open; T11's measurement shows it.
+- **Two shells grow apart, or copy each other's code.** The shared modules and the dependency rules hold the line; logic moves out of a classic component when the touch shell needs it, not later.
+- **The GUI suite takes longer** with three touch projects; the touch flows stay few and broad, and the measurement of each workset says how long they take.
+- **Multi-touch in CI** is available through Chromium only; WebKit gets taps, and the user's devices check the rest.
+- **Fields on a phone** under the virtual keyboard, and sheets on a small screen, need care in every workset; the phone project of the GUI tests covers them.
+
+## 7. Documents that change with the iteration
+
+- `docs/development-agreements.md`: §2 and §5, the two shells and the layout of the web app (T2).
+- `docs/testing.md`: the touch projects of the GUI suite, the WebKit run, and the measurement (T2, T11).
+- `README.md`: the layout (T2) and the roadmap (T11).
+- `docs/archi-analysis.md`: §2, the workbench as two shells (T11).
+- `docs/technology-choices.md`: React Aria Components in use (T2).
+- This plan: the result of each workset.
+
+## 8. Out of scope, deliberately
+
+- A native app, an offline mode, and an installable web app: the last needs a name and an icon, which wait for the product name ([#81](https://github.com/SynArch-NL/WebArchi/issues/81)).
+- Changes to the classic shell beyond the engine's pinch and two fingers, the switch, and the moves of shared logic.
+- Functions that the classic shell does not have either, such as the Visualiser and the Navigator (iteration 18) and the editing of Sketch and Canvas views (iteration 19, [#86](https://github.com/SynArch-NL/WebArchi/issues/86)); they come to both shells with their iterations.
+- A second language of the interface (iteration 22).
