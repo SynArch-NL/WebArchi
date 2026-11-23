@@ -75,9 +75,14 @@ export function isDoubleTap(previous: Tap | undefined, next: Tap): boolean {
   );
 }
 
+/** Whether a pointer moved further than `slop` pixels from where it was pressed. */
+export function beyond(press: Point, at: Point, slop: number): boolean {
+  return Math.hypot(at.x - press.x, at.y - press.y) > slop;
+}
+
 /** Whether a finger or pen moved no further than a tap allows. */
 export function withinTap(from: Point, to: Point): boolean {
-  return Math.hypot(to.x - from.x, to.y - from.y) <= TAP_TOLERANCE;
+  return !beyond(from, to, TAP_TOLERANCE);
 }
 
 const CORNERS: readonly ResizeDirection[] = ['nw', 'ne', 'se', 'sw'];

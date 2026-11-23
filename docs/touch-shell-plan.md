@@ -203,7 +203,7 @@ The engine stays framework-independent and gets the gestures itself, so that bot
 
 - several pointers at once: a pinch zooms around the centre of the fingers, and two fingers move the view;
 - the long press and the double tap of section 2.3, as events of the engine, beside `dblclick` for the mouse;
-- the type of pointer per gesture: on touch and pen, handles and hit areas of at least 44 CSS pixels, which reach inside an object no further than a mouse's handles do, so that a small figure can still be dragged; a wider hit area for connections; and the corners only on a figure that is too small on the screen for eight handles;
+- large targets: handles drawn larger, and the corners only on a figure that is too small on the screen for eight handles; and by the type of pointer per gesture, on touch and pen, handles and hit areas of at least 44 CSS pixels, which reach inside an object no further than a mouse's handles do, so that a small figure can still be dragged, and a wider hit area for connections;
 - the `⊕` handle of a selected element or connection, at a fixed size on the screen, with its drag and its tap as gestures of the engine;
 - what a drag on an object that is not selected does, as an option of the shell: the touch shell moves the view, the classic shell keeps its behaviour.
 

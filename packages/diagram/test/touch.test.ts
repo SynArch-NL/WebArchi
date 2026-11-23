@@ -22,6 +22,7 @@ import {
   MIN_SCALE,
   connectHandlePosition,
   isDoubleTap,
+  labelBox,
   mountDiagram,
   pinchViewport,
   showsHandle,
@@ -266,7 +267,11 @@ describe('the touch gestures of the engine', () => {
   it('reports a long press with what lies under it, and leaves the rest of it out', () => {
     vi.useFakeTimers();
     const presses: DiagramPress[] = [];
-    const { diagram, changes } = mount({ onLongPress: (press) => presses.push(press) });
+    // With large targets, as the touch shell has them, a finger's jitter starts no drag.
+    const { diagram, changes } = mount({
+      largeTargets: true,
+      onLongPress: (press) => presses.push(press),
+    });
     fire(diagram, 'pointerdown', 560, 60);
     fire(diagram, 'pointermove', 565, 64);
     vi.advanceTimersByTime(LONG_PRESS_MS - 1);
@@ -279,6 +284,19 @@ describe('the touch gestures of the engine', () => {
     fire(diagram, 'pointerup', 640, 120);
     expect(changes).toHaveLength(0);
     expect(diagram.scene().objects[1]?.bounds).toEqual(at(500, 40, 120, 55));
+  });
+
+  it('reports no long press once a drag has started, even within the tolerance of a tap', () => {
+    vi.useFakeTimers();
+    const presses: DiagramPress[] = [];
+    const { diagram, changes } = mount({ onLongPress: (press) => presses.push(press) });
+    // Without large targets a finger's drag starts at once: a small move held still stays a move.
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 566, 60);
+    vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+    fire(diagram, 'pointerup', 566, 60);
+    expect(presses).toHaveLength(0);
+    expect(changes[0]?.objects[1]?.bounds.x).toBe(506);
   });
 
   it('reports no long press after a move beyond a tap, a release, or of a mouse', () => {
@@ -474,6 +492,127 @@ describe('the touch gestures of the engine', () => {
     diagram.setFrozen(false);
     diagram.setTouch({});
     expect(handle()).toBeNull();
+  });
+});
+
+describe('the touch gestures after the review of #181', () => {
+  it('lets a finger reach a handle of the selection that lies nearer than the connect handle', () => {
+    const gestures: ConnectHandleGesture[] = [];
+    const { diagram, changes } = mount(
+      { largeTargets: true, onConnectHandle: (gesture) => gestures.push(gesture) },
+      {
+        connectRules: {
+          canStart: (id) => id === 'c',
+          canConnect: () => false,
+        },
+      },
+    );
+    diagram.select(['c']);
+    const [from, to] = scene.connections[0]?.points ?? [];
+    const middle = {
+      x: ((from?.x ?? 0) + (to?.x ?? 0)) / 2,
+      y: ((from?.y ?? 0) + (to?.y ?? 0)) / 2,
+    };
+    const plus = connectHandlePosition(scene, 'c', 1) ?? { x: 0, y: 0 };
+    // Both lie within a finger's reach of the middle; the creation handle under it is nearer.
+    expect(Math.hypot(plus.x - middle.x, plus.y - middle.y)).toBeLessThan(22);
+    dragWith(diagram, middle, { x: middle.x - 60, y: middle.y });
+    expect(changes[0]?.connections[0]?.bendpoints).toHaveLength(1);
+    expect(gestures).toHaveLength(0);
+    diagram.update(scene);
+    diagram.select(['c']);
+    tap(diagram, plus.x, plus.y);
+    expect(gestures).toEqual([{ kind: 'tap', sourceId: 'c' }]);
+  });
+
+  it('forgets a finger whose capture was lost without its release', () => {
+    const { diagram, changes } = mount({ pinch: true });
+    fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
+    diagram.svg.dispatchEvent(
+      new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1, pointerType: 'touch' }),
+    );
+    // The next finger is alone: it drags, and does not pinch with the lost one.
+    fire(diagram, 'pointerdown', 560, 60, 'touch', 2);
+    fire(diagram, 'pointermove', 600, 60, 'touch', 2);
+    fire(diagram, 'pointerup', 600, 60, 'touch', 2);
+    expect(diagram.viewport().k).toBe(1);
+    expect(changes[0]?.objects[1]?.bounds.x).toBe(540);
+  });
+
+  it("leaves the label's edit to a shell that takes a finger's double tap", () => {
+    const edits: DiagramTarget[] = [];
+    const taps: DiagramPress[] = [];
+    const { diagram } = mount(
+      { onDoubleTap: (press) => taps.push(press) },
+      { onEdit: (target) => edits.push(target) },
+    );
+    const role = scene.objects[1];
+    const box = role === undefined ? at(0, 0, 0, 0) : labelBox(scene, role);
+    const label = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    tap(diagram, label.x, label.y);
+    tap(diagram, label.x, label.y);
+    expect(taps.map((press) => press.target)).toEqual([{ id: 'r', kind: 'object' }]);
+    expect(edits).toHaveLength(0);
+    // A mouse's click on the label of the selected role edits it, as before.
+    tap(diagram, label.x, label.y, 'mouse');
+    expect(edits).toEqual([{ id: 'r', kind: 'object' }]);
+  });
+
+  it('undoes what the first finger selected when a pinch takes its place', () => {
+    const { diagram } = mount({ pinch: true });
+    diagram.select(['s']);
+    fire(diagram, 'pointerdown', 560, 60, 'touch', 1);
+    expect(diagram.selection().ids).toEqual(['r']);
+    fire(diagram, 'pointerdown', 700, 500, 'touch', 2);
+    expect(diagram.selection().ids).toEqual(['s']);
+    fire(diagram, 'pointerup', 560, 60, 'touch', 1);
+    fire(diagram, 'pointerup', 700, 500, 'touch', 2);
+    mounted?.destroy();
+    const selected: (DiagramTarget | undefined)[] = [];
+    const reader = mount({ pinch: true }, { readOnly: true, onSelect: (t) => selected.push(t) });
+    reader.diagram.select(['s']);
+    fire(reader.diagram, 'pointerdown', 560, 60, 'touch', 1);
+    fire(reader.diagram, 'pointerdown', 700, 500, 'touch', 2);
+    expect(selected).toEqual([
+      { id: 'r', kind: 'object' },
+      { id: 's', kind: 'object' },
+    ]);
+  });
+
+  it('takes a new gesture of a pointer after its long press and a pinch', () => {
+    vi.useFakeTimers();
+    const presses: DiagramPress[] = [];
+    const { diagram, changes } = mount({
+      pinch: true,
+      largeTargets: true,
+      onLongPress: (press) => presses.push(press),
+    });
+    fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(presses).toHaveLength(1);
+    fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
+    fire(diagram, 'pointerup', 700, 500, 'touch', 1);
+    fire(diagram, 'pointerup', 800, 500, 'touch', 2);
+    dragWith(diagram, { x: 560, y: 60 }, { x: 600, y: 60 });
+    expect(changes[0]?.objects[1]?.bounds.x).toBe(540);
+  });
+
+  it('decides a press on the connect handle by what is drawn', () => {
+    let starts = true;
+    const gestures: ConnectHandleGesture[] = [];
+    const touch = { onConnectHandle: (gesture: ConnectHandleGesture) => gestures.push(gesture) };
+    const { diagram, selectionLayer } = mount(touch, {
+      connectRules: { canStart: (id) => starts && id === 's', canConnect: () => false },
+    });
+    diagram.select(['s']);
+    const plus = connectHandlePosition(scene, 's', 1) ?? { x: 0, y: 0 };
+    starts = false;
+    tap(diagram, plus.x, plus.y, 'mouse');
+    expect(gestures).toEqual([{ kind: 'tap', sourceId: 's' }]);
+    diagram.setTouch(touch);
+    expect(selectionLayer?.querySelector('[data-connect-handle]')).toBeNull();
+    tap(diagram, plus.x, plus.y, 'mouse');
+    expect(gestures).toHaveLength(1);
   });
 });
 
