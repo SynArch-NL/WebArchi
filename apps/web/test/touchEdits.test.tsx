@@ -457,6 +457,33 @@ describe("the touch shell's edits", () => {
     }
   });
 
+  it('keeps the message after an edit when the view is left within its time', async () => {
+    withRole('editor');
+    server.use(
+      http.post('*/api/models/:modelId/operations', () =>
+        HttpResponse.json({
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [{ target: { kind: 'view', id: LAYERED }, version: 'v2' }],
+          inverse: { type: 'restore', snapshot: 'the deleted figure' },
+        }),
+      ),
+    );
+    const svg = await showLayered();
+    rightClick(svg, onFigure(svg, 'Client'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete from View' }));
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeTruthy();
+    // The open model's message outlives the view, here to the screen without one, whose picker
+    // opens over it.
+    act(() => {
+      window.location.hash = `#/models/${MODEL}`;
+    });
+    expect(await screen.findByRole('dialog', { name: 'Views' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Undo', hidden: true })).toBeTruthy();
+  });
+
   it('keeps the bar beside the details panel from 1024 px', async () => {
     withRole('editor');
     const svg = await showLayered();

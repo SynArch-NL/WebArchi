@@ -46,7 +46,6 @@ import { cls } from './classes.ts';
 import { useCompact, useExpanded } from './compact.ts';
 import { DetailsSheet } from './DetailsSheet.tsx';
 import { PointMenu, type MenuEntry } from './PointMenu.tsx';
-import { UndoOffer } from './TouchHistory.tsx';
 import styles from './Touch.module.css';
 
 const sameIds = (a: readonly string[], b: readonly string[]) =>
@@ -126,6 +125,8 @@ export function TouchView({
   canEdit,
   selection,
   onSelect,
+  detailsOpen,
+  onDetailsOpenChange,
 }: {
   modelId: string;
   viewId: string;
@@ -134,6 +135,12 @@ export function TouchView({
   /** The components selected in the view. */
   selection: readonly string[];
   onSelect: (selection: readonly string[]) => void;
+  /**
+   * Whether the details sheet is expanded: the open model's, which also places the message after
+   * an edit, which outlives a view (#186).
+   */
+  detailsOpen: boolean;
+  onDetailsOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
   const editing = useEditing();
@@ -166,7 +173,7 @@ export function TouchView({
   const [picking, setPicking] = useState<PickAt | undefined>(undefined);
   const [menu, setMenu] = useState<OpenMenu | undefined>(undefined);
   const [several, setSeveral] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const setDetailsOpen = onDetailsOpenChange;
   /** The sheet's button, which takes the focus when `Details` of a bar or menu expands it. */
   const sheetToggle = useRef<HTMLButtonElement>(null);
   // The expanded sheet, shown once the view is read (#186): below 1024 pixels it rises from the
@@ -755,8 +762,6 @@ export function TouchView({
           </button>
         )}
       </section>
-      {/* The message after an edit, which gives way to the covering sheet and waits meanwhile. */}
-      <UndoOffer hidden={sheetCovers} beside={sheetBeside} />
       <PointMenu
         at={menu?.client}
         label={
