@@ -1,0 +1,126 @@
+// Which shell the browser shows (ADR-0020): the classic one, or the touch shell, remembered per
+// browser; and what a switch hands over to the other shell, so that the user finds the same view
+// with the same selection there. The open model, with its command stack and event stream, stays
+// above both shells (`OpenModel`), so the switch keeps Undo and the reads already made.
+//
+// Until iteration 23 is complete, a browser starts in the classic shell, and the switch names the
+// touch shell as a preview (touch-shell-plan §2.8).
+
+import { useSyncExternalStore } from 'react';
+
+import { navigate } from '../routing.ts';
+
+export type Shell = 'classic' | 'touch';
+
+const SHELL_KEY = 'webarchi.shell';
+
+/** What a switch hands over: the open model, its view, and the components selected in it. */
+export interface Handover {
+  readonly modelId: string;
+  readonly viewId?: string;
+  readonly selection: readonly string[];
+}
+
+let current: Shell | undefined;
+const listeners = new Set<() => void>();
+/** What the shell on the screen hands over when the user switches, as it registered it. */
+let source: (() => Handover | undefined) | undefined;
+/** What the last switch handed over, until the other shell takes it. */
+let pending: Handover | undefined;
+
+function stored(): Shell {
+  try {
+    return window.localStorage.getItem(SHELL_KEY) === 'touch' ? 'touch' : 'classic';
+  } catch {
+    return 'classic';
+  }
+}
+
+/** The shell that the browser shows. */
+export function currentShell(): Shell {
+  current ??= stored();
+  return current;
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** The shell that the browser shows, which changes with a switch. */
+export function useShell(): Shell {
+  return useSyncExternalStore(subscribe, currentShell);
+}
+
+/**
+ * Registers what the shell on the screen hands over at a switch, while it is there; the returned
+ * function takes it back.
+ */
+export function provideHandover(get: () => Handover | undefined): () => void {
+  source = get;
+  return () => {
+    if (source === get) {
+      source = undefined;
+    }
+  };
+}
+
+/**
+ * Switches to the other shell, remembered for the browser: it hands over the open view and its
+ * selection, puts the view in the route, so that a link and a reload show it too, and shows the
+ * other shell.
+ */
+export function switchShell(next: Shell): void {
+  const handover = source?.();
+  pending = handover;
+  current = next;
+  try {
+    window.localStorage.setItem(SHELL_KEY, next);
+  } catch {
+    // Without storage the choice holds until the page is loaded again.
+  }
+  if (handover?.viewId !== undefined) {
+    navigate({ screen: 'workbench', modelId: handover.modelId, viewId: handover.viewId });
+  }
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+/**
+ * What the last switch handed over for a model, and for a view when one is named, once: the shell
+ * that comes takes it when it shows that view.
+ */
+export function takeHandover(modelId: string, viewId?: string): Handover | undefined {
+  const handover = pending;
+  if (handover?.modelId !== modelId || (viewId !== undefined && handover.viewId !== viewId)) {
+    return undefined;
+  }
+  pending = undefined;
+  return handover;
+}
+
+/**
+ * What the last switch handed over for a model, without taking it: a render, which React may run
+ * more than once or throw away, reads it; the effect that shows its view takes it
+ * (`clearHandover`).
+ */
+export function peekHandover(modelId: string): Handover | undefined {
+  return pending?.modelId === modelId ? pending : undefined;
+}
+
+/** Takes a handover that `peekHandover` gave, once its view shows. */
+export function clearHandover(handover: Handover): void {
+  if (pending === handover) {
+    pending = undefined;
+  }
+}
+
+/** Forgets the shell and the handover, for a test. */
+export function resetShell(): void {
+  current = undefined;
+  source = undefined;
+  pending = undefined;
+}

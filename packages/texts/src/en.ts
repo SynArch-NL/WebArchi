@@ -1374,6 +1374,57 @@ export const en = {
   status: {
     heading: 'System status',
   },
+  // The switch between the classic interface and the touch interface (ADR-0020).
+  shell: {
+    touch: 'Touch Interface (Preview)',
+    classic: 'Classic Interface',
+  },
+  // The touch interface (touch-shell-plan.md).
+  touch: {
+    loading: 'Opening the touch interface…',
+    more: 'More',
+    models: 'Models',
+    library: {
+      loading: 'Reading the models…',
+      failed: 'The models could not be read: {{message}}',
+      empty: 'No models are stored yet.',
+      model: '{{name}}, {{role}}',
+    },
+    views: {
+      choose: 'Choose a View',
+      current: '{{model}}, {{view}}: Choose a View',
+      title: 'Views',
+      search: 'Search the views',
+      recent: 'Recent',
+      all: 'All views',
+      none: 'No view matches.',
+      loading: 'Reading the views…',
+      failed: 'The views could not be read: {{message}}',
+      close: 'Close',
+    },
+    view: {
+      label: 'View {{name}}',
+      loading: 'Reading the view…',
+      failed: 'The view could not be read: {{message}}',
+      fit: 'Fit',
+      opening: 'Opening the model…',
+      modelFailed: 'The model could not be opened: {{message}}',
+    },
+    details: {
+      label: 'Details',
+      show: 'Show the details',
+      hide: 'Hide the details',
+      documentation: 'Documentation',
+      properties: 'Properties',
+      relations: 'Model Relations',
+      views: 'Used in Views',
+      viewpoint: 'Viewpoint',
+      text: 'Text',
+      none: 'None',
+      loading: 'Reading…',
+      failed: 'The details could not be read: {{message}}',
+    },
+  },
 } as const;
 
 /** The shape of a catalogue: every language has the same keys. */

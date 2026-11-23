@@ -1,0 +1,145 @@
+// The touch shell (ADR-0020, issue #170), in the projects of a phone, a tablet, and a PC with
+// touch: a model and a view opened from the picker, the view moved by a finger and pinched by two,
+// an element selected by a tap and read in the details sheet; and, on the PC, the switch between
+// the shells that keeps the view, its selection, and the command stack of the open model.
+
+import { expect, test, type Page } from '@playwright/test';
+
+import {
+  boxOf,
+  DEMO_MODEL,
+  figure,
+  openWorkbench,
+  treeRow,
+  viewCanvas,
+  viewRoot,
+} from '../support.ts';
+
+const LAYERED = '4056';
+
+/** The viewport of the open view, from the transform of its root (d3-zoom's form). */
+async function viewportOf(page: Page) {
+  const value = (await viewRoot(page, LAYERED).getAttribute('transform')) ?? '';
+  const match = /translate\(([^,]+),([^)]+)\) scale\(([^)]+)\)/.exec(value);
+  return match === null
+    ? { x: 0, y: 0, k: 1 }
+    : { x: Number(match[1]), y: Number(match[2]), k: Number(match[3]) };
+}
+
+/** Fingers on the screen through Chromium's touch input, moved in steps from where to where. */
+async function touch(
+  page: Page,
+  fingers: readonly {
+    readonly from: { x: number; y: number };
+    readonly to: { x: number; y: number };
+  }[],
+) {
+  const cdp = await page.context().newCDPSession(page);
+  const at = (step: number) =>
+    fingers.map((finger, index) => ({
+      id: index + 1,
+      x: finger.from.x + ((finger.to.x - finger.from.x) * step) / 6,
+      y: finger.from.y + ((finger.to.y - finger.from.y) * step) / 6,
+    }));
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+  for (let step = 1; step <= 6; step += 1) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(step) });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+test.describe('in the touch shell', () => {
+  test.beforeEach(async ({ page }) => {
+    // The browser remembers the touch shell, as after a switch.
+    await page.addInitScript(() => {
+      window.localStorage.setItem('webarchi.shell', 'touch');
+    });
+  });
+
+  test('opens a view from the picker, moves and pinches it, and reads a tapped element', async ({
+    page,
+  }) => {
+    await page.goto(`/#/models/${DEMO_MODEL}`);
+    const picker = page.getByRole('dialog', { name: 'Views' });
+    await expect(picker).toBeVisible();
+    await picker.getByRole('button', { name: 'Layered View' }).tap();
+    const client = figure(page, LAYERED, 'Client');
+    await expect(client).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Archisurance, Layered View: Choose a View' }),
+    ).toBeVisible();
+
+    // A finger on the background moves the view; it selects nothing.
+    const box = await boxOf(viewCanvas(page, LAYERED));
+    const before = await viewportOf(page);
+    const start = { x: box.x + box.width * 0.5, y: box.y + 16 };
+    await touch(page, [{ from: start, to: { x: start.x - 60, y: start.y + 40 } }]);
+    await expect.poll(async () => (await viewportOf(page)).x).toBeCloseTo(before.x - 60, 0);
+    const moved = await viewportOf(page);
+    expect(moved.y).toBeCloseTo(before.y + 40, 0);
+    expect(moved.k).toBeCloseTo(before.k, 5);
+
+    // Two fingers spread to twice their distance: twice the scale.
+    const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await touch(page, [
+      { from: { x: centre.x - 40, y: centre.y }, to: { x: centre.x - 80, y: centre.y } },
+      { from: { x: centre.x + 40, y: centre.y }, to: { x: centre.x + 80, y: centre.y } },
+    ]);
+    await expect.poll(async () => (await viewportOf(page)).k).toBeCloseTo(moved.k * 2, 2);
+
+    // `⤢` fits the view again, so that the element is on the screen to tap.
+    await page.getByRole('button', { name: 'Fit' }).tap();
+    await expect.poll(async () => (await viewportOf(page)).k).toBeCloseTo(before.k, 2);
+    await client.tap();
+    const sheet = page.getByRole('complementary', { name: 'Details' });
+    await expect(sheet.getByRole('heading', { level: 2 })).toHaveText('Client (Business Actor)');
+    await sheet.getByRole('button', { name: 'Show the details' }).tap();
+    await expect(sheet.getByRole('heading', { name: 'Model Relations' })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Layered View' })).toBeVisible();
+  });
+});
+
+test('switches from the classic shell and back with the view, its selection, and Undo', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'touch-pc', 'The classic shell runs on the PC.');
+  await openWorkbench(page);
+  await treeRow(page, 'Layered View', 3).dblclick();
+  const client = figure(page, LAYERED, 'Client');
+  await expect(client).toBeVisible();
+  const before = await client.getAttribute('transform');
+  // An edit in the classic shell: Client moved by the mouse, and selected.
+  const box = await boxOf(client);
+  const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 60, from.y + 36, { steps: 6 });
+  await page.mouse.up();
+  const undo = page.getByRole('button', { name: 'Undo Move/Resize' });
+  await expect(undo).toBeVisible();
+  const moved = await client.getAttribute('transform');
+  expect(moved).not.toBe(before);
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Client (Business Actor)' }),
+  ).toBeVisible();
+
+  // To the touch shell: the same view, with Client selected and where it was moved.
+  await page.getByRole('button', { name: 'Signed in as Administrator' }).click();
+  await page.getByRole('menuitem', { name: 'Touch Interface (Preview)' }).click();
+  const sheet = page.getByRole('complementary', { name: 'Details' });
+  await expect(sheet.getByRole('heading', { level: 2 })).toHaveText('Client (Business Actor)');
+  await expect(client).toHaveAttribute('transform', moved ?? '');
+  expect(new URL(page.url()).hash).toBe(`#/models/${DEMO_MODEL}/views/${LAYERED}`);
+
+  // And back: the same view and selection, and Undo of the classic shell's move.
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Classic Interface' }).click();
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Client (Business Actor)' }),
+  ).toBeVisible();
+  await expect(page.locator('.dv-default-tab', { hasText: 'Layered View' })).toBeVisible();
+  await expect(undo).toBeVisible();
+  await undo.click();
+  await expect(client).toHaveAttribute('transform', before ?? '');
+});

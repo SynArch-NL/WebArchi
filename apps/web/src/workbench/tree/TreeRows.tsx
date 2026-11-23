@@ -240,14 +240,19 @@ function inTreeOrder(tree: TreeInstance<TreeItem>, ids: readonly string[]): stri
 
 /**
  * Makes the selection of a tree the selection of the workbench, in the order of the tree, every
- * time the tree sets it, once the data of its items is there.
+ * time the tree sets it, once the data of its items is there. With `yieldsAtStart`, the tree's
+ * first selection, of the item in focus at the start (`useTreeState`'s `selectInitial`), yields to
+ * a selection that the workbench has already: the components that a switch from the touch shell
+ * handed over, selected in their view before the tree read its items (ADR-0020).
  */
 export function useSelection(
   tree: TreeInstance<TreeItem>,
   state: TreeState,
   onSelect?: (item: TreeItem) => void,
+  yieldsAtStart = false,
 ): void {
-  const { select } = useWorkbench();
+  const { select, selection: current } = useWorkbench();
+  const yields = yieldsAtStart && current.length > 0;
   const handled = useRef(0);
   const data = inTreeOrder(tree, state.selected).map((id) =>
     tree.getItemInstance(id).getItemData(),
@@ -263,7 +268,11 @@ export function useSelection(
     if (state.serial === handled.current || !complete) {
       return;
     }
+    const atStart = handled.current === 0 && state.serial === 1;
     handled.current = state.serial;
+    if (atStart && yields) {
+      return;
+    }
     select(selection);
     const [first] = data;
     if (first !== undefined) {

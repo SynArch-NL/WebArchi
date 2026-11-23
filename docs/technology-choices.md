@@ -85,7 +85,7 @@ Small helper libraries for an own engine:
 | Build | Vite | Fast, standard, works well on Windows. |
 | Docking layout | `dockview` (MIT) | Panels as in Archi (tree, properties, outline, palette). |
 | Model tree | `headless-tree` or `react-arborist` | Virtualised, for models with thousands of nodes. |
-| Accessible primitives | React Aria Components (Apache-2.0) | Focus and keyboard management for menus, context menus, and dialogs. |
+| Accessible primitives | React Aria Components (Apache-2.0) | Focus and keyboard management for menus, context menus, and dialogs. In use in the touch shell since its T2 ([ADR-0020](adr/0020-touch-shell.md)): presses that treat touch, mouse, pen, and keyboard alike, menus, popovers, dialogs, and search fields; the classic shell keeps its own. |
 | Server state | TanStack Query | Caching and invalidation of read models. |
 | Editor state and undo | An own command stack (adopting the GEF `Command` pattern) on an immutable model; Immer `produceWithPatches` provides inverse patches. | Undo/redo without a database rollback. The app-api operations remain authoritative. |
 | i18n | Lingui or i18next | Archi's `messages.properties` can be converted. |

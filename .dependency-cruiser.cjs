@@ -71,6 +71,22 @@ module.exports = {
       },
     },
     {
+      name: 'touch-shell-not-to-classic-shell',
+      comment:
+        "The touch shell uses the web app's shared modules, never the classic shell's own screens (ADR-0020).",
+      severity: 'error',
+      from: { path: '^apps/web/src/touch/' },
+      to: { path: '^apps/web/src/(workbench|library|admin)/' },
+    },
+    {
+      name: 'classic-shell-not-to-touch-shell',
+      comment:
+        'Only the app loads the touch shell; nothing else of the web app imports it (ADR-0020).',
+      severity: 'error',
+      from: { path: '^apps/web/src/', pathNot: '^apps/web/src/(touch/|App\\.tsx$)' },
+      to: { path: '^apps/web/src/touch/' },
+    },
+    {
       name: 'isomorphic-packages-no-node-builtins',
       comment:
         'core, archimate-io, exchange, model-rdf, notation, and texts run in the browser as well as in Node.',

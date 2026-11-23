@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FIRST_RETRY_MS } from '../src/api/modelEvents.ts';
 import { queryKeys } from '../src/api/queries.ts';
-import { takeLostAccess } from '../src/library/lostAccess.ts';
+import { takeLostAccess } from '../src/model/lostAccess.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { FakeEventSource } from './fakeEventSource.ts';

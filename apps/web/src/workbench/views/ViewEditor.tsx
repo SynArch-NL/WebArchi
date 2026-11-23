@@ -92,7 +92,7 @@ import {
   type ComponentKind,
   type QuickAddEntry,
 } from '@webarchi/core';
-import { textMeasure } from './textMeasure.ts';
+import { timed, useViewScene } from '../../views/viewScene.ts';
 import {
   painterCursor,
   painterSource,
@@ -100,12 +100,7 @@ import {
   setPainterSource,
   usePainterSource,
 } from './formatPainter.ts';
-import {
-  AppApiError,
-  type Operation,
-  type OperationResult,
-  type ViewContent,
-} from '@webarchi/app-api-client';
+import { AppApiError, type Operation, type OperationResult } from '@webarchi/app-api-client';
 import {
   DEFAULT_GRID,
   mountDiagram,
@@ -156,23 +151,17 @@ import {
   type Match,
 } from '@webarchi/editing';
 import {
-  buildScene,
   defaultFillColour,
   defaultSize,
   fontPixels,
   LEGEND_DEFAULT_SIZE,
   objectDefaultSize,
   parseFont,
-  viewImagePaths,
   type Bendpoint,
   type Scene,
-  type SceneConcept,
-  type SceneImage,
   type Bounds,
   type Point,
   type SceneObject,
-  type SceneView,
-  type ViewInput,
 } from '@webarchi/notation';
 import type { DockviewPanelApi, IDockviewPanelProps } from 'dockview-react';
 import {
@@ -189,7 +178,6 @@ import { useTranslation } from 'react-i18next';
 import {
   conceptQuery,
   metamodelQuery,
-  modelQuery,
   queryKeys,
   readAgain,
   readSnapshot,
@@ -197,8 +185,6 @@ import {
   relationsQuery,
   treeQuery,
   uncancelled,
-  viewImagesQuery,
-  viewQuery,
   viewReadStartOf,
 } from '../../api/queries.ts';
 import { invalidateModel, useEditing } from '../../editing/EditingContext.tsx';
@@ -391,24 +377,6 @@ function relativeTo(
   };
 }
 
-type ViewConcept = ViewContent['concepts'][number];
-
-/**
- * A step of opening a view, timed in the browser's performance timeline (User Timing). Only the
- * latest timing of each step is kept, so that the timeline does not grow over a session.
- */
-function timed<T>(name: string, step: () => T): T {
-  const start = performance.now();
-  try {
-    return step();
-  } finally {
-    performance.clearMeasures(name);
-    performance.measure(name, { start, end: performance.now() });
-  }
-}
-
-const NO_IMAGES: ReadonlyMap<string, SceneImage> = new Map();
-
 const textOf = (object: Record<string, unknown>, key: string): string => {
   const value = object[key];
   return typeof value === 'string' ? value : '';
@@ -445,7 +413,12 @@ const keyOf = (selection: readonly { readonly id: string }[]) =>
 export function ViewPanel({ params, api }: IDockviewPanelProps) {
   const values = params as Record<string, unknown>;
   const viewId = typeof values.viewId === 'string' ? values.viewId : '';
-  const select = typeof values.select === 'string' ? values.select : undefined;
+  const select =
+    typeof values.select === 'string'
+      ? values.select
+      : Array.isArray(values.select)
+        ? values.select.filter((each): each is string => typeof each === 'string')
+        : undefined;
   const request = typeof values.request === 'number' ? values.request : 0;
   return <ViewEditor key={viewId} viewId={viewId} select={select} request={request} panel={api} />;
 }
@@ -457,8 +430,11 @@ function ViewEditor({
   panel,
 }: {
   viewId: string;
-  /** The concept to select, for the request that opened the view. */
-  select: string | undefined;
+  /**
+   * The concept or component to select, for the request that opened the view; or the components
+   * that a switch from the touch shell hands over, which become the workbench's selection too.
+   */
+  select: string | readonly string[] | undefined;
   request: number;
   panel: DockviewPanelApi;
 }) {
@@ -469,10 +445,10 @@ function ViewEditor({
   const { modelId, selected, selection, linked } = workbench;
   const { start: startDeleteFromModel, dialog: deleteDialog } = useDelete();
   const generate = useGenerateView();
-  const content = useQuery(viewQuery(modelId, viewId));
+  // The view and its scene, as both shells read and draw them (viewScene.ts).
+  const { content, model, concepts, views, scene } = useViewScene(modelId, viewId);
   // The top-level folders, for the folder of a new element, and the model's specializations.
   const tree = useQuery(treeQuery(modelId));
-  const model = useQuery(modelQuery(modelId));
   const profiles: readonly MenuProfile[] = menuProfiles(modelId, model.data?.profiles);
   /** The new objects to select once the view that holds them is read. */
   const pendingSelect = useRef<readonly string[]>([]);
@@ -796,36 +772,6 @@ function ViewEditor({
   >(undefined);
 
   const view = content.data?.view;
-  const concepts = useMemo(
-    () => new Map<string, ViewConcept>(content.data?.concepts.map((each) => [each.id, each])),
-    [content.data],
-  );
-  const views = useMemo(
-    () =>
-      new Map<string, SceneView>(
-        content.data?.views.map((each) => [each.id, { type: each.type, name: each.name }]),
-      ),
-    [content.data],
-  );
-  const imagePaths = useMemo(
-    () =>
-      content.data === undefined
-        ? []
-        : viewImagePaths(
-            content.data.view as unknown as ViewInput,
-            concepts as ReadonlyMap<string, SceneConcept>,
-          ),
-    [content.data, concepts],
-  );
-  const loadedImages = useQuery({
-    ...viewImagesQuery(modelId, imagePaths),
-    enabled: imagePaths.length > 0,
-  });
-  const images = imagePaths.length === 0 ? NO_IMAGES : loadedImages.data;
-  // The model's ARM settings decide the nested connections that the view hides; the scene waits
-  // for them, so that a hidden connection does not show for a moment; without them, Archi's defaults.
-  const arm = model.data?.arm ?? (model.isError ? DEFAULT_ARM_SETTINGS : undefined);
-  const fillColours = model.data?.appearance.fillColours;
   /** The model's appearance defaults, which new components get; Archi's until the model is read. */
   const appearance = model.data?.appearance ?? DEFAULT_APPEARANCE_DEFAULTS;
   /** The figure that a new object of an element class gets (DEFAULT_FIGURE_PREFIX). */
@@ -836,27 +782,6 @@ function ViewEditor({
           { eClass: 'DiagramModelArchimateObject', conceptType: elementType },
           appearance,
         ).figure ?? 0);
-  const scene = useMemo(
-    () =>
-      content.data === undefined || images === undefined || arm === undefined
-        ? undefined
-        : timed('webarchi:scene', () =>
-            buildScene(
-              content.data.view as unknown as ViewInput,
-              concepts as ReadonlyMap<string, SceneConcept>,
-              textMeasure(),
-              {
-                images,
-                views,
-                labels: new Map(Object.entries(content.data.labels)),
-                arm,
-                // A legend with the colour scheme User shows the model's colours.
-                ...(fillColours === undefined ? {} : { fillColours }),
-              },
-            ),
-          ),
-    [content.data, concepts, images, views, arm, fillColours],
-  );
   const viewSelection = useMemo<Selected | undefined>(
     () =>
       view === undefined
@@ -2947,10 +2872,16 @@ function ViewEditor({
       return;
     }
     selectedRequest.current = request;
-    const figures = figuresOf(current.scene(), select);
+    const handedOver = typeof select !== 'string';
+    const figures = (handedOver ? select : [select]).flatMap((id) =>
+      figuresOf(current.scene(), id),
+    );
     current.select(figures);
     if (figures[0] !== undefined) {
       current.reveal(figures[0]);
+    }
+    if (handedOver) {
+      apply.current(current.selection());
     }
   }, [scene, select, request]);
 

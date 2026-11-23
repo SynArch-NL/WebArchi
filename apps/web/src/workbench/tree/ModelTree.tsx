@@ -249,7 +249,8 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     selectItems,
     virtualizer,
   });
-  useSelection(tree, state);
+  // The model, selected at the start, yields to a selection that a switch handed over.
+  useSelection(tree, state, undefined, true);
 
   return (
     <>

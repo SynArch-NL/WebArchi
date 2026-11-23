@@ -37,7 +37,7 @@ import { TemplateManagerDialog } from '../templates/TemplateManagerDialog.tsx';
 import { useCreateFromTemplate } from '../templates/templatesApi.ts';
 import { ImportWarningsDialog, ModelErrorDialog } from './ImportReport.tsx';
 import styles from './ModelLibrary.module.css';
-import { takeLostAccess } from './lostAccess.ts';
+import { takeLostAccess } from '../model/lostAccess.ts';
 import { markCreated } from './newModel.ts';
 
 function errorMessage(error: unknown): string {

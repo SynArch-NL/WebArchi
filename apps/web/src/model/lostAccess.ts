@@ -1,4 +1,4 @@
-// A model whose workbench sent the user back to the library because the access to it was lost
+// A model whose shell sent the user back to the library because the access to it was lost
 // (ADR-0016): a grant taken away, a level lowered, or the model deleted. The library says so once,
 // and says that the model was deleted when its event stream told so (ADR-0019).
 

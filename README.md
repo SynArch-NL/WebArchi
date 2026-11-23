@@ -48,7 +48,7 @@ These boundaries are enforced automatically with dependency-cruiser (`pnpm depcr
 ```text
 apps/
   app-api/        Fastify + TypeBox, OpenAPI at /api/docs/openapi.json
-  web/            React + Vite; production via nginx with an /api proxy
+  web/            React + Vite, the classic shell and the touch shell (ADR-0020); production via nginx with an /api proxy
 packages/
   core/           isomorphic ArchiMate metamodel and rules, partly generated from Archi
   archimate-io/   isomorphic .archimate parse and serialize

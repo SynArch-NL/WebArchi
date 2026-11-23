@@ -2,7 +2,8 @@
 // active in the editor area and its diagram, the item that the model tree has to show, opening a
 // view, and whether the tree is linked to the views. The panels read the app-api themselves; this
 // context only says which objects they are about. The editing of the model (its command stack)
-// comes with it, one per model.
+// comes from the open model above both shells (ADR-0020), or with this context where there is none,
+// as in a test of a panel.
 
 import {
   createContext,
@@ -17,7 +18,7 @@ import {
 
 import type { ModelSummary } from '@webarchi/app-api-client';
 
-import { EditingProvider } from '../editing/EditingContext.tsx';
+import { EditingFor } from '../editing/EditingContext.tsx';
 import { createDiagramHub, type DiagramHub } from './diagrams.ts';
 
 /** An object of the model as the tree shows it: enough to read its details. */
@@ -64,11 +65,15 @@ export interface Revealed {
   readonly serial: number;
 }
 
-/** A view to open in the editor area, and the concept or component to select in it. */
+/**
+ * A view to open in the editor area, and the concept or component to select in it; or the
+ * components selected in the touch shell, which a switch hands over and which then become the
+ * workbench's selection too (ADR-0020).
+ */
 export interface OpenView {
   readonly id: string;
   readonly label: string;
-  readonly select?: string;
+  readonly select?: string | readonly string[];
   /** Opens the view behind the active tab, as Archi opens a new view without activating it. */
   readonly inactive?: boolean;
 }
@@ -230,9 +235,9 @@ export function WorkbenchProvider({
   );
   return (
     <WorkbenchContext.Provider value={value}>
-      <EditingProvider key={modelId} modelId={modelId} canEdit={canEdit}>
+      <EditingFor modelId={modelId} canEdit={canEdit}>
         {children}
-      </EditingProvider>
+      </EditingFor>
     </WorkbenchContext.Provider>
   );
 }

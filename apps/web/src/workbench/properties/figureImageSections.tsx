@@ -21,7 +21,7 @@ import { imageUrl } from '../../api/queries.ts';
 import { ImageGalleryDialog } from '../../dialog/ImageGalleryDialog.tsx';
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { imageEdit, type ImageChoice } from '../../editing/imageChoice.ts';
-import { textMeasure } from '../views/textMeasure.ts';
+import { textMeasure } from '../../views/textMeasure.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import { ChoiceControl, MenuButton } from './formatControls.tsx';
 import { everyHas, useFormatEdit, type FormatSelection } from './formatSections.tsx';
