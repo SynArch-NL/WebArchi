@@ -46,40 +46,76 @@ function itemOf(object: ModelObject): TreeNode | undefined {
   };
 }
 
+/** What the sheet hands to the shell. */
+interface SheetActions {
+  readonly modelId: string;
+  readonly canEdit: boolean;
+  /** Whether a view is open, to which an element can be added. */
+  readonly viewOpen: boolean;
+  readonly onClose: () => void;
+  /** Shows the sheet of another object, such as a relation. */
+  readonly onChoose: (object: ModelObject) => void;
+  /** A copy made by Duplicate, to show in place of its original's sheet. */
+  readonly onCopied: (original: ModelObject, copy: ModelObject) => void;
+  readonly onAddToView: (object: ModelObject) => void;
+  /** Opens a view, also one just generated. */
+  readonly onOpenView: (viewId: string) => void;
+  /** The views that a delete took along or an undo removed, to leave the one that is open. */
+  readonly onViewsGone: (viewIds: readonly string[]) => void;
+}
+
 export function ObjectSheet({
+  object,
+  ...actions
+}: SheetActions & {
+  /** The object shown; nothing while the sheet is closed. */
+  readonly object: ModelObject | undefined;
+}) {
+  return (
+    <ModalOverlay
+      className={cls('overlay')}
+      isOpen={object !== undefined}
+      isDismissable
+      onOpenChange={(open) => {
+        if (!open) {
+          actions.onClose();
+        }
+      }}
+    >
+      <Modal className={cls('picker')}>
+        <Dialog className={cls('pickerDialog')}>
+          {object === undefined ? null : (
+            // The questions and Move To… belong to the object shown: another object, or the
+            // sheet closed, ends them, also one whose dry run is still being read.
+            <SheetContent key={`${object.kind}:${object.id}`} object={object} {...actions} />
+          )}
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}
+
+function SheetContent({
   modelId,
   object,
   canEdit,
   viewOpen,
   onClose,
   onChoose,
+  onCopied,
   onAddToView,
   onOpenView,
   onViewsGone,
-}: {
-  modelId: string;
-  /** The object shown; nothing while the sheet is closed. */
-  object: ModelObject | undefined;
-  canEdit: boolean;
-  /** Whether a view is open, to which an element can be added. */
-  viewOpen: boolean;
-  onClose: () => void;
-  /** Shows the sheet of another object: a relation, or a copy. */
-  onChoose: (object: ModelObject) => void;
-  onAddToView: (object: ModelObject) => void;
-  /** Opens a view, also one just generated. */
-  onOpenView: (viewId: string) => void;
-  /** The views that a delete took along or an undo removed, to leave the one that is open. */
-  onViewsGone: (viewIds: readonly string[]) => void;
-}) {
+}: SheetActions & { readonly object: ModelObject }) {
   const { t } = useTranslation();
   const [moving, setMoving] = useState<TreeNode | undefined>(undefined);
   const remove = useDelete({ modelId, closeViews: onViewsGone });
   const duplicate = useDuplicate({
+    // Also on a redo, when the shell shows the copy only in place of its original's sheet.
     select: (ids) => {
       const [copy] = ids;
-      if (copy !== undefined && object !== undefined && object.kind !== 'model') {
-        onChoose({
+      if (copy !== undefined) {
+        onCopied(object, {
           ...object,
           id: copy,
           label: `${object.label} ${t('workbench.tree.copySuffix')}`,
@@ -92,130 +128,108 @@ export function ObjectSheet({
   });
   const generate = useGenerateView({
     openView: (view) => {
-      onClose();
       onOpenView(view.id);
     },
   });
-  const item = object === undefined ? undefined : itemOf(object);
+  const item = itemOf(object);
 
   return (
     <>
-      <ModalOverlay
-        className={cls('overlay')}
-        isOpen={object !== undefined}
-        isDismissable
-        onOpenChange={(open) => {
-          if (!open) {
-            onClose();
-          }
-        }}
-      >
-        <Modal className={cls('picker')}>
-          <Dialog className={cls('pickerDialog')}>
-            {object === undefined ? null : (
-              <>
-                <div className={cls('pickerHead')}>
-                  <ClassIcon type={object.type} className={cls('sheetIcon')} />
-                  <Heading slot="title" className={cls('pickerTitle')}>
-                    <Title modelId={modelId} object={object} />
-                  </Heading>
-                  <button
-                    type="button"
-                    className={cls('barButton')}
-                    aria-label={t('touch.object.close')}
-                    onClick={onClose}
-                  >
-                    <span aria-hidden="true">✕</span>
-                  </button>
-                </div>
-                <div className={cls('objectActions')} role="toolbar" aria-label={object.label}>
-                  {object.kind === 'view' ? (
-                    <button
-                      type="button"
-                      className={cls('action')}
-                      onClick={() => {
-                        onClose();
-                        onOpenView(object.id);
-                      }}
-                    >
-                      {t('touch.object.openView')}
-                    </button>
-                  ) : null}
-                  {canEdit && viewOpen && object.kind === 'element' ? (
-                    <button
-                      type="button"
-                      className={cls('action')}
-                      onClick={() => {
-                        onClose();
-                        onAddToView(object);
-                      }}
-                    >
-                      {t('touch.object.addToView')}
-                    </button>
-                  ) : null}
-                  {canEdit && object.kind === 'element' ? (
-                    <button
-                      type="button"
-                      className={cls('action')}
-                      onClick={() => {
-                        generate.start([object]);
-                      }}
-                    >
-                      {t('touch.object.generateView')}
-                    </button>
-                  ) : null}
-                  {canEdit && item !== undefined && canMove(item) ? (
-                    <button
-                      type="button"
-                      className={cls('action')}
-                      onClick={() => {
-                        setMoving(item);
-                      }}
-                    >
-                      {t('touch.object.moveTo')}
-                    </button>
-                  ) : null}
-                  {canEdit && item !== undefined && canDuplicate(item) ? (
-                    <button
-                      type="button"
-                      className={cls('action')}
-                      onClick={() => {
-                        duplicate([item]);
-                      }}
-                    >
-                      {t('touch.object.duplicate')}
-                    </button>
-                  ) : null}
-                  {canEdit && item !== undefined && canDelete(item) ? (
-                    <button
-                      type="button"
-                      className={cls('action')}
-                      onClick={() => {
-                        remove.start([item], onClose);
-                      }}
-                    >
-                      {t('touch.edit.deleteFromModel')}
-                    </button>
-                  ) : null}
-                </div>
-                <div className={cls('pickerBody', 'objectBody')}>
-                  <Details
-                    key={`${object.kind}:${object.id}`}
-                    modelId={modelId}
-                    object={object}
-                    canEdit={canEdit}
-                    onChoose={onChoose}
-                  />
-                </div>
-                {/* The questions of a delete and of Generate View are native dialogs: inside the
-                    sheet, which leaves the rest of the page inert while it is open. */}
-                {remove.dialog}
-                {generate.dialog}
-              </>
-            )}
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+      <div className={cls('pickerHead')}>
+        <ClassIcon type={object.type} className={cls('sheetIcon')} />
+        <Heading slot="title" className={cls('pickerTitle')}>
+          <Title modelId={modelId} object={object} />
+        </Heading>
+        <button
+          type="button"
+          className={cls('barButton')}
+          aria-label={t('touch.object.close')}
+          onClick={onClose}
+        >
+          <span aria-hidden="true">✕</span>
+        </button>
+      </div>
+      <div className={cls('objectActions')} role="toolbar" aria-label={object.label}>
+        {object.kind === 'view' ? (
+          <button
+            type="button"
+            className={cls('action')}
+            onClick={() => {
+              onOpenView(object.id);
+            }}
+          >
+            {t('touch.object.openView')}
+          </button>
+        ) : null}
+        {canEdit && viewOpen && object.kind === 'element' ? (
+          <button
+            type="button"
+            className={cls('action')}
+            onClick={() => {
+              onAddToView(object);
+            }}
+          >
+            {t('touch.object.addToView')}
+          </button>
+        ) : null}
+        {canEdit && object.kind === 'element' ? (
+          <button
+            type="button"
+            className={cls('action')}
+            onClick={() => {
+              generate.start([object]);
+            }}
+          >
+            {t('touch.object.generateView')}
+          </button>
+        ) : null}
+        {canEdit && item !== undefined && canMove(item) ? (
+          <button
+            type="button"
+            className={cls('action')}
+            onClick={() => {
+              setMoving(item);
+            }}
+          >
+            {t('touch.object.moveTo')}
+          </button>
+        ) : null}
+        {canEdit && item !== undefined && canDuplicate(item) ? (
+          <button
+            type="button"
+            className={cls('action')}
+            onClick={() => {
+              duplicate([item]);
+            }}
+          >
+            {t('touch.object.duplicate')}
+          </button>
+        ) : null}
+        {canEdit && item !== undefined && canDelete(item) ? (
+          <button
+            type="button"
+            className={cls('action')}
+            onClick={() => {
+              remove.start([item], onClose);
+            }}
+          >
+            {t('touch.edit.deleteFromModel')}
+          </button>
+        ) : null}
+      </div>
+      <div className={cls('pickerBody', 'objectBody')}>
+        <Details
+          modelId={modelId}
+          object={object}
+          canEdit={canEdit}
+          onChoose={onChoose}
+          onOpenView={onOpenView}
+        />
+      </div>
+      {/* The questions of a delete and of Generate View are native dialogs: inside the sheet,
+          which leaves the rest of the page inert while it is open. */}
+      {remove.dialog}
+      {generate.dialog}
       <MoveTo
         modelId={modelId}
         item={moving}
@@ -261,11 +275,13 @@ function Details({
   object,
   canEdit,
   onChoose,
+  onOpenView,
 }: {
   modelId: string;
   object: ModelObject;
   canEdit: boolean;
   onChoose: (object: ModelObject) => void;
+  onOpenView: (viewId: string) => void;
 }) {
   switch (object.kind) {
     case 'model':
@@ -280,6 +296,7 @@ function Details({
           conceptId={object.id}
           canEdit={canEdit}
           onChoose={onChoose}
+          onOpenView={onOpenView}
         />
       );
     case 'view':

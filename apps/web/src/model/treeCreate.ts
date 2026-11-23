@@ -79,8 +79,11 @@ export function useCreate(input: CreateInput) {
   const { run } = useEditing();
   const { profiles, onCreated, reveal, openView, closeViews } = input;
   return useCallback(
-    /** `name`: the name of a new element, which otherwise has Archi's default name. */
-    (what: NewId, folder: CreateIn, name?: string) => {
+    /**
+     * `name`: the name of a new element, which otherwise has Archi's default name. Answers the ID
+     * of the new object, which `onCreated` gives once it is stored, or nothing when there is none.
+     */
+    (what: NewId, folder: CreateIn, name?: string): string | undefined => {
       const id = createArchiId();
       let operation: Operation;
       let label: string;
@@ -100,7 +103,7 @@ export function useCreate(input: CreateInput) {
       } else if (what.startsWith('new:profile:')) {
         const profile = profiles.find((each) => each.id === what.slice('new:profile:'.length));
         if (profile === undefined) {
-          return;
+          return undefined;
         }
         operation = {
           type: 'createElement',
@@ -145,6 +148,7 @@ export function useCreate(input: CreateInput) {
           onCreated({ target: created.target, expected: created.version });
         }
       });
+      return id;
     },
     [t, run, reveal, openView, closeViews, profiles, onCreated],
   );

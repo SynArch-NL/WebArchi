@@ -14,7 +14,7 @@
 // specializations come with T8.
 
 import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -45,7 +45,6 @@ import {
   type AccessType,
 } from '../model/propertyEdits.ts';
 import type { SelectedObject } from '../model/selected.ts';
-import { navigate } from '../routing.ts';
 import { cls } from './classes.ts';
 import { Check, Choice, Field, TextArea, TextInput } from './ObjectFields.tsx';
 import { PropertyList } from './PropertyList.tsx';
@@ -83,6 +82,18 @@ export function Documentation({ text }: { text: string }) {
   );
 }
 
+/** The edits of one object shown, as the classic panel's fields make them for a selection. */
+function useObjectEdits(modelId: string, object: SelectedObject, canEdit: boolean) {
+  const { id, kind, type, label, folderType } = object;
+  const selection = useMemo(
+    () => [{ id, kind, type, label, ...(folderType === undefined ? {} : { folderType }) }],
+    [id, kind, type, label, folderType],
+  );
+  const edit = useEditSelection({ modelId, selection, canEdit });
+  const rename = useRenameSelection({ modelId, selection, canEdit });
+  return { edit, rename };
+}
+
 function Failed({ message }: { message: string }) {
   const { t } = useTranslation();
   return (
@@ -103,18 +114,21 @@ function Reading() {
 
 /**
  * A concept's details: its fields, its properties, its relations, and its views. A relation
- * chosen shows its own details (`onChoose`); a view opens.
+ * chosen shows its own details (`onChoose`); a view opens (`onOpenView`), which leaves the sheets
+ * that cover it.
  */
 export function ConceptDetails({
   modelId,
   conceptId,
   canEdit,
   onChoose,
+  onOpenView,
 }: {
   modelId: string;
   conceptId: string;
   canEdit: boolean;
-  onChoose?: (object: ModelObject) => void;
+  onChoose: (object: ModelObject) => void;
+  onOpenView: (viewId: string) => void;
 }) {
   const { t } = useTranslation();
   const concept = useQuery(conceptQuery(modelId, conceptId));
@@ -147,28 +161,21 @@ export function ConceptDetails({
           <ul className={cls('list')}>
             {relations.data.items.map(({ relationship }) => (
               <li key={relationship.id}>
-                {onChoose === undefined ? (
-                  <span className={cls('listItem')}>
-                    <ClassIcon type={relationship.type} className={cls('listIcon')} />
-                    {relationship.text}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className={cls('listButton')}
-                    onClick={() => {
-                      onChoose({
-                        id: relationship.id,
-                        kind: 'relationship',
-                        type: relationship.type,
-                        label: relationship.text,
-                      });
-                    }}
-                  >
-                    <ClassIcon type={relationship.type} className={cls('listIcon')} />
-                    {relationship.text}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className={cls('listButton')}
+                  onClick={() => {
+                    onChoose({
+                      id: relationship.id,
+                      kind: 'relationship',
+                      type: relationship.type,
+                      label: relationship.text,
+                    });
+                  }}
+                >
+                  <ClassIcon type={relationship.type} className={cls('listIcon')} />
+                  {relationship.text}
+                </button>
               </li>
             ))}
           </ul>
@@ -185,7 +192,7 @@ export function ConceptDetails({
                   type="button"
                   className={cls('listButton')}
                   onClick={() => {
-                    navigate({ screen: 'workbench', modelId, viewId: each.id });
+                    onOpenView(each.id);
                   }}
                 >
                   <ClassIcon type={each.type} className={cls('listIcon')} />
@@ -226,9 +233,7 @@ function ConceptFields({
   canEdit: boolean;
 }) {
   const { t } = useTranslation();
-  const selection = [object];
-  const edit = useEditSelection({ modelId, selection, canEdit });
-  const rename = useRenameSelection({ modelId, selection, canEdit });
+  const { edit, rename } = useObjectEdits(modelId, object, canEdit);
   const model = useModel(modelId);
   const { version } = concept;
   const profiles = specializationsOf(model.data?.profiles, concept.type);
@@ -376,9 +381,7 @@ function FolderFields({
   canEdit: boolean;
 }) {
   const { t } = useTranslation();
-  const selection = [object];
-  const edit = useEditSelection({ modelId, selection, canEdit });
-  const rename = useRenameSelection({ modelId, selection, canEdit });
+  const { edit, rename } = useObjectEdits(modelId, object, canEdit);
   return (
     <>
       <TextInput
@@ -540,9 +543,7 @@ function ModelFields({
   canEdit: boolean;
 }) {
   const { t } = useTranslation();
-  const selection = [object];
-  const edit = useEditSelection({ modelId, selection, canEdit });
-  const rename = useRenameSelection({ modelId, selection, canEdit });
+  const { edit, rename } = useObjectEdits(modelId, object, canEdit);
   return (
     <>
       <TextInput

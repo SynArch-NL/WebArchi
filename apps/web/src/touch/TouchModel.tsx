@@ -61,9 +61,11 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
    * bottom below 1024 pixels, or keeps beside its panel from them (#186).
    */
   const [detailsOpen, setDetailsOpen] = useState(false);
-  // Another view starts with the sheet folded, as it did when the view kept it.
+  // Another view starts with the sheet folded, as it did when the view kept it, and an element
+  // asked to be added to the view before is no longer added.
   useEffect(() => {
     setDetailsOpen(false);
+    setAdding(undefined);
   }, [viewId]);
   const expanded = useExpanded();
   const sheetShown = detailsOpen && viewId !== undefined && content.data !== undefined;
@@ -87,15 +89,19 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     },
     [modelId, viewId],
   );
-  /** What is being created, for its sheet once it is stored. */
-  const created = useRef<Omit<ModelObject, 'id'> | undefined>(undefined);
+  /** What is being created, by the ID of the new object, for its sheet once it is stored. */
+  const created = useRef(new Map<string, Omit<ModelObject, 'id'>>());
   const create = useCreate({
     profiles,
     onCreated: useCallback((stored: Expected) => {
-      const shown = created.current;
-      created.current = undefined;
-      if (shown !== undefined && stored.target.kind !== 'model') {
-        setObject({ ...shown, id: stored.target.id });
+      if (stored.target.kind === 'model') {
+        return;
+      }
+      const { id } = stored.target;
+      const shown = created.current.get(id);
+      created.current.delete(id);
+      if (shown !== undefined) {
+        setObject({ ...shown, id });
       }
     }, []),
     // Browse shows the new object in its folder, and its sheet opens.
@@ -105,9 +111,14 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     closeViews: viewsGone,
   });
   const createIn = (what: NewId, folder: CreateIn, shown: Omit<ModelObject, 'id'>, name = '') => {
-    created.current = shown;
-    create(what, folder, name);
+    const id = create(what, folder, name);
+    if (id !== undefined) {
+      created.current.set(id, shown);
+    }
   };
+  // The object whose sheet shows, for a copy that takes its place.
+  const shownObject = useRef(object);
+  shownObject.current = object;
 
   // The selection belongs to the view: another view starts without one, and the view that a
   // switch handed over starts with what was selected in it.
@@ -348,11 +359,19 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           setObject(undefined);
         }}
         onChoose={setObject}
+        onCopied={(original, copy) => {
+          // A redo makes the copy again too; it shows only in place of its original's sheet.
+          if (shownObject.current?.id === original.id) {
+            setObject(copy);
+          }
+        }}
         onAddToView={(chosen) => {
+          setObject(undefined);
           setSearching(false);
           setAdding(chosen);
         }}
         onOpenView={(chosen) => {
+          setObject(undefined);
           setSearching(false);
           navigate({ screen: 'workbench', modelId, viewId: chosen });
         }}

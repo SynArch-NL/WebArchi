@@ -258,6 +258,81 @@ describe('the search over the model in the touch shell', () => {
   });
 });
 
+describe('the sheets of the search, after the review of #189', () => {
+  it('leaves the sheet and the search when a view of the concept opens', async () => {
+    const sheet = await clientSheet();
+    // Client's one view, under "Used in Views".
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Layered View' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /^Client/ })).toBeNull();
+    });
+    expect(screen.queryByRole('dialog', { name: 'Search the Model' })).toBeNull();
+    expect(window.location.hash).toBe(`#/models/${MODEL}/views/${LAYERED}`);
+  });
+
+  it("asks no delete question for an object whose sheet closed before the dry run's answer", async () => {
+    recordOperations();
+    // The versions that the delete reads first answer once the sheet is closed.
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get('*/api/models/:modelId/versions', async ({ request }) => {
+        await answered;
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+          missing: [],
+        });
+      }),
+    );
+    const sheet = await clientSheet();
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Delete from Model' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /^Client/ })).toBeNull();
+    });
+    answer();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    // The sheet shown again starts without the question.
+    const search = screen.getByRole('dialog', { name: 'Search the Model' });
+    fireEvent.click(
+      within(within(search).getByRole('list', { name: 'Matches' })).getByRole('button', {
+        name: /^Client/,
+      }),
+    );
+    const again = await screen.findByRole('dialog', { name: /^Client/ });
+    expect(await within(again).findByRole('heading', { name: 'Model Relations' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Delete' })).toBeNull();
+  });
+
+  it("finds a folder by its name, and shows the folder's sheet", async () => {
+    const actors = fixtures.folders['8c90fdfa']?.items.find((item) => item.label === 'Actors');
+    server.use(
+      http.get('*/api/models/:modelId/tree/:folderId/label-preview', () =>
+        HttpResponse.json({ text: null, object: { id: '1337', name: 'Client' } }),
+      ),
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json({
+          matches: actors === undefined ? [] : [{ ...actors, path: ['8c90fdfa'] }],
+          total: 1,
+          folders: [],
+        }),
+      ),
+    );
+    const search = await openSearch();
+    fireEvent.change(within(search).getByRole('searchbox'), { target: { value: 'Actors' } });
+    fireEvent.keyDown(within(search).getByRole('searchbox'), { key: 'Enter' });
+    const results = await within(search).findByRole('list', { name: 'Matches' });
+    fireEvent.click(within(results).getByRole('button', { name: /^Actors/ }));
+    const folder = await screen.findByRole('dialog', { name: 'Actors' });
+    expect(await within(folder).findByRole('textbox', { name: 'Label Expression' })).toBeTruthy();
+  });
+});
+
 describe('Browse in the touch shell', () => {
   it("creates an element in a folder, and shows a folder's sheet", async () => {
     const sent = recordOperations();

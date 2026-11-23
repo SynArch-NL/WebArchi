@@ -65,28 +65,22 @@ export function PropertyList({
       </p>
     );
   }
-  return <Rows modelId={modelId} owners={result.owners} canEdit={canEdit} />;
+  const [owner] = result.owners;
+  return owner === undefined ? null : <Rows modelId={modelId} owner={owner} canEdit={canEdit} />;
 }
 
-/** What a field of a row applies to: the row and its owners, as they were when typing started. */
+/** What a field of a row applies to: the row and its owner, as they were when typing started. */
 interface RowAt {
   readonly row: PropertyRow;
   readonly owners: readonly Owner[];
 }
 
-function Rows({
-  modelId,
-  owners,
-  canEdit,
-}: {
-  modelId: string;
-  owners: readonly Owner[];
-  canEdit: boolean;
-}) {
+/** The rows of one owner: the touch shell's sheet shows one object. */
+function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canEdit: boolean }) {
   const { t } = useTranslation();
   const { run } = useEditing();
+  const owners = [owner];
   const rows = propertyRows(owners);
-  const [single] = owners;
   const keysList = useId();
   const valuesList = useId();
   /** The key of the value being edited, for its suggestions. */
@@ -165,9 +159,6 @@ function Rows({
                 <Cell
                   label={t('touch.properties.value', { name })}
                   value={row.value ?? ''}
-                  placeholder={
-                    row.value === undefined ? t('properties.table.multipleValues') : undefined
-                  }
                   at={at}
                   list={valuesList}
                   readOnly={!canEdit}
@@ -243,12 +234,12 @@ function Rows({
           >
             {t('properties.table.newMultiple')}
           </button>
-          {single !== undefined && owners.length === 1 && rows.length > 1 ? (
+          {rows.length > 1 ? (
             <button
               type="button"
               className={cls('action')}
               onClick={() => {
-                apply(t('editing.labels.sortProperties'), sortRows(single));
+                apply(t('editing.labels.sortProperties'), sortRows(owner));
               }}
             >
               {t('properties.table.sortByName')}
@@ -268,15 +259,11 @@ function Rows({
           menu === undefined
             ? []
             : [
-                {
-                  id: 'up',
-                  label: t('touch.properties.moveUp'),
-                  disabled: menu.index === 0 || owners.length !== 1,
-                },
+                { id: 'up', label: t('touch.properties.moveUp'), disabled: menu.index === 0 },
                 {
                   id: 'down',
                   label: t('touch.properties.moveDown'),
-                  disabled: menu.index === rows.length - 1 || owners.length !== 1,
+                  disabled: menu.index === rows.length - 1,
                 },
                 { id: 'remove', label: t('properties.table.remove'), separated: true },
               ]
@@ -287,10 +274,10 @@ function Rows({
           }
           if (id === 'remove') {
             apply(t('editing.labels.removeProperty'), removeRows(owners, [menuRow]));
-          } else if (single !== undefined) {
+          } else {
             apply(
               t('editing.labels.moveProperty'),
-              moveRows(single, [menuRow], id === 'up' ? menu.index - 1 : menu.index + 2),
+              moveRows(owner, [menuRow], id === 'up' ? menu.index - 1 : menu.index + 2),
             );
           }
         }}
@@ -317,7 +304,6 @@ function Rows({
 function Cell({
   label,
   value,
-  placeholder,
   at,
   list,
   readOnly,
@@ -327,7 +313,6 @@ function Cell({
 }: {
   label: string;
   value: string;
-  placeholder?: string | undefined;
   at: RowAt;
   list: string;
   readOnly: boolean;
@@ -342,7 +327,6 @@ function Cell({
       className={cls('input')}
       aria-label={label}
       value={draft}
-      placeholder={placeholder}
       list={list}
       readOnly={readOnly}
       enterKeyHint="done"

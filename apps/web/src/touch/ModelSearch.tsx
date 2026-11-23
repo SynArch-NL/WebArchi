@@ -35,6 +35,8 @@ import { Browse } from './Browse.tsx';
 import { cls } from './classes.ts';
 import { Check } from './ObjectFields.tsx';
 
+const NO_MATCHES: readonly SearchNode[] = [];
+
 /** How long typing rests before the text applies, as the classic tree search waits. */
 export const TEXT_DELAY_MS = 600;
 
@@ -144,10 +146,8 @@ function SearchContent({
     () => new Map((search.data?.folders ?? []).map((folder) => [folder.id, folder.label])),
     [search.data],
   );
-  const matches = useMemo(
-    () => (search.data?.matches ?? []).filter((match) => match.kind !== 'folder'),
-    [search.data],
-  );
+  // A folder whose name matches is a match too, with its sheet, as the classic tree shows it.
+  const matches = search.data?.matches ?? NO_MATCHES;
   const chosen = filtersChosen(filter);
 
   const body = useRef<HTMLDivElement>(null);

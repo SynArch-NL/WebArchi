@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { conceptQuery } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
 import { conceptTitle } from '../model/titles.ts';
+import { navigate } from '../routing.ts';
 import type { ViewConcept } from '../views/viewScene.ts';
 import { cls } from './classes.ts';
 import { ConceptDetails, Documentation, Section, type ModelObject } from './ObjectDetails.tsx';
@@ -81,6 +82,9 @@ export function DetailsSheet({
         conceptId={concept.id}
         canEdit={canEdit}
         onChoose={onChoose}
+        onOpenView={(viewId) => {
+          navigate({ screen: 'workbench', modelId, viewId });
+        }}
       />
     );
   } else if (component !== undefined) {

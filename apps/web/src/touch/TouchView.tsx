@@ -424,16 +424,19 @@ export function TouchView({
     }
   }, [selection, scene]);
 
-  // A view that left the model, as another user's deletion that the event stream told of, is
-  // left with a message, and the picker opens, as the classic shell closes its tab.
   // "Add to Current View" of an object that the search chose: in the middle of the view, with its
-  // connections to what the view shows, as a drop from the model tree adds it.
+  // connections to what the view shows, as a drop from the model tree adds it. A reader's view
+  // adds nothing, and the request ends; a change of the view ends it too (TouchModel).
   const added = useRef(onAdded);
   added.current = onAdded;
   useEffect(() => {
     const engine = diagram.current;
     const element = host.current;
-    if (adding === undefined || engine === undefined || element === null || !canEdit) {
+    if (adding !== undefined && !canEdit) {
+      added.current?.();
+      return;
+    }
+    if (adding === undefined || engine === undefined || element === null) {
       return;
     }
     const rect = element.getBoundingClientRect();
@@ -447,6 +450,8 @@ export function TouchView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adding, scene]);
 
+  // A view that left the model, as another user's deletion that the event stream told of, is
+  // left with a message, and the picker opens, as the classic shell closes its tab.
   const gone = content.error instanceof AppApiError && content.error.status === 404;
   useEffect(() => {
     if (gone) {
