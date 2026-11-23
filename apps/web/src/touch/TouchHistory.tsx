@@ -63,7 +63,18 @@ export function HistoryButtons({ redo: withRedo }: { redo: boolean }) {
  * The message after an edit: the edit's label and "Undo", for a few seconds. An edit is a command
  * that the stack gained with no redo left; the last redo of the stack offers its undo the same way.
  */
-export function UndoOffer() {
+export function UndoOffer({
+  hidden = false,
+  beside = false,
+}: {
+  /**
+   * Hidden while the expanded details sheet covers the bottom of a screen below 1024 px (#186): an
+   * offer made meanwhile waits, and shows when the sheet folds within its time.
+   */
+  hidden?: boolean;
+  /** Beside the details panel at the right, from 1024 px, rather than in the window's middle. */
+  beside?: boolean;
+}) {
   const { t } = useTranslation();
   const { state, undo } = useEditing();
   const [offered, setOffered] = useState<{ readonly label: string; readonly key: number }>();
@@ -93,11 +104,11 @@ export function UndoOffer() {
       window.clearTimeout(timer);
     };
   }, [offered]);
-  if (offered === undefined) {
+  if (offered === undefined || hidden) {
     return null;
   }
   return (
-    <div className={cls('undoOffer')} role="status">
+    <div className={cls('undoOffer', beside ? 'undoOfferBeside' : undefined)} role="status">
       <span className={cls('rowText')}>{offered.label}</span>
       <button
         type="button"

@@ -16,7 +16,7 @@ import { Notices } from '../editing/EditingControls.tsx';
 import { canEditWith } from '../model/access.ts';
 import { hrefOf, navigate } from '../routing.ts';
 import { clearHandover, peekHandover, provideHandover } from '../shells/shell.ts';
-import { useCompact } from './compact.ts';
+import { useCompact, useExpanded } from './compact.ts';
 import { rememberView } from './recentViews.ts';
 import { TouchBar } from './TouchBar.tsx';
 import { HistoryButtons, UndoOffer } from './TouchHistory.tsx';
@@ -37,6 +37,18 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   const applied = useRef(false);
   const [selection, setSelection] = useState<readonly string[]>([]);
   const [picking, setPicking] = useState(false);
+  /**
+   * Whether the view's details sheet is expanded, kept here with the one message after an edit,
+   * which outlives a change of the view within its time and gives way to the sheet that covers the
+   * bottom below 1024 pixels, or keeps beside its panel from them (#186).
+   */
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  // Another view starts with the sheet folded, as it did when the view kept it.
+  useEffect(() => {
+    setDetailsOpen(false);
+  }, [viewId]);
+  const expanded = useExpanded();
+  const sheetShown = detailsOpen && viewId !== undefined && content.data !== undefined;
   const editing = useEditing();
   // Ctrl+Z and Ctrl+Y (Cmd on a Mac), as in the classic shell.
   useUndoKeys(editing);
@@ -174,12 +186,14 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             modelId={modelId}
             viewId={viewId}
             canEdit={canEdit}
+            detailsOpen={detailsOpen}
+            onDetailsOpenChange={setDetailsOpen}
             selection={selection}
             onSelect={setSelection}
           />
         )}
       </main>
-      <UndoOffer />
+      <UndoOffer hidden={sheetShown && !expanded} beside={sheetShown && expanded} />
       <ViewPicker
         modelId={modelId}
         open={picking}

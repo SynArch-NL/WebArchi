@@ -387,6 +387,115 @@ describe("the touch shell's edits", () => {
     expect(browserMenuShows()).toBe(true);
   });
 
+  it('lets the expanded details sheet cover the bottom below 1024 px, without the bar over it', async () => {
+    withRole('editor');
+    const happy = (
+      window as unknown as {
+        happyDOM: { setViewport: (viewport: { width: number; height: number }) => void };
+      }
+    ).happyDOM;
+    happy.setViewport({ width: 500, height: 900 });
+    try {
+      const svg = await showLayered();
+      rightClick(svg, onFigure(svg, 'Client'));
+      fireEvent.keyDown(await screen.findByRole('menu', { name: 'Client' }), { key: 'Escape' });
+      const bar = await screen.findByRole('toolbar', { name: 'Actions of Client' });
+      const sheet = screen.getByRole('complementary', { name: 'Details' });
+      // `Details` of the bar expands the sheet, which takes the focus from the bar that gives way.
+      fireEvent.click(within(bar).getByRole('button', { name: 'Details' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('toolbar', { name: 'Actions of Client' })).toBeNull();
+      });
+      await waitFor(() => {
+        expect(document.activeElement).toBe(
+          within(sheet).getByRole('button', { name: 'Hide the details' }),
+        );
+      });
+      expect(screen.queryByRole('button', { name: 'Fit' })).toBeNull();
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Hide the details' }));
+      expect(await screen.findByRole('toolbar', { name: 'Actions of Client' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Fit' })).toBeTruthy();
+    } finally {
+      happy.setViewport({ width: 1024, height: 768 });
+    }
+  });
+
+  it('holds the message after an edit under the covering sheet, and shows it when it folds', async () => {
+    withRole('editor');
+    server.use(
+      http.post('*/api/models/:modelId/operations', () =>
+        HttpResponse.json({
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [{ target: { kind: 'view', id: LAYERED }, version: 'v2' }],
+          inverse: { type: 'restore', snapshot: 'the deleted figure' },
+        }),
+      ),
+    );
+    const happy = (
+      window as unknown as {
+        happyDOM: { setViewport: (viewport: { width: number; height: number }) => void };
+      }
+    ).happyDOM;
+    happy.setViewport({ width: 500, height: 900 });
+    try {
+      const svg = await showLayered();
+      rightClick(svg, onFigure(svg, 'Client'));
+      fireEvent.keyDown(await screen.findByRole('menu', { name: 'Client' }), { key: 'Escape' });
+      const sheet = screen.getByRole('complementary', { name: 'Details' });
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Show the details' }));
+      rightClick(svg, onFigure(svg, 'Client'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete from View' }));
+      // The edit is made, and its message waits under the sheet.
+      expect(await screen.findByRole('button', { name: /^Undo / })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Hide the details' }));
+      expect(await screen.findByRole('button', { name: 'Undo' })).toBeTruthy();
+    } finally {
+      happy.setViewport({ width: 1024, height: 768 });
+    }
+  });
+
+  it('keeps the message after an edit when the view is left within its time', async () => {
+    withRole('editor');
+    server.use(
+      http.post('*/api/models/:modelId/operations', () =>
+        HttpResponse.json({
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [{ target: { kind: 'view', id: LAYERED }, version: 'v2' }],
+          inverse: { type: 'restore', snapshot: 'the deleted figure' },
+        }),
+      ),
+    );
+    const svg = await showLayered();
+    rightClick(svg, onFigure(svg, 'Client'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete from View' }));
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeTruthy();
+    // The open model's message outlives the view, here to the screen without one, whose picker
+    // opens over it.
+    act(() => {
+      window.location.hash = `#/models/${MODEL}`;
+    });
+    expect(await screen.findByRole('dialog', { name: 'Views' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Undo', hidden: true })).toBeTruthy();
+  });
+
+  it('keeps the bar beside the details panel from 1024 px', async () => {
+    withRole('editor');
+    const svg = await showLayered();
+    rightClick(svg, onFigure(svg, 'Client'));
+    fireEvent.keyDown(await screen.findByRole('menu', { name: 'Client' }), { key: 'Escape' });
+    const sheet = screen.getByRole('complementary', { name: 'Details' });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Show the details' }));
+    expect(await screen.findByRole('toolbar', { name: 'Actions of Client' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fit' })).toBeTruthy();
+  });
+
   it("offers a reader's several selected objects no bar and no menu", async () => {
     withRole('reader');
     const svg = await showLayered();

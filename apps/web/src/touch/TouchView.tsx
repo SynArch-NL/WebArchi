@@ -50,13 +50,16 @@ import { AddPicker } from './AddPicker.tsx';
 import { useConnectQuestions } from './connectQuestions.tsx';
 import { useTouchConnect, type TouchConnect } from './touchConnect.ts';
 import { cls } from './classes.ts';
-import { useCompact } from './compact.ts';
+import { useCompact, useExpanded } from './compact.ts';
 import { DetailsSheet } from './DetailsSheet.tsx';
 import { PointMenu, type MenuEntry } from './PointMenu.tsx';
 import styles from './Touch.module.css';
 
 const sameIds = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((id, index) => b[index] === id);
+
+/** The width of the details panel at the right from 1024 pixels (`Touch.module.css`, `.sheet`). */
+const DETAILS_PANEL_WIDTH = 360;
 
 /** The smallest font of the label editor, in pixels: a phone zooms the page into a smaller one. */
 const LABEL_FONT_MIN = 16;
@@ -129,6 +132,8 @@ export function TouchView({
   canEdit,
   selection,
   onSelect,
+  detailsOpen,
+  onDetailsOpenChange,
 }: {
   modelId: string;
   viewId: string;
@@ -137,6 +142,12 @@ export function TouchView({
   /** The components selected in the view. */
   selection: readonly string[];
   onSelect: (selection: readonly string[]) => void;
+  /**
+   * Whether the details sheet is expanded: the open model's, which also places the message after
+   * an edit, which outlives a view (#186).
+   */
+  detailsOpen: boolean;
+  onDetailsOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
   const editing = useEditing();
@@ -169,7 +180,16 @@ export function TouchView({
   const [picking, setPicking] = useState<PickAt | undefined>(undefined);
   const [menu, setMenu] = useState<OpenMenu | undefined>(undefined);
   const [several, setSeveral] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const setDetailsOpen = onDetailsOpenChange;
+  /** The sheet's button, which takes the focus when `Details` of a bar or menu expands it. */
+  const sheetToggle = useRef<HTMLButtonElement>(null);
+  // The expanded sheet, shown once the view is read (#186): below 1024 pixels it rises from the
+  // bottom over the view, and the action bar, `⤢`, and the message after an edit give way to it
+  // until it folds; from 1024 pixels it is a panel at the right, beside which they stay.
+  const expanded = useExpanded();
+  const sheetShown = detailsOpen && scene !== undefined && content.data !== undefined;
+  const sheetCovers = sheetShown && !expanded;
+  const sheetBeside = sheetShown && expanded;
   const [labelEdit, setLabelEdit] = useState<(Rename & { value: string }) | undefined>(undefined);
   const [deleteQuestion, setDeleteQuestion] = useState<DeleteQuestion | undefined>(undefined);
   /** Grows with the viewport, so that the action bar and the label editor follow it. */
@@ -602,6 +622,10 @@ export function TouchView({
       }
       case 'details':
         setDetailsOpen(true);
+        // The bar that held the focus may give way to the sheet: the focus goes to the sheet.
+        window.requestAnimationFrame(() => {
+          sheetToggle.current?.focus();
+        });
         return;
       case 'select':
         setSeveral(true);
@@ -707,6 +731,7 @@ export function TouchView({
   /** Whether the selection's menu holds anything, which `⋯` shows. */
   const hasMenu = selectionEntries().length > 0;
   const showsBar =
+    !sheetCovers &&
     current !== undefined &&
     selectedIds.length > 0 &&
     labelEdit === undefined &&
@@ -809,20 +834,27 @@ export function TouchView({
                 : undefined
             }
             selection={selectionBounds}
-            stage={stage}
+            // Beside the open panel at the right, the bar keeps to the stage left of it.
+            stage={
+              sheetBeside
+                ? { width: Math.max(0, stage.width - DETAILS_PANEL_WIDTH), height: stage.height }
+                : stage
+            }
             compact={compact}
           />
         ) : null}
-        <button
-          type="button"
-          className={styles.fit}
-          aria-label={t('touch.view.fit')}
-          onClick={() => {
-            diagram.current?.fit();
-          }}
-        >
-          <span aria-hidden="true">⤢</span>
-        </button>
+        {sheetCovers ? null : (
+          <button
+            type="button"
+            className={cls('fit', sheetBeside ? 'fitBeside' : undefined)}
+            aria-label={t('touch.view.fit')}
+            onClick={() => {
+              diagram.current?.fit();
+            }}
+          >
+            <span aria-hidden="true">⤢</span>
+          </button>
+        )}
       </section>
       <PointMenu
         at={menu?.client}
@@ -938,6 +970,7 @@ export function TouchView({
           selection={selection}
           open={detailsOpen}
           onOpenChange={setDetailsOpen}
+          toggleRef={sheetToggle}
         />
       )}
     </>
