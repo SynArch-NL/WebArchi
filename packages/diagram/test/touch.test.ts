@@ -8,7 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   APPROXIMATE_MEASURE,
+  bendpointFrom,
   buildScene,
+  endReferences,
+  withBendpoints,
   type Scene,
   type SceneConcept,
   type ViewNode,
@@ -20,6 +23,8 @@ import {
   LONG_PRESS_MS,
   MAX_SCALE,
   MIN_SCALE,
+  bendpointHandleAt,
+  bendpointHandles,
   connectHandlePosition,
   endHandleAt,
   handleAt,
@@ -981,6 +986,148 @@ describe('the touch gestures after the fourth external review of #181', () => {
     );
     expect(moved).toHaveLength(0);
     expect(changes[0]?.connections[0]?.bendpoints).toHaveLength(1);
+  });
+});
+
+describe("the nearest handle, after the agent's review of 4913eb0", () => {
+  const twoLines = buildScene(
+    {
+      id: 'v',
+      children: [
+        element('a', 'actor', at(0, 0, 300, 200), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'first',
+              source: 'a',
+              target: 'r',
+              archimateRelationship: 'serves',
+            },
+          ],
+        }),
+        element('r', 'role', at(500, 40, 120, 55)),
+        element('s', 'service', at(500, 300, 120, 55), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'second',
+              source: 's',
+              target: 'r',
+              archimateRelationship: 'serves',
+            },
+          ],
+        }),
+      ],
+    },
+    CONCEPTS,
+    APPROXIMATE_MEASURE,
+  );
+  const handlesOf = (inScene: Scene, id: string) => {
+    const connection = inScene.connections.find((each) => each.id === id);
+    return connection === undefined ? [] : bendpointHandles(inScene, connection);
+  };
+
+  it('takes a nearer creation handle over a move handle, and across selected connections', () => {
+    const line = scene.connections[0];
+    const references = line === undefined ? undefined : endReferences(scene, line);
+    const bent =
+      references === undefined
+        ? scene
+        : withBendpoints(scene, 'c', [
+            bendpointFrom(references.from, references.to, { x: 640, y: 200 }),
+          ]);
+    const create = handlesOf(bent, 'c').find((handle) => handle.kind === 'create');
+    const move = handlesOf(bent, 'c').find((handle) => handle.kind === 'move');
+    const point = create?.at ?? { x: 0, y: 0 };
+    // The move handle lies within the reach too; before, it came first.
+    expect(Math.abs(point.x - (move?.at.x ?? 0))).toBeLessThanOrEqual(200);
+    expect(bendpointHandleAt(bent, { ids: ['c'], primary: 'c' }, point, 200)).toEqual(create);
+    const firstMiddle = handlesOf(twoLines, 'first')[0]?.at ?? { x: 0, y: 0 };
+    const selection = { ids: ['first', 'second'], primary: 'second' };
+    expect(bendpointHandleAt(twoLines, selection, firstMiddle, 300)?.connectionId).toBe('first');
+  });
+
+  it('keeps the old order between equally near handles', () => {
+    const [source, target] = [
+      scene.connections[0]?.points[0] ?? { x: 0, y: 0 },
+      scene.connections[0]?.points.at(-1) ?? { x: 0, y: 0 },
+    ];
+    const middle = { x: source.x, y: (source.y + target.y) / 2 };
+    expect(endHandleAt(scene, { ids: ['c'], primary: 'c' }, middle, 150)?.end).toBe('target');
+    const touching = buildScene(
+      {
+        id: 'v',
+        children: [
+          element('left', 'role', at(0, 0, 100, 100)),
+          element('right', 'role', at(100, 0, 100, 100)),
+        ],
+      },
+      CONCEPTS,
+      APPROXIMATE_MEASURE,
+    );
+    // The corner they share: the last selected object's handle.
+    expect(
+      handleAt(touching, { ids: ['left', 'right'], primary: 'right' }, { x: 100, y: 0 }, 6),
+    ).toEqual({ id: 'right', direction: 'nw' });
+  });
+
+  describe('on a view at a tenth of its size, where a mouse reaches 60 units', () => {
+    const mountSmall = (reconnects = true) => {
+      const moved: string[] = [];
+      const changes: Scene[] = [];
+      const host = document.createElement('div');
+      document.body.append(host);
+      mounted = mountDiagram(host, scene, {
+        onChange: (changed) => changes.push(changed),
+        ...(reconnects
+          ? {
+              canReconnect: () => true,
+              onReconnect: (reconnect: { readonly end: string }) => moved.push(reconnect.end),
+            }
+          : {}),
+      });
+      mounted.zoomTo(0.1);
+      mounted.select(['r', 'c']);
+      return { diagram: mounted, moved, changes };
+    };
+    const client = (x: number, y: number) => ({ x: x * 0.1, y: y * 0.1 });
+
+    it('resizes where the resize handle is nearer than an end, and shows its cursor', () => {
+      const { diagram, moved, changes } = mountSmall();
+      // The bottom left corner of the role is 21 away, the end of the line 40.
+      const press = client(520, 100);
+      fire(diagram, 'pointermove', press.x, press.y, 'mouse');
+      expect(diagram.svg.style.cursor).toBe('nesw-resize');
+      dragWith(diagram, press, { x: press.x - 2, y: press.y + 2 }, 'mouse');
+      expect(moved).toHaveLength(0);
+      expect(changes[0]?.objects[1]?.bounds.height).toBeGreaterThan(55);
+    });
+
+    it('moves the end where it is nearer than the creation handle', () => {
+      const { diagram, moved } = mountSmall();
+      // 20 from the source end, outside the service; the middle of the line is 82 away.
+      dragWith(diagram, client(560, 280), client(150, 100), 'mouse');
+      expect(moved).toEqual(['source']);
+    });
+
+    it('takes an end before a resize handle at the same point', () => {
+      const { diagram, moved } = mountSmall();
+      // The line's target end meets the middle of the role's bottom edge.
+      const end = scene.connections[0]?.points.at(-1) ?? { x: 0, y: 0 };
+      dragWith(diagram, client(end.x, end.y), client(150, 100), 'mouse');
+      expect(moved).toEqual(['target']);
+    });
+
+    it('shows the cursor of the handle that a press takes', () => {
+      // Without reconnecting, so that the line's end, which meets the role's bottom handle, is no
+      // handle: 43 from that handle, 60 from the creation handle in the line's middle.
+      const { diagram, changes } = mountSmall(false);
+      const hover = client(560, 138);
+      fire(diagram, 'pointermove', hover.x, hover.y, 'mouse');
+      expect(diagram.svg.style.cursor).toBe('ns-resize');
+      dragWith(diagram, hover, { x: hover.x, y: hover.y + 2 }, 'mouse');
+      expect(changes[0]?.objects[1]?.bounds.height).toBeGreaterThan(55);
+    });
   });
 });
 

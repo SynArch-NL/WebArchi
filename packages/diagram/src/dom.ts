@@ -1235,6 +1235,59 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     const reach = (largeFor(coarse) ? LARGE_TARGET : CONNECT_HANDLE) / 2 / viewport.k;
     return distance <= reach ? { id: shownPlus.id, distance } : undefined;
   };
+  /**
+   * The handles of the selection at a point, with the reach of the pointer, and which of them a
+   * press takes: where their reaches overlap, as a finger's do, the nearest; between equally near
+   * ones, an end before a bendpoint before a resize handle. The hover cursor and the press agree.
+   */
+  const handlesAt = (at: Point, coarse: boolean) => {
+    const reach = reachOf(coarse);
+    const reachedEnd =
+      editable && options.onReconnect !== undefined
+        ? endHandleAt(scene, selected, at, reach)
+        : undefined;
+    // Inside the object that an end of a selected connection meets, its handle reaches as far as
+    // a mouse's, as an object's own handles do, so that the object stays to drag.
+    const endConnection = scene.connections.find((each) => each.id === reachedEnd?.connectionId);
+    const endObject = scene.objects.find(
+      (each) =>
+        each.id ===
+        (reachedEnd?.end === 'source' ? endConnection?.sourceId : endConnection?.targetId),
+    );
+    const insideEnd =
+      endObject !== undefined &&
+      at.x > endObject.bounds.x &&
+      at.x < endObject.bounds.x + endObject.bounds.width &&
+      at.y > endObject.bounds.y &&
+      at.y < endObject.bounds.y + endObject.bounds.height;
+    const endHandle =
+      reachedEnd !== undefined &&
+      insideEnd &&
+      Math.max(Math.abs(at.x - reachedEnd.at.x), Math.abs(at.y - reachedEnd.at.y)) >
+        HANDLE / viewport.k
+        ? undefined
+        : reachedEnd;
+    const bendpointHandle = editable ? bendpointHandleAt(scene, selected, at, reach) : undefined;
+    // Inside an object, its handles reach as far as a mouse's, so that it stays to drag.
+    const handle = editable
+      ? handleAt(scene, selected, at, reach, shows, HANDLE / viewport.k)
+      : undefined;
+    const resized = scene.objects.find((each) => each.id === handle?.id);
+    const handleCentre =
+      handle === undefined || resized === undefined
+        ? undefined
+        : handlePositions(resized.bounds)[RESIZE_DIRECTIONS.indexOf(handle.direction)];
+    const distanceTo = (point: Point | undefined) =>
+      point === undefined ? Infinity : Math.hypot(at.x - point.x, at.y - point.y);
+    const nearestHandle = (
+      [
+        { kind: 'end', distance: distanceTo(endHandle?.at) },
+        { kind: 'bend', distance: distanceTo(bendpointHandle?.at) },
+        { kind: 'resize', distance: distanceTo(handleCentre) },
+      ] as const
+    ).reduce((best, each) => (each.distance < best.distance ? each : best));
+    return { endHandle, bendpointHandle, handle, nearest: nearestHandle };
+  };
   /** Starts moving the view with a finger or pen; a tap selects what lay under it. */
   const startPan = (event: PointerEvent, client: Point, target: DiagramTarget | undefined) => {
     pan = { pointerId: event.pointerId, press: client, viewport, target, moved: false };
@@ -1374,53 +1427,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       return;
     }
-    const reach = reachOf(coarse);
-    const reachedEnd =
-      editable && options.onReconnect !== undefined
-        ? endHandleAt(scene, selected, at, reach)
-        : undefined;
-    // Inside the object that an end of a selected connection meets, its handle reaches as far as
-    // a mouse's, as an object's own handles do, so that the object stays to drag.
-    const endConnection = scene.connections.find((each) => each.id === reachedEnd?.connectionId);
-    const endObject = scene.objects.find(
-      (each) =>
-        each.id ===
-        (reachedEnd?.end === 'source' ? endConnection?.sourceId : endConnection?.targetId),
-    );
-    const insideEnd =
-      endObject !== undefined &&
-      at.x > endObject.bounds.x &&
-      at.x < endObject.bounds.x + endObject.bounds.width &&
-      at.y > endObject.bounds.y &&
-      at.y < endObject.bounds.y + endObject.bounds.height;
-    const endHandle =
-      reachedEnd !== undefined &&
-      insideEnd &&
-      Math.max(Math.abs(at.x - reachedEnd.at.x), Math.abs(at.y - reachedEnd.at.y)) >
-        HANDLE / viewport.k
-        ? undefined
-        : reachedEnd;
-    const bendpointHandle = editable ? bendpointHandleAt(scene, selected, at, reach) : undefined;
-    // Inside an object, its handles reach as far as a mouse's, so that it stays to drag.
-    const handle = editable
-      ? handleAt(scene, selected, at, reach, shows, HANDLE / viewport.k)
-      : undefined;
-    const resized = scene.objects.find((each) => each.id === handle?.id);
-    const handleCentre =
-      handle === undefined || resized === undefined
-        ? undefined
-        : handlePositions(resized.bounds)[RESIZE_DIRECTIONS.indexOf(handle.direction)];
-    // Where the reaches of handles overlap, as a finger's do, the nearest handle wins; between
-    // equally near ones, an end before a bendpoint before a resize handle, as before.
-    const distanceTo = (point: Point | undefined) =>
-      point === undefined ? Infinity : Math.hypot(at.x - point.x, at.y - point.y);
-    const nearestHandle = (
-      [
-        { kind: 'end', distance: distanceTo(endHandle?.at) },
-        { kind: 'bend', distance: distanceTo(bendpointHandle?.at) },
-        { kind: 'resize', distance: distanceTo(handleCentre) },
-      ] as const
-    ).reduce((best, each) => (each.distance < best.distance ? each : best));
+    const { endHandle, bendpointHandle, handle, nearest: nearestHandle } = handlesAt(at, coarse);
     // The connect handle of the selected component, its tap or its drag, unless a handle of the
     // selection lies nearer to the press.
     const plusHit = connectHandleAt(at, coarse);
@@ -1657,16 +1664,16 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         const over = componentAt(scene, at);
         svg.style.cursor = over !== undefined && rules.canStart(over) ? 'crosshair' : 'not-allowed';
       } else if (editable && mode !== 'create') {
-        const handle = handleAt(scene, selected, at, HANDLE / viewport.k, shows);
-        const overBendpoint = bendpointHandleAt(scene, selected, at, HANDLE / viewport.k);
+        // The handle that a press here would take shows its cursor.
+        const { handle, nearest } = handlesAt(at, false);
         svg.style.cursor =
-          overBendpoint !== undefined
+          nearest.kind === 'bend' && nearest.distance !== Infinity
             ? 'move'
-            : handle === undefined
-              ? spaceDown
+            : nearest.kind === 'resize' && handle !== undefined
+              ? CURSORS[handle.direction]
+              : spaceDown
                 ? 'grab'
-                : ''
-              : CURSORS[handle.direction];
+                : '';
       }
       return;
     }
