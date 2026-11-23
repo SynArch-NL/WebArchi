@@ -1,4 +1,4 @@
-// Deleting and duplicating in the model tree, as Archi's tree does
+// Deleting and duplicating in the model tree, as Archi's tree does, for both shells (ADR-0020)
 // (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/views/tree/actions/
 // DeleteAction.java, commands/DeleteCommandHandler.java, commands/DuplicateCommandHandler.java):
 // - Delete applies to concepts, views, and user folders, and ignores the rest of the selection;
@@ -17,12 +17,11 @@ import { createArchiId } from '@webarchi/core';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { DeleteDialog } from '../../editing/DeleteDialog.tsx';
-import { prepareDelete, runDelete, type DeleteQuestion } from '../../editing/deletes.ts';
-import { useEditing } from '../../editing/EditingContext.tsx';
-import { useWorkbench } from '../WorkbenchContext.tsx';
-import type { TreeItem } from './items.ts';
-import { canMove } from './move.tsx';
+import { DeleteDialog } from '../editing/DeleteDialog.tsx';
+import { prepareDelete, runDelete, type DeleteQuestion } from '../editing/deletes.ts';
+import { useEditing } from '../editing/EditingContext.tsx';
+import type { TreeItem } from './treeItems.ts';
+import { canMove } from './treeMove.ts';
 
 /** Whether an item can be deleted (DeleteCommandHandler.canDelete), as it can be moved. */
 export const canDelete = canMove;
@@ -39,14 +38,21 @@ function commandsOf(impact: DeleteImpact): number {
   );
 }
 
+/** What `useDelete` deletes in, as the shell gives it. */
+export interface DeleteInput {
+  readonly modelId: string;
+  /** Closes the tabs of views, as Archi closes the editor of a view that leaves the model. */
+  readonly closeViews: (ids: readonly string[]) => void;
+}
+
 /**
  * Delete, with Archi's question and the impact of the dry run, and what follows it
  * (`deletes.ts`); `ask` asks the question of a delete prepared elsewhere, as Delete from Model in
  * a view does (DeleteFromModelAction).
  */
-export function useDelete() {
+export function useDelete(input: DeleteInput) {
   const { t } = useTranslation();
-  const { modelId, closeViews } = useWorkbench();
+  const { modelId, closeViews } = input;
   const client = useQueryClient();
   const { run, report } = useEditing();
   const [asking, setAsking] = useState<DeleteQuestion | undefined>(undefined);
@@ -122,11 +128,25 @@ export function useDelete() {
   return { start, ask, dialog };
 }
 
+/** What `useDuplicate` does with the copies, as the shell gives it. */
+export interface DuplicateInput {
+  /** Selects the copies. */
+  readonly select: (ids: readonly string[]) => void;
+  /** Opens a view; a copied view opens behind the active one (`inactive`). */
+  readonly openView: (view: {
+    readonly id: string;
+    readonly label: string;
+    readonly inactive?: boolean;
+  }) => void;
+  /** Closes the copied views when the duplicate is undone. */
+  readonly closeViews: (ids: readonly string[]) => void;
+}
+
 /** Duplicate, with the copies selected and copied views opened behind the active tab. */
-export function useDuplicate(select: (ids: readonly string[]) => void) {
+export function useDuplicate(input: DuplicateInput) {
   const { t } = useTranslation();
   const { run } = useEditing();
-  const { openView, closeViews } = useWorkbench();
+  const { select, openView, closeViews } = input;
   return useCallback(
     (objects: readonly TreeItem[]) => {
       const originals = objects.filter(canDuplicate);

@@ -6,60 +6,43 @@
 // - the relationship types offered from the parent to the child and the other way round, which
 //   need an offer;
 // - the types that a nesting hides, which need the first setting.
-// Each change is one setArmSettings with the model's version as read.
+// Each change is one setArmSettings with the model's version as read. The settings, their edit,
+// and the rule of which can be changed are shared with the touch shell (armSettings.ts).
 
 import {
   ARM_RELATIONSHIP_ORDER,
   DEFAULT_NAMES,
-  inArmOrder,
   type ArmSettings,
   type RelationshipType,
 } from '@webarchi/core';
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../../icons.tsx';
-import { useEditSelection } from './edits.ts';
+import {
+  ARM_OFFERS,
+  armEnabled,
+  armSettingsEdit,
+  withArmType,
+  type ArmFlag,
+  type ArmTypeList,
+} from '../../model/armSettings.ts';
+import { useEditSelection } from '../../model/propertyEdits.ts';
+import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
-
-type Flag =
-  | 'useNestedConnections'
-  | 'createRelationWhenAddingNewElement'
-  | 'createRelationWhenAddingModelTreeElement'
-  | 'createRelationWhenMovingElement';
-
-type TypeList = 'newRelationsTypes' | 'newReverseRelationsTypes' | 'hiddenRelationsTypes';
-
-const OFFERS: readonly Flag[] = [
-  'createRelationWhenAddingNewElement',
-  'createRelationWhenAddingModelTreeElement',
-  'createRelationWhenMovingElement',
-];
 
 export function ArmSettingsTab({ settings, version }: { settings: ArmSettings; version: string }) {
   const { t } = useTranslation();
-  const edit = useEditSelection();
+  const edit = useEditSelection(useWorkbench());
   const change = (next: ArmSettings) => {
-    const stored = {
-      ...next,
-      newRelationsTypes: [...next.newRelationsTypes],
-      newReverseRelationsTypes: [...next.newReverseRelationsTypes],
-      hiddenRelationsTypes: [...next.hiddenRelationsTypes],
-    };
-    edit(t('editing.labels.setArmSettings'), version, ({ target, expected }) =>
-      target.kind === 'model' ? { type: 'setArmSettings', settings: stored, expected } : undefined,
-    );
+    edit(t('editing.labels.setArmSettings'), version, armSettingsEdit(next));
   };
-  // enableNestedConnectionComponents: the offers need the first setting, the offered types an
-  // offer as well, and the hidden types the first setting.
-  const nested = settings.useNestedConnections;
-  const offering = nested && OFFERS.some((offer) => settings[offer]);
 
-  const flag = (name: Flag, disabled: boolean) => (
+  const flag = (name: ArmFlag) => (
     <label className={styles.armFlag}>
       <input
         type="checkbox"
         checked={settings[name]}
-        disabled={disabled}
+        disabled={!armEnabled(settings, name)}
         onChange={(event) => {
           change({ ...settings, [name]: event.currentTarget.checked });
         }}
@@ -67,10 +50,10 @@ export function ArmSettingsTab({ settings, version }: { settings: ArmSettings; v
       {t(`properties.arm.${name}`)}
     </label>
   );
-  const types = (name: TypeList, disabled: boolean) => {
+  const types = (name: ArmTypeList) => {
     const chosen = new Set<RelationshipType>(settings[name]);
     return (
-      <fieldset className={styles.armTypes} disabled={disabled}>
+      <fieldset className={styles.armTypes} disabled={!armEnabled(settings, name)}>
         <legend>{t(`properties.arm.${name}`)}</legend>
         {ARM_RELATIONSHIP_ORDER.map((type) => (
           <label key={type} className={styles.armType}>
@@ -78,13 +61,7 @@ export function ArmSettingsTab({ settings, version }: { settings: ArmSettings; v
               type="checkbox"
               checked={chosen.has(type)}
               onChange={(event) => {
-                const next = new Set(chosen);
-                if (event.currentTarget.checked) {
-                  next.add(type);
-                } else {
-                  next.delete(type);
-                }
-                change({ ...settings, [name]: inArmOrder(next) });
+                change(withArmType(settings, name, type, event.currentTarget.checked));
               }}
             />
             <ClassIcon type={type} />
@@ -98,13 +75,13 @@ export function ArmSettingsTab({ settings, version }: { settings: ArmSettings; v
   return (
     <div className={styles.arm}>
       <p className={styles.armTitle}>{t('properties.arm.title')}</p>
-      <div>{flag('useNestedConnections', false)}</div>
-      {OFFERS.map((offer) => (
-        <div key={offer}>{flag(offer, !nested)}</div>
+      <div>{flag('useNestedConnections')}</div>
+      {ARM_OFFERS.map((offer) => (
+        <div key={offer}>{flag(offer)}</div>
       ))}
-      {types('newRelationsTypes', !offering)}
-      {types('newReverseRelationsTypes', !offering)}
-      {types('hiddenRelationsTypes', !nested)}
+      {types('newRelationsTypes')}
+      {types('newReverseRelationsTypes')}
+      {types('hiddenRelationsTypes')}
     </div>
   );
 }

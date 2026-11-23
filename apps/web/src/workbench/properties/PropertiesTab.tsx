@@ -16,12 +16,11 @@
 // Manager (iteration 15). It edits the properties of the model, folders, concepts, views, and the
 // diagram components with properties of their own (a group, a note, an image, a plain connection).
 
-import { queryOptions, useQueries, useQuery, type UseQueryOptions } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import type { Operation } from '@webarchi/app-api-client';
 import {
   addKeys,
   addRow,
-  componentIn,
   linkOf,
   moveRows,
   nameText,
@@ -29,7 +28,6 @@ import {
   removeRows,
   setRow,
   sortRows,
-  targetOf,
   type Owner,
   type PropertyRow,
 } from '@webarchi/editing';
@@ -44,103 +42,13 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import {
-  conceptQuery,
-  folderQuery,
-  modelQuery,
-  propertyKeysQuery,
-  propertyValuesQuery,
-  viewQuery,
-} from '../../api/queries.ts';
+import { propertyKeysQuery, propertyValuesQuery } from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
-import { openPropertiesManager } from '../managers.ts';
-import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
+import { openPropertiesManager } from '../../model/managers.ts';
+import { useOwners } from '../../model/owners.ts';
+import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
-
-const textOf = (object: Record<string, unknown>, key: string): string => {
-  const value = object[key];
-  return typeof value === 'string' ? value : '';
-};
-
-/** The read of a selected object, as the table's owner of properties. */
-function ownerQuery(modelId: string, selected: Selected): OwnerQuery {
-  const target = targetOf(selected);
-  switch (target?.kind) {
-    case 'model':
-      return queryOptions({
-        ...modelQuery(modelId),
-        select: (data): Owner => ({ target, version: data.version, properties: data.properties }),
-      }) as unknown as OwnerQuery;
-    case 'folder':
-      return queryOptions({
-        ...folderQuery(modelId, target.id),
-        select: (data): Owner => ({ target, version: data.version, properties: data.properties }),
-      }) as unknown as OwnerQuery;
-    case 'concept':
-      return queryOptions({
-        ...conceptQuery(modelId, target.id),
-        select: (data): Owner => ({ target, version: data.version, properties: data.properties }),
-      }) as unknown as OwnerQuery;
-    case 'view':
-      return queryOptions({
-        ...viewQuery(modelId, target.id),
-        select: (data): Owner => ({
-          target,
-          version: data.version,
-          properties: (Array.isArray(data.view.properties)
-            ? (data.view.properties as Record<string, unknown>[])
-            : []
-          ).map((property) => ({ key: textOf(property, 'key'), value: textOf(property, 'value') })),
-        }),
-      }) as unknown as OwnerQuery;
-    case 'component': {
-      // A diagram component without a concept (a group, a note): its properties come with its
-      // view, and its version with the view's versions (iteration 11).
-      const viewId = selected.component?.viewId ?? '';
-      return queryOptions({
-        ...viewQuery(modelId, viewId),
-        select: (data): Owner => {
-          const found = componentIn(data.view, target.id);
-          return {
-            target,
-            version: data.versions[target.id] ?? '',
-            properties: (Array.isArray(found?.properties)
-              ? (found.properties as Record<string, unknown>[])
-              : []
-            ).map((property) => ({
-              key: textOf(property, 'key'),
-              value: textOf(property, 'value'),
-            })),
-          };
-        },
-      }) as unknown as OwnerQuery;
-    }
-    default:
-      throw new Error(`No properties for ${selected.kind} ${selected.id}`);
-  }
-}
-
-/** The reads of the owners, of different read models, as one kind of query. */
-type OwnerQuery = UseQueryOptions<unknown, Error, Owner>;
-
-/** The objects of the selection whose properties the table shows, as they were read. */
-function useOwners():
-  | { readonly status: 'pending' }
-  | { readonly status: 'error'; readonly message: string }
-  | { readonly status: 'success'; readonly owners: Owner[] } {
-  const { modelId, selection } = useWorkbench();
-  const objects = selection.filter((each) => targetOf(each) !== undefined);
-  const results = useQueries({ queries: objects.map((each) => ownerQuery(modelId, each)) });
-  const failed = results.find((result) => result.isError);
-  if (failed?.error != null) {
-    return { status: 'error', message: failed.error.message };
-  }
-  const owners = results.flatMap((result) => (result.data === undefined ? [] : [result.data]));
-  return owners.length === objects.length && owners.length > 0
-    ? { status: 'success', owners }
-    : { status: 'pending' };
-}
 
 type Column = 'key' | 'value';
 
@@ -161,7 +69,7 @@ interface Editing {
 
 export function PropertiesTab() {
   const { t } = useTranslation();
-  const result = useOwners();
+  const result = useOwners(useWorkbench());
   if (result.status === 'pending') {
     return <p className={styles.muted}>{t('workbench.tree.loading')}</p>;
   }

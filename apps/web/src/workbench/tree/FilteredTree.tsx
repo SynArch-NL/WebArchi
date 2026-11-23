@@ -25,7 +25,8 @@ import {
   ROOT_ITEM,
   type ModelItem,
   type TreeItem,
-} from './items.ts';
+} from '../../model/treeItems.ts';
+import { useMove } from '../../model/treeMove.ts';
 import styles from './ModelTree.module.css';
 import {
   archiKeys,
@@ -37,7 +38,7 @@ import {
   useSelection,
   useTreeState,
 } from './TreeRows.tsx';
-import { useMove, useTreeDrag } from './move.tsx';
+import { useTreeDrag } from './move.tsx';
 
 /** The nodes of the filtered tree, each under the last folder of its path. */
 function filteredTree(model: ModelItem, result: SearchResponse) {
@@ -124,7 +125,7 @@ function FilteredRows({
   nodes: ReturnType<typeof filteredTree>;
   onSelect?: (node: SearchNode) => void;
 }) {
-  const { selected } = useWorkbench();
+  const { modelId, selected } = useWorkbench();
   const { data, children, matched } = nodes;
   // Every folder open, as Archi's tree expands all while it filters.
   const [expandedItems, setExpandedItems] = useState<string[]>(() => [...children.keys()]);
@@ -148,7 +149,7 @@ function FilteredRows({
   const { state, setFocusedItem, setSelectedItems, selectOnly, selectItems } = treeState;
   const { virtualizer, scrollToItem } = useScrollToItem();
   const { open, question } = useOpenItems();
-  const drag = useTreeDrag(useMove());
+  const drag = useTreeDrag(useMove({ modelId }));
   const tree = useTree<TreeItem>({
     rootItemId: ROOT_ITEM,
     state: { expandedItems, focusedItem: state.focus, selectedItems: [...state.selected] },

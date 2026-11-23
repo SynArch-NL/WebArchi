@@ -20,32 +20,21 @@ import type { ModelSummary } from '@webarchi/app-api-client';
 
 import { EditingFor } from '../editing/EditingContext.tsx';
 import { canEditWith } from '../model/access.ts';
+import type { SelectedObject } from '../model/selected.ts';
 import { createDiagramHub, type DiagramHub } from './diagrams.ts';
 
-/** An object of the model as the tree shows it: enough to read its details. */
-export interface Selected {
-  readonly id: string;
-  /** A diagram component without a concept is a `component`; one with a concept is its concept. */
-  readonly kind: 'model' | 'folder' | 'element' | 'relationship' | 'view' | 'component';
-  readonly type: string;
-  readonly label: string;
-  /** The viewpoint of an ArchiMate view, for its hint. */
-  readonly viewpoint?: string;
-  /** The type of a folder, such as user or business: a top-level folder keeps its name. */
-  readonly folderType?: string;
-  /** The diagram component selected in a view, whose own properties show too. */
-  readonly component?: SelectedComponent;
+export type { SelectedComponent } from '../model/selected.ts';
+
+/**
+ * An object of the model as the tree shows it, as both shells select it (`SelectedObject`), with
+ * what the workbench's own panels add.
+ */
+export interface Selected extends SelectedObject {
   /**
    * The hint that the Hints panel shows instead of the object's, as Archi's Hints view shows the
    * explanation of a Validator issue (IHelpHintProvider); HTML of simple tags, values escaped.
    */
   readonly hint?: { readonly title: string; readonly html: string; readonly icon: string };
-}
-
-/** A diagram component selected in a view. */
-export interface SelectedComponent {
-  readonly viewId: string;
-  readonly id: string;
 }
 
 /** The view of the active editor, whose viewpoint the model tree follows. */

@@ -1,20 +1,23 @@
 // Creating in the model tree, as Archi's New ▸ creates (TreeModelViewActionFactory,
-// NewElementCommand, NewFolderCommand, NewDiagramCommand): a folder, an element of the layer or of
-// one of its specializations, or a view, at the end of the folder, with Archi's default name. The
-// new object is selected and renamed in place; a new view opens without taking the focus. Its
-// redo selects it again and opens a view again; its undo closes the view's tab, and the tree then
-// selects the folder (ModelTree.tsx). The client gives the new object its Archi ID, so that a redo
-// creates the same object again (ADR-0014).
+// NewElementCommand, NewFolderCommand, NewDiagramCommand), for both shells (ADR-0020): a folder, an
+// element of the layer or of one of its specializations, or a view, at the end of the folder, with
+// Archi's default name, in the folder of the first selected item. The new object is selected and
+// renamed in place; a new view opens without taking the focus. Its redo selects it again and opens
+// a view again; its undo closes the view's tab, and the classic shell's tree then selects the
+// folder (ModelTree.tsx). The client gives the new object its Archi ID, so that a redo creates the
+// same object again (ADR-0014).
 
 import { createArchiId } from '@webarchi/core';
 import type { Operation } from '@webarchi/app-api-client';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useEditing } from '../../editing/EditingContext.tsx';
-import type { Expected } from '../../editing/operations.ts';
-import { useWorkbench } from '../WorkbenchContext.tsx';
-import type { MenuProfile, NewId } from './treeMenu.ts';
+import { useEditing } from '../editing/EditingContext.tsx';
+import type { Expected } from '../editing/operations.ts';
+import type { MenuProfile } from './profiles.ts';
+import type { NewId, NewIn } from './treeActions.ts';
+import type { TreeItem } from './treeItems.ts';
+import type { Placed } from './treeMove.ts';
 
 /** The folder that New ▸ creates in, with the folders above it from the top-level folder down. */
 export interface CreateIn {
@@ -22,15 +25,58 @@ export interface CreateIn {
   readonly path: readonly string[];
 }
 
-export function useCreate(options: {
+/**
+ * The folder that New ▸ creates in for the first selected item: the item itself when it is a
+ * folder, or the folder of a concept or view; none for the model
+ * (TreeModelViewActionFactory.getNewObjectActions). What New ▸ offers follows the type of the
+ * top-level folder, whose data `folderOf` gives by its ID.
+ */
+export function newPlaceOf(
+  first: Placed,
+  folderOf: (id: string) => TreeItem | undefined,
+  profiles: readonly MenuProfile[],
+): { readonly place: NewIn; readonly folder: CreateIn } | undefined {
+  const { item, ancestors } = first;
+  // The folder and the folders above it, from the top-level folder down.
+  const chain =
+    item.kind === 'folder'
+      ? [...ancestors, item.id]
+      : item.kind === 'element' || item.kind === 'relationship' || item.kind === 'view'
+        ? ancestors
+        : [];
+  const folder = chain.at(-1);
+  const [topId] = chain;
+  const top = topId === undefined ? undefined : folderOf(topId);
+  if (folder === undefined || top?.kind !== 'folder' || top.folderType === undefined) {
+    return undefined;
+  }
+  return {
+    place: { topType: top.folderType, profiles },
+    folder: { id: folder, path: chain.slice(0, -1) },
+  };
+}
+
+/** What a creation does besides the edit, as the shell gives it. */
+export interface CreateInput {
   readonly profiles: readonly MenuProfile[];
   /** Called with a new object once it is stored, with its version, to rename it in place. */
   readonly onCreated: (created: Expected) => void;
-}) {
+  /** Shows the new object: selects it, its folders open, as the model tree reveals it. */
+  readonly reveal: (id: string, path: readonly string[]) => void;
+  /** Opens a new view behind the active one (`inactive`). */
+  readonly openView: (view: {
+    readonly id: string;
+    readonly label: string;
+    readonly inactive?: boolean;
+  }) => void;
+  /** Closes a new view when its creation is undone. */
+  readonly closeViews: (ids: readonly string[]) => void;
+}
+
+export function useCreate(input: CreateInput) {
   const { t } = useTranslation();
   const { run } = useEditing();
-  const { reveal, openView, closeViews } = useWorkbench();
-  const { profiles, onCreated } = options;
+  const { profiles, onCreated, reveal, openView, closeViews } = input;
   return useCallback(
     (what: NewId, folder: CreateIn) => {
       const id = createArchiId();

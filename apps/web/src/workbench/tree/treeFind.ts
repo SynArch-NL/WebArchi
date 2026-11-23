@@ -23,7 +23,7 @@ import {
   type FindProvider,
 } from '../findReplace.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
-import { MODEL_ITEM, type TreeItem } from './items.ts';
+import { MODEL_ITEM, type TreeItem } from '../../model/treeItems.ts';
 
 type Match = Awaited<ReturnType<typeof findInModel>>['matches'][number];
 

@@ -25,7 +25,8 @@ import { defaultFillColour, defaultLineColour } from '@webarchi/notation';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useEditSelection } from './edits.ts';
+import { useEditSelection } from '../../model/propertyEdits.ts';
+import { useWorkbench } from '../WorkbenchContext.tsx';
 import { figurePreview } from './figureImageSections.tsx';
 import styles from './PropertiesPanel.module.css';
 
@@ -34,7 +35,7 @@ const TYPE_NAMES: Readonly<Record<string, string | undefined>> = DEFAULT_NAMES;
 /** Sets the model's appearance defaults as one edit. */
 function useSetDefaults(version: string) {
   const { t } = useTranslation();
-  const edit = useEditSelection();
+  const edit = useEditSelection(useWorkbench());
   return (next: AppearanceDefaults) => {
     edit(t('editing.labels.setAppearanceDefaults'), version, ({ target, expected }) =>
       target.kind === 'model'

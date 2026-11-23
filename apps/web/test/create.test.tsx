@@ -19,8 +19,9 @@ import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
 import { startI18n } from '../src/i18n/index.ts';
 import { markCreated, wasCreated } from '../src/library/newModel.ts';
 import type { MenuEntry } from '../src/menu/ContextMenu.tsx';
+import { newEntries } from '../src/model/treeActions.ts';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
-import { menuProfiles, newEntries } from '../src/workbench/tree/treeMenu.ts';
+import { menuProfiles } from '../src/workbench/tree/treeMenu.ts';
 import { paletteGroups } from '../src/workbench/views/Palette.tsx';
 import {
   useWorkbench,
