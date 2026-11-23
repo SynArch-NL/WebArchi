@@ -143,6 +143,11 @@ export type NewObject =
       readonly elementType: string;
       /** The specialization of the new element. */
       readonly profile?: { readonly id: string };
+      /**
+       * The new element's name, as the touch shell's picker names it in one step; without it, the
+       * default name, edited in place at once.
+       */
+      readonly name?: string;
     }
   | {
       readonly kind: 'object';
@@ -905,6 +910,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
             elementType: what.elementType,
             id: elementId,
             ...(what.profile === undefined ? {} : { profile: what.profile.id }),
+            ...(what.name === undefined ? {} : { name: what.name }),
           },
           {
             type: 'addComponents',
@@ -940,7 +946,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
                 {
                   objectId: id,
                   concept: { id: created.id, type: created.elementType as ConceptType },
-                  name: DEFAULT_NAMES[created.elementType as ConceptType],
+                  name: created.name ?? DEFAULT_NAMES[created.elementType as ConceptType],
                 },
               ],
               created: new Set([created.id]),
@@ -962,8 +968,12 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
             };
       pendingSelect.current = [id];
       // Archi edits the name of a new object at once (EDIT_NAME_ON_NEW_OBJECT), not of a junction
-      // nor of a legend, whose edit part has no direct edit (LegendEditPart).
-      pendingEdit.current = elementType !== 'Junction' && !legend;
+      // nor of a legend, whose edit part has no direct edit (LegendEditPart), nor of an element
+      // named already.
+      pendingEdit.current =
+        elementType !== 'Junction' &&
+        !legend &&
+        (what.kind !== 'element' || what.name === undefined);
       void send(guard, t('editing.labels.createDiagramObject'), all, {
         redone: () => {
           pendingSelect.current = [id];

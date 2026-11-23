@@ -8,7 +8,6 @@
 // Properties.
 
 import {
-  canHaveProfileImage,
   compareLabels,
   defaultName,
   ELEMENT_CATEGORIES,
@@ -16,9 +15,8 @@ import {
 } from '@webarchi/core';
 import type { TFunction } from 'i18next';
 
-import { imageUrl } from '../../api/queries.ts';
-import { IMAGE_ICON } from '../../icons.tsx';
 import type { MenuEntry } from '../../menu/ContextMenu.tsx';
+import { profileIcon, type MenuProfile } from '../../model/profiles.ts';
 import { canRename, type TreeItem } from './items.ts';
 import { canMove } from './move.tsx';
 import { canDelete, canDuplicate } from './removeAndDuplicate.tsx';
@@ -84,41 +82,8 @@ export type NewId =
   | 'new:view:ArchimateDiagramModel'
   | 'new:view:SketchModel';
 
-/** A specialization of the model, as New ▸ offers it. */
-export interface MenuProfile {
-  readonly id: string;
-  readonly name: string;
-  readonly conceptType: string;
-  /** Where the browser finds its image, which is its icon; none without one. */
-  readonly imageUrl?: string;
-}
-
-/** The specializations of a model as the menus and the palette offer them, with their images. */
-export function menuProfiles(
-  modelId: string,
-  profiles:
-    | readonly {
-        readonly id: string;
-        readonly name: string;
-        readonly conceptType: string;
-        readonly imagePath?: string;
-      }[]
-    | undefined,
-): MenuProfile[] {
-  return (profiles ?? []).map(({ id, name, conceptType, imagePath }) => ({
-    id,
-    name,
-    conceptType,
-    ...(imagePath === undefined || !canHaveProfileImage(conceptType)
-      ? {}
-      : { imageUrl: imageUrl(modelId, imagePath) }),
-  }));
-}
-
-/** The icon of a specialization: its image, or the icon of its class. */
-export function profileIcon(profile: MenuProfile): string {
-  return profile.imageUrl === undefined ? profile.conceptType : `${IMAGE_ICON}${profile.imageUrl}`;
-}
+// The model's specializations as the menus offer them, shared with the touch shell.
+export { menuProfiles, profileIcon, type MenuProfile } from '../../model/profiles.ts';
 
 /** Where New ▸ creates: the folder of the first selected item, below its top-level folder. */
 export interface NewIn {

@@ -1146,3 +1146,73 @@ describe('the classic behaviour without touch options', () => {
     expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
   });
 });
+
+describe('selecting several, and the double click on the background (#171)', () => {
+  it('lets taps of a finger add and take out, and a drag of the selection move it', () => {
+    const { diagram, changes } = mount({ panOnDrag: true, multiSelect: true });
+    tap(diagram, 560, 60);
+    tap(diagram, 560, 320);
+    expect(diagram.selection().ids).toEqual(['r', 's']);
+    // A drag of a selected object moves the whole selection.
+    dragWith(diagram, { x: 560, y: 60 }, { x: 600, y: 60 });
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.objects.map((each) => each.bounds.x)).toEqual([0, 540, 540]);
+    expect(diagram.selection().ids).toEqual(['r', 's']);
+    // A tap on a selected object takes it out.
+    tap(diagram, 600, 60);
+    expect(diagram.selection().ids).toEqual(['s']);
+    // A drag on what is not selected still moves the view.
+    dragWith(diagram, { x: 100, y: 100 }, { x: 140, y: 100 });
+    expect(diagram.viewport()).toEqual({ x: 40, y: 0, k: 1 });
+    expect(changes).toHaveLength(1);
+    expect(diagram.selection().ids).toEqual(['s']);
+  });
+
+  it('draws a marquee of a finger on the background that adds, and a tap there keeps all', () => {
+    const { diagram } = mount({ panOnDrag: true, multiSelect: true });
+    tap(diagram, 100, 100);
+    expect(diagram.selection().ids).toEqual(['a']);
+    dragWith(diagram, { x: 480, y: 20 }, { x: 640, y: 120 });
+    expect(diagram.selection().ids).toEqual(['a', 'r']);
+    expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
+    tap(diagram, 700, 500);
+    expect(diagram.selection().ids).toEqual(['a', 'r']);
+  });
+
+  it('keeps the mouse as it is, and the finger once the option is off', () => {
+    const { diagram } = mount({ panOnDrag: true, multiSelect: true });
+    tap(diagram, 560, 60, 'mouse');
+    tap(diagram, 560, 320, 'mouse');
+    expect(diagram.selection().ids).toEqual(['s']);
+    diagram.setTouch({ panOnDrag: true });
+    tap(diagram, 560, 60);
+    expect(diagram.selection().ids).toEqual(['r']);
+    dragWith(diagram, { x: 700, y: 500 }, { x: 640, y: 470 });
+    expect(diagram.viewport()).toEqual({ x: -60, y: -30, k: 1 });
+    expect(diagram.selection().ids).toEqual(['r']);
+  });
+
+  it('reports a double click of the mouse on the background, and not on an object', () => {
+    const presses: DiagramPress[] = [];
+    const opened: DiagramTarget[] = [];
+    const { diagram } = mount(
+      {},
+      { onOpenBackground: (press) => presses.push(press), onOpen: (target) => opened.push(target) },
+    );
+    const doubleClick = (x: number, y: number) =>
+      diagram.svg.dispatchEvent(
+        new MouseEvent('dblclick', { bubbles: true, button: 0, clientX: x, clientY: y }),
+      );
+    tap(diagram, 700, 500, 'mouse');
+    doubleClick(700, 500);
+    tap(diagram, 510, 90, 'mouse');
+    doubleClick(510, 90);
+    expect(presses).toEqual([
+      { target: undefined, at: { x: 700, y: 500 }, client: { x: 700, y: 500 } },
+    ]);
+    expect(opened).toEqual([{ id: 'r', kind: 'object' }]);
+    diagram.setMode('create');
+    doubleClick(700, 500);
+    expect(presses).toHaveLength(1);
+  });
+});

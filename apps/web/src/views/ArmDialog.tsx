@@ -13,18 +13,20 @@ import { sameChoice, type ArmPlan } from '@webarchi/editing';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
-import { ClassIcon } from '../../icons.tsx';
-import styles from './ViewEditor.module.css';
+import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
+import { ClassIcon } from '../icons.tsx';
+import styles from './ArmDialog.module.css';
 
 export interface ArmDialogProps {
   /** A plan with one row or more. */
   readonly plan: ArmPlan;
   /** The chosen relationship of each child, by the child's object; none for "None". */
   readonly onDone: (chosen: ReadonlyMap<string, NestedRelationshipOption>) => void;
+  /** Targets of 44 pixels, for the touch shell. */
+  readonly large?: boolean;
 }
 
-export function ArmDialog({ plan, onDone }: ArmDialogProps) {
+export function ArmDialog({ plan, onDone, large = false }: ArmDialogProps) {
   const { t } = useTranslation();
   const [single] = plan.rows;
   // The index of each row's choice: in its options for one child; with "(none)" at 0 for several.
@@ -92,7 +94,7 @@ export function ArmDialog({ plan, onDone }: ArmDialogProps) {
         <div
           role="listbox"
           aria-label={t('views.arm.relationships')}
-          className={styles.choices}
+          className={large ? `${styles.choices} ${styles.large}` : styles.choices}
           onKeyDown={(event) => {
             const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
             if (step !== 0) {
@@ -140,7 +142,7 @@ export function ArmDialog({ plan, onDone }: ArmDialogProps) {
         onDone(new Map());
       }}
     >
-      <table className={styles.armTable}>
+      <table className={large ? `${styles.armTable} ${styles.large}` : styles.armTable}>
         <thead>
           <tr>
             <th scope="col">{t('views.arm.child')}</th>

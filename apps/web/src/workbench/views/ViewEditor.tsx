@@ -101,7 +101,6 @@ import {
   type ConnectionDrawn,
   type ConnectRules,
   type DiagramTarget,
-  type Viewport,
   type Creation,
   type Diagram,
   type DiagramMode,
@@ -128,15 +127,12 @@ import {
   reordered,
   TREE_DRAG_FORMAT,
   type Alignment,
-  type LabelEdit,
   type Match,
 } from '@webarchi/editing';
 import {
   defaultFillColour,
   defaultSize,
-  fontPixels,
   objectDefaultSize,
-  parseFont,
   type Scene,
   type Bounds,
   type Point,
@@ -175,7 +171,8 @@ import { openFindReplace } from '../findReplace.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import { menuProfiles, type MenuProfile } from '../tree/treeMenu.ts';
-import { ArmDialog } from './ArmDialog.tsx';
+import { ArmDialog } from '../../views/ArmDialog.tsx';
+import { LabelEditor } from '../../views/LabelEditor.tsx';
 import { ExportMenu } from './ExportMenu.tsx';
 import { canCopyImage, copyPngToClipboard } from './exportView.ts';
 import { useGenerateView, type GenerateElement } from './GenerateView.tsx';
@@ -216,96 +213,6 @@ const quickAddTool = (entry: QuickAddEntry): PaletteTool =>
 
 /** The zoom levels of the editor's steps. */
 const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
-
-/**
- * The cell editor over a label (Archi's LabelDirectEditManager and MultiLineTextDirectEditManager):
- * a text area over the object's bounds at the viewport's scale, with the focus and the text
- * selected; Enter commits a name, Ctrl+Enter a content, Escape cancels, a blur commits.
- */
-function LabelEditor({
-  edit,
-  viewport,
-  onChange,
-  onCommit,
-  onCancel,
-}: {
-  edit: LabelEdit & { value: string };
-  viewport: Viewport;
-  onChange: (value: string) => void;
-  onCommit: () => void;
-  onCancel: () => void;
-}) {
-  const { t } = useTranslation();
-  const field = useRef<HTMLTextAreaElement>(null);
-  const ended = useRef(false);
-  useEffect(() => {
-    const element = field.current;
-    if (element !== null) {
-      element.focus({ preventScroll: true });
-      element.select();
-    }
-  }, []);
-  const end = (commit: boolean) => {
-    if (ended.current) {
-      return;
-    }
-    ended.current = true;
-    if (commit) {
-      onCommit();
-    } else {
-      onCancel();
-    }
-  };
-  const topLeft = toScreen(viewport, { x: edit.bounds.x, y: edit.bounds.y });
-  const { k } = viewport;
-  const editorFont = parseFont(edit.font);
-  return (
-    <textarea
-      ref={field}
-      className={styles.labelEditor}
-      aria-label={t('views.labelEditor')}
-      value={edit.value}
-      rows={edit.multiLine ? 3 : 1}
-      wrap={edit.multiLine ? 'soft' : 'off'}
-      style={{
-        left: topLeft.x,
-        top: topLeft.y,
-        width: Math.max(40, edit.bounds.width * k),
-        height: Math.max(
-          20,
-          (edit.multiLine ? edit.bounds.height : Math.min(edit.bounds.height, 22)) * k,
-        ),
-        textAlign:
-          edit.textAlignment === 1 ? 'left' : edit.textAlignment === 4 ? 'right' : 'center',
-        // The figure's font at the viewport's scale, as Archi's cell editor takes it.
-        fontFamily: `"${editorFont.family}", sans-serif`,
-        fontSize: fontPixels(editorFont) * k,
-        fontWeight: editorFont.bold ? 'bold' : 'normal',
-        fontStyle: editorFont.italic ? 'italic' : 'normal',
-        color: edit.fontColour ?? '#000000',
-      }}
-      onChange={(event) => {
-        onChange(event.currentTarget.value);
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          end(false);
-        } else if (event.key === 'Enter' && (!edit.multiLine || event.ctrlKey || event.metaKey)) {
-          event.preventDefault();
-          end(true);
-        }
-      }}
-      onBlur={() => {
-        end(true);
-      }}
-      onPointerDown={(event) => {
-        event.stopPropagation();
-      }}
-    />
-  );
-}
 
 /**
  * The grid and snapping of the views, kept per browser (Archi keeps them as preferences): the

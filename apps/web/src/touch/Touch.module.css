@@ -117,6 +117,154 @@
   background: var(--color-selection);
 }
 
+.menuSeparator {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--color-border);
+}
+
+.menuItem[data-disabled] {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+/* The point where a context menu was asked, which its popover is placed at. */
+.pointAnchor {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+/* On a phone, a menu is a sheet from the bottom edge, in reach of the thumb. */
+.overlay.sheetOverlay {
+  align-items: flex-end;
+}
+
+.menuSheet {
+  width: 100%;
+  max-height: 80dvh;
+  overflow: auto;
+  border-radius: 12px 12px 0 0;
+  background: var(--color-surface);
+  padding-bottom: env(safe-area-inset-bottom);
+  outline: none;
+}
+
+.menuSheetDialog {
+  outline: none;
+}
+
+.saving {
+  align-self: center;
+  padding: 0 4px;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+/* The message after an edit, with "Undo": low in the middle, above the details sheet's edge
+   and the action bar docked on a phone. */
+.undoOffer {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(128px + env(safe-area-inset-bottom));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 0 4px 0 16px;
+  border-radius: var(--radius);
+  background: var(--color-text);
+  color: var(--color-surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+}
+
+.undoOfferButton {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.actionBar {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+}
+
+/* On a phone: docked at the bottom, above the details sheet's edge, in reach of the thumb. */
+.actionBarDocked {
+  left: max(12px, env(safe-area-inset-left));
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  max-width: calc(100% - 80px);
+  overflow-x: auto;
+}
+
+/* On wider screens: below or above the selection, its middle at the selection's. */
+.actionBarFloating {
+  transform: translateX(-50%);
+}
+
+.action {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.action:hover {
+  background: var(--color-hover);
+}
+
+.action:disabled {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+/* The banner while selecting several, at the top of the view, with "Done": as wide as its text,
+   up to the view's width, so that it stays low on a phone. */
+.selecting {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--color-accent);
+  border-radius: 12px;
+  background: var(--color-surface);
+  font-size: 0.9rem;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+}
+
 .page {
   flex: 1;
   overflow: auto;
@@ -199,6 +347,16 @@
   background: #ffffff;
   touch-action: none;
   overscroll-behavior: none;
+}
+
+/* The view takes the keys; a ring shows it has them only after the keyboard moved there. */
+.canvas:focus {
+  outline: none;
+}
+
+.canvas:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
 }
 
 .stageMessage {
@@ -416,6 +574,112 @@
   color: var(--color-error);
 }
 
+.pickerNote {
+  margin: 0;
+  padding: 12px;
+}
+
+.virtualRows {
+  position: relative;
+  width: 100%;
+}
+
+.virtualRow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+
+.virtualRow .sectionHeading {
+  padding: 12px 12px 4px;
+}
+
+.pickRow {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.pickRow .row {
+  border-bottom: none;
+}
+
+.moreRow {
+  color: var(--color-accent);
+}
+
+.plus {
+  flex: none;
+  width: 16px;
+  color: var(--color-accent);
+  font-weight: 700;
+  text-align: center;
+}
+
+.inView {
+  flex: none;
+  color: var(--color-ok);
+  font-weight: 700;
+}
+
+/* The layers' chips: one row that scrolls sideways, each chip a target of 44 pixels high. */
+.chips {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.chip {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border);
+  border-left-width: 6px;
+  border-radius: 22px;
+  background: var(--color-bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--color-selection);
+  border-color: var(--color-accent);
+  font-weight: 600;
+}
+
+/* Archi's default colours of the layers. */
+.chip-strategy {
+  border-left-color: #f5deaa;
+}
+
+.chip-business {
+  border-left-color: var(--layer-business);
+}
+
+.chip-application {
+  border-left-color: var(--layer-application);
+}
+
+.chip-technologyPhysical {
+  border-left-color: var(--layer-technology);
+}
+
+.chip-motivation {
+  border-left-color: #ccccff;
+}
+
+.chip-implementationMigration {
+  border-left-color: #ffe0e0;
+}
+
+.chip-other {
+  border-left-color: #fbb875;
+}
+
 /* Medium and expanded: the picker is a panel in the middle, not the whole screen. */
 @media (min-width: 600px) {
   .overlay {
@@ -434,6 +698,15 @@
 
 /* Expanded: the sheet is a panel at the right, under the bar. */
 @media (min-width: 1024px) {
+  /* The add picker is a panel at the point where it was opened. */
+  .pickerAt {
+    position: fixed;
+    left: var(--picker-x);
+    top: var(--picker-y);
+    width: 400px;
+    max-height: min(560px, 90vh);
+  }
+
   .sheet {
     left: auto;
     top: 0;

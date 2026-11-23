@@ -13,17 +13,16 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import type { DeleteImpact } from '@webarchi/app-api-client';
-import { createArchiId, treeLabel } from '@webarchi/core';
+import { createArchiId } from '@webarchi/core';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
+import { DeleteDialog } from '../../editing/DeleteDialog.tsx';
 import { prepareDelete, runDelete, type DeleteQuestion } from '../../editing/deletes.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import type { TreeItem } from './items.ts';
 import { canMove } from './move.tsx';
-import styles from './ModelTree.module.css';
 
 /** Whether an item can be deleted (DeleteCommandHandler.canDelete), as it can be moved. */
 export const canDelete = canMove;
@@ -39,9 +38,6 @@ function commandsOf(impact: DeleteImpact): number {
     impact.concepts.length + impact.views.length + impact.folders.length + impact.components.length
   );
 }
-
-/** At most this many names of a kind show in the dialog; the rest are counted. */
-const NAMES_SHOWN = 8;
 
 /**
  * Delete, with Archi's question and the impact of the dry run, and what follows it
@@ -112,61 +108,18 @@ export function useDelete() {
 
   const dialog: ReactNode =
     asking === undefined ? null : (
-      <ConfirmDialog
-        title={t('workbench.tree.deleteTitle')}
-        question={
-          asking.impact.components.length > 0
-            ? `${t('workbench.tree.deleteReferenced')}\n${t('workbench.tree.deleteQuestion')}`
-            : t('workbench.tree.deleteQuestion')
-        }
+      <DeleteDialog
+        impact={asking.impact}
         onConfirm={() => {
           confirm(asking);
         }}
         onCancel={() => {
           setAsking(undefined);
         }}
-      >
-        <Impact impact={asking.impact} />
-      </ConfirmDialog>
+      />
     );
 
   return { start, ask, dialog };
-}
-
-/** What a delete takes along, as the dry run of the app-api reports it. */
-function Impact({ impact }: { impact: DeleteImpact }) {
-  const { t } = useTranslation();
-  const groups = [
-    { key: 'concepts', objects: impact.concepts },
-    { key: 'views', objects: impact.views },
-    { key: 'folders', objects: impact.folders },
-  ] as const;
-  return (
-    <div className={styles.impact}>
-      <p>{t('workbench.tree.deleteImpact')}</p>
-      <ul>
-        {groups
-          .filter((group) => group.objects.length > 0)
-          .map((group) => {
-            const names = group.objects
-              .slice(0, NAMES_SHOWN)
-              .map((object) => treeLabel(object.type, object.name));
-            const more = group.objects.length - names.length;
-            return (
-              <li key={group.key}>
-                {t(`workbench.tree.deleted.${group.key}`, { count: group.objects.length })}
-                {': '}
-                {names.join(', ')}
-                {more > 0 ? t('workbench.tree.deletedMore', { count: more }) : ''}
-              </li>
-            );
-          })}
-        {impact.components.length > 0 ? (
-          <li>{t('workbench.tree.deleted.components', { count: impact.components.length })}</li>
-        ) : null}
-      </ul>
-    </div>
-  );
 }
 
 /** Duplicate, with the copies selected and copied views opened behind the active tab. */

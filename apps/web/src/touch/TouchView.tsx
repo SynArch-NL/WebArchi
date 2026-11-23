@@ -1,85 +1,243 @@
-// A view in the touch shell: the scene of `useViewScene`, as the classic shell draws it, on the
-// whole stage, with the engine's touch gestures (touch-shell-plan §2.9): two fingers pinch and
-// move the view, a finger moves it from anywhere, and a tap selects what lies under it. The mouse
-// keeps its wheel and its drag of the background. In T2 the view is read only; its edits follow
-// from T3 on. `⤢` fits the view to the screen, as it opens.
-//
-// The details sheet beside it reads what is selected (`DetailsSheet.tsx`).
+// A view in the touch shell (touch-shell-plan §2.2 to §2.5, #170 and #171): the scene of
+// `useViewScene` on the whole stage, with the engine's touch gestures (§2.9), and the view's edits
+// as both shells make them (`useViewEdits`).
+// - Two fingers pinch and move the view; a finger moves it from the background and from what is
+//   not selected, and drags only what is selected (the user's decision); a tap selects.
+// - A double tap or double click on an empty spot, `Add…` in the canvas's menu, or Shift+A opens
+//   the picker there (`AddPicker.tsx`), which adds an element of the model or a new one; a new one
+//   placed in an element's object is nested, and ARM asks for the relationship.
+// - A double tap or double click on an object, `Rename`, or F2 renames it in place.
+// - The action bar shows the first actions of the selection and `⋯`; a long press, a right click,
+//   or `⋯` shows its whole menu (`PointMenu.tsx`): Delete from View, Delete from Model with the
+//   impact that the classic shell shows, and `Select Several`, in which taps add and remove and a
+//   drag on an empty spot draws a marquee.
+// - A reader reads: the engine is read-only, and the menus hold no edits.
+// `⤢` fits the view to the screen, as it opens. The details sheet beside it reads what is selected
+// (`DetailsSheet.tsx`).
 
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppApiError } from '@webarchi/app-api-client';
-import { mountDiagram, type Diagram } from '@webarchi/diagram';
-import { useEffect, useRef } from 'react';
+import { matrixOf, nameText, type Addressable } from '@webarchi/editing';
+import {
+  mountDiagram,
+  toScreen,
+  type Diagram,
+  type DiagramPress,
+  type TouchOptions,
+} from '@webarchi/diagram';
+import type { Point } from '@webarchi/notation';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useEditing } from '../editing/EditingContext.tsx';
+import { metamodelQuery, treeQuery } from '../api/queries.ts';
+import { DeleteDialog } from '../editing/DeleteDialog.tsx';
+import type { DeleteQuestion } from '../editing/deletes.ts';
+import { isTextField, useEditing } from '../editing/EditingContext.tsx';
+import { menuProfiles } from '../model/profiles.ts';
 import { navigate } from '../routing.ts';
-
+import { ArmDialog } from '../views/ArmDialog.tsx';
+import { LabelEditor } from '../views/LabelEditor.tsx';
+import { useViewEdits, type Rename } from '../views/viewEdits.ts';
 import { timed, useViewScene } from '../views/viewScene.ts';
+import { ActionBar, type ScreenBounds } from './ActionBar.tsx';
+import { AddPicker } from './AddPicker.tsx';
+import { cls } from './classes.ts';
+import { useCompact } from './compact.ts';
 import { DetailsSheet } from './DetailsSheet.tsx';
+import { PointMenu, type MenuEntry } from './PointMenu.tsx';
 import styles from './Touch.module.css';
 
 const sameIds = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((id, index) => b[index] === id);
 
+/** The smallest font of the label editor, in pixels: a phone zooms the page into a smaller one. */
+const LABEL_FONT_MIN = 16;
+
+/** Where the picker opens: in the window, and the model's point and container of the new object. */
+interface PickAt {
+  readonly client: { readonly x: number; readonly y: number };
+  readonly at: Point;
+  readonly containerId: string | undefined;
+}
+
+/** A menu that is open: where, of what, and whether a press on an object asked for it there. */
+interface OpenMenu {
+  readonly client: { readonly x: number; readonly y: number };
+  readonly of: 'canvas' | 'selection';
+  /** A long press or a right click on the selection, where `Add…` puts a new object in it. */
+  readonly pressed?: boolean;
+}
+
 export function TouchView({
   modelId,
   viewId,
+  canEdit,
   selection,
   onSelect,
 }: {
   modelId: string;
   viewId: string;
+  /** Whether the user may edit the model; a reader's view is read-only. */
+  canEdit: boolean;
   /** The components selected in the view. */
   selection: readonly string[];
   onSelect: (selection: readonly string[]) => void;
 }) {
   const { t } = useTranslation();
-  const { content, concepts, scene } = useViewScene(modelId, viewId);
+  const editing = useEditing();
+  const queries = useQueryClient();
+  const compact = useCompact();
+  const read = useViewScene(modelId, viewId);
+  const { content, model, concepts, scene } = read;
+  // The top-level folders, for the folder of a new element, and the installed rules, for ARM.
+  const tree = useQuery({ ...treeQuery(modelId), enabled: canEdit });
+  const metamodel = useQuery({ ...metamodelQuery(), enabled: canEdit });
+  const matrix = useMemo(
+    () => (metamodel.data === undefined ? undefined : matrixOf(metamodel.data)),
+    [metamodel.data],
+  );
+  const profiles = useMemo(
+    () => menuProfiles(modelId, model.data?.profiles),
+    [modelId, model.data?.profiles],
+  );
   const host = useRef<HTMLDivElement>(null);
   const diagram = useRef<Diagram | undefined>(undefined);
   const select = useRef(onSelect);
   select.current = onSelect;
-  /** The selection that the last tap gave, which shows where the user tapped. */
+  /** The selection that the last tap gave a reader, which shows where the user tapped. */
   const tapped = useRef<readonly string[] | undefined>(undefined);
+  /** The kind of pointer that pressed last, to tell a long press's context menu from a mouse's. */
+  const lastPointer = useRef<string>('mouse');
+  /** The pointer over the view, in the window, for Shift+A. */
+  const pointer = useRef<{ x: number; y: number } | undefined>(undefined);
 
-  // The engine draws the first scene and fits it to the screen; a later read updates it in place,
-  // with the viewport and the selection kept.
-  useEffect(() => {
-    const element = host.current;
-    if (scene === undefined || element === null) {
+  const [picking, setPicking] = useState<PickAt | undefined>(undefined);
+  const [menu, setMenu] = useState<OpenMenu | undefined>(undefined);
+  const [several, setSeveral] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [labelEdit, setLabelEdit] = useState<(Rename & { value: string }) | undefined>(undefined);
+  const [deleteQuestion, setDeleteQuestion] = useState<DeleteQuestion | undefined>(undefined);
+  /** Grows with the viewport, so that the action bar and the label editor follow it. */
+  const [, setViewportTick] = useState(0);
+  const tick = useRef<number | undefined>(undefined);
+
+  /** The touch gestures with the shell's handlers; `several` selects several. */
+  const touchOptions = useRef<(several: boolean) => TouchOptions>(() => ({}));
+  touchOptions.current = (selectingSeveral) => ({
+    pinch: true,
+    largeTargets: true,
+    panOnDrag: true,
+    multiSelect: selectingSeveral,
+    onLongPress: (press) => {
+      menuAt.current(press, true);
+    },
+    onDoubleTap: (press) => {
+      doubleTap.current(press);
+    },
+  });
+
+  const startLabelEdit = (id: string) => {
+    if (!canEdit || diagram.current === undefined) {
       return;
     }
-    const current = diagram.current;
-    if (current !== undefined) {
-      current.update(scene);
-      return;
+    const edit = edits.startRename(id);
+    if (edit !== undefined) {
+      setMenu(undefined);
+      setLabelEdit({ ...edit, value: edit.text });
     }
-    const mounted = timed('webarchi:draw', () =>
-      mountDiagram(element, scene, {
-        readOnly: true,
-        onSelect: (target) => {
-          const next = target === undefined ? [] : [target.id];
-          tapped.current = next;
-          select.current(next);
-        },
-        touch: { pinch: true, largeTargets: true, panOnDrag: true },
-      }),
-    );
-    diagram.current = mounted;
-    mounted.fit();
-  }, [scene]);
+  };
+  const editLabel = useRef(startLabelEdit);
+  editLabel.current = startLabelEdit;
+
+  const edits = useViewEdits({
+    modelId,
+    viewId,
+    read,
+    tree: tree.data,
+    matrix,
+    editing,
+    queries,
+    t,
+    host,
+    diagram,
+    mount: (element, shownScene, viewEdits) => {
+      const mounted = timed('webarchi:draw', () =>
+        mountDiagram(element, shownScene, {
+          ...viewEdits,
+          readOnly: !canEdit,
+          // A reader's tap: the engine reports it, and the selection comes back as the prop.
+          onSelect: (target) => {
+            const next = target === undefined ? [] : [target.id];
+            tapped.current = next;
+            select.current(next);
+          },
+          onSelectionChange: (chosen) => {
+            select.current(chosen.ids);
+          },
+          onEdit: (target) => {
+            editLabel.current(target.id);
+          },
+          // A double click elsewhere on an object renames it too (§2.3); a view reference opens
+          // with #174.
+          onOpen: (target) => {
+            editLabel.current(target.id);
+          },
+          onOpenBackground: (press) => {
+            openPicker.current(press);
+          },
+          // Once a frame, so that a pinch does not render the shell at every move.
+          onViewport: () => {
+            tick.current ??= window.requestAnimationFrame(() => {
+              tick.current = undefined;
+              setViewportTick((value) => value + 1);
+            });
+          },
+          touch: touchOptions.current(false),
+        }),
+      );
+      mounted.fit();
+      return mounted;
+    },
+    applySelection: (chosen) => {
+      select.current(chosen.ids);
+    },
+    editName: (id) => {
+      editLabel.current(id);
+    },
+    // The read of a view that is gone answers 404, which leaves the view below.
+    leaveGone: () => undefined,
+    closeViews: (ids) => {
+      if (ids.includes(viewId)) {
+        navigate({ screen: 'workbench', modelId });
+      }
+    },
+  });
   useEffect(
     () => () => {
-      diagram.current?.destroy();
-      diagram.current = undefined;
+      if (tick.current !== undefined) {
+        window.cancelAnimationFrame(tick.current);
+      }
     },
     [],
   );
-  // The selection shows: from a tap, where the user tapped, or from a switch of the shell, which
-  // also brings it in view.
+
+  // Selecting several: the engine's taps add and remove, and a drag on an empty spot marquees.
+  useEffect(() => {
+    diagram.current?.setTouch(touchOptions.current(several));
+  }, [several]);
+
+  // The selection shows: from a reader's tap, where the user tapped, or from a switch of the
+  // shell, which also brings it in view. Only a selection that changed is shown, once the engine is
+  // there: a new scene alone keeps what the engine selected, such as the new objects of an edit,
+  // whose selection reaches the prop a render later.
+  const shownSelection = useRef<readonly string[] | undefined>(undefined);
   useEffect(() => {
     const current = diagram.current;
-    if (current === undefined || sameIds(current.selection().ids, selection)) {
+    if (current === undefined || shownSelection.current === selection) {
+      return;
+    }
+    shownSelection.current = selection;
+    if (sameIds(current.selection().ids, selection)) {
       return;
     }
     current.select(selection);
@@ -91,7 +249,6 @@ export function TouchView({
 
   // A view that left the model, as another user's deletion that the event stream told of, is
   // left with a message, and the picker opens, as the classic shell closes its tab.
-  const editing = useEditing();
   const gone = content.error instanceof AppApiError && content.error.status === 404;
   useEffect(() => {
     if (gone) {
@@ -102,11 +259,340 @@ export function TouchView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gone]);
 
+  /** The picker at a press or a point of the window, with the container there. */
+  const openPicker = useRef<(press: Pick<DiagramPress, 'client'>) => void>(() => undefined);
+  openPicker.current = ({ client }) => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    if (!canEdit) {
+      editing.notice(t('workbench.readOnly'));
+      return;
+    }
+    setMenu(undefined);
+    setPicking({ client, at: current.pointAt(client), containerId: current.containerAt(client) });
+  };
+  /** The picker at the pointer over the view, or in the middle of it. */
+  const pickHere = () => {
+    const element = host.current;
+    if (element === null) {
+      return;
+    }
+    const rect = element.getBoundingClientRect();
+    const at = pointer.current;
+    openPicker.current({
+      client:
+        at !== undefined &&
+        at.x >= rect.left &&
+        at.x <= rect.right &&
+        at.y >= rect.top &&
+        at.y <= rect.bottom
+          ? at
+          : { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
+    });
+  };
+
+  /**
+   * Whether the finger's release ends a gesture that opened something under the finger: a double
+   * tap, which may open the picker, or a long press, which opens a menu. The browser's click after
+   * the release would land on a row of what opened, so its `touchend` is cancelled.
+   */
+  const swallowClick = useRef(false);
+  useEffect(() => {
+    const element = host.current;
+    if (element === null) {
+      return;
+    }
+    const ended = (event: TouchEvent) => {
+      if (swallowClick.current) {
+        swallowClick.current = false;
+        event.preventDefault();
+      }
+    };
+    const cancelled = () => {
+      swallowClick.current = false;
+    };
+    element.addEventListener('touchend', ended, { passive: false });
+    element.addEventListener('touchcancel', cancelled);
+    return () => {
+      element.removeEventListener('touchend', ended);
+      element.removeEventListener('touchcancel', cancelled);
+    };
+  }, []);
+
+  /** A double tap: an object's name in place, or the picker on an empty spot. */
+  const doubleTap = useRef<(press: DiagramPress) => void>(() => undefined);
+  doubleTap.current = (press) => {
+    if (several) {
+      return;
+    }
+    // The engine reports it at the release's `pointerup`; its `touchend` follows at once.
+    swallowClick.current = true;
+    window.setTimeout(() => {
+      swallowClick.current = false;
+    }, 0);
+    if (press.target === undefined) {
+      openPicker.current(press);
+    } else {
+      startLabelEdit(press.target.id);
+    }
+  };
+
+  /** A long press or a right click: the menu of what lies under it, selected first. */
+  const menuAt = useRef<(press: DiagramPress, finger?: boolean) => void>(() => undefined);
+  menuAt.current = ({ target, client }, finger = false) => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    // A finger is still down: its release comes later, and ends the long press.
+    swallowClick.current = finger;
+    if (target === undefined) {
+      setMenu({ client, of: 'canvas' });
+      return;
+    }
+    const ids = current.selection().ids;
+    if (!ids.includes(target.id)) {
+      // Selecting several, the press adds it; otherwise it is the selection.
+      const next = several ? [...ids, target.id] : [target.id];
+      current.select(next);
+      tapped.current = next;
+      select.current(next);
+    }
+    setMenu({ client, of: 'selection', pressed: true });
+  };
+
+  const current = diagram.current;
+  const figure = current?.scene() ?? scene;
+  const selectedIds = selection.filter(
+    (id) =>
+      figure?.objects.some((object) => object.id === id) === true ||
+      figure?.connections.some((connection) => connection.id === id) === true,
+  );
+  const selectedObjects = figure?.objects.filter((object) => selectedIds.includes(object.id)) ?? [];
+  const selectedConnections =
+    figure?.connections.filter((connection) => selectedIds.includes(connection.id)) ?? [];
+  /** The concepts that the selection shows, for Delete from Model. */
+  const selectedConcepts: Addressable[] = [
+    ...selectedObjects.flatMap((object) =>
+      object.elementId === undefined ? [] : [{ id: object.elementId, kind: 'element' }],
+    ),
+    ...selectedConnections.flatMap((connection) =>
+      connection.relationshipId === undefined
+        ? []
+        : [{ id: connection.relationshipId, kind: 'relationship' }],
+    ),
+  ].filter((each, index, all) => all.findIndex((other) => other.id === each.id) === index);
+  const one = selectedIds.length === 1;
+  const oneObject = one ? selectedObjects[0] : undefined;
+  const oneConnection = one ? selectedConnections[0] : undefined;
+  const oneConcept = oneObject?.elementId ?? oneConnection?.relationshipId;
+  /** The name of the one selected component, for the names of its bar and menu. */
+  const selectionName =
+    (oneConcept === undefined ? undefined : concepts.get(oneConcept)?.name) ??
+    oneObject?.text ??
+    oneConnection?.text ??
+    '';
+
+  /** The entries of the selection's menu, in the order of use (§2.5). */
+  const selectionEntries = (pressed = false): MenuEntry[] => {
+    const entries: MenuEntry[] = [];
+    if (canEdit && oneObject !== undefined) {
+      entries.push({ id: 'rename', label: t('touch.edit.rename') });
+    }
+    // At the press on an object, the picker puts a new object in it, as the classic palette does
+    // with a click there.
+    if (canEdit && oneObject !== undefined && pressed) {
+      entries.push({ id: 'add', label: t('touch.edit.add') });
+    }
+    if (one) {
+      entries.push({ id: 'details', label: t('touch.edit.details') });
+    }
+    if (canEdit) {
+      // A reader's view is read-only, where a tap selects one.
+      if (!several) {
+        entries.push({ id: 'select', label: t('touch.edit.select'), separated: true });
+      }
+      entries.push({
+        id: 'deleteFromView',
+        label: t('touch.edit.deleteFromView'),
+        separated: true,
+      });
+      if (selectedConcepts.length > 0) {
+        entries.push({ id: 'deleteFromModel', label: t('touch.edit.deleteFromModel') });
+      }
+    }
+    return entries;
+  };
+  const canvasEntries = (): MenuEntry[] => [
+    ...(canEdit
+      ? [
+          { id: 'add', label: t('touch.edit.add') },
+          ...(several ? [] : [{ id: 'select', label: t('touch.edit.select'), separated: true }]),
+        ]
+      : []),
+    { id: 'selectAll', label: t('touch.edit.selectAll') },
+    { id: 'fit', label: t('touch.edit.fit'), separated: true },
+  ];
+  /** The actions of the action bar: the first of the menu (§2.5). */
+  const barEntries = (): MenuEntry[] =>
+    selectedIds.length > 1
+      ? canEdit
+        ? [{ id: 'deleteFromView', label: t('touch.edit.deleteFromView') }]
+        : []
+      : selectionEntries()
+          .filter((entry) => entry.id === 'rename' || entry.id === 'details')
+          .map(({ id, label }) => ({ id, label }));
+
+  const act = (id: string, client?: { x: number; y: number }) => {
+    const engine = diagram.current;
+    if (engine === undefined) {
+      return;
+    }
+    switch (id) {
+      case 'add':
+        if (client === undefined) {
+          pickHere();
+        } else {
+          openPicker.current({ client });
+        }
+        return;
+      case 'rename': {
+        const first = selectedIds[0];
+        if (first !== undefined) {
+          startLabelEdit(first);
+        }
+        return;
+      }
+      case 'details':
+        setDetailsOpen(true);
+        return;
+      case 'select':
+        setSeveral(true);
+        return;
+      case 'selectAll':
+        select.current(engine.selectAll().ids);
+        return;
+      case 'fit':
+        engine.fit();
+        return;
+      case 'deleteFromView':
+        edits.deleteFromView(selectedIds);
+        return;
+      case 'deleteFromModel':
+        edits.deleteFromModel(selectedConcepts, setDeleteQuestion);
+        return;
+    }
+  };
+
+  /** The classic shell's keys where the touch shell has their function (§2.1). */
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const engine = diagram.current;
+    if (engine === undefined || isTextField(event.target)) {
+      return;
+    }
+    const command = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    if (key === 'a' && event.shiftKey && !command) {
+      event.preventDefault();
+      pickHere();
+    } else if (key === 'a' && command) {
+      event.preventDefault();
+      act('selectAll');
+    } else if (event.key === 'F2') {
+      event.preventDefault();
+      act('rename');
+    } else if (event.key === 'Delete' && canEdit && selectedIds.length > 0) {
+      event.preventDefault();
+      act('deleteFromView');
+    } else if (event.key === 'Escape' && several) {
+      event.preventDefault();
+      setSeveral(false);
+    } else if (event.key.startsWith('Arrow') && canEdit && !event.ctrlKey && !event.altKey) {
+      // As in the classic shell: a pixel, or a grid step with Shift; one change once the keys
+      // rest.
+      const step = event.shiftKey ? engine.grid().size : 1;
+      const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+      const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+      if (dx !== 0 || dy !== 0) {
+        event.preventDefault();
+        engine.nudge(dx, dy);
+      }
+    }
+  };
+
+  // Where the selection is on the stage, for the action bar beside it on wider screens.
+  const stage = current?.size() ?? { width: 0, height: 0 };
+  const selectionBounds = ((): ScreenBounds | undefined => {
+    if (current === undefined || selectedIds.length === 0) {
+      return undefined;
+    }
+    const viewport = current.viewport();
+    const points = [
+      ...selectedObjects.flatMap((object) => [
+        { x: object.bounds.x, y: object.bounds.y },
+        { x: object.bounds.x + object.bounds.width, y: object.bounds.y + object.bounds.height },
+      ]),
+      ...selectedConnections.flatMap((connection) => connection.points),
+    ].map((point) => toScreen(viewport, point));
+    if (points.length === 0) {
+      return undefined;
+    }
+    const xs = points.map((point) => point.x);
+    const ys = points.map((point) => point.y);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+  })();
+
   const name = typeof content.data?.view.name === 'string' ? content.data.view.name : '';
+  const inView = useMemo(
+    () =>
+      new Set(
+        (scene?.objects ?? []).flatMap((object) =>
+          object.elementId === undefined ? [] : [object.elementId],
+        ),
+      ),
+    [scene],
+  );
+  const viewpoint =
+    typeof content.data?.view.viewpoint === 'string' ? content.data.view.viewpoint : undefined;
+  const showsBar =
+    current !== undefined &&
+    selectedIds.length > 0 &&
+    labelEdit === undefined &&
+    picking === undefined &&
+    menu === undefined;
   return (
     <>
       <section className={styles.canvasArea} aria-label={t('touch.view.label', { name })}>
-        <div ref={host} className={styles.canvas} data-view={viewId} />
+        <div
+          ref={host}
+          className={styles.canvas}
+          data-view={viewId}
+          tabIndex={0}
+          onKeyDown={onKeyDown}
+          onPointerDownCapture={(event) => {
+            lastPointer.current = event.pointerType;
+          }}
+          onPointerMove={(event) => {
+            pointer.current = { x: event.clientX, y: event.clientY };
+          }}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            // A finger's long press is the engine's; the browser's menu of it is left out.
+            if (lastPointer.current !== 'mouse' || diagram.current === undefined) {
+              return;
+            }
+            const client = { x: event.clientX, y: event.clientY };
+            menuAt.current({
+              target: diagram.current.targetAt(client),
+              at: diagram.current.pointAt(client),
+              client,
+            });
+          }}
+        />
         {content.isError ? (
           <p role="alert" className={styles.stageMessage}>
             {t('touch.view.failed', { message: content.error.message })}
@@ -115,6 +601,64 @@ export function TouchView({
           <p role="status" className={styles.stageMessage}>
             {t('touch.view.loading')}
           </p>
+        ) : null}
+        {several ? (
+          <div className={cls('selecting')} role="status">
+            <span className={cls('rowText')}>{t('touch.edit.selecting')}</span>
+            <button
+              type="button"
+              className={cls('action')}
+              onClick={() => {
+                setSeveral(false);
+              }}
+            >
+              {t('touch.edit.selectDone')}
+            </button>
+          </div>
+        ) : null}
+        {labelEdit === undefined || current === undefined ? null : (
+          <LabelEditor
+            edit={labelEdit}
+            viewport={current.viewport()}
+            minFontPixels={LABEL_FONT_MIN}
+            onChange={(value) => {
+              // A name is one line, as the classic shell's editor keeps it.
+              setLabelEdit((now) =>
+                now === undefined
+                  ? undefined
+                  : { ...now, value: now.multiLine ? value : nameText(value) },
+              );
+            }}
+            onCommit={() => {
+              const edit = labelEdit;
+              setLabelEdit(undefined);
+              if (edit.value !== edit.text) {
+                edits.rename(edit, edit.value);
+              }
+            }}
+            onCancel={() => {
+              setLabelEdit(undefined);
+            }}
+          />
+        )}
+        {showsBar ? (
+          <ActionBar
+            label={
+              one
+                ? t('touch.edit.actionsOf', { name: selectionName })
+                : t('touch.edit.actionsOfSeveral', { count: selectedIds.length })
+            }
+            actions={barEntries()}
+            onAction={(id) => {
+              act(id);
+            }}
+            onMore={(client) => {
+              setMenu({ client, of: 'selection' });
+            }}
+            selection={selectionBounds}
+            stage={stage}
+            compact={compact}
+          />
         ) : null}
         <button
           type="button"
@@ -127,6 +671,92 @@ export function TouchView({
           <span aria-hidden="true">⤢</span>
         </button>
       </section>
+      <PointMenu
+        at={menu?.client}
+        label={
+          menu?.of === 'canvas'
+            ? t('touch.edit.canvas')
+            : one
+              ? selectionName
+              : t('touch.edit.actionsOfSeveral', { count: selectedIds.length })
+        }
+        entries={menu?.of === 'canvas' ? canvasEntries() : selectionEntries(menu?.pressed)}
+        onAction={(id) => {
+          act(id, menu?.of === 'canvas' || menu?.pressed === true ? menu.client : undefined);
+        }}
+        onClose={() => {
+          setMenu(undefined);
+        }}
+      />
+      {canEdit ? (
+        <AddPicker
+          modelId={modelId}
+          open={picking !== undefined}
+          client={compact ? undefined : picking?.client}
+          viewpoint={viewpoint}
+          profiles={profiles}
+          inView={inView}
+          onClose={() => {
+            setPicking(undefined);
+            host.current?.focus({ preventScroll: true });
+          }}
+          onAdd={(element, withConnections) => {
+            const place = picking;
+            if (place === undefined) {
+              return;
+            }
+            void edits.addFromModel(
+              { modelId, items: [{ id: element.id, kind: 'element', type: element.type }] },
+              { at: place.at, containerId: place.containerId, copy: !withConnections },
+            );
+          }}
+          onCreate={(entry, typedName) => {
+            const place = picking;
+            if (place === undefined) {
+              return;
+            }
+            edits.createAt(
+              {
+                kind: 'element',
+                elementType: entry.elementType,
+                ...(entry.profile === undefined ? {} : { profile: entry.profile }),
+                ...(typedName === '' ? {} : { name: typedName }),
+              },
+              {
+                containerId: place.containerId,
+                bounds: {
+                  x: Math.round(place.at.x),
+                  y: Math.round(place.at.y),
+                  width: 0,
+                  height: 0,
+                },
+              },
+            );
+          }}
+        />
+      ) : null}
+      {edits.armQuestion === undefined ? null : (
+        <ArmDialog
+          large
+          plan={edits.armQuestion}
+          onDone={(chosen) => {
+            edits.answerArm(chosen);
+          }}
+        />
+      )}
+      {deleteQuestion === undefined ? null : (
+        <DeleteDialog
+          impact={deleteQuestion.impact}
+          onConfirm={() => {
+            const question = deleteQuestion;
+            setDeleteQuestion(undefined);
+            question.confirm();
+          }}
+          onCancel={() => {
+            setDeleteQuestion(undefined);
+          }}
+        />
+      )}
       {scene === undefined || content.data === undefined ? null : (
         <DetailsSheet
           modelId={modelId}
@@ -134,6 +764,8 @@ export function TouchView({
           scene={scene}
           concepts={concepts}
           selection={selection}
+          open={detailsOpen}
+          onOpenChange={setDetailsOpen}
         />
       )}
     </>

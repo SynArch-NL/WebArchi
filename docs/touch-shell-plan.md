@@ -114,7 +114,7 @@ The action bar shows the first actions of the menu; `⋯`, a long press, or a ri
 | Target | Action bar | The rest of the menu |
 | --- | --- | --- |
 | Empty canvas | (none) | Add…, Paste, Select, Select All, Fit, Zoom, the view's properties, Connection Router, Export View As Image, Grid and snapping |
-| Element | Rename, Style, Details | Connect, Cut, Copy, Delete from View, Delete from View (keep children), Delete from Model, Show in Model, Select Objects of Same Type, Generate View For…, Order, Default Size, Reset Image Aspect Ratio, Copy Style, Paste Style |
+| Element | Rename, Style, Details | Add… (at a long press or right click, into the element), Connect, Cut, Copy, Delete from View, Delete from View (keep children), Delete from Model, Show in Model, Select Objects of Same Type, Generate View For…, Order, Default Size, Reset Image Aspect Ratio, Copy Style, Paste Style |
 | Note, Group, Legend, view reference | Edit text or open, Style, Details | Cut, Copy, Delete, Delete (keep children), Order, Default Size, Reset Image Aspect Ratio, Copy Style, Paste Style |
 | Connection | Style, Details | Connect, Invert Connection Direction, Delete Bendpoints, Delete from View, Delete from Model, Show in Model |
 | Several objects | Align, Style, Delete | Match Width, Match Height, Match Size, Default Size, Order, Cut, Copy, Delete from Model |
@@ -264,6 +264,7 @@ Results:
 
 - **T1** ([#169](https://github.com/SynArch-NL/WebArchi/issues/169)): the gestures of section 2.9 in `packages/diagram` as `TouchOptions`; the classic shell turns on the pinch (`commit-summary-iteration23-engine-touch.md`).
 - **T2** ([#170](https://github.com/SynArch-NL/WebArchi/issues/170)): the open model above both shells, the switch with its handover, the touch shell's library, view picker, read-only view, and details sheet, and the three touch projects of the GUI tests (`commit-summary-iteration23-touch-viewer.md`).
+- **T3** ([#171](https://github.com/SynArch-NL/WebArchi/issues/171)): the editing core of a view shared by both shells (`views/viewEdits.ts`), and on it the touch shell's picker for elements, the moves, resizes, renames, and deletes, undo and redo with the offer after an edit, ARM, the action bar and the menus, and selecting several (`commit-summary-iteration23-view-edits.md`, `commit-summary-iteration23-touch-edits.md`). `Add…` in an element's menu at a press puts a new element in it, the touch shell's way to nest one.
 
 ## 4. Order, dependencies, and what stays green
 

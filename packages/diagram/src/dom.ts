@@ -54,6 +54,8 @@
 //   view, and a tap selects;
 // - `onLongPress` and `onDoubleTap`: a finger or pen held still, or tapped twice, reported with
 //   what lies under it; with `onDoubleTap`, a double click of a finger or pen is left out;
+// - `multiSelect`: on touch and pen, a tap adds what lies under it to the selection or takes it
+//   out, and a drag on the background draws a marquee that adds what it encloses;
 // - `onConnectHandle`: the connect handle (⊕) of the one selected component where the connection
 //   rules let it start, whose tap and drag are reported, the drag with the feedback of drawing a
 //   connection.
@@ -199,7 +201,7 @@ export interface ConnectionDrawn {
   readonly toggle: boolean;
 }
 
-/** A press of a finger or pen that the engine reports: what lies under it, and where. */
+/** A press or double click that the engine reports: what lies under it, and where. */
 export interface DiagramPress {
   readonly target: DiagramTarget | undefined;
   /** In the model's coordinates. */
@@ -246,6 +248,13 @@ export interface TouchOptions {
   readonly onLongPress?: (press: DiagramPress) => void;
   /** Called on a double tap of a finger or pen, in the select mode. */
   readonly onDoubleTap?: (press: DiagramPress) => void;
+  /**
+   * Selecting several, on touch and pen, in the select mode of an editable diagram: a tap adds
+   * what lies under it to the selection or takes it out, and a drag on the background draws a
+   * marquee that adds what it encloses. A drag of what is selected still moves it, and with
+   * `panOnDrag` a drag on what is not selected still moves the view.
+   */
+  readonly multiSelect?: boolean;
   /**
    * Shows the connect handle of the one selected component where `connectRules.canStart` lets a
    * connection start, and reports its tap and drag. What is drawn decides: a change of the rules
@@ -305,6 +314,8 @@ export interface DiagramOptions {
   readonly onEdit?: (target: DiagramTarget) => void;
   /** Called on a double click elsewhere on an object or connection (GEF's REQ_OPEN). */
   readonly onOpen?: (target: DiagramTarget) => void;
+  /** Called on a double click of the mouse on the background, in the select mode. */
+  readonly onOpenBackground?: (press: DiagramPress) => void;
   /** Called whenever the viewport changes: by panning, zooming, or fitting. */
   readonly onViewport?: (viewport: Viewport) => void;
   /** The grid and snapping to begin with; Archi's defaults without it. */
@@ -1017,6 +1028,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   /** Whether a pointer is a finger or a pen, which the touch gestures are for. */
   const coarseOf = (event: PointerEvent) =>
     event.pointerType === 'touch' || event.pointerType === 'pen';
+  /** Whether a press of this kind of pointer selects several (`TouchOptions.multiSelect`). */
+  const selectsSeverally = (event: PointerEvent) =>
+    coarseOf(event) && touchOptions.multiSelect === true && mode === 'select';
   /** Whether the large targets apply to a press of this kind of pointer. */
   const largeFor = (coarse: boolean) => coarse && touchOptions.largeTargets === true;
   /** How far a handle reaches, in model units, for a press of this kind of pointer. */
@@ -1368,6 +1382,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     const at = modelPoint(client);
     const target = targetFor(client, coarse);
     const panning = coarse && touchOptions.panOnDrag === true && mode === 'select';
+    // Selecting several: taps add and take out, and the background draws a marquee that adds.
+    const severally = coarse && touchOptions.multiSelect === true && mode === 'select';
     if (readOnly) {
       if (panning) {
         startPan(event, client, target);
@@ -1496,28 +1512,36 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         return;
       }
     }
-    // A finger or pen moves the view from the background or from what is not selected.
-    if (panning && (target === undefined || !selected.ids.includes(target.id))) {
+    // A finger or pen moves the view from what is not selected, and from the background unless
+    // it selects several.
+    if (panning && (target === undefined ? !severally : !selected.ids.includes(target.id))) {
       startPan(event, client, target);
       return;
     }
     if (target === undefined) {
-      marquee = { origin: at, pointer: at, modifiers: modifiersOf(event) };
+      marquee = {
+        origin: at,
+        pointer: at,
+        modifiers: severally ? { extend: true } : modifiersOf(event),
+      };
       capture(event);
       showFeedback();
       return;
     }
     const modifiers = modifiersOf(event);
     const plain = modifiers.toggle !== true && modifiers.extend !== true;
-    if (plain && selected.ids.includes(target.id)) {
+    const wasSelected = selected.ids.includes(target.id);
+    if (plain && wasSelected) {
       // The selection stays for a drag of all of it; a click alone selects this one (GEF's
-      // SelectEditPartTracker selects on the release).
+      // SelectEditPartTracker selects on the release), or takes it out when selecting several.
       pendingPress = target.id;
       changeSelection({ ids: selected.ids, primary: target.id });
     } else {
-      changeSelection(pressSelection(selected, target.id, modifiers));
+      changeSelection(
+        pressSelection(selected, target.id, severally ? { toggle: true } : modifiers),
+      );
     }
-    if (plain && target.kind === 'object' && editable) {
+    if (plain && target.kind === 'object' && editable && (wasSelected || !severally)) {
       drag = {
         ids: topLevelIds(scene, selected.ids),
         origin: at,
@@ -1878,7 +1902,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
           options.onSelect?.(tapped);
         } else {
           changeSelection(
-            tapped === undefined ? NO_SELECTION : pressSelection(selected, tapped.id, {}),
+            tapped === undefined
+              ? NO_SELECTION
+              : pressSelection(selected, tapped.id, { toggle: selectsSeverally(event) }),
           );
         }
       }
@@ -1956,7 +1982,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     ) {
       const id = pendingPress;
       pendingPress = undefined;
-      changeSelection({ ids: [id], primary: id });
+      const severally = selectsSeverally(event);
+      changeSelection(
+        severally ? pressSelection(selected, id, { toggle: true }) : { ids: [id], primary: id },
+      );
       // A click on the label of an object that was selected already edits it. Pointer events
       // carry no click count, so the second click of a double click asks as well, and the double
       // click once more; the editor keeps the edit it has.
@@ -1964,6 +1993,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       const object = scene.objects.find((each) => each.id === id);
       if (
         object !== undefined &&
+        !severally &&
         !(coarseOf(event) && touchOptions.onDoubleTap !== undefined) &&
         clickedLabel(scene, object, modelPoint({ x: event.clientX, y: event.clientY }))
       ) {
@@ -2048,6 +2078,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     const client = { x: event.clientX, y: event.clientY };
     const target = targetAt(client);
     if (target === undefined) {
+      if (mode === 'select') {
+        options.onOpenBackground?.({ target, at: modelPoint(client), client });
+      }
       return;
     }
     const object = scene.objects.find((each) => each.id === target.id);

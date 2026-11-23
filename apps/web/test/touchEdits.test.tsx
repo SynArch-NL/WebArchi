@@ -1,0 +1,194 @@
+// @vitest-environment happy-dom
+
+// The edits of the touch shell's view (#171): the canvas's and the selection's menus for an editor
+// and for a reader, the picker from `Add…`, and the message after an edit that offers "Undo".
+
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import { http, HttpResponse } from 'msw';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { App } from '../src/App.tsx';
+import { resetShell, switchShell } from '../src/shells/shell.ts';
+import { FakeEventSource } from './fakeEventSource.ts';
+import * as fixtures from './fixtures/archisurance.ts';
+import { useLayoutHeight } from './layoutHeight.ts';
+import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+
+const LAYERED = '4056';
+const MODEL = fixtures.MODEL_ID;
+
+useLayoutHeight(2000);
+useFixtureServer();
+
+// The picker's list is virtual too: its scroll element gets the height of the tree's.
+const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+beforeAll(() => {
+  const layout = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement): number {
+      if (this.className.includes('pickerBody')) {
+        return 2000;
+      }
+      return (layout?.get?.call(this) as number | undefined) ?? 0;
+    },
+  });
+});
+afterAll(() => {
+  if (clientHeight === undefined) {
+    Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
+  } else {
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
+  }
+});
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.location.hash = '#/';
+  resetShell();
+  vi.stubGlobal('EventSource', FakeEventSource);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  resetShell();
+});
+
+const withRole = (role: 'reader' | 'editor') => {
+  server.use(
+    http.get(`*/api/models/${MODEL}`, () =>
+      HttpResponse.json({ ...fixtures.model, access: { role, manage: false } }),
+    ),
+  );
+};
+
+/** Shows the Layered View in the touch shell, and answers with its engine's SVG. */
+async function showLayered() {
+  window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
+  switchShell('touch');
+  renderWithProviders(<App />);
+  let svg: SVGSVGElement | null = null;
+  await waitFor(() => {
+    svg = document.querySelector<SVGSVGElement>(`[data-view="${LAYERED}"] > svg`);
+    expect(svg).not.toBeNull();
+  });
+  return svg as unknown as SVGSVGElement;
+}
+
+/** A right click of the mouse at a point of the window. */
+function rightClick(svg: SVGSVGElement, at: { clientX: number; clientY: number }) {
+  act(() => {
+    svg.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, button: 2, pointerType: 'mouse', ...at }),
+    );
+    svg.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, ...at }),
+    );
+  });
+}
+
+/** The point of the window on a figure's label, through the viewport of the view. */
+function onFigure(svg: SVGSVGElement, text: string) {
+  const figure = [...svg.querySelectorAll(':scope > g > g:first-child > g')].find(
+    (node) => node.textContent === text,
+  );
+  const place = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+  const viewport = /translate\(([-\d.e]+),([-\d.e]+)\) scale\(([-\d.e]+)\)/.exec(
+    svg.querySelector(':scope > g')?.getAttribute('transform') ?? '',
+  );
+  const [dx, dy, k] = [1, 2, 3].map((index) => Number(viewport?.[index] ?? (index === 3 ? 1 : 0)));
+  const model = { x: Number(place?.[1] ?? 0) + 20, y: Number(place?.[2] ?? 0) + 8 };
+  return { clientX: model.x * (k ?? 1) + (dx ?? 0), clientY: model.y * (k ?? 1) + (dy ?? 0) };
+}
+
+const itemsOf = (menu: HTMLElement) =>
+  within(menu)
+    .getAllByRole('menuitem')
+    .map((item) => item.textContent);
+
+describe("the touch shell's edits", () => {
+  it("offers an editor the canvas's edits, and opens the picker from Add…", async () => {
+    withRole('editor');
+    // The picker's search of the elements, answered with the recorded business actors.
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+    );
+    const svg = await showLayered();
+    // Above and left of every figure: the background.
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    const menu = await screen.findByRole('menu', { name: 'The view' });
+    expect(itemsOf(menu)).toEqual(['Add…', 'Select Several', 'Select All', 'Fit']);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add…' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add to View' });
+    // Without a name, the types to create come first.
+    expect(within(picker).getByRole('heading', { name: 'New' })).toBeTruthy();
+    // A name typed: the elements of the model with it first, then the types to create it as.
+    fireEvent.change(within(picker).getByRole('searchbox'), { target: { value: 'Client' } });
+    expect(await within(picker).findByRole('heading', { name: 'In this model' })).toBeTruthy();
+    expect(
+      await within(picker).findByRole('button', { name: 'Client, Business Actor, in this view' }),
+    ).toBeTruthy();
+    expect(within(picker).getAllByRole('button', { name: /^"Client" as / })).toHaveLength(3);
+  });
+
+  it('offers a reader no edits', async () => {
+    withRole('reader');
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    const menu = await screen.findByRole('menu', { name: 'The view' });
+    expect(itemsOf(menu)).toEqual(['Select All', 'Fit']);
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    rightClick(svg, onFigure(svg, 'Client'));
+    const own = await screen.findByRole('menu', { name: 'Client' });
+    expect(itemsOf(own)).toEqual(['Details']);
+  });
+
+  it('deletes from the view by the menu, and offers to undo it', async () => {
+    withRole('editor');
+    const sent: OperationRequest[] = [];
+    const inverse = {
+      type: 'restore',
+      snapshot: 'the deleted figure',
+    } as unknown as OperationResult['inverse'];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        const answer: OperationResult = {
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [{ target: { kind: 'view', id: LAYERED }, version: `v${String(sent.length)}` }],
+          inverse,
+        };
+        return HttpResponse.json(answer);
+      }),
+    );
+    const svg = await showLayered();
+    rightClick(svg, onFigure(svg, 'Client'));
+    const menu = await screen.findByRole('menu', { name: 'Client' });
+    expect(itemsOf(menu)).toEqual([
+      'Rename',
+      'Add…',
+      'Details',
+      'Select Several',
+      'Delete from View',
+      'Delete from Model',
+    ]);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Delete from View' }));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    expect(sent[0]?.operation).toMatchObject({ type: 'delete' });
+    expect(undo.closest('[role="status"]')?.textContent).toContain('Delete from View');
+    fireEvent.click(undo);
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.operation).toEqual(inverse);
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    });
+  });
+});
