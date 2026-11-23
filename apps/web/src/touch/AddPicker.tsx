@@ -7,7 +7,10 @@
 // - "New": the element types of the view's viewpoint and the model's specializations of them
 //   (`newEntries.ts`), the types used last first with an empty field. Choosing one creates the
 //   element with the typed text as its name in one step.
-// - The layers' chips narrow both lists to a layer.
+// - The layers' chips narrow both lists to a layer; `Relations` lists the model's relationships
+//   instead, which bring their ends, as a drop from the tree does (#172).
+// - From `⊕` (#172), the picker asks for the target of a connection: only the elements of the model
+//   and the types of new ones that the rules allow from the source, before the relationship.
 // With an empty field, "New" comes first; with a text, the matches in the model do, with a few
 // types to create below them and the rest a tap away. The lists are virtual, so that a model of
 // thousands of elements scrolls on a phone. On a phone the picker covers the screen; on a wide
@@ -51,6 +54,12 @@ const LAYERS = TYPE_MENUS.filter((menu) => menu.id !== 'relations').map((menu) =
 }));
 const ELEMENT_TYPES = LAYERS.flatMap((layer) => layer.types);
 const ELEMENT_KINDS = ['element'] as const;
+/** The chip of the model's relationships, and their types. */
+const RELATIONS = 'relations';
+const RELATIONSHIP_TYPES = TYPE_MENUS.filter((menu) => menu.id === RELATIONS).flatMap((menu) =>
+  menu.groups.flat(),
+);
+const RELATIONSHIP_KINDS = ['relationship'] as const;
 
 /** How many of each list show with a text before the rest is asked for. */
 const FIRST_MATCHES = 8;
@@ -78,6 +87,16 @@ type Row =
       readonly open: () => void;
     };
 
+/** The picker of `⊕`: the targets that the rules allow from its source. */
+export interface ConnectMode {
+  /** The source's name, for the title. */
+  readonly from: string;
+  /** Whether an element of the model may be the target. */
+  readonly allows: (element: { readonly id: string; readonly type: string }) => boolean;
+  /** The types that a new target may have. */
+  readonly newTypes: ReadonlySet<string>;
+}
+
 export interface AddPickerProps {
   readonly modelId: string;
   readonly open: boolean;
@@ -89,8 +108,16 @@ export interface AddPickerProps {
   /** The elements that the view shows. */
   readonly inView: ReadonlySet<string>;
   readonly onClose: () => void;
-  /** Adds an element of the model, with or without its connections to what the view shows. */
-  readonly onAdd: (element: { id: string; type: string }, withConnections: boolean) => void;
+  /** Asks for the target of a connection from `⊕`, instead of what to add. */
+  readonly connect?: ConnectMode | undefined;
+  /**
+   * Adds an element or relationship of the model, with or without the connections of an element
+   * to what the view shows; from `⊕`, it is the target.
+   */
+  readonly onAdd: (
+    item: { id: string; type: string; kind: 'element' | 'relationship'; name: string },
+    withConnections: boolean,
+  ) => void;
   /**
    * Creates an element of an entry, with a name, or the default name for an empty one; answers
    * whether the creation was asked for.
@@ -138,6 +165,7 @@ function PickerContent({
   viewpoint,
   profiles,
   inView,
+  connect,
   onAdd,
   onCreate,
   close,
@@ -147,12 +175,15 @@ function PickerContent({
   const [layer, setLayer] = useState<string | undefined>(undefined);
   const [allMatches, setAllMatches] = useState(false);
   const [allTypes, setAllTypes] = useState(false);
-  const types = LAYERS.find((each) => each.id === layer)?.types ?? ELEMENT_TYPES;
+  const relations = layer === RELATIONS;
+  const types = relations
+    ? RELATIONSHIP_TYPES
+    : (LAYERS.find((each) => each.id === layer)?.types ?? ELEMENT_TYPES);
   const base = useMemo(() => ({ types: [...types] }), [types]);
   const { search, shown, limited, wanted } = useModelSearch(
     modelId,
     base,
-    ELEMENT_KINDS,
+    relations ? RELATIONSHIP_KINDS : ELEMENT_KINDS,
     text,
     open,
   );
@@ -161,21 +192,22 @@ function PickerContent({
   const [recent] = useState(recentTypes);
   const entries = useMemo(
     () =>
-      newEntries(viewpoint, profiles, recent).filter((entry) =>
-        types.some((type) => type === entry.elementType),
+      newEntries(viewpoint, profiles, recent).filter(
+        (entry) =>
+          types.some((type) => type === entry.elementType) &&
+          (connect === undefined || connect.newTypes.has(entry.elementType)),
       ),
-    [viewpoint, profiles, recent, types],
+    [viewpoint, profiles, recent, types, connect],
   );
-  const matches = useMemo(
-    () =>
-      wanted === ''
-        ? shown
-        : shown
-            .map((match, index) => ({ match, index, rank: rankOf(match.label, wanted) }))
-            .sort((a, b) => a.rank - b.rank || a.index - b.index)
-            .map(({ match }) => match),
-    [shown, wanted],
-  );
+  const matches = useMemo(() => {
+    const allowed = connect === undefined ? shown : shown.filter((match) => connect.allows(match));
+    return wanted === ''
+      ? allowed
+      : allowed
+          .map((match, index) => ({ match, index, rank: rankOf(match.label, wanted) }))
+          .sort((a, b) => a.rank - b.rank || a.index - b.index)
+          .map(({ match }) => match);
+  }, [shown, wanted, connect]);
 
   const rows: Row[] = [];
   const existingRows = (): Row[] => {
@@ -248,7 +280,10 @@ function PickerContent({
         : []),
     ];
   };
-  if (typed === '') {
+  if (relations) {
+    // Relationships are created from `⊕`; here they come from the model.
+    rows.push(...existingRows());
+  } else if (typed === '') {
     rows.push(...newRows(), ...existingRows());
   } else {
     rows.push(...existingRows(), ...newRows());
@@ -277,7 +312,15 @@ function PickerContent({
   };
   const add = (match: SearchNode, withConnections: boolean) => {
     close();
-    onAdd({ id: match.id, type: match.type }, withConnections);
+    onAdd(
+      {
+        id: match.id,
+        type: match.type,
+        kind: match.kind === 'relationship' ? 'relationship' : 'element',
+        name: match.label,
+      },
+      withConnections,
+    );
   };
 
   const rowOf = (row: Row) => {
@@ -296,13 +339,17 @@ function PickerContent({
       case 'existing': {
         const { match } = row;
         const shownHere = inView.has(match.id);
+        // A relationship names its ends too, as the model tree shows it.
+        const name = match.kind === 'relationship' ? match.text : match.label;
+        // Only an element of a picker that adds has connections to leave out.
+        const options = connect === undefined && match.kind === 'element';
         return (
           <div className={cls('pickRow')}>
             <button
               type="button"
               className={cls('row')}
               aria-label={t(shownHere ? 'touch.add.existingInView' : 'touch.add.existing', {
-                name: match.label,
+                name,
                 type: match.specialization?.name ?? defaultName(match.type),
               })}
               onClick={() => {
@@ -310,7 +357,7 @@ function PickerContent({
               }}
             >
               <ClassIcon type={match.type} className={cls('listIcon')} />
-              <span className={cls('rowText')}>{match.label}</span>
+              <span className={cls('rowText')}>{name}</span>
               <span className={cls('rowAside')}>
                 {match.specialization?.name ?? defaultName(match.type)}
               </span>
@@ -320,30 +367,32 @@ function PickerContent({
                 </span>
               ) : null}
             </button>
-            <MenuTrigger>
-              <Button
-                className={cls('barButton')}
-                aria-label={t('touch.add.options', { name: match.label })}
-              >
-                <span aria-hidden="true">⋯</span>
-              </Button>
-              <Popover className={cls('popover')} placement="bottom end">
-                <Menu
-                  className={cls('menu')}
+            {options ? (
+              <MenuTrigger>
+                <Button
+                  className={cls('barButton')}
                   aria-label={t('touch.add.options', { name: match.label })}
-                  onAction={(key) => {
-                    add(match, key !== 'withoutConnections');
-                  }}
                 >
-                  <MenuItem id="add" className={cls('menuItem')}>
-                    {t('touch.add.add')}
-                  </MenuItem>
-                  <MenuItem id="withoutConnections" className={cls('menuItem')}>
-                    {t('touch.add.withoutConnections')}
-                  </MenuItem>
-                </Menu>
-              </Popover>
-            </MenuTrigger>
+                  <span aria-hidden="true">⋯</span>
+                </Button>
+                <Popover className={cls('popover')} placement="bottom end">
+                  <Menu
+                    className={cls('menu')}
+                    aria-label={t('touch.add.options', { name: match.label })}
+                    onAction={(key) => {
+                      add(match, key !== 'withoutConnections');
+                    }}
+                  >
+                    <MenuItem id="add" className={cls('menuItem')}>
+                      {t('touch.add.add')}
+                    </MenuItem>
+                    <MenuItem id="withoutConnections" className={cls('menuItem')}>
+                      {t('touch.add.withoutConnections')}
+                    </MenuItem>
+                  </Menu>
+                </Popover>
+              </MenuTrigger>
+            ) : null}
           </div>
         );
       }
@@ -376,7 +425,9 @@ function PickerContent({
     <>
       <div className={cls('pickerHead')}>
         <Heading slot="title" className={cls('pickerTitle')}>
-          {t('touch.add.title')}
+          {connect === undefined
+            ? t('touch.add.title')
+            : t('touch.connect.pick', { name: connect.from })}
         </Heading>
         <button
           type="button"
@@ -389,7 +440,7 @@ function PickerContent({
       </div>
       <SearchField
         className={cls('searchField')}
-        aria-label={t('touch.add.search')}
+        aria-label={connect === undefined ? t('touch.add.search') : t('touch.connect.search')}
         value={text}
         onChange={(value) => {
           setText(value);
@@ -398,10 +449,18 @@ function PickerContent({
         }}
         autoFocus
       >
-        <Input className={cls('searchInput')} placeholder={t('touch.add.search')} />
+        <Input
+          className={cls('searchInput')}
+          placeholder={connect === undefined ? t('touch.add.search') : t('touch.connect.search')}
+        />
       </SearchField>
       <div className={cls('chips')} role="group" aria-label={t('touch.add.layers')}>
-        {[undefined, ...LAYERS.map((each) => each.id)].map((id) => (
+        {[
+          undefined,
+          ...LAYERS.map((each) => each.id),
+          // The model's relationships are added, not connected to.
+          ...(connect === undefined ? [RELATIONS] : []),
+        ].map((id) => (
           <button
             key={id ?? 'all'}
             type="button"

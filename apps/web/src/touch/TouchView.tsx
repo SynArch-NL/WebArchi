@@ -11,6 +11,10 @@
 //   or `⋯` shows its whole menu (`PointMenu.tsx`): Delete from View, Delete from Model with the
 //   impact that the classic shell shows, and `Select Several`, in which taps add and remove and a
 //   drag on an empty spot draws a marquee.
+// - `⊕` on a selected element or connection connects it (#172, `touchConnect.ts`): the target
+//   first, from the picker or by a drag onto an object, then the relationship. A selected
+//   connection's ends move to other objects, and its bendpoints are added, moved, and removed by
+//   their handles; its menu inverts it and deletes its bendpoints.
 // - A reader reads: the engine is read-only, and the menus hold no edits.
 // `⤢` fits the view to the screen, as it opens. The details sheet beside it reads what is selected
 // (`DetailsSheet.tsx`).
@@ -36,12 +40,15 @@ import { isTextField, useEditing } from '../editing/EditingContext.tsx';
 import { menuProfiles } from '../model/profiles.ts';
 import { navigate } from '../routing.ts';
 import { ArmDialog } from '../views/ArmDialog.tsx';
+import { useConnectionEdits, type ConnectionEdits } from '../views/connectionEdits.ts';
 import { storedGrid } from '../views/grid.ts';
 import { LabelEditor } from '../views/LabelEditor.tsx';
 import { useViewEdits, type Rename } from '../views/viewEdits.ts';
 import { timed, useViewScene } from '../views/viewScene.ts';
 import { ActionBar, type ScreenBounds } from './ActionBar.tsx';
 import { AddPicker } from './AddPicker.tsx';
+import { useConnectQuestions } from './connectQuestions.tsx';
+import { useTouchConnect, type TouchConnect } from './touchConnect.ts';
 import { cls } from './classes.ts';
 import { useCompact } from './compact.ts';
 import { DetailsSheet } from './DetailsSheet.tsx';
@@ -172,6 +179,10 @@ export function TouchView({
   const followsViewport = useRef(false);
   followsViewport.current = selection.length > 0 || labelEdit !== undefined;
 
+  /** The connections' edits and `⊕`, which the engine's callbacks reach through these. */
+  const connectionsRef = useRef<ConnectionEdits | undefined>(undefined);
+  const connectRef = useRef<TouchConnect | undefined>(undefined);
+
   /** The touch gestures with the shell's handlers; `several` selects several. */
   const touchOptions = useRef<(several: boolean) => TouchOptions>(() => ({}));
   touchOptions.current = (selectingSeveral) => ({
@@ -184,6 +195,9 @@ export function TouchView({
     },
     onDoubleTap: (press) => {
       doubleTap.current(press);
+    },
+    onConnectHandle: (gesture) => {
+      connectRef.current?.gesture(gesture);
     },
   });
 
@@ -226,6 +240,27 @@ export function TouchView({
           },
           onSelectionChange: (chosen) => {
             select.current(chosen.ids);
+            // A selected connection's ends may move: their rules want the relations read.
+            const shownScene = diagram.current?.scene();
+            for (const id of chosen.ids) {
+              const connection = shownScene?.connections.find((each) => each.id === id);
+              if (connection !== undefined) {
+                connectionsRef.current?.readRelationsOf(connection.sourceId);
+                connectionsRef.current?.readRelationsOf(connection.targetId);
+              }
+            }
+          },
+          // Where `⊕` may start and end, read at each use.
+          connectRules: {
+            canStart: (id) => connectRef.current?.rules.canStart(id) ?? false,
+            canConnect: (sourceId, targetId) =>
+              connectRef.current?.rules.canConnect(sourceId, targetId) ?? false,
+            endsAnywhere: true,
+          },
+          canReconnect: (connectionId, end, componentId) =>
+            connectionsRef.current?.reconnectAllowed(connectionId, end, componentId) ?? false,
+          onReconnect: (moved) => {
+            void connectionsRef.current?.reconnectAt(moved);
           },
           onEdit: (target) => {
             editLabel.current(target.id);
@@ -269,6 +304,41 @@ export function TouchView({
       }
     },
   });
+  const viewpoint =
+    typeof content.data?.view.viewpoint === 'string' ? content.data.view.viewpoint : undefined;
+  const questions = useConnectQuestions();
+  const connections = useConnectionEdits({
+    modelId,
+    viewId,
+    edits,
+    diagram,
+    matrix,
+    tree: tree.data,
+    editing,
+    queries,
+    t,
+    state: () => ({ view: content.data?.view, concepts, viewpoint }),
+    askExisting: questions.askExisting,
+    // The Magic Connector's menus are the classic shell's; `⊕` asks its own questions.
+    askChoice: () => Promise.resolve(undefined),
+    askReconnect: questions.askReconnect,
+  });
+  connectionsRef.current = connections;
+  const connect = useTouchConnect({
+    viewId,
+    diagram,
+    edits,
+    connections,
+    questions,
+    matrix,
+    tree: tree.data,
+    editing,
+    t,
+    canEdit,
+    viewpoint,
+    nameOf: (conceptId) => concepts.get(conceptId)?.label,
+  });
+  connectRef.current = connect;
   useEffect(
     () => () => {
       if (tick.current !== undefined) {
@@ -442,7 +512,7 @@ export function TouchView({
   const oneConcept = oneObject?.elementId ?? oneConnection?.relationshipId;
   /** The name of the one selected component, for the names of its bar and menu. */
   const selectionName =
-    (oneConcept === undefined ? undefined : concepts.get(oneConcept)?.name) ??
+    (oneConcept === undefined ? undefined : concepts.get(oneConcept)?.label) ??
     oneObject?.text ??
     oneConnection?.text ??
     '';
@@ -460,6 +530,19 @@ export function TouchView({
     }
     if (one) {
       entries.push({ id: 'details', label: t('touch.edit.details') });
+    }
+    // `⊕`'s picker, from the menu, where a connection may start (§2.5).
+    const first = selectedIds[0];
+    if (canEdit && one && first !== undefined && connect.rules.canStart(first)) {
+      entries.push({ id: 'connect', label: t('touch.edit.connect'), separated: true });
+    }
+    if (canEdit && selectedConnections.length > 0) {
+      if (connections.invertibleRelationships(selectedIds).length > 0) {
+        entries.push({ id: 'invertConnection', label: t('touch.edit.invertConnection') });
+      }
+      if (selectedConnections.some((connection) => connection.bendpoints.length > 0)) {
+        entries.push({ id: 'deleteBendpoints', label: t('touch.edit.deleteBendpoints') });
+      }
     }
     if (canEdit) {
       // A reader's view is read-only, where a tap selects one.
@@ -535,6 +618,19 @@ export function TouchView({
       case 'deleteFromModel':
         edits.deleteFromModel(selectedConcepts, setDeleteQuestion);
         return;
+      case 'connect': {
+        const first = selectedIds[0];
+        if (first !== undefined) {
+          connect.pickFrom(first);
+        }
+        return;
+      }
+      case 'invertConnection':
+        void connections.invertConnections(selectedIds);
+        return;
+      case 'deleteBendpoints':
+        connections.deleteBendpoints(selectedIds);
+        return;
     }
   };
 
@@ -608,8 +704,6 @@ export function TouchView({
       ),
     [scene],
   );
-  const viewpoint =
-    typeof content.data?.view.viewpoint === 'string' ? content.data.view.viewpoint : undefined;
   /** Whether the selection's menu holds anything, which `⋯` shows. */
   const hasMenu = selectionEntries().length > 0;
   const showsBar =
@@ -750,32 +844,43 @@ export function TouchView({
       {canEdit ? (
         <AddPicker
           modelId={modelId}
-          open={picking !== undefined}
-          client={compact ? undefined : picking?.client}
+          open={picking !== undefined || connect.picking !== undefined}
+          client={compact ? undefined : (connect.picking?.client ?? picking?.client)}
+          connect={connect.picking?.mode}
           viewpoint={viewpoint}
           profiles={profiles}
           inView={inView}
           onClose={() => {
             setPicking(undefined);
+            connect.closePicker();
             host.current?.focus({ preventScroll: true });
           }}
-          onAdd={(element, withConnections) => {
+          onAdd={(item, withConnections) => {
+            if (connect.picking !== undefined) {
+              connect.chooseExisting(item);
+              return;
+            }
             const place = picking;
             if (place === undefined) {
               return;
             }
+            // An element with its connections to what the view shows, or a relationship with its
+            // ends, as a drop from the model tree adds them.
             void edits.addFromModel(
-              { modelId, items: [{ id: element.id, kind: 'element', type: element.type }] },
+              { modelId, items: [{ id: item.id, kind: item.kind, type: item.type }] },
               { at: place.at, containerId: place.containerId, copy: !withConnections },
             );
           }}
           onCreate={(entry, typedName) => {
+            // One line, without what XML cannot hold, as a rename in place keeps a name.
+            const name = nameText(typedName).trim();
+            if (connect.picking !== undefined) {
+              return connect.chooseNew(entry, name);
+            }
             const place = picking;
             if (place === undefined) {
               return false;
             }
-            // One line, without what XML cannot hold, as a rename in place keeps a name.
-            const name = nameText(typedName).trim();
             const asked = edits.createAt(
               {
                 kind: 'element',
@@ -801,6 +906,7 @@ export function TouchView({
           }}
         />
       ) : null}
+      {questions.dialogs}
       {edits.armQuestion === undefined ? null : (
         <ArmDialog
           large

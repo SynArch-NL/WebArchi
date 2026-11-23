@@ -55,6 +55,12 @@ async function middleOf(page: Page, text: string): Promise<ScreenPoint> {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+/** A point near the right edge of a figure, away from a connection through its middle. */
+async function rightOf(page: Page, text: string): Promise<ScreenPoint> {
+  const box = await boxOf(figure(page, VIEW, text));
+  return { x: box.x + box.width - 16, y: box.y + box.height / 2 };
+}
+
 /** Opens the picker by a double tap on an empty spot, and finds or names an element. */
 async function pick(page: Page, at: ScreenPoint, text: string) {
   await doubleTap(page, at);
@@ -229,11 +235,12 @@ test('nests a new element in another with ARM, and selects several', async ({ pa
   await longPress(page, await onCanvas(page, 300, 420));
   await menuItem(page, 'Select Several').tap();
   await expect(page.getByRole('status').filter({ hasText: 'Tap to add or remove' })).toBeVisible();
+  // Client's assignment to Insurant runs down through Helper's middle: Helper is tapped beside it.
   await tap(page, await middleOf(page, 'Insurant'));
-  await tap(page, await middleOf(page, 'Helper'));
+  await tap(page, await rightOf(page, 'Helper'));
   await expect(page.getByRole('toolbar', { name: 'Actions of 2 selected objects' })).toBeVisible();
   // A tap on a selected element takes it out.
-  await tap(page, await middleOf(page, 'Helper'));
+  await tap(page, await rightOf(page, 'Helper'));
   await expect(page.getByRole('toolbar', { name: 'Actions of Insurant' })).toBeVisible();
   // A drag on an empty spot draws a marquee that adds what it encloses: from below and right of
   // Client and Helper, as the banner covers the top of a phone's view, up past Client.
