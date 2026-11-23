@@ -43,7 +43,7 @@ import { timed, useViewScene } from '../views/viewScene.ts';
 import { ActionBar, type ScreenBounds } from './ActionBar.tsx';
 import { AddPicker } from './AddPicker.tsx';
 import { cls } from './classes.ts';
-import { useCompact } from './compact.ts';
+import { useCompact, useExpanded } from './compact.ts';
 import { DetailsSheet } from './DetailsSheet.tsx';
 import { PointMenu, type MenuEntry } from './PointMenu.tsx';
 import styles from './Touch.module.css';
@@ -122,6 +122,7 @@ export function TouchView({
   canEdit,
   selection,
   onSelect,
+  onSheetCovers,
 }: {
   modelId: string;
   viewId: string;
@@ -130,6 +131,11 @@ export function TouchView({
   /** The components selected in the view. */
   selection: readonly string[];
   onSelect: (selection: readonly string[]) => void;
+  /**
+   * Told whether the expanded details sheet covers the bottom of the screen, below 1024 pixels,
+   * where what lies there, such as the message after an edit, gives way to it (#186).
+   */
+  onSheetCovers?: (covers: boolean) => void;
 }) {
   const { t } = useTranslation();
   const editing = useEditing();
@@ -163,6 +169,21 @@ export function TouchView({
   const [menu, setMenu] = useState<OpenMenu | undefined>(undefined);
   const [several, setSeveral] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // Below 1024 pixels the expanded sheet rises from the bottom over the view: the action bar and
+  // `⤢`, which lie there, give way to it, and come back when it folds (#186).
+  const expanded = useExpanded();
+  const sheetCovers = detailsOpen && !expanded;
+  const sheetReport = useRef(onSheetCovers);
+  sheetReport.current = onSheetCovers;
+  useEffect(() => {
+    sheetReport.current?.(sheetCovers);
+  }, [sheetCovers]);
+  useEffect(
+    () => () => {
+      sheetReport.current?.(false);
+    },
+    [],
+  );
   const [labelEdit, setLabelEdit] = useState<(Rename & { value: string }) | undefined>(undefined);
   const [deleteQuestion, setDeleteQuestion] = useState<DeleteQuestion | undefined>(undefined);
   /** Grows with the viewport, so that the action bar and the label editor follow it. */
@@ -613,6 +634,7 @@ export function TouchView({
   /** Whether the selection's menu holds anything, which `⋯` shows. */
   const hasMenu = selectionEntries().length > 0;
   const showsBar =
+    !sheetCovers &&
     current !== undefined &&
     selectedIds.length > 0 &&
     labelEdit === undefined &&
@@ -719,16 +741,18 @@ export function TouchView({
             compact={compact}
           />
         ) : null}
-        <button
-          type="button"
-          className={styles.fit}
-          aria-label={t('touch.view.fit')}
-          onClick={() => {
-            diagram.current?.fit();
-          }}
-        >
-          <span aria-hidden="true">⤢</span>
-        </button>
+        {sheetCovers ? null : (
+          <button
+            type="button"
+            className={styles.fit}
+            aria-label={t('touch.view.fit')}
+            onClick={() => {
+              diagram.current?.fit();
+            }}
+          >
+            <span aria-hidden="true">⤢</span>
+          </button>
+        )}
       </section>
       <PointMenu
         at={menu?.client}

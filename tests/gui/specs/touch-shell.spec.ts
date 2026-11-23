@@ -37,7 +37,7 @@ test.describe('in the touch shell', () => {
 
   test('opens a view from the picker, moves and pinches it, and reads a tapped element', async ({
     page,
-  }) => {
+  }, testInfo) => {
     await page.goto(`/#/models/${DEMO_MODEL}`);
     const picker = page.getByRole('dialog', { name: 'Views' });
     await expect(picker).toBeVisible();
@@ -72,9 +72,21 @@ test.describe('in the touch shell', () => {
     await client.tap();
     const sheet = page.getByRole('complementary', { name: 'Details' });
     await expect(sheet.getByRole('heading', { level: 2 })).toHaveText('Client (Business Actor)');
+    const actions = page.getByRole('toolbar', { name: 'Actions of Client' });
+    await expect(actions).toBeVisible();
     await sheet.getByRole('button', { name: 'Show the details' }).tap();
     await expect(sheet.getByRole('heading', { name: 'Model Relations' })).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Layered View' })).toBeVisible();
+    // Below 1024 px the expanded sheet covers the bottom, and the action bar and `⤢` give way to
+    // it until it folds (#186); from 1024 px the sheet is a panel beside them.
+    if (testInfo.project.name === 'touch-pc') {
+      await expect(actions).toBeVisible();
+    } else {
+      await expect(actions).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Fit' })).toBeHidden();
+      await sheet.getByRole('button', { name: 'Hide the details' }).tap();
+      await expect(actions).toBeVisible();
+    }
   });
 });
 

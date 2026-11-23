@@ -386,6 +386,44 @@ describe("the touch shell's edits", () => {
     expect(browserMenuShows()).toBe(true);
   });
 
+  it('lets the expanded details sheet cover the bottom below 1024 px, without the bar over it', async () => {
+    withRole('editor');
+    const happy = (
+      window as unknown as {
+        happyDOM: { setViewport: (viewport: { width: number; height: number }) => void };
+      }
+    ).happyDOM;
+    happy.setViewport({ width: 500, height: 900 });
+    try {
+      const svg = await showLayered();
+      rightClick(svg, onFigure(svg, 'Client'));
+      fireEvent.keyDown(await screen.findByRole('menu', { name: 'Client' }), { key: 'Escape' });
+      expect(await screen.findByRole('toolbar', { name: 'Actions of Client' })).toBeTruthy();
+      const sheet = screen.getByRole('complementary', { name: 'Details' });
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Show the details' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('toolbar', { name: 'Actions of Client' })).toBeNull();
+      });
+      expect(screen.queryByRole('button', { name: 'Fit' })).toBeNull();
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Hide the details' }));
+      expect(await screen.findByRole('toolbar', { name: 'Actions of Client' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Fit' })).toBeTruthy();
+    } finally {
+      happy.setViewport({ width: 1024, height: 768 });
+    }
+  });
+
+  it('keeps the bar beside the details panel from 1024 px', async () => {
+    withRole('editor');
+    const svg = await showLayered();
+    rightClick(svg, onFigure(svg, 'Client'));
+    fireEvent.keyDown(await screen.findByRole('menu', { name: 'Client' }), { key: 'Escape' });
+    const sheet = screen.getByRole('complementary', { name: 'Details' });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Show the details' }));
+    expect(await screen.findByRole('toolbar', { name: 'Actions of Client' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fit' })).toBeTruthy();
+  });
+
   it("offers a reader's several selected objects no bar and no menu", async () => {
     withRole('reader');
     const svg = await showLayered();
