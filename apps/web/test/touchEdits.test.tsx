@@ -176,6 +176,7 @@ describe("the touch shell's edits", () => {
       'Rename',
       'Add…',
       'Details',
+      'Connect…',
       'Select Several',
       'Delete from View',
       'Delete from Model',

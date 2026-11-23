@@ -1,12 +1,13 @@
 // A new element of the Magic Connector (magic-connector.ts): the operation of "Create Element"
 // with its object at the click, in a group or the view, and a relationship from the source to it
 // with its connection, and the model's appearance defaults on both (MagicConnectionCreationTool,
-// MagicConnectionModelFactory, ArchimateDiagramModelFactory).
+// MagicConnectionModelFactory, ArchimateDiagramModelFactory); and the touch shell's `⊕` to an
+// element that the view does not show (#172).
 
 import { APPROXIMATE_MEASURE, buildScene, type SceneConcept } from '@webarchi/notation';
 import { describe, expect, it } from 'vitest';
 
-import { magicElementOperation } from '../src/magic-connector.ts';
+import { magicElementOperation, magicExistingOperation } from '../src/magic-connector.ts';
 
 const concepts: ReadonlyMap<string, SceneConcept> = new Map([
   ['actor', { type: 'BusinessActor', name: 'Client' }],
@@ -143,5 +144,150 @@ describe('the appearance defaults of the Magic Connector (ArchimateDiagramModelF
         { components: [{ object: { lineColor: '#0000ff' } }] },
       ],
     });
+  });
+});
+
+describe("the touch shell's ⊕ (#172)", () => {
+  it('names a new element in its creation, with its specialization', () => {
+    const operation = magicElementOperation(scene, {
+      sourceId: 'a',
+      containerId: undefined,
+      viewId: 'v',
+      at: { x: 300, y: 300 },
+      size: { width: 120, height: 55 },
+      folder: 'business-folder',
+      elementType: 'BusinessRole',
+      name: 'Broker',
+      profile: 'agent',
+      relationshipType: 'AssignmentRelationship',
+      ids: { element: 'e', object: 'o', relationship: 'rel', connection: 'c' },
+    });
+    expect(operation?.type === 'compound' ? operation.operations[0] : undefined).toEqual({
+      type: 'createElement',
+      folder: 'business-folder',
+      elementType: 'BusinessRole',
+      id: 'e',
+      name: 'Broker',
+      profile: 'agent',
+    });
+  });
+
+  it('adds an element of the model with a new relationship from the source', () => {
+    const operation = magicExistingOperation(scene, {
+      sourceId: 'a',
+      containerId: 'g',
+      viewId: 'v',
+      at: { x: 450, y: 120 },
+      size: { width: 120, height: 55 },
+      element: { id: 'process', type: 'BusinessProcess' },
+      relationship: { create: true, type: 'AssignmentRelationship', id: 'rel' },
+      reverse: false,
+      ids: { object: 'o', connection: 'c' },
+    });
+    expect(operation).toEqual({
+      type: 'compound',
+      operations: [
+        {
+          type: 'addComponents',
+          components: [
+            {
+              container: { kind: 'component', id: 'g' },
+              object: {
+                eClass: 'DiagramModelArchimateObject',
+                id: 'o',
+                archimateElement: 'process',
+                bounds: { x: 250, y: 120, width: 120, height: 55 },
+              },
+            },
+          ],
+        },
+        {
+          type: 'createRelationship',
+          relationshipType: 'AssignmentRelationship',
+          source: 'actor',
+          target: 'process',
+          id: 'rel',
+        },
+        {
+          type: 'addComponents',
+          components: [
+            {
+              container: { kind: 'component', id: 'a' },
+              object: {
+                eClass: 'DiagramModelArchimateConnection',
+                id: 'c',
+                archimateRelationship: 'rel',
+                source: 'a',
+                target: 'o',
+              },
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('reuses a relationship that exists, in reverse, with its connection from the new object', () => {
+    const operation = magicExistingOperation(scene, {
+      sourceId: 'a',
+      containerId: undefined,
+      viewId: 'v',
+      at: { x: 300, y: 300 },
+      size: { width: 120, height: 55 },
+      element: { id: 'service', type: 'BusinessService' },
+      relationship: { create: false, type: 'ServingRelationship', id: 'serves' },
+      reverse: true,
+      ids: { object: 'o', connection: 'c' },
+    });
+    expect(operation).toEqual({
+      type: 'compound',
+      operations: [
+        {
+          type: 'addComponents',
+          components: [
+            {
+              container: { kind: 'view', id: 'v' },
+              object: {
+                eClass: 'DiagramModelArchimateObject',
+                id: 'o',
+                archimateElement: 'service',
+                bounds: { x: 300, y: 300, width: 120, height: 55 },
+              },
+            },
+          ],
+        },
+        {
+          type: 'addComponents',
+          components: [
+            {
+              container: { kind: 'component', id: 'o' },
+              object: {
+                eClass: 'DiagramModelArchimateConnection',
+                id: 'c',
+                archimateRelationship: 'serves',
+                source: 'o',
+                target: 'a',
+              },
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('gives no operation without a concept at the source', () => {
+    expect(
+      magicExistingOperation(scene, {
+        sourceId: 'n',
+        containerId: undefined,
+        viewId: 'v',
+        at: { x: 0, y: 0 },
+        size: { width: 120, height: 55 },
+        element: { id: 'service', type: 'BusinessService' },
+        relationship: { create: true, type: 'ServingRelationship', id: 'rel' },
+        reverse: false,
+        ids: { object: 'o', connection: 'c' },
+      }),
+    ).toBeUndefined();
   });
 });

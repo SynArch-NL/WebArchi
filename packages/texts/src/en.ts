@@ -1435,6 +1435,16 @@ export const en = {
       named: '"{{name}}" as {{type}}',
       notCreated: 'The element was not created: the model is still being read. Try again.',
     },
+    connect: {
+      title: 'Connect {{source}} to {{target}}',
+      forward: 'From {{source}} to {{target}}',
+      reverse: 'From {{target}} to {{source}}',
+      reference: 'Reference {{name}}',
+      newRelationship: 'New relationship',
+      pick: 'Connect from {{name}}',
+      search: 'Find or name the target',
+      dragHint: 'Drag ⊕ onto an object to connect it.',
+    },
     edit: {
       more: 'More actions',
       actionsOf: 'Actions of {{name}}',
@@ -1450,6 +1460,9 @@ export const en = {
       fit: 'Fit',
       deleteFromView: 'Delete from View',
       deleteFromModel: 'Delete from Model',
+      connect: 'Connect…',
+      invertConnection: 'Invert Connection Direction',
+      deleteBendpoints: 'Delete Bendpoints',
     },
     details: {
       label: 'Details',

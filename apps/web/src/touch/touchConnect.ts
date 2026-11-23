@@ -1,0 +1,463 @@
+// The touch shell's `⊕` (touch-shell-plan §2.4, #172): the connect handle of a selected element
+// or connection asks for the target first, then the relationship (the user's decision of
+// 2026-11-22).
+// - A tap on `⊕`, or `Connect…` in a menu, opens the picker with only the elements of the model
+//   and the types of new elements that the rules allow from the source (`connectTargets.ts`). The
+//   new element goes beside the source, and an element of the model that the view does not show
+//   comes there with its object.
+// - A drag of `⊕` onto an object or connection in the view asks for the relationship only. A drag
+//   onto an empty spot opens the picker there, which places the target at that spot.
+// - Then the valid relationships appear, forward and in reverse with the Magic Connector's phrases;
+//   one is not asked. A relationship of the chosen type between the two that exists already brings
+//   Archi's New Connection question: reference it, or create a new one.
+// - From a note or a group, `⊕` draws a plain connection to what it is dragged onto.
+// The rules, the connections, and the questions' data are the classic shell's
+// (`views/connectionEdits.ts`, `@webarchi/editing`'s Magic Connector); a new element named in the
+// picker is not edited in place, as with the picker of T3.
+
+import type { Relation, TreeResponse } from '@webarchi/app-api-client';
+import {
+  createArchiId,
+  defaultFolderType,
+  defaultName,
+  existingRelationshipsOfType,
+  getViewpoint,
+  isAllowedConcept,
+  PLAIN_CONNECTION,
+  type ConceptRef,
+  type ConceptType,
+  type ElementType,
+  type RelationshipsMatrix,
+} from '@webarchi/core';
+import type { ConnectHandleGesture, ConnectRules, Diagram } from '@webarchi/diagram';
+import {
+  conceptIn,
+  graphOf,
+  magicElementOperation,
+  magicExistingOperation,
+} from '@webarchi/editing';
+import { defaultSize, type Point, type Scene } from '@webarchi/notation';
+import type { TFunction } from 'i18next';
+import { useRef, useState, type RefObject } from 'react';
+
+import type { Editing } from '../editing/EditingContext.tsx';
+import type { ConnectionEdits } from '../views/connectionEdits.ts';
+import { magicContainerAt } from '../views/magicConnector.ts';
+import type { ViewEdits } from '../views/viewEdits.ts';
+import type { ConnectMode } from './AddPicker.tsx';
+import type { ConnectQuestions } from './connectQuestions.tsx';
+import { connectTargets, type ConnectTargets, type RelationshipOption } from './connectTargets.ts';
+import type { NewEntry } from './newEntries.ts';
+
+/** How far, in units of the model, beside its source a new target goes. */
+const BESIDE = 60;
+
+/** The picker of `⊕` while it is open: its mode, and where its target goes. */
+export interface ConnectPicking {
+  readonly mode: ConnectMode;
+  readonly sourceId: string;
+  readonly source: ConceptRef;
+  readonly targets: ConnectTargets;
+  /** The top left corner of a new target's object, absolute, and the container there. */
+  readonly at: Point;
+  readonly containerId: string | undefined;
+  /** Where the picker opens, in the window, on a wide screen. */
+  readonly client: { readonly x: number; readonly y: number } | undefined;
+}
+
+export interface TouchConnectInput {
+  readonly viewId: string;
+  readonly diagram: RefObject<Diagram | undefined>;
+  readonly edits: ViewEdits;
+  readonly connections: ConnectionEdits;
+  readonly questions: ConnectQuestions;
+  readonly matrix: RelationshipsMatrix | undefined;
+  readonly tree: TreeResponse | undefined;
+  readonly editing: Editing;
+  readonly t: TFunction;
+  readonly canEdit: boolean;
+  /** The view's viewpoint, which limits the types. */
+  readonly viewpoint: string | undefined;
+  /** The label of a concept that the view shows, its name or its class's, for the questions. */
+  readonly nameOf: (conceptId: string) => string | undefined;
+}
+
+export interface TouchConnect {
+  /** Where `⊕` may start and end, as the engine takes them. */
+  readonly rules: ConnectRules;
+  /** What `⊕`'s tap or drag does. */
+  readonly gesture: (gesture: ConnectHandleGesture) => void;
+  /** Opens the picker of `⊕` from a component, as its tap and `Connect…` do. */
+  readonly pickFrom: (sourceId: string) => void;
+  /** The picker of `⊕` while it is open. */
+  readonly picking: ConnectPicking | undefined;
+  readonly closePicker: () => void;
+  /** Connects to an element of the model chosen in the picker. */
+  readonly chooseExisting: (element: {
+    readonly id: string;
+    readonly type: string;
+    readonly name: string;
+  }) => void;
+  /** Connects to a new element of an entry, named or not; answers whether it was asked for. */
+  readonly chooseNew: (entry: NewEntry, name: string) => boolean;
+}
+
+/** The labels of the relationships that a concept's relations hold, as the classic shell names them. */
+function relationshipLabels(relations: readonly (readonly Relation[])[]): Map<string, string> {
+  const labels = new Map<string, string>();
+  for (const items of relations) {
+    for (const { relationship } of items) {
+      const name = relationship.name === '' ? defaultName(relationship.type) : relationship.name;
+      labels.set(
+        relationship.id,
+        name +
+          (relationship.specialization === undefined
+            ? ''
+            : ` (${relationship.specialization.name})`),
+      );
+    }
+  }
+  return labels;
+}
+
+export function useTouchConnect(input: TouchConnectInput): TouchConnect {
+  const { viewId, diagram, edits, connections, questions, matrix, tree, editing, t } = input;
+  const [picking, setPicking] = useState<ConnectPicking | undefined>(undefined);
+  // The engine's rules read the latest of these at each use.
+  const latest = useRef(input);
+  latest.current = input;
+
+  const allowedIn = () => {
+    const viewpoint = getViewpoint(latest.current.viewpoint);
+    return (type: ConceptType) => isAllowedConcept(viewpoint, type);
+  };
+  const sceneNow = (): Scene | undefined => diagram.current?.scene();
+  const nameOf = (concept: ConceptRef, fallback?: string) =>
+    latest.current.nameOf(concept.id) ?? fallback ?? defaultName(concept.type);
+
+  const rules: ConnectRules = {
+    canStart: (id) => {
+      const { canEdit, connections: now } = latest.current;
+      return (
+        canEdit &&
+        (now.connectRules({ kind: 'magic' }).canStart(id) ||
+          now.connectRules({ kind: 'connection', connectionType: PLAIN_CONNECTION }).canStart(id))
+      );
+    },
+    canConnect: (sourceId, targetId) => {
+      const scene = sceneNow();
+      const { connections: now } = latest.current;
+      const concepts =
+        scene !== undefined &&
+        conceptIn(scene, sourceId) !== undefined &&
+        conceptIn(scene, targetId) !== undefined;
+      return concepts
+        ? now.connectRules({ kind: 'magic' }).canConnect(sourceId, targetId)
+        : now
+            .connectRules({ kind: 'connection', connectionType: PLAIN_CONNECTION })
+            .canConnect(sourceId, targetId);
+    },
+    // A concept's `⊕` dropped on an empty spot opens the picker there.
+    get endsAnywhere() {
+      return true;
+    },
+  };
+
+  /** The relationship that the user chooses between two concepts, after their relations are read. */
+  const relationshipBetween = async (
+    source: ConceptRef,
+    target: ConceptRef,
+    targetName?: string,
+  ): Promise<
+    | {
+        readonly option: RelationshipOption;
+        readonly relations: readonly (readonly Relation[])[];
+      }
+    | undefined
+  > => {
+    if (matrix === undefined) {
+      return undefined;
+    }
+    let relations: Relation[][];
+    try {
+      relations = await connections.readRelations([source.id, target.id]);
+    } catch (error: unknown) {
+      editing.report(t('editing.labels.createConnection'), error);
+      return undefined;
+    }
+    const options = connectTargets(graphOf(relations), source, allowedIn(), matrix).optionsTo(
+      target,
+    );
+    const option = await questions.askRelationship(
+      nameOf(source),
+      nameOf(target, targetName),
+      options,
+    );
+    return option === undefined ? undefined : { option, relations };
+  };
+
+  /** A connection between two components that the view shows: a relationship's, or a plain one. */
+  const connectShown = async (sourceId: string, targetId: string) => {
+    const scene = sceneNow();
+    if (scene === undefined) {
+      return;
+    }
+    const source = conceptIn(scene, sourceId);
+    const target = conceptIn(scene, targetId);
+    if (source === undefined || target === undefined) {
+      await connections.writeConnection(PLAIN_CONNECTION, undefined, { sourceId, targetId });
+      return;
+    }
+    const chosen = await relationshipBetween(source, target);
+    if (chosen === undefined) {
+      return;
+    }
+    const { option } = chosen;
+    await connections.writeConnection(
+      option.type,
+      undefined,
+      option.reverse ? { sourceId: targetId, targetId: sourceId } : { sourceId, targetId },
+    );
+  };
+
+  /** Opens the picker of `⊕` from a component, with a new target at a point or beside it. */
+  const pickAt = async (
+    sourceId: string,
+    place: { readonly at: Point; readonly containerId: string | undefined } | undefined,
+    client: { readonly x: number; readonly y: number } | undefined,
+  ) => {
+    const scene = sceneNow();
+    const source = scene === undefined ? undefined : conceptIn(scene, sourceId);
+    if (scene === undefined || source === undefined) {
+      // A note's or a group's `⊕` connects only what it is dragged onto.
+      editing.notice(t('touch.connect.dragHint'));
+      return;
+    }
+    if (matrix === undefined) {
+      return;
+    }
+    let relations: Relation[][];
+    try {
+      relations = await connections.readRelations([source.id]);
+    } catch (error: unknown) {
+      editing.report(t('editing.labels.createConnection'), error);
+      return;
+    }
+    const targets = connectTargets(graphOf(relations), source, allowedIn(), matrix);
+    const beside = (): { at: Point; containerId: string | undefined } => {
+      const object = scene.objects.find((each) => each.id === sourceId);
+      if (object !== undefined) {
+        return {
+          at: { x: object.bounds.x + object.bounds.width + BESIDE, y: object.bounds.y },
+          containerId: object.parentId,
+        };
+      }
+      // Beside the middle of a connection.
+      const points = scene.connections.find((each) => each.id === sourceId)?.points ?? [];
+      const middle = points[Math.floor(points.length / 2)] ?? { x: 0, y: 0 };
+      return { at: { x: middle.x + BESIDE, y: middle.y + BESIDE }, containerId: undefined };
+    };
+    const { at, containerId } = place ?? beside();
+    setPicking({
+      mode: {
+        from: nameOf(source),
+        allows: (element) =>
+          targets.optionsTo({ id: element.id, type: element.type as ConceptType }).length > 0,
+        newTypes: targets.newTypes,
+      },
+      sourceId,
+      source,
+      targets,
+      at,
+      containerId,
+      client,
+    });
+  };
+
+  const gesture = (handled: ConnectHandleGesture) => {
+    if (!latest.current.canEdit) {
+      return;
+    }
+    if (handled.kind === 'tap') {
+      void pickAt(handled.sourceId, undefined, undefined);
+      return;
+    }
+    if (!handled.allowed) {
+      return;
+    }
+    if (handled.targetId !== undefined) {
+      void connectShown(handled.sourceId, handled.targetId);
+      return;
+    }
+    const scene = sceneNow();
+    if (scene === undefined || conceptIn(scene, handled.sourceId) === undefined) {
+      return;
+    }
+    void pickAt(
+      handled.sourceId,
+      { at: handled.at, containerId: magicContainerAt(scene, handled.at) },
+      handled.client,
+    );
+  };
+
+  const chooseExisting: TouchConnect['chooseExisting'] = (element) => {
+    const opened = picking;
+    setPicking(undefined);
+    if (opened === undefined) {
+      return;
+    }
+    void (async () => {
+      const target: ConceptRef = { id: element.id, type: element.type as ConceptType };
+      const chosen = await relationshipBetween(opened.source, target, element.name);
+      const scene = sceneNow();
+      if (chosen === undefined || scene === undefined) {
+        return;
+      }
+      const { option, relations } = chosen;
+      // An element that the view shows is connected where it is.
+      const shown = scene.objects.find((object) => object.elementId === element.id);
+      if (shown !== undefined) {
+        await connections.writeConnection(
+          option.type,
+          undefined,
+          option.reverse
+            ? { sourceId: shown.id, targetId: opened.sourceId }
+            : { sourceId: opened.sourceId, targetId: shown.id },
+        );
+        return;
+      }
+      // Otherwise its object comes with the connection, and with the relationship unless one of
+      // the type exists between the two and the user references it.
+      const from = option.reverse ? target : opened.source;
+      const to = option.reverse ? opened.source : target;
+      const labels = relationshipLabels(relations);
+      const existing = existingRelationshipsOfType(graphOf(relations), from, to, option.type);
+      const referenced =
+        existing.length === 0
+          ? undefined
+          : await questions.askExisting({
+              type: defaultName(option.type),
+              relationshipType: option.type,
+              source: option.reverse ? element.name : nameOf(opened.source),
+              target: option.reverse ? nameOf(opened.source) : element.name,
+              relationships: existing.map((each) => ({
+                id: each.id,
+                label: labels.get(each.id) ?? defaultName(each.type),
+              })),
+            });
+      const ids = { object: createArchiId(), connection: createArchiId() };
+      const operation = magicExistingOperation(
+        sceneNow() ?? scene,
+        {
+          sourceId: opened.sourceId,
+          containerId: opened.containerId,
+          viewId,
+          at: opened.at,
+          size: defaultSize(
+            'DiagramModelArchimateObject',
+            element.type,
+            edits.newFigure(element.type),
+          ),
+          element: { id: element.id, type: element.type as ElementType },
+          relationship:
+            referenced === undefined
+              ? { create: true, type: option.type, id: createArchiId() }
+              : { create: false, type: option.type, id: referenced },
+          reverse: option.reverse,
+          ids,
+        },
+        edits.appearance,
+      );
+      if (operation === undefined) {
+        return;
+      }
+      edits.selectWhenRead([ids.object]);
+      void edits.runEdit(t('editing.labels.createConnection'), operation, {
+        redone: () => {
+          edits.selectWhenRead([ids.object]);
+        },
+      });
+    })();
+  };
+
+  const chooseNew: TouchConnect['chooseNew'] = (entry, name) => {
+    const opened = picking;
+    setPicking(undefined);
+    if (opened === undefined) {
+      return false;
+    }
+    const options = opened.targets.optionsToNew(entry.elementType);
+    const folderType = defaultFolderType(entry.elementType);
+    const folder = tree?.items.find(
+      (item) => item.kind === 'folder' && item.folderType === folderType,
+    );
+    if (options.length === 0 || folder === undefined) {
+      editing.notice(t('touch.add.notCreated'));
+      return false;
+    }
+    void (async () => {
+      const option = await questions.askRelationship(
+        nameOf(opened.source),
+        name === '' ? (entry.profile?.name ?? defaultName(entry.elementType)) : name,
+        options,
+      );
+      const scene = sceneNow();
+      if (option === undefined || scene === undefined) {
+        return;
+      }
+      const ids = {
+        element: createArchiId(),
+        object: createArchiId(),
+        relationship: createArchiId(),
+        connection: createArchiId(),
+      };
+      const operation = magicElementOperation(
+        scene,
+        {
+          sourceId: opened.sourceId,
+          containerId: opened.containerId,
+          viewId,
+          at: opened.at,
+          size: defaultSize(
+            'DiagramModelArchimateObject',
+            entry.elementType,
+            edits.newFigure(entry.elementType),
+          ),
+          folder: folder.id,
+          elementType: entry.elementType as ElementType,
+          ...(name === '' ? {} : { name }),
+          ...(entry.profile === undefined ? {} : { profile: entry.profile.id }),
+          relationshipType: option.type,
+          ids,
+        },
+        edits.appearance,
+      );
+      if (operation === undefined) {
+        return;
+      }
+      // Archi edits the name of a new element at once (EDIT_NAME_ON_NEW_OBJECT), unless the picker
+      // named it, or it is a junction.
+      edits.selectWhenRead([ids.object], name === '' && entry.elementType !== 'Junction');
+      void edits.runEdit(t('editing.labels.createDiagramObject'), operation, {
+        redone: () => {
+          edits.selectWhenRead([ids.object]);
+        },
+      });
+    })();
+    return true;
+  };
+
+  return {
+    rules,
+    gesture,
+    pickFrom: (sourceId) => {
+      void pickAt(sourceId, undefined, undefined);
+    },
+    picking,
+    closePicker: () => {
+      setPicking(undefined);
+    },
+    chooseExisting,
+    chooseNew,
+  };
+}

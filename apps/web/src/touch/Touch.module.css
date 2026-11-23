@@ -265,6 +265,22 @@
   box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
 }
 
+/* The questions after `⊕`: a sheet from the bottom edge on a phone, a panel from 600 px. */
+.choiceSheet {
+  width: 100%;
+  max-height: 80dvh;
+  overflow: auto;
+  align-self: flex-end;
+  border-radius: 12px 12px 0 0;
+  background: var(--color-surface);
+  padding-bottom: env(safe-area-inset-bottom);
+  outline: none;
+}
+
+.choiceHeading {
+  padding: 12px 12px 4px;
+}
+
 .page {
   flex: 1;
   overflow: auto;
@@ -685,6 +701,13 @@
   .overlay {
     align-items: flex-start;
     padding-top: 8vh;
+  }
+
+  .choiceSheet {
+    align-self: flex-start;
+    width: min(480px, 92vw);
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgb(0 0 0 / 30%);
   }
 
   .picker {
