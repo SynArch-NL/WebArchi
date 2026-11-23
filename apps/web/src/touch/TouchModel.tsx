@@ -37,8 +37,6 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   const applied = useRef(false);
   const [selection, setSelection] = useState<readonly string[]>([]);
   const [picking, setPicking] = useState(false);
-  /** Whether the view's expanded details sheet covers the bottom of the screen (#186). */
-  const [sheetCovers, setSheetCovers] = useState(false);
   const editing = useEditing();
   // Ctrl+Z and Ctrl+Y (Cmd on a Mac), as in the classic shell.
   useUndoKeys(editing);
@@ -176,14 +174,13 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             modelId={modelId}
             viewId={viewId}
             canEdit={canEdit}
-            onSheetCovers={setSheetCovers}
             selection={selection}
             onSelect={setSelection}
           />
         )}
       </main>
-      {/* The message after an edit gives way to the sheet that covers the bottom; `↶` stays. */}
-      {sheetCovers ? null : <UndoOffer />}
+      {/* Without a view; a view shows the message itself, beside its details sheet (#186). */}
+      {viewId === undefined ? <UndoOffer /> : null}
       <ViewPicker
         modelId={modelId}
         open={picking}

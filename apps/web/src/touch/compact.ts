@@ -1,6 +1,8 @@
 // The widths of the touch shell (touch-shell-plan §2.2): compact below 600 pixels, a phone upright,
 // and expanded from 1024 pixels, a tablet on its side or a PC. The places of the action bar, the
-// menus, the picker, and the details sheet follow them; the functions do not.
+// menus, the picker, and the details sheet follow them, and what lies at the bottom gives way to
+// the expanded sheet below 1024 pixels (#186); the functions do not. The breakpoints are those of
+// `Touch.module.css` too: a change goes into both.
 
 import { useEffect, useState } from 'react';
 

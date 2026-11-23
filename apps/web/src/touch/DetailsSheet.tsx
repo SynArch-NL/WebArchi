@@ -8,7 +8,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { defaultName, getViewpoint } from '@webarchi/core';
 import type { Scene } from '@webarchi/notation';
-import { useId, type ReactNode } from 'react';
+import { useId, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { conceptQuery, conceptViewsQuery, relationsQuery } from '../api/queries.ts';
@@ -32,6 +32,7 @@ export function DetailsSheet({
   selection,
   open,
   onOpenChange,
+  toggleRef,
 }: {
   modelId: string;
   /** The view's own read, for its name, viewpoint, and documentation. */
@@ -42,6 +43,8 @@ export function DetailsSheet({
   /** Whether the sheet shows its body, as `Details` of the menus asks too. */
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The button that folds and expands the sheet, which takes the focus when an action opens it. */
+  toggleRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const { t } = useTranslation();
   const bodyId = useId();
@@ -102,6 +105,7 @@ export function DetailsSheet({
         <ClassIcon type={icon} className={cls('sheetIcon')} />
         <h2 className={cls('sheetTitle')}>{title}</h2>
         <button
+          ref={toggleRef}
           type="button"
           className={cls('barButton')}
           aria-expanded={open}

@@ -46,10 +46,14 @@ import { cls } from './classes.ts';
 import { useCompact, useExpanded } from './compact.ts';
 import { DetailsSheet } from './DetailsSheet.tsx';
 import { PointMenu, type MenuEntry } from './PointMenu.tsx';
+import { UndoOffer } from './TouchHistory.tsx';
 import styles from './Touch.module.css';
 
 const sameIds = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((id, index) => b[index] === id);
+
+/** The width of the details panel at the right from 1024 pixels (`Touch.module.css`, `.sheet`). */
+const DETAILS_PANEL_WIDTH = 360;
 
 /** The smallest font of the label editor, in pixels: a phone zooms the page into a smaller one. */
 const LABEL_FONT_MIN = 16;
@@ -122,7 +126,6 @@ export function TouchView({
   canEdit,
   selection,
   onSelect,
-  onSheetCovers,
 }: {
   modelId: string;
   viewId: string;
@@ -131,11 +134,6 @@ export function TouchView({
   /** The components selected in the view. */
   selection: readonly string[];
   onSelect: (selection: readonly string[]) => void;
-  /**
-   * Told whether the expanded details sheet covers the bottom of the screen, below 1024 pixels,
-   * where what lies there, such as the message after an edit, gives way to it (#186).
-   */
-  onSheetCovers?: (covers: boolean) => void;
 }) {
   const { t } = useTranslation();
   const editing = useEditing();
@@ -169,21 +167,15 @@ export function TouchView({
   const [menu, setMenu] = useState<OpenMenu | undefined>(undefined);
   const [several, setSeveral] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  // Below 1024 pixels the expanded sheet rises from the bottom over the view: the action bar and
-  // `⤢`, which lie there, give way to it, and come back when it folds (#186).
+  /** The sheet's button, which takes the focus when `Details` of a bar or menu expands it. */
+  const sheetToggle = useRef<HTMLButtonElement>(null);
+  // The expanded sheet, shown once the view is read (#186): below 1024 pixels it rises from the
+  // bottom over the view, and the action bar, `⤢`, and the message after an edit give way to it
+  // until it folds; from 1024 pixels it is a panel at the right, beside which they stay.
   const expanded = useExpanded();
-  const sheetCovers = detailsOpen && !expanded;
-  const sheetReport = useRef(onSheetCovers);
-  sheetReport.current = onSheetCovers;
-  useEffect(() => {
-    sheetReport.current?.(sheetCovers);
-  }, [sheetCovers]);
-  useEffect(
-    () => () => {
-      sheetReport.current?.(false);
-    },
-    [],
-  );
+  const sheetShown = detailsOpen && scene !== undefined && content.data !== undefined;
+  const sheetCovers = sheetShown && !expanded;
+  const sheetBeside = sheetShown && expanded;
   const [labelEdit, setLabelEdit] = useState<(Rename & { value: string }) | undefined>(undefined);
   const [deleteQuestion, setDeleteQuestion] = useState<DeleteQuestion | undefined>(undefined);
   /** Grows with the viewport, so that the action bar and the label editor follow it. */
@@ -540,6 +532,10 @@ export function TouchView({
       }
       case 'details':
         setDetailsOpen(true);
+        // The bar that held the focus may give way to the sheet: the focus goes to the sheet.
+        window.requestAnimationFrame(() => {
+          sheetToggle.current?.focus();
+        });
         return;
       case 'select':
         setSeveral(true);
@@ -737,14 +733,19 @@ export function TouchView({
                 : undefined
             }
             selection={selectionBounds}
-            stage={stage}
+            // Beside the open panel at the right, the bar keeps to the stage left of it.
+            stage={
+              sheetBeside
+                ? { width: Math.max(0, stage.width - DETAILS_PANEL_WIDTH), height: stage.height }
+                : stage
+            }
             compact={compact}
           />
         ) : null}
         {sheetCovers ? null : (
           <button
             type="button"
-            className={styles.fit}
+            className={cls('fit', sheetBeside ? 'fitBeside' : undefined)}
             aria-label={t('touch.view.fit')}
             onClick={() => {
               diagram.current?.fit();
@@ -754,6 +755,8 @@ export function TouchView({
           </button>
         )}
       </section>
+      {/* The message after an edit, which gives way to the covering sheet and waits meanwhile. */}
+      <UndoOffer hidden={sheetCovers} beside={sheetBeside} />
       <PointMenu
         at={menu?.client}
         label={
@@ -856,6 +859,7 @@ export function TouchView({
           selection={selection}
           open={detailsOpen}
           onOpenChange={setDetailsOpen}
+          toggleRef={sheetToggle}
         />
       )}
     </>

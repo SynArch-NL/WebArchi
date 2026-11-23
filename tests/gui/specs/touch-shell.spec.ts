@@ -78,9 +78,12 @@ test.describe('in the touch shell', () => {
     await expect(sheet.getByRole('heading', { name: 'Model Relations' })).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Layered View' })).toBeVisible();
     // Below 1024 px the expanded sheet covers the bottom, and the action bar and `⤢` give way to
-    // it until it folds (#186); from 1024 px the sheet is a panel beside them.
+    // it until it folds (#186); from 1024 px the sheet is a panel, left of which the bar keeps.
     if (testInfo.project.name === 'touch-pc') {
       await expect(actions).toBeVisible();
+      const panel = await boxOf(sheet);
+      const bar = await boxOf(actions);
+      expect(bar.x + bar.width).toBeLessThanOrEqual(panel.x);
     } else {
       await expect(actions).toBeHidden();
       await expect(page.getByRole('button', { name: 'Fit' })).toBeHidden();

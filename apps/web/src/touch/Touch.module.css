@@ -696,7 +696,9 @@
   }
 }
 
-/* Expanded: the sheet is a panel at the right, under the bar. */
+/* Expanded: the sheet is a panel at the right, under the bar. The breakpoint is `useExpanded`'s of
+   `compact.ts` too, by which the action bar, `⤢`, and the message after an edit give way to the
+   sheet below it and keep beside the panel from it (#186); a change goes into both. */
 @media (min-width: 1024px) {
   /* The add picker is a panel at the point where it was opened. */
   .pickerAt {
@@ -724,6 +726,15 @@
 
   .fit {
     bottom: max(16px, env(safe-area-inset-bottom));
+  }
+
+  /* Beside the open panel: its width, 360 px, as `DETAILS_PANEL_WIDTH` of `TouchView.tsx`. */
+  .fitBeside {
+    right: calc(360px + max(12px, env(safe-area-inset-right)));
+  }
+
+  .undoOfferBeside {
+    right: calc(360px + 16px);
   }
 }
 
