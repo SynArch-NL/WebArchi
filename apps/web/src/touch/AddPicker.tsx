@@ -91,8 +91,11 @@ export interface AddPickerProps {
   readonly onClose: () => void;
   /** Adds an element of the model, with or without its connections to what the view shows. */
   readonly onAdd: (element: { id: string; type: string }, withConnections: boolean) => void;
-  /** Creates an element of an entry, with a name, or the default name for an empty one. */
-  readonly onCreate: (entry: NewEntry, name: string) => void;
+  /**
+   * Creates an element of an entry, with a name, or the default name for an empty one; answers
+   * whether the creation was asked for.
+   */
+  readonly onCreate: (entry: NewEntry, name: string) => boolean;
 }
 
 export function AddPicker(props: AddPickerProps) {
@@ -266,9 +269,11 @@ function PickerContent({
     return image === undefined ? entry.elementType : `${IMAGE_ICON}${image}`;
   };
   const create = (entry: NewEntry) => {
-    rememberType(entry.key);
     close();
-    onCreate(entry, typed);
+    // Only a type that made an element is one used last.
+    if (onCreate(entry, typed)) {
+      rememberType(entry.key);
+    }
   };
   const add = (match: SearchNode, withConnections: boolean) => {
     close();

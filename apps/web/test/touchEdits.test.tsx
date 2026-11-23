@@ -3,12 +3,14 @@
 // The edits of the touch shell's view (#171): the canvas's and the selection's menus for an editor
 // and for a reader, the picker from `Add…`, and the message after an edit that offers "Undo".
 
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
+import { recentTypes } from '../src/touch/newEntries.ts';
+import { LabelEditor } from '../src/views/LabelEditor.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
@@ -190,5 +192,128 @@ describe("the touch shell's edits", () => {
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     });
+  });
+
+  it('names a new element without what a name cannot hold, and remembers its type', async () => {
+    withRole('editor');
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        return HttpResponse.json({
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [{ target: { kind: 'view', id: LAYERED }, version: 'v2' }],
+          inverse: { type: 'delete', targets: [] },
+        });
+      }),
+    );
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add to View' });
+    fireEvent.change(within(picker).getByRole('searchbox'), {
+      target: { value: 'Broker\u0001 Inc' },
+    });
+    fireEvent.click(await within(picker).findByRole('button', { name: 'Show all types' }));
+    const actor = (await within(picker).findAllByRole('button', { name: /as Business Actor$/ }))[0];
+    if (actor === undefined) {
+      throw new Error('No row of a business actor');
+    }
+    fireEvent.click(actor);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'compound',
+      operations: expect.arrayContaining([
+        expect.objectContaining({
+          type: 'createElement',
+          elementType: 'BusinessActor',
+          name: 'Broker Inc',
+        }),
+      ]) as unknown,
+    });
+    expect(recentTypes()).toEqual(['type:BusinessActor']);
+  });
+
+  it("says when the model's folders are still read, and remembers no type", async () => {
+    withRole('editor');
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+      http.get(`*/api/models/${MODEL}/tree`, async () => {
+        await delay('infinite');
+        return HttpResponse.json({});
+      }),
+    );
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add to View' });
+    fireEvent.click(await within(picker).findByRole('button', { name: 'Location' }));
+    expect(
+      await screen.findByText(
+        'The element was not created: the model is still being read. Try again.',
+      ),
+    ).toBeTruthy();
+    expect(recentTypes()).toEqual([]);
+  });
+
+  it("offers a reader's several selected objects no bar and no menu", async () => {
+    withRole('reader');
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Select All' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    rightClick(svg, onFigure(svg, 'Client'));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('toolbar')).toBeNull();
+  });
+});
+
+describe('the label editor in place', () => {
+  it("grows with the smallest font that the touch shell asks for, and keeps the figure's otherwise", () => {
+    const edit = {
+      id: 'o',
+      kind: 'object' as const,
+      target: { kind: 'component' as const, id: 'o' },
+      field: 'name' as const,
+      text: 'Client',
+      value: 'Client',
+      multiLine: false,
+      bounds: { x: 0, y: 0, width: 120, height: 55 },
+      textAlignment: 2,
+    };
+    const shown = (minFontPixels?: number) => {
+      const { container, unmount } = render(
+        <LabelEditor
+          edit={edit}
+          viewport={{ x: 0, y: 0, k: 0.3 }}
+          {...(minFontPixels === undefined ? {} : { minFontPixels })}
+          onChange={() => undefined}
+          onCommit={() => undefined}
+          onCancel={() => undefined}
+        />,
+      );
+      const style = container.querySelector('textarea')?.style;
+      const size = [style?.width, style?.height, style?.fontSize];
+      unmount();
+      return size;
+    };
+    // Archi's default font is 9 points, 12 pixels: 3.6 at a scale of 0.3; 16 is 4.44 times that.
+    expect(shown()).toEqual(['40px', '20px', '3.6px']);
+    expect(shown(16)).toEqual(['160px', '29.333333px', '16px']);
   });
 });

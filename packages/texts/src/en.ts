@@ -1433,6 +1433,7 @@ export const en = {
       add: 'Add',
       withoutConnections: 'Add without connections',
       named: '"{{name}}" as {{type}}',
+      notCreated: 'The element was not created: the model is still being read. Try again.',
     },
     edit: {
       more: 'More actions',

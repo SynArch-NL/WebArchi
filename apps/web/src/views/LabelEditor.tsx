@@ -56,7 +56,8 @@ export function LabelEditor({
   const { k } = viewport;
   const editorFont = parseFont(edit.font);
   const fontSize = Math.max(minFontPixels ?? 0, fontPixels(editorFont) * k);
-  // A font larger than the figure's at the scale makes the editor as much larger.
+  // A font larger than the figure's at the scale makes the editor as much larger, so that it shows
+  // as much of the text as the figure does.
   const grow = fontSize / (fontPixels(editorFont) * k);
   return (
     <textarea
@@ -69,10 +70,10 @@ export function LabelEditor({
       style={{
         left: topLeft.x,
         top: topLeft.y,
-        width: Math.max(40, edit.bounds.width * k),
+        width: Math.max(40, edit.bounds.width * k * grow),
         height: Math.max(
           20,
-          (edit.multiLine ? edit.bounds.height : Math.min(edit.bounds.height, 22) * grow) * k,
+          (edit.multiLine ? edit.bounds.height : Math.min(edit.bounds.height, 22)) * k * grow,
         ),
         textAlign:
           edit.textAlignment === 1 ? 'left' : edit.textAlignment === 4 ? 'right' : 'center',

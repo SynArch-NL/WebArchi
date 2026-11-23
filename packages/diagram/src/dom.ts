@@ -1383,7 +1383,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     const target = targetFor(client, coarse);
     const panning = coarse && touchOptions.panOnDrag === true && mode === 'select';
     // Selecting several: taps add and take out, and the background draws a marquee that adds.
-    const severally = coarse && touchOptions.multiSelect === true && mode === 'select';
+    const severally = selectsSeverally(event);
     if (readOnly) {
       if (panning) {
         startPan(event, client, target);

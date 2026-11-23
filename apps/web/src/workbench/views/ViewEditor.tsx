@@ -95,7 +95,6 @@ import {
 } from './formatPainter.ts';
 import type { Operation } from '@webarchi/app-api-client';
 import {
-  DEFAULT_GRID,
   mountDiagram,
   toScreen,
   type ConnectionDrawn,
@@ -172,6 +171,7 @@ import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import { menuProfiles, type MenuProfile } from '../tree/treeMenu.ts';
 import { ArmDialog } from '../../views/ArmDialog.tsx';
+import { storedGrid, storeGrid } from '../../views/grid.ts';
 import { LabelEditor } from '../../views/LabelEditor.tsx';
 import { ExportMenu } from './ExportMenu.tsx';
 import { canCopyImage, copyPngToClipboard } from './exportView.ts';
@@ -213,38 +213,6 @@ const quickAddTool = (entry: QuickAddEntry): PaletteTool =>
 
 /** The zoom levels of the editor's steps. */
 const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
-
-/**
- * The grid and snapping of the views, kept per browser (Archi keeps them as preferences): the
- * toggles of Position ▸ change them for every view.
- */
-const GRID_KEY = 'webarchi.diagram.grid.v1';
-
-function storedGrid(): GridSettings {
-  try {
-    const stored = window.localStorage.getItem(GRID_KEY);
-    if (stored !== null) {
-      const values = JSON.parse(stored) as Partial<GridSettings>;
-      return {
-        size: typeof values.size === 'number' && values.size > 0 ? values.size : DEFAULT_GRID.size,
-        snap: values.snap ?? DEFAULT_GRID.snap,
-        visible: values.visible ?? DEFAULT_GRID.visible,
-        guides: values.guides ?? DEFAULT_GRID.guides,
-      };
-    }
-  } catch {
-    // Storage that cannot be read gives the defaults.
-  }
-  return DEFAULT_GRID;
-}
-
-function storeGrid(grid: GridSettings): void {
-  try {
-    window.localStorage.setItem(GRID_KEY, JSON.stringify(grid));
-  } catch {
-    // Storage that cannot be written keeps the setting for this page only.
-  }
-}
 
 const textOf = (object: Record<string, unknown>, key: string): string => {
   const value = object[key];

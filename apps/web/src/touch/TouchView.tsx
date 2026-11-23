@@ -36,6 +36,7 @@ import { isTextField, useEditing } from '../editing/EditingContext.tsx';
 import { menuProfiles } from '../model/profiles.ts';
 import { navigate } from '../routing.ts';
 import { ArmDialog } from '../views/ArmDialog.tsx';
+import { storedGrid } from '../views/grid.ts';
 import { LabelEditor } from '../views/LabelEditor.tsx';
 import { useViewEdits, type Rename } from '../views/viewEdits.ts';
 import { timed, useViewScene } from '../views/viewScene.ts';
@@ -52,6 +53,41 @@ const sameIds = (a: readonly string[], b: readonly string[]) =>
 
 /** The smallest font of the label editor, in pixels: a phone zooms the page into a smaller one. */
 const LABEL_FONT_MIN = 16;
+/**
+ * How long after a finger's or pen's release its click is awaited, in milliseconds: the browser
+ * sends it at once, as the page asks for no delay of a double tap.
+ */
+const CLICK_AFTER_RELEASE_MS = 400;
+
+/**
+ * Swallows the click that the browser sends after the release of a finger or pen whose gesture
+ * opened something under it, such as the picker after a double tap or a menu after a long press:
+ * the click would land on a row of what opened. A pen sends no `touchend` to cancel, so the click
+ * itself is taken, before the page's handlers see it.
+ */
+function swallowNextClick(): void {
+  const swallow = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  window.addEventListener('click', swallow, { capture: true, once: true });
+  window.setTimeout(() => {
+    window.removeEventListener('click', swallow, { capture: true });
+  }, CLICK_AFTER_RELEASE_MS);
+}
+
+/** Swallows the click after the release of the pointer that is down now, for a long press. */
+function swallowClickAfterRelease(): void {
+  const released = (event: PointerEvent) => {
+    window.removeEventListener('pointerup', released, { capture: true });
+    window.removeEventListener('pointercancel', released, { capture: true });
+    if (event.type === 'pointerup') {
+      swallowNextClick();
+    }
+  };
+  window.addEventListener('pointerup', released, { capture: true });
+  window.addEventListener('pointercancel', released, { capture: true });
+}
 
 /** Where the picker opens: in the window, and the model's point and container of the new object. */
 interface PickAt {
@@ -120,6 +156,9 @@ export function TouchView({
   /** Grows with the viewport, so that the action bar and the label editor follow it. */
   const [, setViewportTick] = useState(0);
   const tick = useRef<number | undefined>(undefined);
+  /** Whether something on the screen follows the viewport: a selection's bar or a label's editor. */
+  const followsViewport = useRef(false);
+  followsViewport.current = selection.length > 0 || labelEdit !== undefined;
 
   /** The touch gestures with the shell's handlers; `several` selects several. */
   const touchOptions = useRef<(several: boolean) => TouchOptions>(() => ({}));
@@ -165,6 +204,8 @@ export function TouchView({
         mountDiagram(element, shownScene, {
           ...viewEdits,
           readOnly: !canEdit,
+          // The grid and snapping of this browser, as the classic shell keeps them.
+          grid: storedGrid(),
           // A reader's tap: the engine reports it, and the selection comes back as the prop.
           onSelect: (target) => {
             const next = target === undefined ? [] : [target.id];
@@ -185,8 +226,12 @@ export function TouchView({
           onOpenBackground: (press) => {
             openPicker.current(press);
           },
-          // Once a frame, so that a pinch does not render the shell at every move.
+          // Once a frame, and only for what follows the viewport (the action bar beside the
+          // selection and the label editor), so that a pinch or a pan renders nothing else.
           onViewport: () => {
+            if (!followsViewport.current) {
+              return;
+            }
             tick.current ??= window.requestAnimationFrame(() => {
               tick.current = undefined;
               setViewportTick((value) => value + 1);
@@ -293,45 +338,14 @@ export function TouchView({
     });
   };
 
-  /**
-   * Whether the finger's release ends a gesture that opened something under the finger: a double
-   * tap, which may open the picker, or a long press, which opens a menu. The browser's click after
-   * the release would land on a row of what opened, so its `touchend` is cancelled.
-   */
-  const swallowClick = useRef(false);
-  useEffect(() => {
-    const element = host.current;
-    if (element === null) {
-      return;
-    }
-    const ended = (event: TouchEvent) => {
-      if (swallowClick.current) {
-        swallowClick.current = false;
-        event.preventDefault();
-      }
-    };
-    const cancelled = () => {
-      swallowClick.current = false;
-    };
-    element.addEventListener('touchend', ended, { passive: false });
-    element.addEventListener('touchcancel', cancelled);
-    return () => {
-      element.removeEventListener('touchend', ended);
-      element.removeEventListener('touchcancel', cancelled);
-    };
-  }, []);
-
   /** A double tap: an object's name in place, or the picker on an empty spot. */
   const doubleTap = useRef<(press: DiagramPress) => void>(() => undefined);
   doubleTap.current = (press) => {
     if (several) {
       return;
     }
-    // The engine reports it at the release's `pointerup`; its `touchend` follows at once.
-    swallowClick.current = true;
-    window.setTimeout(() => {
-      swallowClick.current = false;
-    }, 0);
+    // The engine reports it at the release's `pointerup`; its click follows at once.
+    swallowNextClick();
     if (press.target === undefined) {
       openPicker.current(press);
     } else {
@@ -341,18 +355,25 @@ export function TouchView({
 
   /** A long press or a right click: the menu of what lies under it, selected first. */
   const menuAt = useRef<(press: DiagramPress, finger?: boolean) => void>(() => undefined);
+  // `finger`: a finger's or pen's long press, whose pointer is still down.
   menuAt.current = ({ target, client }, finger = false) => {
     const current = diagram.current;
     if (current === undefined) {
       return;
     }
-    // A finger is still down: its release comes later, and ends the long press.
-    swallowClick.current = finger;
+    // A finger or pen is still down: its click follows its release.
+    if (finger) {
+      swallowClickAfterRelease();
+    }
     if (target === undefined) {
       setMenu({ client, of: 'canvas' });
       return;
     }
     const ids = current.selection().ids;
+    // A reader's menu of several objects holds nothing to do.
+    if (!canEdit && ids.length > 1 && ids.includes(target.id)) {
+      return;
+    }
     if (!ids.includes(target.id)) {
       // Selecting several, the press adds it; otherwise it is the selection.
       const next = several ? [...ids, target.id] : [target.id];
@@ -558,12 +579,15 @@ export function TouchView({
   );
   const viewpoint =
     typeof content.data?.view.viewpoint === 'string' ? content.data.view.viewpoint : undefined;
+  /** Whether the selection's menu holds anything, which `⋯` shows. */
+  const hasMenu = selectionEntries().length > 0;
   const showsBar =
     current !== undefined &&
     selectedIds.length > 0 &&
     labelEdit === undefined &&
     picking === undefined &&
-    menu === undefined;
+    menu === undefined &&
+    (hasMenu || barEntries().length > 0);
   return (
     <>
       <section className={styles.canvasArea} aria-label={t('touch.view.label', { name })}>
@@ -652,9 +676,13 @@ export function TouchView({
             onAction={(id) => {
               act(id);
             }}
-            onMore={(client) => {
-              setMenu({ client, of: 'selection' });
-            }}
+            onMore={
+              hasMenu
+                ? (client) => {
+                    setMenu({ client, of: 'selection' });
+                  }
+                : undefined
+            }
             selection={selectionBounds}
             stage={stage}
             compact={compact}
@@ -713,14 +741,16 @@ export function TouchView({
           onCreate={(entry, typedName) => {
             const place = picking;
             if (place === undefined) {
-              return;
+              return false;
             }
-            edits.createAt(
+            // One line, without what XML cannot hold, as a rename in place keeps a name.
+            const name = nameText(typedName).trim();
+            const asked = edits.createAt(
               {
                 kind: 'element',
                 elementType: entry.elementType,
                 ...(entry.profile === undefined ? {} : { profile: entry.profile }),
-                ...(typedName === '' ? {} : { name: typedName }),
+                ...(name === '' ? {} : { name }),
               },
               {
                 containerId: place.containerId,
@@ -732,6 +762,11 @@ export function TouchView({
                 },
               },
             );
+            if (!asked) {
+              // The model's folders are still read, or the view takes no change yet.
+              editing.notice(t('touch.add.notCreated'));
+            }
+            return asked;
           }}
         />
       ) : null}

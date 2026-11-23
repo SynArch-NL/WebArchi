@@ -33,8 +33,8 @@ export function ActionBar({
   label: string;
   actions: readonly MenuEntry[];
   onAction: (id: string) => void;
-  /** Shows the whole menu, at a point of the window. */
-  onMore: (client: { x: number; y: number }) => void;
+  /** Shows the whole menu, at a point of the window; without it, the menu holds nothing. */
+  onMore: ((client: { x: number; y: number }) => void) | undefined;
   /** Where the selection is on the stage, in pixels; on wider screens the bar floats there. */
   selection: ScreenBounds | undefined;
   /** The size of the stage, in pixels. */
@@ -77,17 +77,19 @@ export function ActionBar({
           {action.label}
         </button>
       ))}
-      <button
-        type="button"
-        className={cls('action')}
-        aria-label={t('touch.edit.more')}
-        onClick={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect();
-          onMore({ x: rect.left, y: rect.bottom });
-        }}
-      >
-        <span aria-hidden="true">⋯</span>
-      </button>
+      {onMore === undefined ? null : (
+        <button
+          type="button"
+          className={cls('action')}
+          aria-label={t('touch.edit.more')}
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            onMore({ x: rect.left, y: rect.bottom });
+          }}
+        >
+          <span aria-hidden="true">⋯</span>
+        </button>
+      )}
     </div>
   );
 }

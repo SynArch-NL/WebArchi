@@ -90,5 +90,5 @@ Nothing is newly ported. The edits are those of the shared core, with its Archi 
 
 ## Limitations and follow-up
 
-- Relationships and `⊕`: #172 (T4). The view's own objects and the views in the picker: #174 (T6). Style, Order, Default Size, Cut, Copy, and Paste in the menus: T6 and T7.
+- Relationships and `⊕`: #172 (T4). The view's own objects and the views in the picker: #174 (T6). Style, Order, Default Size, Cut, Copy, and Paste in the menus: T6 (#174) and T7 (#175).
 - The picker's reach beyond 5,000 elements of a name, as for the views: #183.
