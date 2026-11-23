@@ -6,25 +6,18 @@
 // that the view keeps the screen; on a wide screen it is a panel at the side.
 
 import { useQuery } from '@tanstack/react-query';
-import { DEFAULT_NAMES, defaultName, getViewpoint } from '@webarchi/core';
+import { defaultName, getViewpoint } from '@webarchi/core';
 import type { Scene } from '@webarchi/notation';
 import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { conceptQuery, conceptViewsQuery, relationsQuery } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
+import { conceptTitle } from '../model/titles.ts';
 import { navigate } from '../routing.ts';
 import type { ViewConcept } from '../views/viewScene.ts';
 import { cls } from './classes.ts';
 import styles from './Touch.module.css';
-
-const TYPE_NAMES: Readonly<Record<string, string | undefined>> = DEFAULT_NAMES;
-
-/** Archi's title of a concept: "name (Type)", or the type alone. */
-const conceptTitle = (name: string, type: string) => {
-  const typeName = TYPE_NAMES[type] ?? type;
-  return name.trim() === '' ? typeName : `${name} (${typeName})`;
-};
 
 const textOf = (object: Readonly<Record<string, unknown>>, key: string): string => {
   const value = object[key];
@@ -55,13 +48,19 @@ export function DetailsSheet({
   const conceptId = object?.elementId ?? connection?.relationshipId;
   const concept = conceptId === undefined ? undefined : concepts.get(conceptId);
   const component = object ?? connection;
+  // The concept's own read gives a relationship's ends for its title, as the classic Properties
+  // panel names it; until it comes, the view's read names the concept.
+  const details = useQuery({
+    ...conceptQuery(modelId, concept?.id ?? ''),
+    enabled: concept !== undefined,
+  });
 
   let icon: string;
   let title: string;
   let body: ReactNode;
   if (concept !== undefined) {
     icon = concept.type;
-    title = conceptTitle(concept.name, concept.type);
+    title = conceptTitle(details.data?.id === concept.id ? details.data : concept);
     body = <ConceptDetails modelId={modelId} conceptId={concept.id} />;
   } else if (component !== undefined) {
     const type =

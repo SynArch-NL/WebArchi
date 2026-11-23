@@ -22,7 +22,7 @@
 // the fields of a class (such as an access type) when they are all of that class.
 
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { compareLabels, DEFAULT_NAMES, getAllViewpoints, getViewpoint } from '@webarchi/core';
+import { compareLabels, getAllViewpoints, getViewpoint } from '@webarchi/core';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -34,6 +34,7 @@ import {
   useModel,
   viewQuery,
 } from '../../api/queries.ts';
+import { conceptTitle } from '../../model/titles.ts';
 import { ClassIcon } from '../../icons.tsx';
 import { openSpecializationsManager } from '../managers.ts';
 import { useWorkbench, type Selected, type SelectedComponent } from '../WorkbenchContext.tsx';
@@ -413,7 +414,6 @@ function useFolderSheet(folderId: string): SheetResult {
 }
 
 /** Archi's names of the concept types, by any class name. */
-const TYPE_NAMES: Readonly<Record<string, string | undefined>> = DEFAULT_NAMES;
 
 /** Archi's access types, in the order of its combo (AccessRelationshipSection). */
 const ACCESS_TYPES = [
@@ -458,12 +458,7 @@ function useConceptSheet(conceptId: string, classFields: boolean): SheetResult {
   const concept = useQuery(conceptQuery(modelId, conceptId));
   return settled([concept], (data) => {
     // Archi's title of a concept: "name (Type)", or the type; a relationship adds its ends.
-    const typeName = TYPE_NAMES[data.type] ?? data.type;
-    const named = data.name.trim() === '' ? typeName : `${data.name} (${typeName})`;
-    const title =
-      data.source === undefined || data.target === undefined
-        ? named
-        : `${named} (${data.source.label} - ${data.target.label})`;
+    const title = conceptTitle(data);
     return {
       title,
       tabs: {

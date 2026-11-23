@@ -17,7 +17,7 @@ import { Notices, UndoRedo } from '../editing/EditingControls.tsx';
 import { OpenModel } from '../model/OpenModel.tsx';
 import { hrefOf } from '../routing.ts';
 import { UserMenu } from '../session/UserMenu.tsx';
-import { provideHandover, takeHandover } from '../shells/shell.ts';
+import { peekHandover, provideHandover, takeHandover } from '../shells/shell.ts';
 import {
   defaultLayout,
   forgetLayout,
@@ -61,8 +61,10 @@ function usePrefersDark(): boolean {
 
 export function Workbench({ modelId, viewId }: { modelId: string; viewId?: string }) {
   const { t } = useTranslation();
-  // The model with the user's `access`, read again whenever the window regains focus (ADR-0016).
-  const model = useQuery({ ...modelQuery(modelId), refetchOnWindowFocus: 'always' });
+  // The model with the user's `access`; the open model reads it again on focus (ADR-0016).
+  const model = useQuery(modelQuery(modelId));
+  /** Whether the workbench opens with a selection that a switch handed over (ADR-0020). */
+  const [selectionHandedOver] = useState(() => (peekHandover(modelId)?.selection.length ?? 0) > 0);
   const dark = usePrefersDark();
   const dockview = useRef<DockviewApi | undefined>(undefined);
   const [ready, setReady] = useState(false);
@@ -84,7 +86,9 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
         viewId: view.id,
         modelId,
         request: requests.current,
-        ...(view.select === undefined ? {} : { select: view.select }),
+        // Always set, so that an opening without one clears what an earlier one asked: dockview
+        // merges the parameters of an open panel.
+        select: view.select,
       };
       const open = api.getPanel(id);
       if (open !== undefined) {
@@ -193,6 +197,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
         openView={openView}
         showPanel={showPanel}
         closeViews={closeViews}
+        selectionHandedOver={selectionHandedOver}
       >
         <UndoKeys />
         <Handover />

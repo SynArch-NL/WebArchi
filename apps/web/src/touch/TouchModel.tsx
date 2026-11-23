@@ -6,6 +6,7 @@
 // selection (`shell.ts`). Without a view, the picker opens.
 
 import { useQuery } from '@tanstack/react-query';
+import { defaultName } from '@webarchi/core';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -71,11 +72,15 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   );
 
   const modelName = model.data?.name ?? t('touch.view.opening');
+  const read = content.data?.view;
+  // A view without a name has the default name of its class, as the details sheet names it.
   const viewName =
     viewId === undefined
       ? t('touch.views.choose')
-      : typeof content.data?.view.name === 'string' && content.data.view.name !== ''
-        ? content.data.view.name
+      : read !== undefined
+        ? typeof read.name === 'string' && read.name !== ''
+          ? read.name
+          : defaultName(read.eClass)
         : content.isError
           ? t('touch.views.choose')
           : t('touch.view.loading');

@@ -5,6 +5,8 @@
 // with its details sheet, and the open model with its event stream kept across a switch.
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { defaultName } from '@webarchi/core';
+import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
@@ -17,10 +19,12 @@ import {
   switchShell,
   takeHandover,
 } from '../src/shells/shell.ts';
+import { takeLostAccess } from '../src/model/lostAccess.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
-import { renderWithProviders, useFixtureServer } from './render.tsx';
+import { refused } from './mocks/handlers.ts';
+import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 const LAYERED = '4056';
 /** The figure of the business actor Client (1337) in the Layered View. */
@@ -149,6 +153,89 @@ describe('the touch shell', () => {
     }
   });
 
+  it('names a view without a name by its class in the bar', async () => {
+    const layered = fixtures.views[LAYERED];
+    if (layered === undefined) {
+      throw new Error('No Layered View');
+    }
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId', () =>
+        HttpResponse.json({ ...layered, view: { ...layered.view, name: '' } }),
+      ),
+    );
+    showTouch(`#/models/${MODEL}/views/${LAYERED}`);
+    const name = defaultName('ArchimateDiagramModel');
+    expect(
+      await screen.findByRole('button', { name: `Archisurance, ${name}: Choose a View` }),
+    ).toBeTruthy();
+  });
+
+  it('sends the user back to the library when the access to the open model is lost', async () => {
+    const { client } = showTouch(`#/models/${MODEL}/views/${LAYERED}`);
+    expect(
+      await screen.findByRole('button', { name: 'Archisurance, Layered View: Choose a View' }),
+    ).toBeTruthy();
+    server.use(
+      http.get('*/api/models/:modelId', () =>
+        refused(403, 'Forbidden', 'You have no access to this model'),
+      ),
+    );
+    await client.refetchQueries({ queryKey: ['models', MODEL], exact: true });
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/');
+    });
+    // The touch library names the model once, as the classic library does.
+    expect(await screen.findByText('You no longer have access to Archisurance.')).toBeTruthy();
+    expect(takeLostAccess()).toBeUndefined();
+  });
+
+  it('shows the selection of a tap where it is, and brings a handed-over one in view', async () => {
+    showTouch(`#/models/${MODEL}/views/${LAYERED}`, [CLIENT_FIGURE]);
+    await waitFor(() => {
+      expect(document.querySelector(`[data-view="${LAYERED}"] > svg`)).not.toBeNull();
+    });
+    const root = () =>
+      document.querySelector(`[data-view="${LAYERED}"] > svg > g`)?.getAttribute('transform');
+    const sheet = await screen.findByRole('complementary', { name: 'Details' });
+    await waitFor(() => {
+      expect(within(sheet).getByRole('heading', { level: 2 }).textContent).toBe(
+        'Client (Business Actor)',
+      );
+    });
+    // A tap on another figure selects it, and leaves the view where it is.
+    const before = root();
+    const svg = document.querySelector(`[data-view="${LAYERED}"] > svg`);
+    const handle = [...(svg?.querySelectorAll(':scope > g > g:first-child > g') ?? [])].find(
+      (node) => node.textContent === 'Handle Claim',
+    );
+    const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(handle?.getAttribute('transform') ?? '');
+    // On its label, at the middle of its top, away from the connections and the nested figures;
+    // in the window, through the viewport that bringing Client in view gave.
+    const viewport = /translate\(([-\d.e]+),([-\d.e]+)\) scale\(([-\d.e]+)\)/.exec(before ?? '');
+    const [dx, dy, k] = [1, 2, 3].map((index) =>
+      Number(viewport?.[index] ?? (index === 3 ? 1 : 0)),
+    );
+    const model = { x: Number(match?.[1] ?? 0) + 225, y: Number(match?.[2] ?? 0) + 8 };
+    const at = { clientX: model.x * (k ?? 1) + (dx ?? 0), clientY: model.y * (k ?? 1) + (dy ?? 0) };
+    for (const type of ['pointerdown', 'pointerup']) {
+      svg?.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          button: 0,
+          pointerId: 1,
+          pointerType: 'touch',
+          ...at,
+        }),
+      );
+    }
+    await waitFor(() => {
+      expect(within(sheet).getByRole('heading', { level: 2 }).textContent).toBe(
+        'Handle Claim (Business Process)',
+      );
+    });
+    expect(root()).toBe(before);
+  }, 15_000);
+
   it('switches back to the classic shell with the view, its selection, and the same stream', async () => {
     showTouch(`#/models/${MODEL}/views/${LAYERED}`, [CLIENT_FIGURE]);
     const sheet = await screen.findByRole('complementary', { name: 'Details' });
@@ -169,6 +256,20 @@ describe('the touch shell', () => {
     ).toBeTruthy();
     // The open model stayed: its event stream was not opened again.
     expect(FakeEventSource.opened).toHaveLength(streams);
+    // A later opening of the view selects nothing that the switch handed over: the tree's double
+    // click selects the view, and the Properties panel shows it.
+    const row = await waitFor(() => {
+      const found = document.querySelector('[role="treeitem"][aria-label="Layered View"]');
+      if (found === null) {
+        throw new Error('No row of the Layered View yet');
+      }
+      return found;
+    });
+    fireEvent.click(row);
+    fireEvent.doubleClick(row);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Layered View' })).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(screen.queryByRole('heading', { level: 2, name: 'Client (Business Actor)' })).toBeNull();
     await act(() => Promise.resolve());
   });
 });

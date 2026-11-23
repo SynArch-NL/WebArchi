@@ -35,6 +35,8 @@ export function TouchView({
   const diagram = useRef<Diagram | undefined>(undefined);
   const select = useRef(onSelect);
   select.current = onSelect;
+  /** The selection that the last tap gave, which shows where the user tapped. */
+  const tapped = useRef<readonly string[] | undefined>(undefined);
 
   // The engine draws the first scene and fits it to the screen; a later read updates it in place,
   // with the viewport and the selection kept.
@@ -52,7 +54,9 @@ export function TouchView({
       mountDiagram(element, scene, {
         readOnly: true,
         onSelect: (target) => {
-          select.current(target === undefined ? [] : [target.id]);
+          const next = target === undefined ? [] : [target.id];
+          tapped.current = next;
+          select.current(next);
         },
         touch: { pinch: true, largeTargets: true, panOnDrag: true },
       }),
@@ -67,7 +71,8 @@ export function TouchView({
     },
     [],
   );
-  // The selection shows: from a tap, or from a switch of the shell, which also brings it in view.
+  // The selection shows: from a tap, where the user tapped, or from a switch of the shell, which
+  // also brings it in view.
   useEffect(() => {
     const current = diagram.current;
     if (current === undefined || sameIds(current.selection().ids, selection)) {
@@ -75,7 +80,7 @@ export function TouchView({
     }
     current.select(selection);
     const first = selection[0];
-    if (first !== undefined) {
+    if (first !== undefined && selection !== tapped.current) {
       current.reveal(first);
     }
   }, [selection, scene]);

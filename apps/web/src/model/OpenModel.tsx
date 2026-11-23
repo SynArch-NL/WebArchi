@@ -13,6 +13,7 @@ import { createContext, useContext, useEffect, useRef, type ReactNode } from 're
 import { modelQuery, queryKeys } from '../api/queries.ts';
 import { EditingFor } from '../editing/EditingContext.tsx';
 import { navigate } from '../routing.ts';
+import { canEditWith } from './access.ts';
 import { markLostAccess } from './lostAccess.ts';
 
 /** The model that the nearest open model is about. */
@@ -66,9 +67,7 @@ function OpenModelProvider({ modelId, children }: { modelId: string; children: R
       }),
     [client, modelId],
   );
-  const access = model.data?.access;
-  // An editor or an owner may change the model; everything until the access is read.
-  const canEdit = access === undefined || access.role === 'editor' || access.role === 'owner';
+  const canEdit = canEditWith(model.data?.access);
   return (
     <OpenModelContext.Provider value={modelId}>
       <EditingFor modelId={modelId} canEdit={canEdit}>

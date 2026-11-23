@@ -19,6 +19,7 @@ import {
 import type { ModelSummary } from '@webarchi/app-api-client';
 
 import { EditingFor } from '../editing/EditingContext.tsx';
+import { canEditWith } from '../model/access.ts';
 import { createDiagramHub, type DiagramHub } from './diagrams.ts';
 
 /** An object of the model as the tree shows it: enough to read its details. */
@@ -122,6 +123,11 @@ export interface Workbench {
   readonly linked: boolean;
   readonly setLinked: (linked: boolean) => void;
   readonly diagrams: DiagramHub;
+  /**
+   * Whether the workbench opened with a selection that a switch from the touch shell handed over
+   * (ADR-0020): the model tree then selects nothing at the start, where it selects the model.
+   */
+  readonly selectionHandedOver: boolean;
 }
 
 const LINKED_KEY = 'webarchi.tree.linked';
@@ -145,6 +151,7 @@ export function WorkbenchProvider({
   openView = NO_EDITOR_AREA,
   showPanel = NO_EDITOR_AREA,
   closeViews = NO_EDITOR_AREA,
+  selectionHandedOver = false,
   children,
 }: {
   modelId: string;
@@ -158,6 +165,8 @@ export function WorkbenchProvider({
   showPanel?: (panel: ShownPanel) => void;
   /** How the workbench closes the tabs of views; without an editor area, nothing closes. */
   closeViews?: (ids: readonly string[]) => void;
+  /** Whether a switch handed a selection over to the workbench as it opens. */
+  selectionHandedOver?: boolean;
   children: ReactNode;
 }) {
   const [selection, setSelection] = useState<readonly Selected[]>([]);
@@ -169,7 +178,7 @@ export function WorkbenchProvider({
   const [revealed, setRevealed] = useState<Revealed | undefined>(undefined);
   const [linked, setLinkedState] = useState(savedLinked);
   const [diagrams] = useState(createDiagramHub);
-  const canEdit = access === undefined || access.role === 'editor' || access.role === 'owner';
+  const canEdit = canEditWith(access);
   const isOwner = access === undefined || access.role === 'owner';
   const reveal = useCallback(
     (
@@ -213,6 +222,7 @@ export function WorkbenchProvider({
       linked,
       setLinked,
       diagrams,
+      selectionHandedOver,
     }),
     [
       modelId,
@@ -231,6 +241,7 @@ export function WorkbenchProvider({
       linked,
       setLinked,
       diagrams,
+      selectionHandedOver,
     ],
   );
   return (

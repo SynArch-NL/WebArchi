@@ -83,6 +83,9 @@ export function switchShell(next: Shell): void {
   }
   if (handover?.viewId !== undefined) {
     navigate({ screen: 'workbench', modelId: handover.modelId, viewId: handover.viewId });
+    // The route follows at once, not at the browser's own `hashchange`, so that the other shell
+    // shows the handed-over view from its first render, and never the route's earlier one.
+    window.dispatchEvent(new Event('hashchange'));
   }
   for (const listener of listeners) {
     listener();
