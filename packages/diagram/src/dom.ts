@@ -1410,15 +1410,21 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       handle === undefined || resized === undefined
         ? undefined
         : handlePositions(resized.bounds)[RESIZE_DIRECTIONS.indexOf(handle.direction)];
+    // Where the reaches of handles overlap, as a finger's do, the nearest handle wins; between
+    // equally near ones, an end before a bendpoint before a resize handle, as before.
+    const distanceTo = (point: Point | undefined) =>
+      point === undefined ? Infinity : Math.hypot(at.x - point.x, at.y - point.y);
+    const nearestHandle = (
+      [
+        { kind: 'end', distance: distanceTo(endHandle?.at) },
+        { kind: 'bend', distance: distanceTo(bendpointHandle?.at) },
+        { kind: 'resize', distance: distanceTo(handleCentre) },
+      ] as const
+    ).reduce((best, each) => (each.distance < best.distance ? each : best));
     // The connect handle of the selected component, its tap or its drag, unless a handle of the
-    // selection lies nearer to the press: their reaches overlap with large targets.
+    // selection lies nearer to the press.
     const plusHit = connectHandleAt(at, coarse);
-    const nearer =
-      plusHit !== undefined &&
-      [endHandle?.at, bendpointHandle?.at, handleCentre].some(
-        (point) =>
-          point !== undefined && Math.hypot(at.x - point.x, at.y - point.y) < plusHit.distance,
-      );
+    const nearer = plusHit !== undefined && nearestHandle.distance < plusHit.distance;
     const plusFrom = plusHit === undefined || nearer ? undefined : anchorOf(scene, plusHit.id);
     if (plusHit !== undefined && plusFrom !== undefined) {
       plus = {
@@ -1432,7 +1438,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return;
     }
     // An end handle of a selected connection moves that end (reconnect).
-    if (endHandle !== undefined) {
+    if (endHandle !== undefined && nearestHandle.kind === 'end') {
       const connection = scene.connections.find((each) => each.id === endHandle.connectionId);
       const fixed = endHandle.end === 'source' ? connection?.points.at(-1) : connection?.points[0];
       if (fixed !== undefined) {
@@ -1450,7 +1456,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
     // A bendpoint handle of a selected connection adds or moves a bendpoint.
     const bent = scene.connections.find((each) => each.id === bendpointHandle?.connectionId);
-    if (bendpointHandle !== undefined && bent !== undefined) {
+    if (bendpointHandle !== undefined && bent !== undefined && nearestHandle.kind === 'bend') {
       bend = {
         handle: bendpointHandle,
         press: client,
@@ -1552,6 +1558,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if ((touchSpent && event.pointerType === 'touch') || longPressed === event.pointerId) {
       return;
     }
+    // A pointer that moved beyond a tap is no tap, wherever it is released, whatever it began.
+    if (press?.pointerId === event.pointerId && !withinTap(press.client, client)) {
+      press = undefined;
+    }
     if (longPress?.pointerId === event.pointerId && !withinTap(longPress.press, client)) {
       clearLongPress();
     }
@@ -1559,9 +1569,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       if (!pan.moved && withinTap(pan.press, client)) {
         return;
       }
-      // A pan that moved is no tap, even when it comes back to where it began.
       pan.moved = true;
-      press = undefined;
       setViewport({
         x: pan.viewport.x + client.x - pan.press.x,
         y: pan.viewport.y + client.y - pan.press.y,

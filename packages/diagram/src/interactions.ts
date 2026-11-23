@@ -908,31 +908,50 @@ export function bendpointHandles(scene: Scene, connection: SceneConnection): Ben
   return handles;
 }
 
-/** The bendpoint handle of a selected connection at a point, within a tolerance in model units. */
+/**
+ * The bendpoint handle of a selected connection at a point, within a tolerance in model units; the
+ * nearest of all selected connections' where their reaches overlap, and between equally near
+ * ones the last selected connection's, a move handle before a creation handle.
+ */
 export function bendpointHandleAt(
   scene: Scene,
   selection: Selection,
   at: Point,
   tolerance: number,
 ): BendpointHandle | undefined {
-  for (const id of [...selection.ids].reverse()) {
+  const handles = [...selection.ids].reverse().flatMap((id) => {
     const connection = scene.connections.find((each) => each.id === id);
-    if (connection === undefined) {
-      continue;
-    }
     // Move handles first: they lie where two creation handles' segments meet.
-    const handles = bendpointHandles(scene, connection).sort((a, b) =>
-      a.kind === b.kind ? 0 : a.kind === 'move' ? -1 : 1,
-    );
-    const found = handles.find(
-      (handle) =>
-        Math.abs(at.x - handle.at.x) <= tolerance && Math.abs(at.y - handle.at.y) <= tolerance,
-    );
-    if (found !== undefined) {
-      return found;
+    return connection === undefined
+      ? []
+      : bendpointHandles(scene, connection).sort((a, b) =>
+          a.kind === b.kind ? 0 : a.kind === 'move' ? -1 : 1,
+        );
+  });
+  return nearestWithin(handles, at, tolerance);
+}
+
+/**
+ * The handle nearest to a point among those within a tolerance (a square, as GEF's handles are),
+ * the first of equally near ones: where reaches overlap, as a finger's do, the nearest wins.
+ */
+function nearestWithin<T extends { readonly at: Point }>(
+  handles: readonly T[],
+  at: Point,
+  tolerance: number,
+): T | undefined {
+  let nearest: { readonly handle: T; readonly distance: number } | undefined;
+  for (const handle of handles) {
+    const distance = Math.hypot(at.x - handle.at.x, at.y - handle.at.y);
+    if (
+      Math.abs(at.x - handle.at.x) <= tolerance &&
+      Math.abs(at.y - handle.at.y) <= tolerance &&
+      (nearest === undefined || distance < nearest.distance)
+    ) {
+      nearest = { handle, distance };
     }
   }
-  return undefined;
+  return nearest?.handle;
 }
 
 /**
@@ -969,28 +988,27 @@ export interface EndHandle {
   readonly at: Point;
 }
 
-/** The end handle of a selected, visible connection at a point, within a tolerance. */
+/**
+ * The end handle of a selected, visible connection at a point, within a tolerance; the nearest of
+ * all selected connections' where their reaches overlap, and between equally near ones the last
+ * selected connection's, its target before its source.
+ */
 export function endHandleAt(
   scene: Scene,
   selection: Selection,
   at: Point,
   tolerance: number,
 ): EndHandle | undefined {
-  for (const id of [...selection.ids].reverse()) {
+  const handles = [...selection.ids].reverse().flatMap((id): EndHandle[] => {
     const connection = scene.connections.find((each) => each.id === id && !each.hidden);
     const first = connection?.points[0];
     const last = connection?.points.at(-1);
-    if (connection === undefined || first === undefined || last === undefined) {
-      continue;
-    }
-    for (const [end, point] of [
-      ['target', last],
-      ['source', first],
-    ] as const) {
-      if (Math.abs(at.x - point.x) <= tolerance && Math.abs(at.y - point.y) <= tolerance) {
-        return { connectionId: id, end, at: point };
-      }
-    }
-  }
-  return undefined;
+    return first === undefined || last === undefined
+      ? []
+      : [
+          { connectionId: id, end: 'target', at: last },
+          { connectionId: id, end: 'source', at: first },
+        ];
+  });
+  return nearestWithin(handles, at, tolerance);
 }

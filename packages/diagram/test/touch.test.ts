@@ -21,6 +21,7 @@ import {
   MAX_SCALE,
   MIN_SCALE,
   connectHandlePosition,
+  endHandleAt,
   handleAt,
   isDoubleTap,
   labelBox,
@@ -874,6 +875,112 @@ describe('the touch gestures after the third external review of #181', () => {
     fire(diagram, 'pointerup', 600, 60);
     expect(presses).toHaveLength(0);
     expect(changes[0]?.objects[1]?.bounds.x).toBe(540);
+  });
+});
+
+describe('the touch gestures after the fourth external review of #181', () => {
+  it('takes no press as a tap once it moved beyond a tap, though it ends near its start', () => {
+    vi.useFakeTimers();
+    const taps: DiagramPress[] = [];
+    const { diagram } = mount({ onDoubleTap: (press) => taps.push(press) });
+    // Without panOnDrag a finger on the background draws a marquee.
+    for (let marquee = 0; marquee < 2; marquee += 1) {
+      fire(diagram, 'pointerdown', 700, 500);
+      fire(diagram, 'pointermove', 740, 500);
+      fire(diagram, 'pointermove', 704, 500);
+      fire(diagram, 'pointerup', 704, 500);
+    }
+    expect(taps).toHaveLength(0);
+  });
+
+  it("takes the nearest of a connection's overlapping end handles", () => {
+    const selection = { ids: ['c'], primary: 'c' };
+    const [source, target] = [
+      scene.connections[0]?.points[0] ?? { x: 0, y: 0 },
+      scene.connections[0]?.points.at(-1) ?? { x: 0, y: 0 },
+    ];
+    // Both ends within a reach of 150, the source nearer.
+    const between = { x: source.x, y: source.y - 90 };
+    expect(Math.abs(between.y - target.y)).toBeLessThanOrEqual(150);
+    expect(endHandleAt(scene, selection, between, 150)?.end).toBe('source');
+  });
+
+  it('takes the nearest end handle of all selected connections', () => {
+    const two = buildScene(
+      {
+        id: 'v',
+        children: [
+          element('a', 'actor', at(0, 0, 300, 200), {
+            sourceConnections: [
+              {
+                eClass: 'DiagramModelArchimateConnection',
+                id: 'first',
+                source: 'a',
+                target: 'r',
+                archimateRelationship: 'serves',
+              },
+            ],
+          }),
+          element('r', 'role', at(500, 40, 120, 55)),
+          element('s', 'service', at(500, 300, 120, 55), {
+            sourceConnections: [
+              {
+                eClass: 'DiagramModelArchimateConnection',
+                id: 'second',
+                source: 's',
+                target: 'r',
+                archimateRelationship: 'serves',
+              },
+            ],
+          }),
+        ],
+      },
+      CONCEPTS,
+      APPROXIMATE_MEASURE,
+    );
+    const ends = (id: string) => two.connections.find((each) => each.id === id)?.points ?? [];
+    const firstTarget = ends('first').at(-1) ?? { x: 0, y: 0 };
+    const secondTarget = ends('second').at(-1) ?? { x: 0, y: 0 };
+    // Both targets meet the role; a point next to the first's is within reach of both.
+    const near = { x: firstTarget.x + 2, y: firstTarget.y };
+    expect(Math.abs(near.x - secondTarget.x)).toBeLessThanOrEqual(150);
+    // The second is selected last, so it came first before; now the nearer one wins.
+    const selection = { ids: ['first', 'second'], primary: 'second' };
+    expect(endHandleAt(two, selection, near, 150)?.connectionId).toBe('first');
+  });
+
+  it('starts the gesture of the nearest handle of a connection where their reaches overlap', () => {
+    const moved: string[] = [];
+    const changes: Scene[] = [];
+    const host = document.createElement('div');
+    document.body.append(host);
+    mounted = mountDiagram(host, scene, {
+      onChange: (changed) => changes.push(changed),
+      canReconnect: () => true,
+      onReconnect: (reconnect) => moved.push(reconnect.end),
+      touch: { largeTargets: true },
+    });
+    const diagram = mounted;
+    // At a fifth of the size a finger reaches 110 units: the source end and the creation handle in
+    // the middle of the line overlap.
+    diagram.zoomTo(0.2);
+    expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 0.2 });
+    diagram.select(['c']);
+    const [source, target] = [
+      scene.connections[0]?.points[0] ?? { x: 0, y: 0 },
+      scene.connections[0]?.points.at(-1) ?? { x: 0, y: 0 },
+    ];
+    const middle = { x: (source.x + target.x) / 2, y: (source.y + target.y) / 2 };
+    // Nearer to the middle than to the source end, and within reach of both.
+    const press = { x: middle.x, y: middle.y + 20 };
+    expect(Math.abs(press.y - source.y)).toBeLessThan(110);
+    dragWith(
+      diagram,
+      { x: press.x * 0.2, y: press.y * 0.2 },
+      { x: press.x * 0.2 - 20, y: press.y * 0.2 },
+    );
+    expect(moved).toHaveLength(0);
+    expect(changes[0]?.connections[0]?.bendpoints).toHaveLength(1);
   });
 });
 
