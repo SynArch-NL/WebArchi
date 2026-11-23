@@ -225,7 +225,11 @@ export const handlers = [
   http.get<ModelParams>(
     '*/api/models/:modelId/search',
     ofModel((_params, url) => {
-      const result = fixtures.searches[url.searchParams.toString()];
+      // The recorded searches asked for no limit; one that asks for a larger one answers the same,
+      // as every recorded answer is complete.
+      const asked = new URLSearchParams(url.searchParams);
+      asked.delete('limit');
+      const result = fixtures.searches[asked.toString()];
       return result === undefined
         ? HttpResponse.json({ matches: [], total: 0, folders: [] })
         : HttpResponse.json(result);

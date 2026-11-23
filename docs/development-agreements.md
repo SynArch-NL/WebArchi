@@ -35,7 +35,7 @@ What this document says about HealthyData describes the state of `main` at the t
 | --- | --- | --- |
 | HealthyData core API | generic triples, typed values, SHACL Core validation, transactions, subject-graph retrieval | no ArchiMate- or WebArchi-specific endpoints, tables, exceptions, or default content |
 | WebArchi `app-api` | ArchiMate semantics, model edits as process actions, enforcing relationship rules, deletion impact, import/export, read models (model tree, view content, properties), audit/provenance; the authentication of end users (local accounts, later OpenID Connect), their stateless sessions, and the authorisation of every route by the user's level and per-model role ([ADR-0016](adr/0016-end-user-authentication-and-https.md)) | no database connection, SQL, or knowledge of OneDB tables; no public proxy of `/triples` or `/validation` |
-| WebArchi `web` | model tree, properties panel, diagram editor, palette, rendering of the ArchiMate notation, on the client-side command stack and editing logic of `packages/editing` | no truth of its own about relationship rules, validation, or deletion impact; never writes triples directly; no decision of its own on what a user may do: it shows and hides from the app-api's `access` answers |
+| WebArchi `web` | two shells on the same data layer ([ADR-0020](adr/0020-touch-shell.md)): the classic shell (model tree, properties panel, diagram editor, palette) and the touch shell (the view on the whole screen, a picker, menus, and sheets), with a live switch that keeps the open model; rendering of the ArchiMate notation, on the client-side command stack and editing logic of `packages/editing` | no truth of its own about relationship rules, validation, or deletion impact; never writes triples directly; no decision of its own on what a user may do: it shows and hides from the app-api's `access` answers |
 | Shared packages | metamodel, rules, commands, notation, `.archimate` and exchange format I/O; isomorphic, so usable in the browser and the app-api. The client side of editing (`packages/editing`: the operations protocol of ADR-0014, the command stack, the own versions, the plans of the editor's gestures, and the wording of the Validator) and the texts (`packages/texts`: the English catalogue, Archi's included, with a plain interpolation) are framework-independent, so that any shell builds on them | no HTTP calls to HealthyData outside the app-api or the install tooling; no UI framework, query library, or i18n in the editing package |
 
 Additional rules:
@@ -124,7 +124,7 @@ The rationale is in [technology-choices.md](technology-choices.md). In summary:
   - the snapshot follows HealthyData `main` (`pnpm healthydata:contract:update`), and the smoke suite fails when it differs;
   - the snapshot leaves out HealthyData's descriptions, which are in Dutch;
   - the app-api (`apps/app-api/src/healthydata/client.ts`) and the semantic installation (`packages/semantic-install/src/healthydata.ts`) build their generic clients on it.
-- `apps/web`: React and Vite. The diagram engine is an own SVG engine in `packages/diagram`, framework-independent, chosen after the spike of iteration 6 (decision C, [ADR-0012](adr/0012-diagram-engine.md)).
+- `apps/web`: React and Vite. The diagram engine is an own SVG engine in `packages/diagram`, framework-independent, chosen after the spike of iteration 6 (decision C, [ADR-0012](adr/0012-diagram-engine.md)). Two shells share the app ([ADR-0020](adr/0020-touch-shell.md)): the classic shell, in `workbench/`, `library/`, and `admin/`, and the touch shell, in `touch/`, with React Aria Components for its controls; dependency-cruiser keeps each from the other's own screens, and what both use is shared (`api/`, `session/`, `access/`, `editing/`, `model/`, `shells/`, `views/`, `dialog/`, and the others). The open model (`model/OpenModel.tsx`) holds its editing above both, so that the switch (`shells/shell.ts`) keeps the command stack and the event stream.
 - Testing: Vitest, Playwright, fast-check, and MSW. Quality: ESLint (type-aware), Prettier, dependency-cruiser, and knip.
 
 Layout:
@@ -132,7 +132,7 @@ Layout:
 ```text
 apps/
   app-api/              WebArchi orchestration on top of HealthyData
-  web/                  React editor: model tree, diagram, properties
+  web/                  React, two shells: the classic editor (model tree, diagram, properties) and the touch shell
 packages/
   core/                 isomorphic: metamodel, relationship rules, viewpoints (partly generated from Archi)
   archimate-io/         isomorphic: .archimate parse/serialize

@@ -10,7 +10,7 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { App } from '../src/App.tsx';
-import { takeLostAccess } from '../src/library/lostAccess.ts';
+import { takeLostAccess } from '../src/model/lostAccess.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { refused } from './mocks/handlers.ts';

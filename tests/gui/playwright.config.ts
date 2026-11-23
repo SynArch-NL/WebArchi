@@ -1,5 +1,7 @@
-// The GUI tests of the web app: Playwright on desktop Chromium against the web of the smoke stack
-// (docs/testing.md). The smoke stack must run with the demo model; the tests may import models
+// The GUI tests of the web app: Playwright on Chromium against the web of the smoke stack
+// (docs/testing.md). The classic shell's flows run on a desktop; the touch shell's flows
+// (`touch-shell*.spec.ts`, ADR-0020) run on a phone, a tablet, and a PC with touch, each a
+// project of its own. The smoke stack must run with the demo model; the tests may import models
 // into it, as the smoke suite does.
 //
 //   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm test:gui'
@@ -16,6 +18,8 @@ import { defineConfig, devices } from '@playwright/test';
 import { ADMIN_STORAGE_STATE } from './auth.ts';
 
 const executablePath = process.env.WEBARCHI_CHROMIUM;
+/** The touch shell's specs, which the touch projects run and the desktop leaves out. */
+const TOUCH_SHELL = /touch-shell[^/]*\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './specs',
@@ -40,4 +44,14 @@ export default defineConfig({
     trace: 'retain-on-failure',
     ...(executablePath === undefined ? {} : { launchOptions: { executablePath } }),
   },
+  projects: [
+    { name: 'desktop', testIgnore: TOUCH_SHELL },
+    { name: 'touch-phone', testMatch: TOUCH_SHELL, use: { ...devices['Pixel 7'] } },
+    { name: 'touch-tablet', testMatch: TOUCH_SHELL, use: { ...devices['Galaxy Tab S4'] } },
+    {
+      name: 'touch-pc',
+      testMatch: TOUCH_SHELL,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, hasTouch: true },
+    },
+  ],
 });

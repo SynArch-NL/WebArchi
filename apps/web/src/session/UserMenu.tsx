@@ -11,7 +11,8 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ContextMenu } from '../menu/ContextMenu.tsx';
-import { navigate } from '../routing.ts';
+import { navigate, useRoute } from '../routing.ts';
+import { switchShell } from '../shells/shell.ts';
 import { ChangePasswordDialog } from './ChangePasswordDialog.tsx';
 import { methodsOptions, signOut, signOutEverywhere } from './session.ts';
 import { useSessionUser } from './SessionGate.tsx';
@@ -27,6 +28,8 @@ export function UserMenu() {
   const out = useMutation({ mutationFn: () => signOut(client) });
   const everywhere = useMutation({ mutationFn: () => signOutEverywhere(client) });
   const methods = useQuery(methodsOptions());
+  // The administration has no touch shell yet (T10), so it offers no switch to it.
+  const touchOffered = useRoute().screen !== 'admin';
   if (user === undefined) {
     return null;
   }
@@ -74,6 +77,12 @@ export function UserMenu() {
                   { kind: 'separator' },
                 ] as const)
               : []),
+            ...(touchOffered
+              ? ([
+                  { kind: 'action', id: 'touch', label: t('shell.touch') },
+                  { kind: 'separator' },
+                ] as const)
+              : []),
             ...(passwordOffered
               ? ([
                   {
@@ -93,6 +102,8 @@ export function UserMenu() {
             setMenuAt(undefined);
             if (id === 'users') {
               navigate({ screen: 'admin' });
+            } else if (id === 'touch') {
+              switchShell('touch');
             } else if (id === 'password') {
               setChanging(true);
             } else if (id === 'everywhere') {

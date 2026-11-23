@@ -1,0 +1,461 @@
+/* The touch shell (touch-shell-plan §2.2 and §2.11): one bar, the view on the rest of the screen,
+   targets of at least 44 pixels, clear of the device's safe areas. Compact below 600 pixels,
+   medium from 600, expanded from 1024: only the places of the sheet and the picker change. */
+
+.shell {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: var(--color-bg);
+  color: var(--color-text);
+  overflow: hidden;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: env(safe-area-inset-top) max(4px, env(safe-area-inset-right)) 0
+    max(4px, env(safe-area-inset-left));
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  flex: none;
+}
+
+.barTitle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.barHeading {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.barButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1.25rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.barButton:hover,
+.barButton[data-hovered] {
+  background: var(--color-hover);
+}
+
+.barTitleButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.barModel {
+  color: var(--color-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 40vw;
+}
+
+.barView {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.popover {
+  min-width: 200px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+}
+
+.menu {
+  padding: 4px;
+  outline: none;
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  outline: none;
+}
+
+.menuItem[data-focused],
+.menuItem[data-hovered] {
+  background: var(--color-selection);
+}
+
+.page {
+  flex: 1;
+  overflow: auto;
+  padding: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
+    max(8px, env(safe-area-inset-left));
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 4px 12px;
+  border: none;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--color-hover);
+}
+
+.rowText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rowAside {
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.emptyStage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.primary {
+  min-height: 44px;
+  padding: 0 20px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.canvasArea {
+  position: absolute;
+  inset: 0;
+}
+
+.canvas {
+  width: 100%;
+  height: 100%;
+  background: #ffffff;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+.stageMessage {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+}
+
+.fit {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: inherit;
+  font-size: 1.2rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+  cursor: pointer;
+}
+
+.sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 56px;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--color-border);
+  border-radius: 12px 12px 0 0;
+  background: var(--color-surface);
+  box-shadow: 0 -2px 12px rgb(0 0 0 / 15%);
+}
+
+.sheetOpen {
+  max-height: min(60%, 520px);
+}
+
+.sheetHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 max(4px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+  flex: none;
+}
+
+.sheetIcon {
+  flex: none;
+}
+
+.sheetTitle {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetBody {
+  overflow: auto;
+  padding: 0 max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
+}
+
+.section {
+  margin-top: 12px;
+}
+
+.sectionHeading {
+  margin: 0 0 4px;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.prose {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.properties {
+  margin: 0;
+}
+
+.property {
+  display: grid;
+  grid-template-columns: minmax(80px, 40%) 1fr;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.property dt {
+  color: var(--color-muted);
+}
+
+.property dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.listItem,
+.listButton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.listButton {
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.listIcon {
+  flex: none;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  background: rgb(0 0 0 / 30%);
+}
+
+.picker {
+  display: flex;
+  width: 100%;
+  height: 100dvh;
+  background: var(--color-surface);
+  outline: none;
+}
+
+.pickerDialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom)
+    max(8px, env(safe-area-inset-left));
+  outline: none;
+}
+
+.pickerHead {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+}
+
+.pickerTitle {
+  flex: 1;
+  margin: 0 0 0 4px;
+  font-size: 1.1rem;
+}
+
+.searchField {
+  display: flex;
+  margin-bottom: 8px;
+}
+
+.searchInput {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: inherit;
+  font: inherit;
+  /* At least 16 pixels, so that a phone does not zoom the page into the field. */
+  font-size: max(1rem, 16px);
+}
+
+.pickerBody {
+  flex: 1;
+  overflow: auto;
+}
+
+.notice,
+.muted {
+  color: var(--color-muted);
+}
+
+.error {
+  color: var(--color-error);
+}
+
+/* Medium and expanded: the picker is a panel in the middle, not the whole screen. */
+@media (min-width: 600px) {
+  .overlay {
+    align-items: flex-start;
+    padding-top: 8vh;
+  }
+
+  .picker {
+    width: min(560px, 92vw);
+    height: auto;
+    max-height: 80vh;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgb(0 0 0 / 30%);
+  }
+}
+
+/* Expanded: the sheet is a panel at the right, under the bar. */
+@media (min-width: 1024px) {
+  .sheet {
+    left: auto;
+    top: 0;
+    width: 360px;
+    max-height: 52px;
+    border-top: none;
+    border-left: 1px solid var(--color-border);
+    border-radius: 0 0 0 12px;
+  }
+
+  .sheetOpen {
+    max-height: none;
+    bottom: 0;
+  }
+
+  .fit {
+    bottom: max(16px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .canvas {
+    background: #ffffff;
+  }
+}

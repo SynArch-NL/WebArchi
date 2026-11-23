@@ -263,6 +263,7 @@ One issue per step, one pull request each, in the milestone "Iteration 23"; a pu
 Results:
 
 - **T1** ([#169](https://github.com/SynArch-NL/WebArchi/issues/169)): the gestures of section 2.9 in `packages/diagram` as `TouchOptions`; the classic shell turns on the pinch (`commit-summary-iteration23-engine-touch.md`).
+- **T2** ([#170](https://github.com/SynArch-NL/WebArchi/issues/170)): the open model above both shells, the switch with its handover, the touch shell's library, view picker, read-only view, and details sheet, and the three touch projects of the GUI tests (`commit-summary-iteration23-touch-viewer.md`).
 
 ## 4. Order, dependencies, and what stays green
 

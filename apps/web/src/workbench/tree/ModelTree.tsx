@@ -64,10 +64,12 @@ const TREE_READS: readonly ReadKind[] = ['model', 'tree', 'folder'];
 
 /** The whole model tree; `hidden` while the filtered tree takes its place. */
 export function ModelTree({ hidden = false }: { hidden?: boolean }) {
-  const { modelId, openView } = useWorkbench();
+  const { modelId, openView, selectionHandedOver } = useWorkbench();
   const client = useQueryClient();
   const [expandedItems, setExpandedItems] = useState<string[]>([MODEL_ITEM]);
-  const treeState = useTreeState(MODEL_ITEM, true);
+  // The model is selected at the start, as Archi selects it, unless a switch from the touch shell
+  // handed a selection over, which its view shows (ADR-0020).
+  const treeState = useTreeState(MODEL_ITEM, !selectionHandedOver);
   const { state, setFocusedItem, setSelectedItems, selectOnly, selectItems, prune } = treeState;
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
   const { virtualizer, scrollToItem } = useScrollToItem();

@@ -2,7 +2,8 @@
 // active in the editor area and its diagram, the item that the model tree has to show, opening a
 // view, and whether the tree is linked to the views. The panels read the app-api themselves; this
 // context only says which objects they are about. The editing of the model (its command stack)
-// comes with it, one per model.
+// comes from the open model above both shells (ADR-0020), or with this context where there is none,
+// as in a test of a panel.
 
 import {
   createContext,
@@ -17,7 +18,8 @@ import {
 
 import type { ModelSummary } from '@webarchi/app-api-client';
 
-import { EditingProvider } from '../editing/EditingContext.tsx';
+import { EditingFor } from '../editing/EditingContext.tsx';
+import { canEditWith } from '../model/access.ts';
 import { createDiagramHub, type DiagramHub } from './diagrams.ts';
 
 /** An object of the model as the tree shows it: enough to read its details. */
@@ -64,11 +66,15 @@ export interface Revealed {
   readonly serial: number;
 }
 
-/** A view to open in the editor area, and the concept or component to select in it. */
+/**
+ * A view to open in the editor area, and the concept or component to select in it; or the
+ * components selected in the touch shell, which a switch hands over and which then become the
+ * workbench's selection too (ADR-0020).
+ */
 export interface OpenView {
   readonly id: string;
   readonly label: string;
-  readonly select?: string;
+  readonly select?: string | readonly string[];
   /** Opens the view behind the active tab, as Archi opens a new view without activating it. */
   readonly inactive?: boolean;
 }
@@ -117,6 +123,11 @@ export interface Workbench {
   readonly linked: boolean;
   readonly setLinked: (linked: boolean) => void;
   readonly diagrams: DiagramHub;
+  /**
+   * Whether the workbench opened with a selection that a switch from the touch shell handed over
+   * (ADR-0020): the model tree then selects nothing at the start, where it selects the model.
+   */
+  readonly selectionHandedOver: boolean;
 }
 
 const LINKED_KEY = 'webarchi.tree.linked';
@@ -140,6 +151,7 @@ export function WorkbenchProvider({
   openView = NO_EDITOR_AREA,
   showPanel = NO_EDITOR_AREA,
   closeViews = NO_EDITOR_AREA,
+  selectionHandedOver = false,
   children,
 }: {
   modelId: string;
@@ -153,6 +165,8 @@ export function WorkbenchProvider({
   showPanel?: (panel: ShownPanel) => void;
   /** How the workbench closes the tabs of views; without an editor area, nothing closes. */
   closeViews?: (ids: readonly string[]) => void;
+  /** Whether a switch handed a selection over to the workbench as it opens. */
+  selectionHandedOver?: boolean;
   children: ReactNode;
 }) {
   const [selection, setSelection] = useState<readonly Selected[]>([]);
@@ -164,7 +178,7 @@ export function WorkbenchProvider({
   const [revealed, setRevealed] = useState<Revealed | undefined>(undefined);
   const [linked, setLinkedState] = useState(savedLinked);
   const [diagrams] = useState(createDiagramHub);
-  const canEdit = access === undefined || access.role === 'editor' || access.role === 'owner';
+  const canEdit = canEditWith(access);
   const isOwner = access === undefined || access.role === 'owner';
   const reveal = useCallback(
     (
@@ -208,6 +222,7 @@ export function WorkbenchProvider({
       linked,
       setLinked,
       diagrams,
+      selectionHandedOver,
     }),
     [
       modelId,
@@ -226,13 +241,14 @@ export function WorkbenchProvider({
       linked,
       setLinked,
       diagrams,
+      selectionHandedOver,
     ],
   );
   return (
     <WorkbenchContext.Provider value={value}>
-      <EditingProvider key={modelId} modelId={modelId} canEdit={canEdit}>
+      <EditingFor modelId={modelId} canEdit={canEdit}>
         {children}
-      </EditingProvider>
+      </EditingFor>
     </WorkbenchContext.Provider>
   );
 }

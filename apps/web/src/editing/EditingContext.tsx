@@ -62,7 +62,7 @@ import {
   uncancelled,
   viewOfKey,
 } from '../api/queries.ts';
-import { markDeleted } from '../library/lostAccess.ts';
+import { markDeleted } from '../model/lostAccess.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 
 /** A message about an edit that was not made. */
@@ -260,6 +260,8 @@ export function failureText(label: string, error: unknown, t: TFunction): string
 }
 
 const EditingContext = createContext<Editing | undefined>(undefined);
+/** The model whose editing the nearest provider holds. */
+const EditingModelContext = createContext<string | undefined>(undefined);
 
 export function EditingProvider({
   modelId,
@@ -630,7 +632,35 @@ export function EditingProvider({
       report,
     ],
   );
-  return <EditingContext.Provider value={value}>{children}</EditingContext.Provider>;
+  return (
+    <EditingModelContext.Provider value={modelId}>
+      <EditingContext.Provider value={value}>{children}</EditingContext.Provider>
+    </EditingModelContext.Provider>
+  );
+}
+
+/**
+ * The editing of a model, unless a provider above holds the editing of that model already, as the
+ * open model does for both shells, so that a switch between them keeps the command stack and the
+ * event stream (ADR-0020). A test of a panel, without the open model, gets its own.
+ */
+export function EditingFor({
+  modelId,
+  canEdit = true,
+  children,
+}: {
+  modelId: string;
+  canEdit?: boolean;
+  children: ReactNode;
+}) {
+  const outer = useContext(EditingModelContext);
+  return outer === modelId ? (
+    children
+  ) : (
+    <EditingProvider key={modelId} modelId={modelId} canEdit={canEdit}>
+      {children}
+    </EditingProvider>
+  );
 }
 
 export function useEditing(): Editing {

@@ -1,21 +1,23 @@
 // The workbench of a model: Archi's familiar layout of dockable panels around the editor area
 // (archi-analysis §6). A link to a view opens that view in it. Its header has Undo and Redo of the
 // model's edits (EditingContext.tsx), with their keys, and the messages of edits that were not
-// made.
+// made. The open model around it (`OpenModel`) holds the editing and sends the user back to the
+// library when the access is lost; it stays when the user switches to the touch shell, which gets
+// the active view and its selection (`shell.ts`, ADR-0020).
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AppApiError } from '@webarchi/app-api-client';
 import { DockviewReact, themeDark, themeLight, type DockviewApi } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { modelQuery, queryKeys } from '../api/queries.ts';
+import { modelQuery } from '../api/queries.ts';
 import { useEditing, useUndoKeys } from '../editing/EditingContext.tsx';
 import { Notices, UndoRedo } from '../editing/EditingControls.tsx';
-import { markLostAccess } from '../library/lostAccess.ts';
-import { hrefOf, navigate } from '../routing.ts';
+import { OpenModel } from '../model/OpenModel.tsx';
+import { hrefOf } from '../routing.ts';
 import { UserMenu } from '../session/UserMenu.tsx';
+import { peekHandover, provideHandover, takeHandover } from '../shells/shell.ts';
 import {
   defaultLayout,
   forgetLayout,
@@ -23,6 +25,7 @@ import {
   isPanelId,
   saveLayout,
   savedLayout,
+  viewInFront,
   viewPanelId,
   type PanelId,
 } from './layout.ts';
@@ -34,7 +37,12 @@ import { closeManager } from './managers.ts';
 import { PANELS } from './panels.tsx';
 import { requestValidation } from './validator/validation.ts';
 import styles from './Workbench.module.css';
-import { WorkbenchProvider, type OpenView, type ShownPanel } from './WorkbenchContext.tsx';
+import {
+  useWorkbench,
+  WorkbenchProvider,
+  type OpenView,
+  type ShownPanel,
+} from './WorkbenchContext.tsx';
 
 function usePrefersDark(): boolean {
   const query = '(prefers-color-scheme: dark)';
@@ -54,13 +62,17 @@ function usePrefersDark(): boolean {
 
 export function Workbench({ modelId, viewId }: { modelId: string; viewId?: string }) {
   const { t } = useTranslation();
-  // The model with the user's `access`, read again whenever the window regains focus (ADR-0016).
-  const model = useQuery({ ...modelQuery(modelId), refetchOnWindowFocus: 'always' });
+  // The model with the user's `access`; the open model reads it again on focus (ADR-0016).
+  const model = useQuery(modelQuery(modelId));
+  /** Whether the workbench opens with a selection that a switch handed over (ADR-0020). */
+  const [selectionHandedOver] = useState(() => (peekHandover(modelId)?.selection.length ?? 0) > 0);
   const dark = usePrefersDark();
   const dockview = useRef<DockviewApi | undefined>(undefined);
   const [ready, setReady] = useState(false);
   /** The openings of views, so that each opening of an open view selects again. */
   const requests = useRef(0);
+  /** The view panel that was activated last, which a switch hands over while it is in front. */
+  const lastViewPanel = useRef<string | undefined>(undefined);
   const title = (id: PanelId) => t(`workbench.panels.${id}`);
 
   // A view opens as a tab in the editor area, next to the other views; an open view comes to the
@@ -77,7 +89,9 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
         viewId: view.id,
         modelId,
         request: requests.current,
-        ...(view.select === undefined ? {} : { select: view.select }),
+        // Always set, so that an opening without one clears what an earlier one asked: dockview
+        // merges the parameters of an open panel.
+        select: view.select,
       };
       const open = api.getPanel(id);
       if (open !== undefined) {
@@ -128,10 +142,16 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The view of a link opens once the layout is there, also when the link changes.
+  // The view of a link opens once the layout is there, also when the link changes; after a switch
+  // from the touch shell, with the components that were selected there.
   useEffect(() => {
     if (ready && viewId !== undefined) {
-      openView({ id: viewId, label: t('views.loading') });
+      const handover = takeHandover(modelId, viewId);
+      openView({
+        id: viewId,
+        label: t('views.loading'),
+        ...(handover === undefined ? {} : { select: handover.selection }),
+      });
     }
     // The title is a placeholder until the view is read; a new language does not reopen it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -160,36 +180,6 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
     };
   }, [showPanel, client, modelId]);
 
-  // Losing access while the model is open (ADR-0016): a 403 or 404 on the model's own read sends
-  // the user back to the library with a message and drops the model's queries, and with the
-  // workbench its command stack; a 403 on one of the model's other reads reads the model again
-  // first, so that `canEdit` and the way out follow a demotion or a taken grant.
-  const lostName = model.data?.name ?? modelId;
-  useEffect(() => {
-    if (model.isError && lostAccess(model.error, true)) {
-      markLostAccess(lostName, modelId);
-      client.removeQueries({ queryKey: queryKeys.model(modelId) });
-      navigate({ screen: 'library' });
-    }
-  }, [model.isError, model.error, lostName, client, modelId]);
-  useEffect(
-    () =>
-      client.getQueryCache().subscribe((event) => {
-        const key = event.query.queryKey as readonly unknown[];
-        if (
-          event.type === 'updated' &&
-          event.action.type === 'error' &&
-          key[0] === 'models' &&
-          key[1] === modelId &&
-          key.length > 2 &&
-          lostAccess(event.action.error, false)
-        ) {
-          void client.refetchQueries({ queryKey: queryKeys.model(modelId), exact: true });
-        }
-      }),
-    [client, modelId],
-  );
-
   const resetLayout = () => {
     const api = dockview.current;
     if (api !== undefined) {
@@ -203,81 +193,133 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
   useEffect(() => closeManager, [modelId]);
 
   return (
-    <WorkbenchProvider
-      modelId={modelId}
-      {...(model.data === undefined ? {} : { access: model.data.access })}
-      openView={openView}
-      showPanel={showPanel}
-      closeViews={closeViews}
-    >
-      <UndoKeys />
-      <div className={styles.workbench}>
-        <header className={styles.header}>
-          <a href={hrefOf({ screen: 'library' })} className={styles.back}>
-            {t('workbench.allModels')}
-          </a>
-          <h1 className={styles.title}>
-            {model.isSuccess
-              ? model.data.name
-              : model.isError
-                ? t('app.title')
-                : t('workbench.loading')}
-          </h1>
-          <UndoRedo />
-          <button type="button" className={styles.button} onClick={resetLayout}>
-            {t('workbench.resetLayout')}
-          </button>
-          <UserMenu />
-        </header>
-        <Notices />
-        {model.isError ? (
-          <p role="alert" className={styles.error}>
-            {t('workbench.failed', { message: model.error.message })}
-          </p>
-        ) : (
-          <DockviewReact
-            className={styles.dock ?? ''}
-            theme={dark ? themeDark : themeLight}
-            components={PANELS}
-            onReady={({ api }) => {
-              dockview.current = api;
-              const saved = savedLayout();
-              try {
-                if (saved === undefined) {
-                  throw new Error('No saved layout');
-                }
-                api.fromJSON(saved);
-                for (const panel of api.panels) {
-                  // The titles come from the catalogue, not from the saved layout; the views of
-                  // another model stay closed.
-                  if (isPanelId(panel.id)) {
-                    panel.api.setTitle(title(panel.id));
-                  } else if (panel.params?.modelId !== modelId) {
-                    panel.api.close();
+    <OpenModel modelId={modelId}>
+      <WorkbenchProvider
+        modelId={modelId}
+        {...(model.data === undefined ? {} : { access: model.data.access })}
+        openView={openView}
+        showPanel={showPanel}
+        closeViews={closeViews}
+        selectionHandedOver={selectionHandedOver}
+      >
+        <UndoKeys />
+        <Handover
+          shownView={() => {
+            // The view in front of the editor area, also while it is still read and drawn; before
+            // the layout is there, the view that the route asks for. A closed view, or another
+            // tab in front, hands over none.
+            const api = dockview.current;
+            return api === undefined ? viewId : viewInFront(api, lastViewPanel.current);
+          }}
+        />
+        <div className={styles.workbench}>
+          <header className={styles.header}>
+            <a href={hrefOf({ screen: 'library' })} className={styles.back}>
+              {t('workbench.allModels')}
+            </a>
+            <h1 className={styles.title}>
+              {model.isSuccess
+                ? model.data.name
+                : model.isError
+                  ? t('app.title')
+                  : t('workbench.loading')}
+            </h1>
+            <UndoRedo />
+            <button type="button" className={styles.button} onClick={resetLayout}>
+              {t('workbench.resetLayout')}
+            </button>
+            <UserMenu />
+          </header>
+          <Notices />
+          {model.isError ? (
+            <p role="alert" className={styles.error}>
+              {t('workbench.failed', { message: model.error.message })}
+            </p>
+          ) : (
+            <DockviewReact
+              className={styles.dock ?? ''}
+              theme={dark ? themeDark : themeLight}
+              components={PANELS}
+              onReady={({ api }) => {
+                dockview.current = api;
+                const saved = savedLayout();
+                try {
+                  if (saved === undefined) {
+                    throw new Error('No saved layout');
                   }
+                  api.fromJSON(saved);
+                  for (const panel of api.panels) {
+                    // The titles come from the catalogue, not from the saved layout; the views of
+                    // another model stay closed.
+                    if (isPanelId(panel.id)) {
+                      panel.api.setTitle(title(panel.id));
+                    } else if (panel.params?.modelId !== modelId) {
+                      panel.api.close();
+                    }
+                  }
+                } catch {
+                  api.clear();
+                  defaultLayout(api, title);
                 }
-              } catch {
-                api.clear();
-                defaultLayout(api, title);
-              }
-              api.onDidLayoutChange(() => {
-                saveLayout(api);
-              });
-              setReady(true);
-            }}
-          />
-        )}
-        <FindReplaceDialog />
-        <ManagerDialogs />
-        <ExchangeDialogs modelId={modelId} />
-      </div>
-    </WorkbenchProvider>
+                api.onDidLayoutChange(() => {
+                  saveLayout(api);
+                });
+                if (api.activePanel?.id.startsWith('view:') === true) {
+                  lastViewPanel.current = api.activePanel.id;
+                }
+                api.onDidActivePanelChange(({ panel }) => {
+                  if (panel?.id.startsWith('view:') === true) {
+                    lastViewPanel.current = panel.id;
+                  }
+                });
+                setReady(true);
+              }}
+            />
+          )}
+          <FindReplaceDialog />
+          <ManagerDialogs />
+          <ExchangeDialogs modelId={modelId} />
+        </div>
+      </WorkbenchProvider>
+    </OpenModel>
   );
 }
 
-/** Whether a failed read says the user may not reach the model (403), or that it is gone (404). */
-function lostAccess(error: unknown, gone: boolean): boolean {
-  return error instanceof AppApiError && (error.status === 403 || (gone && error.status === 404));
+/**
+ * What a switch to the touch shell hands over: the active view, and the components selected in
+ * it; a selection in the model tree, or of the view itself, hands over none. A view that is not
+ * drawn yet, so not the workbench's active view, is the one that `shownView` names.
+ */
+function Handover({ shownView }: { shownView: () => string | undefined }) {
+  const { modelId, activeView, selection } = useWorkbench();
+  const latest = useRef({ modelId, activeView, selection, shownView });
+  latest.current = { modelId, activeView, selection, shownView };
+  useEffect(
+    () =>
+      provideHandover(() => {
+        const {
+          modelId: model,
+          activeView: active,
+          selection: selected,
+          shownView: shown,
+        } = latest.current;
+        // The layout tells best what is in front, also a view that is still read; the active
+        // view of the workbench, set once a view is drawn, is the last resort.
+        const viewId = shown() ?? active?.id;
+        return {
+          modelId: model,
+          ...(viewId === undefined ? {} : { viewId }),
+          selection:
+            viewId === undefined
+              ? []
+              : selected.flatMap((each) =>
+                  each.component?.viewId === viewId ? [each.component.id] : [],
+                ),
+        };
+      }),
+    [],
+  );
+  return null;
 }
 
 /** Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) anywhere in the workbench, outside text fields. */
