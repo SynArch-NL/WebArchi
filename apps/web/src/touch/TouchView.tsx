@@ -266,6 +266,24 @@ export function TouchView({
     [],
   );
 
+  // A stage that changes its size, as a device turned or a window resized, moves what follows the
+  // viewport too, without a change of the viewport or a render of its own.
+  useEffect(() => {
+    const element = host.current;
+    if (element === null || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      if (followsViewport.current) {
+        setViewportTick((value) => value + 1);
+      }
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
   // Selecting several: the engine's taps add and remove, and a drag on an empty spot marquees.
   useEffect(() => {
     diagram.current?.setTouch(touchOptions.current(several));

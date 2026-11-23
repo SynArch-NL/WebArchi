@@ -305,6 +305,50 @@ describe("the touch shell's edits", () => {
     expect(recentTypes()).toEqual([]);
   });
 
+  it('moves the action bar with the stage when its size changes', async () => {
+    withRole('editor');
+    // The observers of sizes that the view makes, called by the test as a turned device would.
+    const resized: ((entries: readonly unknown[]) => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: (entries: readonly unknown[]) => void) {
+          resized.push(callback);
+        }
+        observe() {
+          return undefined;
+        }
+        unobserve() {
+          return undefined;
+        }
+        disconnect() {
+          return undefined;
+        }
+      },
+    );
+    const svg = await showLayered();
+    rightClick(svg, onFigure(svg, 'Client'));
+    const menu = await screen.findByRole('menu', { name: 'Client' });
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    const bar = await screen.findByRole('toolbar', { name: 'Actions of Client' });
+    // happy-dom lays nothing out: a stage of no width keeps the bar's middle at 0.
+    expect(bar.style.left).toBe('0px');
+    const host = svg.parentElement;
+    if (host === null) {
+      throw new Error('No host of the view');
+    }
+    Object.defineProperty(host, 'clientWidth', { configurable: true, get: () => 800 });
+    act(() => {
+      // React Aria observes sizes too; without entries, its observers do nothing.
+      for (const callback of resized) {
+        callback([]);
+      }
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('toolbar', { name: 'Actions of Client' }).style.left).not.toBe('0px');
+    });
+  });
+
   it("offers a reader's several selected objects no bar and no menu", async () => {
     withRole('reader');
     const svg = await showLayered();
