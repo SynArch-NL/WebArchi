@@ -616,6 +616,44 @@ describe('the touch gestures after the review of #181', () => {
   });
 });
 
+describe('the touch gestures after the external review of #181', () => {
+  it('ends a pinch when the gesture is cancelled, and the fingers start nothing until lifted', () => {
+    const { diagram } = mount({ pinch: true });
+    fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
+    fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
+    fire(diagram, 'pointermove', 900, 500, 'touch', 2);
+    const pinched = diagram.viewport();
+    expect(pinched.k).toBe(2);
+    diagram.cancel();
+    fire(diagram, 'pointermove', 1000, 500, 'touch', 2);
+    fire(diagram, 'pointermove', 650, 500, 'touch', 1);
+    expect(diagram.viewport()).toEqual(pinched);
+    fire(diagram, 'pointerup', 650, 500, 'touch', 1);
+    fire(diagram, 'pointerup', 1000, 500, 'touch', 2);
+    // setMode and setFrozen cancel it as well.
+    fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
+    fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
+    diagram.setMode('select');
+    fire(diagram, 'pointermove', 900, 500, 'touch', 2);
+    expect(diagram.viewport()).toEqual(pinched);
+  });
+
+  it('takes no drag that moved an object as a tap of a double tap', () => {
+    vi.useFakeTimers();
+    const taps: DiagramPress[] = [];
+    const { diagram, changes } = mount({ onDoubleTap: (press) => taps.push(press) });
+    // Without large targets a finger's drag moves at once: two short drags are two moves.
+    dragWith(diagram, { x: 560, y: 60 }, { x: 565, y: 60 });
+    dragWith(diagram, { x: 565, y: 60 }, { x: 570, y: 60 });
+    expect(changes).toHaveLength(2);
+    expect(taps).toHaveLength(0);
+    // Two taps on the moved role are a double tap.
+    tap(diagram, 570, 60);
+    tap(diagram, 570, 60);
+    expect(taps.map((press) => press.target)).toEqual([{ id: 'r', kind: 'object' }]);
+  });
+});
+
 describe('the classic behaviour without touch options', () => {
   let changes: Scene[];
   let diagram: Diagram;

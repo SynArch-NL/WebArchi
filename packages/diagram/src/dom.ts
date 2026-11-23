@@ -1468,7 +1468,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   };
   /**
    * Whether a gesture that waits for its pointer to move beyond its slop has started: it has when
-   * it started before, or now that the pointer moved beyond it. From then on, it is no long press.
+   * it started before, or now that the pointer moved beyond it. From then on, it is no long press
+   * and its release no tap.
    */
   const starts = (
     gesture: { readonly press: Point; readonly slop: number },
@@ -1478,7 +1479,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if (!started && !beyond(gesture.press, client, gesture.slop)) {
       return false;
     }
+    // A gesture that moved is no long press and no tap.
     clearLongPress();
+    press = undefined;
     return true;
   };
   const onPointerMove = (event: PointerEvent) => {
@@ -1700,6 +1703,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     clearLongPress();
     press = undefined;
     pan = undefined;
+    if (pinch !== undefined) {
+      // The view stays where the pinch took it; the fingers start nothing until they are lifted.
+      pinch = undefined;
+      touchSpent = touches.size > 0;
+    }
     if (plus !== undefined) {
       plus = undefined;
       svg.style.cursor = '';
