@@ -32,19 +32,26 @@ interface ShownPanel {
 }
 
 /**
- * The view in front of the editor area, also while it is still read and drawn: the active panel
- * when it is a view, else the view in front of the active group, else the first view in front of
- * any group; none when no view is in front, as after its tab was closed (ADR-0020).
+ * The view in front of the editor area, also while it is still read and drawn (ADR-0020): the view
+ * whose panel was activated last (`lastActivated`, a panel's ID), while it is in front of its
+ * group; else the active panel when it is a view; else the first view in front of any group; none
+ * when no view is in front, as after its tab was closed or another tab came in front of it.
  */
-export function viewInFront(api: {
-  readonly activePanel?: ShownPanel | undefined;
-  readonly activeGroup?: { readonly activePanel?: ShownPanel | undefined } | undefined;
-  readonly groups: readonly { readonly activePanel?: ShownPanel | undefined }[];
-}): string | undefined {
+export function viewInFront(
+  api: {
+    readonly activePanel?: ShownPanel | undefined;
+    readonly groups: readonly { readonly activePanel?: ShownPanel | undefined }[];
+  },
+  lastActivated?: string,
+): string | undefined {
   const isView = (panel: ShownPanel | undefined) => panel?.id.startsWith('view:') === true;
-  const shown = [api.activePanel, api.activeGroup?.activePanel]
-    .concat(api.groups.map((group) => group.activePanel))
-    .find(isView);
+  const fronts = api.groups.flatMap((group) =>
+    group.activePanel === undefined ? [] : [group.activePanel],
+  );
+  const shown =
+    fronts.find((panel) => panel.id === lastActivated && isView(panel)) ??
+    (isView(api.activePanel) ? api.activePanel : undefined) ??
+    fronts.find(isView);
   const viewId = (shown?.params as Record<string, unknown> | undefined)?.viewId;
   return typeof viewId === 'string' ? viewId : undefined;
 }

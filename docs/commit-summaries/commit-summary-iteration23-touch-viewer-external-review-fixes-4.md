@@ -13,11 +13,11 @@ The fixes after the external review of pull request #182 at `dbcd6d4`, the last 
    - else none.
 
    `Workbench.tsx` uses it.
-2. **The picker's reach, stated** (kept as a known limitation):
-   - Every answer of the search route holds at most 5,000 views, also when the picker asks by name. A view is therefore found by a name that narrows the views to at most 5,000.
-   - A model with more views of one name than that cannot reach the others from the picker. The line about the first 5,000 views shows then too.
-   - Such a model does not fit the capacity budget of a dataset (ADR-0010): 200,000 triples at most, while every view takes several triples beside its objects.
-   - The picker's comment and the summary of the earlier fixes promised every view. The comment now says this, and this summary corrects it. No issue is opened, as no model within the budget meets it.
+2. **The picker's reach, stated** (kept as a known limitation, #183):
+   - Every answer of the search route holds at most 5,000 views, also when the picker asks by name, and the route has no way to ask for the matches after them. A view is therefore found by a name that narrows the views before it in the order of the tree to at most 5,000.
+   - A model of 5,001 views of one name, or a view whose name is contained in the names of 5,000 views before it, cannot reach those views from the picker; the line about the first 5,000 views shows then too.
+   - The picker's comment and the summary of the earlier fixes promised every view; the comment now says this. A way through every match needs a change of the search route's contract, data-first, so it is #183.
+   - Corrected after the agent's review of this commit: the first version of this summary said that no model within the capacity budget (ADR-0010) meets the limit. A model of 5,001 empty views is about 30,000 triples, well within it.
 - **Tests:** `apps/web/test/viewInFront.test.ts` (new, 3 tests): the active panel over the first group, the view in front of a group while a panel has the focus, and none without a view in front.
 
 ## Archi sources
@@ -34,4 +34,4 @@ None.
 
 ## Limitations and follow-up
 
-- The picker's reach of section 2, within the capacity budget.
+- The picker's reach of section 2: #183.

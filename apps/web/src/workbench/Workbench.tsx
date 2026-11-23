@@ -71,6 +71,8 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
   const [ready, setReady] = useState(false);
   /** The openings of views, so that each opening of an open view selects again. */
   const requests = useRef(0);
+  /** The view panel that was activated last, which a switch hands over while it is in front. */
+  const lastViewPanel = useRef<string | undefined>(undefined);
   const title = (id: PanelId) => t(`workbench.panels.${id}`);
 
   // A view opens as a tab in the editor area, next to the other views; an open view comes to the
@@ -207,7 +209,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
             // the layout is there, the view that the route asks for. A closed view, or another
             // tab in front, hands over none.
             const api = dockview.current;
-            return api === undefined ? viewId : viewInFront(api);
+            return api === undefined ? viewId : viewInFront(api, lastViewPanel.current);
           }}
         />
         <div className={styles.workbench}>
@@ -262,6 +264,14 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
                 api.onDidLayoutChange(() => {
                   saveLayout(api);
                 });
+                if (api.activePanel?.id.startsWith('view:') === true) {
+                  lastViewPanel.current = api.activePanel.id;
+                }
+                api.onDidActivePanelChange(({ panel }) => {
+                  if (panel?.id.startsWith('view:') === true) {
+                    lastViewPanel.current = panel.id;
+                  }
+                });
                 setReady(true);
               }}
             />
@@ -293,7 +303,9 @@ function Handover({ shownView }: { shownView: () => string | undefined }) {
           selection: selected,
           shownView: shown,
         } = latest.current;
-        const viewId = active?.id ?? shown();
+        // The layout tells best what is in front, also a view that is still read; the active
+        // view of the workbench, set once a view is drawn, is the last resort.
+        const viewId = shown() ?? active?.id;
         return {
           modelId: model,
           ...(viewId === undefined ? {} : { viewId }),
