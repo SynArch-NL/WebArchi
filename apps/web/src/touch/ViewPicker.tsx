@@ -2,8 +2,9 @@
 // search of the model tree with only views (the `search` route), as many as the route answers at
 // most, with a field that finds them by name as one types, and the views opened last in this
 // browser first. When the model has more views than that, the list says so, and the field asks
-// the app-api for the views with the name typed, so that every view can be found. On a phone it
-// covers the screen; on a wide screen it is a panel. Creating, renaming, duplicating, and deleting
+// the app-api for the views with the name typed, as many again at most: a view is found by a name
+// that narrows the views to that many, which every model within the capacity budget allows
+// (ADR-0010). On a phone it covers the screen; on a wide screen it is a panel. Creating, renaming, duplicating, and deleting
 // views follow in T6.
 
 import { useQuery } from '@tanstack/react-query';

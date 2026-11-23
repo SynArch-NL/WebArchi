@@ -25,6 +25,30 @@ export function isPanelId(id: string): id is PanelId {
 /** The ID of a view's editor tab. */
 export const viewPanelId = (viewId: string) => `view:${viewId}`;
 
+/** A panel of the layout, as far as `viewInFront` reads it. */
+interface ShownPanel {
+  readonly id: string;
+  readonly params?: Parameters<DockviewApi['addPanel']>[0]['params'];
+}
+
+/**
+ * The view in front of the editor area, also while it is still read and drawn: the active panel
+ * when it is a view, else the view in front of the active group, else the first view in front of
+ * any group; none when no view is in front, as after its tab was closed (ADR-0020).
+ */
+export function viewInFront(api: {
+  readonly activePanel?: ShownPanel | undefined;
+  readonly activeGroup?: { readonly activePanel?: ShownPanel | undefined } | undefined;
+  readonly groups: readonly { readonly activePanel?: ShownPanel | undefined }[];
+}): string | undefined {
+  const isView = (panel: ShownPanel | undefined) => panel?.id.startsWith('view:') === true;
+  const shown = [api.activePanel, api.activeGroup?.activePanel]
+    .concat(api.groups.map((group) => group.activePanel))
+    .find(isView);
+  const viewId = (shown?.params as Record<string, unknown> | undefined)?.viewId;
+  return typeof viewId === 'string' ? viewId : undefined;
+}
+
 const STORAGE_KEY = 'webarchi.workbench.layout.v1';
 
 export function defaultLayout(api: DockviewApi, title: (id: PanelId) => string): void {

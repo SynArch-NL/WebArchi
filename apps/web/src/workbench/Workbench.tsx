@@ -25,6 +25,7 @@ import {
   isPanelId,
   saveLayout,
   savedLayout,
+  viewInFront,
   viewPanelId,
   type PanelId,
 } from './layout.ts';
@@ -206,14 +207,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
             // the layout is there, the view that the route asks for. A closed view, or another
             // tab in front, hands over none.
             const api = dockview.current;
-            if (api === undefined) {
-              return viewId;
-            }
-            const shown = api.groups
-              .map((group) => group.activePanel)
-              .find((panel) => panel?.id.startsWith('view:') === true);
-            const params = shown?.params as Record<string, unknown> | undefined;
-            return typeof params?.viewId === 'string' ? params.viewId : undefined;
+            return api === undefined ? viewId : viewInFront(api);
           }}
         />
         <div className={styles.workbench}>
