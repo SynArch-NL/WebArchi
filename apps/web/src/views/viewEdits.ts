@@ -156,6 +156,13 @@ export type NewObject =
       readonly legend?: boolean;
     };
 
+/**
+ * What came of asking for a new object: the edit was asked for (`asked`); there was nothing to make
+ * it with yet, without the engine or the top-level folder of the class (`unready`); or the view takes
+ * no change, after an edit whose outcome is not known, which a notice says (`frozen`).
+ */
+export type CreateOutcome = 'asked' | 'unready' | 'frozen';
+
 /** A label under direct edit, with the version that its rename expects (ADR-0014). */
 export type Rename = LabelEdit & { readonly expected: Promise<string> };
 
@@ -251,10 +258,9 @@ export interface ViewEdits {
   readonly answerArm: (chosen: ReadonlyMap<string, NestedRelationshipOption>) => void;
   /**
    * A new object at a point in a container (`creation`): a note, a group, a legend, or the object
-   * of a new element, at the default size for a point or the drawn size. Answers whether the edit
-   * was asked for.
+   * of a new element, at the default size for a point or the drawn size. Answers what came of it.
    */
-  readonly createAt: (what: NewObject, creation: Creation) => boolean;
+  readonly createAt: (what: NewObject, creation: Creation) => CreateOutcome;
   /**
    * Objects of the model tree added at a point in a container, with their connections, or as a
    * copy without the connections to the elements.
@@ -835,10 +841,15 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * of createElement in the top-level folder of its class and addComponents. The new object is
    * selected once the view is read again. Nothing without the engine, or without the folder.
    */
-  const createAt = (what: NewObject, creation: Creation): boolean => {
+  const createAt = (what: NewObject, creation: Creation): CreateOutcome => {
     const current = diagram.current;
     if (current === undefined) {
-      return false;
+      return 'unready';
+    }
+    // As `guardedInOrder` would start nothing, the caller hears so now.
+    if (reads.current.isBlocked()) {
+      editing.notice(t('editing.viewFrozen'));
+      return 'frozen';
     }
     const figure = current.scene();
     const container = figure.objects.find((object) => object.id === creation.containerId);
@@ -898,7 +909,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         (item) => item.kind === 'folder' && item.folderType === folderType,
       );
       if (folder === undefined) {
-        return false;
+        return 'unready';
       }
       const elementId = createArchiId();
       operation = {
@@ -980,7 +991,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         },
       });
     });
-    return true;
+    return 'asked';
   };
 
   /** The relationships of the concepts whose relations are read: what the rules know of the model. */

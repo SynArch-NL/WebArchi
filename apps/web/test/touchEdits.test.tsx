@@ -266,6 +266,45 @@ describe("the touch shell's edits", () => {
     expect(recentTypes()).toEqual([]);
   });
 
+  it('creates nothing in a view that takes no change, and remembers no type', async () => {
+    withRole('editor');
+    const sent: OperationRequest[] = [];
+    let failed = false;
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+      // An edit whose answer is lost: its outcome is not known, and the view takes no change
+      // until a read after it is shown, which never comes here.
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        failed = true;
+        return HttpResponse.error();
+      }),
+      http.get(`*/api/models/${MODEL}/views/${LAYERED}`, async () => {
+        if (failed) {
+          await delay('infinite');
+        }
+        return undefined;
+      }),
+    );
+    const svg = await showLayered();
+    rightClick(svg, onFigure(svg, 'Client'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete from View' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(await screen.findByText(/^Whether Delete from View was done is not known/)).toBeTruthy();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add to View' });
+    fireEvent.click(await within(picker).findByRole('button', { name: 'Location' }));
+    expect(await screen.findByText(/^The view is being read again after an edit/)).toBeTruthy();
+    expect(screen.queryByText(/^The element was not created/)).toBeNull();
+    expect(sent).toHaveLength(1);
+    expect(recentTypes()).toEqual([]);
+  });
+
   it("offers a reader's several selected objects no bar and no menu", async () => {
     withRole('reader');
     const svg = await showLayered();

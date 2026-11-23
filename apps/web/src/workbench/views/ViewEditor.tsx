@@ -614,7 +614,8 @@ function ViewEditor({
     if (used.kind !== 'object' && used.kind !== 'element') {
       return;
     }
-    if (edits.createAt(used, creation) && used === tool && !keepTool) {
+    // Only a creation that was asked for puts the tool away; a frozen view keeps it in hand.
+    if (edits.createAt(used, creation) === 'asked' && used === tool && !keepTool) {
       setTool(SELECT_TOOL);
     }
   };

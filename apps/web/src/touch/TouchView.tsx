@@ -762,11 +762,11 @@ export function TouchView({
                 },
               },
             );
-            if (!asked) {
-              // The model's folders are still read, or the view takes no change yet.
+            if (asked === 'unready') {
+              // The model's folders are still read; a frozen view said why already.
               editing.notice(t('touch.add.notCreated'));
             }
-            return asked;
+            return asked === 'asked';
           }}
         />
       ) : null}
