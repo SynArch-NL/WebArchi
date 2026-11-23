@@ -52,6 +52,7 @@ import { useTouchConnect, type TouchConnect } from './touchConnect.ts';
 import { cls } from './classes.ts';
 import { useCompact, useExpanded } from './compact.ts';
 import { DetailsSheet } from './DetailsSheet.tsx';
+import type { ModelObject } from './ObjectDetails.tsx';
 import { PointMenu, type MenuEntry } from './PointMenu.tsx';
 import styles from './Touch.module.css';
 
@@ -134,6 +135,9 @@ export function TouchView({
   onSelect,
   detailsOpen,
   onDetailsOpenChange,
+  adding,
+  onAdded,
+  onChoose,
 }: {
   modelId: string;
   viewId: string;
@@ -148,6 +152,14 @@ export function TouchView({
    */
   detailsOpen: boolean;
   onDetailsOpenChange: (open: boolean) => void;
+  /**
+   * An element of the model to add in the middle of the view, as "Add to Current View" of an
+   * object that the search chose asks (#173); `onAdded` once it is asked for.
+   */
+  adding?: { readonly id: string; readonly type: string } | undefined;
+  onAdded?: () => void;
+  /** Shows the sheet of an object of the model, such as a relation in the details sheet. */
+  onChoose: (object: ModelObject) => void;
 }) {
   const { t } = useTranslation();
   const editing = useEditing();
@@ -414,6 +426,27 @@ export function TouchView({
 
   // A view that left the model, as another user's deletion that the event stream told of, is
   // left with a message, and the picker opens, as the classic shell closes its tab.
+  // "Add to Current View" of an object that the search chose: in the middle of the view, with its
+  // connections to what the view shows, as a drop from the model tree adds it.
+  const added = useRef(onAdded);
+  added.current = onAdded;
+  useEffect(() => {
+    const engine = diagram.current;
+    const element = host.current;
+    if (adding === undefined || engine === undefined || element === null || !canEdit) {
+      return;
+    }
+    const rect = element.getBoundingClientRect();
+    const middle = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    void edits.addFromModel(
+      { modelId, items: [{ id: adding.id, kind: 'element', type: adding.type }] },
+      { at: engine.pointAt(middle), containerId: engine.containerAt(middle), copy: false },
+    );
+    added.current?.();
+    // The element asked for decides; the edits and the engine are read as they are.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adding, scene]);
+
   const gone = content.error instanceof AppApiError && content.error.status === 404;
   useEffect(() => {
     if (gone) {
@@ -968,8 +1001,10 @@ export function TouchView({
           scene={scene}
           concepts={concepts}
           selection={selection}
+          canEdit={canEdit}
           open={detailsOpen}
           onOpenChange={setDetailsOpen}
+          onChoose={onChoose}
           toggleRef={sheetToggle}
         />
       )}

@@ -1,9 +1,10 @@
-// The details sheet of the touch shell (touch-shell-plan §2.2): what is selected in the view, to
-// read in T2. A figure of a concept shows the concept: its name and type, documentation,
-// properties, its relations, and the views it is in, from the same reads as the classic shell's
-// Properties panel and its Analysis tab. A figure without a concept, such as a note or a group,
-// shows its text; nothing selected shows the view. Folded, the sheet shows the title only, so
-// that the view keeps the screen; on a wide screen it is a panel at the side.
+// The details sheet of the touch shell (touch-shell-plan §2.2): what is selected in the view. A
+// figure of a concept shows the concept's fields to edit (#173), its properties, its relations,
+// and the views it is in, as the classic shell's Properties panel and its Analysis tab
+// (`ObjectDetails.tsx`); a relation chosen shows its own sheet. A figure without a concept, such as
+// a note or a group, shows its text, and nothing selected shows the view, to read until T6.
+// Folded, the sheet shows the title only, so that the view keeps the screen; on a wide screen it
+// is a panel at the side.
 
 import { useQuery } from '@tanstack/react-query';
 import { defaultName, getViewpoint } from '@webarchi/core';
@@ -11,12 +12,12 @@ import type { Scene } from '@webarchi/notation';
 import { useId, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { conceptQuery, conceptViewsQuery, relationsQuery } from '../api/queries.ts';
+import { conceptQuery } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
 import { conceptTitle } from '../model/titles.ts';
-import { navigate } from '../routing.ts';
 import type { ViewConcept } from '../views/viewScene.ts';
 import { cls } from './classes.ts';
+import { ConceptDetails, Documentation, Section, type ModelObject } from './ObjectDetails.tsx';
 import styles from './Touch.module.css';
 
 const textOf = (object: Readonly<Record<string, unknown>>, key: string): string => {
@@ -30,8 +31,10 @@ export function DetailsSheet({
   scene,
   concepts,
   selection,
+  canEdit,
   open,
   onOpenChange,
+  onChoose,
   toggleRef,
 }: {
   modelId: string;
@@ -40,9 +43,12 @@ export function DetailsSheet({
   scene: Scene;
   concepts: ReadonlyMap<string, ViewConcept>;
   selection: readonly string[];
+  canEdit: boolean;
   /** Whether the sheet shows its body, as `Details` of the menus asks too. */
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Shows the sheet of a relation of the concept. */
+  onChoose: (object: ModelObject) => void;
   /** The button that folds and expands the sheet, which takes the focus when an action opens it. */
   toggleRef?: RefObject<HTMLButtonElement | null>;
 }) {
@@ -68,7 +74,15 @@ export function DetailsSheet({
   if (concept !== undefined) {
     icon = concept.type;
     title = conceptTitle(details.data?.id === concept.id ? details.data : concept);
-    body = <ConceptDetails modelId={modelId} conceptId={concept.id} />;
+    body = (
+      <ConceptDetails
+        key={concept.id}
+        modelId={modelId}
+        conceptId={concept.id}
+        canEdit={canEdit}
+        onChoose={onChoose}
+      />
+    );
   } else if (component !== undefined) {
     const type =
       object?.drawing.legend === undefined ? component.eClass : ('DiagramModelLegend' as const);
@@ -122,102 +136,5 @@ export function DetailsSheet({
         {body}
       </div>
     </aside>
-  );
-}
-
-function Section({ heading, children }: { heading: string; children: ReactNode }) {
-  return (
-    <section className={cls('section')}>
-      <h3 className={cls('sectionHeading')}>{heading}</h3>
-      {children}
-    </section>
-  );
-}
-
-function Documentation({ text }: { text: string }) {
-  const { t } = useTranslation();
-  return (
-    <Section heading={t('touch.details.documentation')}>
-      {text.trim() === '' ? (
-        <p className={cls('muted')}>{t('touch.details.none')}</p>
-      ) : (
-        <p className={cls('prose')}>{text}</p>
-      )}
-    </Section>
-  );
-}
-
-/** A concept's details: its documentation and properties, its relations, and its views. */
-function ConceptDetails({ modelId, conceptId }: { modelId: string; conceptId: string }) {
-  const { t } = useTranslation();
-  const concept = useQuery(conceptQuery(modelId, conceptId));
-  const relations = useQuery(relationsQuery(modelId, conceptId));
-  const views = useQuery(conceptViewsQuery(modelId, conceptId));
-  const failed = [concept, relations, views].find((query) => query.isError);
-  if (failed?.error != null) {
-    return (
-      <p role="alert" className={cls('error')}>
-        {t('touch.details.failed', { message: failed.error.message })}
-      </p>
-    );
-  }
-  if (!concept.isSuccess || !relations.isSuccess || !views.isSuccess) {
-    return (
-      <p role="status" className={cls('muted')}>
-        {t('touch.details.loading')}
-      </p>
-    );
-  }
-  return (
-    <>
-      <Documentation text={concept.data.documentation} />
-      <Section heading={t('touch.details.properties')}>
-        {concept.data.properties.length === 0 ? (
-          <p className={cls('muted')}>{t('touch.details.none')}</p>
-        ) : (
-          <dl className={cls('properties')}>
-            {concept.data.properties.map((property, index) => (
-              // Keys may repeat, as in Archi, so the position tells them apart.
-              <div key={index} className={cls('property')}>
-                <dt>{property.key}</dt>
-                <dd>{property.value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </Section>
-      <Section heading={t('touch.details.relations')}>
-        {relations.data.items.length === 0 ? (
-          <p className={cls('muted')}>{t('touch.details.none')}</p>
-        ) : (
-          <ul className={cls('list')}>
-            {relations.data.items.map(({ relationship }) => (
-              <li key={relationship.id} className={cls('listItem')}>
-                <ClassIcon type={relationship.type} className={cls('listIcon')} />
-                {relationship.text}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-      <Section heading={t('touch.details.views')}>
-        <ul className={cls('list')}>
-          {views.data.items.map((each) => (
-            <li key={each.id}>
-              <button
-                type="button"
-                className={cls('listButton')}
-                onClick={() => {
-                  navigate({ screen: 'workbench', modelId, viewId: each.id });
-                }}
-              >
-                <ClassIcon type={each.type} className={cls('listIcon')} />
-                {each.label}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </Section>
-    </>
   );
 }

@@ -1,0 +1,315 @@
+// @vitest-environment happy-dom
+
+// The model without a view in the touch shell (#173): the search over the model with the classic
+// shell's filters, the sheet of a match with its fields and actions, Browse with New, and Move To.
+
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { OperationRequest } from '@webarchi/app-api-client';
+import { http, HttpResponse } from 'msw';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { App } from '../src/App.tsx';
+import { resetShell, switchShell } from '../src/shells/shell.ts';
+import { filtersChosen, resetFilter } from '../src/touch/ModelSearch.tsx';
+import { NO_FILTER } from '@webarchi/editing';
+import { FakeEventSource } from './fakeEventSource.ts';
+import * as fixtures from './fixtures/archisurance.ts';
+import { useLayoutHeight } from './layoutHeight.ts';
+import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+
+const LAYERED = '4056';
+const MODEL = fixtures.MODEL_ID;
+
+useLayoutHeight(2000);
+useFixtureServer();
+
+// The lists of the search are virtual too: their scroll element gets the height of the tree's.
+const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+beforeAll(() => {
+  const layout = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement): number {
+      if (this.className.includes('pickerBody')) {
+        return 2000;
+      }
+      return (layout?.get?.call(this) as number | undefined) ?? 0;
+    },
+  });
+});
+afterAll(() => {
+  if (clientHeight === undefined) {
+    Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
+  } else {
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
+  }
+});
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.location.hash = '#/';
+  resetShell();
+  vi.stubGlobal('EventSource', FakeEventSource);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  resetShell();
+});
+
+describe('the filter of the search over the model', () => {
+  it("resets as Archi's does, and counts what narrows the search", () => {
+    const chosen = {
+      ...NO_FILTER,
+      text: 'claim',
+      documentation: true,
+      types: ['BusinessActor'],
+      views: true,
+      matchCase: true,
+    };
+    expect(filtersChosen(NO_FILTER)).toBe(0);
+    expect(filtersChosen(chosen)).toBe(4);
+    expect(resetFilter(chosen)).toEqual({ ...NO_FILTER, text: 'claim', matchCase: true });
+  });
+});
+
+/** Answers every operation as made, and keeps what was sent. */
+function recordOperations(): OperationRequest[] {
+  const sent: OperationRequest[] = [];
+  server.use(
+    http.post('*/api/models/:modelId/operations', async ({ request }) => {
+      sent.push((await request.json()) as OperationRequest);
+      return HttpResponse.json({
+        dryRun: false,
+        changed: true,
+        valid: true,
+        violations: [],
+        versions: [],
+        inverse: { type: 'delete', targets: [] },
+      });
+    }),
+    // The versions that a move reads when it starts.
+    http.get('*/api/models/:modelId/versions', ({ request }) => {
+      const ids = new URL(request.url).searchParams.getAll('ids');
+      return HttpResponse.json({
+        items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+        missing: [],
+      });
+    }),
+  );
+  return sent;
+}
+
+/** The touch shell on a view, with the search over the model open. */
+async function openSearch(): Promise<HTMLElement> {
+  window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
+  switchShell('touch');
+  renderWithProviders(<App />);
+  await waitFor(() => {
+    expect(document.querySelector(`[data-view="${LAYERED}"] > svg`)).not.toBeNull();
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Search the Model' }));
+  return screen.findByRole('dialog', { name: 'Search the Model' });
+}
+
+/** The sheet of Client, found by the search with a type filter. */
+async function clientSheet(): Promise<HTMLElement> {
+  const search = await openSearch();
+  fireEvent.change(within(search).getByRole('searchbox'), { target: { value: 'Client' } });
+  fireEvent.click(within(search).getByRole('button', { name: 'Filters' }));
+  fireEvent.click(within(search).getByRole('button', { name: 'Business' }));
+  fireEvent.click(within(search).getByRole('checkbox', { name: 'Business Actor' }));
+  // The text applies once typing rests.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 650));
+  });
+  const results = await within(search).findByRole('list', { name: 'Matches' });
+  fireEvent.click(within(results).getByRole('button', { name: /^Client/ }));
+  return screen.findByRole('dialog', { name: /^Client/ });
+}
+
+describe('the search over the model in the touch shell', () => {
+  it('finds an element by a filter, shows it, and adds it to the view', async () => {
+    const sent = recordOperations();
+    const sheet = await clientSheet();
+    expect(await within(sheet).findByRole('heading', { name: 'Model Relations' })).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Add to Current View' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({ type: 'addComponents' });
+    // The search closes with the sheet, so that the view shows what was added.
+    expect(screen.queryByRole('dialog', { name: 'Search the Model' })).toBeNull();
+  });
+
+  it("edits a concept's name, documentation, and properties at the version it showed", async () => {
+    const client = fixtures.concepts['1337'];
+    server.use(
+      http.get('*/api/models/:modelId/concepts/1337', () =>
+        HttpResponse.json({
+          ...client,
+          properties: [
+            { key: 'Owner', value: 'Sales' },
+            { key: 'Link', value: 'https://example.org/client' },
+          ],
+        }),
+      ),
+    );
+    const sent = recordOperations();
+    const sheet = await clientSheet();
+    const version = client?.version;
+
+    const name = await within(sheet).findByRole('textbox', { name: 'Name' });
+    fireEvent.change(name, { target: { value: 'Customer' } });
+    fireEvent.keyDown(name, { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'rename',
+      target: { kind: 'concept', id: '1337' },
+      name: 'Customer',
+      expected: version,
+    });
+
+    const documentation = within(sheet).getByRole('textbox', { name: 'Documentation' });
+    fireEvent.change(documentation, { target: { value: 'Who buys.\nAnd pays.' } });
+    fireEvent.blur(documentation);
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.operation).toMatchObject({
+      type: 'setDocumentation',
+      documentation: 'Who buys.\nAnd pays.',
+    });
+
+    // A value with a link opens it; a row moves down by its menu.
+    expect(within(sheet).getByRole('link', { name: 'Open the link of Link' })).toHaveProperty(
+      'href',
+      'https://example.org/client',
+    );
+    // A field with suggestions is a combo box.
+    const value = within(sheet).getByRole('combobox', { name: 'Value of Owner' });
+    fireEvent.change(value, { target: { value: 'Marketing' } });
+    fireEvent.blur(value);
+    await waitFor(() => {
+      expect(sent).toHaveLength(3);
+    });
+    expect(sent[2]?.operation).toMatchObject({ type: 'setProperty', expected: version });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Actions of Owner' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move Down' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(4);
+    });
+    expect(sent[3]?.operation).toMatchObject({ type: 'moveProperty', from: 0, to: 1 });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'New' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(5);
+    });
+    expect(sent[4]?.operation).toMatchObject({ type: 'addProperty', key: '', value: '' });
+  });
+
+  it("shows a reader the fields to read, without the model's actions", async () => {
+    server.use(
+      http.get('*/api/models/:modelId', () =>
+        HttpResponse.json({
+          ...fixtures.model,
+          access: { role: 'reader', manage: false },
+        }),
+      ),
+    );
+    const sheet = await clientSheet();
+    const name = await within(sheet).findByRole('textbox', { name: 'Name' });
+    expect(name).toHaveProperty('readOnly', true);
+    expect(within(sheet).queryByRole('button', { name: 'Move To…' })).toBeNull();
+    expect(within(sheet).queryByRole('button', { name: 'New' })).toBeNull();
+  });
+
+  it('moves an element to another folder of its layer', async () => {
+    const sent = recordOperations();
+    const sheet = await clientSheet();
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Move To…' }));
+    const chooser = await screen.findByRole('dialog', { name: 'Move Client' });
+    // Its own folder is below Business, so Business takes it.
+    const functions = await within(chooser).findByRole('button', { name: 'Functions' });
+    expect(within(chooser).getByRole('button', { name: 'Move to Business' })).toHaveProperty(
+      'disabled',
+      false,
+    );
+    fireEvent.click(within(chooser).getByRole('button', { name: 'Actors' }));
+    // Not into the folder it is in.
+    await waitFor(() => {
+      expect(within(chooser).getByRole('button', { name: 'Move to Actors' })).toHaveProperty(
+        'disabled',
+        true,
+      );
+    });
+    fireEvent.click(within(chooser).getByRole('button', { name: 'Business' }));
+    fireEvent.click(await within(chooser).findByRole('button', { name: 'Functions' }));
+    expect(functions).toBeTruthy();
+    fireEvent.click(await within(chooser).findByRole('button', { name: 'Move to Functions' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'move',
+      moves: [{ target: { kind: 'concept', id: '1337' }, expected: 'v-1337' }],
+    });
+  });
+});
+
+describe('Browse in the touch shell', () => {
+  it("creates an element in a folder, and shows a folder's sheet", async () => {
+    const sent = recordOperations();
+    // The preview of the folder's label, for its first item.
+    server.use(
+      http.get('*/api/models/:modelId/tree/:folderId/label-preview', ({ request }) => {
+        const expression = new URL(request.url).searchParams.get('expression') ?? '';
+        return HttpResponse.json({
+          text: expression === '' ? null : `{${expression}}`,
+          object: { id: '1337', name: 'Client' },
+        });
+      }),
+    );
+    const search = await openSearch();
+    fireEvent.click(within(search).getByRole('button', { name: 'Browse' }));
+    fireEvent.click(await within(search).findByRole('button', { name: 'Business' }));
+    fireEvent.click(await within(search).findByRole('button', { name: 'New' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Business Actor' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'createElement',
+      folder: '8c90fdfa',
+      elementType: 'BusinessActor',
+    });
+    // A user folder renames; a top-level folder keeps its name.
+    fireEvent.click(within(search).getByRole('button', { name: 'Details of Actors' }));
+    const folder = await screen.findByRole('dialog', { name: 'Actors' });
+    expect(await within(folder).findByRole('textbox', { name: 'Name' })).toHaveProperty(
+      'readOnly',
+      false,
+    );
+    const expression = within(folder).getByRole('textbox', { name: 'Label Expression' });
+    fireEvent.change(expression, { target: { value: '${name}!' } });
+    // The preview names the item it shows, once typing rests.
+    expect(await within(folder).findByText('{${name}!}')).toBeTruthy();
+    expect(within(folder).getByText('Preview of Client')).toBeTruthy();
+    expect(within(folder).getByRole('button', { name: 'Move To…' })).toBeTruthy();
+  });
+
+  it("shows the model's properties from ⋯", async () => {
+    await openSearch();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Model Properties' }));
+    const sheet = await screen.findByRole('dialog', { name: fixtures.model.name });
+    expect(await within(sheet).findByRole('textbox', { name: 'Name' })).toHaveProperty(
+      'value',
+      fixtures.model.name,
+    );
+    expect(within(sheet).getByRole('textbox', { name: 'Purpose' })).toBeTruthy();
+    expect(await within(sheet).findByRole('heading', { name: 'Properties' })).toBeTruthy();
+  });
+});

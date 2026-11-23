@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { treePathQuery, uncancelled } from '../../api/queries.ts';
 import { ClassIcon } from '../../icons.tsx';
 import { useDraft } from '../../model/draft.ts';
+import { markdownQuery, savedPreview, savePreview } from '../../model/markdownPreview.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
 
@@ -159,16 +160,6 @@ export function TextValue({ label, value }: { label: string; value: string }) {
   );
 }
 
-const MARKDOWN_KEY = 'webarchi.properties.markdown';
-
-function savedPreview(): boolean {
-  try {
-    return window.localStorage.getItem(MARKDOWN_KEY) === 'preview';
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Documentation or purpose: the text, or its Markdown preview. Archi starts with the text
  * (`MARKDOWN_MODE` 0) and keeps the choice for every documentation control; so does this, per
@@ -195,21 +186,12 @@ export function Documentation({
   const [preview, setPreview] = useState(savedPreview);
   const { draft, change, commit, leave } = useDraft(text, version, onCommit);
   // markdown-it and DOMPurify load only when a preview is asked for.
-  const html = useQuery({
-    queryKey: ['markdown', draft],
-    queryFn: async () => (await import('../../markdown.ts')).renderMarkdown(draft),
-    enabled: preview,
-    staleTime: Infinity,
-  });
+  const html = useQuery(markdownQuery(draft, preview));
   const id = useId();
   const toggle = () => {
     const next = !preview;
     setPreview(next);
-    try {
-      window.localStorage.setItem(MARKDOWN_KEY, next ? 'preview' : 'text');
-    } catch {
-      // Without storage the choice holds for this panel only.
-    }
+    savePreview(next);
   };
   return (
     <Field label={label}>

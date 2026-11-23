@@ -13,6 +13,7 @@ import {
   Separator,
 } from 'react-aria-components';
 
+import { MenuIcon } from '../icons.tsx';
 import { cls } from './classes.ts';
 import { useCompact } from './compact.ts';
 
@@ -23,6 +24,8 @@ export interface MenuEntry {
   readonly disabled?: boolean;
   /** A line above the entry, as the classic shell's menus separate their groups. */
   readonly separated?: boolean;
+  /** The icon before the label: a class, or a specialization's image (`MenuIcon`). */
+  readonly icon?: string;
 }
 
 export function PointMenu({
@@ -57,7 +60,10 @@ export function PointMenu({
         ...(entry.separated === true
           ? [<Separator key={`${entry.id}-separator`} className={cls('menuSeparator')} />]
           : []),
-        <MenuItem key={entry.id} id={entry.id} className={cls('menuItem')}>
+        <MenuItem key={entry.id} id={entry.id} className={cls('menuItem')} textValue={entry.label}>
+          {entry.icon === undefined ? null : (
+            <MenuIcon icon={entry.icon} className={cls('listIcon')} />
+          )}
           {entry.label}
         </MenuItem>,
       ])}
