@@ -1444,6 +1444,7 @@ export const en = {
       pick: 'Connect from {{name}}',
       search: 'Find or name the target',
       dragHint: 'Drag ⊕ onto an object to connect it.',
+      none: 'No relationship is allowed from {{source}} to {{target}}.',
     },
     edit: {
       more: 'More actions',

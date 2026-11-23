@@ -1,7 +1,8 @@
 // The touch shell's connections (#172, touch-shell-plan §2.4), in the projects of a phone, a tablet,
 // and a PC with touch, on copies of Archisurance with a view of Client, Insurant, and Customer File:
 // `⊕` dragged onto another element asks for the relationship and then whether to reference the one
-// that exists; `⊕` tapped opens the picker of the targets that the rules allow, which adds a new
+// that exists; `⊕` dragged onto an empty spot or tapped opens the picker of the targets that the
+// rules allow, which adds a new
 // element with its relationship; a bendpoint is added and moved by its handles and deleted from
 // the menu;
 // `⊕` dragged onto a connection connects to it with a relationship that the rules allow there; and
@@ -175,11 +176,19 @@ test('connects two elements by ⊕, reusing their relationship, and adds a conne
     .poll(async () => (await connectionsOf(request)).map((each) => each.archimateRelationship))
     .toEqual([ASSIGNMENT]);
 
-  // `⊕` tapped opens the picker of what Client may connect to; a new role named there comes with
-  // its relationship, which the user chooses.
+  // `⊕` dragged onto an empty spot opens the picker of its targets there.
+  await tap(page, await middleOf(page, 'Client'));
+  const file = await boxOf(figure(page, VIEW, 'Customer File'));
+  await drag(page, await plusOf(page), { x: file.x + file.width + 100, y: file.y + 20 });
+  const picker = page.getByRole('dialog', { name: 'Connect from Client' });
+  await expect(picker).toBeVisible();
+  await picker.getByRole('button', { name: 'Close' }).tap();
+  await expect(picker).toBeHidden();
+
+  // `⊕` tapped opens the same picker; a new role named there comes with its relationship, which
+  // the user chooses.
   await tap(page, await middleOf(page, 'Client'));
   await tap(page, await plusOf(page));
-  const picker = page.getByRole('dialog', { name: 'Connect from Client' });
   await picker.getByRole('searchbox').fill('Agent');
   await picker.getByRole('button', { name: 'Show all types' }).tap();
   await picker.getByRole('button', { name: '"Agent" as Business Role', exact: true }).tap();

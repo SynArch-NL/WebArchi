@@ -114,7 +114,18 @@ export function ExistingChoice({
 }) {
   const { t } = useTranslation();
   return (
-    <ModalOverlay className={cls('overlay', 'sheetOverlay')} isOpen>
+    // Escape or a tap outside creates a new relationship, as the classic shell's question takes
+    // Escape as "New".
+    <ModalOverlay
+      className={cls('overlay', 'sheetOverlay')}
+      isOpen
+      isDismissable
+      onOpenChange={(open) => {
+        if (!open) {
+          onChoose(undefined);
+        }
+      }}
+    >
       <Modal className={cls('choiceSheet')}>
         <Dialog className={cls('pickerDialog')}>
           <Heading slot="title" className={cls('pickerTitle')}>

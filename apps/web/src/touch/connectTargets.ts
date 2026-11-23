@@ -32,6 +32,27 @@ export interface ConnectTargets {
   readonly optionsToNew: (elementType: string) => readonly RelationshipOption[];
 }
 
+/**
+ * The relationships between a source and an existing concept that `⊕` offers, forward first;
+ * none to the source itself, nor when one of the two is a relationship of the other.
+ */
+export function optionsBetween(
+  graph: RelationshipGraph,
+  source: ConceptRef,
+  target: ConceptRef,
+  allowed: AllowedInView,
+  matrix: RelationshipsMatrix,
+): RelationshipOption[] {
+  if (target.id === source.id || !isMagicConnectorTarget(graph, source, target)) {
+    return [];
+  }
+  const { forward, reverse } = magicConnectorTargetMenu(graph, source, target, allowed, matrix);
+  return [
+    ...forward.map((type) => ({ type, reverse: false })),
+    ...reverse.map((type) => ({ type, reverse: true })),
+  ];
+}
+
 /** What `⊕` offers from a source, under the rules that the app-api installed. */
 export function connectTargets(
   graph: RelationshipGraph,
@@ -48,16 +69,7 @@ export function connectTargets(
     ),
   );
   return {
-    optionsTo: (target) => {
-      if (target.id === source.id || !isMagicConnectorTarget(graph, source, target)) {
-        return [];
-      }
-      const { forward, reverse } = magicConnectorTargetMenu(graph, source, target, allowed, matrix);
-      return [
-        ...forward.map((type) => ({ type, reverse: false })),
-        ...reverse.map((type) => ({ type, reverse: true })),
-      ];
-    },
+    optionsTo: (target) => optionsBetween(graph, source, target, allowed, matrix),
     newTypes: new Set(fresh.keys()),
     optionsToNew: (elementType) => fresh.get(elementType) ?? [],
   };

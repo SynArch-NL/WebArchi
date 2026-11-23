@@ -37,6 +37,7 @@ import {
   magicConnectorTargetMenu,
   type ConceptType,
   type ConnectionType,
+  type ElementType,
   type RelationshipType,
   type RelationshipsMatrix,
 } from '@webarchi/core';
@@ -89,6 +90,36 @@ export interface ExistingQuestion {
   readonly target: string;
   /** The relationships of the type between them, with their labels. */
   readonly relationships: readonly { readonly id: string; readonly label: string }[];
+}
+
+/** A new element connected from a component, as `createConnectedElement` makes it. */
+export interface ConnectedElement {
+  readonly sourceId: string;
+  readonly containerId: string | undefined;
+  /** The top left corner of the new object, absolute. */
+  readonly at: Point;
+  readonly elementType: ElementType;
+  readonly relationshipType: RelationshipType;
+  /** The new element's name; without it, the specialization's or Archi's default name. */
+  readonly name?: string;
+  /** The new element's specialization, a profile of the model for its class. */
+  readonly profile?: string;
+}
+
+/**
+ * The label of a relationship as Archi's New Connection question lists it: its name or the default
+ * name of its class, with its specialization.
+ */
+export function relationshipLabel(relationship: {
+  readonly name: string;
+  readonly type: string;
+  readonly specialization?: { readonly name: string } | undefined;
+}): string {
+  const name = relationship.name === '' ? defaultName(relationship.type) : relationship.name;
+  return (
+    name +
+    (relationship.specialization === undefined ? '' : ` (${relationship.specialization.name})`)
+  );
 }
 
 /** An end of a connection moved to a component. */
@@ -175,23 +206,18 @@ export interface ConnectionEdits {
     drawn: { readonly sourceId: string; readonly targetId: string },
   ) => Promise<void>;
   /**
-   * The Magic Connector's menu from a component without drawing: the valid types forward and in
-   * reverse to a target that it takes, or else the menus of a new element, relationships first or,
-   * with `toggle`, elements first. Its items name their choice (`magicChoiceOf`). Nothing without
-   * the engine, the rules, or a concept at the source, or when the relationships cannot be read,
-   * which shows.
+   * A new element connected from a component, as the Magic Connector makes one ("Create
+   * Element"): the element, named or with its default name and with a specialization, its object
+   * at `at` in the container, and a relationship of the type from the source with its connection,
+   * as one edit, built on `scene`. The new object is selected once the view is read again, its name
+   * then edited in place with `editName`. Answers whether the edit was asked for: nothing is made
+   * without the class's top-level folder.
    */
-  readonly magicEntries: (
-    from: Pick<ConnectionDrawn, 'sourceId' | 'targetId' | 'toggle'>,
-  ) => Promise<readonly MenuEntry[] | undefined>;
-  /**
-   * Makes what a choice of the Magic Connector names, from a component: the relationship to the
-   * target, forward or in reverse, or a new element at `at` with its relationship and connection.
-   */
-  readonly magicChoose: (
-    drawn: Pick<ConnectionDrawn, 'sourceId' | 'targetId' | 'at'>,
-    choice: MagicChoice,
-  ) => Promise<void>;
+  readonly createConnectedElement: (
+    scene: Scene,
+    created: ConnectedElement,
+    editName: boolean,
+  ) => boolean;
   /**
    * What the Magic Connector does where it ended: its menu (`askChoice`) at the pointer, and what
    * the choice makes.
@@ -340,12 +366,13 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
           connectionType,
         ).map((each) => {
           const found = labels.get(each.id);
-          const name = found?.name ?? '';
           return {
             id: each.id,
-            label:
-              (name === '' ? defaultName(each.type) : name) +
-              (found?.specialization === undefined ? '' : ` (${found.specialization.name})`),
+            label: relationshipLabel({
+              name: found?.name ?? '',
+              type: each.type,
+              specialization: found?.specialization,
+            }),
           };
         });
       } catch (error: unknown) {
@@ -438,6 +465,57 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
             labels,
           );
   };
+  const createConnectedElement: ConnectionEdits['createConnectedElement'] = (
+    scene,
+    created,
+    editName,
+  ) => {
+    const folderType = defaultFolderType(created.elementType);
+    const folder = tree?.items.find(
+      (item) => item.kind === 'folder' && item.folderType === folderType,
+    );
+    if (folder === undefined) {
+      return false;
+    }
+    const ids = {
+      element: createArchiId(),
+      object: createArchiId(),
+      relationship: createArchiId(),
+      connection: createArchiId(),
+    };
+    const operation = magicElementOperation(
+      scene,
+      {
+        sourceId: created.sourceId,
+        containerId: created.containerId,
+        viewId,
+        at: created.at,
+        size: defaultSize(
+          'DiagramModelArchimateObject',
+          created.elementType,
+          newFigure(created.elementType),
+        ),
+        folder: folder.id,
+        elementType: created.elementType,
+        ...(created.name === undefined ? {} : { name: created.name }),
+        ...(created.profile === undefined ? {} : { profile: created.profile }),
+        relationshipType: created.relationshipType,
+        ids,
+      },
+      appearance,
+    );
+    if (operation === undefined) {
+      return false;
+    }
+    selectWhenRead([ids.object], editName);
+    void runEdit(t('editing.labels.createDiagramObject'), operation, {
+      redone: () => {
+        selectWhenRead([ids.object]);
+      },
+    });
+    return true;
+  };
+
   /**
    * What a choice of the Magic Connector makes in a scene: the connection to the target, or the
    * element with its relationship and connection, whose name is then edited in place.
@@ -461,48 +539,18 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     if (choice.kind !== 'element') {
       return;
     }
-    const folderType = defaultFolderType(choice.elementType);
-    const folder = tree?.items.find(
-      (item) => item.kind === 'folder' && item.folderType === folderType,
-    );
-    if (folder === undefined) {
-      return;
-    }
-    const ids = {
-      element: createArchiId(),
-      object: createArchiId(),
-      relationship: createArchiId(),
-      connection: createArchiId(),
-    };
-    const operation = magicElementOperation(
+    // Archi selects the new element and edits its name (EDIT_NAME_ON_NEW_OBJECT).
+    createConnectedElement(
       scene,
       {
         sourceId: drawn.sourceId,
         containerId: magicContainerAt(scene, drawn.at),
-        viewId,
         at: drawn.at,
-        size: defaultSize(
-          'DiagramModelArchimateObject',
-          choice.elementType,
-          newFigure(choice.elementType),
-        ),
-        folder: folder.id,
         elementType: choice.elementType,
         relationshipType: choice.relationshipType,
-        ids,
       },
-      appearance,
+      choice.elementType !== 'Junction',
     );
-    if (operation === undefined) {
-      return;
-    }
-    // Archi selects the new element and edits its name (EDIT_NAME_ON_NEW_OBJECT).
-    selectWhenRead([ids.object], choice.elementType !== 'Junction');
-    void runEdit(t('editing.labels.createDiagramObject'), operation, {
-      redone: () => {
-        selectWhenRead([ids.object]);
-      },
-    });
   };
 
   /**
@@ -539,40 +587,6 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       return;
     }
     await magicChosenIn(scene, drawn, choice);
-  };
-
-  /** The Magic Connector's menu from a component, without drawing. */
-  const magicEntries = async (
-    from: Pick<ConnectionDrawn, 'sourceId' | 'targetId' | 'toggle'>,
-  ): Promise<readonly MenuEntry[] | undefined> => {
-    const current = diagram.current;
-    if (current === undefined || matrix === undefined) {
-      return undefined;
-    }
-    const ends = magicEndsIn(current.scene(), from);
-    if (ends === undefined) {
-      return undefined;
-    }
-    let relations: Awaited<ReturnType<typeof readRelations>>;
-    try {
-      relations = await readRelations([ends.source.id, ends.target?.id]);
-    } catch (error: unknown) {
-      editing.report(t('editing.labels.createDiagramObject'), error);
-      return undefined;
-    }
-    return magicMenuOf(matrix, relations, ends, from);
-  };
-
-  /** What a choice of the Magic Connector makes, in the scene that the view shows now. */
-  const magicChoose = async (
-    drawn: Pick<ConnectionDrawn, 'sourceId' | 'targetId' | 'at'>,
-    choice: MagicChoice,
-  ) => {
-    const current = diagram.current;
-    if (current === undefined) {
-      return;
-    }
-    await magicChosenIn(current.scene(), drawn, choice);
   };
 
   /** The type of a connection for the rules: its relationship's, or a plain connection. */
@@ -761,8 +775,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     readRelationsOf,
     connectRules,
     writeConnection,
-    magicEntries,
-    magicChoose,
+    createConnectedElement,
     magicAt,
     reconnectAllowed,
     reconnectAt,

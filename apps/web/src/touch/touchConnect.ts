@@ -5,12 +5,16 @@
 //   and the types of new elements that the rules allow from the source (`connectTargets.ts`). The
 //   new element goes beside the source, and an element of the model that the view does not show
 //   comes there with its object.
-// - A drag of `⊕` onto an object or connection in the view asks for the relationship only. A drag
-//   onto an empty spot opens the picker there, which places the target at that spot.
+// - A drag of `⊕` onto an object or connection in the view asks for the relationship only; it shows
+//   as allowed only where a relationship is valid. A drag onto an empty spot, or onto a group or a
+//   note, which the Magic Connector takes as empty space, opens the picker there, which places the
+//   target at that spot, in the group under it.
 // - Then the valid relationships appear, forward and in reverse with the Magic Connector's phrases;
 //   one is not asked. A relationship of the chosen type between the two that exists already brings
 //   Archi's New Connection question: reference it, or create a new one.
 // - From a note or a group, `⊕` draws a plain connection to what it is dragged onto.
+// - The targets of a connection's `⊕` leave out its own ends, of which it is a relationship. When
+//   no relationship turns out valid once both ends are read, a message says so.
 // The rules, the connections, and the questions' data are the classic shell's
 // (`views/connectionEdits.ts`, `@webarchi/editing`'s Magic Connector); a new element named in the
 // picker is not edited in place, as with the picker of T3.
@@ -18,6 +22,7 @@
 import type { Relation, TreeResponse } from '@webarchi/app-api-client';
 import {
   createArchiId,
+  createRelationshipGraph,
   defaultFolderType,
   defaultName,
   existingRelationshipsOfType,
@@ -27,30 +32,35 @@ import {
   type ConceptRef,
   type ConceptType,
   type ElementType,
+  type RelationshipGraph,
+  type RelationshipRef,
+  type RelationshipType,
   type RelationshipsMatrix,
 } from '@webarchi/core';
 import type { ConnectHandleGesture, ConnectRules, Diagram } from '@webarchi/diagram';
-import {
-  conceptIn,
-  graphOf,
-  magicElementOperation,
-  magicExistingOperation,
-} from '@webarchi/editing';
-import { defaultSize, type Point, type Scene } from '@webarchi/notation';
+import { conceptIn, magicExistingOperation, relationshipsOf } from '@webarchi/editing';
+import { defaultSize, type Bounds, type Point, type Scene } from '@webarchi/notation';
 import type { TFunction } from 'i18next';
 import { useRef, useState, type RefObject } from 'react';
 
 import type { Editing } from '../editing/EditingContext.tsx';
-import type { ConnectionEdits } from '../views/connectionEdits.ts';
+import { relationshipLabel, type ConnectionEdits } from '../views/connectionEdits.ts';
 import { magicContainerAt } from '../views/magicConnector.ts';
 import type { ViewEdits } from '../views/viewEdits.ts';
 import type { ConnectMode } from './AddPicker.tsx';
 import type { ConnectQuestions } from './connectQuestions.tsx';
-import { connectTargets, type ConnectTargets, type RelationshipOption } from './connectTargets.ts';
+import {
+  connectTargets,
+  optionsBetween,
+  type ConnectTargets,
+  type RelationshipOption,
+} from './connectTargets.ts';
 import type { NewEntry } from './newEntries.ts';
 
 /** How far, in units of the model, beside its source a new target goes. */
 const BESIDE = 60;
+/** The size of a new target's object, to keep it inside its container. */
+const NEW_SIZE = { width: 120, height: 55 };
 
 /** The picker of `⊕` while it is open: its mode, and where its target goes. */
 export interface ConnectPicking {
@@ -102,22 +112,73 @@ export interface TouchConnect {
   readonly chooseNew: (entry: NewEntry, name: string) => boolean;
 }
 
-/** The labels of the relationships that a concept's relations hold, as the classic shell names them. */
+/** The labels of the relationships that concepts' relations hold, as the classic shell names them. */
 function relationshipLabels(relations: readonly (readonly Relation[])[]): Map<string, string> {
-  const labels = new Map<string, string>();
-  for (const items of relations) {
-    for (const { relationship } of items) {
-      const name = relationship.name === '' ? defaultName(relationship.type) : relationship.name;
-      labels.set(
-        relationship.id,
-        name +
-          (relationship.specialization === undefined
-            ? ''
-            : ` (${relationship.specialization.name})`),
-      );
+  return new Map(
+    relations.flatMap((items) =>
+      items.map(({ relationship }) => [relationship.id, relationshipLabel(relationship)] as const),
+    ),
+  );
+}
+
+/**
+ * The relationships around concepts, with the relationship of a connection that is the source:
+ * the relations of a relationship do not hold the relationship itself, which ties it to its ends.
+ */
+export function graphWith(
+  relations: readonly (readonly Relation[])[],
+  scene: Scene,
+  sourceId: string,
+): RelationshipGraph {
+  const known = relationshipsOf(relations);
+  const connection = scene.connections.find((each) => each.id === sourceId);
+  const own = connection === undefined ? undefined : conceptIn(scene, sourceId);
+  const from = connection === undefined ? undefined : conceptIn(scene, connection.sourceId);
+  const to = connection === undefined ? undefined : conceptIn(scene, connection.targetId);
+  const self: RelationshipRef[] =
+    own === undefined || from === undefined || to === undefined
+      ? []
+      : [{ id: own.id, type: own.type as RelationshipType, source: from, target: to }];
+  return createRelationshipGraph([...known, ...self]);
+}
+
+/** Whether bounds lie wholly inside other bounds. */
+const inside = (inner: Bounds, outer: Bounds) =>
+  inner.x >= outer.x &&
+  inner.y >= outer.y &&
+  inner.x + inner.width <= outer.x + outer.width &&
+  inner.y + inner.height <= outer.y + outer.height;
+
+/**
+ * Where a new target of `⊕` goes beside its source: right of an object, in the first container up
+ * from the object's own that holds it whole, or the view; or beside the middle of a connection's
+ * middle segment, in the view.
+ */
+export function besideOf(
+  scene: Scene,
+  sourceId: string,
+): { readonly at: Point; readonly containerId: string | undefined } {
+  /** The first container from `id` up whose bounds hold a new object at a point; the view at last. */
+  const holding = (id: string | undefined, at: Point): string | undefined => {
+    const container = scene.objects.find((each) => each.id === id);
+    if (container === undefined) {
+      return undefined;
     }
+    return inside({ ...at, ...NEW_SIZE }, container.bounds)
+      ? container.id
+      : holding(container.parentId, at);
+  };
+  const object = scene.objects.find((each) => each.id === sourceId);
+  if (object !== undefined) {
+    const at = { x: object.bounds.x + object.bounds.width + BESIDE, y: object.bounds.y };
+    return { at, containerId: holding(object.parentId, at) };
   }
-  return labels;
+  const points = scene.connections.find((each) => each.id === sourceId)?.points ?? [];
+  const after = points[Math.floor(points.length / 2)] ?? { x: 0, y: 0 };
+  const before = points[Math.floor(points.length / 2) - 1] ?? after;
+  const middle =
+    points.length % 2 === 0 ? { x: (before.x + after.x) / 2, y: (before.y + after.y) / 2 } : after;
+  return { at: { x: middle.x + BESIDE, y: middle.y + BESIDE }, containerId: undefined };
 }
 
 export function useTouchConnect(input: TouchConnectInput): TouchConnect {
@@ -146,25 +207,35 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     },
     canConnect: (sourceId, targetId) => {
       const scene = sceneNow();
-      const { connections: now } = latest.current;
-      const concepts =
-        scene !== undefined &&
-        conceptIn(scene, sourceId) !== undefined &&
-        conceptIn(scene, targetId) !== undefined;
-      return concepts
-        ? now.connectRules({ kind: 'magic' }).canConnect(sourceId, targetId)
-        : now
-            .connectRules({ kind: 'connection', connectionType: PLAIN_CONNECTION })
-            .canConnect(sourceId, targetId);
-    },
-    // A concept's `⊕` dropped on an empty spot opens the picker there.
-    get endsAnywhere() {
-      return true;
+      const { connections: now, edits: shown, matrix: rules } = latest.current;
+      const source = scene === undefined ? undefined : conceptIn(scene, sourceId);
+      if (scene === undefined || source === undefined) {
+        return now
+          .connectRules({ kind: 'connection', connectionType: PLAIN_CONNECTION })
+          .canConnect(sourceId, targetId);
+      }
+      // A concept's `⊕` takes a group or a note as empty space, and a concept only where a
+      // relationship is valid with what the rules know so far.
+      const target = conceptIn(scene, targetId);
+      if (target === undefined || rules === undefined) {
+        return false;
+      }
+      return (
+        now.connectRules({ kind: 'magic' }).canConnect(sourceId, targetId) &&
+        optionsBetween(
+          shown.knownRelations([source.id, target.id]),
+          source,
+          target,
+          allowedIn(),
+          rules,
+        ).length > 0
+      );
     },
   };
 
   /** The relationship that the user chooses between two concepts, after their relations are read. */
   const relationshipBetween = async (
+    sourceId: string,
     source: ConceptRef,
     target: ConceptRef,
     targetName?: string,
@@ -185,9 +256,16 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       editing.report(t('editing.labels.createConnection'), error);
       return undefined;
     }
-    const options = connectTargets(graphOf(relations), source, allowedIn(), matrix).optionsTo(
-      target,
-    );
+    const scene = sceneNow();
+    const graph =
+      scene === undefined ? createRelationshipGraph([]) : graphWith(relations, scene, sourceId);
+    const options = optionsBetween(graph, source, target, allowedIn(), matrix);
+    if (options.length === 0) {
+      editing.notice(
+        t('touch.connect.none', { source: nameOf(source), target: nameOf(target, targetName) }),
+      );
+      return undefined;
+    }
     const option = await questions.askRelationship(
       nameOf(source),
       nameOf(target, targetName),
@@ -208,7 +286,7 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       await connections.writeConnection(PLAIN_CONNECTION, undefined, { sourceId, targetId });
       return;
     }
-    const chosen = await relationshipBetween(source, target);
+    const chosen = await relationshipBetween(sourceId, source, target);
     if (chosen === undefined) {
       return;
     }
@@ -243,21 +321,13 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       editing.report(t('editing.labels.createConnection'), error);
       return;
     }
-    const targets = connectTargets(graphOf(relations), source, allowedIn(), matrix);
-    const beside = (): { at: Point; containerId: string | undefined } => {
-      const object = scene.objects.find((each) => each.id === sourceId);
-      if (object !== undefined) {
-        return {
-          at: { x: object.bounds.x + object.bounds.width + BESIDE, y: object.bounds.y },
-          containerId: object.parentId,
-        };
-      }
-      // Beside the middle of a connection.
-      const points = scene.connections.find((each) => each.id === sourceId)?.points ?? [];
-      const middle = points[Math.floor(points.length / 2)] ?? { x: 0, y: 0 };
-      return { at: { x: middle.x + BESIDE, y: middle.y + BESIDE }, containerId: undefined };
-    };
-    const { at, containerId } = place ?? beside();
+    const targets = connectTargets(
+      graphWith(relations, scene, sourceId),
+      source,
+      allowedIn(),
+      matrix,
+    );
+    const { at, containerId } = place ?? besideOf(scene, sourceId);
     setPicking({
       mode: {
         from: nameOf(source),
@@ -282,17 +352,25 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       void pickAt(handled.sourceId, undefined, undefined);
       return;
     }
-    if (!handled.allowed) {
+    const scene = sceneNow();
+    if (scene === undefined) {
       return;
     }
-    if (handled.targetId !== undefined) {
+    if (conceptIn(scene, handled.sourceId) === undefined) {
+      // A note's or a group's plain connection, where the rules allow it.
+      if (handled.allowed && handled.targetId !== undefined) {
+        void connectShown(handled.sourceId, handled.targetId);
+      }
+      return;
+    }
+    const target = handled.targetId === undefined ? undefined : conceptIn(scene, handled.targetId);
+    if (handled.targetId !== undefined && target !== undefined) {
+      // A concept: its relationship, or a message when none is valid.
       void connectShown(handled.sourceId, handled.targetId);
       return;
     }
-    const scene = sceneNow();
-    if (scene === undefined || conceptIn(scene, handled.sourceId) === undefined) {
-      return;
-    }
+    // An empty spot, a group, or a note: the picker there, the engine says `allowed` only of a
+    // component that takes the connection.
     void pickAt(
       handled.sourceId,
       { at: handled.at, containerId: magicContainerAt(scene, handled.at) },
@@ -308,7 +386,12 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
     }
     void (async () => {
       const target: ConceptRef = { id: element.id, type: element.type as ConceptType };
-      const chosen = await relationshipBetween(opened.source, target, element.name);
+      const chosen = await relationshipBetween(
+        opened.sourceId,
+        opened.source,
+        target,
+        element.name,
+      );
       const scene = sceneNow();
       if (chosen === undefined || scene === undefined) {
         return;
@@ -331,7 +414,12 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       const from = option.reverse ? target : opened.source;
       const to = option.reverse ? opened.source : target;
       const labels = relationshipLabels(relations);
-      const existing = existingRelationshipsOfType(graphOf(relations), from, to, option.type);
+      const existing = existingRelationshipsOfType(
+        graphWith(relations, sceneNow() ?? scene, opened.sourceId),
+        from,
+        to,
+        option.type,
+      );
       const referenced =
         existing.length === 0
           ? undefined
@@ -387,11 +475,10 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       return false;
     }
     const options = opened.targets.optionsToNew(entry.elementType);
-    const folderType = defaultFolderType(entry.elementType);
-    const folder = tree?.items.find(
-      (item) => item.kind === 'folder' && item.folderType === folderType,
+    const hasFolder = tree?.items.some(
+      (item) => item.kind === 'folder' && item.folderType === defaultFolderType(entry.elementType),
     );
-    if (options.length === 0 || folder === undefined) {
+    if (options.length === 0 || hasFolder !== true) {
       editing.notice(t('touch.add.notCreated'));
       return false;
     }
@@ -405,44 +492,21 @@ export function useTouchConnect(input: TouchConnectInput): TouchConnect {
       if (option === undefined || scene === undefined) {
         return;
       }
-      const ids = {
-        element: createArchiId(),
-        object: createArchiId(),
-        relationship: createArchiId(),
-        connection: createArchiId(),
-      };
-      const operation = magicElementOperation(
+      // Archi edits the name of a new element at once (EDIT_NAME_ON_NEW_OBJECT), unless the picker
+      // named it, or it is a junction.
+      connections.createConnectedElement(
         scene,
         {
           sourceId: opened.sourceId,
           containerId: opened.containerId,
-          viewId,
           at: opened.at,
-          size: defaultSize(
-            'DiagramModelArchimateObject',
-            entry.elementType,
-            edits.newFigure(entry.elementType),
-          ),
-          folder: folder.id,
           elementType: entry.elementType as ElementType,
+          relationshipType: option.type,
           ...(name === '' ? {} : { name }),
           ...(entry.profile === undefined ? {} : { profile: entry.profile.id }),
-          relationshipType: option.type,
-          ids,
         },
-        edits.appearance,
+        name === '' && entry.elementType !== 'Junction',
       );
-      if (operation === undefined) {
-        return;
-      }
-      // Archi edits the name of a new element at once (EDIT_NAME_ON_NEW_OBJECT), unless the picker
-      // named it, or it is a junction.
-      edits.selectWhenRead([ids.object], name === '' && entry.elementType !== 'Junction');
-      void edits.runEdit(t('editing.labels.createDiagramObject'), operation, {
-        redone: () => {
-          edits.selectWhenRead([ids.object]);
-        },
-      });
     })();
     return true;
   };
