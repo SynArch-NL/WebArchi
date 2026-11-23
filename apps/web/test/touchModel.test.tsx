@@ -333,6 +333,182 @@ describe('the sheets of the search, after the review of #189', () => {
   });
 });
 
+describe('created and copied objects in the touch shell', () => {
+  /** A concept that the fixtures do not hold, as the app-api reads a new one or a copy. */
+  const conceptOf = (id: string, name: string) => ({
+    id,
+    kind: 'element',
+    type: 'BusinessActor',
+    name,
+    label: name,
+    documentation: '',
+    folderId: 'fa63373b',
+    properties: [],
+    specializations: [],
+    version: `v-${id}`,
+  });
+
+  /** Reads of concepts and folders that the fixtures do not hold, answered from `known`. */
+  function answerNew(known: Map<string, unknown>) {
+    server.use(
+      http.get('*/api/models/:modelId/concepts/:conceptId', ({ params }) => {
+        const id = String(params.conceptId);
+        if (id in fixtures.concepts) {
+          return undefined;
+        }
+        const found = known.get(id);
+        return found === undefined
+          ? HttpResponse.json({ code: 'ObjectNotFound', message: 'gone' }, { status: 404 })
+          : HttpResponse.json(found);
+      }),
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', ({ params }) =>
+        String(params.conceptId) in fixtures.concepts
+          ? undefined
+          : HttpResponse.json({ items: [] }),
+      ),
+      http.get('*/api/models/:modelId/concepts/:conceptId/views', ({ params }) =>
+        String(params.conceptId) in fixtures.concepts
+          ? undefined
+          : HttpResponse.json({ items: [] }),
+      ),
+      http.get('*/api/models/:modelId/tree/:folderId', ({ params }) => {
+        const found = known.get(String(params.folderId));
+        return found === undefined ? undefined : HttpResponse.json(found);
+      }),
+      http.get('*/api/models/:modelId/tree/:folderId/label-preview', () =>
+        HttpResponse.json({ text: null }),
+      ),
+    );
+  }
+
+  it('opens the sheet of each new object, also when its creates overlap', async () => {
+    const known = new Map<string, unknown>();
+    answerNew(known);
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        const operation = body.operation as { type: string; id: string };
+        if (operation.type === 'createFolder') {
+          // The folder's answer comes after the element was asked for.
+          await released;
+          known.set(operation.id, {
+            ...fixtures.folders.fa63373b,
+            folder: {
+              ...fixtures.folders.fa63373b?.folder,
+              id: operation.id,
+              name: 'New Folder',
+              label: 'New Folder',
+            },
+            items: [],
+          });
+        } else {
+          known.set(operation.id, conceptOf(operation.id, 'Business Actor'));
+        }
+        return HttpResponse.json({
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [
+            {
+              target: {
+                kind: operation.type === 'createFolder' ? 'folder' : 'concept',
+                id: operation.id,
+              },
+              version: `v-${operation.id}`,
+            },
+          ],
+          inverse: { type: 'delete', targets: [] },
+        });
+      }),
+    );
+    const search = await openSearch();
+    fireEvent.click(within(search).getByRole('button', { name: 'Browse' }));
+    fireEvent.click(await within(search).findByRole('button', { name: 'Business' }));
+    fireEvent.click(await within(search).findByRole('button', { name: 'New' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Folder' }));
+    fireEvent.click(within(search).getByRole('button', { name: 'New' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Business Actor' }));
+    release();
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    // Each answer opens its own object's sheet; the element's came last.
+    const sheet = await screen.findByRole('dialog', { name: /^Business Actor/ });
+    expect(await within(sheet).findByRole('textbox', { name: 'Name' })).toHaveProperty(
+      'value',
+      'Business Actor',
+    );
+  });
+
+  it('shows a copy in place of its original, closes it when undone, and not again on a redo', async () => {
+    const known = new Map<string, unknown>();
+    answerNew(known);
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        const operation = body.operation as {
+          type: string;
+          targets?: { id: string; target?: { id: string } }[];
+        };
+        const copies = (operation.targets ?? []).map((each) => each.id);
+        if (operation.type === 'duplicate') {
+          for (const id of copies) {
+            known.set(id, conceptOf(id, 'Client (copy)'));
+          }
+        } else if (operation.type === 'delete') {
+          for (const each of operation.targets ?? []) {
+            known.delete(each.target?.id ?? '');
+          }
+        }
+        return HttpResponse.json({
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [],
+          // The copies' delete undoes the duplicate, and a duplicate of the same copies redoes it.
+          inverse:
+            operation.type === 'duplicate'
+              ? {
+                  type: 'delete',
+                  targets: copies.map((id) => ({ target: { kind: 'concept', id }, expected: '' })),
+                }
+              : (sent.find((each) => each.operation.type === 'duplicate')?.operation ?? {
+                  type: 'delete',
+                  targets: [],
+                }),
+        });
+      }),
+    );
+    const sheet = await clientSheet();
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Duplicate' }));
+    const copy = await screen.findByRole('dialog', { name: /^Client \(copy\)/ });
+    // Undone, the copy leaves the model, and its sheet closes.
+    fireEvent.keyDown(copy, { key: 'z', ctrlKey: true });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /^Client \(copy\)/ })).toBeNull();
+    });
+    // Redone, the copy is made again, but no sheet shows it: none of its original shows.
+    fireEvent.keyDown(document.body, { key: 'y', ctrlKey: true });
+    await waitFor(() => {
+      expect(sent.filter((each) => each.operation.type === 'duplicate')).toHaveLength(2);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole('dialog', { name: /^Client \(copy\)/ })).toBeNull();
+  });
+});
+
 describe('Browse in the touch shell', () => {
   it("creates an element in a folder, and shows a folder's sheet", async () => {
     const sent = recordOperations();

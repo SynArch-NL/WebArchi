@@ -52,7 +52,10 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   /** The search over the model (`🔍`), the object it chose, and an element to add to the view. */
   const [searching, setSearching] = useState(false);
   const [object, setObject] = useState<ModelObject | undefined>(undefined);
-  const [adding, setAdding] = useState<ModelObject | undefined>(undefined);
+  /** An element to add to a view, with the view it was asked for, which alone adds it. */
+  const [adding, setAdding] = useState<
+    { readonly object: ModelObject; readonly viewId: string } | undefined
+  >(undefined);
   /** The picker of `New Element`, which creates without a view. */
   const [creating, setCreating] = useState(false);
   /**
@@ -61,8 +64,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
    * bottom below 1024 pixels, or keeps beside its panel from them (#186).
    */
   const [detailsOpen, setDetailsOpen] = useState(false);
-  // Another view starts with the sheet folded, as it did when the view kept it, and an element
-  // asked to be added to the view before is no longer added.
+  // Another view starts with the sheet folded, as it did when the view kept it. A request to add an
+  // element ends with its view, which alone takes it.
   useEffect(() => {
     setDetailsOpen(false);
     setAdding(undefined);
@@ -274,7 +277,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             viewId={viewId}
             canEdit={canEdit}
             detailsOpen={detailsOpen}
-            adding={adding}
+            adding={adding?.viewId === viewId ? adding.object : undefined}
             onAdded={() => {
               setAdding(undefined);
             }}
@@ -358,6 +361,11 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         onClose={() => {
           setObject(undefined);
         }}
+        onGone={(gone) => {
+          if (shownObject.current?.id === gone.id) {
+            setObject(undefined);
+          }
+        }}
         onChoose={setObject}
         onCopied={(original, copy) => {
           // A redo makes the copy again too; it shows only in place of its original's sheet.
@@ -368,7 +376,9 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         onAddToView={(chosen) => {
           setObject(undefined);
           setSearching(false);
-          setAdding(chosen);
+          if (viewId !== undefined) {
+            setAdding({ object: chosen, viewId });
+          }
         }}
         onOpenView={(chosen) => {
           setObject(undefined);

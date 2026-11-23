@@ -11,7 +11,8 @@
 
 import { useQuery } from '@tanstack/react-query';
 import type { TreeNode } from '@webarchi/app-api-client';
-import { useState } from 'react';
+import { AppApiError } from '@webarchi/app-api-client';
+import { useEffect, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
@@ -53,6 +54,8 @@ interface SheetActions {
   /** Whether a view is open, to which an element can be added. */
   readonly viewOpen: boolean;
   readonly onClose: () => void;
+  /** Closes the sheet of an object that left the model, if it still shows. */
+  readonly onGone: (object: ModelObject) => void;
   /** Shows the sheet of another object, such as a relation. */
   readonly onChoose: (object: ModelObject) => void;
   /** A copy made by Duplicate, to show in place of its original's sheet. */
@@ -101,6 +104,7 @@ function SheetContent({
   canEdit,
   viewOpen,
   onClose,
+  onGone,
   onChoose,
   onCopied,
   onAddToView,
@@ -132,13 +136,22 @@ function SheetContent({
     },
   });
   const item = itemOf(object);
+  const read = useObjectRead(modelId, object);
+  // An object that left the model closes its sheet.
+  useEffect(() => {
+    if (read.gone) {
+      onGone(object);
+    }
+    // Once, when the read says so.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [read.gone]);
 
   return (
     <>
       <div className={cls('pickerHead')}>
         <ClassIcon type={object.type} className={cls('sheetIcon')} />
         <Heading slot="title" className={cls('pickerTitle')}>
-          <Title modelId={modelId} object={object} />
+          {read.title}
         </Heading>
         <button
           type="button"
@@ -210,7 +223,9 @@ function SheetContent({
             type="button"
             className={cls('action')}
             onClick={() => {
-              remove.start([item], onClose);
+              remove.start([item], () => {
+                onGone(object);
+              });
             }}
           >
             {t('touch.edit.deleteFromModel')}
@@ -242,10 +257,15 @@ function SheetContent({
 }
 
 /**
- * The object's title as its details read it, so that a rename shows in it, or as it was chosen
- * until they are read; the reads are those of the details, so the title asks for nothing more.
+ * The object as its details read it: its title, so that a rename shows in it, or the one it was
+ * chosen with until it is read; and whether it left the model, as an undo of its creation or a
+ * delete by someone else makes it go. The reads are those of the details, which ask for nothing
+ * more.
  */
-function Title({ modelId, object }: { modelId: string; object: ModelObject }) {
+function useObjectRead(
+  modelId: string,
+  object: ModelObject,
+): { readonly title: string; readonly gone: boolean } {
   const concept = useQuery({
     ...conceptQuery(modelId, object.id),
     enabled: object.kind === 'element' || object.kind === 'relationship',
@@ -256,17 +276,27 @@ function Title({ modelId, object }: { modelId: string; object: ModelObject }) {
   });
   const view = useQuery({ ...viewQuery(modelId, object.id), enabled: object.kind === 'view' });
   const model = useModel(modelId);
+  const missing = (error: Error | null) => error instanceof AppApiError && error.status === 404;
   switch (object.kind) {
     case 'model':
-      return model.data?.name ?? object.label;
+      return { title: model.data?.name ?? object.label, gone: false };
     case 'folder':
-      return folder.data?.folder.label ?? object.label;
+      return {
+        title: folder.data?.folder.label ?? object.label,
+        gone: missing(folder.error),
+      };
     case 'view': {
       const name = view.data?.view.name;
-      return typeof name === 'string' && name !== '' ? name : object.label;
+      return {
+        title: typeof name === 'string' && name !== '' ? name : object.label,
+        gone: missing(view.error),
+      };
     }
     default:
-      return concept.data === undefined ? object.label : conceptTitle(concept.data);
+      return {
+        title: concept.data === undefined ? object.label : conceptTitle(concept.data),
+        gone: missing(concept.error),
+      };
   }
 }
 

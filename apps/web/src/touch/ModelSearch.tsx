@@ -13,7 +13,7 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 import type { SearchNode, SearchResponse, TreeNode } from '@webarchi/app-api-client';
-import { compareLabels, defaultName, isRelationshipType } from '@webarchi/core';
+import { compareLabels, isRelationshipType } from '@webarchi/core';
 import {
   isFiltering,
   NO_FILTER,
@@ -349,7 +349,8 @@ function SearchPane({
                       <span className={cls('rowText')}>{match.text}</span>
                       <span className={cls('rowAside')}>
                         {match.specialization?.name ??
-                          (folder === undefined ? defaultName(match.type) : folders.get(folder))}
+                          // A top-level folder is in the model itself.
+                          (folder === undefined ? t('touch.browse.model') : folders.get(folder))}
                       </span>
                     </button>
                   </li>
