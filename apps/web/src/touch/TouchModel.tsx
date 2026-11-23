@@ -48,9 +48,10 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       rememberView(modelId, viewId);
     }
   }, [modelId, viewId, handover]);
-  // Without a view, and without one coming from a switch, the picker opens.
+  // Without a view, and without one still coming from a switch, the picker opens: at the start,
+  // and when the view left the model.
   useEffect(() => {
-    if (viewId === undefined && handover?.viewId === undefined) {
+    if (viewId === undefined && (handover?.viewId === undefined || applied.current)) {
       setPicking(true);
     }
   }, [viewId, handover]);

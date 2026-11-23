@@ -170,6 +170,24 @@ describe('the touch shell', () => {
     ).toBeTruthy();
   });
 
+  it('leaves a view that another user deleted, with a message and the picker', async () => {
+    const { client } = showTouch(`#/models/${MODEL}/views/${LAYERED}`);
+    await waitFor(() => {
+      expect(document.querySelector(`[data-view="${LAYERED}"] > svg`)).not.toBeNull();
+    });
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId', () =>
+        refused(404, 'ViewNotFound', 'No view 4056'),
+      ),
+    );
+    await client.refetchQueries({ queryKey: ['models', MODEL, 'views', LAYERED], exact: true });
+    await waitFor(() => {
+      expect(window.location.hash).toBe(`#/models/${MODEL}`);
+    });
+    expect(await screen.findByText('The view no longer exists.')).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Views' })).toBeTruthy();
+  });
+
   it('sends the user back to the library when the access to the open model is lost', async () => {
     const { client } = showTouch(`#/models/${MODEL}/views/${LAYERED}`);
     expect(

@@ -1406,6 +1406,7 @@ export const en = {
       label: 'View {{name}}',
       loading: 'Reading the view…',
       failed: 'The view could not be read: {{message}}',
+      gone: 'The view no longer exists.',
       fit: 'Fit',
       opening: 'Opening the model…',
       modelFailed: 'The model could not be opened: {{message}}',

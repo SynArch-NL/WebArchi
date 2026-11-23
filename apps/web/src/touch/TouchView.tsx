@@ -6,9 +6,13 @@
 //
 // The details sheet beside it reads what is selected (`DetailsSheet.tsx`).
 
+import { AppApiError } from '@webarchi/app-api-client';
 import { mountDiagram, type Diagram } from '@webarchi/diagram';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { useEditing } from '../editing/EditingContext.tsx';
+import { navigate } from '../routing.ts';
 
 import { timed, useViewScene } from '../views/viewScene.ts';
 import { DetailsSheet } from './DetailsSheet.tsx';
@@ -84,6 +88,19 @@ export function TouchView({
       current.reveal(first);
     }
   }, [selection, scene]);
+
+  // A view that left the model, as another user's deletion that the event stream told of, is
+  // left with a message, and the picker opens, as the classic shell closes its tab.
+  const editing = useEditing();
+  const gone = content.error instanceof AppApiError && content.error.status === 404;
+  useEffect(() => {
+    if (gone) {
+      editing.notice(t('touch.view.gone'));
+      navigate({ screen: 'workbench', modelId });
+    }
+    // Once, when the read says so; the notice and the route need nothing else.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gone]);
 
   const name = typeof content.data?.view.name === 'string' ? content.data.view.name : '';
   return (
