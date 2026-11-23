@@ -19,9 +19,9 @@ Documentation only, on the branch `docs/83-touch-shell-plan` from `main` at `479
     - the two shells in one web app on the web's origin, with the switch and what it keeps;
     - the gestures in the diagram engine;
     - the framework, accessibility, the deviations from Archi, and the tests and measurements;
-  - eleven worksets (T1 to T11) as issues #169 to #179 of the new milestone "Iteration 23" (section 3);
+  - eleven issues (T1 to T11, #169 to #179) of the new milestone "Iteration 23", one pull request each (section 3);
   - their order and what stays green;
-  - thirteen decisions, eight of the user and five of the agent;
+  - thirteen decisions: six of the user, two of the agent approved by the user, and five of the agent;
   - the risks, the documents that change with the iteration, and what is out of scope.
 - **New `docs/adr/0020-touch-shell.md`:** the origin (the web's own, both shells in the one web app), the framework (React with React Aria Components, the gestures in `packages/diagram`), and the place in the plan (the next iteration, numbered 23), with the options weighed and the consequences.
 - **`docs/adr/README.md`:** ADR-0020 in the first table; the row "A second shell" points to it; a row for the plan's decisions 1 to 13.
@@ -45,6 +45,6 @@ None ported. The plan's section 2.12 records the touch shell's deviations from A
 
 ## Limitations and follow-up
 
-- The worksets are issues #169 to #179. #73 and #74 of the performance plan run beside the iteration; T11's measurement needs both.
+- The iteration's issues are #169 to #179. #73 and #74 of the performance plan run beside the iteration; T11's measurement needs both.
 - The gestures' thresholds and the widths are the agent's first choices; the slices of T1 and T2 may tune them.
 - The list of section 2.7 follows the classic shell on `main` at `479a452`. A function that the classic shell gains during the iteration is added to the list by its pull request.

@@ -1,11 +1,11 @@
 # The touch shell: plan for iteration 23
 
-Written on 2026-11-22, on `main` at `479a452`, for issue [#83](https://github.com/SynArch-NL/WebArchi/issues/83). Nothing is built yet. The user set the shell's purpose and answered the open questions on 2026-11-22, chose the next iteration for it, left the framework to the agent, and approved the agent's advice on the origin and the framework the same day (section 5, recorded in [ADR-0020](adr/0020-touch-shell.md)). The worksets of section 3 are the issues of the milestone "Iteration 23".
+Written on 2026-11-22, on `main` at `479a452`, for issue [#83](https://github.com/SynArch-NL/WebArchi/issues/83). Nothing is built yet. The user set the shell's purpose and answered the open questions on 2026-11-22, chose the next iteration for it, left the framework to the agent, and approved the agent's advice on the origin and the framework the same day (section 5, recorded in [ADR-0020](adr/0020-touch-shell.md)). Section 3 lists the iteration's issues, T1 to T11, in the milestone "Iteration 23".
 
 ## 0. Requirements (the user, 2026-11-22)
 
 - **The view takes as much of the screen as possible.** Fewer menus and fewer places from which objects are created or dragged onto the view.
-- **Actions come from context menus where possible.** A right click on the view offers to add an object, in a small popup that searches the model's existing objects and creates a new one from the same place. A double click on an empty spot creates an object directly.
+- **Actions come from context menus where possible.** A right click on the view offers to add an object, in a small popup that searches the model's existing objects and creates a new one from the same place. A double click on an empty spot should create an object directly.
 - **Touch is the starting point,** on a phone, a tablet, and a PC. The phone is not the main target, but the shell must work effectively on it; that is one more reason to give the view the screen.
 - **A small bar on top stays:** at least searching the existing views and creating a new one. Creating objects in the model without a view should be possible too. In every case, the number of buttons stays small.
 - **The shell is a complete alternative to the current web interface, not a partial one:** every function of the current interface returns in it.
@@ -76,7 +76,7 @@ Written on 2026-11-22, on `main` at `479a452`, for issue [#83](https://github.co
 | Rename | double tap on an object | double click, or F2 |
 | Context menu | long press, or `⋯` in the action bar | right click |
 | Connect | drag `⊕` onto another object, or tap `⊕` | the same |
-| Select several | `Select` in the context menu: then taps add and remove, and a drag on an empty spot draws a marquee | Shift and click, or a marquee on an empty spot |
+| Select several | `Select` in the context menu: then taps add and remove, and a drag on an empty spot draws a marquee | Ctrl or Shift and click, as in the classic shell, or a marquee on an empty spot |
 
 - **Only a selected object moves on touch** (the user's decision): a drag that starts on an object that is not selected moves the view. No edit mode is needed, and moving the view on a phone does not move objects by accident. With a mouse, a press on an object selects it and a drag moves it, as in the classic shell.
 - **A long press** is 500 ms without moving more than 10 px; **a double tap** is two taps within 300 ms and 30 px. Both are the agent's choices and may be tuned in the slice.
@@ -129,9 +129,9 @@ On touch, the menu is a list of large rows anchored at the finger, or a sheet on
 
 ### 2.7 Every function of the classic shell
 
-The touch shell is complete when every row has its place (the user's requirement). The last workset checks the list (T11).
+The touch shell is complete when every row has its place (the user's requirement). The last issue, T11, checks the list.
 
-| Area | The classic shell | The touch shell | Workset |
+| Area | The classic shell | The touch shell | Issue |
 | --- | --- | --- | --- |
 | Sign-in | The session check, the password, the mailed code, single sign-on with the password as the way around it, the messages on return, an ended session that keeps the route, the forced password change | The same screen for both shells, checked on a phone | T10 |
 | Account | The user menu: the way of signing in, Users… for admins, Change or Set Password, Sign Out Everywhere, Sign Out | `⋯` → the account | T10 |
@@ -183,14 +183,14 @@ The touch shell is complete when every row has its place (the user's requirement
 | Access | The grants of a model: change a role, remove one, give one to a found user; the last owner kept | A model's menu in `☰`, and `⋯` | T10 |
 | Administration | The users with deleted ones shown on request, New User with its password choices, Clean Up Grants, Edit, Set Password, Identities, End Sessions, Delete with the takeover, the sign-in attempts to link | `⋯` → Users, for admins | T10 |
 | Live updates | Another tab's or user's edits read through the event stream, a reconnecting stream, reads on a return to the window, a view frozen while its outcome is unknown, a deleted view closed | The same, shared | T2 |
-| Keyboard | The classic shell's shortcuts | The same, where the function exists, with each function's workset | T2 to T10 |
+| Keyboard | The classic shell's shortcuts | The same, where the function exists, with each function's issue | T2 to T10 |
 | Theme | Light and dark from the system | The same | T2 |
 
 ### 2.8 Two shells in one web app (A1)
 
 - **The origin:** the touch shell is served by the web's nginx on the web's origin, as part of the same build. It shares the session cookie (`HttpOnly`, `SameSite=Strict`, [ADR-0016](adr/0016-end-user-authentication-and-https.md)), so one sign-in serves both shells, no script holds a token, and the app-api's check of `Origin` holds as it does. No DNS name, certificate, port, or proxy rule is added, and the app-api's CORS setting stays empty.
-- **The layout:** the touch shell is `apps/web/src/touch/`. The classic shell stays where it is. What both use is shared: the session, the access answers, the read models, the event stream, the editing state, the routes, the texts, and the downloads. Logic that the touch shell needs and that lives in a classic component moves to a shared module, or to `packages/editing` when it is framework-independent, in the workset that first needs it, without a change of behaviour.
-- **The boundary:** rules of dependency-cruiser keep `src/touch/` from importing the classic shell's components (`workbench/`, `library/`, `admin/`, the dialogs) and the classic shell from importing `src/touch/`. Each shell loads lazily, so a browser downloads only the shell it shows; `dockview` and `headless-tree` stay with the classic shell.
+- **The layout:** the touch shell is `apps/web/src/touch/`. The classic shell stays where it is. What both use is shared: the session, the access answers, the read models, the event stream, the editing state, the routes, the texts, and the downloads. Logic that the touch shell needs and that lives in a classic component moves to a shared module, or to `packages/editing` when it is framework-independent, in the issue that first needs it, without a change of behaviour.
+- **The boundary:** rules of dependency-cruiser keep `src/touch/` from importing the classic shell's own screens (`workbench/`, `library/`, `admin/`) and the classic shell from importing `src/touch/`. The other folders, such as `api/`, `session/` with the sign-in and the forced password change, `dialog/`, `access/`, `exchange/`, and `templates/`, are shared, or are split into shared logic and each shell's own presentation by the issue that first needs them. Each shell loads lazily, so a browser downloads only the shell it shows; `dockview` and `headless-tree` stay with the classic shell.
 - **The routes are the same** for both shells, so a link to a model or a view opens in whichever shell the browser shows.
 - **The switch:** `⋯` → `Classic interface` in the touch shell, and `Touch interface` in the classic shell's user menu, which every screen of it has. The switch keeps the route (the model and the view), the selection in the open view, the command stack of the open model (undo and redo), the read models already read, the event stream, and the session. For that, `EditingProvider` moves from the workbench to a provider per open model above both shells, and the selection is handed over on the switch. The classic shell's panel layout is kept per browser as it is now.
 - **The first choice:** the shell is remembered per browser. Until the iteration is complete, a browser starts in the classic shell, and the switch names the touch shell as a preview. From T11 on, a browser whose only pointer is coarse (`(pointer: coarse)` without `(any-pointer: fine)`) starts in the touch shell.
@@ -198,7 +198,7 @@ The touch shell is complete when every row has its place (the user's requirement
 
 ### 2.9 Touch in the diagram engine
 
-The engine stays framework-independent and gets the gestures itself, so that both shells have them:
+The engine stays framework-independent and gets the gestures itself, so that both shells can have them:
 
 - several pointers at once: a pinch zooms around the centre of the fingers, and two fingers move the view;
 - the long press and the double tap of section 2.3, as events of the engine, beside `dblclick` for the mouse;
@@ -206,7 +206,7 @@ The engine stays framework-independent and gets the gestures itself, so that bot
 - the `⊕` handle of a selected element or connection, at a fixed size on the screen, with its drag and its tap as gestures of the engine;
 - what a drag on an object that is not selected does, as an option of the shell: the touch shell moves the view, the classic shell keeps its behaviour.
 
-The classic shell turns on the pinch and the two fingers, which take nothing away from its mouse gestures; the rest of its behaviour stays as it is.
+Each is an option of the engine that a shell turns on. The touch shell turns on all of them. The classic shell turns on the pinch and the two fingers only, which take nothing away from its mouse gestures; its handles, hit areas, and the rest of its behaviour stay as they are.
 
 ### 2.10 Framework and dependencies
 
@@ -230,7 +230,7 @@ The functions stay Archi's, as the classic shell implements them; the touch shel
 - **No palette and no dockable panels:** the view gets the screen (the user's requirement); the picker, the menus, and the sheets take their functions.
 - **The picker finds existing elements too,** where Archi's Quick Add (`NewElementHandler`) creates new elements only and existing ones come by a drag from the model tree: one place to add, without a tree on the screen.
 - **The magic connector always asks for the target first, then for the relationship.** Archi's `MagicConnectionCreationTool` asks for the relationship first when the target is new, unless its preference puts the elements first (`MAGIC_CONNECTOR_POLARITY`) or Ctrl is held; the touch shell fixes the order with the elements first, which is the user's decision, as "what do I connect to" reads more naturally on touch, and one searchable list holds existing and new targets.
-- **A double tap or double click on an empty spot opens the picker:** a WebArchi addition (the user's requirement).
+- **A double tap or double click on an empty spot opens the picker there:** a WebArchi addition, the user's requirement, with the picker as the way to create the object directly (decision 14).
 
 ### 2.13 Tests and measurements
 
@@ -239,13 +239,13 @@ The functions stay Archi's, as the classic shell implements them; the touch shel
 - **A WebKit run** of the touch shell's flows, as tablets and phones often run Safari.
 - **A measurement** of a pinch, a move of the view, and a drag on the view of 500 objects with the CPU slowed down four times, against the budget of a frame (16 ms), after [#73](https://github.com/SynArch-NL/WebArchi/issues/73) and [#74](https://github.com/SynArch-NL/WebArchi/issues/74) of the performance plan.
 - **The app-api** keeps its contracts; the integration smoke suite runs when a workset changes one (data-first, development agreements §4).
-- **On real devices,** the user checks each workset on the preview with a tablet and a phone.
+- **On real devices,** the user checks each pull request on the preview with a tablet and a phone.
 
-## 3. Worksets
+## 3. Issues
 
-One issue per workset, one pull request each, in the milestone "Iteration 23". Each leaves the classic shell as it is, but for what the workset names.
+One issue per step, one pull request each, in the milestone "Iteration 23"; a pull request holds one or more worksets, each a commit with its commit summary (`AGENTS.md`). Each leaves the classic shell as it is, but for what the issue names.
 
-| # | Workset | Contents | Issue |
+| # | Outcome | Contents | Issue |
 | --- | --- | --- | --- |
 | T1 | Touch in the diagram engine | The gestures of section 2.9 in `packages/diagram`, with unit tests from sequences of pointer events; the classic shell turns on the pinch and the two fingers; a GUI flow of a pinch in the classic shell | [#169](https://github.com/SynArch-NL/WebArchi/issues/169) |
 | T2 | The touch shell views models beside the classic shell | The shared provider per open model and the hand-over of the selection; the dependency rules; the switch in both shells, with the classic shell first; the bar, the library's list to open a model, the view picker, the canvas with the touch gestures and fit, the selection, the details sheet to read; readers, a lost grant, and the event stream as in the classic shell; React Aria Components; the GUI projects for a phone, a tablet, and a PC | [#170](https://github.com/SynArch-NL/WebArchi/issues/170) |
@@ -261,11 +261,11 @@ One issue per workset, one pull request each, in the milestone "Iteration 23". E
 
 ## 4. Order, dependencies, and what stays green
 
-- **T1 comes first,** as every later workset needs the gestures; T2 then gives the shell, the switch, and the viewer, and the preview carries the touch shell as a preview from then on.
+- **T1 comes first,** as every later issue needs the gestures; T2 then gives the shell, the switch, and the viewer, and the preview carries the touch shell as a preview from then on.
 - **T3 to T10 follow in their order,** each usable on its own through the switch: what the touch shell does not have yet, the classic shell still does, one switch away.
 - **[#74](https://github.com/SynArch-NL/WebArchi/issues/74) (one update per frame during a drag) and [#73](https://github.com/SynArch-NL/WebArchi/issues/73) (a redraw that touches only what changed)** of the performance plan run beside the iteration, #74 before T3; T11's measurement needs both.
 - **T11 closes the iteration:** the list of section 2.7 complete, the first choice by the pointer, and the documents of section 7.
-- Every workset keeps the classic shell's GUI suite, the smoke suite, and `pnpm check` green, and is rolled out to the preview (`AGENTS.md`, "The preview must be current").
+- Every pull request keeps the classic shell's GUI suite, the smoke suite, and `pnpm check` green, and is rolled out to the preview (`AGENTS.md`, "The preview must be current").
 
 ## 5. Decisions
 
@@ -283,17 +283,18 @@ One issue per workset, one pull request each, in the milestone "Iteration 23". E
 | 10 | The shell is remembered per browser, not per user; the classic shell is the first choice until T11, after it the coarse pointer decides | the agent |
 | 11 | The sign-in stays one screen for both shells | the agent |
 | 12 | A long press of 500 ms within 10 px, a double tap within 300 ms and 30 px, targets of 44 px | the agent |
-| 13 | No new app-api contract is planned; a workset that needs one follows data-first | the agent |
+| 13 | No new app-api contract is planned; an issue that needs one follows data-first | the agent |
+| 14 | A double tap or double click on an empty spot opens the picker at that spot, as the way to create an object directly: an object needs its type, and the picker chooses it and names the object by what was typed in one step | the agent, reading the user's requirement |
 
 ## 6. Risks
 
-- **The size.** A complete alternative is ten pull requests after T1, and the classic shell keeps growing beside it. The live switch keeps every workset useful on its own, and T11's list holds the end state.
+- **The size.** A complete alternative is ten pull requests after T1, and the classic shell keeps growing beside it. The live switch keeps every issue useful on its own, and T11's list holds the end state.
 - **The browsers' own gestures** (the page's zoom, swiping back from the edge, pull to refresh) can take a gesture from the canvas, on Safari most of all. `touch-action` and `overscroll-behavior` cover most of it; the WebKit run and the checks on real devices show the rest.
 - **Large views on a phone or tablet** are slow while #73 and #74 are open; T11's measurement shows it.
 - **Two shells grow apart, or copy each other's code.** The shared modules and the dependency rules hold the line; logic moves out of a classic component when the touch shell needs it, not later.
-- **The GUI suite takes longer** with three touch projects; the touch flows stay few and broad, and the measurement of each workset says how long they take.
+- **The GUI suite takes longer** with three touch projects; the touch flows stay few and broad, and each pull request measures how long they take.
 - **Multi-touch in CI** is available through Chromium only; WebKit gets taps, and the user's devices check the rest.
-- **Fields on a phone** under the virtual keyboard, and sheets on a small screen, need care in every workset; the phone project of the GUI tests covers them.
+- **Fields on a phone** under the virtual keyboard, and sheets on a small screen, need care in every issue; the phone project of the GUI tests covers them.
 
 ## 7. Documents that change with the iteration
 
@@ -302,7 +303,7 @@ One issue per workset, one pull request each, in the milestone "Iteration 23". E
 - `README.md`: the layout (T2) and the roadmap (T11).
 - `docs/archi-analysis.md`: §2, the workbench as two shells (T11).
 - `docs/technology-choices.md`: React Aria Components in use (T2).
-- This plan: the result of each workset.
+- This plan: the result of each issue.
 
 ## 8. Out of scope, deliberately
 

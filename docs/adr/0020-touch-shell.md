@@ -38,7 +38,7 @@ Earlier decisions frame it:
 2. **(a): React 19, Vite, TanStack Query, and i18next on `packages/texts`,** as the web app, with **React Aria Components** for the touch shell's controls (the agent's choice, approved by the user on 2026-11-22). The touch gestures go into `packages/diagram`, so both shells have them, and editing goes through `packages/editing`.
    - React Aria treats touch, mouse, pen, and keyboard alike, has a long press, and gives accessible menus, popovers, dialogs, and combo boxes; [technology-choices.md](../technology-choices.md) already names it for accessible primitives.
    - (b) is lighter, but cannot share the data layer, so the live switch of 1 is not possible. (c) is no web interface and was not asked for.
-3. **The next iteration,** numbered 23 (the user, 2026-11-22). Its worksets are the issues of the milestone "Iteration 23".
+3. **The next iteration,** numbered 23 (the user, 2026-11-22). Its issues, T1 to T11, are in the milestone "Iteration 23".
 
 With these, the user's answers of 2026-11-22:
 
@@ -46,7 +46,7 @@ With these, the user's answers of 2026-11-22:
 - on touch, only a selected object moves, and a drag on an object that is not selected moves the view;
 - the magic connector asks for the target first, then for the relationship.
 
-The design, the worksets, the agent's further choices, and the risks are in [touch-shell-plan.md](../touch-shell-plan.md).
+The design, the issues, the agent's further choices, and the risks are in [touch-shell-plan.md](../touch-shell-plan.md).
 
 ## Consequences
 
