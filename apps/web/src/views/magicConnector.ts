@@ -21,7 +21,7 @@ import {
 import { connectionAt, objectAt } from '@webarchi/diagram';
 import type { Point, Scene } from '@webarchi/notation';
 
-import type { MenuEntry } from '../../menu/ContextMenu.tsx';
+import type { MenuEntry } from '../menu/ContextMenu.tsx';
 
 /** What a choice of the Magic Connector's menus makes. */
 export type MagicChoice =
