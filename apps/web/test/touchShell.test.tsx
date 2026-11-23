@@ -83,6 +83,14 @@ describe('the choice of the shell', () => {
     expect(takeHandover(MODEL)).toBeUndefined();
   });
 
+  it('clears a view from the route when the shell hands over none', () => {
+    window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
+    const stop = provideHandover(() => ({ modelId: MODEL, selection: [] }));
+    switchShell('touch');
+    stop();
+    expect(window.location.hash).toBe(`#/models/${MODEL}`);
+  });
+
   it('lets a render read the handover as often as it runs, and its view take it once', () => {
     const stop = provideHandover(() => ({ modelId: MODEL, viewId: LAYERED, selection: ['a'] }));
     switchShell('touch');
@@ -113,6 +121,39 @@ describe('the touch shell', () => {
     await waitFor(() => {
       expect(within(picker).getAllByRole('button', { name: /View$/ })).toHaveLength(1);
     });
+  });
+
+  it('says when a model has more views than one answer holds, and finds the others by name', async () => {
+    const answer = fixtures.searches['views=true'];
+    const [first, other] = answer?.matches ?? [];
+    if (answer === undefined || first === undefined || other === undefined) {
+      throw new Error('No recorded views');
+    }
+    const asked: string[] = [];
+    server.use(
+      http.get('*/api/models/:modelId/search', ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        asked.push(query.toString());
+        return HttpResponse.json(
+          query.has('text')
+            ? { ...answer, matches: [{ ...other, label: 'Far Away View' }], total: 1 }
+            : { ...answer, matches: [first], total: 6001 },
+        );
+      }),
+    );
+    showTouch(`#/models/${MODEL}`);
+    const picker = await screen.findByRole('dialog', { name: 'Views' });
+    expect(
+      await within(picker).findByText(
+        'The first 1 of 6,001 views are shown; type a name to find the others.',
+      ),
+    ).toBeTruthy();
+    expect(asked[0]).toBe('views=true&limit=5000');
+    fireEvent.change(within(picker).getByRole('searchbox', { name: 'Search the views' }), {
+      target: { value: 'far' },
+    });
+    expect(await within(picker).findByRole('button', { name: 'Far Away View' })).toBeTruthy();
+    expect(asked).toContain('text=far&views=true&limit=5000');
   });
 
   it('opens the chosen view on the stage, with the view in the details sheet', async () => {

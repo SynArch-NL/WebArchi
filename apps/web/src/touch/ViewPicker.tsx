@@ -1,8 +1,10 @@
 // The view picker of the touch shell (touch-shell-plan §2.2): the views of the model, found by the
-// search of the model tree with only views (the `search` route), with a field that filters them
-// by name as one types, and the views opened last in this browser first. On a phone it covers the
-// screen; on a wide screen it is a panel. Creating, renaming, duplicating, and deleting views
-// follow in T6.
+// search of the model tree with only views (the `search` route), as many as the route answers at
+// most, with a field that finds them by name as one types, and the views opened last in this
+// browser first. When the model has more views than that, the list says so, and the field asks
+// the app-api for the views with the name typed, so that every view can be found. On a phone it
+// covers the screen; on a wide screen it is a panel. Creating, renaming, duplicating, and deleting
+// views follow in T6.
 
 import { useQuery } from '@tanstack/react-query';
 import { searchParams, NO_FILTER } from '@webarchi/editing';
@@ -15,8 +17,12 @@ import { ClassIcon } from '../icons.tsx';
 import { recentViews } from './recentViews.ts';
 import { cls } from './classes.ts';
 
-/** The search that answers every view of the model, with the folders above them. */
-const VIEWS_ONLY = searchParams({ ...NO_FILTER, views: true });
+/** The most matches that the search answers (the app-api's MAX_SEARCH_LIMIT). */
+const MOST_VIEWS = 5000;
+
+/** The search for the views of the model whose names hold a text, or all of them. */
+const viewsNamed = (text: string) =>
+  `${searchParams({ ...NO_FILTER, text, views: true })}&limit=${String(MOST_VIEWS)}`;
 
 interface ViewItem {
   readonly id: string;
@@ -37,17 +43,35 @@ export function ViewPicker({
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
-  const search = useQuery({ ...searchQuery(modelId, VIEWS_ONLY), enabled: open });
+  const all = useQuery({ ...searchQuery(modelId, viewsNamed('')), enabled: open });
+  const complete = all.data !== undefined && all.data.total <= all.data.matches.length;
+  const typed = text.trim();
+  // A complete list is filtered here as one types; otherwise the app-api finds the names.
+  const asked = !complete && typed !== '';
+  const named = useQuery({
+    ...searchQuery(modelId, viewsNamed(typed)),
+    enabled: open && asked,
+  });
+  const search = asked ? named : all;
   const views = useMemo<readonly ViewItem[]>(
     () =>
-      (search.data?.matches ?? [])
+      (all.data?.matches ?? [])
         .filter((match) => match.kind === 'view')
         .map((match) => ({ id: match.id, label: match.label, type: match.type })),
-    [search.data],
+    [all.data],
   );
-  const wanted = text.trim().toLocaleLowerCase();
-  const shown =
-    wanted === '' ? views : views.filter((view) => view.label.toLocaleLowerCase().includes(wanted));
+  const wanted = typed.toLocaleLowerCase();
+  const shown = asked
+    ? (named.data?.matches ?? [])
+        .filter((match) => match.kind === 'view')
+        .map((match) => ({ id: match.id, label: match.label, type: match.type }))
+    : wanted === ''
+      ? views
+      : views.filter((view) => view.label.toLocaleLowerCase().includes(wanted));
+  const limited =
+    search.data !== undefined && search.data.total > search.data.matches.length
+      ? { shown: search.data.matches.length, total: search.data.total }
+      : undefined;
   const recent =
     wanted === ''
       ? recentViews(modelId).flatMap((id) => views.filter((view) => view.id === id))
@@ -127,6 +151,14 @@ export function ViewPicker({
                     )}
                     <section>
                       <h3 className={cls('sectionHeading')}>{t('touch.views.all')}</h3>
+                      {limited === undefined ? null : (
+                        <p role="status" className={cls('muted')}>
+                          {t('touch.views.limited', {
+                            shown: limited.shown.toLocaleString('en'),
+                            total: limited.total.toLocaleString('en'),
+                          })}
+                        </p>
+                      )}
                       {shown.length === 0 ? (
                         <p className={cls('muted')}>{t('touch.views.none')}</p>
                       ) : (

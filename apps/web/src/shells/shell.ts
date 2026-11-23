@@ -69,8 +69,8 @@ export function provideHandover(get: () => Handover | undefined): () => void {
 
 /**
  * Switches to the other shell, remembered for the browser: it hands over the open view and its
- * selection, puts the view in the route, so that a link and a reload show it too, and shows the
- * other shell.
+ * selection, puts the view in the route, or none when no view is open, so that a link and a
+ * reload show it too, and shows the other shell.
  */
 export function switchShell(next: Shell): void {
   const handover = source?.();
@@ -81,8 +81,14 @@ export function switchShell(next: Shell): void {
   } catch {
     // Without storage the choice holds until the page is loaded again.
   }
-  if (handover?.viewId !== undefined) {
-    navigate({ screen: 'workbench', modelId: handover.modelId, viewId: handover.viewId });
+  if (handover !== undefined) {
+    // The route names the handed-over view, or none, so that a view that the shell no longer
+    // shows does not come back from an earlier route.
+    navigate(
+      handover.viewId === undefined
+        ? { screen: 'workbench', modelId: handover.modelId }
+        : { screen: 'workbench', modelId: handover.modelId, viewId: handover.viewId },
+    );
     // The route follows at once, not at the browser's own `hashchange`, so that the other shell
     // shows the handed-over view from its first render, and never the route's earlier one.
     window.dispatchEvent(new Event('hashchange'));

@@ -1398,6 +1398,7 @@ export const en = {
       recent: 'Recent',
       all: 'All views',
       none: 'No view matches.',
+      limited: 'The first {{shown}} of {{total}} views are shown; type a name to find the others.',
       loading: 'Reading the views…',
       failed: 'The views could not be read: {{message}}',
       close: 'Close',
