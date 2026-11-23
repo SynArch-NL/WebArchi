@@ -242,7 +242,7 @@ export interface TouchOptions {
    * moves the view, and a tap selects; in the select mode only.
    */
   readonly panOnDrag?: boolean;
-  /** Called when a finger or pen is held still for `LONG_PRESS_MS`. */
+  /** Called when a finger or pen is held still for `LONG_PRESS_MS`, in the select mode. */
   readonly onLongPress?: (press: DiagramPress) => void;
   /** Called on a double tap of a finger or pen, in the select mode. */
   readonly onDoubleTap?: (press: DiagramPress) => void;
@@ -1059,6 +1059,17 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         connect = { ...connect, gesture: { ...connect.gesture, from } };
       }
     }
+    // A press on the connect handle goes on from where its source is now, and ends without a report
+    // once the source is gone.
+    if (plus !== undefined) {
+      const from = anchorOf(nextScene, plus.gesture.sourceId);
+      if (from === undefined) {
+        plus = undefined;
+        svg.style.cursor = '';
+      } else {
+        plus.gesture = { ...plus.gesture, from };
+      }
+    }
     if (reconnect !== undefined) {
       const { connectionId, end } = reconnect.handle;
       const moving = nextScene.connections.find((each) => each.id === connectionId && !each.hidden);
@@ -1190,16 +1201,21 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   /** Waits for a long press of a finger or pen, which ends what its press began. */
   const awaitLongPress = (pointerId: number, client: Point) => {
     clearLongPress();
-    if (touchOptions.onLongPress === undefined) {
+    if (touchOptions.onLongPress === undefined || mode !== 'select') {
       return;
     }
     const timer = setTimeout(() => {
       longPress = undefined;
+      // Options without a long press, set since the press, leave the gesture as it is.
+      const report = touchOptions.onLongPress;
+      if (report === undefined) {
+        return;
+      }
       const target = targetFor(client, true);
       cancelGesture();
       longPressed = pointerId;
       lastTap = undefined;
-      touchOptions.onLongPress?.({ target, at: modelPoint(client), client });
+      report({ target, at: modelPoint(client), client });
     }, LONG_PRESS_MS);
     longPress = { pointerId, press: client, timer };
   };
@@ -1359,10 +1375,31 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return;
     }
     const reach = reachOf(coarse);
-    const endHandle =
+    const reachedEnd =
       editable && options.onReconnect !== undefined
         ? endHandleAt(scene, selected, at, reach)
         : undefined;
+    // Inside the object that an end of a selected connection meets, its handle reaches as far as
+    // a mouse's, as an object's own handles do, so that the object stays to drag.
+    const endConnection = scene.connections.find((each) => each.id === reachedEnd?.connectionId);
+    const endObject = scene.objects.find(
+      (each) =>
+        each.id ===
+        (reachedEnd?.end === 'source' ? endConnection?.sourceId : endConnection?.targetId),
+    );
+    const insideEnd =
+      endObject !== undefined &&
+      at.x > endObject.bounds.x &&
+      at.x < endObject.bounds.x + endObject.bounds.width &&
+      at.y > endObject.bounds.y &&
+      at.y < endObject.bounds.y + endObject.bounds.height;
+    const endHandle =
+      reachedEnd !== undefined &&
+      insideEnd &&
+      Math.max(Math.abs(at.x - reachedEnd.at.x), Math.abs(at.y - reachedEnd.at.y)) >
+        HANDLE / viewport.k
+        ? undefined
+        : reachedEnd;
     const bendpointHandle = editable ? bendpointHandleAt(scene, selected, at, reach) : undefined;
     // Inside an object, its handles reach as far as a mouse's, so that it stays to drag.
     const handle = editable
@@ -1522,7 +1559,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       if (!pan.moved && withinTap(pan.press, client)) {
         return;
       }
+      // A pan that moved is no tap, even when it comes back to where it began.
       pan.moved = true;
+      press = undefined;
       setViewport({
         x: pan.viewport.x + client.x - pan.press.x,
         y: pan.viewport.y + client.y - pan.press.y,
@@ -1813,11 +1852,18 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       const { moved, target } = pan;
       pan = undefined;
       if (!moved) {
+        // What lay under the press may have left the scene since: the tap is then one on the
+        // background.
+        const tapped = [...scene.objects, ...scene.connections].some(
+          (each) => each.id === target?.id,
+        )
+          ? target
+          : undefined;
         if (readOnly) {
-          options.onSelect?.(target);
+          options.onSelect?.(tapped);
         } else {
           changeSelection(
-            target === undefined ? NO_SELECTION : pressSelection(selected, target.id, {}),
+            tapped === undefined ? NO_SELECTION : pressSelection(selected, tapped.id, {}),
           );
         }
       }
@@ -2165,6 +2211,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     },
     setTouch(touch) {
       touchOptions = touch;
+      // A long press waiting under the old options is no gesture of the new ones, and neither is
+      // a pinch that they no longer allow; its fingers start nothing until they are lifted.
+      clearLongPress();
+      if (pinch !== undefined && touch.pinch !== true) {
+        pinch = undefined;
+        touchSpent = touches.size > 0;
+      }
       showSelection();
     },
     fit,

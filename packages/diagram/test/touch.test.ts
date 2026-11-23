@@ -746,6 +746,137 @@ describe('the touch gestures after the second external review of #181', () => {
   });
 });
 
+describe('the touch gestures after the third external review of #181', () => {
+  const withoutService = buildScene(
+    {
+      id: 'v',
+      children: [
+        element('a', 'actor', at(0, 0, 300, 200)),
+        element('r', 'role', at(500, 40, 120, 55)),
+      ],
+    },
+    CONCEPTS,
+    APPROXIMATE_MEASURE,
+  );
+
+  it('ends a press on the connect handle without a report when its source goes', () => {
+    const gestures: ConnectHandleGesture[] = [];
+    const { diagram, feedback } = mount({ onConnectHandle: (gesture) => gestures.push(gesture) });
+    diagram.select(['s']);
+    const plus = connectHandlePosition(scene, 's', 1) ?? { x: 0, y: 0 };
+    fire(diagram, 'pointerdown', plus.x, plus.y);
+    diagram.update(withoutService);
+    fire(diagram, 'pointerup', plus.x, plus.y);
+    diagram.update(scene);
+    diagram.select(['s']);
+    fire(diagram, 'pointerdown', plus.x, plus.y);
+    fire(diagram, 'pointermove', 580, 70);
+    diagram.update(withoutService);
+    expect(feedback?.querySelector('[data-connect-line]')).toBeNull();
+    fire(diagram, 'pointermove', 590, 70);
+    fire(diagram, 'pointerup', 590, 70);
+    expect(gestures).toHaveLength(0);
+  });
+
+  it('takes no pan as a tap of a double tap, even when it comes back to its start', () => {
+    vi.useFakeTimers();
+    const taps: DiagramPress[] = [];
+    const { diagram } = mount({ panOnDrag: true, onDoubleTap: (press) => taps.push(press) });
+    for (let pan = 0; pan < 2; pan += 1) {
+      fire(diagram, 'pointerdown', 700, 500);
+      fire(diagram, 'pointermove', 740, 500);
+      fire(diagram, 'pointermove', 704, 500);
+      fire(diagram, 'pointerup', 704, 500);
+    }
+    expect(taps).toHaveLength(0);
+  });
+
+  it('takes a tap on what left the scene since its press as a tap on the background', () => {
+    const withoutRole = buildScene(
+      { id: 'v', children: [element('a', 'actor', at(0, 0, 300, 200))] },
+      CONCEPTS,
+      APPROXIMATE_MEASURE,
+    );
+    const { diagram } = mount({ panOnDrag: true });
+    fire(diagram, 'pointerdown', 560, 60);
+    diagram.update(withoutRole);
+    fire(diagram, 'pointerup', 560, 60);
+    expect(diagram.selection().ids).toEqual([]);
+    mounted?.destroy();
+    const selected: (DiagramTarget | undefined)[] = [];
+    const reader = mount(
+      { panOnDrag: true },
+      { readOnly: true, onSelect: (target) => selected.push(target) },
+    );
+    fire(reader.diagram, 'pointerdown', 560, 60);
+    reader.diagram.update(withoutRole);
+    fire(reader.diagram, 'pointerup', 560, 60);
+    expect(selected).toEqual([undefined]);
+  });
+
+  it('ends a pinch when the touch options no longer allow it', () => {
+    const { diagram } = mount({ pinch: true });
+    fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
+    fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
+    diagram.setTouch({});
+    fire(diagram, 'pointermove', 900, 500, 'touch', 2);
+    expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
+  });
+
+  it('reports a long press in the select mode only', () => {
+    vi.useFakeTimers();
+    const presses: DiagramPress[] = [];
+    const { diagram } = mount({ onLongPress: (press) => presses.push(press) });
+    diagram.setMode('create');
+    fire(diagram, 'pointerdown', 700, 500);
+    vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+    fire(diagram, 'pointerup', 700, 500);
+    expect(presses).toHaveLength(0);
+  });
+
+  it("limits a finger's reach of a connection's end inside the object it meets", () => {
+    const moved: string[] = [];
+    const host = document.createElement('div');
+    document.body.append(host);
+    const changes: Scene[] = [];
+    mounted = mountDiagram(host, scene, {
+      onChange: (changed) => changes.push(changed),
+      canReconnect: () => true,
+      onReconnect: (reconnect) => moved.push(reconnect.end),
+      touch: { largeTargets: true },
+    });
+    const diagram = mounted;
+    const source = scene.connections[0]?.points[0] ?? { x: 0, y: 0 };
+    diagram.select(['c']);
+    // 15 pixels inside the service, below the end: the service is dragged, not the end.
+    dragWith(diagram, { x: source.x, y: source.y + 15 }, { x: source.x + 40, y: source.y + 15 });
+    expect(moved).toHaveLength(0);
+    expect(changes[0]?.objects[2]?.bounds.x).toBe(540);
+    // 15 pixels outside it, above the end: the end moves.
+    diagram.update(scene);
+    diagram.select(['c']);
+    dragWith(diagram, { x: source.x, y: source.y - 15 }, { x: 150, y: 100 });
+    expect(moved).toEqual(['source']);
+  });
+
+  it('drops a waiting long press when the touch options change', () => {
+    vi.useFakeTimers();
+    const presses: DiagramPress[] = [];
+    const { diagram, changes } = mount({
+      largeTargets: true,
+      onLongPress: (press) => presses.push(press),
+    });
+    fire(diagram, 'pointerdown', 560, 60);
+    diagram.setTouch({ largeTargets: true });
+    vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+    // The press goes on as a drag of the role, which the long press does not cancel.
+    fire(diagram, 'pointermove', 600, 60);
+    fire(diagram, 'pointerup', 600, 60);
+    expect(presses).toHaveLength(0);
+    expect(changes[0]?.objects[1]?.bounds.x).toBe(540);
+  });
+});
+
 describe('the classic behaviour without touch options', () => {
   let changes: Scene[];
   let diagram: Diagram;
