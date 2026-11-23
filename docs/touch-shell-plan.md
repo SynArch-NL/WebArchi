@@ -203,7 +203,7 @@ The engine stays framework-independent and gets the gestures itself, so that bot
 
 - several pointers at once: a pinch zooms around the centre of the fingers, and two fingers move the view;
 - the long press and the double tap of section 2.3, as events of the engine, beside `dblclick` for the mouse;
-- the type of pointer per gesture: on touch and pen, handles and hit areas of at least 44 CSS pixels, a wider hit area for connections, and the corners only on a figure that is too small on the screen for eight handles;
+- the type of pointer per gesture: on touch and pen, handles and hit areas of at least 44 CSS pixels, which reach inside an object no further than a mouse's handles do, so that a small figure can still be dragged; a wider hit area for connections; and the corners only on a figure that is too small on the screen for eight handles;
 - the `⊕` handle of a selected element or connection, at a fixed size on the screen, with its drag and its tap as gestures of the engine;
 - what a drag on an object that is not selected does, as an option of the shell: the touch shell moves the view, the classic shell keeps its behaviour.
 
@@ -259,6 +259,10 @@ One issue per step, one pull request each, in the milestone "Iteration 23"; a pu
 | T9 | Models, exchange, and templates | The library complete: new, from a template, delete, and the import report; the imports and exports of `.archimate`, the Exchange Format, and CSV, with their options and the status log; Save As Template and the template manager | [#177](https://github.com/SynArch-NL/WebArchi/issues/177) |
 | T10 | Access, the account, and the administration | Access… with the grants; the account (change the password, sign out, sign out everywhere); the administration of users, their identities and attempts, on its route in the touch shell with the switch offered there; the sign-in and the forced password change checked on a phone | [#178](https://github.com/SynArch-NL/WebArchi/issues/178) |
 | T11 | Complete, and the first choice on touch | Every row of section 2.7 checked, with a GUI flow or a reason; the coarse pointer chooses the touch shell first; the WebKit run; the measurement of section 2.13; the documents of section 7 | [#179](https://github.com/SynArch-NL/WebArchi/issues/179) |
+
+Results:
+
+- **T1** ([#169](https://github.com/SynArch-NL/WebArchi/issues/169)): the gestures of section 2.9 in `packages/diagram` as `TouchOptions`; the classic shell turns on the pinch (`commit-summary-iteration23-engine-touch.md`).
 
 ## 4. Order, dependencies, and what stays green
 

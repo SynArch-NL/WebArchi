@@ -42,6 +42,21 @@
 // `onConnect` reports either.
 // Read-only, a press reports the object or connection under the pointer to `onSelect`, or nothing
 // for a click on the background, which a drag pans.
+// Touch (touch-shell-plan §2.9, `touch.ts`), each part an option of `TouchOptions` that a shell
+// turns on; without them, a finger works as the left mouse button, as before:
+// - `pinch`: a second finger cancels what the first began, and the two zoom around their centre
+//   and move the view until both are lifted;
+// - `largeTargets`: on touch and pen, handles and hit areas of at least 44 pixels, which reach
+//   inside an object no further than a mouse's, a wider reach for connections, larger drawn
+//   handles, the corners only on figures too small on the screen for eight, and a drag that
+//   starts only beyond the tolerance of a tap;
+// - `panOnDrag`: on touch and pen, a drag on the background or on what is not selected moves the
+//   view, and a tap selects;
+// - `onLongPress` and `onDoubleTap`: a finger or pen held still, or tapped twice, reported with
+//   what lies under it; with `onDoubleTap`, a double click of a finger or pen is left out;
+// - `onConnectHandle`: the connect handle (⊕) of the one selected component where the connection
+//   rules let it start, whose tap and drag are reported, the drag with the feedback of drawing a
+//   connection.
 
 import { select } from 'd3-selection';
 import { zoom, zoomIdentity, type D3ZoomEvent } from 'd3-zoom';
@@ -92,6 +107,7 @@ import {
   pressSelection,
   rectangleBetween,
   reparentObjects,
+  RESIZE_DIRECTIONS,
   resizedBounds,
   resizeObject,
   selectAll,
@@ -111,6 +127,21 @@ import {
   type ResizeDirection,
   type Selection,
 } from './interactions.ts';
+import {
+  CONNECT_HANDLE,
+  CONNECTION_REACH,
+  LARGE_HANDLE,
+  LARGE_TARGET,
+  LONG_PRESS_MS,
+  TAP_TOLERANCE,
+  connectHandlePosition,
+  isDoubleTap,
+  pinchViewport,
+  showsHandle,
+  withinTap,
+  type PinchStart,
+  type Tap,
+} from './touch.ts';
 import { IDENTITY, MAX_SCALE, MIN_SCALE, fitViewport, toModel, type Viewport } from './viewport.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -165,6 +196,59 @@ export interface ConnectionDrawn {
   readonly at: Point;
   readonly client: Point;
   readonly toggle: boolean;
+}
+
+/** A press of a finger or pen that the engine reports: what lies under it, and where. */
+export interface DiagramPress {
+  readonly target: DiagramTarget | undefined;
+  /** In the model's coordinates. */
+  readonly at: Point;
+  /** In the window's coordinates, such as where a menu opens. */
+  readonly client: Point;
+}
+
+/**
+ * What the connect handle (⊕) of a component reported: a tap, or a drag that ended at a point,
+ * with the component under it, if any, and whether the connection rules let it end there.
+ */
+export type ConnectHandleGesture =
+  | { readonly kind: 'tap'; readonly sourceId: string }
+  | {
+      readonly kind: 'drag';
+      readonly sourceId: string;
+      readonly targetId?: string;
+      readonly allowed: boolean;
+      readonly at: Point;
+      readonly client: Point;
+    };
+
+/**
+ * The touch gestures (touch-shell-plan §2.9), each an option that a shell turns on. Without them,
+ * a finger works as the left mouse button.
+ */
+export interface TouchOptions {
+  /** Two fingers zoom around their centre and move the view. */
+  readonly pinch?: boolean;
+  /**
+   * On touch and pen, handles and hit areas of at least 44 pixels, larger drawn handles, the
+   * corners only on figures too small on the screen for eight, and drags that start beyond the
+   * tolerance of a tap.
+   */
+  readonly largeTargets?: boolean;
+  /**
+   * On touch and pen, a drag on the background or on an object or connection that is not selected
+   * moves the view, and a tap selects; in the select mode only.
+   */
+  readonly panOnDrag?: boolean;
+  /** Called when a finger or pen is held still for `LONG_PRESS_MS`. */
+  readonly onLongPress?: (press: DiagramPress) => void;
+  /** Called on a double tap of a finger or pen, in the select mode. */
+  readonly onDoubleTap?: (press: DiagramPress) => void;
+  /**
+   * Shows the connect handle of the one selected component where `connectRules.canStart` lets a
+   * connection start, and reports its tap and drag.
+   */
+  readonly onConnectHandle?: (gesture: ConnectHandleGesture) => void;
 }
 
 export interface DiagramOptions {
@@ -222,6 +306,8 @@ export interface DiagramOptions {
   readonly onViewport?: (viewport: Viewport) => void;
   /** The grid and snapping to begin with; Archi's defaults without it. */
   readonly grid?: GridSettings;
+  /** The touch gestures to begin with; none without it. */
+  readonly touch?: TouchOptions;
 }
 
 export interface Diagram {
@@ -274,6 +360,8 @@ export interface Diagram {
   zoomTo(scale: number): void;
   /** Puts a point of the model in the centre of the area, at the current scale. */
   panTo(centre: Point): void;
+  /** The touch gestures from now on. */
+  setTouch(touch: TouchOptions): void;
   destroy(): void;
 }
 
@@ -396,16 +484,21 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let viewport: Viewport = IDENTITY;
   let mode: DiagramMode = 'select';
   let gridSettings: GridSettings = options.grid ?? DEFAULT_GRID;
-  /** A drag of the selection: the objects it moves, where it began, and the scene it moves from. */
+  /**
+   * A drag of the selection: the objects it moves, where it began, and the scene it moves from;
+   * with `slop`, it starts once the pointer moved that many pixels from its press.
+   */
   let drag:
     | {
         readonly ids: readonly string[];
         readonly origin: Point;
         readonly base: Scene;
+        readonly press: Point;
+        readonly slop: number;
         moved: boolean;
       }
     | undefined;
-  /** A resize by a handle. */
+  /** A resize by a handle, which starts as a drag does. */
   let resize:
     | {
         readonly id: string;
@@ -413,6 +506,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         readonly origin: Point;
         readonly base: Scene;
         readonly bounds: Bounds;
+        readonly press: Point;
+        readonly slop: number;
+        started: boolean;
         changed: boolean;
       }
     | undefined;
@@ -426,6 +522,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     | {
         readonly handle: BendpointHandle;
         readonly press: Point;
+        readonly slop: number;
         readonly base: Scene;
         readonly original: readonly Bendpoint[];
         moved: boolean;
@@ -433,7 +530,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     | undefined;
   /** A drag of an end handle: which end, where its press began, and its feedback. */
   let reconnect:
-    | { readonly handle: EndHandle; readonly press: Point; gesture: Connect; moved: boolean }
+    | {
+        readonly handle: EndHandle;
+        readonly press: Point;
+        readonly slop: number;
+        gesture: Connect;
+        moved: boolean;
+      }
     | undefined;
   /** A marquee under way: where it began, where the pointer is, and the keys held. */
   let marquee: { origin: Point; pointer: Point; modifiers: Modifiers } | undefined;
@@ -456,6 +559,42 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let dropTarget: { readonly id: string | undefined; readonly changed: boolean } | undefined;
   let spaceDown = false;
   let selected: Selection = NO_SELECTION;
+  let touchOptions: TouchOptions = options.touch ?? {};
+  /** The fingers on the diagram, by pointer, where they are in the window. */
+  const touches = new Map<number, Point>();
+  /** A pinch of two fingers: their pointers and where it began. */
+  let pinch: { readonly a: number; readonly b: number; readonly start: PinchStart } | undefined;
+  /** Whether fingers of a pinch are still down: they start nothing until all are lifted. */
+  let touchSpent = false;
+  /** The press of a finger or pen, for its tap. */
+  let press: { readonly pointerId: number; readonly client: Point } | undefined;
+  /** A long press waiting for its time. */
+  let longPress:
+    | {
+        readonly pointerId: number;
+        readonly press: Point;
+        readonly timer: ReturnType<typeof setTimeout>;
+      }
+    | undefined;
+  /** The pointer whose long press was reported: the rest of its gesture is left out. */
+  let longPressed: number | undefined;
+  /** The last tap, for a double tap. */
+  let lastTap: Tap | undefined;
+  /** The type of the pointer pressed last, so that a double click of a finger can be left out. */
+  let lastPointerType = 'mouse';
+  /** A drag of a finger or pen that moves the view, and what lay under its press. */
+  let pan:
+    | {
+        readonly pointerId: number;
+        readonly press: Point;
+        readonly viewport: Viewport;
+        readonly target: DiagramTarget | undefined;
+        moved: boolean;
+      }
+    | undefined;
+  /** A press on the connect handle: its gesture, where it began, and whether it moved. */
+  let plus:
+    { readonly press: Point; readonly slop: number; gesture: Connect; moved: boolean } | undefined;
   // Without rules, no connection can be drawn.
   const rules: ConnectRules = options.connectRules ?? {
     canStart: () => false,
@@ -524,9 +663,26 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   /** The selection: a border with handles at the corners and sides of an object, as GEF draws
    * it, and a handle at each point of a connection; the primary selection has dark handles, the
    * others light ones; the handles keep their size when zoomed. A junction has no handles. */
+  /** Whether an object shows the handle of a direction (all eight, but for large targets). */
+  const shows = (direction: ResizeDirection, bounds: Bounds) =>
+    showsHandle(direction, bounds, viewport.k, touchOptions.largeTargets === true);
+  /** The component whose connect handle shows: the one selected, where a connection may start. */
+  const connectHandleId = (): string | undefined => {
+    const id = selected.ids.length === 1 ? selected.primary : undefined;
+    return touchOptions.onConnectHandle !== undefined &&
+      editable &&
+      !frozen &&
+      mode === 'select' &&
+      id !== undefined &&
+      rules.canStart(id)
+      ? id
+      : undefined;
+  };
+
   const showSelection = () => {
     selectionLayer.replaceChildren();
-    const size = HANDLE / viewport.k;
+    const large = touchOptions.largeTargets === true;
+    const size = (large ? LARGE_HANDLE : HANDLE) / viewport.k;
     const handle = (x: number, y: number, primary: boolean) =>
       createSvgElement(document, {
         tag: 'rect',
@@ -562,8 +718,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
           }),
         );
         if (isResizable(object)) {
-          for (const position of handlePositions(object.bounds)) {
-            selectionLayer.appendChild(handle(position.x, position.y, primary));
+          for (const [index, position] of handlePositions(object.bounds).entries()) {
+            const direction = RESIZE_DIRECTIONS[index];
+            if (direction !== undefined && shows(direction, object.bounds)) {
+              selectionLayer.appendChild(handle(position.x, position.y, primary));
+            }
           }
         }
         continue;
@@ -591,7 +750,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       for (const bendpoint of bendpointHandles(scene, connection)) {
         const create = bendpoint.kind === 'create';
-        const diameter = (create ? 6 : primary ? 9 : 8) / viewport.k;
+        const diameter =
+          ((create ? 6 : primary ? 9 : 8) * (large ? LARGE_HANDLE / HANDLE : 1)) / viewport.k;
         selectionLayer.appendChild(
           createSvgElement(document, {
             tag: 'circle',
@@ -607,6 +767,45 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
           }),
         );
       }
+    }
+    const plusId = connectHandleId();
+    const centre =
+      plusId === undefined ? undefined : connectHandlePosition(scene, plusId, viewport.k);
+    if (plusId !== undefined && centre !== undefined) {
+      const radius = CONNECT_HANDLE / 2 / viewport.k;
+      const arm = radius / 2;
+      selectionLayer.appendChild(
+        createSvgElement(document, {
+          tag: 'g',
+          attributes: { 'data-connect-handle': plusId },
+          children: [
+            {
+              tag: 'circle',
+              attributes: {
+                cx: centre.x,
+                cy: centre.y,
+                r: radius,
+                fill: '#ffffff',
+                stroke: '#000000',
+                'stroke-width': 1 / viewport.k,
+              },
+            },
+            {
+              tag: 'path',
+              attributes: {
+                d:
+                  `M ${svgNumber(centre.x - arm)} ${svgNumber(centre.y)} ` +
+                  `H ${svgNumber(centre.x + arm)} ` +
+                  `M ${svgNumber(centre.x)} ${svgNumber(centre.y - arm)} ` +
+                  `V ${svgNumber(centre.y + arm)}`,
+                fill: 'none',
+                stroke: '#000000',
+                'stroke-width': 1.5 / viewport.k,
+              },
+            },
+          ],
+        }),
+      );
     }
   };
 
@@ -699,7 +898,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       );
       return;
     }
-    const active = connect ?? reconnect;
+    const active = connect ?? reconnect ?? (plus?.moved === true ? plus : undefined);
     if (active === undefined) {
       return;
     }
@@ -794,16 +993,29 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     const rect = svg.getBoundingClientRect();
     return toModel(viewport, { x: client.x - rect.left, y: client.y - rect.top });
   };
-  const targetAt = (client: Point): DiagramTarget | undefined => {
+  /** Whether a pointer is a finger or a pen, which the touch gestures are for. */
+  const coarseOf = (event: PointerEvent) =>
+    event.pointerType === 'touch' || event.pointerType === 'pen';
+  /** Whether the large targets apply to a press of this kind of pointer. */
+  const largeFor = (coarse: boolean) => coarse && touchOptions.largeTargets === true;
+  /** How far a handle reaches, in model units, for a press of this kind of pointer. */
+  const reachOf = (coarse: boolean) => (largeFor(coarse) ? LARGE_TARGET / 2 : HANDLE) / viewport.k;
+  /** How far, in pixels, a drag of this kind of pointer moves before it starts. */
+  const slopOf = (coarse: boolean, mouse: number) => (largeFor(coarse) ? TAP_TOLERANCE : mouse);
+  /** The object or connection under a point, with the reach of a finger or pen when it is one. */
+  const targetFor = (client: Point, coarse: boolean): DiagramTarget | undefined => {
     const at = modelPoint(client);
     // Connections lie above the objects, so they are hit first.
-    const connection = connectionAt(scene, at);
+    const connection = largeFor(coarse)
+      ? connectionAt(scene, at, Math.max(4, CONNECTION_REACH / viewport.k))
+      : connectionAt(scene, at);
     if (connection !== undefined) {
       return { id: connection.id, kind: 'connection' };
     }
     const object = objectAt(scene, at);
     return object === undefined ? undefined : { id: object.id, kind: 'object' };
   };
+  const targetAt = (client: Point) => targetFor(client, false);
 
   /**
    * Takes a scene from outside into use: what the selection held that the scene lacks leaves it,
@@ -930,6 +1142,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     });
   const selection = select(svg);
   selection.call(zoomBehaviour);
+  const setViewport = (next: Viewport) => {
+    zoomBehaviour.transform(selection, zoomIdentity.translate(next.x, next.y).scale(next.k));
+  };
 
   const capture = (event: PointerEvent) => {
     event.preventDefault();
@@ -941,16 +1156,93 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
   };
 
+  /** A point of the window in the coordinates of the area, which the viewport transforms. */
+  const localOf = (client: Point): Point => {
+    const rect = svg.getBoundingClientRect();
+    return { x: client.x - rect.left, y: client.y - rect.top };
+  };
+  const clearLongPress = () => {
+    if (longPress !== undefined) {
+      clearTimeout(longPress.timer);
+      longPress = undefined;
+    }
+  };
+  /** Waits for a long press of a finger or pen, which ends what its press began. */
+  const awaitLongPress = (pointerId: number, client: Point) => {
+    clearLongPress();
+    if (touchOptions.onLongPress === undefined) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      longPress = undefined;
+      const target = targetFor(client, true);
+      cancelGesture();
+      longPressed = pointerId;
+      lastTap = undefined;
+      touchOptions.onLongPress?.({ target, at: modelPoint(client), client });
+    }, LONG_PRESS_MS);
+    longPress = { pointerId, press: client, timer };
+  };
+  /** The connect handle at a point, with the reach of the pointer: the component it belongs to. */
+  const connectHandleAt = (at: Point, coarse: boolean): string | undefined => {
+    const id = connectHandleId();
+    const centre = id === undefined ? undefined : connectHandlePosition(scene, id, viewport.k);
+    if (id === undefined || centre === undefined) {
+      return undefined;
+    }
+    const reach = (largeFor(coarse) ? LARGE_TARGET : CONNECT_HANDLE) / 2 / viewport.k;
+    return Math.hypot(at.x - centre.x, at.y - centre.y) <= reach ? id : undefined;
+  };
+  /** Starts moving the view with a finger or pen; a tap selects what lay under it. */
+  const startPan = (event: PointerEvent, client: Point, target: DiagramTarget | undefined) => {
+    pan = { pointerId: event.pointerId, press: client, viewport, target, moved: false };
+    capture(event);
+  };
+
   const onPointerDown = (event: PointerEvent) => {
+    const client = { x: event.clientX, y: event.clientY };
+    if (event.pointerType === 'touch') {
+      touches.set(event.pointerId, client);
+      if (touchOptions.pinch === true && touches.size >= 2) {
+        // A second finger ends what the first began; the first two pinch until both are lifted.
+        capture(event);
+        if (pinch === undefined) {
+          cancelGesture();
+          const [first, second] = [...touches.entries()];
+          if (first !== undefined && second !== undefined) {
+            pinch = {
+              a: first[0],
+              b: second[0],
+              start: { viewport, a: localOf(first[1]), b: localOf(second[1]) },
+            };
+          }
+        }
+        touchSpent = true;
+        return;
+      }
+      if (touchSpent) {
+        return;
+      }
+    }
+    lastPointerType = event.pointerType;
     backgroundPress = undefined;
     pendingPress = undefined;
     if (event.button !== 0 || (spaceDown && !readOnly)) {
       return;
     }
-    const client = { x: event.clientX, y: event.clientY };
+    const coarse = coarseOf(event);
+    if (coarse) {
+      press = { pointerId: event.pointerId, client };
+      awaitLongPress(event.pointerId, client);
+    }
     const at = modelPoint(client);
-    const target = targetAt(client);
+    const target = targetFor(client, coarse);
+    const panning = coarse && touchOptions.panOnDrag === true && mode === 'select';
     if (readOnly) {
+      if (panning) {
+        startPan(event, client, target);
+        return;
+      }
       // A press selects an object or connection at once, as GEF's selection tool does. A press on
       // the background starts a pan, so it selects nothing only once it ends where it began.
       if (target !== undefined) {
@@ -962,6 +1254,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
     flushNudge();
     if (frozen) {
+      if (panning) {
+        startPan(event, client, target);
+        return;
+      }
       // A press selects, as in read-only mode; nothing else starts.
       if (target !== undefined) {
         changeSelection(pressSelection(selected, target.id, modifiersOf(event)));
@@ -998,8 +1294,22 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       return;
     }
+    // The connect handle of the selected component: its tap or its drag.
+    const plusId = connectHandleAt(at, coarse);
+    const plusFrom = plusId === undefined ? undefined : anchorOf(scene, plusId);
+    if (plusId !== undefined && plusFrom !== undefined) {
+      plus = {
+        press: client,
+        slop: slopOf(coarse, CLICK_TOLERANCE),
+        gesture: { sourceId: plusId, from: plusFrom, pointer: at, allowed: false },
+        moved: false,
+      };
+      capture(event);
+      return;
+    }
+    const reach = reachOf(coarse);
     // An end handle of a selected connection moves that end (reconnect).
-    const endHandle = editable ? endHandleAt(scene, selected, at, HANDLE / viewport.k) : undefined;
+    const endHandle = editable ? endHandleAt(scene, selected, at, reach) : undefined;
     if (endHandle !== undefined && options.onReconnect !== undefined) {
       const connection = scene.connections.find((each) => each.id === endHandle.connectionId);
       const fixed = endHandle.end === 'source' ? connection?.points.at(-1) : connection?.points[0];
@@ -1007,6 +1317,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         reconnect = {
           handle: endHandle,
           press: client,
+          slop: slopOf(coarse, CLICK_TOLERANCE),
           gesture: { sourceId: endHandle.connectionId, from: fixed, pointer: at, allowed: false },
           moved: false,
         };
@@ -1015,14 +1326,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
     }
     // A bendpoint handle of a selected connection adds or moves a bendpoint.
-    const bendpointHandle = editable
-      ? bendpointHandleAt(scene, selected, at, HANDLE / viewport.k)
-      : undefined;
+    const bendpointHandle = editable ? bendpointHandleAt(scene, selected, at, reach) : undefined;
     const bent = scene.connections.find((each) => each.id === bendpointHandle?.connectionId);
     if (bendpointHandle !== undefined && bent !== undefined) {
       bend = {
         handle: bendpointHandle,
         press: client,
+        slop: slopOf(coarse, CLICK_TOLERANCE),
         base: scene,
         original: bent.bendpoints,
         moved: false,
@@ -1032,7 +1342,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return;
     }
     // A handle of a selected object resizes it.
-    const handle = editable ? handleAt(scene, selected, at, HANDLE / viewport.k) : undefined;
+    // Inside an object, its handles reach as far as a mouse's, so that it stays to drag.
+    const handle = editable
+      ? handleAt(scene, selected, at, reach, shows, HANDLE / viewport.k)
+      : undefined;
     if (handle !== undefined) {
       const object = scene.objects.find((each) => each.id === handle.id);
       if (object !== undefined) {
@@ -1042,12 +1355,20 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
           origin: at,
           base: scene,
           bounds: object.bounds,
+          press: client,
+          slop: slopOf(coarse, 0),
+          started: false,
           changed: false,
         };
         beginGesture();
         capture(event);
         return;
       }
+    }
+    // A finger or pen moves the view from the background or from what is not selected.
+    if (panning && (target === undefined || !selected.ids.includes(target.id))) {
+      startPan(event, client, target);
+      return;
     }
     if (target === undefined) {
       marquee = { origin: at, pointer: at, modifiers: modifiersOf(event) };
@@ -1066,18 +1387,67 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       changeSelection(pressSelection(selected, target.id, modifiers));
     }
     if (plain && target.kind === 'object' && editable) {
-      drag = { ids: topLevelIds(scene, selected.ids), origin: at, base: scene, moved: false };
+      drag = {
+        ids: topLevelIds(scene, selected.ids),
+        origin: at,
+        base: scene,
+        press: client,
+        slop: slopOf(coarse, 0),
+        moved: false,
+      };
       beginGesture();
       capture(event);
     }
   };
   const onPointerMove = (event: PointerEvent) => {
-    const at = modelPoint({ x: event.clientX, y: event.clientY });
+    const client = { x: event.clientX, y: event.clientY };
+    if (event.pointerType === 'touch' && touches.has(event.pointerId)) {
+      touches.set(event.pointerId, client);
+    }
+    if (pinch !== undefined) {
+      const a = touches.get(pinch.a);
+      const b = touches.get(pinch.b);
+      if (a !== undefined && b !== undefined) {
+        setViewport(pinchViewport(pinch.start, localOf(a), localOf(b)));
+      }
+      return;
+    }
+    if ((touchSpent && event.pointerType === 'touch') || longPressed === event.pointerId) {
+      return;
+    }
+    if (longPress?.pointerId === event.pointerId && !withinTap(longPress.press, client)) {
+      clearLongPress();
+    }
+    if (pan?.pointerId === event.pointerId) {
+      if (!pan.moved && withinTap(pan.press, client)) {
+        return;
+      }
+      pan.moved = true;
+      setViewport({
+        x: pan.viewport.x + client.x - pan.press.x,
+        y: pan.viewport.y + client.y - pan.press.y,
+        k: pan.viewport.k,
+      });
+      return;
+    }
+    const at = modelPoint(client);
+    if (plus !== undefined) {
+      if (
+        !plus.moved &&
+        Math.hypot(client.x - plus.press.x, client.y - plus.press.y) <= plus.slop
+      ) {
+        return;
+      }
+      plus.moved = true;
+      plus.gesture = connectTo(plus.gesture, scene, at, rules);
+      svg.style.cursor = plus.gesture.allowed ? 'crosshair' : '';
+      showFeedback();
+      return;
+    }
     if (reconnect !== undefined) {
-      const client = { x: event.clientX, y: event.clientY };
       if (
         !reconnect.moved &&
-        Math.hypot(client.x - reconnect.press.x, client.y - reconnect.press.y) <= CLICK_TOLERANCE
+        Math.hypot(client.x - reconnect.press.x, client.y - reconnect.press.y) <= reconnect.slop
       ) {
         return;
       }
@@ -1102,10 +1472,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return;
     }
     if (bend !== undefined) {
-      const client = { x: event.clientX, y: event.clientY };
       if (
         !bend.moved &&
-        Math.hypot(client.x - bend.press.x, client.y - bend.press.y) <= CLICK_TOLERANCE
+        Math.hypot(client.x - bend.press.x, client.y - bend.press.y) <= bend.slop
       ) {
         return;
       }
@@ -1149,7 +1518,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         const over = componentAt(scene, at);
         svg.style.cursor = over !== undefined && rules.canStart(over) ? 'crosshair' : 'not-allowed';
       } else if (editable && mode !== 'create') {
-        const handle = handleAt(scene, selected, at, HANDLE / viewport.k);
+        const handle = handleAt(scene, selected, at, HANDLE / viewport.k, shows);
         const overBendpoint = bendpointHandleAt(scene, selected, at, HANDLE / viewport.k);
         svg.style.cursor =
           overBendpoint !== undefined
@@ -1175,6 +1544,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       marquee = { ...marquee, pointer: at };
       showFeedback();
     } else if (drag !== undefined) {
+      if (
+        !drag.moved &&
+        drag.slop > 0 &&
+        Math.hypot(client.x - drag.press.x, client.y - drag.press.y) <= drag.slop
+      ) {
+        return;
+      }
       const first = drag.base.objects.find((each) => each.id === drag?.ids[0]);
       let dx = at.x - drag.origin.x;
       let dy = at.y - drag.origin.y;
@@ -1219,6 +1595,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       render();
       showFeedback();
     } else if (resize !== undefined) {
+      if (
+        !resize.started &&
+        Math.hypot(client.x - resize.press.x, client.y - resize.press.y) <= resize.slop
+      ) {
+        return;
+      }
+      resize.started = true;
       let bounds = resizedBounds(
         resize.bounds,
         resize.direction,
@@ -1247,6 +1630,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   const cancelGesture = () => {
     backgroundPress = undefined;
     pendingPress = undefined;
+    clearLongPress();
+    press = undefined;
+    pan = undefined;
+    if (plus !== undefined) {
+      plus = undefined;
+      svg.style.cursor = '';
+    }
     guides = [];
     dropTarget = undefined;
     creation = undefined;
@@ -1277,13 +1667,93 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     showFeedback();
     endGesture(false);
   };
+  /** Notes a tap of a finger or pen, and reports the second of a double tap. */
+  const noteTap = (client: Point) => {
+    if (touchOptions.onDoubleTap === undefined || mode !== 'select') {
+      return;
+    }
+    const tap = { time: Date.now(), at: client };
+    if (isDoubleTap(lastTap, tap)) {
+      lastTap = undefined;
+      touchOptions.onDoubleTap({ target: targetFor(client, true), at: modelPoint(client), client });
+    } else {
+      lastTap = tap;
+    }
+  };
   // The browser releases the pointer capture by itself after pointerup and pointercancel.
   const onPointerUp = (event: PointerEvent) => {
-    const press = backgroundPress;
+    const client = { x: event.clientX, y: event.clientY };
+    if (event.pointerType === 'touch') {
+      touches.delete(event.pointerId);
+    }
+    if (pinch !== undefined && (event.pointerId === pinch.a || event.pointerId === pinch.b)) {
+      pinch = undefined;
+    }
+    if (touchSpent && event.pointerType === 'touch') {
+      touchSpent = touches.size > 0;
+      return;
+    }
+    if (longPress?.pointerId === event.pointerId) {
+      clearLongPress();
+    }
+    if (longPressed === event.pointerId) {
+      longPressed = undefined;
+      press = undefined;
+      return;
+    }
+    const tapped =
+      press?.pointerId === event.pointerId && withinTap(press.client, client) && plus === undefined;
+    if (press?.pointerId === event.pointerId) {
+      press = undefined;
+    }
+    release(event);
+    if (tapped) {
+      noteTap(client);
+    }
+  };
+  /** The end of what a press began. */
+  const release = (event: PointerEvent) => {
+    if (pan?.pointerId === event.pointerId) {
+      const { moved, target } = pan;
+      pan = undefined;
+      if (!moved) {
+        if (readOnly) {
+          options.onSelect?.(target);
+        } else {
+          changeSelection(
+            target === undefined ? NO_SELECTION : pressSelection(selected, target.id, {}),
+          );
+        }
+      }
+      return;
+    }
+    if (plus !== undefined) {
+      const { gesture, moved } = plus;
+      plus = undefined;
+      svg.style.cursor = '';
+      showFeedback();
+      if (!moved) {
+        touchOptions.onConnectHandle?.({ kind: 'tap', sourceId: gesture.sourceId });
+        return;
+      }
+      const client = { x: event.clientX, y: event.clientY };
+      const at = modelPoint(client);
+      const ended = connectTo(gesture, scene, at, rules);
+      touchOptions.onConnectHandle?.({
+        kind: 'drag',
+        sourceId: ended.sourceId,
+        ...(ended.targetId === undefined ? {} : { targetId: ended.targetId }),
+        allowed: ended.allowed,
+        at,
+        client,
+      });
+      return;
+    }
+    const background = backgroundPress;
     backgroundPress = undefined;
     if (
-      press !== undefined &&
-      Math.hypot(event.clientX - press.x, event.clientY - press.y) <= CLICK_TOLERANCE
+      background !== undefined &&
+      Math.hypot(event.clientX - background.x, event.clientY - background.y) <= CLICK_TOLERANCE
     ) {
       options.onSelect?.(undefined);
     }
@@ -1412,6 +1882,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if (readOnly || event.button !== 0 || mode === 'create' || mode === 'connect') {
       return;
     }
+    // A finger's or pen's double tap is reported as such, not as its double click as well.
+    if (touchOptions.onDoubleTap !== undefined && lastPointerType !== 'mouse') {
+      return;
+    }
     const client = { x: event.clientX, y: event.clientY };
     const target = targetAt(client);
     if (target === undefined) {
@@ -1424,17 +1898,26 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       options.onOpen?.(target);
     }
   };
+  /** The browser took a pointer away: what it began ends without its result. */
+  const onPointerCancel = (event: PointerEvent) => {
+    touches.delete(event.pointerId);
+    if (pinch !== undefined && (event.pointerId === pinch.a || event.pointerId === pinch.b)) {
+      pinch = undefined;
+    }
+    touchSpent = touchSpent && touches.size > 0;
+    if (longPressed === event.pointerId) {
+      longPressed = undefined;
+    }
+    cancelGesture();
+  };
   svg.addEventListener('pointerdown', onPointerDown);
   svg.addEventListener('pointermove', onPointerMove);
   svg.addEventListener('pointerup', onPointerUp);
   svg.addEventListener('dblclick', onDoubleClick);
-  svg.addEventListener('pointercancel', cancelGesture);
+  svg.addEventListener('pointercancel', onPointerCancel);
   host.addEventListener('keydown', onKeyDown);
   host.addEventListener('keyup', onKeyUp);
 
-  const setViewport = (next: Viewport) => {
-    zoomBehaviour.transform(selection, zoomIdentity.translate(next.x, next.y).scale(next.k));
-  };
   const fit = () => {
     setViewport(fitViewport(sceneExtent(scene), host.clientWidth, host.clientHeight));
   };
@@ -1490,6 +1973,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       if (next) {
         cancelGesture();
       }
+      showSelection();
     },
     grid: () => gridSettings,
     setGrid(settings) {
@@ -1559,6 +2043,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       cancelGesture();
       mode = nextMode;
       svg.style.cursor = mode === 'create' || mode === 'connect' ? 'crosshair' : '';
+      showSelection();
+    },
+    setTouch(touch) {
+      touchOptions = touch;
+      showSelection();
     },
     fit,
     destroy() {
@@ -1568,12 +2057,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       flushNudge();
       heldScene = undefined;
       gestureOver();
+      clearLongPress();
       selection.on('.zoom', null);
       svg.removeEventListener('pointerdown', onPointerDown);
       svg.removeEventListener('pointermove', onPointerMove);
       svg.removeEventListener('pointerup', onPointerUp);
       svg.removeEventListener('dblclick', onDoubleClick);
-      svg.removeEventListener('pointercancel', cancelGesture);
+      svg.removeEventListener('pointercancel', onPointerCancel);
       host.removeEventListener('keydown', onKeyDown);
       host.removeEventListener('keyup', onKeyUp);
       svg.remove();

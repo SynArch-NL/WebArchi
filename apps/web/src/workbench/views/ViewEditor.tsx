@@ -2719,6 +2719,9 @@ function ViewEditor({
     diagram.current = timed('webarchi:draw', () =>
       mountDiagram(element, scene, {
         grid,
+        // Two fingers zoom and move the view; a finger is otherwise the mouse's left button
+        // (touch-shell-plan §2.9).
+        touch: { pinch: true },
         // The rules of the tool in hand, read at each use.
         connectRules: {
           canStart: (id) => connectRules.current().canStart(id),

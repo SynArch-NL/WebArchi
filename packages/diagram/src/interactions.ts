@@ -389,25 +389,36 @@ export function isResizable(object: SceneObject): boolean {
   return object.elementClass !== 'Junction';
 }
 
-/** The resize handle of a selected object at a point, within a tolerance in model units. */
+/**
+ * The resize handle of a selected object at a point, within a tolerance in model units, among the
+ * handles that `shows` lets the object have (all of them by default). Inside the object's bounds
+ * a handle reaches no further than `inward`, so that a wide reach for a finger leaves the object
+ * to drag.
+ */
 export function handleAt(
   scene: Scene,
   selection: Selection,
   at: Point,
   tolerance: number,
+  shows: (direction: ResizeDirection, bounds: Bounds) => boolean = () => true,
+  inward = tolerance,
 ): { readonly id: string; readonly direction: ResizeDirection } | undefined {
   for (const id of [...selection.ids].reverse()) {
     const object = scene.objects.find((each) => each.id === id);
     if (object === undefined || !isResizable(object)) {
       continue;
     }
+    const { x, y, width, height } = object.bounds;
+    const inside = at.x > x && at.x < x + width && at.y > y && at.y < y + height;
+    const reach = inside ? Math.min(tolerance, inward) : tolerance;
     const positions = handlePositions(object.bounds);
     for (const [index, position] of positions.entries()) {
       const direction = RESIZE_DIRECTIONS[index];
       if (
         direction !== undefined &&
-        Math.abs(at.x - position.x) <= tolerance &&
-        Math.abs(at.y - position.y) <= tolerance
+        shows(direction, object.bounds) &&
+        Math.abs(at.x - position.x) <= reach &&
+        Math.abs(at.y - position.y) <= reach
       ) {
         return { id, direction };
       }
