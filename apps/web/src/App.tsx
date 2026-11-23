@@ -1,10 +1,10 @@
-import { lazy, Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ModelLibrary } from './library/ModelLibrary.tsx';
 import { OpenModel } from './model/OpenModel.tsx';
 import { useRoute } from './routing.ts';
-import { useShell } from './shells/shell.ts';
+import { forgetHandoverOutside, useShell } from './shells/shell.ts';
 
 // The workbench and its docking layout load only when a model opens.
 const Workbench = lazy(() =>
@@ -29,6 +29,11 @@ export function App() {
   const { t } = useTranslation();
   const route = useRoute();
   const shell = useShell();
+  const openModel = route.screen === 'workbench' ? route.modelId : undefined;
+  // A switch's handover that no shell took is forgotten once the route leaves its model.
+  useEffect(() => {
+    forgetHandoverOutside(openModel);
+  }, [openModel]);
   if (route.screen === 'admin') {
     return (
       <Suspense fallback={<p role="status">{t('admin.users.loading')}</p>}>

@@ -6,13 +6,14 @@
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { defaultName } from '@webarchi/core';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
 import {
   clearHandover,
   currentShell,
+  forgetHandoverOutside,
   peekHandover,
   provideHandover,
   resetShell,
@@ -89,6 +90,39 @@ describe('the choice of the shell', () => {
     switchShell('touch');
     stop();
     expect(window.location.hash).toBe(`#/models/${MODEL}`);
+  });
+
+  it('hands over the view of the classic shell that is still read when the user switches', async () => {
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId', async () => {
+        await delay('infinite');
+        return HttpResponse.json({});
+      }),
+    );
+    window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
+    renderWithProviders(<App />);
+    // The view's tab is there, while its read is under way.
+    await waitFor(() => {
+      expect(
+        [...document.querySelectorAll('.dv-default-tab')].some(
+          (tab) => tab.textContent === 'Reading the view…',
+        ),
+      ).toBe(true);
+    });
+    act(() => {
+      switchShell('touch');
+    });
+    expect(window.location.hash).toBe(`#/models/${MODEL}/views/${LAYERED}`);
+  });
+
+  it('forgets a handover that no shell took once the route leaves its model', () => {
+    const stop = provideHandover(() => ({ modelId: MODEL, viewId: LAYERED, selection: ['a'] }));
+    switchShell('touch');
+    stop();
+    forgetHandoverOutside(MODEL);
+    expect(peekHandover(MODEL)).toBeDefined();
+    forgetHandoverOutside(undefined);
+    expect(peekHandover(MODEL)).toBeUndefined();
   });
 
   it('lets a render read the handover as often as it runs, and its view take it once', () => {

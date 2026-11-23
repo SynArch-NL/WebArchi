@@ -200,7 +200,22 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
         selectionHandedOver={selectionHandedOver}
       >
         <UndoKeys />
-        <Handover />
+        <Handover
+          shownView={() => {
+            // The view in front of the editor area, also while it is still read and drawn; before
+            // the layout is there, the view that the route asks for. A closed view, or another
+            // tab in front, hands over none.
+            const api = dockview.current;
+            if (api === undefined) {
+              return viewId;
+            }
+            const shown = api.groups
+              .map((group) => group.activePanel)
+              .find((panel) => panel?.id.startsWith('view:') === true);
+            const params = shown?.params as Record<string, unknown> | undefined;
+            return typeof params?.viewId === 'string' ? params.viewId : undefined;
+          }}
+        />
         <div className={styles.workbench}>
           <header className={styles.header}>
             <a href={hrefOf({ screen: 'library' })} className={styles.back}>
@@ -268,17 +283,23 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
 
 /**
  * What a switch to the touch shell hands over: the active view, and the components selected in
- * it; a selection in the model tree, or of the view itself, hands over none.
+ * it; a selection in the model tree, or of the view itself, hands over none. A view that is not
+ * drawn yet, so not the workbench's active view, is the one that `shownView` names.
  */
-function Handover() {
+function Handover({ shownView }: { shownView: () => string | undefined }) {
   const { modelId, activeView, selection } = useWorkbench();
-  const latest = useRef({ modelId, activeView, selection });
-  latest.current = { modelId, activeView, selection };
+  const latest = useRef({ modelId, activeView, selection, shownView });
+  latest.current = { modelId, activeView, selection, shownView };
   useEffect(
     () =>
       provideHandover(() => {
-        const { modelId: model, activeView: active, selection: selected } = latest.current;
-        const viewId = active?.id;
+        const {
+          modelId: model,
+          activeView: active,
+          selection: selected,
+          shownView: shown,
+        } = latest.current;
+        const viewId = active?.id ?? shown();
         return {
           modelId: model,
           ...(viewId === undefined ? {} : { viewId }),

@@ -127,6 +127,16 @@ export function clearHandover(handover: Handover): void {
   }
 }
 
+/**
+ * Forgets a handover that no shell took, once the route leaves its model, so that it cannot
+ * select anything at a later opening of that model.
+ */
+export function forgetHandoverOutside(modelId: string | undefined): void {
+  if (pending !== undefined && pending.modelId !== modelId) {
+    pending = undefined;
+  }
+}
+
 /** Forgets the shell and the handover, for a test. */
 export function resetShell(): void {
   current = undefined;

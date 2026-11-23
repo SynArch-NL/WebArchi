@@ -42,6 +42,11 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       clearHandover(handover);
       setSelection(handover.selection);
     } else {
+      if (handover !== undefined && !applied.current && viewId !== undefined) {
+        // Another view came first: what was handed over is no longer asked for.
+        applied.current = true;
+        clearHandover(handover);
+      }
       setSelection([]);
     }
     if (viewId !== undefined) {

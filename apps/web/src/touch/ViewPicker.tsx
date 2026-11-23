@@ -60,14 +60,15 @@ export function ViewPicker({
         .map((match) => ({ id: match.id, label: match.label, type: match.type })),
     [all.data],
   );
-  const wanted = typed.toLocaleLowerCase();
+  // Case folded as the app-api folds it, the same in every locale of the browser.
+  const wanted = typed.toLowerCase();
   const shown = asked
     ? (named.data?.matches ?? [])
         .filter((match) => match.kind === 'view')
         .map((match) => ({ id: match.id, label: match.label, type: match.type }))
     : wanted === ''
       ? views
-      : views.filter((view) => view.label.toLocaleLowerCase().includes(wanted));
+      : views.filter((view) => view.label.toLowerCase().includes(wanted));
   const limited =
     search.data !== undefined && search.data.total > search.data.matches.length
       ? { shown: search.data.matches.length, total: search.data.total }
