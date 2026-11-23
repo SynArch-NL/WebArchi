@@ -21,6 +21,7 @@ import {
   MAX_SCALE,
   MIN_SCALE,
   connectHandlePosition,
+  handleAt,
   isDoubleTap,
   labelBox,
   mountDiagram,
@@ -651,6 +652,97 @@ describe('the touch gestures after the external review of #181', () => {
     tap(diagram, 570, 60);
     tap(diagram, 570, 60);
     expect(taps.map((press) => press.target)).toEqual([{ id: 'r', kind: 'object' }]);
+  });
+});
+
+describe('the touch gestures after the second external review of #181', () => {
+  it('takes the nearest of overlapping handles on a small figure', () => {
+    const small = buildScene(
+      { id: 'v', children: [element('tiny', 'role', at(100, 100, 20, 20))] },
+      CONCEPTS,
+      APPROXIMATE_MEASURE,
+    );
+    const selection = { ids: ['tiny'], primary: 'tiny' };
+    // Every corner lies within a finger's reach of 22 from the others.
+    expect(handleAt(small, selection, { x: 120, y: 120 }, 22)).toEqual({
+      id: 'tiny',
+      direction: 'se',
+    });
+    expect(handleAt(small, selection, { x: 99, y: 121 }, 22)?.direction).toBe('sw');
+    expect(handleAt(small, selection, { x: 100, y: 100 }, 22)?.direction).toBe('nw');
+  });
+
+  it("drags the connect handle onto a connection within a finger's reach of its line", () => {
+    const gestures: ConnectHandleGesture[] = [];
+    const { diagram } = mount(
+      { largeTargets: true, onConnectHandle: (gesture) => gestures.push(gesture) },
+      { connectRules: { canStart: (id) => id === 'a', canConnect: (_s, t) => t === 'c' } },
+    );
+    diagram.select(['a']);
+    const plus = connectHandlePosition(scene, 'a', 1) ?? { x: 0, y: 0 };
+    // 8 pixels beside the vertical line at x = 560: within a finger's 12, beyond a mouse's 4.
+    dragWith(diagram, plus, { x: 568, y: 200 });
+    dragWith(diagram, plus, { x: 568, y: 200 }, 'mouse');
+    expect(gestures.map((gesture) => gesture.kind === 'drag' && gesture.targetId)).toEqual([
+      'c',
+      undefined,
+    ]);
+  });
+
+  it("moves a connection's end onto another connection within a finger's reach", () => {
+    const two = buildScene(
+      {
+        id: 'v',
+        children: [
+          element('a', 'actor', at(0, 0, 300, 200), {
+            sourceConnections: [
+              {
+                eClass: 'DiagramModelArchimateConnection',
+                id: 'other',
+                source: 'a',
+                target: 'r',
+                archimateRelationship: 'serves',
+              },
+            ],
+          }),
+          element('r', 'role', at(500, 40, 120, 55)),
+          element('s', 'service', at(500, 300, 120, 55), {
+            sourceConnections: [
+              {
+                eClass: 'DiagramModelArchimateConnection',
+                id: 'c',
+                source: 's',
+                target: 'r',
+                archimateRelationship: 'serves',
+              },
+            ],
+          }),
+        ],
+      },
+      CONCEPTS,
+      APPROXIMATE_MEASURE,
+    );
+    const moved: { connectionId: string; end: string; componentId: string }[] = [];
+    const host = document.createElement('div');
+    document.body.append(host);
+    mounted = mountDiagram(host, two, {
+      onChange: () => undefined,
+      canReconnect: (_connection, _end, component) => component === 'other',
+      onReconnect: (reconnect) => moved.push(reconnect),
+      touch: { largeTargets: true },
+    });
+    const diagram = mounted;
+    const line = two.connections.find((each) => each.id === 'other')?.points ?? [];
+    const [start, end] = [line[0] ?? { x: 0, y: 0 }, line.at(-1) ?? { x: 0, y: 0 }];
+    // 8 pixels below the middle of the other connection's line.
+    const near = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 + 8 };
+    const source = two.connections.find((each) => each.id === 'c')?.points[0] ?? { x: 0, y: 0 };
+    diagram.select(['c']);
+    dragWith(diagram, source, near, 'mouse');
+    expect(moved).toHaveLength(0);
+    diagram.select(['c']);
+    dragWith(diagram, source, near);
+    expect(moved).toEqual([{ connectionId: 'c', end: 'source', componentId: 'other' }]);
   });
 });
 

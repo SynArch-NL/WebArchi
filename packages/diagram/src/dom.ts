@@ -537,6 +537,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         readonly handle: EndHandle;
         readonly press: Point;
         readonly slop: number;
+        readonly lineReach: number | undefined;
         gesture: Connect;
         moved: boolean;
       }
@@ -604,7 +605,14 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let shownPlus: { readonly id: string; readonly centre: Point } | undefined;
   /** A press on the connect handle: its gesture, where it began, and whether it moved. */
   let plus:
-    { readonly press: Point; readonly slop: number; gesture: Connect; moved: boolean } | undefined;
+    | {
+        readonly press: Point;
+        readonly slop: number;
+        readonly lineReach: number | undefined;
+        gesture: Connect;
+        moved: boolean;
+      }
+    | undefined;
   // Without rules, no connection can be drawn.
   const rules: ConnectRules = options.connectRules ?? {
     canStart: () => false,
@@ -1015,13 +1023,17 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   const reachOf = (coarse: boolean) => (largeFor(coarse) ? LARGE_TARGET / 2 : HANDLE) / viewport.k;
   /** How far, in pixels, a drag of this kind of pointer moves before it starts. */
   const slopOf = (coarse: boolean, mouse: number) => (largeFor(coarse) ? TAP_TOLERANCE : mouse);
+  /**
+   * How far a connection's line reaches, in model units, for this kind of pointer: wider for a
+   * finger or pen with large targets, else the engine's default.
+   */
+  const lineReachOf = (coarse: boolean) =>
+    largeFor(coarse) ? Math.max(4, CONNECTION_REACH / viewport.k) : undefined;
   /** The object or connection under a point, with the reach of a finger or pen when it is one. */
   const targetFor = (client: Point, coarse: boolean): DiagramTarget | undefined => {
     const at = modelPoint(client);
     // Connections lie above the objects, so they are hit first.
-    const connection = largeFor(coarse)
-      ? connectionAt(scene, at, Math.max(4, CONNECTION_REACH / viewport.k))
-      : connectionAt(scene, at);
+    const connection = connectionAt(scene, at, lineReachOf(coarse));
     if (connection !== undefined) {
       return { id: connection.id, kind: 'connection' };
     }
@@ -1375,6 +1387,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       plus = {
         press: client,
         slop: slopOf(coarse, CLICK_TOLERANCE),
+        lineReach: lineReachOf(coarse),
         gesture: { sourceId: plusHit.id, from: plusFrom, pointer: at, allowed: false },
         moved: false,
       };
@@ -1390,6 +1403,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
           handle: endHandle,
           press: client,
           slop: slopOf(coarse, CLICK_TOLERANCE),
+          lineReach: lineReachOf(coarse),
           gesture: { sourceId: endHandle.connectionId, from: fixed, pointer: at, allowed: false },
           moved: false,
         };
@@ -1522,7 +1536,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         return;
       }
       plus.moved = true;
-      plus.gesture = connectTo(plus.gesture, scene, at, rules);
+      plus.gesture = connectTo(plus.gesture, scene, at, rules, plus.lineReach);
       svg.style.cursor = plus.gesture.allowed ? 'crosshair' : '';
       showFeedback();
       return;
@@ -1537,6 +1551,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       const over = componentAt(
         { ...scene, connections: scene.connections.filter((each) => each.id !== connectionId) },
         at,
+        reconnect.lineReach,
       );
       const allowed =
         over !== undefined && (options.canReconnect?.(connectionId, end, over) ?? false);
@@ -1809,7 +1824,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return;
     }
     if (plus !== undefined) {
-      const { gesture, moved } = plus;
+      const { gesture, moved, lineReach } = plus;
       plus = undefined;
       svg.style.cursor = '';
       showFeedback();
@@ -1819,7 +1834,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       const client = { x: event.clientX, y: event.clientY };
       const at = modelPoint(client);
-      const ended = connectTo(gesture, scene, at, rules);
+      const ended = connectTo(gesture, scene, at, rules, lineReach);
       touchOptions.onConnectHandle?.({
         kind: 'drag',
         sourceId: ended.sourceId,

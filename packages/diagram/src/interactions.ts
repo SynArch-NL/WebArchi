@@ -284,9 +284,12 @@ export interface Connect {
   readonly allowed: boolean;
 }
 
-/** The component under a point for a connection: a connection first, it lies on top. */
-export function componentAt(scene: Scene, at: Point): string | undefined {
-  return connectionAt(scene, at)?.id ?? objectAt(scene, at)?.id;
+/**
+ * The component under a point for a connection: a connection first, it lies on top, within
+ * `reach` of its line in model units (4 by default).
+ */
+export function componentAt(scene: Scene, at: Point, reach?: number): string | undefined {
+  return connectionAt(scene, at, reach)?.id ?? objectAt(scene, at)?.id;
 }
 
 /** Where a connection to a component aims: the centre of an object, the middle of a connection. */
@@ -317,9 +320,18 @@ export function startConnect(scene: Scene, at: Point, rules: ConnectRules): Conn
   };
 }
 
-/** The connection towards the pointer, with the component under it and whether it may end there. */
-export function connectTo(connect: Connect, scene: Scene, at: Point, rules: ConnectRules): Connect {
-  const targetId = componentAt(scene, at);
+/**
+ * The connection towards the pointer, with the component under it, a connection within `reach`
+ * of its line, and whether it may end there.
+ */
+export function connectTo(
+  connect: Connect,
+  scene: Scene,
+  at: Point,
+  rules: ConnectRules,
+  reach?: number,
+): Connect {
+  const targetId = componentAt(scene, at, reach);
   return {
     sourceId: connect.sourceId,
     from: connect.from,
@@ -393,7 +405,8 @@ export function isResizable(object: SceneObject): boolean {
  * The resize handle of a selected object at a point, within a tolerance in model units, among the
  * handles that `shows` lets the object have (all of them by default). Inside the object's bounds
  * a handle reaches no further than `inward`, so that a wide reach for a finger leaves the object
- * to drag.
+ * to drag. Where the reaches of handles overlap, as on a figure small on the screen, the nearest
+ * handle wins; between equally near ones, the last selected object's.
  */
 export function handleAt(
   scene: Scene,
@@ -403,6 +416,9 @@ export function handleAt(
   shows: (direction: ResizeDirection, bounds: Bounds) => boolean = () => true,
   inward = tolerance,
 ): { readonly id: string; readonly direction: ResizeDirection } | undefined {
+  let nearest:
+    | { readonly id: string; readonly direction: ResizeDirection; readonly distance: number }
+    | undefined;
   for (const id of [...selection.ids].reverse()) {
     const object = scene.objects.find((each) => each.id === id);
     if (object === undefined || !isResizable(object)) {
@@ -414,17 +430,19 @@ export function handleAt(
     const positions = handlePositions(object.bounds);
     for (const [index, position] of positions.entries()) {
       const direction = RESIZE_DIRECTIONS[index];
+      const distance = Math.hypot(at.x - position.x, at.y - position.y);
       if (
         direction !== undefined &&
         shows(direction, object.bounds) &&
         Math.abs(at.x - position.x) <= reach &&
-        Math.abs(at.y - position.y) <= reach
+        Math.abs(at.y - position.y) <= reach &&
+        (nearest === undefined || distance < nearest.distance)
       ) {
-        return { id, direction };
+        nearest = { id, direction, distance };
       }
     }
   }
-  return undefined;
+  return nearest === undefined ? undefined : { id: nearest.id, direction: nearest.direction };
 }
 
 /** The selected objects without those nested in another selected object: what a drag moves. */
