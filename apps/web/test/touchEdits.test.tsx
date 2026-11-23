@@ -349,6 +349,43 @@ describe("the touch shell's edits", () => {
     });
   });
 
+  it("keeps the browser's own menu away from a finger's long press until just after its release", async () => {
+    withRole('editor');
+    const svg = await showLayered();
+    const at = onFigure(svg, 'Client');
+    const finger = (type: string) => {
+      act(() => {
+        svg.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            button: 0,
+            pointerId: 7,
+            pointerType: 'touch',
+            ...at,
+          }),
+        );
+      });
+    };
+    /** Whether the browser's context menu would show, for one that lands outside the view. */
+    const browserMenuShows = () =>
+      document.body.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+      );
+    finger('pointerdown');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 650));
+    });
+    expect(await screen.findByRole('menu', { name: 'Client' })).toBeTruthy();
+    // Firefox's menu of the long press lands on the view's menu, outside the view.
+    expect(browserMenuShows()).toBe(false);
+    finger('pointerup');
+    expect(browserMenuShows()).toBe(false);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    expect(browserMenuShows()).toBe(true);
+  });
+
   it("offers a reader's several selected objects no bar and no menu", async () => {
     withRole('reader');
     const svg = await showLayered();

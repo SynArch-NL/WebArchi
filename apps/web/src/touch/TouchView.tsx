@@ -76,14 +76,26 @@ function swallowNextClick(): void {
   }, CLICK_AFTER_RELEASE_MS);
 }
 
-/** Swallows the click after the release of the pointer that is down now, for a long press. */
-function swallowClickAfterRelease(): void {
+/**
+ * Swallows what the browser sends for the finger or pen that is down now, whose long press opened
+ * the view's menu under it: the browser's own context menu while it is held and just after its
+ * release, wherever it lands (Firefox opens one at a finger's long press, also over the view's menu,
+ * which then lies under the finger, outside the view), and the click after the release.
+ */
+function swallowAfterLongPress(): void {
+  const browserMenu = (event: MouseEvent) => {
+    event.preventDefault();
+  };
+  window.addEventListener('contextmenu', browserMenu, { capture: true });
   const released = (event: PointerEvent) => {
     window.removeEventListener('pointerup', released, { capture: true });
     window.removeEventListener('pointercancel', released, { capture: true });
     if (event.type === 'pointerup') {
       swallowNextClick();
     }
+    window.setTimeout(() => {
+      window.removeEventListener('contextmenu', browserMenu, { capture: true });
+    }, CLICK_AFTER_RELEASE_MS);
   };
   window.addEventListener('pointerup', released, { capture: true });
   window.addEventListener('pointercancel', released, { capture: true });
@@ -379,9 +391,10 @@ export function TouchView({
     if (current === undefined) {
       return;
     }
-    // A finger or pen is still down: its click follows its release.
+    // A finger or pen is still down: the browser's own menu while it is held, and the click after
+    // its release, are not the page's.
     if (finger) {
-      swallowClickAfterRelease();
+      swallowAfterLongPress();
     }
     if (target === undefined) {
       setMenu({ client, of: 'canvas' });
