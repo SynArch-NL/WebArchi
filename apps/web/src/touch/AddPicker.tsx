@@ -1,0 +1,442 @@
+// The picker of the touch shell for elements (touch-shell-plan §2.4, #171): one field that finds
+// the model's elements and names a new one.
+// - "In this model": the model's elements, found by the search of the model tree (`modelSearch.ts`),
+//   the best matches of the name first; a mark shows those that the view holds already. Choosing
+//   one adds it where the picker was opened, as a drop from the tree does, with its connections to
+//   what the view shows; "Add without connections" in its menu is the drop with Ctrl.
+// - "New": the element types of the view's viewpoint and the model's specializations of them
+//   (`newEntries.ts`), the types used last first with an empty field. Choosing one creates the
+//   element with the typed text as its name in one step.
+// - The layers' chips narrow both lists to a layer.
+// With an empty field, "New" comes first; with a text, the matches in the model do, with a few
+// types to create below them and the rest a tap away. The lists are virtual, so that a model of
+// thousands of elements scrolls on a phone. On a phone the picker covers the screen; on a wide
+// screen it is a panel at the point where it was opened.
+
+import { useVirtualizer } from '@tanstack/react-virtual';
+import type { SearchNode } from '@webarchi/app-api-client';
+import { defaultName } from '@webarchi/core';
+import { TYPE_MENUS } from '@webarchi/editing';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  Button,
+  Dialog,
+  Heading,
+  Input,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Modal,
+  ModalOverlay,
+  Popover,
+  SearchField,
+} from 'react-aria-components';
+import { useTranslation } from 'react-i18next';
+
+import { ClassIcon, IMAGE_ICON, MenuIcon } from '../icons.tsx';
+import { useModelSearch } from './modelSearch.ts';
+import {
+  newEntries,
+  recentTypes,
+  rememberType,
+  type NewEntry,
+  type NewProfile,
+} from './newEntries.ts';
+import { cls } from './classes.ts';
+
+/** The layers of the chips: those of the search's type menus, without the relations. */
+const LAYERS = TYPE_MENUS.filter((menu) => menu.id !== 'relations').map((menu) => ({
+  id: menu.id,
+  types: menu.groups.flat(),
+}));
+const ELEMENT_TYPES = LAYERS.flatMap((layer) => layer.types);
+const ELEMENT_KINDS = ['element'] as const;
+
+/** How many of each list show with a text before the rest is asked for. */
+const FIRST_MATCHES = 8;
+const FIRST_TYPES = 3;
+/** The size of the panel on a wide screen, to keep it on the screen at the point. */
+const PANEL_WIDTH = 400;
+const PANEL_HEIGHT = 560;
+const MARGIN = 8;
+
+/** How well a label matches a folded text: exactly, at its start, or inside it. */
+const rankOf = (label: string, wanted: string) => {
+  const folded = label.toLowerCase();
+  return folded === wanted ? 0 : folded.startsWith(wanted) ? 1 : 2;
+};
+
+type Row =
+  | { readonly kind: 'heading'; readonly key: string; readonly text: string }
+  | { readonly kind: 'note'; readonly key: string; readonly text: string }
+  | { readonly kind: 'existing'; readonly key: string; readonly match: SearchNode }
+  | { readonly kind: 'new'; readonly key: string; readonly entry: NewEntry }
+  | {
+      readonly kind: 'more';
+      readonly key: string;
+      readonly text: string;
+      readonly open: () => void;
+    };
+
+export interface AddPickerProps {
+  readonly modelId: string;
+  readonly open: boolean;
+  /** Where the picker was opened, in the window, for its place on a wide screen. */
+  readonly client: { readonly x: number; readonly y: number } | undefined;
+  /** The view's viewpoint, which limits the types. */
+  readonly viewpoint: string | undefined;
+  readonly profiles: readonly NewProfile[];
+  /** The elements that the view shows. */
+  readonly inView: ReadonlySet<string>;
+  readonly onClose: () => void;
+  /** Adds an element of the model, with or without its connections to what the view shows. */
+  readonly onAdd: (element: { id: string; type: string }, withConnections: boolean) => void;
+  /**
+   * Creates an element of an entry, with a name, or the default name for an empty one; answers
+   * whether the creation was asked for.
+   */
+  readonly onCreate: (entry: NewEntry, name: string) => boolean;
+}
+
+export function AddPicker(props: AddPickerProps) {
+  const { open, client, onClose } = props;
+  // The panel's place on a wide screen: at the point, kept on the screen.
+  const place = useMemo<CSSProperties | undefined>(() => {
+    if (client === undefined) {
+      return undefined;
+    }
+    const x = Math.max(MARGIN, Math.min(client.x, window.innerWidth - PANEL_WIDTH - MARGIN));
+    const y = Math.max(MARGIN, Math.min(client.y, window.innerHeight - PANEL_HEIGHT - MARGIN));
+    return { '--picker-x': `${String(x)}px`, '--picker-y': `${String(y)}px` } as CSSProperties;
+  }, [client]);
+  return (
+    <ModalOverlay
+      className={cls('overlay')}
+      isOpen={open}
+      isDismissable
+      onOpenChange={(isOpen) => {
+        if (!isOpen) {
+          onClose();
+        }
+      }}
+    >
+      <Modal
+        className={cls('picker', place === undefined ? undefined : 'pickerAt')}
+        {...(place === undefined ? {} : { style: place })}
+      >
+        <Dialog className={cls('pickerDialog')}>
+          {({ close }) => <PickerContent {...props} close={close} />}
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}
+
+function PickerContent({
+  modelId,
+  open,
+  viewpoint,
+  profiles,
+  inView,
+  onAdd,
+  onCreate,
+  close,
+}: AddPickerProps & { close: () => void }) {
+  const { t } = useTranslation();
+  const [text, setText] = useState('');
+  const [layer, setLayer] = useState<string | undefined>(undefined);
+  const [allMatches, setAllMatches] = useState(false);
+  const [allTypes, setAllTypes] = useState(false);
+  const types = LAYERS.find((each) => each.id === layer)?.types ?? ELEMENT_TYPES;
+  const base = useMemo(() => ({ types: [...types] }), [types]);
+  const { search, shown, limited, wanted } = useModelSearch(
+    modelId,
+    base,
+    ELEMENT_KINDS,
+    text,
+    open,
+  );
+  const typed = text.trim();
+  // The recent types are read once per opening.
+  const [recent] = useState(recentTypes);
+  const entries = useMemo(
+    () =>
+      newEntries(viewpoint, profiles, recent).filter((entry) =>
+        types.some((type) => type === entry.elementType),
+      ),
+    [viewpoint, profiles, recent, types],
+  );
+  const matches = useMemo(
+    () =>
+      wanted === ''
+        ? shown
+        : shown
+            .map((match, index) => ({ match, index, rank: rankOf(match.label, wanted) }))
+            .sort((a, b) => a.rank - b.rank || a.index - b.index)
+            .map(({ match }) => match),
+    [shown, wanted],
+  );
+
+  const rows: Row[] = [];
+  const existingRows = (): Row[] => {
+    const heading: Row = { kind: 'heading', key: 'h:model', text: t('touch.add.inModel') };
+    if (search.isPending) {
+      return [heading, { kind: 'note', key: 'n:loading', text: t('touch.add.loading') }];
+    }
+    if (search.isError) {
+      return [
+        heading,
+        {
+          kind: 'note',
+          key: 'n:failed',
+          text: t('touch.add.failed', { message: search.error.message }),
+        },
+      ];
+    }
+    const limit = typed === '' || allMatches ? matches.length : FIRST_MATCHES;
+    return [
+      heading,
+      ...(limited === undefined
+        ? []
+        : [
+            {
+              kind: 'note' as const,
+              key: 'n:limited',
+              text: t('touch.add.limited', {
+                shown: limited.shown.toLocaleString('en'),
+                total: limited.total.toLocaleString('en'),
+              }),
+            },
+          ]),
+      ...(matches.length === 0
+        ? [{ kind: 'note' as const, key: 'n:none', text: t('touch.add.none') }]
+        : matches
+            .slice(0, limit)
+            .map((match): Row => ({ kind: 'existing', key: `e:${match.id}`, match }))),
+      ...(matches.length > limit
+        ? [
+            {
+              kind: 'more' as const,
+              key: 'm:matches',
+              text: t('touch.add.allMatches', { number: matches.length.toLocaleString('en') }),
+              open: () => {
+                setAllMatches(true);
+              },
+            },
+          ]
+        : []),
+    ];
+  };
+  const newRows = (): Row[] => {
+    const limit = typed === '' || allTypes ? entries.length : FIRST_TYPES;
+    return [
+      { kind: 'heading', key: 'h:new', text: t('touch.add.new') },
+      ...entries
+        .slice(0, limit)
+        .map((entry): Row => ({ kind: 'new', key: `t:${entry.key}`, entry })),
+      ...(entries.length > limit
+        ? [
+            {
+              kind: 'more' as const,
+              key: 'm:types',
+              text: t('touch.add.allTypes'),
+              open: () => {
+                setAllTypes(true);
+              },
+            },
+          ]
+        : []),
+    ];
+  };
+  if (typed === '') {
+    rows.push(...newRows(), ...existingRows());
+  } else {
+    rows.push(...existingRows(), ...newRows());
+  }
+
+  const body = useRef<HTMLDivElement>(null);
+  const virtual = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => body.current,
+    estimateSize: (index) => (rows[index]?.kind === 'heading' ? 36 : 48),
+    getItemKey: (index) => rows[index]?.key ?? index,
+    overscan: 10,
+  });
+
+  /** The icon of an entry: its specialization's image, or the icon of its type. */
+  const iconOf = (entry: NewEntry) => {
+    const image = profiles.find((each) => each.id === entry.profile?.id)?.imageUrl;
+    return image === undefined ? entry.elementType : `${IMAGE_ICON}${image}`;
+  };
+  const create = (entry: NewEntry) => {
+    close();
+    // Only a type that made an element is one used last.
+    if (onCreate(entry, typed)) {
+      rememberType(entry.key);
+    }
+  };
+  const add = (match: SearchNode, withConnections: boolean) => {
+    close();
+    onAdd({ id: match.id, type: match.type }, withConnections);
+  };
+
+  const rowOf = (row: Row) => {
+    switch (row.kind) {
+      case 'heading':
+        return <h3 className={cls('sectionHeading')}>{row.text}</h3>;
+      case 'note':
+        return <p className={cls('muted', 'pickerNote')}>{row.text}</p>;
+      case 'more':
+        return (
+          <button type="button" className={cls('row', 'moreRow')} onClick={row.open}>
+            <span className={cls('rowText')}>{row.text}</span>
+            <span aria-hidden="true">⌄</span>
+          </button>
+        );
+      case 'existing': {
+        const { match } = row;
+        const shownHere = inView.has(match.id);
+        return (
+          <div className={cls('pickRow')}>
+            <button
+              type="button"
+              className={cls('row')}
+              aria-label={t(shownHere ? 'touch.add.existingInView' : 'touch.add.existing', {
+                name: match.label,
+                type: match.specialization?.name ?? defaultName(match.type),
+              })}
+              onClick={() => {
+                add(match, true);
+              }}
+            >
+              <ClassIcon type={match.type} className={cls('listIcon')} />
+              <span className={cls('rowText')}>{match.label}</span>
+              <span className={cls('rowAside')}>
+                {match.specialization?.name ?? defaultName(match.type)}
+              </span>
+              {shownHere ? (
+                <span className={cls('inView')} aria-hidden="true">
+                  ✓
+                </span>
+              ) : null}
+            </button>
+            <MenuTrigger>
+              <Button
+                className={cls('barButton')}
+                aria-label={t('touch.add.options', { name: match.label })}
+              >
+                <span aria-hidden="true">⋯</span>
+              </Button>
+              <Popover className={cls('popover')} placement="bottom end">
+                <Menu
+                  className={cls('menu')}
+                  aria-label={t('touch.add.options', { name: match.label })}
+                  onAction={(key) => {
+                    add(match, key !== 'withoutConnections');
+                  }}
+                >
+                  <MenuItem id="add" className={cls('menuItem')}>
+                    {t('touch.add.add')}
+                  </MenuItem>
+                  <MenuItem id="withoutConnections" className={cls('menuItem')}>
+                    {t('touch.add.withoutConnections')}
+                  </MenuItem>
+                </Menu>
+              </Popover>
+            </MenuTrigger>
+          </div>
+        );
+      }
+      case 'new': {
+        const { entry } = row;
+        return (
+          <button
+            type="button"
+            className={cls('row')}
+            onClick={() => {
+              create(entry);
+            }}
+          >
+            <span aria-hidden="true" className={cls('plus')}>
+              +
+            </span>
+            <MenuIcon icon={iconOf(entry)} className={cls('listIcon')} />
+            <span className={cls('rowText')}>
+              {typed === ''
+                ? entry.label
+                : t('touch.add.named', { name: typed, type: entry.label })}
+            </span>
+          </button>
+        );
+      }
+    }
+  };
+
+  return (
+    <>
+      <div className={cls('pickerHead')}>
+        <Heading slot="title" className={cls('pickerTitle')}>
+          {t('touch.add.title')}
+        </Heading>
+        <button
+          type="button"
+          className={cls('barButton')}
+          aria-label={t('touch.add.close')}
+          onClick={close}
+        >
+          <span aria-hidden="true">✕</span>
+        </button>
+      </div>
+      <SearchField
+        className={cls('searchField')}
+        aria-label={t('touch.add.search')}
+        value={text}
+        onChange={(value) => {
+          setText(value);
+          setAllMatches(false);
+          setAllTypes(false);
+        }}
+        autoFocus
+      >
+        <Input className={cls('searchInput')} placeholder={t('touch.add.search')} />
+      </SearchField>
+      <div className={cls('chips')} role="group" aria-label={t('touch.add.layers')}>
+        {[undefined, ...LAYERS.map((each) => each.id)].map((id) => (
+          <button
+            key={id ?? 'all'}
+            type="button"
+            className={cls('chip', id === undefined ? undefined : `chip-${id}`)}
+            aria-pressed={layer === id}
+            onClick={() => {
+              setLayer(id);
+              setAllMatches(false);
+              setAllTypes(false);
+            }}
+          >
+            {id === undefined
+              ? t('touch.add.allLayers')
+              : t(`workbench.search.menus.${id}` as 'workbench.search.menus.strategy')}
+          </button>
+        ))}
+      </div>
+      <div ref={body} className={cls('pickerBody')}>
+        <div className={cls('virtualRows')} style={{ height: virtual.getTotalSize() }}>
+          {virtual.getVirtualItems().map((item) => {
+            const row = rows[item.index];
+            return row === undefined ? null : (
+              <div
+                key={item.key}
+                data-index={item.index}
+                ref={virtual.measureElement}
+                className={cls('virtualRow')}
+                style={{ transform: `translateY(${String(item.start)}px)` }}
+              >
+                {rowOf(row)}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </>
+  );
+}

@@ -11,11 +11,15 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { modelQuery, viewQuery } from '../api/queries.ts';
+import { useEditing, useUndoKeys } from '../editing/EditingContext.tsx';
 import { Notices } from '../editing/EditingControls.tsx';
+import { canEditWith } from '../model/access.ts';
 import { hrefOf, navigate } from '../routing.ts';
 import { clearHandover, peekHandover, provideHandover } from '../shells/shell.ts';
+import { useCompact } from './compact.ts';
 import { rememberView } from './recentViews.ts';
 import { TouchBar } from './TouchBar.tsx';
+import { HistoryButtons, UndoOffer } from './TouchHistory.tsx';
 import { TouchView } from './TouchView.tsx';
 import { ViewPicker } from './ViewPicker.tsx';
 import styles from './Touch.module.css';
@@ -33,6 +37,11 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   const applied = useRef(false);
   const [selection, setSelection] = useState<readonly string[]>([]);
   const [picking, setPicking] = useState(false);
+  const editing = useEditing();
+  // Ctrl+Z and Ctrl+Y (Cmd on a Mac), as in the classic shell.
+  useUndoKeys(editing);
+  const compact = useCompact();
+  const canEdit = canEditWith(model.data?.access);
 
   // The selection belongs to the view: another view starts without one, and the view that a
   // switch handed over starts with what was selected in it.
@@ -118,6 +127,27 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             <span aria-hidden="true">▾</span>
           </button>
         }
+        end={<HistoryButtons redo={!compact} />}
+        // On a phone, redo is in `⋯` (§2.2).
+        more={
+          compact
+            ? [
+                {
+                  id: 'redo',
+                  label:
+                    editing.state.redo === undefined
+                      ? t('editing.redo')
+                      : t('editing.redoLabel', { label: editing.state.redo }),
+                  disabled: editing.state.redo === undefined,
+                },
+              ]
+            : []
+        }
+        onMore={(id) => {
+          if (id === 'redo') {
+            void editing.redo();
+          }
+        }}
       />
       <Notices />
       <main className={styles.stage}>
@@ -139,14 +169,17 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           </div>
         ) : (
           <TouchView
-            key={viewId}
+            // A change of the user's access mounts the view again, read-only or editable.
+            key={`${viewId}:${String(canEdit)}`}
             modelId={modelId}
             viewId={viewId}
+            canEdit={canEdit}
             selection={selection}
             onSelect={setSelection}
           />
         )}
       </main>
+      <UndoOffer />
       <ViewPicker
         modelId={modelId}
         open={picking}

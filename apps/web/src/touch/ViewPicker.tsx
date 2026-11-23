@@ -7,29 +7,23 @@
 // screen; on a wide screen it is a panel. Creating, renaming, duplicating, and deleting
 // views follow in T6.
 
-import { useQuery } from '@tanstack/react-query';
-import { searchParams, NO_FILTER } from '@webarchi/editing';
 import { useMemo, useState } from 'react';
 import { Dialog, Heading, Input, Modal, ModalOverlay, SearchField } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
-import { searchQuery } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
+import { useModelSearch } from './modelSearch.ts';
 import { recentViews } from './recentViews.ts';
 import { cls } from './classes.ts';
-
-/** The most matches that the search answers (the app-api's MAX_SEARCH_LIMIT). */
-const MOST_VIEWS = 5000;
-
-/** The search for the views of the model whose names hold a text, or all of them. */
-const viewsNamed = (text: string) =>
-  `${searchParams({ ...NO_FILTER, text, views: true })}&limit=${String(MOST_VIEWS)}`;
 
 interface ViewItem {
   readonly id: string;
   readonly label: string;
   readonly type: string;
 }
+
+const VIEWS = { views: true };
+const VIEW_KINDS = ['view'] as const;
 
 export function ViewPicker({
   modelId,
@@ -44,36 +38,17 @@ export function ViewPicker({
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
-  const all = useQuery({ ...searchQuery(modelId, viewsNamed('')), enabled: open });
-  const complete = all.data !== undefined && all.data.total <= all.data.matches.length;
-  const typed = text.trim();
-  // A complete list is filtered here as one types; otherwise the app-api finds the names.
-  const asked = !complete && typed !== '';
-  const named = useQuery({
-    ...searchQuery(modelId, viewsNamed(typed)),
-    enabled: open && asked,
-  });
-  const search = asked ? named : all;
-  const views = useMemo<readonly ViewItem[]>(
-    () =>
-      (all.data?.matches ?? [])
-        .filter((match) => match.kind === 'view')
-        .map((match) => ({ id: match.id, label: match.label, type: match.type })),
-    [all.data],
+  const { search, all, shown, limited, wanted } = useModelSearch(
+    modelId,
+    VIEWS,
+    VIEW_KINDS,
+    text,
+    open,
   );
-  // Case folded as the app-api folds it, the same in every locale of the browser.
-  const wanted = typed.toLowerCase();
-  const shown = asked
-    ? (named.data?.matches ?? [])
-        .filter((match) => match.kind === 'view')
-        .map((match) => ({ id: match.id, label: match.label, type: match.type }))
-    : wanted === ''
-      ? views
-      : views.filter((view) => view.label.toLowerCase().includes(wanted));
-  const limited =
-    search.data !== undefined && search.data.total > search.data.matches.length
-      ? { shown: search.data.matches.length, total: search.data.total }
-      : undefined;
+  const views = useMemo<readonly ViewItem[]>(
+    () => all.map((match) => ({ id: match.id, label: match.label, type: match.type })),
+    [all],
+  );
   const recent =
     wanted === ''
       ? recentViews(modelId).flatMap((id) => views.filter((view) => view.id === id))

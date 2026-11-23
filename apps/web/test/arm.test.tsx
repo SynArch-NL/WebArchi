@@ -15,7 +15,7 @@ import { armPlan, type ArmInput, type ArmObject } from '@webarchi/editing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { startI18n } from '../src/i18n/index.ts';
-import { ArmDialog } from '../src/workbench/views/ArmDialog.tsx';
+import { ArmDialog } from '../src/views/ArmDialog.tsx';
 
 startI18n();
 

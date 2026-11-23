@@ -8,7 +8,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { defaultName, getViewpoint } from '@webarchi/core';
 import type { Scene } from '@webarchi/notation';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { conceptQuery, conceptViewsQuery, relationsQuery } from '../api/queries.ts';
@@ -30,6 +30,8 @@ export function DetailsSheet({
   scene,
   concepts,
   selection,
+  open,
+  onOpenChange,
 }: {
   modelId: string;
   /** The view's own read, for its name, viewpoint, and documentation. */
@@ -37,9 +39,11 @@ export function DetailsSheet({
   scene: Scene;
   concepts: ReadonlyMap<string, ViewConcept>;
   selection: readonly string[];
+  /** Whether the sheet shows its body, as `Details` of the menus asks too. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
   const bodyId = useId();
   const first = selection[0];
   const object = scene.objects.find((each) => each.id === first);
@@ -104,7 +108,7 @@ export function DetailsSheet({
           aria-controls={bodyId}
           aria-label={open ? t('touch.details.hide') : t('touch.details.show')}
           onClick={() => {
-            setOpen((was) => !was);
+            onOpenChange(!open);
           }}
         >
           <span aria-hidden="true">{open ? '▾' : '▴'}</span>

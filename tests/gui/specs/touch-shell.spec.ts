@@ -14,6 +14,7 @@ import {
   viewCanvas,
   viewRoot,
 } from '../support.ts';
+import { touch } from '../touch.ts';
 
 const LAYERED = '4056';
 
@@ -24,29 +25,6 @@ async function viewportOf(page: Page) {
   return match === null
     ? { x: 0, y: 0, k: 1 }
     : { x: Number(match[1]), y: Number(match[2]), k: Number(match[3]) };
-}
-
-/** Fingers on the screen through Chromium's touch input, moved in steps from where to where. */
-async function touch(
-  page: Page,
-  fingers: readonly {
-    readonly from: { x: number; y: number };
-    readonly to: { x: number; y: number };
-  }[],
-) {
-  const cdp = await page.context().newCDPSession(page);
-  const at = (step: number) =>
-    fingers.map((finger, index) => ({
-      id: index + 1,
-      x: finger.from.x + ((finger.to.x - finger.from.x) * step) / 6,
-      y: finger.from.y + ((finger.to.y - finger.from.y) * step) / 6,
-    }));
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
-  for (let step = 1; step <= 6; step += 1) {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(step) });
-  }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await cdp.detach();
 }
 
 test.describe('in the touch shell', () => {
@@ -133,7 +111,7 @@ test('switches from the classic shell and back with the view, its selection, and
   expect(new URL(page.url()).hash).toBe(`#/models/${DEMO_MODEL}/views/${LAYERED}`);
 
   // And back: the same view and selection, and Undo of the classic shell's move.
-  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Classic Interface' }).click();
   await expect(
     page.getByRole('heading', { level: 2, name: 'Client (Business Actor)' }),

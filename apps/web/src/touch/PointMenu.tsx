@@ -1,0 +1,109 @@
+// A context menu of the touch shell (touch-shell-plan §2.5): a list of large rows at the point
+// where it was asked, by a long press, a right click, or `⋯`; on a phone, a sheet from the bottom
+// edge. React Aria keeps the focus and the keys of the menu.
+
+import { useRef } from 'react';
+import {
+  Dialog,
+  Menu,
+  MenuItem,
+  Modal,
+  ModalOverlay,
+  Popover,
+  Separator,
+} from 'react-aria-components';
+
+import { cls } from './classes.ts';
+import { useCompact } from './compact.ts';
+
+/** An entry of a menu. */
+export interface MenuEntry {
+  readonly id: string;
+  readonly label: string;
+  readonly disabled?: boolean;
+  /** A line above the entry, as the classic shell's menus separate their groups. */
+  readonly separated?: boolean;
+}
+
+export function PointMenu({
+  at,
+  label,
+  entries,
+  onAction,
+  onClose,
+}: {
+  /** Where the menu was asked, in the window; nothing while it is closed. */
+  at: { readonly x: number; readonly y: number } | undefined;
+  /** What the menu is of, for its accessible name. */
+  label: string;
+  entries: readonly MenuEntry[];
+  onAction: (id: string) => void;
+  onClose: () => void;
+}) {
+  const compact = useCompact();
+  const anchor = useRef<HTMLDivElement>(null);
+  const disabled = entries.filter((entry) => entry.disabled === true).map((entry) => entry.id);
+  const menu = (
+    <Menu
+      className={cls('menu')}
+      aria-label={label}
+      disabledKeys={disabled}
+      onAction={(key) => {
+        onClose();
+        onAction(String(key));
+      }}
+    >
+      {entries.flatMap((entry) => [
+        ...(entry.separated === true
+          ? [<Separator key={`${entry.id}-separator`} className={cls('menuSeparator')} />]
+          : []),
+        <MenuItem key={entry.id} id={entry.id} className={cls('menuItem')}>
+          {entry.label}
+        </MenuItem>,
+      ])}
+    </Menu>
+  );
+  if (compact) {
+    return (
+      <ModalOverlay
+        className={cls('overlay', 'sheetOverlay')}
+        isOpen={at !== undefined}
+        isDismissable
+        onOpenChange={(open) => {
+          if (!open) {
+            onClose();
+          }
+        }}
+      >
+        <Modal className={cls('menuSheet')}>
+          <Dialog className={cls('menuSheetDialog')} aria-label={label}>
+            {menu}
+          </Dialog>
+        </Modal>
+      </ModalOverlay>
+    );
+  }
+  return (
+    <>
+      <div
+        ref={anchor}
+        className={cls('pointAnchor')}
+        style={{ left: at?.x ?? 0, top: at?.y ?? 0 }}
+        aria-hidden="true"
+      />
+      <Popover
+        className={cls('popover')}
+        triggerRef={anchor}
+        isOpen={at !== undefined}
+        placement="bottom start"
+        onOpenChange={(open) => {
+          if (!open) {
+            onClose();
+          }
+        }}
+      >
+        {menu}
+      </Popover>
+    </>
+  );
+}

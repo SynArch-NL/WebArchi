@@ -102,3 +102,6 @@ export function useViewScene(modelId: string, viewId: string) {
   );
   return { content, model, concepts, views, scene };
 }
+
+/** A view of a model as `useViewScene` reads it. */
+export type ViewScene = ReturnType<typeof useViewScene>;

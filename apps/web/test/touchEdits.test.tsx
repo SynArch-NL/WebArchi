@@ -1,0 +1,439 @@
+// @vitest-environment happy-dom
+
+// The edits of the touch shell's view (#171): the canvas's and the selection's menus for an editor
+// and for a reader, the picker from `Add…`, and the message after an edit that offers "Undo".
+
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import { delay, http, HttpResponse } from 'msw';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { App } from '../src/App.tsx';
+import { recentTypes } from '../src/touch/newEntries.ts';
+import { LabelEditor } from '../src/views/LabelEditor.tsx';
+import { resetShell, switchShell } from '../src/shells/shell.ts';
+import { FakeEventSource } from './fakeEventSource.ts';
+import * as fixtures from './fixtures/archisurance.ts';
+import { useLayoutHeight } from './layoutHeight.ts';
+import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+
+const LAYERED = '4056';
+const MODEL = fixtures.MODEL_ID;
+
+useLayoutHeight(2000);
+useFixtureServer();
+
+// The picker's list is virtual too: its scroll element gets the height of the tree's.
+const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+beforeAll(() => {
+  const layout = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement): number {
+      if (this.className.includes('pickerBody')) {
+        return 2000;
+      }
+      return (layout?.get?.call(this) as number | undefined) ?? 0;
+    },
+  });
+});
+afterAll(() => {
+  if (clientHeight === undefined) {
+    Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
+  } else {
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
+  }
+});
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.location.hash = '#/';
+  resetShell();
+  vi.stubGlobal('EventSource', FakeEventSource);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  resetShell();
+});
+
+const withRole = (role: 'reader' | 'editor') => {
+  server.use(
+    http.get(`*/api/models/${MODEL}`, () =>
+      HttpResponse.json({ ...fixtures.model, access: { role, manage: false } }),
+    ),
+  );
+};
+
+/** Shows the Layered View in the touch shell, and answers with its engine's SVG. */
+async function showLayered() {
+  window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
+  switchShell('touch');
+  renderWithProviders(<App />);
+  let svg: SVGSVGElement | null = null;
+  await waitFor(() => {
+    svg = document.querySelector<SVGSVGElement>(`[data-view="${LAYERED}"] > svg`);
+    expect(svg).not.toBeNull();
+  });
+  return svg as unknown as SVGSVGElement;
+}
+
+/** A right click of the mouse at a point of the window. */
+function rightClick(svg: SVGSVGElement, at: { clientX: number; clientY: number }) {
+  act(() => {
+    svg.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, button: 2, pointerType: 'mouse', ...at }),
+    );
+    svg.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, ...at }),
+    );
+  });
+}
+
+/** The point of the window on a figure's label, through the viewport of the view. */
+function onFigure(svg: SVGSVGElement, text: string) {
+  const figure = [...svg.querySelectorAll(':scope > g > g:first-child > g')].find(
+    (node) => node.textContent === text,
+  );
+  const place = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+  const viewport = /translate\(([-\d.e]+),([-\d.e]+)\) scale\(([-\d.e]+)\)/.exec(
+    svg.querySelector(':scope > g')?.getAttribute('transform') ?? '',
+  );
+  const [dx, dy, k] = [1, 2, 3].map((index) => Number(viewport?.[index] ?? (index === 3 ? 1 : 0)));
+  const model = { x: Number(place?.[1] ?? 0) + 20, y: Number(place?.[2] ?? 0) + 8 };
+  return { clientX: model.x * (k ?? 1) + (dx ?? 0), clientY: model.y * (k ?? 1) + (dy ?? 0) };
+}
+
+const itemsOf = (menu: HTMLElement) =>
+  within(menu)
+    .getAllByRole('menuitem')
+    .map((item) => item.textContent);
+
+describe("the touch shell's edits", () => {
+  it("offers an editor the canvas's edits, and opens the picker from Add…", async () => {
+    withRole('editor');
+    // The picker's search of the elements, answered with the recorded business actors.
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+    );
+    const svg = await showLayered();
+    // Above and left of every figure: the background.
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    const menu = await screen.findByRole('menu', { name: 'The view' });
+    expect(itemsOf(menu)).toEqual(['Add…', 'Select Several', 'Select All', 'Fit']);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add…' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add to View' });
+    // Without a name, the types to create come first.
+    expect(within(picker).getByRole('heading', { name: 'New' })).toBeTruthy();
+    // A name typed: the elements of the model with it first, then the types to create it as.
+    fireEvent.change(within(picker).getByRole('searchbox'), { target: { value: 'Client' } });
+    expect(await within(picker).findByRole('heading', { name: 'In this model' })).toBeTruthy();
+    expect(
+      await within(picker).findByRole('button', { name: 'Client, Business Actor, in this view' }),
+    ).toBeTruthy();
+    expect(within(picker).getAllByRole('button', { name: /^"Client" as / })).toHaveLength(3);
+  });
+
+  it('offers a reader no edits', async () => {
+    withRole('reader');
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    const menu = await screen.findByRole('menu', { name: 'The view' });
+    expect(itemsOf(menu)).toEqual(['Select All', 'Fit']);
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    rightClick(svg, onFigure(svg, 'Client'));
+    const own = await screen.findByRole('menu', { name: 'Client' });
+    expect(itemsOf(own)).toEqual(['Details']);
+  });
+
+  it('deletes from the view by the menu, and offers to undo it', async () => {
+    withRole('editor');
+    const sent: OperationRequest[] = [];
+    const inverse = {
+      type: 'restore',
+      snapshot: 'the deleted figure',
+    } as unknown as OperationResult['inverse'];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        const answer: OperationResult = {
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [{ target: { kind: 'view', id: LAYERED }, version: `v${String(sent.length)}` }],
+          inverse,
+        };
+        return HttpResponse.json(answer);
+      }),
+    );
+    const svg = await showLayered();
+    rightClick(svg, onFigure(svg, 'Client'));
+    const menu = await screen.findByRole('menu', { name: 'Client' });
+    expect(itemsOf(menu)).toEqual([
+      'Rename',
+      'Add…',
+      'Details',
+      'Select Several',
+      'Delete from View',
+      'Delete from Model',
+    ]);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Delete from View' }));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    expect(sent[0]?.operation).toMatchObject({ type: 'delete' });
+    expect(undo.closest('[role="status"]')?.textContent).toContain('Delete from View');
+    fireEvent.click(undo);
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.operation).toEqual(inverse);
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    });
+  });
+
+  it('names a new element without what a name cannot hold, and remembers its type', async () => {
+    withRole('editor');
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        return HttpResponse.json({
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [{ target: { kind: 'view', id: LAYERED }, version: 'v2' }],
+          inverse: { type: 'delete', targets: [] },
+        });
+      }),
+    );
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add to View' });
+    fireEvent.change(within(picker).getByRole('searchbox'), {
+      target: { value: 'Broker\u0001 Inc' },
+    });
+    fireEvent.click(await within(picker).findByRole('button', { name: 'Show all types' }));
+    const actor = (await within(picker).findAllByRole('button', { name: /as Business Actor$/ }))[0];
+    if (actor === undefined) {
+      throw new Error('No row of a business actor');
+    }
+    fireEvent.click(actor);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'compound',
+      operations: expect.arrayContaining([
+        expect.objectContaining({
+          type: 'createElement',
+          elementType: 'BusinessActor',
+          name: 'Broker Inc',
+        }),
+      ]) as unknown,
+    });
+    expect(recentTypes()).toEqual(['type:BusinessActor']);
+  });
+
+  it("says when the model's folders are still read, and remembers no type", async () => {
+    withRole('editor');
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+      http.get(`*/api/models/${MODEL}/tree`, async () => {
+        await delay('infinite');
+        return HttpResponse.json({});
+      }),
+    );
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add to View' });
+    fireEvent.click(await within(picker).findByRole('button', { name: 'Location' }));
+    expect(
+      await screen.findByText(
+        'The element was not created: the model is still being read. Try again.',
+      ),
+    ).toBeTruthy();
+    expect(recentTypes()).toEqual([]);
+  });
+
+  it('creates nothing in a view that takes no change, and remembers no type', async () => {
+    withRole('editor');
+    const sent: OperationRequest[] = [];
+    let failed = false;
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+      // An edit whose answer is lost: its outcome is not known, and the view takes no change
+      // until a read after it is shown, which never comes here.
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        failed = true;
+        return HttpResponse.error();
+      }),
+      http.get(`*/api/models/${MODEL}/views/${LAYERED}`, async () => {
+        if (failed) {
+          await delay('infinite');
+        }
+        return undefined;
+      }),
+    );
+    const svg = await showLayered();
+    rightClick(svg, onFigure(svg, 'Client'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete from View' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(await screen.findByText(/^Whether Delete from View was done is not known/)).toBeTruthy();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add to View' });
+    fireEvent.click(await within(picker).findByRole('button', { name: 'Location' }));
+    expect(await screen.findByText(/^The view is being read again after an edit/)).toBeTruthy();
+    expect(screen.queryByText(/^The element was not created/)).toBeNull();
+    expect(sent).toHaveLength(1);
+    expect(recentTypes()).toEqual([]);
+  });
+
+  it('moves the action bar with the stage when its size changes', async () => {
+    withRole('editor');
+    // The observers of sizes that the view makes, called by the test as a turned device would.
+    const resized: ((entries: readonly unknown[]) => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: (entries: readonly unknown[]) => void) {
+          resized.push(callback);
+        }
+        observe() {
+          return undefined;
+        }
+        unobserve() {
+          return undefined;
+        }
+        disconnect() {
+          return undefined;
+        }
+      },
+    );
+    const svg = await showLayered();
+    rightClick(svg, onFigure(svg, 'Client'));
+    const menu = await screen.findByRole('menu', { name: 'Client' });
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    const bar = await screen.findByRole('toolbar', { name: 'Actions of Client' });
+    // happy-dom lays nothing out: a stage of no width keeps the bar's middle at 0.
+    expect(bar.style.left).toBe('0px');
+    const host = svg.parentElement;
+    if (host === null) {
+      throw new Error('No host of the view');
+    }
+    Object.defineProperty(host, 'clientWidth', { configurable: true, get: () => 800 });
+    act(() => {
+      // React Aria observes sizes too; without entries, its observers do nothing.
+      for (const callback of resized) {
+        callback([]);
+      }
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('toolbar', { name: 'Actions of Client' }).style.left).not.toBe('0px');
+    });
+  });
+
+  it("keeps the browser's own menu away from a finger's long press until just after its release", async () => {
+    withRole('editor');
+    const svg = await showLayered();
+    const at = onFigure(svg, 'Client');
+    const finger = (type: string) => {
+      act(() => {
+        svg.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            button: 0,
+            pointerId: 7,
+            pointerType: 'touch',
+            ...at,
+          }),
+        );
+      });
+    };
+    /** Whether the browser's context menu would show, for one that lands outside the view. */
+    const browserMenuShows = () =>
+      document.body.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+      );
+    finger('pointerdown');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 650));
+    });
+    expect(await screen.findByRole('menu', { name: 'Client' })).toBeTruthy();
+    // Firefox's menu of the long press lands on the view's menu, outside the view.
+    expect(browserMenuShows()).toBe(false);
+    finger('pointerup');
+    expect(browserMenuShows()).toBe(false);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    expect(browserMenuShows()).toBe(true);
+  });
+
+  it("offers a reader's several selected objects no bar and no menu", async () => {
+    withRole('reader');
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Select All' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    rightClick(svg, onFigure(svg, 'Client'));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('toolbar')).toBeNull();
+  });
+});
+
+describe('the label editor in place', () => {
+  it("grows with the smallest font that the touch shell asks for, and keeps the figure's otherwise", () => {
+    const edit = {
+      id: 'o',
+      kind: 'object' as const,
+      target: { kind: 'component' as const, id: 'o' },
+      field: 'name' as const,
+      text: 'Client',
+      value: 'Client',
+      multiLine: false,
+      bounds: { x: 0, y: 0, width: 120, height: 55 },
+      textAlignment: 2,
+    };
+    const shown = (minFontPixels?: number) => {
+      const { container, unmount } = render(
+        <LabelEditor
+          edit={edit}
+          viewport={{ x: 0, y: 0, k: 0.3 }}
+          {...(minFontPixels === undefined ? {} : { minFontPixels })}
+          onChange={() => undefined}
+          onCommit={() => undefined}
+          onCancel={() => undefined}
+        />,
+      );
+      const style = container.querySelector('textarea')?.style;
+      const size = [style?.width, style?.height, style?.fontSize];
+      unmount();
+      return size;
+    };
+    // Archi's default font is 9 points, 12 pixels: 3.6 at a scale of 0.3; 16 is 4.44 times that.
+    expect(shown()).toEqual(['40px', '20px', '3.6px']);
+    expect(shown(16)).toEqual(['160px', '29.333333px', '16px']);
+  });
+});

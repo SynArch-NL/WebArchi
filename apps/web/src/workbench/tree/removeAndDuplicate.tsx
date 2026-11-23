@@ -12,20 +12,17 @@
 // Archi IDs, so that a redo makes the same copies (ADR-0014).
 
 import { useQueryClient } from '@tanstack/react-query';
-import type { DeleteImpact, Operation } from '@webarchi/app-api-client';
-import { createArchiId, treeLabel } from '@webarchi/core';
-import { useCallback, useState, type ReactNode } from 'react';
+import type { DeleteImpact } from '@webarchi/app-api-client';
+import { createArchiId } from '@webarchi/core';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
+import { DeleteDialog } from '../../editing/DeleteDialog.tsx';
+import { prepareDelete, runDelete, type DeleteQuestion } from '../../editing/deletes.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
-import { applyOperation, readExpected } from '../../editing/operations.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import type { TreeItem } from './items.ts';
 import { canMove } from './move.tsx';
-import styles from './ModelTree.module.css';
-
-type DeleteOperation = Extract<Operation, { type: 'delete' }>;
 
 /** Whether an item can be deleted (DeleteCommandHandler.canDelete), as it can be moved. */
 export const canDelete = canMove;
@@ -42,26 +39,20 @@ function commandsOf(impact: DeleteImpact): number {
   );
 }
 
-/** At most this many names of a kind show in the dialog; the rest are counted. */
-const NAMES_SHOWN = 8;
-
-interface Asking {
-  readonly operation: DeleteOperation;
-  readonly impact: DeleteImpact;
-  readonly label: string;
-  readonly after: () => void;
-}
-
 /**
- * Delete, with Archi's question and the impact of the dry run, and what follows it; also for
- * Delete from Model in a view, which names its own label (DeleteFromModelAction).
+ * Delete, with Archi's question and the impact of the dry run, and what follows it
+ * (`deletes.ts`); `ask` asks the question of a delete prepared elsewhere, as Delete from Model in
+ * a view does (DeleteFromModelAction).
  */
 export function useDelete() {
   const { t } = useTranslation();
   const { modelId, closeViews } = useWorkbench();
   const client = useQueryClient();
   const { run, report } = useEditing();
-  const [asking, setAsking] = useState<Asking | undefined>(undefined);
+  const [asking, setAsking] = useState<DeleteQuestion | undefined>(undefined);
+  // A confirmed delete runs with the editing and the tabs as they are when the user confirms it.
+  const latest = useRef({ run, closeViews });
+  latest.current = { run, closeViews };
 
   /** The label of the delete: Archi's compound "Delete Elements", or the one command's. */
   const labelOf = useCallback(
@@ -84,27 +75,19 @@ export function useDelete() {
   );
 
   const start = useCallback(
-    (objects: readonly TreeItem[], after: () => void, label?: string) => {
+    (objects: readonly TreeItem[], after: () => void) => {
       const deleted = objects.filter(canDelete);
       if (deleted.length === 0) {
         return;
       }
-      readExpected(modelId, client, deleted)
-        .then(async (expected) => {
-          const operation: DeleteOperation = {
-            type: 'delete',
-            targets: expected.map(({ target, expected: version }) => ({
-              target: target as DeleteOperation['targets'][number]['target'],
-              expected: version,
-            })),
-          };
-          const dryRun = await applyOperation(modelId, operation, { dryRun: true });
-          const impact = dryRun.impact ?? { concepts: [], views: [], folders: [], components: [] };
+      prepareDelete(modelId, client, deleted)
+        .then((prepared) => {
+          const label = labelOf(prepared.impact, deleted.length === 1 ? deleted[0] : undefined);
           setAsking({
-            operation,
-            impact,
-            label: label ?? labelOf(impact, deleted.length === 1 ? deleted[0] : undefined),
-            after,
+            impact: prepared.impact,
+            confirm: () => {
+              void runDelete(latest.current.run, label, prepared, latest.current.closeViews, after);
+            },
           });
         })
         .catch((error: unknown) => {
@@ -114,78 +97,29 @@ export function useDelete() {
     [modelId, client, labelOf, report, t],
   );
 
-  const confirm = (current: Asking) => {
+  const ask = useCallback((question: DeleteQuestion) => {
+    setAsking(question);
+  }, []);
+
+  const confirm = (current: DeleteQuestion) => {
     setAsking(undefined);
-    const views = current.impact.views.map((view) => view.id);
-    void run(current.label, current.operation, {
-      redone: () => {
-        closeViews(views);
-      },
-    }).then((result) => {
-      if (result !== undefined) {
-        closeViews(views);
-        current.after();
-      }
-    });
+    current.confirm();
   };
 
   const dialog: ReactNode =
     asking === undefined ? null : (
-      <ConfirmDialog
-        title={t('workbench.tree.deleteTitle')}
-        question={
-          asking.impact.components.length > 0
-            ? `${t('workbench.tree.deleteReferenced')}\n${t('workbench.tree.deleteQuestion')}`
-            : t('workbench.tree.deleteQuestion')
-        }
+      <DeleteDialog
+        impact={asking.impact}
         onConfirm={() => {
           confirm(asking);
         }}
         onCancel={() => {
           setAsking(undefined);
         }}
-      >
-        <Impact impact={asking.impact} />
-      </ConfirmDialog>
+      />
     );
 
-  return { start, dialog };
-}
-
-/** What a delete takes along, as the dry run of the app-api reports it. */
-function Impact({ impact }: { impact: DeleteImpact }) {
-  const { t } = useTranslation();
-  const groups = [
-    { key: 'concepts', objects: impact.concepts },
-    { key: 'views', objects: impact.views },
-    { key: 'folders', objects: impact.folders },
-  ] as const;
-  return (
-    <div className={styles.impact}>
-      <p>{t('workbench.tree.deleteImpact')}</p>
-      <ul>
-        {groups
-          .filter((group) => group.objects.length > 0)
-          .map((group) => {
-            const names = group.objects
-              .slice(0, NAMES_SHOWN)
-              .map((object) => treeLabel(object.type, object.name));
-            const more = group.objects.length - names.length;
-            return (
-              <li key={group.key}>
-                {t(`workbench.tree.deleted.${group.key}`, { count: group.objects.length })}
-                {': '}
-                {names.join(', ')}
-                {more > 0 ? t('workbench.tree.deletedMore', { count: more }) : ''}
-              </li>
-            );
-          })}
-        {impact.components.length > 0 ? (
-          <li>{t('workbench.tree.deleted.components', { count: impact.components.length })}</li>
-        ) : null}
-      </ul>
-    </div>
-  );
+  return { start, ask, dialog };
 }
 
 /** Duplicate, with the copies selected and copied views opened behind the active tab. */
