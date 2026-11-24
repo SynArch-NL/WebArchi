@@ -381,7 +381,11 @@ async function moveCost(page: Page, viewId: string, id: string) {
         svg.dispatchEvent(event('pointermove', x + step, y + (step % 24)));
         handler.push(performance.now() - started);
         await nextFrame();
-        const engine = performance.getEntriesByName(measure).at(-1)?.duration ?? 0;
+        const timed = performance.getEntriesByName(measure).at(-1);
+        if (timed === undefined) {
+          throw new Error(`the engine did not time the frame of move ${String(step)} (${measure})`);
+        }
+        const engine = timed.duration;
         const before = performance.now();
         svg.getBoundingClientRect();
         node.getBBox();
@@ -412,6 +416,7 @@ async function moveCost(page: Page, viewId: string, id: string) {
         workMs: quantiles(work),
       };
     },
+    // MOVES_MEASURE of @webarchi/diagram, which this package does not depend on.
     { view: viewId, object: id, measure: 'webarchi:moves' },
   );
 }

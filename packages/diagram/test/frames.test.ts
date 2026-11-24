@@ -9,7 +9,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { APPROXIMATE_MEASURE, buildScene, type Scene, type ViewNode } from '@webarchi/notation';
 
-import { DEFAULT_GRID, MOVES_MEASURE, mountDiagram, type Diagram } from '../src/index.ts';
+import {
+  DEFAULT_GRID,
+  LONG_PRESS_MS,
+  MOVES_MEASURE,
+  mountDiagram,
+  type ConnectRules,
+  type Diagram,
+  type DiagramPress,
+} from '../src/index.ts';
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 
@@ -84,24 +92,33 @@ const frame = () => {
   }
 };
 
-function mount(grid = {}) {
+function mount(
+  grid = {},
+  extra: { readonly connectRules?: ConnectRules; readonly longPresses?: DiagramPress[] } = {},
+) {
   const host = document.createElement('div');
   document.body.append(host);
   const changes: Scene[] = [];
+  const { longPresses } = extra;
   mounted = mountDiagram(host, scene, {
     onChange: (changed) => changes.push(changed),
     grid: { ...DEFAULT_GRID, snap: false, visible: false, guides: false, ...grid },
+    ...(extra.connectRules === undefined ? {} : { connectRules: extra.connectRules }),
+    ...(longPresses === undefined
+      ? {}
+      : { touch: { onLongPress: (press: DiagramPress) => longPresses.push(press) } }),
   });
   const [, , feedback, selection] = [...(mounted.svg.firstElementChild?.children ?? [])];
   return { diagram: mounted, changes, feedback, selection };
 }
 
-function fire(diagram: Diagram, type: string, x: number, y: number) {
+function fire(diagram: Diagram, type: string, x: number, y: number, pointerType = 'mouse') {
   diagram.svg.dispatchEvent(
     new PointerEvent(type, {
       bubbles: true,
       cancelable: true,
       pointerId: 1,
+      pointerType,
       button: 0,
       buttons: type === 'pointerup' ? 0 : 1,
       clientX: x,
@@ -159,6 +176,58 @@ describe('the pointer moves of a drag (E1)', () => {
     );
   });
 
+  it('takes a pen that moved beyond the slop as no long press, before its frame comes', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const longPresses: DiagramPress[] = [];
+    const { diagram } = mount({}, { longPresses });
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60, 'pen');
+    // Within a tap, but beyond the drag's slop: the drag has started, though no frame came yet.
+    fire(diagram, 'pointermove', 565, 60, 'pen');
+    vi.advanceTimersByTime(LONG_PRESS_MS + 100);
+    expect(longPresses).toHaveLength(0);
+    frame();
+    expect(boundsOf(diagram, 'r2')).toEqual(at(505, 40, 120, 55));
+    fire(diagram, 'pointerup', 565, 60, 'pen');
+    vi.useRealTimers();
+  });
+
+  it('reports a move that fails after the event that took it, which still runs', () => {
+    const failed = new Error('a rule failed');
+    const later: (() => void)[] = [];
+    vi.stubGlobal('setTimeout', (run: () => void) => {
+      later.push(run);
+      return 0;
+    });
+    const { diagram } = mount(
+      {},
+      {
+        connectRules: {
+          canStart: () => {
+            throw failed;
+          },
+          canConnect: () => false,
+        },
+      },
+    );
+    diagram.setMode('connect');
+    // Over r2, the connect tool asks the rules for the cursor: they fail.
+    fire(diagram, 'pointermove', 560, 60);
+    // A press on the background takes the move first, and still selects nothing.
+    fire(diagram, 'pointerdown', 700, 500);
+    fire(diagram, 'pointerup', 700, 500);
+    expect(diagram.selection().ids).toEqual([]);
+    const thrown = later.map((run) => {
+      try {
+        run();
+        return undefined;
+      } catch (error) {
+        return error;
+      }
+    });
+    expect(thrown).toContain(failed);
+  });
+
   it('drops the waiting moves when it is destroyed', () => {
     const { diagram, changes } = mount();
     diagram.select(['r2']);
@@ -199,6 +268,24 @@ describe('the same snapped place (E2)', () => {
     fire(diagram, 'pointerup', 299, 131);
     expect(changes).toHaveLength(1);
     expect(changes[0]?.objects.find((object) => object.id === 'r2')?.parentId).toBe('a');
+  });
+});
+
+describe('a scene changed during a drag', () => {
+  it('builds the scene again at the same place when a nudge changed it', () => {
+    const { diagram } = mount({ snap: true, size: 12 });
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 585, 60);
+    frame();
+    expect(boundsOf(diagram, 'r2')?.x).toBe(528);
+    diagram.nudge(12, 0);
+    expect(boundsOf(diagram, 'r2')?.x).toBe(540);
+    // The same snapped place as before the nudge: the drag shows its own scene again.
+    fire(diagram, 'pointermove', 586, 61);
+    frame();
+    expect(boundsOf(diagram, 'r2')?.x).toBe(528);
+    fire(diagram, 'pointercancel', 586, 61);
   });
 });
 

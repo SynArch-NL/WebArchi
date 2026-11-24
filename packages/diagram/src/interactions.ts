@@ -546,9 +546,13 @@ export function resizeObject(scene: Scene, id: string, bounds: Bounds): Scene {
   // The figure and label are drawn again for the new size.
   let result: Scene = resizedObject(scene, id, bounds);
   if (shiftX > 0 || shiftY > 0) {
-    for (const child of children) {
-      result = moveObject(result, child.id, shiftX, shiftY);
-    }
+    // In one pass, as a drag moves a selection (performance plan, E4).
+    result = moveObjects(
+      result,
+      children.map((child) => child.id),
+      shiftX,
+      shiftY,
+    );
   }
   const affected = new Set<string>();
   for (const connection of result.connections) {

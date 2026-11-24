@@ -1076,9 +1076,16 @@ export function drawnLines(
         regions.push(boxOf(gone.points));
       }
     }
-    redrawn = (connection) =>
-      changed.has(connection.id) ||
-      (regions.length > 0 && regions.some((region) => meets(region, boxOf(connection.points))));
+    redrawn = (connection) => {
+      if (changed.has(connection.id)) {
+        return true;
+      }
+      if (regions.length === 0) {
+        return false;
+      }
+      const box = boxOf(connection.points);
+      return regions.some((region) => meets(region, box));
+    };
   }
   return connections.map((connection) => {
     if (connection.hidden || connection.points.length < 2) {

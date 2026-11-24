@@ -389,6 +389,16 @@ const GUIDE_THRESHOLD = 5;
 /** How long the arrow keys rest before their moves are one change. */
 export const NUDGE_REST_MS = 400;
 /**
+ * A gesture that starts once the pointer moved beyond its slop from its press: `went` notes a move
+ * beyond it, also one that a frame took together with later moves (E1).
+ */
+interface Slopped {
+  readonly press: Point;
+  readonly slop: number;
+  went?: boolean;
+}
+
+/**
  * The name of the engine's work for the pointer moves of one frame in the browser's performance
  * timeline, which the measurement of a drag reads (`pnpm measure:drag`); the last one is kept.
  */
@@ -508,22 +518,20 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * with `slop`, it starts once the pointer moved that many pixels from its press.
    */
   let drag:
-    | {
+    | (Slopped & {
         readonly ids: readonly string[];
         readonly origin: Point;
         readonly base: Scene;
         readonly press: Point;
         readonly slop: number;
-        /** Whether a move went beyond the slop, also one that a frame took together with later ones. */
-        went?: boolean;
         moved: boolean;
-        /** The move of the scene shown, from `base`; none before the first. */
-        shown?: { readonly dx: number; readonly dy: number };
-      }
+        /** The move from `base` of the scene that the drag showed last; none before the first. */
+        shown?: { readonly dx: number; readonly dy: number; readonly scene: Scene };
+      })
     | undefined;
   /** A resize by a handle, which starts as a drag does. */
   let resize:
-    | {
+    | (Slopped & {
         readonly id: string;
         readonly direction: ResizeDirection;
         readonly origin: Point;
@@ -531,11 +539,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         readonly bounds: Bounds;
         readonly press: Point;
         readonly slop: number;
-        /** Whether a move went beyond the slop, also one that a frame took together with later ones. */
-        went?: boolean;
         started: boolean;
         changed: boolean;
-      }
+      })
     | undefined;
   /**
    * A connection being drawn: the gesture, where its press began, and whether that press was a
@@ -544,29 +550,25 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let connect: { gesture: Connect; press: Point; released: boolean } | undefined;
   /** A drag of a bendpoint handle: which, where its press began, and the scene it changes. */
   let bend:
-    | {
+    | (Slopped & {
         readonly handle: BendpointHandle;
         readonly press: Point;
         readonly slop: number;
-        /** Whether a move went beyond the slop, also one that a frame took together with later ones. */
-        went?: boolean;
         readonly base: Scene;
         readonly original: readonly Bendpoint[];
         moved: boolean;
-      }
+      })
     | undefined;
   /** A drag of an end handle: which end, where its press began, and its feedback. */
   let reconnect:
-    | {
+    | (Slopped & {
         readonly handle: EndHandle;
         readonly press: Point;
         readonly slop: number;
-        /** Whether a move went beyond the slop, also one that a frame took together with later ones. */
-        went?: boolean;
         readonly lineReach: number | undefined;
         gesture: Connect;
         moved: boolean;
-      }
+      })
     | undefined;
   /** A marquee under way: where it began, where the pointer is, and the keys held. */
   let marquee: { origin: Point; pointer: Point; modifiers: Modifiers } | undefined;
@@ -631,15 +633,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let shownPlus: { readonly id: string; readonly centre: Point } | undefined;
   /** A press on the connect handle: its gesture, where it began, and whether it moved. */
   let plus:
-    | {
+    | (Slopped & {
         readonly press: Point;
         readonly slop: number;
-        /** Whether a move went beyond the slop, also one that a frame took together with later ones. */
-        went?: boolean;
         readonly lineReach: number | undefined;
         gesture: Connect;
         moved: boolean;
-      }
+      })
     | undefined;
   // Without rules, no connection can be drawn.
   const rules: ConnectRules = options.connectRules ?? {
@@ -780,41 +780,38 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
           children.push(...kept.nodes.map(({ node }) => node));
           continue;
         }
-        const drawn: SVGElement[] = [
-          createSvgElement(document, {
-            tag: 'rect',
-            attributes: {
-              x,
-              y,
-              width,
-              height,
-              fill: 'none',
-              stroke: '#000000',
-              'stroke-width': 1 / viewport.k,
-              'stroke-dasharray': `${String(3 / viewport.k)} ${String(2 / viewport.k)}`,
-            },
-          }),
+        // Each mark with its place from the object's, by which it moves with it.
+        const drawn: { readonly node: SVGElement; readonly offset: Point }[] = [
+          {
+            node: createSvgElement(document, {
+              tag: 'rect',
+              attributes: {
+                x,
+                y,
+                width,
+                height,
+                fill: 'none',
+                stroke: '#000000',
+                'stroke-width': 1 / viewport.k,
+                'stroke-dasharray': `${String(3 / viewport.k)} ${String(2 / viewport.k)}`,
+              },
+            }),
+            offset: { x: 0, y: 0 },
+          },
         ];
         if (resizable) {
           for (const [index, position] of handlePositions(object.bounds).entries()) {
             const direction = RESIZE_DIRECTIONS[index];
             if (direction !== undefined && shows(direction, object.bounds)) {
-              drawn.push(handle(position.x, position.y, primary));
+              drawn.push({
+                node: handle(position.x, position.y, primary),
+                offset: { x: position.x - size / 2 - x, y: position.y - size / 2 - y },
+              });
             }
           }
         }
-        marks.set(id, {
-          key,
-          place: { x, y },
-          nodes: drawn.map((node) => ({
-            node,
-            offset: {
-              x: Number(node.getAttribute('x')) - x,
-              y: Number(node.getAttribute('y')) - y,
-            },
-          })),
-        });
-        children.push(...drawn);
+        marks.set(id, { key, place: { x, y }, nodes: drawn });
+        children.push(...drawn.map(({ node }) => node));
         continue;
       }
       const connection = scene.connections.find((each) => each.id === id && !each.hidden);
@@ -1637,11 +1634,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * it started before, or now that the pointer moved beyond it. From then on, it is no long press
    * and its release no tap.
    */
-  const starts = (
-    gesture: { readonly press: Point; readonly slop: number; readonly went?: boolean },
-    started: boolean,
-    client: Point,
-  ) => {
+  const starts = (gesture: Slopped, started: boolean, client: Point) => {
     if (!started && gesture.went !== true && !beyond(gesture.press, client, gesture.slop)) {
       return false;
     }
@@ -1668,13 +1661,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if ((touchSpent && event.pointerType === 'touch') || longPressed === event.pointerId) {
       return;
     }
-    // A pointer that moved beyond a tap is no tap, wherever it is released, whatever it began.
-    if (press?.pointerId === event.pointerId && !withinTap(press.client, client)) {
-      press = undefined;
-    }
-    if (longPress?.pointerId === event.pointerId && !withinTap(longPress.press, client)) {
-      clearLongPress();
-    }
+    // A pointer that went beyond a tap is no tap and no long press: `onPointerMove` noted it.
     if (pan?.pointerId === event.pointerId) {
       if (!pan.moved && withinTap(pan.press, client)) {
         return;
@@ -1838,10 +1825,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       // The same place as the scene shown builds no new scene (performance plan, E2); the
       // container under the pointer and its feedback follow the pointer itself.
+      // A scene that something else changed since, such as a nudge, is built again.
       const rounded = { dx: Math.round(dx), dy: Math.round(dy) };
-      if (drag.shown?.dx !== rounded.dx || drag.shown.dy !== rounded.dy) {
-        drag.shown = rounded;
+      if (
+        drag.shown?.dx !== rounded.dx ||
+        drag.shown.dy !== rounded.dy ||
+        drag.shown.scene !== scene
+      ) {
         scene = moveSelection(drag.base, drag.ids, rounded.dx, rounded.dy);
+        drag.shown = { ...rounded, scene };
         render();
       }
       showFeedback();
@@ -1877,8 +1869,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   /**
    * The pointer moves not handled yet, the last one of each pointer (performance plan, E1): a
    * pointer reports more moves than the screen shows frames, so the moves are taken together and
-   * handled once per frame. Every other event and every call of the host handles them first, so
-   * that a release ends a gesture where its last move took it. The work of a frame is timed in the
+   * handled once per frame. Every other event of the pointer and the keys, and every call of the
+   * host that changes the diagram, handles them first, so that a release ends a gesture where its
+   * last move took it. The work of a frame is timed in the
    * browser's performance timeline (`MOVES_MEASURE`).
    */
   const waitingMoves = new Map<number, PointerEvent>();
@@ -1896,15 +1889,24 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     waitingMoves.clear();
     const start = performance.now();
     for (const move of moves) {
-      handleMove(move);
+      try {
+        handleMove(move);
+      } catch (error) {
+        // A move that fails is reported as an uncaught error after the event or call that took
+        // it, such as a release, which still ends its gesture.
+        setTimeout(() => {
+          throw error;
+        });
+      }
     }
     performance.clearMeasures(MOVES_MEASURE);
     performance.measure(MOVES_MEASURE, { start, end: performance.now() });
   };
   const onPointerMove = (event: PointerEvent) => {
     // What a gesture takes from the way that a pointer went, rather than from where it is when the
-    // frame comes, is noted at every move: a pointer that went beyond a tap is no tap and no long
-    // press, and moves the view; beyond a gesture's slop, the gesture starts.
+    // frame comes, is noted at every move: a pointer that went beyond a tap is no tap, wherever it
+    // is released, whatever it began, and no long press, and it moves the view; beyond a gesture's
+    // slop, the gesture starts.
     if (
       pinch === undefined &&
       !(touchSpent && event.pointerType === 'touch') &&
@@ -1922,7 +1924,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       for (const gesture of [drag, resize, bend, reconnect, plus]) {
         if (gesture !== undefined && beyond(gesture.press, client, gesture.slop)) {
+          // A gesture that moved is no long press and no tap, as `starts` says at its frame.
           gesture.went = true;
+          clearLongPress();
+          press = undefined;
         }
       }
     }
@@ -2353,6 +2358,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     },
     grid: () => gridSettings,
     setGrid(settings) {
+      handleMoves();
       gridSettings = settings;
       showGrid();
     },
@@ -2377,8 +2383,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       nudgeTimer = setTimeout(flushNudge, NUDGE_REST_MS);
     },
-    flush: flushNudge,
+    flush() {
+      handleMoves();
+      flushNudge();
+    },
     reveal(id) {
+      handleMoves();
       const bounds = boundsOf(id);
       if (bounds === undefined) {
         return;
@@ -2395,9 +2405,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
     },
     zoomTo(scale) {
+      handleMoves();
       panTo(centreOfView(), Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale)));
     },
     panTo(centre) {
+      handleMoves();
       panTo(centre);
     },
     update(nextScene) {
@@ -2436,7 +2448,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       showSelection();
     },
-    fit,
+    fit() {
+      handleMoves();
+      fit();
+    },
     destroy() {
       // Nothing is taken into use any more: the moves by the keys are reported, and that is all;
       // a pointer gesture under way ends for the host without its result, and so do its moves
