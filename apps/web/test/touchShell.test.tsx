@@ -153,7 +153,12 @@ describe('the touch shell', () => {
       target: { value: 'layer' },
     });
     await waitFor(() => {
-      expect(within(picker).getAllByRole('button', { name: /View$/ })).toHaveLength(1);
+      // The views' own rows, not their `⋯` or New View.
+      expect(
+        within(within(picker).getByRole('list', { name: 'All views' })).getAllByRole('button', {
+          name: /^(?!Details of ).*View$/,
+        }),
+      ).toHaveLength(1);
     });
   });
 

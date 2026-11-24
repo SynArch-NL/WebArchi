@@ -1,7 +1,7 @@
 // Creating in the model tree, as Archi's New ▸ creates (TreeModelViewActionFactory,
 // NewElementCommand, NewFolderCommand, NewDiagramCommand), for both shells (ADR-0020): a folder, an
 // element of the layer or of one of its specializations, or a view, at the end of the folder, with
-// Archi's default name, or for an element the name that the touch shell's picker typed, in the
+// Archi's default name, or for an element or a view the name that the touch shell typed, in the
 // folder of the first selected item. The new object is selected and renamed in place; a new view
 // opens without taking the focus. Its redo selects it again and opens a view again; its undo
 // closes the view's tab, and the classic shell's tree then selects the folder (ModelTree.tsx). The
@@ -80,8 +80,9 @@ export function useCreate(input: CreateInput) {
   const { profiles, onCreated, reveal, openView, closeViews } = input;
   return useCallback(
     /**
-     * `name`: the name of a new element, which otherwise has Archi's default name. Answers the ID
-     * of the new object, which `onCreated` gives once it is stored, or nothing when there is none.
+     * `name`: the name of a new element or view, which otherwise has Archi's default name. Answers
+     * the ID of the new object, which `onCreated` gives once it is stored, or nothing when there
+     * is none.
      */
     (what: NewId, folder: CreateIn, name?: string): string | undefined => {
       const id = createArchiId();
@@ -117,7 +118,13 @@ export function useCreate(input: CreateInput) {
       } else {
         const viewType =
           what === 'new:view:SketchModel' ? 'SketchModel' : ('ArchimateDiagramModel' as const);
-        operation = { type: 'createView', folder: folder.id, viewType, id };
+        operation = {
+          type: 'createView',
+          folder: folder.id,
+          viewType,
+          id,
+          ...(name === undefined || name === '' ? {} : { name }),
+        };
         label =
           viewType === 'SketchModel'
             ? t('editing.labels.createSketch')

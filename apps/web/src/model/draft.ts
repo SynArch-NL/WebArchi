@@ -18,6 +18,8 @@ export interface Draft {
   readonly commit: () => void;
   /** Applies the text when the field is left during a typing, as a blur does. */
   readonly leave: () => void;
+  /** Ends the typing without applying it, and shows the stored value again. */
+  readonly reset: () => void;
 }
 
 /**
@@ -58,6 +60,10 @@ export function useDraft<Version>(
       if (typing.current) {
         commit();
       }
+    },
+    reset: () => {
+      typing.current = false;
+      setDraft(value);
     },
   };
 }

@@ -26,9 +26,15 @@ afterEach(() => {
 });
 
 describe("the picker's new entries", () => {
-  it('lists the element types in the order of Quick Add, then the specializations by name', () => {
+  it("lists the view's own objects, the element types in the order of Quick Add, then the specializations by name", () => {
     const entries = newEntries(undefined, PROFILES);
-    expect(entries[0]).toEqual({
+    // Note, Group, and Legend first (#174), which take no name.
+    expect(entries.slice(0, 3).map((entry) => [entry.label, entry.object])).toEqual([
+      ['Note', { eClass: 'DiagramModelNote' }],
+      ['Group', { eClass: 'DiagramModelGroup' }],
+      ['Legend', { eClass: 'DiagramModelNote', legend: true }],
+    ]);
+    expect(entries[3]).toEqual({
       key: 'type:Location',
       elementType: 'Location',
       label: 'Location',

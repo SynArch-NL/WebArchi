@@ -8,7 +8,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { nameText, xmlText } from '@webarchi/editing';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../icons.tsx';
@@ -166,6 +166,82 @@ export function TextArea<Version>({
           onBlur={leave}
         />
       )}
+    </Field>
+  );
+}
+
+/**
+ * A whole number within limits, such as a legend's rows per column: Enter or leaving the field
+ * applies it when it changed, kept within the limits; a text that is no number, or one that keeps
+ * the value, shows the stored value again.
+ */
+export function NumberInput<Version>({
+  label,
+  value,
+  min,
+  max,
+  version,
+  readOnly = false,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  version: Version;
+  readOnly?: boolean;
+  onCommit: (value: number, version: Version) => void;
+}) {
+  const id = useId();
+  const applies = useRef(false);
+  const { draft, change, commit, leave, reset } = useDraft(
+    String(value),
+    version,
+    (text, typedAt) => {
+      const typed = Number.parseInt(text, 10);
+      const kept = Number.isFinite(typed) ? Math.min(max, Math.max(min, typed)) : value;
+      applies.current = kept !== value;
+      if (applies.current) {
+        onCommit(kept, typedAt);
+      }
+    },
+  );
+  /** Applies the number, or shows the stored value again when it changes nothing. */
+  const settle = (end: () => void) => {
+    applies.current = false;
+    end();
+    // The commit, which `end` may make, notes whether it applied the number.
+    const applied = (): boolean => applies.current;
+    if (!applied()) {
+      reset();
+    }
+  };
+  return (
+    <Field label={label} htmlFor={id}>
+      <input
+        id={id}
+        className={cls('input')}
+        type="number"
+        inputMode="numeric"
+        min={min}
+        max={max}
+        step={1}
+        value={draft}
+        readOnly={readOnly}
+        enterKeyHint="done"
+        onChange={(event) => {
+          change(event.currentTarget.value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            settle(commit);
+          }
+        }}
+        onBlur={() => {
+          settle(leave);
+        }}
+      />
     </Field>
   );
 }

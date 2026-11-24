@@ -8,7 +8,10 @@
 //   (`newEntries.ts`), the types used last first with an empty field. Choosing one creates the
 //   element with the typed text as its name in one step.
 // - The layers' chips narrow both lists to a layer; `Relations` lists the model's relationships
-//   instead, which bring their ends, as a drop from the tree does (#172).
+//   instead, which bring their ends, as a drop from the tree does (#172); `Views` lists the model's
+//   other views, which become view references, as a view dropped from the tree does (#174).
+// - "New" also offers the view's own objects of Quick Add with all layers: a note, a group, and a
+//   legend (#174), which take no typed name; a note and a group are named in place.
 // - From `⊕` (#172), the picker asks for the target of a connection: only the elements of the model
 //   and the types of new ones that the rules allow from the source, before the relationship.
 // - From `New Element` of the search over the model (#173), it finds or creates an element without
@@ -62,6 +65,10 @@ const RELATIONSHIP_TYPES = TYPE_MENUS.filter((menu) => menu.id === RELATIONS).fl
   menu.groups.flat(),
 );
 const RELATIONSHIP_KINDS = ['relationship'] as const;
+/** The chip of the model's views, which a view refers to. */
+const VIEWS = 'views';
+const VIEW_KINDS = ['view'] as const;
+const VIEW_BASE = { views: true };
 
 /** How many of each list show with a text before the rest is asked for. */
 const FIRST_MATCHES = 8;
@@ -122,9 +129,11 @@ export interface AddPickerProps {
    * to what the view shows; from `⊕`, it is the target.
    */
   readonly onAdd: (
-    item: { id: string; type: string; kind: 'element' | 'relationship'; name: string },
+    item: { id: string; type: string; kind: 'element' | 'relationship' | 'view'; name: string },
     withConnections: boolean,
   ) => void;
+  /** The view that the picker adds to, which it does not offer to refer to. */
+  readonly viewId?: string | undefined;
   /**
    * Creates an element of an entry, with a name, or the default name for an empty one; answers
    * whether the creation was asked for.
@@ -174,6 +183,7 @@ function PickerContent({
   inView,
   connect,
   withoutView,
+  viewId,
   onAdd,
   onCreate,
   close,
@@ -184,14 +194,15 @@ function PickerContent({
   const [allMatches, setAllMatches] = useState(false);
   const [allTypes, setAllTypes] = useState(false);
   const relations = layer === RELATIONS;
+  const views = layer === VIEWS;
   const types = relations
     ? RELATIONSHIP_TYPES
     : (LAYERS.find((each) => each.id === layer)?.types ?? ELEMENT_TYPES);
-  const base = useMemo(() => ({ types: [...types] }), [types]);
+  const base = useMemo(() => (views ? VIEW_BASE : { types: [...types] }), [types, views]);
   const { search, shown, limited, wanted } = useModelSearch(
     modelId,
     base,
-    relations ? RELATIONSHIP_KINDS : ELEMENT_KINDS,
+    views ? VIEW_KINDS : relations ? RELATIONSHIP_KINDS : ELEMENT_KINDS,
     text,
     open,
   );
@@ -200,22 +211,27 @@ function PickerContent({
   const [recent] = useState(recentTypes);
   const entries = useMemo(
     () =>
-      newEntries(viewpoint, profiles, recent).filter(
-        (entry) =>
-          types.some((type) => type === entry.elementType) &&
-          (connect === undefined || connect.newTypes.has(entry.elementType)),
+      newEntries(viewpoint, profiles, recent).filter((entry) =>
+        entry.object !== undefined
+          ? // The view's own objects with all layers, in a picker that adds to a view.
+            layer === undefined && connect === undefined && withoutView === undefined
+          : types.some((type) => type === entry.elementType) &&
+            (connect === undefined || connect.newTypes.has(entry.elementType)),
       ),
-    [viewpoint, profiles, recent, types, connect],
+    [viewpoint, profiles, recent, types, connect, layer, withoutView],
   );
   const matches = useMemo(() => {
-    const allowed = connect === undefined ? shown : shown.filter((match) => connect.allows(match));
+    const allowed =
+      connect !== undefined
+        ? shown.filter((match) => connect.allows(match))
+        : shown.filter((match) => match.id !== viewId);
     return wanted === ''
       ? allowed
       : allowed
           .map((match, index) => ({ match, index, rank: rankOf(match.label, wanted) }))
           .sort((a, b) => a.rank - b.rank || a.index - b.index)
           .map(({ match }) => match);
-  }, [shown, wanted, connect]);
+  }, [shown, wanted, connect, viewId]);
 
   const rows: Row[] = [];
   const existingRows = (): Row[] => {
@@ -269,12 +285,20 @@ function PickerContent({
   };
   const newRows = (): Row[] => {
     const limit = typed === '' || allTypes ? entries.length : FIRST_TYPES;
+    // A name typed is for an element: the view's own objects, which take none, come last.
+    const offered =
+      typed === ''
+        ? entries
+        : [
+            ...entries.filter((entry) => entry.object === undefined),
+            ...entries.filter((entry) => entry.object !== undefined),
+          ];
     return [
       { kind: 'heading', key: 'h:new', text: t('touch.add.new') },
-      ...entries
+      ...offered
         .slice(0, limit)
         .map((entry): Row => ({ kind: 'new', key: `t:${entry.key}`, entry })),
-      ...(entries.length > limit
+      ...(offered.length > limit
         ? [
             {
               kind: 'more' as const,
@@ -288,8 +312,9 @@ function PickerContent({
         : []),
     ];
   };
-  if (relations) {
-    // Relationships are created from `⊕`; here they come from the model.
+  if (relations || views) {
+    // Relationships are created from `⊕`, and views in the view picker; here they come from the
+    // model.
     rows.push(...existingRows());
   } else if (typed === '') {
     rows.push(...newRows(), ...existingRows());
@@ -324,7 +349,12 @@ function PickerContent({
       {
         id: match.id,
         type: match.type,
-        kind: match.kind === 'relationship' ? 'relationship' : 'element',
+        kind:
+          match.kind === 'relationship'
+            ? 'relationship'
+            : match.kind === 'view'
+              ? 'view'
+              : 'element',
         name: match.label,
       },
       withConnections,
@@ -420,7 +450,7 @@ function PickerContent({
             </span>
             <MenuIcon icon={iconOf(entry)} className={cls('listIcon')} />
             <span className={cls('rowText')}>
-              {typed === ''
+              {typed === '' || entry.object !== undefined
                 ? entry.label
                 : t('touch.add.named', { name: typed, type: entry.label })}
             </span>
@@ -467,8 +497,9 @@ function PickerContent({
         {[
           undefined,
           ...LAYERS.map((each) => each.id),
-          // The model's relationships are added, not connected to.
+          // The model's relationships are added, not connected to; its views are referred to.
           ...(connect === undefined ? [RELATIONS] : []),
+          ...(connect === undefined && withoutView === undefined ? [VIEWS] : []),
         ].map((id) => (
           <button
             key={id ?? 'all'}
@@ -483,7 +514,9 @@ function PickerContent({
           >
             {id === undefined
               ? t('touch.add.allLayers')
-              : t(`workbench.search.menus.${id}` as 'workbench.search.menus.strategy')}
+              : id === VIEWS
+                ? t('touch.add.views')
+                : t(`workbench.search.menus.${id}` as 'workbench.search.menus.strategy')}
           </button>
         ))}
       </div>

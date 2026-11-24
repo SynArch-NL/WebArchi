@@ -1,8 +1,9 @@
 // What the picker of the touch shell offers to create (touch-shell-plan §2.4, "New"): the element
 // types that the view's viewpoint allows, in the order of Quick Add (`quickAddEntries`: Other
 // first, the Junction last), and the model's specializations of those types, by name as the
-// palette sorts them; with an empty field, the types used last in this browser first. The view's
-// own objects (Note, Group, Legend) come with #174.
+// palette sorts them, after the view's own objects of Quick Add: Note, Group, and Legend (#174),
+// which a view built from nothing needs first; with an empty field, the entries used last in this
+// browser before them all.
 
 import {
   compareLabels,
@@ -11,6 +12,7 @@ import {
   isAllowedConcept,
   isElementType,
   quickAddEntries,
+  quickAddLabel,
   type ConceptType,
 } from '@webarchi/core';
 
@@ -31,6 +33,14 @@ export interface NewEntry {
   readonly profile?: { readonly id: string; readonly name: string };
   /** The name of the type or the specialization. */
   readonly label: string;
+  /**
+   * A view's own object instead of an element: a note, a group, or a legend, which is a note;
+   * `elementType` then names its icon.
+   */
+  readonly object?: {
+    readonly eClass: 'DiagramModelNote' | 'DiagramModelGroup';
+    readonly legend?: boolean;
+  };
 }
 
 const MAX_RECENT = 5;
@@ -74,7 +84,31 @@ export function newEntries(
       profile: { id: profile.id, name: profile.name },
       label: profile.name,
     }));
-  const all = [...types, ...specializations];
+  const objects = quickAddEntries(definition).flatMap((entry): NewEntry[] => {
+    switch (entry.kind) {
+      case 'object':
+        return [
+          {
+            key: `object:${entry.eClass}`,
+            elementType: entry.eClass,
+            label: quickAddLabel(entry),
+            object: { eClass: entry.eClass },
+          },
+        ];
+      case 'legend':
+        return [
+          {
+            key: 'object:legend',
+            elementType: 'DiagramModelLegend',
+            label: quickAddLabel(entry),
+            object: { eClass: 'DiagramModelNote', legend: true },
+          },
+        ];
+      default:
+        return [];
+    }
+  });
+  const all = [...objects, ...types, ...specializations];
   const first = recent.flatMap((key) => all.filter((entry) => entry.key === key));
   return [...first, ...all.filter((entry) => !first.includes(entry))];
 }

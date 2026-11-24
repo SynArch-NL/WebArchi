@@ -2,12 +2,12 @@
 // figure of a concept shows the concept's fields to edit (#173), its properties, its relations,
 // and the views it is in, as the classic shell's Properties panel and its Analysis tab
 // (`ObjectDetails.tsx`); a relation chosen shows its own sheet. A figure without a concept, such as
-// a note or a group, shows its text, and nothing selected shows the view, to read until T6.
-// Folded, the sheet shows the title only, so that the view keeps the screen; on a wide screen it
+// a note, a legend, a group, or a view reference, shows its own fields, and nothing selected shows
+// the view's properties (`ViewDetails.tsx`, #174). Folded, the sheet shows the title only, so that the view keeps the screen; on a wide screen it
 // is a panel at the side.
 
 import { useQuery } from '@tanstack/react-query';
-import { defaultName, getViewpoint } from '@webarchi/core';
+import { defaultName } from '@webarchi/core';
 import type { Scene } from '@webarchi/notation';
 import { useId, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +18,8 @@ import { conceptTitle } from '../model/titles.ts';
 import { navigate } from '../routing.ts';
 import type { ViewConcept } from '../views/viewScene.ts';
 import { cls } from './classes.ts';
-import { ConceptDetails, Documentation, Section, type ModelObject } from './ObjectDetails.tsx';
+import { ConceptDetails, type ModelObject } from './ObjectDetails.tsx';
+import { ComponentDetails, ViewDetails } from './ViewDetails.tsx';
 import styles from './Touch.module.css';
 
 const textOf = (object: Readonly<Record<string, unknown>>, key: string): string => {
@@ -92,26 +93,22 @@ export function DetailsSheet({
       object?.drawing.legend === undefined ? component.eClass : ('DiagramModelLegend' as const);
     icon = type;
     title = component.text.trim() === '' ? defaultName(component.eClass) : component.text;
-    body =
-      component.text.trim() === '' ? null : (
-        <Section heading={t('touch.details.text')}>
-          <p className={cls('prose')}>{component.text}</p>
-        </Section>
-      );
+    body = (
+      <ComponentDetails
+        key={component.id}
+        modelId={modelId}
+        viewId={textOf(view, 'id')}
+        componentId={component.id}
+        canEdit={canEdit}
+        onOpenView={(viewId) => {
+          navigate({ screen: 'workbench', modelId, viewId });
+        }}
+      />
+    );
   } else {
-    const viewpoint = textOf(view, 'viewpoint');
     icon = textOf(view, 'eClass');
     title = textOf(view, 'name') || defaultName(textOf(view, 'eClass'));
-    body = (
-      <>
-        {textOf(view, 'eClass') === 'ArchimateDiagramModel' ? (
-          <Section heading={t('touch.details.viewpoint')}>
-            <p>{getViewpoint(viewpoint).name}</p>
-          </Section>
-        ) : null}
-        <Documentation text={textOf(view, 'documentation')} />
-      </>
-    );
+    body = <ViewDetails modelId={modelId} viewId={textOf(view, 'id')} canEdit={canEdit} />;
   }
 
   return (
