@@ -122,6 +122,10 @@ The action bar shows the first actions of the menu; `⋯`, a long press, or a ri
 
 On touch, the menu is a list of large rows anchored at the finger, or a sheet on a phone; with a mouse, it is an ordinary context menu.
 
+- **Style** is a tab of the details sheet beside `Details` (#175): `Style` in the action bar or a menu opens the sheet there, and each control applies to every selected component, as the classic shell's Appearance, Label, Figure, and Image tabs do. Copy Style and Paste Style take the Format Painter's place: Copy Style takes the style of one component, and Paste Style paints every selected component with it in one command.
+- **Order…, Align…, Grid and Snapping…, and Connection Router…** open their entries as a menu of its own at the same point; the grid's settings and the router show which are chosen.
+- **Paste and Paste Special…** in the canvas's menu paste where the menu was asked; Ctrl+V pastes where the view was pressed last, as in the classic shell. A reader's menus keep the reads: Copy, Copy As Image, Select Objects of Same Type, and the grid's settings.
+
 ### 2.6 The model without a view
 
 - **`🔍` opens the search over the model:** a field with the filters of the classic shell's tree search (name, documentation, property values, types, specializations, views, match case, regular expressions), on the `search` route.

@@ -12,7 +12,7 @@
 // Each tab shows only for the components that its sections' filters accept.
 
 import type { ViewContent } from '@webarchi/app-api-client';
-import { hasAlternateFigure, hasFormat, hasLabelExpression, isSubtypeOf } from '@webarchi/core';
+import { isSubtypeOf } from '@webarchi/core';
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +24,9 @@ import {
   type FormatSelection,
 } from '../../views/componentEdits.ts';
 import { Appearance } from './formatSections.tsx';
-import { FigureTab, ImageChooser, ImageTab, useImageEdit } from './figureImageSections.tsx';
+import { styleSections, useImageObjectStyle } from '../../views/styleControls.ts';
+import { useWorkbench } from '../WorkbenchContext.tsx';
+import { FigureTab, ImageChooser, ImageTab } from './figureImageSections.tsx';
 import { ComponentLabelTab } from './labelSection.tsx';
 import { LegendTab } from './legendSection.tsx';
 import { PropertiesTab } from './PropertiesTab.tsx';
@@ -98,7 +100,6 @@ function ComponentDocumentation({
   );
 }
 
-/** The tabs of a diagram component, as Archi's sections fill them for it. */
 /** The Main tab of an image object (DiagramModelImageSection): its image and documentation. */
 function ImageObjectMain({
   selection,
@@ -109,19 +110,15 @@ function ImageObjectMain({
   version: string;
   t: TFunction;
 }) {
-  const editImage = useImageEdit(selection);
+  const { modelId } = useWorkbench();
+  const image = useImageObjectStyle(selection, modelId);
   const [first] = selection.components;
-  if (first === undefined) {
+  if (first === undefined || image === undefined) {
     return null;
   }
-  const path = textOf(first.component, 'imagePath');
   return (
     <>
-      <ImageChooser
-        label={t('properties.image.image')}
-        path={path === '' ? null : path}
-        onImage={editImage}
-      />
+      <ImageChooser label={image.label} path={image.path} onImage={image.onImage} />
       <ComponentDocumentation
         componentId={first.id}
         field="documentation"
@@ -133,6 +130,7 @@ function ImageObjectMain({
   );
 }
 
+/** The tabs of a diagram component, as Archi's sections fill them for it. */
 export function componentTabs(
   component: Fields,
   content: ViewContent,
@@ -213,22 +211,15 @@ export function componentTabs(
   ) {
     tabs.properties = <PropertiesTab />;
   }
+  // The Label, Figure, and Image tabs show as both shells show their sections (styleSections).
+  const sections = styleSections(selection);
   if (eClass !== 'DiagramModelImage' && !junction) {
-    tabs.label = selection.components.every(({ kind }) => hasLabelExpression(kind)) ? (
-      <ComponentLabelTab selection={selection} />
-    ) : undefined;
+    tabs.label = sections.label ? <ComponentLabelTab selection={selection} /> : undefined;
   }
-  if (selection.components.every(({ kind }) => hasAlternateFigure(kind))) {
+  if (sections.figure) {
     tabs.figure = <FigureTab selection={selection} />;
   }
-  // The Image tab shows when each selected component has one of its sections.
-  if (
-    selection.components.every(({ kind }) =>
-      (['iconVisible', 'imageSource', 'imagePosition'] as const).some((name) =>
-        hasFormat(kind, name),
-      ),
-    )
-  ) {
+  if (sections.image) {
     tabs.image = (
       <ImageTab
         selection={selection}

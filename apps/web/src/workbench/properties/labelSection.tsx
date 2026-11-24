@@ -10,8 +10,6 @@
 // app-api as the view and the model tree render them (labelPreview.ts, shared with the touch
 // shell).
 
-import type { Operation } from '@webarchi/app-api-client';
-import { hasLabelExpression } from '@webarchi/core';
 import { useTranslation } from 'react-i18next';
 
 import { useEditing } from '../../editing/EditingContext.tsx';
@@ -24,6 +22,7 @@ import {
 } from '../../model/labelPreview.ts';
 import { folderLabelExpressionEdit, useEditSelection } from '../../model/propertyEdits.ts';
 import type { FormatSelection } from '../../views/componentEdits.ts';
+import { labelExpressionEdit } from '../../views/styleControls.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
 import { Field } from './sections.tsx';
@@ -94,8 +93,6 @@ function LabelExpressionField<Version>({
   );
 }
 
-type SetLabelExpression = Extract<Operation, { type: 'setLabelExpression' }>;
-
 /** The Label tab of the selected components of a view: every one has a label expression. */
 export function ComponentLabelTab({ selection }: { selection: FormatSelection }) {
   const { t } = useTranslation();
@@ -110,20 +107,9 @@ export function ComponentLabelTab({ selection }: { selection: FormatSelection })
       version={selection.versions}
       preview={{ kind: 'component', viewId: selection.viewId, componentId: first.id }}
       onCommit={(expression, versions) => {
-        const operations = selection.components
-          .filter(({ kind }) => hasLabelExpression(kind))
-          .map(({ id }): SetLabelExpression => ({
-            type: 'setLabelExpression',
-            target: { kind: 'component', id },
-            expression,
-            expected: versions[id] ?? '',
-          }));
-        const [only] = operations;
-        const label = t('editing.labels.setExpression');
-        if (operations.length === 1 && only !== undefined) {
-          void run(label, only);
-        } else if (operations.length > 1) {
-          void run(label, { type: 'compound', operations });
+        const edit = labelExpressionEdit(selection, expression, versions, t);
+        if (edit !== undefined) {
+          void run(edit.label, edit.operation);
         }
       }}
     />

@@ -26,7 +26,7 @@ import {
 } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
 import { useDraft } from '../model/draft.ts';
-import { PREVIEW_MAX_LENGTH, useLabelPreview } from '../model/labelPreview.ts';
+import { PREVIEW_MAX_LENGTH, useLabelPreview, type PreviewScope } from '../model/labelPreview.ts';
 import {
   accessTypeEdit,
   ACCESS_TYPES,
@@ -404,7 +404,8 @@ function FolderFields({
       />
       <LabelExpression
         modelId={modelId}
-        folderId={object.id}
+        id={`${object.id}-label`}
+        preview={{ kind: 'folder', folderId: object.id }}
         expression={expression}
         version={version}
         readOnly={!canEdit}
@@ -417,38 +418,39 @@ function FolderFields({
 }
 
 /**
- * The label expression of a folder's contents (LabelRendererSection), applied when the field is
- * left or on Ctrl+Enter, with WebArchi's preview of the label of the folder's first item for the
- * expression being typed (`model/labelPreview.ts`).
+ * A label expression (LabelRendererSection): of a folder's contents, or of the selected components
+ * of a view (#175), applied when the field is left or on Ctrl+Enter, with WebArchi's preview of
+ * the label that the folder's first item or the shown component gets for the expression being
+ * typed (`model/labelPreview.ts`).
  */
-function LabelExpression({
+export function LabelExpression<Version>({
   modelId,
-  folderId,
+  id,
+  preview,
   expression,
   version,
   readOnly,
   onCommit,
 }: {
   modelId: string;
-  folderId: string;
+  /** The field's ID. */
+  id: string;
+  preview: PreviewScope;
   expression: string;
-  version: string;
+  /** The version(s) of what the field shows, as read. */
+  version: Version;
   readOnly: boolean;
-  onCommit: (expression: string, version: string) => void;
+  onCommit: (expression: string, version: Version) => void;
 }) {
   const { t } = useTranslation();
   const { draft, change, commit, leave } = useDraft(expression, version, onCommit);
-  const { settled, previewable, rendered } = useLabelPreview({
-    modelId,
-    text: draft,
-    preview: { kind: 'folder', folderId },
-  });
+  const { settled, previewable, rendered } = useLabelPreview({ modelId, text: draft, preview });
   const result = rendered.data;
   return (
     <>
-      <Field label={t('touch.fields.labelExpression')} htmlFor={`${folderId}-label`}>
+      <Field label={t('touch.fields.labelExpression')} htmlFor={id}>
         <textarea
-          id={`${folderId}-label`}
+          id={id}
           className={cls('input', 'textArea')}
           placeholder={t('properties.label.placeholder')}
           value={draft}
@@ -481,7 +483,7 @@ function LabelExpression({
               : (result?.text ??
                 (settled === ''
                   ? t('properties.label.noExpression')
-                  : result !== undefined && result.object === undefined
+                  : preview.kind === 'folder' && result !== undefined && result.object === undefined
                     ? t('properties.label.noItem')
                     : ''))}
         </output>

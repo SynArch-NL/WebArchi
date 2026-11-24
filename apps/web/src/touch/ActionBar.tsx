@@ -34,7 +34,8 @@ export function ActionBar({
   /** What the bar is of, for its accessible name. */
   label: string;
   actions: readonly MenuEntry[];
-  onAction: (id: string) => void;
+  /** An action, with the point below its button, where a menu that it opens comes. */
+  onAction: (id: string, client: { x: number; y: number }) => void;
   /** Shows the whole menu, at a point of the window; without it, the menu holds nothing. */
   onMore: ((client: { x: number; y: number }) => void) | undefined;
   /** Where the selection is on the stage, in pixels; on wider screens the bar floats there. */
@@ -88,8 +89,9 @@ export function ActionBar({
           type="button"
           className={cls('action')}
           disabled={action.disabled === true}
-          onClick={() => {
-            onAction(action.id);
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            onAction(action.id, { x: rect.left, y: rect.bottom });
           }}
         >
           {action.label}

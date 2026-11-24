@@ -15,18 +15,7 @@
 // ADR-0020); a field applies at the version that it showed when its typing started.
 
 import { useQuery } from '@tanstack/react-query';
-import {
-  componentKindOf,
-  getAllViewpoints,
-  getViewpoint,
-  isSubtypeOf,
-  LEGEND_ROWS_PER_COLUMN_MAX,
-  LEGEND_ROWS_PER_COLUMN_MIN,
-  LEGEND_WIDTH_OFFSET_MAX,
-  LEGEND_WIDTH_OFFSET_MIN,
-  readFormat,
-  type LegendOptions,
-} from '@webarchi/core';
+import { componentKindOf, getAllViewpoints, getViewpoint, isSubtypeOf } from '@webarchi/core';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -42,24 +31,18 @@ import {
   viewpointEdit,
 } from '../model/propertyEdits.ts';
 import type { SelectedObject } from '../model/selected.ts';
-import {
-  componentTextEdit,
-  findComponent,
-  formatSelection,
-  useFormatEdit,
-} from '../views/componentEdits.ts';
+import { componentTextEdit, findComponent, formatSelection } from '../views/componentEdits.ts';
+import { useLegendStyle } from '../views/styleControls.ts';
 import { cls } from './classes.ts';
 import { Section } from './ObjectDetails.tsx';
-import { Check, Choice, NumberInput, TextArea, TextInput } from './ObjectFields.tsx';
+import { Choice, TextArea, TextInput } from './ObjectFields.tsx';
 import { PropertyList } from './PropertyList.tsx';
+import { StyleField } from './StyleFields.tsx';
 
 const textOf = (object: Readonly<Record<string, unknown>>, key: string): string => {
   const value = object[key];
   return typeof value === 'string' ? value : '';
 };
-
-/** A label of the classic panel without its colon. */
-const plain = (text: string) => text.replace(/:$/, '');
 
 function Reading() {
   const { t } = useTranslation();
@@ -264,7 +247,12 @@ export function ComponentDetails({
         />
       ) : null}
       {legend ? (
-        <LegendSettings content={content.data} componentId={componentId} canEdit={canEdit} />
+        <LegendSettings
+          modelId={modelId}
+          content={content.data}
+          componentId={componentId}
+          canEdit={canEdit}
+        />
       ) : null}
       {eClass === 'DiagramModelImage' ? (
         <TextArea
@@ -325,105 +313,27 @@ export function ComponentDetails({
 /**
  * A legend's settings (LegendSection): the concepts and specializations it lists, as elements and
  * relationships, its sort method and colour scheme, its rows per column, and its width offset; each
- * change is one `setFormat` of the format `legend` with every option, as the classic tab makes it.
+ * change is one `setFormat` of the format `legend` with every option, as the classic tab makes it
+ * (`views/styleControls.ts`).
  */
 function LegendSettings({
+  modelId,
   content,
   componentId,
   canEdit,
 }: {
+  modelId: string;
   content: Parameters<typeof formatSelection>[0];
   componentId: string;
   canEdit: boolean;
 }) {
-  const { t } = useTranslation();
-  // The keys of the choices are built from the values they name.
-  const translate = t as unknown as (key: string) => string;
-  const c = (key: string) => plain(translate(`properties.component.${key}`));
   const selection = useMemo(() => formatSelection(content, [componentId]), [content, componentId]);
-  const edit = useFormatEdit(selection);
-  const [first] = selection.components;
-  const options = first === undefined ? null : readFormat(first.component, first.kind, 'legend');
-  if (options === null) {
-    return null;
-  }
-  const set = (
-    command: string,
-    changes: Partial<LegendOptions>,
-    versions: typeof selection.versions = selection.versions,
-  ) => {
-    edit(translate(`editing.labels.${command}`), { legend: { ...options, ...changes } }, versions);
-  };
-  const checks = (
-    heading: string,
-    elements: keyof LegendOptions,
-    relations: keyof LegendOptions,
-  ) => (
-    <Section heading={c(heading)}>
-      {(
-        [
-          [elements, 'legendElements'],
-          [relations, 'legendRelations'],
-        ] as const
-      ).map(([name, command]) => (
-        <Check
-          key={name}
-          label={c(command)}
-          checked={options[name] === true}
-          disabled={!canEdit}
-          onChange={(on) => {
-            set(command, { [name]: on });
-          }}
-        />
-      ))}
-    </Section>
-  );
-  const choices = (key: string, values: readonly number[]) =>
-    values.map((value) => ({ value: String(value), label: c(`${key}.${String(value)}`) }));
+  const controls = useLegendStyle(selection);
   return (
     <>
-      {checks('legendConcepts', 'elements', 'relations')}
-      {checks('legendSpecializations', 'specializationElements', 'specializationRelations')}
-      <Choice
-        label={c('legendSort')}
-        value={String(options.sortMethod)}
-        options={choices('legendSorts', [0, 1])}
-        disabled={!canEdit}
-        onChange={(chosen) => {
-          set('legendSort', { sortMethod: Number(chosen) });
-        }}
-      />
-      <Choice
-        label={c('legendColours')}
-        value={String(options.colorScheme)}
-        options={choices('legendColourSchemes', [0, 1, 2])}
-        disabled={!canEdit}
-        onChange={(chosen) => {
-          set('legendColour', { colorScheme: Number(chosen) });
-        }}
-      />
-      <NumberInput
-        label={c('legendRows')}
-        value={options.rowsPerColumn}
-        min={LEGEND_ROWS_PER_COLUMN_MIN}
-        max={LEGEND_ROWS_PER_COLUMN_MAX}
-        version={selection.versions}
-        readOnly={!canEdit}
-        onCommit={(rowsPerColumn, versions) => {
-          set('legendRows', { rowsPerColumn }, versions);
-        }}
-      />
-      <NumberInput
-        label={c('legendOffset')}
-        value={options.widthOffset}
-        min={LEGEND_WIDTH_OFFSET_MIN}
-        max={LEGEND_WIDTH_OFFSET_MAX}
-        version={selection.versions}
-        readOnly={!canEdit}
-        onCommit={(widthOffset, versions) => {
-          set('legendOffset', { widthOffset }, versions);
-        }}
-      />
+      {controls.map((control) => (
+        <StyleField key={control.id} modelId={modelId} control={control} readOnly={!canEdit} />
+      ))}
     </>
   );
 }
