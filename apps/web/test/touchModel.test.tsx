@@ -740,6 +740,15 @@ describe("the folder view's drop beside it (#194)", () => {
       expect(sent.length).toBeGreaterThan(0);
     });
     expect(JSON.stringify(sent[0]?.operation)).toContain('"1337"');
+    // The message after the edit offers its Undo over the canvas, where a drop adds nothing.
+    const offer = (await screen.findByRole('button', { name: 'Undo' })).closest('[role="status"]');
+    if (offer !== null) {
+      vi.spyOn(offer, 'getBoundingClientRect').mockReturnValue(new DOMRect(400, 700, 400, 48));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Folders' }));
+    const again = await screen.findByRole('dialog', { name: 'Folders' });
+    const onOffer = await dragRow(again, ['Business', 'Actors'], 'Client', { x: 600, y: 720 });
+    expect(onOffer.label()).toBe('Client');
   });
 
   it('adds another view as a reference, and offers nothing for the open view itself', async () => {

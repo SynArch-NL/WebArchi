@@ -265,14 +265,18 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       };
       if (viewId !== undefined) {
         // On the view's canvas, not on what lies over it (the details sheet or its panel, `⤢`,
-        // the Validator's count, the action bar), where the object would hide, and not the open
+        // the action bar, the message after an edit), where the object would hide, and not the open
         // view itself, which a view does not refer to. The view's ID may hold any character, so it
         // is compared, not put into a selector.
         const canvas = [
           ...(stage.current?.querySelectorAll<HTMLElement>('[data-view]') ?? []),
         ].find((each) => each.dataset.view === viewId);
+        // What lies over it is found in the whole shell: the message after an edit, which offers
+        // its Undo, stands outside the stage.
         const covering = [
-          ...(stage.current?.querySelectorAll('aside, button, [role="toolbar"]') ?? []),
+          ...(stage.current?.parentElement?.querySelectorAll(
+            'aside, button, [role="toolbar"], [role="status"]',
+          ) ?? []),
         ].filter((each) => canvas?.contains(each) !== true);
         const onCanvas = within(canvas) && !covering.some(within);
         return onCanvas &&
