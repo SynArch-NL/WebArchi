@@ -193,26 +193,26 @@ export function NumberInput<Version>({
   onCommit: (value: number, version: Version) => void;
 }) {
   const id = useId();
-  const applies = useRef(false);
+  // A text that the commit took and that changes nothing: the field shows the value again.
+  const refused = useRef(false);
   const { draft, change, commit, leave, reset } = useDraft(
     String(value),
     version,
     (text, typedAt) => {
       const typed = Number.parseInt(text, 10);
       const kept = Number.isFinite(typed) ? Math.min(max, Math.max(min, typed)) : value;
-      applies.current = kept !== value;
-      if (applies.current) {
+      if (kept === value) {
+        refused.current = true;
+      } else {
         onCommit(kept, typedAt);
       }
     },
   );
-  /** Applies the number, or shows the stored value again when it changes nothing. */
+  /** Ends a typing; a text that changes nothing shows the stored value again. */
   const settle = (end: () => void) => {
-    applies.current = false;
     end();
-    // The commit, which `end` may make, notes whether it applied the number.
-    const applied = (): boolean => applies.current;
-    if (!applied()) {
+    if (refused.current) {
+      refused.current = false;
       reset();
     }
   };
@@ -222,7 +222,8 @@ export function NumberInput<Version>({
         id={id}
         className={cls('input')}
         type="number"
-        inputMode="numeric"
+        // A keypad of digits alone has no minus, which a number below zero needs.
+        inputMode={min < 0 ? 'text' : 'numeric'}
         min={min}
         max={max}
         step={1}

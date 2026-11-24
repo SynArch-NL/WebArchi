@@ -1470,6 +1470,7 @@ export const en = {
       connectionRouter: 'Connection Router',
       text: 'Text',
       referencedView: 'View',
+      noView: 'The view is not in the model.',
     },
     properties: {
       name: 'Name of property {{number}}',

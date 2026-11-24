@@ -250,8 +250,8 @@ export function ComponentDetails({
     textOf(component, 'archimateRelationship') === '' &&
     isSubtypeOf(eClass, 'Properties');
   const referenced = textOf(component, 'referencedModel');
-  const referencedName =
-    content.data.views.find((each) => each.id === referenced)?.label ?? referenced;
+  // The view referred to, if the model has it; one that left it, or none, does not open.
+  const referencedView = content.data.views.find((each) => each.id === referenced);
   return (
     <>
       {eClass === 'DiagramModelNote' && !legend ? (
@@ -297,16 +297,20 @@ export function ComponentDetails({
       ) : null}
       {eClass === 'DiagramModelReference' ? (
         <Section heading={t('touch.fields.referencedView')}>
-          <button
-            type="button"
-            className={cls('listButton')}
-            onClick={() => {
-              onOpenView(referenced);
-            }}
-          >
-            <ClassIcon type="ArchimateDiagramModel" className={cls('listIcon')} />
-            {t('touch.object.openNamedView', { name: referencedName })}
-          </button>
+          {referencedView === undefined ? (
+            <p className={cls('muted')}>{t('touch.fields.noView')}</p>
+          ) : (
+            <button
+              type="button"
+              className={cls('listButton')}
+              onClick={() => {
+                onOpenView(referencedView.id);
+              }}
+            >
+              <ClassIcon type={referencedView.type} className={cls('listIcon')} />
+              {t('touch.object.openNamedView', { name: referencedView.label })}
+            </button>
+          )}
         </Section>
       ) : null}
       {ownProperties ? (

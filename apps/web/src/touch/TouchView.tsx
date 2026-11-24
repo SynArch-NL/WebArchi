@@ -600,11 +600,19 @@ export function TouchView({
     oneConnection?.text ??
     '';
 
+  /** The view that the one selected object refers to, when it is a view reference. */
+  const selectedReference = useMemo(
+    () => (oneObject === undefined ? undefined : referencedView(oneObject.id)),
+    // The view's read and the selection decide; `referencedView` reads the read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [oneObject?.id, content.data],
+  );
+
   /** The entries of the selection's menu, in the order of use (§2.5). */
   const selectionEntries = (pressed = false): MenuEntry[] => {
     const entries: MenuEntry[] = [];
     // A view reference opens its view, first (#174).
-    if (oneObject !== undefined && referencedView(oneObject.id) !== undefined) {
+    if (selectedReference !== undefined) {
       entries.push({ id: 'openReference', label: t('touch.edit.openReference') });
     }
     if (canEdit && oneObject !== undefined) {
@@ -686,26 +694,33 @@ export function TouchView({
       typeof content.data?.view.name === 'string' && content.data.view.name !== ''
         ? content.data.view.name
         : defaultName(content.data?.view.eClass ?? 'ArchimateDiagramModel');
+    /** An export that fails says so, as the classic shell's does. */
+    const exported = (made: Promise<void>) => {
+      made.catch((error: unknown) => {
+        editing.notice(
+          t('views.exportFailed', {
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      });
+    };
     if (id.startsWith('exportPng')) {
-      void exportPng(engine.scene(), viewName, Number(id.slice('exportPng'.length)));
+      exported(exportPng(engine.scene(), viewName, Number(id.slice('exportPng'.length))));
       return;
     }
     switch (id) {
-      case 'openReference': {
-        const first = selectedIds[0];
-        const referenced = first === undefined ? undefined : referencedView(first);
-        if (referenced !== undefined) {
-          navigate({ screen: 'workbench', modelId, viewId: referenced });
+      case 'openReference':
+        if (selectedReference !== undefined) {
+          navigate({ screen: 'workbench', modelId, viewId: selectedReference });
         }
         return;
-      }
       case 'viewProperties':
         // Nothing selected, the details sheet shows the view.
         select.current([]);
         act('details');
         return;
       case 'exportSvg':
-        void exportSvg(engine.scene(), viewName);
+        exported(exportSvg(engine.scene(), viewName));
         return;
       case 'add':
         if (client === undefined) {
