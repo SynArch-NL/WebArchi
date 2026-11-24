@@ -251,21 +251,27 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           ? t('touch.views.choose')
           : t('touch.view.loading');
   // Find/Replace in the model (#176): from the object whose sheet shows, or else the match shown
-  // last, and a match shows its sheet, over which the dialog stays.
+  // last, and a match shows its sheet, over which the dialog stays. Replace needs the stored name,
+  // which the find searches: a match that the find showed brings it; another object's sheet shows
+  // a label that may differ (a default name), so Replace finds on from it rather than renaming.
   const modelFindOwner = `touch-model:${modelId}`;
-  const lastFound = useRef<ModelObject | undefined>(undefined);
+  const lastFound = useRef<{ readonly object: ModelObject; readonly name: string } | undefined>(
+    undefined,
+  );
   useModelFind(modelFindOwner, {
     modelId,
     first: () => {
-      const from = object ?? lastFound.current;
-      return from === undefined
-        ? undefined
-        : {
-            id: from.id,
-            kind: from.kind,
-            name: from.label,
-            ...(from.folderType === undefined ? {} : { folderType: from.folderType }),
-          };
+      const from = object ?? lastFound.current?.object;
+      if (from === undefined) {
+        return undefined;
+      }
+      const found = lastFound.current;
+      return {
+        id: from.id,
+        kind: from.kind,
+        name: found?.object.id === from.id ? found.name : '',
+        ...(from.folderType === undefined ? {} : { folderType: from.folderType }),
+      };
     },
     show: (matches) => {
       const [first] = matches;
@@ -277,7 +283,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           label: first.text,
           ...(first.folderType === undefined ? {} : { folderType: first.folderType }),
         };
-        lastFound.current = found;
+        lastFound.current = { object: found, name: first.name };
         setObject(found);
       }
     },

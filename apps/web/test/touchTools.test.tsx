@@ -10,6 +10,7 @@ import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
+import { openFindReplace } from '../src/model/findReplace.ts';
 import { closeManager } from '../src/model/managers.ts';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
@@ -246,6 +247,49 @@ describe("the touch shell's model tools", () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Find' }));
     expect(await screen.findByRole('dialog', { name: /Insurant/ })).toBeTruthy();
     expect(asked).toEqual([null, '1337']);
+  });
+
+  it("replaces by the found match's stored name, and finds on from another object's sheet", async () => {
+    withRole('editor');
+    const sent = recordOperations();
+    const asked: (string | null)[] = [];
+    server.use(
+      http.get('*/api/models/:modelId/find', ({ request }) => {
+        asked.push(new URL(request.url).searchParams.get('from'));
+        return HttpResponse.json({
+          matches: [],
+          total: 0,
+          next: {
+            id: '1337',
+            kind: 'element',
+            name: 'Client',
+            text: 'Client',
+            type: 'BusinessActor',
+            path: [],
+          },
+        });
+      }),
+    );
+    await showLayered();
+    // The sheet of the model, whose label is not its stored name as the find sees it.
+    await more('Model Properties');
+    await screen.findByRole('dialog', { name: /Archisurance/ });
+    // The bar is inert under the sheet: the dialog opens as `⋯` would open it.
+    act(() => {
+      openFindReplace('touch-model:' + MODEL);
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Find/Replace' });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Find:' }), {
+      target: { value: 'Archi' },
+    });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Replace With:' }), {
+      target: { value: 'Patron' },
+    });
+    // Replace on a sheet that no find showed finds on from it, and renames nothing.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Replace' }));
+    expect(await screen.findByRole('dialog', { name: /Client/ })).toBeTruthy();
+    expect(asked).toEqual([MODEL]);
+    expect(sent).toHaveLength(0);
   });
 
   it('says that the object of an issue left the model, instead of showing it', async () => {
