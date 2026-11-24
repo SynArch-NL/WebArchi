@@ -1,0 +1,286 @@
+// @vitest-environment happy-dom
+
+// The model's tools in the touch shell (#176): the tools in `⋯`, the Validator's sheet with its
+// count and an issue that shows its object, "About this type", the model's ARM settings and
+// appearance defaults, and the managers, on the Layered View of Archisurance.
+
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { OperationRequest } from '@webarchi/app-api-client';
+import { http, HttpResponse } from 'msw';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { App } from '../src/App.tsx';
+import { closeManager } from '../src/model/managers.ts';
+import { resetShell, switchShell } from '../src/shells/shell.ts';
+import { FakeEventSource } from './fakeEventSource.ts';
+import * as fixtures from './fixtures/archisurance.ts';
+import { useLayoutHeight } from './layoutHeight.ts';
+import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+
+const LAYERED = '4056';
+const MODEL = fixtures.MODEL_ID;
+
+useLayoutHeight(2000);
+useFixtureServer();
+
+// The lists of the sheets are virtual: their scroll element gets a height.
+const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+beforeAll(() => {
+  const layout = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement): number {
+      if (this.className.includes('pickerBody')) {
+        return 2000;
+      }
+      return (layout?.get?.call(this) as number | undefined) ?? 0;
+    },
+  });
+});
+afterAll(() => {
+  if (clientHeight === undefined) {
+    Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
+  } else {
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
+  }
+});
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.location.hash = '#/';
+  resetShell();
+  vi.stubGlobal('EventSource', FakeEventSource);
+});
+afterEach(() => {
+  cleanup();
+  act(() => {
+    closeManager();
+  });
+  vi.unstubAllGlobals();
+  resetShell();
+});
+
+const withRole = (role: 'reader' | 'editor') => {
+  server.use(
+    http.get(`*/api/models/${MODEL}`, () =>
+      HttpResponse.json({ ...fixtures.model, access: { role, manage: false } }),
+    ),
+  );
+};
+
+/** Answers every operation as made, and keeps it. */
+function recordOperations(): OperationRequest[] {
+  const sent: OperationRequest[] = [];
+  server.use(
+    http.post('*/api/models/:modelId/operations', async ({ request }) => {
+      const body = (await request.json()) as OperationRequest;
+      sent.push(body);
+      return HttpResponse.json({
+        dryRun: false,
+        changed: true,
+        valid: true,
+        violations: [],
+        versions: [],
+        inverse: body.operation,
+      });
+    }),
+  );
+  return sent;
+}
+
+/** Shows the Layered View in the touch shell. */
+async function showLayered() {
+  window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
+  switchShell('touch');
+  renderWithProviders(<App />);
+  await waitFor(() => {
+    expect(document.querySelector(`[data-view="${LAYERED}"] > svg`)).not.toBeNull();
+  });
+}
+
+/** Chooses an entry of the bar's `⋯`. */
+async function more(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'More' }));
+  const menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByRole('menuitem', { name }));
+}
+
+const itemsOf = (menu: HTMLElement) =>
+  within(menu)
+    .getAllByRole('menuitem')
+    .map((item) => item.textContent);
+
+describe("the touch shell's model tools", () => {
+  it("offers an editor the model's tools in `⋯`, and a reader all but the managers", async () => {
+    withRole('editor');
+    await showLayered();
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    expect(itemsOf(await screen.findByRole('menu'))).toEqual(
+      expect.arrayContaining([
+        'Find/Replace in View…',
+        'Find/Replace in Model…',
+        'Validate Model',
+        'Properties Manager…',
+        'Specializations Manager…',
+      ]),
+    );
+    cleanup();
+    withRole('reader');
+    await showLayered();
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    const items = itemsOf(await screen.findByRole('menu'));
+    expect(items).toEqual(expect.arrayContaining(['Find/Replace in Model…', 'Validate Model']));
+    expect(items).not.toContain('Properties Manager…');
+  });
+
+  it("validates in its sheet, counts the issues beside `⤢`, and shows an issue's object", async () => {
+    withRole('editor');
+    // The element of the possible duplicate "phone", read before its sheet shows.
+    server.use(
+      http.get('*/api/models/:modelId/concepts/1536', () =>
+        HttpResponse.json({
+          ...fixtures.concepts['1337'],
+          id: '1536',
+          name: 'phone',
+          type: 'BusinessInterface',
+        }),
+      ),
+    );
+    await showLayered();
+    expect(screen.queryByRole('button', { name: /^The Validator: / })).toBeNull();
+    await more('Validate Model');
+    const sheet = await screen.findByRole('dialog', { name: 'Validator' });
+    const warnings = await within(sheet).findByRole('list', { name: /^Warnings/ });
+    // A possible duplicate, whose explanation shows on request.
+    const phone = within(warnings).getAllByRole('button', { name: /phone/ })[0];
+    if (phone === undefined) {
+      throw new Error('No issue of phone.');
+    }
+    const explanation = within(phone.closest('li') as HTMLElement).getByRole('button', {
+      name: 'Explanation',
+    });
+    fireEvent.click(explanation);
+    expect(explanation.getAttribute('aria-expanded')).toBe('true');
+    // A tap shows the element's sheet, and the count stays beside `⤢`.
+    fireEvent.click(phone);
+    expect(await screen.findByRole('dialog', { name: /phone/ })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Validator' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^The Validator: \d+ issues$/ })).toBeTruthy();
+  });
+
+  it('shows "About this type" of a selected element in the details sheet', async () => {
+    withRole('editor');
+    await showLayered();
+    // Nothing selected, the details sheet shows the view, whose hint is its viewpoint's.
+    const sheet = screen.getByRole('complementary', { name: 'Details' });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Show the details' }));
+    const about = await within(sheet).findByRole('button', { name: 'About this type' });
+    fireEvent.click(about);
+    expect(await within(sheet).findByRole('article', { name: /^Hint: / })).toBeTruthy();
+  });
+
+  it("changes the model's ARM settings and a default colour in the model's sheet", async () => {
+    withRole('editor');
+    const sent = recordOperations();
+    await showLayered();
+    await more('Model Properties');
+    const sheet = await screen.findByRole('dialog', { name: /Archisurance/ });
+    const nested = await within(sheet).findByRole('checkbox', {
+      name: 'Enable implicit connections in Views for nested elements',
+    });
+    fireEvent.click(nested);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({ type: 'setArmSettings' });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Business elements' }));
+    // The colour's swatch, beside the figures of the same class.
+    const actor = within(sheet)
+      .getAllByLabelText('Business Actor')
+      .find((each) => each.getAttribute('type') === 'color');
+    if (actor === undefined) {
+      throw new Error('No colour of Business Actor.');
+    }
+    fireEvent.change(actor, { target: { value: '#ff8800' } });
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.operation).toMatchObject({
+      type: 'setAppearanceDefaults',
+      defaults: { fillColours: { BusinessActor: '#ff8800' } },
+    });
+  });
+
+  it('finds in the model match after match, each in its sheet under the dialog', async () => {
+    withRole('editor');
+    // The find read: Client first, then Insurant after it.
+    const asked: (string | null)[] = [];
+    const match = (id: string, name: string, type: string) => ({
+      id,
+      kind: 'element',
+      name,
+      text: name,
+      type,
+      path: [],
+    });
+    server.use(
+      http.get('*/api/models/:modelId/find', ({ request }) => {
+        const from = new URL(request.url).searchParams.get('from');
+        asked.push(from);
+        const next =
+          from === '1337'
+            ? match('1368', 'Insurant', 'BusinessRole')
+            : match('1337', 'Client', 'BusinessActor');
+        return HttpResponse.json({ matches: [], total: 0, next });
+      }),
+    );
+    await showLayered();
+    await more('Find/Replace in Model…');
+    const dialog = await screen.findByRole('dialog', { name: 'Find/Replace' });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Find:' }), {
+      target: { value: 'i' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Find' }));
+    expect(await screen.findByRole('dialog', { name: /Client/ })).toBeTruthy();
+    // The dialog stays over the sheet, and Find goes on from the match shown.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Find' }));
+    expect(await screen.findByRole('dialog', { name: /Insurant/ })).toBeTruthy();
+    expect(asked).toEqual([null, '1337']);
+  });
+
+  it('says that the object of an issue left the model, instead of showing it', async () => {
+    withRole('editor');
+    // The element of the possible duplicate "phone" is gone.
+    server.use(
+      http.get('*/api/models/:modelId/concepts/1536', () =>
+        HttpResponse.json({ message: 'Not found' }, { status: 404 }),
+      ),
+    );
+    await showLayered();
+    await more('Validate Model');
+    const sheet = await screen.findByRole('dialog', { name: 'Validator' });
+    const warnings = await within(sheet).findByRole('list', { name: /^Warnings/ });
+    const phone = within(warnings).getAllByRole('button', { name: /phone/ })[0];
+    if (phone === undefined) {
+      throw new Error('No issue of phone.');
+    }
+    fireEvent.click(phone);
+    expect(
+      await within(sheet).findByText('The object of this issue is no longer in the model.'),
+    ).toBeTruthy();
+  });
+
+  it('opens the Properties Manager from `⋯`', async () => {
+    withRole('editor');
+    // The keys of the model with their use, which the manager reads when it opens.
+    server.use(
+      http.get('*/api/models/:modelId/property-key-usage', () =>
+        HttpResponse.json({ items: [{ key: 'Cost', count: 2 }] }),
+      ),
+    );
+    await showLayered();
+    await more('Properties Manager…');
+    const manager = await screen.findByRole('dialog', { name: 'Properties Manager' });
+    expect(await within(manager).findByDisplayValue('Cost')).toBeTruthy();
+  });
+});

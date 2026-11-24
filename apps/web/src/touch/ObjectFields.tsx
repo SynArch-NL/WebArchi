@@ -16,6 +16,16 @@ import { useDraft } from '../model/draft.ts';
 import { markdownQuery, savedPreview, savePreview } from '../model/markdownPreview.ts';
 import { cls } from './classes.ts';
 
+/** A part of a sheet under its heading. */
+export function Section({ heading, children }: { heading: string; children: ReactNode }) {
+  return (
+    <section className={cls('section')}>
+      <h3 className={cls('sectionHeading')}>{heading}</h3>
+      {children}
+    </section>
+  );
+}
+
 /** A label above its field. */
 export function Field({
   label,

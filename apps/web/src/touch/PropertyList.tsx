@@ -8,8 +8,8 @@
 // - New adds a row at the end and edits its name at once; New Multiple... adds keys of the model
 //   with empty values; Sort by Name sorts the rows.
 // The edits are those of `property-rows.ts` of `@webarchi/editing`; a name or value applies at the
-// version that the row showed when its typing started. The Properties Manager comes with the
-// managers (T8).
+// version that the row showed when its typing started. `Manage...` opens the Properties Manager
+// (#176).
 
 import { useQuery } from '@tanstack/react-query';
 import type { Operation } from '@webarchi/app-api-client';
@@ -35,6 +35,7 @@ import { useEditing } from '../editing/EditingContext.tsx';
 import { useDraft } from '../model/draft.ts';
 import { useOwners } from '../model/owners.ts';
 import type { SelectedObject } from '../model/selected.ts';
+import { openPropertiesManager } from '../model/managers.ts';
 import { cls } from './classes.ts';
 import { Check } from './ObjectFields.tsx';
 import { PointMenu } from './PointMenu.tsx';
@@ -245,6 +246,15 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
               {t('properties.table.sortByName')}
             </button>
           ) : null}
+          <button
+            type="button"
+            className={cls('action')}
+            onClick={() => {
+              openPropertiesManager();
+            }}
+          >
+            {t('properties.table.manage')}
+          </button>
         </div>
       ) : null}
       <PointMenu
