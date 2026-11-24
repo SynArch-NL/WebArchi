@@ -14,8 +14,8 @@ import {
   holdCopyOf,
   onCopyChange,
   setPasteOffset,
-} from '../src/workbench/clipboard.ts';
-import { lastPasteSpecial, rememberPasteSpecial } from '../src/workbench/views/pasteSpecial.ts';
+} from '../src/views/clipboard.ts';
+import { lastPasteSpecial, rememberPasteSpecial } from '../src/views/pasteSpecial.ts';
 
 const object = (id: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({
   eClass: 'DiagramModelArchimateObject',

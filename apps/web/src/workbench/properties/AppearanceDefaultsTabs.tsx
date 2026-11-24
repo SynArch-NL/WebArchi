@@ -27,7 +27,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useEditSelection } from '../../model/propertyEdits.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
-import { figurePreview } from './figureImageSections.tsx';
+import { figurePreview } from '../../views/figurePreview.ts';
 import styles from './PropertiesPanel.module.css';
 
 const TYPE_NAMES: Readonly<Record<string, string | undefined>> = DEFAULT_NAMES;

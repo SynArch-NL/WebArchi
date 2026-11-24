@@ -21,7 +21,7 @@ import {
 
 import { MODEL_ITEM, ROOT_ITEM, type TreeItem } from '../../model/treeItems.ts';
 import { canDrag, canDropOn, type Placed, type useMove } from '../../model/treeMove.ts';
-import { clearCopy, heldCopy, onCopyChange } from '../clipboard.ts';
+import { clearCopy, heldCopy, onCopyChange } from '../../views/clipboard.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 
 /** An item of the tree with the folders above it, as the tree holds it now. */

@@ -2,20 +2,27 @@
 // com.archimatetool.editor/src/com/archimatetool/editor/diagram/tools/FormatPainterInfo.java): one
 // for the whole page, as Archi keeps one for every editor, holding a snapshot of the component
 // whose format it took, so that a later change of that component does not change what it paints.
-// Its cursor is Archi's, with the white of the brush in the source's colour: the fill colour of an
-// object, the line colour of a connection, each as shown. What it paints is core's
-// (`paintedFormats`, ported from FormatPainterTool).
+// Both shells use it: the classic shell's Format Painter, and the touch shell's Copy Style and
+// Paste Style (touch-shell-plan §2.5). Its cursor is Archi's, with the white of the brush in the
+// source's colour: the fill colour of an object, the line colour of a connection, each as shown.
+// What it paints is core's (`paintedFormats`, ported from FormatPainterTool), as one `setFormat` of
+// a component that takes part (`paintableComponent`, `paintOperation`).
 
+import type { Operation } from '@webarchi/app-api-client';
 import {
   colourClassOf,
+  componentKindOf,
+  isPaintable,
+  paintedFormats,
   readFormat,
   type ComponentKind,
   type PaintedComponent,
 } from '@webarchi/core';
+import { componentIn } from '@webarchi/editing';
 import { defaultFillColour, defaultLineColour } from '@webarchi/notation';
 import { useSyncExternalStore } from 'react';
 
-import { iconUrl } from '../../icons.tsx';
+import { iconUrl } from '../icons.tsx';
 
 /** The component whose format the Format Painter took, in its model. */
 export interface PainterSource extends PaintedComponent {
@@ -79,6 +86,59 @@ export function painterSourceOf(
     kind,
     colour: painterColour({ component: snapshot, kind }),
   };
+}
+
+type Fields = Readonly<Record<string, unknown>>;
+
+const textOf = (object: Fields, key: string): string => {
+  const value = object[key];
+  return typeof value === 'string' ? value : '';
+};
+
+/**
+ * A component of a view with what it is, when it takes part in the Format Painter: an object or a
+ * connection, not a junction or an image object (FormatPainterTool's `isPaintableObject`).
+ */
+export function paintableComponent(
+  view: Fields,
+  id: string,
+  conceptType: (conceptId: string) => string | undefined,
+): PaintedComponent | undefined {
+  const component = componentIn(view, id);
+  if (component === undefined) {
+    return undefined;
+  }
+  const conceptId =
+    textOf(component, 'archimateElement') || textOf(component, 'archimateRelationship');
+  const kind = componentKindOf(component, conceptId === '' ? undefined : conceptType(conceptId));
+  return isPaintable(kind) ? { component, kind } : undefined;
+}
+
+type SetFormat = Extract<Operation, { type: 'setFormat' }>;
+
+/**
+ * The `setFormat` that paints the source's formats on a component of `modelId`
+ * (FormatPainterTool's `createCommand`), expecting the component's version; nothing when no format
+ * changes. The image path is copied only within the source's model.
+ */
+export function paintOperation(
+  source: PainterSource,
+  target: PaintedComponent & { readonly id: string },
+  modelId: string,
+  expected: string,
+): SetFormat | undefined {
+  const formats = paintedFormats(source, target, {
+    defaultFillColour: (each) => defaultFillColour(colourClassOf(each)),
+    copyImage: source.modelId === modelId,
+  });
+  return Object.keys(formats).length === 0
+    ? undefined
+    : {
+        type: 'setFormat',
+        target: { kind: 'component', id: target.id },
+        formats: formats as SetFormat['formats'],
+        expected,
+      };
 }
 
 const cursors = new Map<string, Promise<string>>();

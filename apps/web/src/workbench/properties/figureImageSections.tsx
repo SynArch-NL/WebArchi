@@ -10,83 +10,49 @@
 //   position (IconSection).
 // The image chooser serves the Main tab of an image object too (DiagramModelImageSection). An
 // image is chosen from the gallery, a file, or another model's images, or dropped on the preview as
-// a file (iteration 15, imageChoice.ts).
+// a file (iteration 15, imageChoice.ts). Which controls show, their values, and their edits are both
+// shells' (`views/styleControls.ts`); the figures' previews too (`views/figurePreview.ts`).
 
-import { buildScene, sceneSvgDocument, figurePreviewView } from '@webarchi/notation';
-import { DEFAULT_NAMES, readFormat } from '@webarchi/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { imageUrl } from '../../api/queries.ts';
 import { ImageGalleryDialog } from '../../dialog/ImageGalleryDialog.tsx';
-import { useEditing } from '../../editing/EditingContext.tsx';
-import { imageEdit, type ImageChoice } from '../../editing/imageChoice.ts';
-import { useFormatEdit, type FormatSelection } from '../../views/componentEdits.ts';
-import { textMeasure } from '../../views/textMeasure.ts';
+import type { ImageChoice } from '../../editing/imageChoice.ts';
+import type { FormatSelection } from '../../views/componentEdits.ts';
+import { figurePreview } from '../../views/figurePreview.ts';
+import { useFigureStyle, useImageStyle } from '../../views/styleControls.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
-import { ChoiceControl, MenuButton } from './formatControls.tsx';
-import { everyHas } from './formatSections.tsx';
+import { FormatControlView, MenuButton } from './formatControls.tsx';
 import styles from './PropertiesPanel.module.css';
 import { Field } from './sections.tsx';
 
-const TYPE_NAMES: Readonly<Record<string, string | undefined>> = DEFAULT_NAMES;
-
-const previews = new Map<string, string>();
-
-/** A preview of a figure as an image of its SVG drawing, made once per page. */
-export function figurePreview(elementClass: string, figure: number): string {
-  const key = `${elementClass}:${String(figure)}`;
-  const known = previews.get(key);
-  if (known !== undefined) {
-    return known;
-  }
-  const { view, concepts } = figurePreviewView(
-    elementClass,
-    figure,
-    TYPE_NAMES[elementClass] ?? elementClass,
-  );
-  const { markup } = sceneSvgDocument(buildScene(view, concepts, textMeasure()));
-  const preview = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
-  previews.set(key, preview);
-  return preview;
-}
-
 /** The Figure tab: the two figures of the selected objects' element class. */
 export function FigureTab({ selection }: { selection: FormatSelection }) {
-  const { t } = useTranslation();
-  const edit = useFormatEdit(selection);
-  const [first] = selection.components;
-  const elementClass = first?.kind.conceptType;
-  if (
-    first === undefined ||
-    elementClass === undefined ||
-    // DiagramFigureTypeSection hides the previews for objects of different element classes.
-    !selection.components.every(({ kind }) => kind.conceptType === elementClass)
-  ) {
+  const figure = useFigureStyle(selection);
+  if (figure === undefined) {
     return null;
   }
-  const chosen = readFormat(first.component, first.kind, 'figure') ?? 0;
-  const label = t('properties.component.figureType');
   return (
-    <Field label={label}>
-      <span className={styles.figures} role="radiogroup" aria-label={label.replace(/:$/, '')}>
-        {[0, 1].map((figure) => (
+    <Field label={figure.label}>
+      <span
+        className={styles.figures}
+        role="radiogroup"
+        aria-label={figure.label.replace(/:$/, '')}
+      >
+        {figure.options.map((option) => (
           <button
-            key={figure}
+            key={option.value}
             type="button"
             role="radio"
-            aria-checked={figure === chosen}
-            aria-label={(t as unknown as (key: string) => string)(
-              `properties.component.figureTypes.${String(figure)}`,
-            )}
+            aria-checked={option.value === figure.value}
+            aria-label={option.label}
             className={styles.figure}
             onClick={() => {
-              if (figure !== chosen) {
-                edit(t('editing.labels.figureType'), { figure });
-              }
+              figure.onValue(option.value);
             }}
           >
-            <img src={figurePreview(elementClass, figure)} alt="" draggable={false} />
+            <img src={figurePreview(figure.elementClass, option.value)} alt="" draggable={false} />
           </button>
         ))}
       </span>
@@ -206,32 +172,6 @@ export function ImageChooser({
   );
 }
 
-/**
- * The edit of the image of the selected objects: an image of the model, or a new one added in the
- * same edit (imageChoice.ts); a file that cannot be an image is reported, as a refused edit is.
- */
-export function useImageEdit(selection: FormatSelection): (choice: ImageChoice | null) => void {
-  const { t } = useTranslation();
-  const { modelId } = useWorkbench();
-  const { report } = useEditing();
-  const edit = useFormatEdit(selection);
-  return (choice) => {
-    if (choice === null) {
-      edit(t('editing.labels.clearImage'), { imagePath: null });
-      return;
-    }
-    const label = t('editing.labels.setImage');
-    imageEdit(modelId, choice).then(
-      ({ path, add }) => {
-        edit(label, { imagePath: path }, undefined, add === undefined ? [] : [add]);
-      },
-      (error: unknown) => {
-        report(label, error);
-      },
-    );
-  };
-}
-
 /** The Image tab of the selected objects. */
 export function ImageTab({
   selection,
@@ -241,73 +181,24 @@ export function ImageTab({
   /** The image of the primary specialization of a concept, by the concept's ID. */
   specializationImage: (conceptId: string) => string | undefined;
 }) {
-  const { t } = useTranslation();
-  const edit = useFormatEdit(selection);
-  const editImage = useImageEdit(selection);
-  const [first] = selection.components;
-  if (first === undefined) {
-    return null;
-  }
-  const has = (name: Parameters<typeof everyHas>[1]) => everyHas(selection, name);
-  const value = <Name extends Parameters<typeof readFormat>[2]>(name: Name) =>
-    readFormat(first.component, first.kind, name);
-  const translate = t as unknown as (key: string) => string;
-  const c = (key: string) => translate(`properties.component.${key}`);
-  const i = (key: string) => translate(`properties.image.${key}`);
-  const label = (key: string) => translate(`editing.labels.${key}`);
-  const element = first.kind.eClass === 'DiagramModelArchimateObject';
-  const ownImage = value('imagePath');
-  // An element's image comes from its specialization unless its source is its own.
-  const fromSpecialization = element && (value('imageSource') ?? 0) === 0;
-  const conceptId = first.component.archimateElement;
-  const shown = fromSpecialization
-    ? typeof conceptId === 'string'
-      ? specializationImage(conceptId)
-      : undefined
-    : (ownImage ?? undefined);
-  const numbered = (key: string, values: readonly number[]) =>
-    values.map((each) => ({ value: each, label: c(`${key}.${String(each)}`) }));
+  const { modelId } = useWorkbench();
+  const controls = useImageStyle(selection, modelId, specializationImage);
   return (
     <>
-      {has('iconVisible') ? (
-        <ChoiceControl
-          label={c('showIcon')}
-          value={value('iconVisible') ?? 0}
-          options={numbered('iconVisibility', [0, 1, 2])}
-          onValue={(iconVisible) => {
-            edit(label('showIcon'), { iconVisible });
-          }}
-        />
-      ) : null}
-      {has('imageSource') ? (
-        <ChoiceControl
-          label={i('source')}
-          value={value('imageSource') ?? 0}
-          options={numbered('imageSources', [0, 1])}
-          onValue={(imageSource) => {
-            edit(label('imageSource'), { imageSource });
-          }}
-        />
-      ) : null}
-      {has('imagePath') ? (
-        <ImageChooser
-          label={element ? i('customImage') : i('image')}
-          path={ownImage}
-          disabled={fromSpecialization}
-          preview={{ shown }}
-          onImage={editImage}
-        />
-      ) : null}
-      {has('imagePosition') ? (
-        <ChoiceControl
-          label={c('imagePosition')}
-          value={value('imagePosition') ?? 2}
-          options={numbered('imagePositions', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])}
-          onValue={(imagePosition) => {
-            edit(label('imagePosition'), { imagePosition });
-          }}
-        />
-      ) : null}
+      {controls.map((control) =>
+        control.kind === 'image' ? (
+          <ImageChooser
+            key={control.id}
+            label={control.label}
+            path={control.path}
+            disabled={control.disabled}
+            {...(control.preview === undefined ? {} : { preview: control.preview })}
+            onImage={control.onImage}
+          />
+        ) : (
+          <FormatControlView key={control.id} control={control} />
+        ),
+      )}
     </>
   );
 }

@@ -33,7 +33,7 @@ import { useTranslation } from 'react-i18next';
 
 import { MenuIcon } from '../../icons.tsx';
 import { profileIcon, type MenuProfile } from '../tree/treeMenu.ts';
-import { setPainterSource, usePainterSource } from './formatPainter.ts';
+import { setPainterSource, usePainterSource } from '../../views/formatPainter.ts';
 import styles from './Palette.module.css';
 
 /** A tool of the palette: a selection tool, or what a creation tool creates. */

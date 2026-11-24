@@ -10,12 +10,14 @@
 // - a font: a button with its name and size that opens the font dialog, and a menu with
 //   "Default".
 // SWT's colour and font dialogs are platform widgets; the browser's colour picker and the dialog of
-// FontDialog.tsx take their place.
+// FontDialog.tsx take their place. `FormatControlView` draws a control of the style that both shells
+// share (`views/styleControls.ts`) with these.
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ContextMenu, type MenuAction, type MenuEntry } from '../../menu/ContextMenu.tsx';
+import type { StyleControl } from '../../views/styleControls.ts';
 import styles from './PropertiesPanel.module.css';
 import { Field } from './sections.tsx';
 
@@ -415,4 +417,96 @@ export function FontControl({
       </span>
     </Field>
   );
+}
+
+/**
+ * A control of the selection's style (`views/styleControls.ts`) as the properties panel draws it;
+ * the Figure and Image tabs draw a figure and an image themselves (`figureImageSections.tsx`).
+ */
+export function FormatControlView({ control }: { control: StyleControl }) {
+  switch (control.kind) {
+    case 'colour':
+      return (
+        <ColourControl
+          label={control.label}
+          value={control.value}
+          shown={control.shown}
+          disabled={control.disabled}
+          {...(control.text === undefined ? {} : { text: control.text })}
+          defaultItem={control.defaultItem}
+          extra={control.extra.map((item) => ({ kind: 'action', ...item }))}
+          onColour={control.onColour}
+          onExtra={control.onExtra}
+        />
+      );
+    case 'choice':
+      return control.few ? (
+        <ToggleControl
+          label={control.label}
+          value={control.value}
+          options={control.options}
+          onValue={control.onValue}
+        />
+      ) : (
+        <ChoiceControl
+          label={control.label}
+          value={control.value}
+          options={control.options}
+          disabled={control.disabled}
+          onValue={control.onValue}
+        />
+      );
+    case 'number':
+      return (
+        <SpinnerControl
+          label={control.label}
+          value={control.value}
+          min={control.min}
+          max={control.max}
+          step={control.step}
+          onDraft={control.onDraft}
+          onValue={control.onValue}
+        />
+      );
+    case 'check':
+      return (
+        <CheckControl
+          label={control.label}
+          checked={control.checked}
+          onChecked={control.onChecked}
+        />
+      );
+    case 'checks':
+      return (
+        <Field label={control.label}>
+          <span className={styles.checks} role="group" aria-label={control.label.replace(/:$/, '')}>
+            {control.items.map((item) => (
+              <label key={item.id} className={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={item.checked}
+                  onChange={(event) => {
+                    item.onChecked(event.currentTarget.checked);
+                  }}
+                />
+                {item.label}
+              </label>
+            ))}
+          </span>
+        </Field>
+      );
+    case 'font':
+      return (
+        <FontControl
+          label={control.label}
+          text={control.text}
+          isDefault={control.isDefault}
+          onOpen={control.onOpen}
+          onDefault={control.onDefault}
+        />
+      );
+    case 'figure':
+    case 'image':
+      return null;
+  }
 }

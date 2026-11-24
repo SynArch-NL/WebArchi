@@ -54,17 +54,15 @@
 // against the view's reads, hand the reads to the engine, and make the moves, ARM, a new object,
 // the objects of a drop, a rename, and the deletes; the connection edits that both shells make
 // (`views/connectionEdits.ts`) give the rules of drawing, and write a drawn connection, the
-// Magic Connector's choice, a reconnect, an inversion, and the deletion of bendpoints. This editor
-// brings the engine's mount with its tools, the selection, the dialogs, the menus, and the keys.
+// Magic Connector's choice, a reconnect, an inversion, and the deletion of bendpoints. Order,
+// Align, Match, Default Size, Reset Image Aspect Ratio, and the Connection Router
+// (`views/arrangeEdits.ts`), Cut, Copy, and Paste (`views/clipboardEdits.ts`), and what the Format
+// Painter paints (`views/formatPainter.ts`) are both shells' too. This editor brings the engine's
+// mount with its tools, the selection, the dialogs, the menus, and the keys.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   defaultName,
-  aspectRatioSize,
-  colourClassOf,
-  componentKindOf,
-  isPaintable,
-  paintedFormats,
   isElementType,
   modelTreeSelection,
   sameTypeSelection,
@@ -75,13 +73,16 @@ import { useConnectionEdits, type ExistingQuestion } from '../../views/connectio
 import { useViewEdits, type Rename } from '../../views/viewEdits.ts';
 import { timed, useViewScene } from '../../views/viewScene.ts';
 import {
+  paintableComponent,
+  paintOperation,
   painterCursor,
   painterSource,
   painterSourceOf,
   setPainterSource,
   usePainterSource,
-} from './formatPainter.ts';
-import type { Operation } from '@webarchi/app-api-client';
+} from '../../views/formatPainter.ts';
+import { arrangeEdits, storedBoundsOf as storedBoundsIn } from '../../views/arrangeEdits.ts';
+import { clipboardEdits } from '../../views/clipboardEdits.ts';
 import {
   mountDiagram,
   toScreen,
@@ -95,29 +96,15 @@ import {
   type Selection,
 } from '@webarchi/diagram';
 import {
-  alignedBounds,
   canCopySelection,
   canPasteInto,
   componentIn,
-  cutTargets,
   draggedObjects,
-  matchedBounds,
   matrixOf,
   nameText,
-  pasteOf,
-  reordered,
   TREE_DRAG_FORMAT,
-  type Alignment,
-  type Match,
 } from '@webarchi/editing';
-import {
-  defaultFillColour,
-  objectDefaultSize,
-  type Scene,
-  type Bounds,
-  type Point,
-  type SceneObject,
-} from '@webarchi/notation';
+import { type Scene, type Point, type SceneObject } from '@webarchi/notation';
 import type { DockviewPanelApi, IDockviewPanelProps } from 'dockview-react';
 import {
   useEffect,
@@ -130,14 +117,14 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { metamodelQuery, readSnapshot, readView, treeQuery } from '../../api/queries.ts';
+import { metamodelQuery, readView, treeQuery } from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon, MenuIcon } from '../../icons.tsx';
 import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useDelete } from '../../model/removeAndDuplicate.tsx';
-import { heldCopy, holdCopyOf, setPasteOffset, useHeldCopy, whenCopied } from '../clipboard.ts';
+import { heldCopy, useHeldCopy, whenCopied } from '../../views/clipboard.ts';
 import { openFindReplace } from '../findReplace.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
@@ -150,7 +137,7 @@ import { ExportMenu } from './ExportMenu.tsx';
 import { canCopyImage, copyPngToClipboard } from '../../views/exportView.ts';
 import { useGenerateView, type GenerateElement } from '../../views/generateView.tsx';
 import { Palette, SELECT_TOOL, type PaletteTool } from './Palette.tsx';
-import { lastPasteSpecial, rememberPasteSpecial } from './pasteSpecial.ts';
+import { lastPasteSpecial, rememberPasteSpecial } from '../../views/pasteSpecial.ts';
 import { QuickAdd } from './QuickAdd.tsx';
 import styles from './ViewEditor.module.css';
 import { findSourceOf, useViewFind } from './viewFind.ts';
@@ -379,7 +366,7 @@ function ViewEditor({
     },
     closeViews: workbench.closeViews,
   });
-  const { runEdit, versionOf, selectWhenShown } = edits;
+  const { runEdit, versionOf } = edits;
   /**
    * Archi's question when a relationship of the type exists already between the concepts
    * (CreateDiagramArchimateConnectionWithDialogCommand): show one of them, or create another.
@@ -653,11 +640,7 @@ function ViewEditor({
   connect.current = connectAt;
 
   /** The stored bounds of a component, to keep a default size (-1) when only its place changes. */
-  const storedBoundsOf = (id: string): { width?: unknown; height?: unknown } => {
-    const found = componentIn(latest.current.view ?? {}, id);
-    const bounds = found?.bounds;
-    return typeof bounds === 'object' && bounds !== null ? bounds : {};
-  };
+  const storedBoundsOf = (id: string) => storedBoundsIn(latest.current.view, id);
 
   /** Delete from View of the selected objects and connections, as the view's edits make it. */
   const deleteFromView = () => {
@@ -690,82 +673,20 @@ function ViewEditor({
     });
   };
 
-  /**
-   * Copy (CopyAction): the app-api reads the snapshot of the selection, which the clipboard keeps.
-   * It answers true when the copy is held.
-   */
-  const copySelection = async (): Promise<boolean> => {
-    const ids = diagram.current?.selection().ids ?? [];
-    if (!canCopySelection(latest.current.view, ids)) {
-      return false;
-    }
-    // The copy forgets the point pressed at once: a press after it, while the snapshot is read,
-    // is where the next paste goes.
-    lastPress.current = undefined;
-    // A move by the keys that still rests is made now, and the snapshot is read once the edits
-    // under way are done, so that the copy holds them: an edit waiting for its question is handed
-    // over (`settled` of the view's edits), and the command stack has run what it was handed.
-    diagram.current?.flush();
-    const before = edits.settled();
-    try {
-      await holdCopyOf(before.then(() => readSnapshot(modelId, viewId, ids)));
-      setClipboardFailure(undefined);
-      return true;
-    } catch (error: unknown) {
-      setClipboardFailure(error instanceof Error ? error.message : String(error));
-      return false;
-    }
-  };
-
-  /**
-   * Cut (CutAction): a copy, and then the selected objects leave the view with what is nested in
-   * or attached to them, as one "Cut" in the history.
-   */
-  const cutSelection = async () => {
-    const current = diagram.current;
-    if (current === undefined) {
-      return;
-    }
-    const figure = current.scene();
-    const ids = cutTargets(current.selection().ids, (id) =>
-      figure.objects.some((object) => object.id === id),
-    );
-    if (!(await copySelection())) {
-      return;
-    }
-    void runEdit(t('editing.labels.cut'), {
-      type: 'delete',
-      targets: ids.map((id) => ({
-        target: { kind: 'component' as const, id },
-        expected: versionOf(id),
-      })),
-    });
-  };
-
-  /**
-   * Paste and Paste Special (PasteAction, PasteSpecialAction): the copy held, at the point pressed
-   * or another 10 on, as one "Paste"; the pasted objects are selected.
-   */
-  const pasteHeld = async (special?: 'reference' | 'duplicate') => {
-    const pressed = lastPress.current;
-    lastPress.current = undefined;
-    await whenCopied();
-    const copy = heldCopy();
-    if (copy === undefined || !canPasteInto(copy, latest.current.view, modelId)) {
-      return;
-    }
-    const { operation, offset } = pasteOf(copy, viewId, pressed, special);
-    setPasteOffset(offset);
-    let pasted: readonly string[] = [];
-    void runEdit(t('editing.labels.paste'), operation, {
-      redone: () => {
-        selectWhenShown(pasted);
-      },
-    }).then((result) => {
-      pasted = result?.pasted ?? [];
-      selectWhenShown(pasted);
-    });
-  };
+  // Cut, Copy, and Paste as both shells make them (clipboardEdits.ts), at the point pressed last.
+  const clipboard = clipboardEdits({
+    modelId,
+    viewId,
+    edits,
+    diagram,
+    view: () => latest.current.view,
+    pressed: lastPress,
+    onCopyFailure: setClipboardFailure,
+    t,
+  });
+  const copySelection = clipboard.copy;
+  const cutSelection = clipboard.cut;
+  const pasteHeld = clipboard.paste;
 
   /**
    * Delete from View (keep children) (Archi: DeleteContainerAction): the children of every
@@ -847,24 +768,16 @@ function ViewEditor({
   const reconnectEnd = useRef(connections.reconnectAt);
   reconnectEnd.current = connections.reconnectAt;
 
-  /**
-   * Connection Router ▸ Manual or Manhattan (ConnectionRouterAction, ConnectionRouterTypeCommand,
-   * "Connection Router"): the router of the view, expecting its version as read. Nothing happens
-   * for the router it has; the shortest path router that Archi no longer offers counts as Manual
-   * in the menu, and Manual replaces it.
-   */
-  const setConnectionRouter = (connectionRouterType: 0 | 2) => {
-    const stored = latest.current.view?.connectionRouterType;
-    if ((typeof stored === 'number' ? stored : 0) === connectionRouterType) {
-      return;
-    }
-    void runEdit(t('editing.labels.setConnectionRouter'), {
-      type: 'setConnectionRouter',
-      target: { kind: 'view', id: viewId },
-      connectionRouterType,
-      expected: versionOf(viewId),
-    });
-  };
+  // Order, Align, Match, Default Size, Reset Image Aspect Ratio, and the Connection Router as both
+  // shells make them (arrangeEdits.ts).
+  const arrange = arrangeEdits({
+    viewId,
+    edits,
+    diagram,
+    view: () => latest.current.view,
+    t,
+  });
+  const setConnectionRouter = arrange.setConnectionRouter;
 
   /**
    * Delete from Model (Archi: DeleteFromModelAction): the concepts that the selection shows leave
@@ -883,131 +796,11 @@ function ViewEditor({
     edits.deleteFromModel(concepts, askDelete);
   };
 
-  /**
-   * New bounds of objects, as one setBounds with the versions of the view as read, relative to
-   * their containers; a default size (-1) stays one while the size does not change.
-   */
-  const setBoundsOf = (
-    label: string,
-    changes: readonly { readonly object: SceneObject; readonly bounds: Bounds }[],
-  ) => {
-    const current = diagram.current;
-    if (current === undefined || changes.length === 0) {
-      return;
-    }
-    const figure = current.scene();
-    void runEdit(label, {
-      type: 'setBounds',
-      changes: changes.map(({ object, bounds }) => {
-        const parent = figure.objects.find((each) => each.id === object.parentId);
-        const stored = storedBoundsOf(object.id);
-        const sameSize =
-          bounds.width === object.bounds.width && bounds.height === object.bounds.height;
-        return {
-          target: { kind: 'component' as const, id: object.id },
-          expected: versionOf(object.id),
-          bounds: {
-            x: bounds.x - (parent?.bounds.x ?? 0),
-            y: bounds.y - (parent?.bounds.y ?? 0),
-            width: sameSize && stored.width === -1 ? -1 : bounds.width,
-            height: sameSize && stored.height === -1 ? -1 : bounds.height,
-          },
-        };
-      }),
-    });
-  };
-
-  /** The selected objects, in the order of the selection, and the primary one. */
-  const selectedObjects = () => {
-    const current = diagram.current;
-    if (current === undefined) {
-      return { objects: [], primary: undefined };
-    }
-    const figure = current.scene();
-    const chosen = current.selection();
-    const objects = chosen.ids.flatMap((id) => {
-      const object = figure.objects.find((each) => each.id === id);
-      return object === undefined ? [] : [object];
-    });
-    return { objects, primary: objects.find((object) => object.id === chosen.primary) };
-  };
-
-  /**
-   * Order ▸ (Archi: ObjectPositionAction): the selected objects move among the children of their
-   * containers as Archi's list moves them, one after the other; every child of a changed container
-   * gets its new place, as one reorderComponents.
-   */
-  const reorder = (kind: 'bringToFront' | 'bringForward' | 'sendToBack' | 'sendBackward') => {
-    const current = diagram.current;
-    if (current === undefined) {
-      return;
-    }
-    const changed = reordered(current.scene(), current.selection().ids, kind);
-    if (changed.length === 0) {
-      return;
-    }
-    void runEdit(t(`views.menu.${kind}`), {
-      type: 'reorderComponents',
-      changes: changed.map(({ id, position }) => ({
-        target: { kind: 'component' as const, id },
-        expected: versionOf(id),
-        position,
-      })),
-    });
-  };
-
-  /** Position ▸ Align (GEF's AlignmentAction): the others line up with the primary selection. */
-  const align = (alignment: Alignment) => {
-    const { objects, primary } = selectedObjects();
-    if (primary === undefined || objects.length < 2) {
-      return;
-    }
-    setBoundsOf(t(`views.menu.${alignment}`), alignedBounds(objects, primary, alignment));
-  };
-
-  /** Position ▸ Match (GEF's MatchWidthAction, MatchHeightAction, MatchSizeAction). */
-  const match = (what: Match) => {
-    const { objects, primary } = selectedObjects();
-    if (primary === undefined || objects.length < 2) {
-      return;
-    }
-    setBoundsOf(t(`views.menu.${what}`), matchedBounds(objects, primary, what));
-  };
-
-  /**
-   * The sizes that Reset Image Aspect Ratio gives the selected objects (ResetAspectRatioAction):
-   * an image object, or an object that its image fills, keeps its larger side and takes the
-   * image's ratio for the other, when they differ by more than 0.01.
-   */
-  const aspectRatioChanges = () =>
-    selectedObjects().objects.flatMap((object) => {
-      const image = object.drawing.image;
-      if (image === undefined || (object.eClass !== 'DiagramModelImage' && image.position !== 9)) {
-        return [];
-      }
-      const size = aspectRatioSize(object.bounds, image);
-      return size === undefined ? [] : [{ object, bounds: { ...object.bounds, ...size } }];
-    });
-
-  /**
-   * Default Size (Archi: DefaultEditPartSizeAction): the default size of each object's figure
-   * (`getDefaultSize`): a legend's fits its entries, an image's is the image's.
-   */
-  const applyDefaultSize = () => {
-    const current = diagram.current;
-    if (current === undefined) {
-      return;
-    }
-    const scene = current.scene();
-    const { objects } = selectedObjects();
-    const changes = objects.flatMap((object) => {
-      const size = objectDefaultSize(scene, object);
-      return size.width === object.bounds.width && size.height === object.bounds.height
-        ? []
-        : [{ object, bounds: { ...object.bounds, ...size } }];
-    });
-    setBoundsOf(t('views.menu.defaultSize'), changes);
-  };
+  const reorder = arrange.reorder;
+  const align = arrange.align;
+  const match = arrange.match;
+  const aspectRatioChanges = arrange.aspectRatioChanges;
+  const applyDefaultSize = arrange.defaultSize;
 
   /**
    * Direct editing (Archi: the edit parts' performRequest with REQ_DIRECT_EDIT, and the Rename
@@ -1104,40 +897,30 @@ function ViewEditor({
   const paintAt = useRef<(client: Point) => void>(() => undefined);
   paintAt.current = (client) => {
     const target = diagram.current?.targetAt(client);
-    const component =
-      target === undefined ? undefined : componentIn(latest.current.view ?? {}, target.id);
-    if (target === undefined || component === undefined) {
-      return;
-    }
-    const conceptId =
-      textOf(component, 'archimateElement') || textOf(component, 'archimateRelationship');
-    const kind = componentKindOf(
-      component,
-      conceptId === '' ? undefined : latest.current.concepts.get(conceptId)?.type,
-    );
-    if (!isPaintable(kind)) {
+    const painted =
+      target === undefined
+        ? undefined
+        : paintableComponent(
+            latest.current.view ?? {},
+            target.id,
+            (conceptId) => latest.current.concepts.get(conceptId)?.type,
+          );
+    if (target === undefined || painted === undefined) {
       return;
     }
     const source = painterSource();
     if (source === undefined) {
-      setPainterSource(painterSourceOf(modelId, component, kind));
+      setPainterSource(painterSourceOf(modelId, painted.component, painted.kind));
       return;
     }
-    const formats = paintedFormats(
+    const operation = paintOperation(
       source,
-      { component, kind },
-      {
-        defaultFillColour: (each) => defaultFillColour(colourClassOf(each)),
-        copyImage: source.modelId === modelId,
-      },
+      { ...painted, id: target.id },
+      modelId,
+      versionOf(target.id),
     );
-    if (Object.keys(formats).length > 0) {
-      void runEdit(t('editing.labels.formatPainter'), {
-        type: 'setFormat',
-        target: { kind: 'component', id: target.id },
-        formats: formats as Extract<Operation, { type: 'setFormat' }>['formats'],
-        expected: versionOf(target.id),
-      });
+    if (operation !== undefined) {
+      void runEdit(t('editing.labels.formatPainter'), operation);
     }
   };
   useEffect(() => {
@@ -1484,7 +1267,7 @@ function ViewEditor({
         applyDefaultSize();
         break;
       case 'resetAspectRatio':
-        setBoundsOf(t('views.menu.resetAspectRatio'), aspectRatioChanges());
+        arrange.resetAspectRatio();
         break;
       case 'rename': {
         // Once the menu has closed and given the focus back, so that the editor keeps it.

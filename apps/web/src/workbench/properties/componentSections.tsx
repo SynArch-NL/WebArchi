@@ -24,7 +24,9 @@ import {
   type FormatSelection,
 } from '../../views/componentEdits.ts';
 import { Appearance } from './formatSections.tsx';
-import { FigureTab, ImageChooser, ImageTab, useImageEdit } from './figureImageSections.tsx';
+import { useImageObjectStyle } from '../../views/styleControls.ts';
+import { useWorkbench } from '../WorkbenchContext.tsx';
+import { FigureTab, ImageChooser, ImageTab } from './figureImageSections.tsx';
 import { ComponentLabelTab } from './labelSection.tsx';
 import { LegendTab } from './legendSection.tsx';
 import { PropertiesTab } from './PropertiesTab.tsx';
@@ -98,7 +100,6 @@ function ComponentDocumentation({
   );
 }
 
-/** The tabs of a diagram component, as Archi's sections fill them for it. */
 /** The Main tab of an image object (DiagramModelImageSection): its image and documentation. */
 function ImageObjectMain({
   selection,
@@ -109,19 +110,15 @@ function ImageObjectMain({
   version: string;
   t: TFunction;
 }) {
-  const editImage = useImageEdit(selection);
+  const { modelId } = useWorkbench();
+  const image = useImageObjectStyle(selection, modelId);
   const [first] = selection.components;
-  if (first === undefined) {
+  if (first === undefined || image === undefined) {
     return null;
   }
-  const path = textOf(first.component, 'imagePath');
   return (
     <>
-      <ImageChooser
-        label={t('properties.image.image')}
-        path={path === '' ? null : path}
-        onImage={editImage}
-      />
+      <ImageChooser label={image.label} path={image.path} onImage={image.onImage} />
       <ComponentDocumentation
         componentId={first.id}
         field="documentation"
@@ -133,6 +130,7 @@ function ImageObjectMain({
   );
 }
 
+/** The tabs of a diagram component, as Archi's sections fill them for it. */
 export function componentTabs(
   component: Fields,
   content: ViewContent,
