@@ -28,13 +28,13 @@ import { componentIn } from '@webarchi/editing';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { readVersions } from '../../editing/operations.ts';
+import { readVersions } from '../editing/operations.ts';
 import {
   MAX_REPLACE_ALL,
   setFindProvider,
   type FindParameters,
   type FindProvider,
-} from '../findReplace.ts';
+} from '../model/findReplace.ts';
 
 /** An operation of a compound edit. */
 type Step = Extract<Operation, { type: 'compound' }>['operations'][number];

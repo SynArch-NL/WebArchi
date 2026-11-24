@@ -16,57 +16,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ContextMenu, type MenuAction, type MenuEntry } from '../../menu/ContextMenu.tsx';
+import type { MenuAction, MenuEntry } from '../../menu/ContextMenu.tsx';
+import { MenuButton } from '../../menu/MenuButton.tsx';
 import type { StyleControl } from '../../views/styleControls.ts';
 import styles from './PropertiesPanel.module.css';
 import { Field } from './sections.tsx';
-
-/** A menu that opens below its button, as the drop-down arrow of Archi's choosers. */
-export function MenuButton({
-  label,
-  entries,
-  onChoose,
-}: {
-  label: string;
-  entries: readonly MenuEntry[];
-  onChoose: (id: string) => void;
-}) {
-  const button = useRef<HTMLButtonElement>(null);
-  const [at, setAt] = useState<{ x: number; y: number } | undefined>(undefined);
-  return (
-    <>
-      <button
-        ref={button}
-        type="button"
-        className={styles.menuButton}
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={at !== undefined}
-        onClick={() => {
-          const box = button.current?.getBoundingClientRect();
-          setAt(box === undefined ? { x: 0, y: 0 } : { x: box.left, y: box.bottom });
-        }}
-      >
-        ▾
-      </button>
-      {at === undefined ? null : (
-        <ContextMenu
-          label={label}
-          entries={entries}
-          at={at}
-          onChoose={(id) => {
-            setAt(undefined);
-            onChoose(id);
-          }}
-          onClose={() => {
-            setAt(undefined);
-            button.current?.focus();
-          }}
-        />
-      )}
-    </>
-  );
-}
 
 /**
  * A colour (ColorChooser): the swatch opens the browser's colour picker, whose choice applies when

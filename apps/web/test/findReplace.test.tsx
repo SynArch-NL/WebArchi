@@ -10,7 +10,7 @@ import type { FindResponse, OperationRequest, OperationResult } from '@webarchi/
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { closeFindReplace } from '../src/workbench/findReplace.ts';
+import { closeFindReplace } from '../src/model/findReplace.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';

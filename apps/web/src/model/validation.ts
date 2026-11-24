@@ -1,5 +1,5 @@
-// The Validator's read (iteration 16). The app-api validates (GET .../validation) and answers the
-// facts of every issue; this module asks for it when the user validates. The wording of the issues
+// The Validator's read (iteration 16), for both shells. The app-api validates (GET .../validation)
+// and answers the facts of every issue; this module asks for it when the user validates. The wording of the issues
 // and the categories is `validator.ts` of `@webarchi/editing`, with the web's i18next as its
 // translate function.
 //
@@ -12,9 +12,18 @@ import { expectData, getApiModelsByModelIdValidation } from '@webarchi/app-api-c
 import type { Translate } from '@webarchi/texts';
 import type { TFunction } from 'i18next';
 
-import { api, readAgain } from '../../api/queries.ts';
+import { api, readAgain } from '../api/queries.ts';
+
+import type { IssueLevel } from '@webarchi/editing';
 
 export type { IssueLevel } from '@webarchi/editing';
+
+/** Archi's icons of the levels (IHammerImages), generated from its images. */
+export const LEVEL_ICONS: Readonly<Record<IssueLevel, string>> = {
+  error: 'ValidatorError',
+  warning: 'ValidatorWarning',
+  advice: 'ValidatorAdvice',
+};
 
 export const validationKey = (modelId: string) => ['validation', modelId] as const;
 

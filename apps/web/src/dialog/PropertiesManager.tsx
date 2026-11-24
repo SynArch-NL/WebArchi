@@ -16,10 +16,9 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { propertyKeyUsageQuery, useModel } from '../api/queries.ts';
-import dialogStyles from '../dialog/ConfirmDialog.module.css';
+import dialogStyles from './ConfirmDialog.module.css';
 import { useEditing } from '../editing/EditingContext.tsx';
 import styles from './Managers.module.css';
-import { useWorkbench } from './WorkbenchContext.tsx';
 
 interface KeyRow {
   readonly key: string;
@@ -43,9 +42,8 @@ export function keyChange(
   return renames.length === 0 && deleted.length === 0 ? undefined : { renames, deletes: deleted };
 }
 
-export function PropertiesManager({ onClose }: { onClose: () => void }) {
+export function PropertiesManager({ modelId, onClose }: { modelId: string; onClose: () => void }) {
   const { t } = useTranslation();
-  const { modelId } = useWorkbench();
   const { run } = useEditing();
   const model = useModel(modelId);
   // The table starts from a read made when the manager opens, not from an older one.
