@@ -3,13 +3,15 @@
 // and the views it is in, as the classic shell's Properties panel and its Analysis tab
 // (`ObjectDetails.tsx`); a relation chosen shows its own sheet. A figure without a concept, such as
 // a note, a legend, a group, or a view reference, shows its own fields, and nothing selected shows
-// the view's properties (`ViewDetails.tsx`, #174). Folded, the sheet shows the title only, so that the view keeps the screen; on a wide screen it
-// is a panel at the side.
+// the view's properties (`ViewDetails.tsx`, #174). For an editor, its `Style` tab shows the style
+// of every selected component (`StyleFields.tsx`, #175). Folded, the sheet shows the title only, so
+// that the view keeps the screen; on a wide screen it is a panel at the side.
 
 import { useQuery } from '@tanstack/react-query';
+import type { ViewContent } from '@webarchi/app-api-client';
 import { defaultName } from '@webarchi/core';
 import type { Scene } from '@webarchi/notation';
-import { useId, type ReactNode, type RefObject } from 'react';
+import { useId, useMemo, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { conceptQuery } from '../api/queries.ts';
@@ -19,6 +21,7 @@ import { navigate } from '../routing.ts';
 import type { ViewConcept } from '../views/viewScene.ts';
 import { cls } from './classes.ts';
 import { ConceptDetails, type ModelObject } from './ObjectDetails.tsx';
+import { StyleDetails } from './StyleFields.tsx';
 import { ComponentDetails, ViewDetails } from './ViewDetails.tsx';
 import styles from './Touch.module.css';
 
@@ -27,9 +30,14 @@ const textOf = (object: Readonly<Record<string, unknown>>, key: string): string 
   return typeof value === 'string' ? value : '';
 };
 
+/** What the details sheet shows of the selection: its details, or its style. */
+export type SheetTab = 'details' | 'style';
+
 export function DetailsSheet({
   modelId,
-  view,
+  content,
+  tab,
+  onTabChange,
   scene,
   concepts,
   selection,
@@ -40,8 +48,12 @@ export function DetailsSheet({
   toggleRef,
 }: {
   modelId: string;
-  /** The view's own read, for its name, viewpoint, and documentation. */
-  view: Readonly<Record<string, unknown>>;
+  /** The view's read, for its name, viewpoint, and documentation, and the style of its components. */
+  content: ViewContent;
+  /** The tab shown when components are selected. */
+  tab: SheetTab;
+  /** Changes the tab; without it, as for a reader, the sheet shows the details alone. */
+  onTabChange?: ((tab: SheetTab) => void) | undefined;
   scene: Scene;
   concepts: ReadonlyMap<string, ViewConcept>;
   selection: readonly string[];
@@ -56,6 +68,7 @@ export function DetailsSheet({
 }) {
   const { t } = useTranslation();
   const bodyId = useId();
+  const { view } = content;
   const first = selection[0];
   const object = scene.objects.find((each) => each.id === first);
   const connection =
@@ -110,6 +123,22 @@ export function DetailsSheet({
     title = textOf(view, 'name') || defaultName(textOf(view, 'eClass'));
     body = <ViewDetails modelId={modelId} viewId={textOf(view, 'id')} canEdit={canEdit} />;
   }
+  // The selected components of the view, whose style the Style tab shows: the same list while the
+  // selection and the scene stay, so that a render of the view, as during a pan, reads nothing again.
+  const components = useMemo(
+    () =>
+      selection.filter(
+        (id) =>
+          scene.objects.some((object) => object.id === id) ||
+          scene.connections.some((each) => each.id === id),
+      ),
+    [selection, scene],
+  );
+  const styled = onTabChange !== undefined && components.length > 0;
+  const shown = styled ? tab : 'details';
+  if (shown === 'style' && components.length > 1) {
+    title = t('touch.details.several', { count: components.length });
+  }
 
   return (
     <aside
@@ -134,7 +163,28 @@ export function DetailsSheet({
         </button>
       </div>
       <div id={bodyId} className={cls('sheetBody')} hidden={!open}>
-        {body}
+        {styled ? (
+          <div className={cls('segments', 'sheetTabs')} role="group" aria-label={title}>
+            {(['details', 'style'] as const).map((each) => (
+              <button
+                key={each}
+                type="button"
+                className={cls('segment')}
+                aria-pressed={shown === each}
+                onClick={() => {
+                  onTabChange(each);
+                }}
+              >
+                {each === 'details' ? t('touch.edit.details') : t('touch.edit.style')}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {shown === 'style' ? (
+          <StyleDetails modelId={modelId} content={content} ids={components} />
+        ) : (
+          body
+        )}
       </div>
     </aside>
   );

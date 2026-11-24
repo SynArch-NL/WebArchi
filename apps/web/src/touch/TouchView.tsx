@@ -15,13 +15,26 @@
 //   first, from the picker or by a drag onto an object, then the relationship. A selected
 //   connection's ends move to other objects, and its bendpoints are added, moved, and removed by
 //   their handles; its menu inverts it and deletes its bendpoints.
-// - A reader reads: the engine is read-only, and the menus hold no edits.
+// - `Style` in the action bar and the menus opens the details sheet at its Style tab
+//   (`StyleFields.tsx`, #175); Copy Style and Paste Style take the Format Painter's place.
+// - Order, Align, Match, Default Size, and Reset Image Aspect Ratio, Cut, Copy, Paste, Paste
+//   Special, Copy As Image, Select Objects of Same Type, the grid and snapping, and the view's
+//   router are in the menus, as both shells make them (`views/arrangeEdits.ts`,
+//   `views/clipboardEdits.ts`), with the classic shell's keys.
+// - A reader reads: the engine is read-only, and the menus hold no edits but Copy, Copy As Image,
+//   Select Objects of Same Type, and the grid's settings.
 // `⤢` fits the view to the screen, as it opens. The details sheet beside it reads what is selected
 // (`DetailsSheet.tsx`).
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppApiError } from '@webarchi/app-api-client';
-import { matrixOf, nameText, type Addressable } from '@webarchi/editing';
+import {
+  canCopySelection,
+  canPasteInto,
+  matrixOf,
+  nameText,
+  type Addressable,
+} from '@webarchi/editing';
 import {
   mountDiagram,
   toScreen,
@@ -29,7 +42,7 @@ import {
   type DiagramPress,
   type TouchOptions,
 } from '@webarchi/diagram';
-import { defaultName } from '@webarchi/core';
+import { defaultName, sameTypeSelection, type AnyDiagramModel } from '@webarchi/core';
 import type { Point } from '@webarchi/notation';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -40,11 +53,30 @@ import type { DeleteQuestion } from '../editing/deletes.ts';
 import { isTextField, useEditing } from '../editing/EditingContext.tsx';
 import { menuProfiles } from '../model/profiles.ts';
 import { navigate } from '../routing.ts';
+import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
+import { arrangeEdits, type OrderKind } from '../views/arrangeEdits.ts';
 import { ArmDialog } from '../views/ArmDialog.tsx';
+import { heldCopy, useHeldCopy, whenCopied } from '../views/clipboard.ts';
+import { clipboardEdits } from '../views/clipboardEdits.ts';
 import { findComponent } from '../views/componentEdits.ts';
-import { exportPng, exportSvg, PNG_SCALES } from '../views/exportView.ts';
+import {
+  canCopyImage,
+  copyPngToClipboard,
+  exportPng,
+  exportSvg,
+  PNG_SCALES,
+} from '../views/exportView.ts';
 import { useConnectionEdits, type ConnectionEdits } from '../views/connectionEdits.ts';
-import { storedGrid } from '../views/grid.ts';
+import {
+  paintableComponent,
+  paintOperation,
+  painterSource,
+  painterSourceOf,
+  setPainterSource,
+  usePainterSource,
+} from '../views/formatPainter.ts';
+import { storedGrid, storeGrid } from '../views/grid.ts';
+import { lastPasteSpecial, rememberPasteSpecial } from '../views/pasteSpecial.ts';
 import { LabelEditor } from '../views/LabelEditor.tsx';
 import { useViewEdits, type Rename } from '../views/viewEdits.ts';
 import { timed, useViewScene } from '../views/viewScene.ts';
@@ -54,7 +86,7 @@ import { useConnectQuestions } from './connectQuestions.tsx';
 import { useTouchConnect, type TouchConnect } from './touchConnect.ts';
 import { cls } from './classes.ts';
 import { useCompact, useExpanded } from './compact.ts';
-import { DetailsSheet } from './DetailsSheet.tsx';
+import { DetailsSheet, type SheetTab } from './DetailsSheet.tsx';
 import type { ModelObject } from './ObjectDetails.tsx';
 import { PointMenu, type MenuEntry } from './PointMenu.tsx';
 import { swallowAfterLongPress, swallowNextClick } from './swallowClicks.ts';
@@ -76,10 +108,27 @@ interface PickAt {
   readonly containerId: string | undefined;
 }
 
+/** The menus that an entry of another menu opens, at the same point. */
+const SUBMENUS = ['order', 'align', 'grid', 'router'] as const;
+type Submenu = (typeof SUBMENUS)[number];
+const isSubmenu = (id: string): id is Submenu => (SUBMENUS as readonly string[]).includes(id);
+
+const ORDER: readonly OrderKind[] = ['bringToFront', 'bringForward', 'sendToBack', 'sendBackward'];
+const ALIGNMENTS = [
+  'alignLeft',
+  'alignCenter',
+  'alignRight',
+  'alignTop',
+  'alignMiddle',
+  'alignBottom',
+] as const;
+const MATCHES = ['matchWidth', 'matchHeight', 'matchSize'] as const;
+const GRID = ['snapToGrid', 'gridVisible', 'snapToGuides'] as const;
+
 /** A menu that is open: where, of what, and whether a press on an object asked for it there. */
 interface OpenMenu {
   readonly client: { readonly x: number; readonly y: number };
-  readonly of: 'canvas' | 'selection';
+  readonly of: 'canvas' | 'selection' | Submenu;
   /** A long press or a right click on the selection, where `Add…` puts a new object in it. */
   readonly pressed?: boolean;
 }
@@ -150,6 +199,20 @@ export function TouchView({
   const [menu, setMenu] = useState<OpenMenu | undefined>(undefined);
   const [several, setSeveral] = useState(false);
   const setDetailsOpen = onDetailsOpenChange;
+  /** The tab of the details sheet: what is selected, or its style (#175). */
+  const [sheetTab, setSheetTab] = useState<SheetTab>('details');
+  /** The grid and snapping of this browser, as the classic shell keeps them (`views/grid.ts`). */
+  const [grid, setGrid] = useState(storedGrid);
+  /** The point of the view pressed last, where a paste goes (PasteAction). */
+  const lastPress = useRef<Point | undefined>(undefined);
+  /** Paste Special's question while it is open, with the answer chosen. */
+  const [pasteSpecial, setPasteSpecial] = useState<'reference' | 'duplicate' | undefined>(
+    undefined,
+  );
+  /** The copy that the clipboard holds, in this tab or another, for Paste. */
+  const held = useHeldCopy();
+  /** The style that Copy Style took, for Paste Style. */
+  const painter = usePainterSource();
   /** The sheet's button, which takes the focus when `Details` of a bar or menu expands it. */
   const sheetToggle = useRef<HTMLButtonElement>(null);
   // The expanded sheet, shown once the view is read (#186): below 1024 pixels it rises from the
@@ -349,6 +412,25 @@ export function TouchView({
     nameOf: (conceptId) => concepts.get(conceptId)?.label,
   });
   connectRef.current = connect;
+  // Order, Align, Match, Default Size, the router; Cut, Copy, and Paste: both shells' edits.
+  // The view as read last, which an edit after a wait, such as a paste after its copy, reads.
+  const latestView = useRef(content.data?.view);
+  latestView.current = content.data?.view;
+  const arrange = arrangeEdits({ viewId, edits, diagram, view: () => latestView.current, t });
+  const clipboard = clipboardEdits({
+    modelId,
+    viewId,
+    edits,
+    diagram,
+    view: () => latestView.current,
+    pressed: lastPress,
+    onCopyFailure: (message) => {
+      if (message !== undefined) {
+        editing.notice(t('views.copyFailed', { message }));
+      }
+    },
+    t,
+  });
   useEffect(
     () => () => {
       if (tick.current !== undefined) {
@@ -380,6 +462,12 @@ export function TouchView({
   useEffect(() => {
     diagram.current?.setTouch(touchOptions.current(several));
   }, [several]);
+
+  // The grid and snapping, kept for this browser as the classic shell keeps them.
+  useEffect(() => {
+    diagram.current?.setGrid(grid);
+    storeGrid(grid);
+  }, [grid]);
 
   // The selection shows: from a reader's tap, where the user tapped, or from a switch of the
   // shell, which also brings it in view. Only a selection that changed is shown, once the engine is
@@ -508,10 +596,6 @@ export function TouchView({
       return;
     }
     const ids = current.selection().ids;
-    // A reader's menu of several objects holds nothing to do.
-    if (!canEdit && ids.length > 1 && ids.includes(target.id)) {
-      return;
-    }
     if (!ids.includes(target.id)) {
       // Selecting several, the press adds it; otherwise it is the selection.
       const next = several ? [...ids, target.id] : [target.id];
@@ -562,6 +646,26 @@ export function TouchView({
     [oneObject?.id, content.data],
   );
 
+  /** The view as read, for what the menus can copy, paste, and paint. */
+  const storedView = content.data?.view;
+  /** A selected component that takes part in Copy Style and Paste Style, with what it is. */
+  const paintable = (id: string) =>
+    storedView === undefined
+      ? undefined
+      : paintableComponent(storedView, id, (conceptId) => concepts.get(conceptId)?.type);
+  /**
+   * Whether Order has something to move forward, and backward (ObjectPositionAction); asked only
+   * by an open menu, as it looks at the siblings of every selected object.
+   */
+  const orderable = () => {
+    const siblingsOf = (object: (typeof selectedObjects)[number]) =>
+      figure?.objects.filter((each) => each.parentId === object.parentId) ?? [];
+    return {
+      forward: selectedObjects.some((object) => siblingsOf(object).at(-1)?.id !== object.id),
+      backward: selectedObjects.some((object) => siblingsOf(object)[0]?.id !== object.id),
+    };
+  };
+
   /** The entries of the selection's menu, in the order of use (§2.5). */
   const selectionEntries = (pressed = false): MenuEntry[] => {
     const entries: MenuEntry[] = [];
@@ -577,6 +681,9 @@ export function TouchView({
     if (canEdit && oneObject !== undefined && pressed) {
       entries.push({ id: 'add', label: t('touch.edit.add') });
     }
+    if (canEdit) {
+      entries.push({ id: 'style', label: t('touch.edit.style') });
+    }
     if (one) {
       entries.push({ id: 'details', label: t('touch.edit.details') });
     }
@@ -585,19 +692,78 @@ export function TouchView({
     if (canEdit && one && first !== undefined && connect.rules.canStart(first)) {
       entries.push({ id: 'connect', label: t('touch.edit.connect'), separated: true });
     }
+    // Cut and Copy copy objects (CopyAction); a reader copies.
+    const copyable = canCopySelection(storedView, selectedIds);
+    entries.push(
+      ...(canEdit
+        ? [{ id: 'cut', label: t('views.menu.cut'), disabled: !copyable, separated: true }]
+        : []),
+      {
+        id: 'copy',
+        label: t('views.menu.copy'),
+        disabled: !copyable,
+        separated: !canEdit,
+      },
+    );
     if (canEdit && selectedConnections.length > 0) {
       if (connections.invertibleRelationships(selectedIds).length > 0) {
-        entries.push({ id: 'invertConnection', label: t('touch.edit.invertConnection') });
+        entries.push({
+          id: 'invertConnection',
+          label: t('touch.edit.invertConnection'),
+          separated: true,
+        });
       }
       if (selectedConnections.some((connection) => connection.bendpoints.length > 0)) {
         entries.push({ id: 'deleteBendpoints', label: t('touch.edit.deleteBendpoints') });
       }
     }
-    if (canEdit) {
-      // A reader's view is read-only, where a tap selects one.
-      if (!several) {
-        entries.push({ id: 'select', label: t('touch.edit.select'), separated: true });
+    // A reader's view is read-only, where a tap selects one; Select Objects of Same Type selects.
+    if (canEdit && !several) {
+      entries.push({ id: 'select', label: t('touch.edit.select'), separated: true });
+    }
+    entries.push({
+      id: 'selectSameType',
+      label: t('views.menu.selectSameType'),
+      separated: !canEdit || several,
+    });
+    if (canEdit && selectedObjects.length > 0) {
+      // Two or more objects line up with, and match, the primary selection.
+      if (selectedObjects.length >= 2) {
+        entries.push(
+          { id: 'align', label: t('touch.edit.align'), separated: true },
+          ...MATCHES.map((id) => ({ id, label: t(`views.menu.${id}`) })),
+        );
       }
+      const { forward, backward } = orderable();
+      entries.push(
+        {
+          id: 'order',
+          label: t('touch.edit.order'),
+          disabled: !forward && !backward,
+          separated: true,
+        },
+        { id: 'defaultSize', label: t('views.menu.defaultSize') },
+      );
+      if (arrange.aspectRatioChanges().length > 0) {
+        entries.push({ id: 'resetAspectRatio', label: t('views.menu.resetAspectRatio') });
+      }
+    }
+    // Copy Style of one component, Paste Style on every selected one that takes part.
+    if (canEdit) {
+      const takesPart = selectedIds.some((id) => paintable(id) !== undefined);
+      entries.push(
+        {
+          id: 'copyStyle',
+          label: t('touch.edit.copyStyle'),
+          disabled: !one || !takesPart,
+          separated: true,
+        },
+        {
+          id: 'pasteStyle',
+          label: t('touch.edit.pasteStyle'),
+          disabled: painter === undefined || !takesPart,
+        },
+      );
       entries.push({
         id: 'deleteFromView',
         label: t('touch.edit.deleteFromView'),
@@ -609,36 +775,101 @@ export function TouchView({
     }
     return entries;
   };
+  const pastable = canPasteInto(held, storedView, modelId);
   const canvasEntries = (): MenuEntry[] => [
     ...(canEdit
       ? [
           { id: 'add', label: t('touch.edit.add') },
+          { id: 'paste', label: t('views.menu.paste'), disabled: !pastable },
+          { id: 'pasteSpecial', label: t('touch.edit.pasteSpecial'), disabled: !pastable },
           ...(several ? [] : [{ id: 'select', label: t('touch.edit.select'), separated: true }]),
         ]
       : []),
-    { id: 'selectAll', label: t('touch.edit.selectAll') },
+    { id: 'selectAll', label: t('touch.edit.selectAll'), separated: !canEdit },
     { id: 'fit', label: t('touch.edit.fit'), separated: true },
-    // The view's own (§2.5, #174): its properties, and Export View As Image.
+    // The view's own (§2.5, #174): its properties, its router, the grid, and the image of it.
     { id: 'viewProperties', label: t('touch.edit.viewProperties'), separated: true },
-    { id: 'exportSvg', label: t('touch.edit.exportSvg') },
+    ...(canEdit ? [{ id: 'router', label: t('touch.edit.router') }] : []),
+    { id: 'grid', label: t('touch.edit.grid') },
+    { id: 'exportSvg', label: t('touch.edit.exportSvg'), separated: true },
     ...PNG_SCALES.map((scale) => ({
       id: `exportPng${String(scale)}`,
       label: t('touch.edit.exportPng', { percent: scale * 100 }),
     })),
+    { id: 'copyAsImage', label: t('touch.edit.copyAsImage'), disabled: !canCopyImage() },
   ];
+  /** The entries of a menu that an entry of another opened. */
+  const submenuEntries = (of: Submenu): MenuEntry[] => {
+    switch (of) {
+      case 'order': {
+        const { forward, backward } = orderable();
+        return ORDER.map((id) => ({
+          id,
+          label: t(`views.menu.${id}`),
+          disabled: id === 'bringToFront' || id === 'bringForward' ? !forward : !backward,
+        }));
+      }
+      case 'align':
+        return ALIGNMENTS.map((id, index) => ({
+          id,
+          label: t(`views.menu.${id}`),
+          separated: index === 3,
+        }));
+      case 'grid':
+        return GRID.map((id) => ({ id, label: t(`views.menu.${id}`) }));
+      case 'router':
+        return [
+          { id: 'routerManual', label: t('views.menu.routerManual') },
+          { id: 'routerManhattan', label: t('views.menu.routerManhattan') },
+        ];
+    }
+  };
+  /** The checked entries of a menu of choices: the grid's settings, and the view's router. */
+  const submenuChecked = (of: Submenu) => {
+    if (of === 'grid') {
+      return {
+        mode: 'multiple' as const,
+        keys: GRID.filter(
+          (id) =>
+            (id === 'snapToGrid' && grid.snap) ||
+            (id === 'gridVisible' && grid.visible) ||
+            (id === 'snapToGuides' && grid.guides),
+        ),
+      };
+    }
+    if (of === 'router') {
+      const router = storedView?.connectionRouterType === 2 ? 'routerManhattan' : 'routerManual';
+      return { mode: 'single' as const, keys: [router] };
+    }
+    return undefined;
+  };
   /** The actions of the action bar: the first of the menu (§2.5). */
   const barEntries = (): MenuEntry[] =>
     selectedIds.length > 1
       ? canEdit
-        ? [{ id: 'deleteFromView', label: t('touch.edit.deleteFromView') }]
+        ? [
+            ...(selectedObjects.length >= 2 ? [{ id: 'align', label: t('touch.edit.align') }] : []),
+            { id: 'style', label: t('touch.edit.style') },
+            { id: 'deleteFromView', label: t('touch.edit.deleteFromView') },
+          ]
         : []
       : selectionEntries()
           .filter(
             (entry) =>
-              entry.id === 'openReference' || entry.id === 'rename' || entry.id === 'details',
+              entry.id === 'openReference' ||
+              entry.id === 'rename' ||
+              entry.id === 'style' ||
+              entry.id === 'details',
           )
           .map(({ id, label }) => ({ id, label }));
 
+  /** Expands the details sheet; the bar that held the focus may give way to it, so it takes it. */
+  const openSheet = () => {
+    setDetailsOpen(true);
+    window.requestAnimationFrame(() => {
+      sheetToggle.current?.focus();
+    });
+  };
   const act = (id: string, client?: { x: number; y: number }) => {
     const engine = diagram.current;
     if (engine === undefined) {
@@ -662,7 +893,124 @@ export function TouchView({
       exported(exportPng(engine.scene(), viewName, Number(id.slice('exportPng'.length))));
       return;
     }
+    if (isSubmenu(id)) {
+      // At the point of the menu or the bar's button that asked for it.
+      setMenu({ client: client ?? { x: 0, y: 0 }, of: id });
+      return;
+    }
+    if ((ORDER as readonly string[]).includes(id)) {
+      arrange.reorder(id as OrderKind);
+      return;
+    }
+    if ((ALIGNMENTS as readonly string[]).includes(id)) {
+      arrange.align(id as (typeof ALIGNMENTS)[number]);
+      return;
+    }
+    if ((MATCHES as readonly string[]).includes(id)) {
+      arrange.match(id as (typeof MATCHES)[number]);
+      return;
+    }
+    /** Paste and Paste Special at the point of the menu, or where the view was pressed last. */
+    const pasteAt = () => {
+      if (client !== undefined) {
+        lastPress.current = engine.pointAt(client);
+      }
+    };
     switch (id) {
+      case 'style':
+        setSheetTab('style');
+        openSheet();
+        return;
+      case 'cut':
+        void clipboard.cut();
+        return;
+      case 'copy':
+        void clipboard.copy();
+        return;
+      case 'paste':
+        pasteAt();
+        void clipboard.paste();
+        return;
+      case 'pasteSpecial':
+        pasteAt();
+        void whenCopied().then(() => {
+          if (canPasteInto(heldCopy(), latestView.current, modelId)) {
+            setPasteSpecial(lastPasteSpecial());
+          }
+        });
+        return;
+      case 'copyAsImage':
+        exported(copyPngToClipboard(engine.scene()));
+        return;
+      case 'selectSameType': {
+        const stored = content.data?.view;
+        if (stored === undefined) {
+          return;
+        }
+        const same = sameTypeSelection(
+          stored as unknown as AnyDiagramModel,
+          selectedIds,
+          (conceptId) => concepts.get(conceptId)?.type,
+          (connectionId) =>
+            engine.scene().connections.find((each) => each.id === connectionId)?.hidden === true,
+        );
+        if (same.length > 0) {
+          engine.select(same, engine.selection().primary);
+          select.current(engine.selection().ids);
+        }
+        return;
+      }
+      case 'defaultSize':
+        arrange.defaultSize();
+        return;
+      case 'resetAspectRatio':
+        arrange.resetAspectRatio();
+        return;
+      case 'routerManual':
+        arrange.setConnectionRouter(0);
+        return;
+      case 'routerManhattan':
+        arrange.setConnectionRouter(2);
+        return;
+      case 'snapToGrid':
+        setGrid((now) => ({ ...now, snap: !now.snap }));
+        return;
+      case 'gridVisible':
+        setGrid((now) => ({ ...now, visible: !now.visible }));
+        return;
+      case 'snapToGuides':
+        setGrid((now) => ({ ...now, guides: !now.guides }));
+        return;
+      case 'copyStyle': {
+        const first = selectedIds[0];
+        const painted = first === undefined ? undefined : paintable(first);
+        if (painted !== undefined) {
+          setPainterSource(painterSourceOf(modelId, painted.component, painted.kind));
+          editing.notice(t('touch.edit.styleCopied'));
+        }
+        return;
+      }
+      case 'pasteStyle': {
+        const source = painterSource();
+        if (source === undefined) {
+          return;
+        }
+        const operations = selectedIds.flatMap((each) => {
+          const painted = paintable(each);
+          const operation =
+            painted === undefined
+              ? undefined
+              : paintOperation(source, { ...painted, id: each }, modelId, edits.versionOf(each));
+          return operation === undefined ? [] : [operation];
+        });
+        const [only] = operations;
+        if (operations.length === 1 && only !== undefined) {
+          void edits.runEdit(t('touch.edit.pasteStyle'), only);
+        } else if (operations.length > 1) {
+          void edits.runEdit(t('touch.edit.pasteStyle'), { type: 'compound', operations });
+        }
+        return;
+      }
       case 'openReference':
         if (selectedReference !== undefined) {
           navigate({ screen: 'workbench', modelId, viewId: selectedReference });
@@ -691,11 +1039,8 @@ export function TouchView({
         return;
       }
       case 'details':
-        setDetailsOpen(true);
-        // The bar that held the focus may give way to the sheet: the focus goes to the sheet.
-        window.requestAnimationFrame(() => {
-          sheetToggle.current?.focus();
-        });
+        setSheetTab('details');
+        openSheet();
         return;
       case 'select':
         setSeveral(true);
@@ -734,11 +1079,29 @@ export function TouchView({
     if (engine === undefined || isTextField(event.target)) {
       return;
     }
-    const command = event.ctrlKey || event.metaKey;
+    // As in the classic shell: Ctrl (Cmd on a Mac) without Alt, which AltGr holds too.
+    const command = (event.ctrlKey || event.metaKey) && !event.altKey;
     const key = event.key.toLowerCase();
     if (key === 'a' && event.shiftKey && !command) {
       event.preventDefault();
       pickHere();
+    } else if (command && key === 'c' && event.shiftKey) {
+      event.preventDefault();
+      if (canCopyImage()) {
+        act('copyAsImage');
+      }
+    } else if (command && key === 'c') {
+      event.preventDefault();
+      act('copy');
+    } else if (command && key === 'x' && !event.shiftKey && canEdit) {
+      event.preventDefault();
+      act('cut');
+    } else if (command && key === 'v' && canEdit) {
+      event.preventDefault();
+      act(event.shiftKey ? 'pasteSpecial' : 'paste');
+    } else if (command && event.key === '/' && canEdit) {
+      event.preventDefault();
+      act('defaultSize');
     } else if (key === 'a' && command) {
       event.preventDefault();
       act('selectAll');
@@ -798,16 +1161,15 @@ export function TouchView({
       ),
     [scene],
   );
-  /** Whether the selection's menu holds anything, which `⋯` shows. */
-  const hasMenu = selectionEntries().length > 0;
+  // The selection's menu always holds Copy and Select Objects of Same Type, so `⋯` always shows;
+  // it is not built on every render, as during a pan or a pinch.
   const showsBar =
     !sheetCovers &&
     current !== undefined &&
     selectedIds.length > 0 &&
     labelEdit === undefined &&
     picking === undefined &&
-    menu === undefined &&
-    (hasMenu || barEntries().length > 0);
+    menu === undefined;
   return (
     <>
       <section className={styles.canvasArea} aria-label={t('touch.view.label', { name })}>
@@ -819,6 +1181,7 @@ export function TouchView({
           onKeyDown={onKeyDown}
           onPointerDownCapture={(event) => {
             lastPointer.current = event.pointerType;
+            lastPress.current = diagram.current?.pointAt({ x: event.clientX, y: event.clientY });
           }}
           onPointerMove={(event) => {
             pointer.current = { x: event.clientX, y: event.clientY };
@@ -893,16 +1256,13 @@ export function TouchView({
                 : t('touch.edit.actionsOfSeveral', { count: selectedIds.length })
             }
             actions={barEntries()}
-            onAction={(id) => {
-              act(id);
+            onAction={(id, client) => {
+              // `Align…` opens its menu at the button; the rest acts on the selection.
+              act(id, isSubmenu(id) ? client : undefined);
             }}
-            onMore={
-              hasMenu
-                ? (client) => {
-                    setMenu({ client, of: 'selection' });
-                  }
-                : undefined
-            }
+            onMore={(client) => {
+              setMenu({ client, of: 'selection' });
+            }}
             selection={selectionBounds}
             // Beside the open panel at the right, the bar keeps to the stage left of it.
             stage={
@@ -929,15 +1289,34 @@ export function TouchView({
       <PointMenu
         at={menu?.client}
         label={
-          menu?.of === 'canvas'
+          // A closed menu keeps a name while it goes.
+          menu === undefined || menu.of === 'canvas'
             ? t('touch.edit.canvas')
-            : one
-              ? selectionName
-              : t('touch.edit.actionsOfSeveral', { count: selectedIds.length })
+            : menu.of === 'selection'
+              ? one
+                ? selectionName
+                : t('touch.edit.actionsOfSeveral', { count: selectedIds.length })
+              : t(`touch.edit.${menu.of}`)
         }
-        entries={menu?.of === 'canvas' ? canvasEntries() : selectionEntries(menu?.pressed)}
+        entries={
+          menu === undefined
+            ? []
+            : menu.of === 'canvas'
+              ? canvasEntries()
+              : menu.of === 'selection'
+                ? selectionEntries(menu.pressed)
+                : submenuEntries(menu.of)
+        }
+        checked={menu !== undefined && isSubmenu(menu.of) ? submenuChecked(menu.of) : undefined}
         onAction={(id) => {
-          act(id, menu?.of === 'canvas' || menu?.pressed === true ? menu.client : undefined);
+          // A menu that an entry opens comes at the same point; the canvas's entries and a press's
+          // act there.
+          act(
+            id,
+            isSubmenu(id) || menu?.of === 'canvas' || menu?.pressed === true
+              ? menu?.client
+              : undefined,
+          );
         }}
         onClose={() => {
           setMenu(undefined);
@@ -1029,6 +1408,44 @@ export function TouchView({
           }}
         />
       )}
+      {pasteSpecial === undefined ? null : (
+        <ConfirmDialog
+          title={t('views.pasteSpecial.title')}
+          question={t('views.pasteSpecial.question')}
+          confirmLabel={t('views.pasteSpecial.paste')}
+          cancelLabel={t('views.pasteSpecial.cancel')}
+          onConfirm={() => {
+            rememberPasteSpecial(pasteSpecial);
+            setPasteSpecial(undefined);
+            void clipboard.paste(pasteSpecial);
+          }}
+          onCancel={() => {
+            setPasteSpecial(undefined);
+          }}
+        >
+          <div role="radiogroup" aria-label={t('views.pasteSpecial.question')}>
+            {(['reference', 'duplicate'] as const).map((choice) => (
+              <label key={choice} className={cls('row', 'checkRow')}>
+                <input
+                  type="radio"
+                  name="paste-special"
+                  checked={pasteSpecial === choice}
+                  onChange={() => {
+                    setPasteSpecial(choice);
+                  }}
+                />
+                <span className={cls('rowText')}>
+                  {t(
+                    choice === 'reference'
+                      ? 'views.pasteSpecial.reference'
+                      : 'views.pasteSpecial.duplicate',
+                  )}
+                </span>
+              </label>
+            ))}
+          </div>
+        </ConfirmDialog>
+      )}
       {deleteQuestion === undefined ? null : (
         <DeleteDialog
           impact={deleteQuestion.impact}
@@ -1045,7 +1462,9 @@ export function TouchView({
       {scene === undefined || content.data === undefined ? null : (
         <DetailsSheet
           modelId={modelId}
-          view={content.data.view}
+          content={content.data}
+          tab={canEdit ? sheetTab : 'details'}
+          onTabChange={canEdit ? setSheetTab : undefined}
           scene={scene}
           concepts={concepts}
           selection={selection}

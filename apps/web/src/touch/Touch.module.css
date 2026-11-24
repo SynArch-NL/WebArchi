@@ -864,6 +864,59 @@
   font-weight: 600;
 }
 
+/* Style (#175): a colour's swatch with its value and "Default", the figures, and an image. */
+.colourRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.swatch {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  cursor: pointer;
+}
+
+.swatch[data-blank='true'] {
+  opacity: 0.4;
+}
+
+.figureChoice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+}
+
+.figureChoice img {
+  max-width: 100%;
+  max-height: 72px;
+}
+
+.imagePreview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 72px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.imagePreview img {
+  max-width: 100%;
+  max-height: 120px;
+}
+
+.sheetTabs {
+  margin-top: 4px;
+}
+
 .fieldSwitch {
   min-height: 32px;
   padding: 0 10px;

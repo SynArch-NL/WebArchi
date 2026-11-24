@@ -38,6 +38,7 @@ import {
   LEGEND_WIDTH_OFFSET_MIN,
   colourClassOf,
   fontDataString,
+  hasAlternateFigure,
   hasFormat,
   hasLabelExpression,
   isDefaultViewFont,
@@ -61,7 +62,12 @@ import { useTranslation } from 'react-i18next';
 
 import { useEditing } from '../editing/EditingContext.tsx';
 import { imageEdit, type ImageChoice } from '../editing/imageChoice.ts';
-import { useFormatDraft, useFormatEdit, type FormatSelection } from './componentEdits.ts';
+import {
+  useFormatDraft,
+  useFormatEdit,
+  type FormatSelection,
+  type FormattedComponent,
+} from './componentEdits.ts';
 
 /** A choice of a control, with its text. */
 export interface StyleOption {
@@ -187,6 +193,36 @@ export interface FontDialogState {
   readonly font: FontData & { readonly colour: string };
   readonly choose: (chosen: FontData & { readonly colour: string }) => void;
   readonly cancel: () => void;
+}
+
+/**
+ * Which tabs of the style show for the selection, as their sections' filters say (plugin.xml): the
+ * label expression for components that have one, but an image object or a junction; the figure
+ * when every selected object has an alternate figure; the image when each has one of the Image
+ * tab's sections; and an image object's own image.
+ */
+export function styleSections(selection: FormatSelection): {
+  readonly label: boolean;
+  readonly figure: boolean;
+  readonly image: boolean;
+  readonly imageObject: boolean;
+} {
+  const [first] = selection.components;
+  const all = (test: (kind: FormattedComponent['kind']) => boolean) =>
+    first !== undefined && selection.components.every(({ kind }) => test(kind));
+  return {
+    label:
+      first?.kind.eClass !== 'DiagramModelImage' &&
+      first?.kind.conceptType !== 'Junction' &&
+      all(hasLabelExpression),
+    figure: all(hasAlternateFigure),
+    image: all((kind) =>
+      (['iconVisible', 'imageSource', 'imagePosition'] as const).some((name) =>
+        hasFormat(kind, name),
+      ),
+    ),
+    imageObject: all((kind) => kind.eClass === 'DiagramModelImage'),
+  };
 }
 
 /** Whether every selected component has a format: its control shows only then. */

@@ -189,19 +189,27 @@ export function NumberInput<Version>({
   value,
   min,
   max,
+  step = 1,
   version,
   readOnly = false,
+  onStart,
   onCommit,
 }: {
   label: string;
   value: number;
   min: number;
   max: number;
+  /** The step of the field's arrows, such as 5 for an opacity; any whole number may be typed. */
+  step?: number;
   version: Version;
   readOnly?: boolean;
+  /** Tells that a typing began, so that an edit can take what was shown then. */
+  onStart?: () => void;
   onCommit: (value: number, version: Version) => void;
 }) {
   const id = useId();
+  /** Whether a typing is under way, which `onStart` told. */
+  const started = useRef(false);
   // A text that the commit took and that changes nothing: the field shows the value again.
   const refused = useRef(false);
   const { draft, change, commit, leave, reset } = useDraft(
@@ -219,6 +227,7 @@ export function NumberInput<Version>({
   );
   /** Ends a typing; a text that changes nothing shows the stored value again. */
   const settle = (end: () => void) => {
+    started.current = false;
     end();
     if (refused.current) {
       refused.current = false;
@@ -235,11 +244,15 @@ export function NumberInput<Version>({
         inputMode={min < 0 ? 'text' : 'numeric'}
         min={min}
         max={max}
-        step={1}
+        step={step}
         value={draft}
         readOnly={readOnly}
         enterKeyHint="done"
         onChange={(event) => {
+          if (!started.current) {
+            started.current = true;
+            onStart?.();
+          }
           change(event.currentTarget.value);
         }}
         onKeyDown={(event) => {

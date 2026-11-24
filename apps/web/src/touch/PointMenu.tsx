@@ -1,6 +1,7 @@
 // A context menu of the touch shell (touch-shell-plan §2.5): a list of large rows at the point
 // where it was asked, by a long press, a right click, or `⋯`; on a phone, a sheet from the bottom
-// edge. React Aria keeps the focus and the keys of the menu.
+// edge. React Aria keeps the focus and the keys of the menu. A menu of choices, such as the grid's
+// settings or the view's router, checks the chosen ones.
 
 import { useRef } from 'react';
 import {
@@ -32,6 +33,7 @@ export function PointMenu({
   at,
   label,
   entries,
+  checked,
   onAction,
   onClose,
 }: {
@@ -40,6 +42,8 @@ export function PointMenu({
   /** What the menu is of, for its accessible name. */
   label: string;
   entries: readonly MenuEntry[];
+  /** The checked entries of a menu of choices: several (check boxes), or one (radio buttons). */
+  checked?: { readonly mode: 'single' | 'multiple'; readonly keys: readonly string[] } | undefined;
   onAction: (id: string) => void;
   onClose: () => void;
 }) {
@@ -51,6 +55,9 @@ export function PointMenu({
       className={cls('menu')}
       aria-label={label}
       disabledKeys={disabled}
+      {...(checked === undefined
+        ? {}
+        : { selectionMode: checked.mode, selectedKeys: checked.keys })}
       onAction={(key) => {
         onClose();
         onAction(String(key));

@@ -124,13 +124,18 @@ describe("the touch shell's edits", () => {
     const menu = await screen.findByRole('menu', { name: 'The view' });
     expect(itemsOf(menu)).toEqual([
       'Add…',
+      'Paste',
+      'Paste Special…',
       'Select Several',
       'Select All',
       'Fit',
       'View Properties',
+      'Connection Router…',
+      'Grid and Snapping…',
       'Export View As SVG',
       'Export View As PNG (100%)',
       'Export View As PNG (200%)',
+      'Copy As Image',
     ]);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add…' }));
     const picker = await screen.findByRole('dialog', { name: 'Add to View' });
@@ -150,19 +155,21 @@ describe("the touch shell's edits", () => {
     const svg = await showLayered();
     rightClick(svg, { clientX: 1, clientY: 1 });
     const menu = await screen.findByRole('menu', { name: 'The view' });
-    // A reader reads the view's properties and exports it.
+    // A reader reads the view's properties, sets the grid of the browser, and exports the view.
     expect(itemsOf(menu)).toEqual([
       'Select All',
       'Fit',
       'View Properties',
+      'Grid and Snapping…',
       'Export View As SVG',
       'Export View As PNG (100%)',
       'Export View As PNG (200%)',
+      'Copy As Image',
     ]);
     fireEvent.keyDown(menu, { key: 'Escape' });
     rightClick(svg, onFigure(svg, 'Client'));
     const own = await screen.findByRole('menu', { name: 'Client' });
-    expect(itemsOf(own)).toEqual(['Details']);
+    expect(itemsOf(own)).toEqual(['Details', 'Copy', 'Select Objects of Same Type']);
   });
 
   it('deletes from the view by the menu, and offers to undo it', async () => {
@@ -192,9 +199,17 @@ describe("the touch shell's edits", () => {
     expect(itemsOf(menu)).toEqual([
       'Rename',
       'Add…',
+      'Style',
       'Details',
       'Connect…',
+      'Cut',
+      'Copy',
       'Select Several',
+      'Select Objects of Same Type',
+      'Order…',
+      'Default Size',
+      'Copy Style',
+      'Paste Style',
       'Delete from View',
       'Delete from Model',
     ]);
@@ -513,7 +528,7 @@ describe("the touch shell's edits", () => {
     expect(screen.getByRole('button', { name: 'Fit' })).toBeTruthy();
   });
 
-  it("offers a reader's several selected objects no bar and no menu", async () => {
+  it("offers a reader's several selected objects the reads alone: Copy and the same type", async () => {
     withRole('reader');
     const svg = await showLayered();
     rightClick(svg, { clientX: 1, clientY: 1 });
@@ -521,12 +536,15 @@ describe("the touch shell's edits", () => {
     await waitFor(() => {
       expect(screen.queryByRole('menu')).toBeNull();
     });
+    const bar = await screen.findByRole('toolbar', { name: /^Actions of \d+ selected objects$/ });
+    expect(
+      within(bar)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['⋯']);
     rightClick(svg, onFigure(svg, 'Client'));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.queryByRole('toolbar')).toBeNull();
+    const menu = await screen.findByRole('menu', { name: /^Actions of \d+ selected objects$/ });
+    expect(itemsOf(menu)).toEqual(['Copy', 'Select Objects of Same Type']);
   });
 });
 

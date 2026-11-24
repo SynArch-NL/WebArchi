@@ -244,6 +244,10 @@ test('bends a connection, and connects an element to it by ⊕', async ({ page, 
   // The picker's `Relations` adds a relationship of the model, which brings its end that the
   // view does not show: Register's access to Customer File.
   const file = await boxOf(figure(page, VIEW, 'Customer File'));
+  // The new association is selected, and its action bar floats beside Customer File: a tap well
+  // below takes the selection away first.
+  await tap(page, { x: file.x + file.width + 120, y: file.y + file.height + 240 });
+  await expect(page.getByRole('toolbar', { name: 'Actions of Association relation' })).toBeHidden();
   await doubleTap(page, { x: file.x + file.width + 120, y: file.y + file.height / 2 });
   const picker = page.getByRole('dialog', { name: 'Add to View' });
   await picker.getByRole('button', { name: 'Relations', exact: true }).tap();
