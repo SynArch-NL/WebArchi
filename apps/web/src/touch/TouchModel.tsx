@@ -264,11 +264,17 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         );
       };
       if (viewId !== undefined) {
-        // On the view's canvas, not on the details sheet or its panel over it, and not the open
-        // view itself, which a view does not refer to.
-        const onCanvas =
-          within(stage.current?.querySelector(`[data-view="${viewId}"]`)) &&
-          !within(stage.current?.querySelector('aside'));
+        // On the view's canvas, not on what lies over it (the details sheet or its panel, `⤢`,
+        // the Validator's count, the action bar), where the object would hide, and not the open
+        // view itself, which a view does not refer to. The view's ID may hold any character, so it
+        // is compared, not put into a selector.
+        const canvas = [
+          ...(stage.current?.querySelectorAll<HTMLElement>('[data-view]') ?? []),
+        ].find((each) => each.dataset.view === viewId);
+        const covering = [
+          ...(stage.current?.querySelectorAll('aside, button, [role="toolbar"]') ?? []),
+        ].filter((each) => canvas?.contains(each) !== true);
+        const onCanvas = within(canvas) && !covering.some(within);
         return onCanvas &&
           content.data !== undefined &&
           !(item.kind === 'view' && item.id === viewId)

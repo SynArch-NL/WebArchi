@@ -682,6 +682,8 @@ describe("the folder view's drop beside it (#194)", () => {
     box(document.querySelector('main'), new DOMRect(0, 44, 1200, 800));
     box(document.querySelector('[data-view]'), new DOMRect(0, 44, 1200, 800));
     box(document.querySelector('main aside'), new DOMRect(0, 788, 1200, 56));
+    // `⤢` at the bottom right of the canvas.
+    box(screen.queryByRole('button', { name: 'Fit' }), new DOMRect(1140, 720, 44, 44));
     const pointer = (type: string, at: { x: number; y: number }) => {
       fireEvent(
         handle,
@@ -760,12 +762,15 @@ describe("the folder view's drop beside it (#194)", () => {
     expect(JSON.stringify(sent[0]?.operation)).toContain('DiagramModelReference');
   });
 
-  it('offers nothing beside it off the canvas, as over the bar or the details sheet', async () => {
+  it('offers nothing beside it off the canvas, as over the bar, the details sheet, or `⤢`', async () => {
     const sent = recordOperations();
     const folders = await openFolders();
     const sheet = await dragRow(folders, ['Business', 'Actors'], 'Client', { x: 600, y: 800 });
     expect(sheet.label()).toBe('Client');
     sheet.release();
+    const fit = await dragRow(folders, [], 'Client', { x: 1160, y: 740 });
+    expect(fit.label()).toBe('Client');
+    fit.release();
     const drag = await dragRow(folders, [], 'Client', { x: 600, y: 10 });
     expect(drag.label()).toBe('Client');
     drag.release();
