@@ -4,9 +4,9 @@
 // to find the text in; property keys; specializations; concept types by layer; views; all folders;
 // match case; and regular expressions, with Archi's reset. The `search` route applies them, as for
 // the classic tree (`searchParams` of `@webarchi/editing`). The text applies once typing rests, or
-// at once with Enter. A match opens its details; a view opens. `Browse`, beside it, shows the
-// model tree's folders (`Browse.tsx`), and `New Element` creates an element without a view. A sheet
-// that a match opens comes over the search, which stays as it was beneath it.
+// at once with Enter. A match opens its details; a view opens. A sheet that a match opens comes
+// over the search, which stays as it was beneath it. The folder view and `New Element` have buttons
+// of their own in the bar (#191).
 //
 // On a phone it covers the screen; on a wider screen it is a panel.
 
@@ -29,9 +29,6 @@ import { useTranslation } from 'react-i18next';
 
 import { propertyKeysQuery, searchQuery, useModel } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
-import type { NewId } from '../model/treeActions.ts';
-import type { CreateIn } from '../model/treeCreate.ts';
-import { Browse } from './Browse.tsx';
 import { cls } from './classes.ts';
 import { Check } from './ObjectFields.tsx';
 
@@ -74,16 +71,11 @@ export function filtersChosen(filter: TreeFilter): number {
   );
 }
 
-/** What the search and Browse hand to the shell. */
+/** What the search hands to the shell. */
 interface SearchActions {
   readonly modelId: string;
-  readonly canEdit: boolean;
-  /** A match chosen: a concept, a folder, or a view; `details` asks for the sheet of a view. */
-  readonly onChoose: (match: TreeNode, details: boolean) => void;
-  /** Creates in a folder of Browse. */
-  readonly onNew: (what: NewId, folder: CreateIn, label: string) => void;
-  /** Asks for the type and name of a new element without a view. */
-  readonly onNewElement: () => void;
+  /** A match chosen: a concept, a folder, or a view. */
+  readonly onChoose: (match: TreeNode) => void;
 }
 
 export function ModelSearch({
@@ -116,14 +108,10 @@ export function ModelSearch({
 
 function SearchContent({
   modelId,
-  canEdit,
   close,
   onChoose,
-  onNew,
-  onNewElement,
 }: SearchActions & { readonly close: () => void }) {
   const { t } = useTranslation();
-  const [browsing, setBrowsing] = useState(false);
   const [filter, setFilter] = useState<TreeFilter>(NO_FILTER);
   const [text, setText] = useState('');
   const [showFilters, setShowFilters] = useState(false);
@@ -174,57 +162,22 @@ function SearchContent({
           <span aria-hidden="true">✕</span>
         </button>
       </div>
-      <div className={cls('segments')} role="group" aria-label={t('touch.search.title')}>
-        <button
-          type="button"
-          className={cls('segment')}
-          aria-pressed={!browsing}
-          onClick={() => {
-            setBrowsing(false);
-          }}
-        >
-          {t('touch.search.search')}
-        </button>
-        <button
-          type="button"
-          className={cls('segment')}
-          aria-pressed={browsing}
-          onClick={() => {
-            setBrowsing(true);
-          }}
-        >
-          {t('touch.browse.title')}
-        </button>
-        {canEdit ? (
-          <button type="button" className={cls('action', 'segmentAside')} onClick={onNewElement}>
-            {t('touch.search.newElement')}
-          </button>
-        ) : null}
-      </div>
-      {browsing ? (
-        <div className={cls('pickerBody')}>
-          <Browse modelId={modelId} canEdit={canEdit} onChoose={onChoose} onNew={onNew} />
-        </div>
-      ) : (
-        <SearchPane
-          modelId={modelId}
-          filter={filter}
-          setFilter={setFilter}
-          setText={setText}
-          showFilters={showFilters}
-          setShowFilters={setShowFilters}
-          chosen={chosen}
-          body={body}
-          search={search}
-          filtering={filtering}
-          matches={matches}
-          folders={folders}
-          virtual={virtual}
-          onChoose={(match) => {
-            onChoose(match, false);
-          }}
-        />
-      )}
+      <SearchPane
+        modelId={modelId}
+        filter={filter}
+        setFilter={setFilter}
+        setText={setText}
+        showFilters={showFilters}
+        setShowFilters={setShowFilters}
+        chosen={chosen}
+        body={body}
+        search={search}
+        filtering={filtering}
+        matches={matches}
+        folders={folders}
+        virtual={virtual}
+        onChoose={onChoose}
+      />
     </>
   );
 }

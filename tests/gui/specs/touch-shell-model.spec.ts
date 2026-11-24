@@ -2,25 +2,32 @@
 // phone, a tablet, and a PC with touch, on copies of Archisurance with an empty view:
 // - the search over the model finds CIS by its documentation, whose sheet edits its properties and
 //   generates a view for it, which opens;
-// - Browse creates a folder in the Application folder and renames it in its sheet; `New Element`
-//   creates an element without a view, which moves into the new folder and is added to the view.
+// - the folder view, from its button in the bar (#191), creates a folder in the Application folder
+//   and renames it in its sheet; `New Element`, from `+` in the bar, creates an element without a
+//   view, which moves into the new folder and is added to the view;
+// - in the folder view, an element moves onto a subfolder by the drag of its handle, and another by
+//   `Move To…` in its menu at a long press, through the folder chooser; on the PC a third by the
+//   same menu at a right click.
 // After every flow the export passes Archi's checker.
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import {
+  boxOf,
   deleteModel,
   exportPassesTheChecker,
   figure,
   importArchisurance,
   MUTATION_HEADERS,
 } from '../support.ts';
+import { drag, longPress } from '../touch.ts';
 
 const VIEW = 'id-touch-model-view';
 /** CIS, the application service documented as "Customer Information Service". */
 const CIS = '1407';
-/** The top-level Application folder of Archisurance. */
+/** The top-level Application folder of Archisurance, and the Actors folder of Business. */
 const APPLICATION = '4a8e833a';
+const ACTORS = 'fa63373b';
 
 let modelId = '';
 
@@ -129,10 +136,10 @@ test('creates a folder and an element without a view, moves the element, and add
   await createView(request);
   await openView(page);
 
-  // Browse: New ▸ Folder in the Application folder, renamed in its sheet.
-  await page.getByRole('button', { name: 'Search the Model' }).tap();
-  const search = page.getByRole('dialog', { name: 'Search the Model' });
-  await search.getByRole('button', { name: 'Browse' }).tap();
+  // The folder view, from its button in the bar: New ▸ Folder in the Application folder, renamed in
+  // its sheet.
+  await page.getByRole('button', { name: 'Folders' }).tap();
+  const search = page.getByRole('dialog', { name: 'Folders' });
   await search.getByRole('button', { name: 'Application', exact: true }).tap();
   await search.getByRole('button', { name: 'New', exact: true }).tap();
   await page.getByRole('menuitem', { name: 'Folder', exact: true }).tap();
@@ -146,8 +153,11 @@ test('creates a folder and an element without a view, moves the element, and add
   const portals = (await folderItems(request, APPLICATION)).find((item) => item.text === 'Portals');
   expect(portals).toBeDefined();
 
-  // New Element: a named application component, in the Application folder, without a view.
-  await search.getByRole('button', { name: 'New Element' }).tap();
+  // New Element from `+` in the bar: a named application component, in the Application folder,
+  // without a view.
+  await search.getByRole('button', { name: 'Close' }).tap();
+  await expect(search).toBeHidden();
+  await page.getByRole('button', { name: 'New Element' }).tap();
   const picker = page.getByRole('dialog', { name: 'New Element' });
   await picker.getByRole('searchbox').fill('Claims Portal');
   await picker.getByRole('button', { name: 'Show all types' }).tap();
@@ -171,8 +181,70 @@ test('creates a folder and an element without a view, moves the element, and add
     .poll(async () => (await folderItems(request, portals?.id ?? '')).map((item) => item.text))
     .toEqual(['Claims Portal']);
 
-  // Add to Current View closes the search, and the view shows it.
+  // Add to Current View closes the sheet, and the view shows it.
   await sheet.getByRole('button', { name: 'Add to Current View' }).tap();
-  await expect(search).toBeHidden();
+  await expect(sheet).toBeHidden();
   await expect(figure(page, VIEW, 'Claims Portal')).toBeVisible();
+});
+
+test('moves elements in the folder view by a drag, and by Move To… from their menu', async ({
+  page,
+  request,
+}, testInfo) => {
+  modelId = await importArchisurance(request);
+  await createView(request);
+  await openView(page);
+
+  // A folder Partners in the Actors folder of Business.
+  await page.getByRole('button', { name: 'Folders' }).tap();
+  const folders = page.getByRole('dialog', { name: 'Folders' });
+  await folders.getByRole('button', { name: 'Business', exact: true }).tap();
+  await folders.getByRole('button', { name: 'Actors', exact: true }).tap();
+  await folders.getByRole('button', { name: 'New', exact: true }).tap();
+  await page.getByRole('menuitem', { name: 'Folder', exact: true }).tap();
+  const folderName = page.getByRole('dialog', { name: 'New Folder' }).getByRole('textbox', {
+    name: 'Name',
+  });
+  await folderName.fill('Partners');
+  await folderName.press('Enter');
+  await page.getByRole('dialog', { name: 'Partners' }).getByRole('button', { name: 'Close' }).tap();
+  const partnersRow = folders.getByRole('button', { name: 'Partners', exact: true });
+  await expect(partnersRow).toBeVisible();
+  const partners = (await folderItems(request, ACTORS)).find((item) => item.text === 'Partners');
+  expect(partners).toBeDefined();
+  const inPartners = async () =>
+    (await folderItems(request, partners?.id ?? '')).map((item) => item.text).sort();
+
+  // Client by the drag of its handle onto Partners.
+  const handle = await boxOf(folders.getByRole('button', { name: 'Drag Client to a folder' }));
+  const target = await boxOf(partnersRow);
+  await drag(
+    page,
+    { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 },
+    { x: target.x + target.width / 2, y: target.y + target.height / 2 },
+  );
+  await expect.poll(inPartners).toEqual(['Client']);
+
+  // Archisurance by Move To… in its menu at a long press, through the folders to Partners.
+  const row = await boxOf(folders.getByRole('button', { name: 'Archisurance', exact: true }));
+  await longPress(page, { x: row.x + row.width / 2, y: row.y + row.height / 2 });
+  await page.getByRole('menuitem', { name: 'Move To…' }).tap();
+  const chooser = page.getByRole('dialog', { name: 'Move Archisurance' });
+  await chooser.getByRole('button', { name: 'Actors', exact: true }).tap();
+  await chooser.getByRole('button', { name: 'Partners', exact: true }).tap();
+  await chooser.getByRole('button', { name: 'Move to Partners' }).tap();
+  await expect.poll(inPartners).toEqual(['Archisurance', 'Client']);
+
+  // On the PC, a right click opens the same menu.
+  if (testInfo.project.name === 'touch-pc') {
+    await folders
+      .getByRole('button', { name: 'Customer Relations', exact: true })
+      .click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Move To…' }).click();
+    const again = page.getByRole('dialog', { name: 'Move Customer Relations' });
+    await again.getByRole('button', { name: 'Actors', exact: true }).click();
+    await again.getByRole('button', { name: 'Partners', exact: true }).click();
+    await again.getByRole('button', { name: 'Move to Partners' }).click();
+    await expect.poll(inPartners).toEqual(['Archisurance', 'Client', 'Customer Relations']);
+  }
 });

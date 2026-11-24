@@ -3,9 +3,10 @@
 // the screen, and the details sheet of what is selected. The view comes from the route, so that a
 // link, a reload, and a switch of the shell show it; a switch from the classic shell hands over its
 // active view and the components selected there, and a switch back hands over this view and its
-// selection (`shell.ts`). Without a view, the picker opens. `🔍` searches and browses the model
-// without a view (#173): what it finds shows its sheet over it, `New Element` and Browse's `New`
-// create without a view, and `⋯` shows the model's own sheet.
+// selection (`shell.ts`). Without a view, the picker opens. Beside it in the bar, `🔍` searches the
+// model (#173), `+` creates an element without a view, and the folder button opens the folder view
+// (#191), whose `New` creates in a folder: what they find or create shows its sheet over them; `⋯`
+// shows the model's own sheet.
 
 import { useQuery } from '@tanstack/react-query';
 import type { TreeNode } from '@webarchi/app-api-client';
@@ -29,6 +30,7 @@ import { useCompact, useExpanded } from './compact.ts';
 import { rememberView } from './recentViews.ts';
 import { TouchBar } from './TouchBar.tsx';
 import { HistoryButtons, UndoOffer } from './TouchHistory.tsx';
+import { FolderView } from './FolderView.tsx';
 import { ModelSearch } from './ModelSearch.tsx';
 import type { ModelObject } from './ObjectDetails.tsx';
 import { NewView, type NewViewChoice } from './NewView.tsx';
@@ -52,6 +54,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   const [picking, setPicking] = useState(false);
   /** The search over the model (`🔍`), the object it chose, and an element to add to the view. */
   const [searching, setSearching] = useState(false);
+  /** The folder view (#191). */
+  const [browsing, setBrowsing] = useState(false);
   const [object, setObject] = useState<ModelObject | undefined>(undefined);
   /** An element to add to a view, with the view it was asked for, which alone adds it. */
   const [adding, setAdding] = useState<
@@ -264,6 +268,29 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             >
               <span aria-hidden="true">🔍</span>
             </button>
+            {/* New Element and the folder view beside the search (#191). */}
+            {canEdit ? (
+              <button
+                type="button"
+                className={styles.barButton}
+                aria-label={t('touch.search.newElement')}
+                onClick={() => {
+                  setCreating(true);
+                }}
+              >
+                <span aria-hidden="true">+</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={styles.barButton}
+              aria-label={t('touch.browse.open')}
+              onClick={() => {
+                setBrowsing(true);
+              }}
+            >
+              <span aria-hidden="true">📁</span>
+            </button>
             <HistoryButtons redo={!compact} />
           </>
         }
@@ -336,17 +363,32 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       <UndoOffer hidden={sheetShown && !expanded} beside={sheetShown && expanded} />
       <ModelSearch
         modelId={modelId}
-        canEdit={canEdit}
         open={searching}
         onClose={() => {
           setSearching(false);
         }}
-        onChoose={(match, details) => {
-          if (match.kind === 'view' && !details) {
+        onChoose={(match) => {
+          if (match.kind === 'view') {
             setSearching(false);
             navigate({ screen: 'workbench', modelId, viewId: match.id });
           } else {
             setObject(objectOf(match));
+          }
+        }}
+      />
+      <FolderView
+        modelId={modelId}
+        open={browsing}
+        canEdit={canEdit}
+        onClose={() => {
+          setBrowsing(false);
+        }}
+        onChoose={(node, details) => {
+          if (node.kind === 'view' && !details) {
+            setBrowsing(false);
+            navigate({ screen: 'workbench', modelId, viewId: node.id });
+          } else {
+            setObject(objectOf(node));
           }
         }}
         onNew={(what, folder, label) => {
@@ -356,9 +398,6 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             label,
             ...(what === 'new:folder' ? { folderType: 'user' } : {}),
           });
-        }}
-        onNewElement={() => {
-          setCreating(true);
         }}
       />
       <AddPicker
@@ -425,6 +464,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         onAddToView={(chosen) => {
           setObject(undefined);
           setSearching(false);
+          setBrowsing(false);
           if (viewId !== undefined) {
             setAdding({ object: chosen, viewId });
           }
@@ -433,6 +473,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           // The sheet, and the search or the view picker under it, give way to the view.
           setObject(undefined);
           setSearching(false);
+          setBrowsing(false);
           setPicking(false);
           navigate({ screen: 'workbench', modelId, viewId: chosen });
         }}

@@ -53,6 +53,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   resetShell();
 });
@@ -110,6 +111,18 @@ async function openSearch(): Promise<HTMLElement> {
   });
   fireEvent.click(screen.getByRole('button', { name: 'Search the Model' }));
   return screen.findByRole('dialog', { name: 'Search the Model' });
+}
+
+/** The touch shell on a view, with the folder view open from its button in the bar (#191). */
+async function openFolders(): Promise<HTMLElement> {
+  window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
+  switchShell('touch');
+  renderWithProviders(<App />);
+  await waitFor(() => {
+    expect(document.querySelector(`[data-view="${LAYERED}"] > svg`)).not.toBeNull();
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Folders' }));
+  return screen.findByRole('dialog', { name: 'Folders' });
 }
 
 /** The sheet of Client, found by the search with a type filter. */
@@ -428,8 +441,7 @@ describe('created and copied objects in the touch shell', () => {
         });
       }),
     );
-    const search = await openSearch();
-    fireEvent.click(within(search).getByRole('button', { name: 'Browse' }));
+    const search = await openFolders();
     fireEvent.click(await within(search).findByRole('button', { name: 'Business' }));
     fireEvent.click(await within(search).findByRole('button', { name: 'New' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Folder' }));
@@ -509,6 +521,86 @@ describe('created and copied objects in the touch shell', () => {
   });
 });
 
+describe('the bar and the folder view of the touch shell (#191)', () => {
+  it('opens New Element and the folder view from buttons beside the search, which has neither', async () => {
+    const search = await openSearch();
+    expect(within(search).queryByRole('button', { name: 'Browse' })).toBeNull();
+    expect(within(search).queryByRole('button', { name: 'New Element' })).toBeNull();
+    fireEvent.click(within(search).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New Element' }));
+    expect(await screen.findByRole('dialog', { name: 'New Element' })).toBeTruthy();
+  });
+
+  it('moves an element by Move To… in its menu at a right click', async () => {
+    const sent = recordOperations();
+    const folders = await openFolders();
+    fireEvent.click(await within(folders).findByRole('button', { name: 'Business' }));
+    fireEvent.click(await within(folders).findByRole('button', { name: 'Actors' }));
+    const client = await within(folders).findByRole('button', { name: /^Client/ });
+    fireEvent.contextMenu(client, { clientX: 40, clientY: 40 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move To…' }));
+    const chooser = await screen.findByRole('dialog', { name: 'Move Client' });
+    fireEvent.click(await within(chooser).findByRole('button', { name: 'Functions' }));
+    fireEvent.click(await within(chooser).findByRole('button', { name: 'Move to Functions' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'move',
+      moves: [{ target: { kind: 'concept', id: '1337' } }],
+    });
+  });
+
+  it('moves an element by a drag of its handle onto a folder of the path above it', async () => {
+    const sent = recordOperations();
+    const folders = await openFolders();
+    fireEvent.click(await within(folders).findByRole('button', { name: 'Business' }));
+    fireEvent.click(await within(folders).findByRole('button', { name: 'Actors' }));
+    const handle = await within(folders).findByRole('button', { name: 'Drag Client to a folder' });
+    const crumbs = within(folders).getByRole('navigation', { name: 'Folders' });
+    const business = within(crumbs).getByRole('button', { name: 'Business' });
+    const actors = within(crumbs).getByRole('button', { name: 'Actors' });
+    // happy-dom lays nothing out: the element under the pointer is told by its point.
+    let under: Element | null = null;
+    vi.spyOn(document, 'elementFromPoint').mockImplementation(() => under);
+    const pointer = (type: string, x: number) => {
+      fireEvent(
+        handle,
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 7,
+          clientX: x,
+          clientY: 5,
+        }),
+      );
+    };
+    pointer('pointerdown', 0);
+    // Over its own folder, which does not take it.
+    under = actors;
+    pointer('pointermove', 10);
+    expect(actors.getAttribute('data-over')).toBe('false');
+    // Over Business, the folder above, which takes it.
+    under = business;
+    pointer('pointermove', 20);
+    expect(business.getAttribute('data-over')).toBe('true');
+    // Off every folder, none shows a drop.
+    under = null;
+    pointer('pointermove', 30);
+    expect(business.getAttribute('data-over')).toBeNull();
+    under = business;
+    pointer('pointermove', 20);
+    pointer('pointerup', 20);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'move',
+      moves: [{ target: { kind: 'concept', id: '1337' }, folder: '8c90fdfa' }],
+    });
+  });
+});
+
 describe('Browse in the touch shell', () => {
   it("creates an element in a folder, and shows a folder's sheet", async () => {
     const sent = recordOperations();
@@ -522,8 +614,7 @@ describe('Browse in the touch shell', () => {
         });
       }),
     );
-    const search = await openSearch();
-    fireEvent.click(within(search).getByRole('button', { name: 'Browse' }));
+    const search = await openFolders();
     fireEvent.click(await within(search).findByRole('button', { name: 'Business' }));
     fireEvent.click(await within(search).findByRole('button', { name: 'New' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Business Actor' }));

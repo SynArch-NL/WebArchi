@@ -57,6 +57,7 @@ Written on 2026-11-22, on `main` at `479a452`, for issue [#83](https://github.co
   - The model's and the view's names open the view picker: a search over the views, the recent views, and `New view`; a view's own menu renames, duplicates, or deletes it, or shows its properties.
   - `↶` undoes. Redo is next to it on wider screens and in `⋯` on a phone; after each edit a short message offers "Undo". A small indicator shows that an edit is being saved, and short messages tell of a refused or conflicting edit, as the classic shell's messages do.
   - `🔍` opens the search over the whole model (section 2.6).
+  - `+` creates an element without a view, and the folder button opens the folder view (section 2.6; #191).
   - `⋯` holds the rest: redo, Find/Replace, the Validator, the model's properties and managers, images, import and export, templates, access, the switch to the classic shell, the account, and the administration.
 - **The canvas** fills the rest of the screen, under the safe areas of the device.
 - **The action bar** shows three or four actions of the selection and `⋯`. On a phone it is docked at the bottom edge, in reach of the thumb; on wider screens it floats next to the selection and stays on the screen.
@@ -123,8 +124,9 @@ On touch, the menu is a list of large rows anchored at the finger, or a sheet on
 
 ### 2.6 The model without a view
 
-- **`🔍` opens the search over the model:** a field with the filters of the classic shell's tree search (name, documentation, property values, types, specializations, views, match case, regular expressions), on the `search` route. `New element` creates an element in its folder without a view.
-- **`Browse`** in the same sheet shows the model tree's folders, for what only folders do: new folder, rename, move, duplicate, and delete.
+- **`🔍` opens the search over the model:** a field with the filters of the classic shell's tree search (name, documentation, property values, types, specializations, views, match case, regular expressions), on the `search` route.
+- **`+` in the bar creates an element** in its folder without a view, through the picker (#191).
+- **The folder button in the bar opens the folder view** (#191): the model tree's folders, for what only folders do (new folder, rename, move, duplicate, and delete), with `New` for a folder or an element in the folder shown. What moves is dragged by its handle onto a folder of the list or of the path above it, or moved by `Move To…` in its menu at a long press or a right click, which browses the folders to the place where it goes.
 - **Choosing a result opens its details sheet:** its properties (editable, as the classic shell's properties panel), its relations, and the views it is in, with "Add to current view", "Open view", "Generate View For…", and "Delete from Model" with the impact that the classic shell shows.
 
 ### 2.7 Every function of the classic shell
