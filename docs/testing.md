@@ -330,7 +330,7 @@ The production installation (issue #137) runs `webarchi-production` (`infra/dock
 The stacks build HealthyData from `.cache/healthydata`, a clone managed only by scripts. What happens:
 
 1. `pnpm healthydata:sync` (automatically before every `up`/`update`) fetches `origin/main`, checks the clone out there detached, and removes local changes.
-2. The HealthyData image is built with `infra/docker/healthydata.Dockerfile`. It uses the Node base image from the Dockerfile of HealthyData `main` and gets the commit as the label `org.opencontainers.image.revision`.
+2. The HealthyData image is built with `infra/docker/healthydata.Dockerfile`, with the clone as its context. Docker reads the Dockerfile's own ignore file beside it (`healthydata.Dockerfile.dockerignore`) instead of HealthyData's `.dockerignore`, which leaves out the whole working copy (#196). It uses the Node base image from the Dockerfile of HealthyData `main` and gets the commit as the label `org.opencontainers.image.revision`.
 3. `pnpm healthydata:check` compares the label of every running stack with `git ls-remote origin refs/heads/main`. The smoke suite stops on a difference.
 
 PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an explicit data migration.
