@@ -14,6 +14,7 @@ import {
   LONG_PRESS_MS,
   MOVES_MEASURE,
   mountDiagram,
+  type ConnectionDrawn,
   type ConnectRules,
   type Diagram,
   type DiagramPress,
@@ -81,6 +82,7 @@ beforeEach(() => {
 afterEach(() => {
   mounted?.destroy();
   mounted = undefined;
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -94,16 +96,23 @@ const frame = () => {
 
 function mount(
   grid = {},
-  extra: { readonly connectRules?: ConnectRules; readonly longPresses?: DiagramPress[] } = {},
+  extra: {
+    readonly connectRules?: ConnectRules;
+    readonly longPresses?: DiagramPress[];
+    readonly connected?: (ConnectionDrawn | undefined)[];
+  } = {},
 ) {
   const host = document.createElement('div');
   document.body.append(host);
   const changes: Scene[] = [];
-  const { longPresses } = extra;
+  const { longPresses, connected } = extra;
   mounted = mountDiagram(host, scene, {
     onChange: (changed) => changes.push(changed),
     grid: { ...DEFAULT_GRID, snap: false, visible: false, guides: false, ...grid },
     ...(extra.connectRules === undefined ? {} : { connectRules: extra.connectRules }),
+    ...(connected === undefined
+      ? {}
+      : { onConnect: (drawn: ConnectionDrawn | undefined) => connected.push(drawn) }),
     ...(longPresses === undefined
       ? {}
       : { touch: { onLongPress: (press: DiagramPress) => longPresses.push(press) } }),
@@ -189,7 +198,6 @@ describe('the pointer moves of a drag (E1)', () => {
     frame();
     expect(boundsOf(diagram, 'r2')).toEqual(at(505, 40, 120, 55));
     fire(diagram, 'pointerup', 565, 60, 'pen');
-    vi.useRealTimers();
   });
 
   it('reports a move that fails after the event that took it, which still runs', () => {
@@ -226,6 +234,50 @@ describe('the pointer moves of a drag (E1)', () => {
       }
     });
     expect(thrown).toContain(failed);
+  });
+
+  it('ends a gesture whose move fails without its result', () => {
+    const failed = new Error('a rule failed');
+    const later: (() => void)[] = [];
+    vi.stubGlobal('setTimeout', (run: () => void) => {
+      later.push(run);
+      return 0;
+    });
+    const connected: (ConnectionDrawn | undefined)[] = [];
+    let failing = false;
+    const { diagram, feedback } = mount(
+      {},
+      {
+        connected,
+        connectRules: {
+          canStart: () => true,
+          canConnect: () => {
+            if (failing) {
+              throw failed;
+            }
+            return false;
+          },
+        },
+      },
+    );
+    diagram.setMode('connect');
+    // From r2 to s: the release takes the move, whose rules fail.
+    fire(diagram, 'pointerdown', 560, 60);
+    failing = true;
+    fire(diagram, 'pointermove', 560, 320);
+    fire(diagram, 'pointerup', 560, 320);
+    expect(connected).toHaveLength(0);
+    expect(feedback?.children).toHaveLength(0);
+    expect(
+      later.some((run) => {
+        try {
+          run();
+          return false;
+        } catch (error) {
+          return error === failed;
+        }
+      }),
+    ).toBe(true);
   });
 
   it('drops the waiting moves when it is destroyed', () => {

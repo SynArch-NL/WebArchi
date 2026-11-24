@@ -522,8 +522,6 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         readonly ids: readonly string[];
         readonly origin: Point;
         readonly base: Scene;
-        readonly press: Point;
-        readonly slop: number;
         moved: boolean;
         /** The move from `base` of the scene that the drag showed last; none before the first. */
         shown?: { readonly dx: number; readonly dy: number; readonly scene: Scene };
@@ -537,8 +535,6 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         readonly origin: Point;
         readonly base: Scene;
         readonly bounds: Bounds;
-        readonly press: Point;
-        readonly slop: number;
         started: boolean;
         changed: boolean;
       })
@@ -552,8 +548,6 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let bend:
     | (Slopped & {
         readonly handle: BendpointHandle;
-        readonly press: Point;
-        readonly slop: number;
         readonly base: Scene;
         readonly original: readonly Bendpoint[];
         moved: boolean;
@@ -563,8 +557,6 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let reconnect:
     | (Slopped & {
         readonly handle: EndHandle;
-        readonly press: Point;
-        readonly slop: number;
         readonly lineReach: number | undefined;
         gesture: Connect;
         moved: boolean;
@@ -634,8 +626,6 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   /** A press on the connect handle: its gesture, where it began, and whether it moved. */
   let plus:
     | (Slopped & {
-        readonly press: Point;
-        readonly slop: number;
         readonly lineReach: number | undefined;
         gesture: Connect;
         moved: boolean;
@@ -1634,15 +1624,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * it started before, or now that the pointer moved beyond it. From then on, it is no long press
    * and its release no tap.
    */
-  const starts = (gesture: Slopped, started: boolean, client: Point) => {
-    if (!started && gesture.went !== true && !beyond(gesture.press, client, gesture.slop)) {
-      return false;
-    }
-    // A gesture that moved is no long press and no tap.
-    clearLongPress();
-    press = undefined;
-    return true;
-  };
+  /**
+   * Whether a gesture has started: it moved beyond its slop, at this move or an earlier one.
+   * `onPointerMove` made such a gesture no long press and no tap as the move came.
+   */
+  const starts = (gesture: Slopped, started: boolean, client: Point) =>
+    started || gesture.went === true || beyond(gesture.press, client, gesture.slop);
   /** One pointer move, as the frame that takes the moves handles it. */
   const handleMove = (event: PointerEvent) => {
     const client = { x: event.clientX, y: event.clientY };
@@ -1892,8 +1879,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       try {
         handleMove(move);
       } catch (error) {
-        // A move that fails is reported as an uncaught error after the event or call that took
-        // it, such as a release, which still ends its gesture.
+        // A move that fails, half done, ends its gesture without its result, as a cancel does,
+        // and is reported as an uncaught error after the event or call that took it, which still
+        // runs.
+        cancelGesture();
         setTimeout(() => {
           throw error;
         });
