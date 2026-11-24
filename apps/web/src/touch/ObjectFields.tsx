@@ -171,9 +171,18 @@ export function TextArea<Version>({
 }
 
 /**
+ * The whole number that a text holds, or nothing for any other text: an empty one, a fraction such
+ * as 1.9, or the exponent that a number field takes, such as 1e2, which no count of rows means.
+ */
+export function wholeNumberOf(text: string): number | undefined {
+  const trimmed = text.trim();
+  return /^[-+]?\d+$/.test(trimmed) ? Number(trimmed) : undefined;
+}
+
+/**
  * A whole number within limits, such as a legend's rows per column: Enter or leaving the field
- * applies it when it changed, kept within the limits; a text that is no number, or one that keeps
- * the value, shows the stored value again.
+ * applies it when it changed, kept within the limits; a text that is no whole number, or one that
+ * keeps the value, shows the stored value again.
  */
 export function NumberInput<Version>({
   label,
@@ -199,8 +208,8 @@ export function NumberInput<Version>({
     String(value),
     version,
     (text, typedAt) => {
-      const typed = Number.parseInt(text, 10);
-      const kept = Number.isFinite(typed) ? Math.min(max, Math.max(min, typed)) : value;
+      const typed = wholeNumberOf(text);
+      const kept = typed === undefined ? value : Math.min(max, Math.max(min, typed));
       if (kept === value) {
         refused.current = true;
       } else {
