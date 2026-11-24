@@ -172,6 +172,21 @@ describe('the pointer moves of a drag (E1)', () => {
     expect(changes).toHaveLength(1);
   });
 
+  it('handles the waiting moves before a wheel zooms, at the view they were made in', () => {
+    const { diagram } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 590, 80);
+    // To the host, which takes a wheel on its way down to d3's zoom on the SVG element; d3's
+    // own handling needs SVG geometry that happy-dom does not have.
+    diagram.svg.parentElement?.dispatchEvent(
+      new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -100, clientX: 590 }),
+    );
+    // The move was handled at the scale of 1, before the wheel changed it.
+    expect(boundsOf(diagram, 'r2')).toEqual(at(530, 60, 120, 55));
+    fire(diagram, 'pointercancel', 590, 80);
+  });
+
   it('takes a move beyond the slop that a frame took together with one back, as a drag', () => {
     const { diagram, changes } = mount();
     diagram.select(['r2']);

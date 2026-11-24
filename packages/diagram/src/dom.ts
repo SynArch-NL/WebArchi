@@ -1856,9 +1856,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   /**
    * The pointer moves not handled yet, the last one of each pointer (performance plan, E1): a
    * pointer reports more moves than the screen shows frames, so the moves are taken together and
-   * handled once per frame. Every other event of the pointer and the keys, and every call of the
-   * host that changes the diagram, handles them first, so that a release ends a gesture where its
-   * last move took it. The work of a frame is timed in the
+   * handled once per frame. Every other event of the pointer, the wheel, and the keys, and every
+   * call of the host that changes the diagram, handles them first, so that a release ends a
+   * gesture where its last move took it, and a zoom comes after the moves made before it. The work of a frame is timed in the
    * browser's performance timeline (`MOVES_MEASURE`).
    */
   const waitingMoves = new Map<number, PointerEvent>();
@@ -2281,6 +2281,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   svg.addEventListener('lostpointercapture', onLostCapture);
   host.addEventListener('keydown', onKeyDown);
   host.addEventListener('keyup', onKeyUp);
+  // A wheel zooms or pans at once (d3's zoom, on the SVG element): the moves before it are
+  // handled first, at the view they were made in. Taken on the way down, before d3 takes it.
+  host.addEventListener('wheel', handleMoves, { capture: true, passive: true });
 
   const fit = () => {
     setViewport(fitViewport(sceneExtent(scene), host.clientWidth, host.clientHeight));
@@ -2464,6 +2467,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       svg.removeEventListener('lostpointercapture', onLostCapture);
       host.removeEventListener('keydown', onKeyDown);
       host.removeEventListener('keyup', onKeyUp);
+      host.removeEventListener('wheel', handleMoves, { capture: true });
       svg.remove();
     },
   };
