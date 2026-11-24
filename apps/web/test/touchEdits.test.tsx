@@ -122,7 +122,16 @@ describe("the touch shell's edits", () => {
     // Above and left of every figure: the background.
     rightClick(svg, { clientX: 1, clientY: 1 });
     const menu = await screen.findByRole('menu', { name: 'The view' });
-    expect(itemsOf(menu)).toEqual(['Add…', 'Select Several', 'Select All', 'Fit']);
+    expect(itemsOf(menu)).toEqual([
+      'Add…',
+      'Select Several',
+      'Select All',
+      'Fit',
+      'View Properties',
+      'Export View As SVG',
+      'Export View As PNG (100%)',
+      'Export View As PNG (200%)',
+    ]);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add…' }));
     const picker = await screen.findByRole('dialog', { name: 'Add to View' });
     // Without a name, the types to create come first.
@@ -141,7 +150,15 @@ describe("the touch shell's edits", () => {
     const svg = await showLayered();
     rightClick(svg, { clientX: 1, clientY: 1 });
     const menu = await screen.findByRole('menu', { name: 'The view' });
-    expect(itemsOf(menu)).toEqual(['Select All', 'Fit']);
+    // A reader reads the view's properties and exports it.
+    expect(itemsOf(menu)).toEqual([
+      'Select All',
+      'Fit',
+      'View Properties',
+      'Export View As SVG',
+      'Export View As PNG (100%)',
+      'Export View As PNG (200%)',
+    ]);
     fireEvent.keyDown(menu, { key: 'Escape' });
     rightClick(svg, onFigure(svg, 'Client'));
     const own = await screen.findByRole('menu', { name: 'Client' });

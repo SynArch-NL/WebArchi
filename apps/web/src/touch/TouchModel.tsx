@@ -31,6 +31,7 @@ import { TouchBar } from './TouchBar.tsx';
 import { HistoryButtons, UndoOffer } from './TouchHistory.tsx';
 import { ModelSearch } from './ModelSearch.tsx';
 import type { ModelObject } from './ObjectDetails.tsx';
+import { NewView, type NewViewChoice } from './NewView.tsx';
 import { ObjectSheet } from './ObjectSheet.tsx';
 import { TouchView } from './TouchView.tsx';
 import { ViewPicker } from './ViewPicker.tsx';
@@ -92,27 +93,71 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     },
     [modelId, viewId],
   );
+  const runEdit = editing.run;
+  /** The viewpoints that new ArchiMate views get once they are stored, by their IDs. */
+  const newViewpoints = useRef(new Map<string, string>());
+  const [newViewOpen, setNewViewOpen] = useState(false);
   /** What is being created, by the ID of the new object, for its sheet once it is stored. */
   const created = useRef(new Map<string, Omit<ModelObject, 'id'>>());
   const create = useCreate({
     profiles,
-    onCreated: useCallback((stored: Expected) => {
-      if (stored.target.kind === 'model') {
-        return;
-      }
-      const { id } = stored.target;
-      const shown = created.current.get(id);
-      created.current.delete(id);
-      if (shown !== undefined) {
-        setObject({ ...shown, id });
-      }
-    }, []),
+    onCreated: useCallback(
+      (stored: Expected) => {
+        if (stored.target.kind === 'model') {
+          return;
+        }
+        const { id } = stored.target;
+        const shown = created.current.get(id);
+        created.current.delete(id);
+        if (shown !== undefined) {
+          setObject({ ...shown, id });
+        }
+        // A new ArchiMate view gets its viewpoint at the version that its creation answered.
+        const viewpoint = newViewpoints.current.get(id);
+        newViewpoints.current.delete(id);
+        if (viewpoint !== undefined && stored.target.kind === 'view') {
+          void runEdit(t('editing.labels.setViewpoint'), {
+            type: 'setViewpoint',
+            target: { kind: 'view', id },
+            viewpoint,
+            expected: stored.expected,
+          });
+        }
+      },
+      [runEdit, t],
+    ),
     // Browse shows the new object in its folder, and its sheet opens.
     reveal: useCallback(() => undefined, []),
-    // The touch shell creates no views here (T6).
-    openView: useCallback(() => undefined, []),
+    // A new view opens, also when its creation is redone (#174).
+    openView: useCallback(
+      (view: { readonly id: string }) => {
+        setPicking(false);
+        setNewViewOpen(false);
+        navigate({ screen: 'workbench', modelId, viewId: view.id });
+      },
+      [modelId],
+    ),
     closeViews: viewsGone,
   });
+  const createView = (choice: NewViewChoice) => {
+    // In the model's folder of views, as the classic shell's New ▸ there creates.
+    const folder = tree.data?.items.find(
+      (item) => item.kind === 'folder' && item.folderType === 'diagrams',
+    );
+    if (folder === undefined) {
+      editing.notice(t('touch.views.notCreated'));
+      return;
+    }
+    const id = create(
+      choice.viewType === 'SketchModel' ? 'new:view:SketchModel' : 'new:view:ArchimateDiagramModel',
+      { id: folder.id, path: [] },
+      choice.name,
+    );
+    if (id !== undefined && choice.viewpoint !== '') {
+      newViewpoints.current.set(id, choice.viewpoint);
+    }
+    setNewViewOpen(false);
+  };
   const createIn = (what: NewId, folder: CreateIn, shown: Omit<ModelObject, 'id'>, name = '') => {
     const id = create(what, folder, name);
     if (id !== undefined) {
@@ -331,6 +376,10 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           setObject({ id: found.id, kind: found.kind, type: found.type, label: found.name });
         }}
         onCreate={(entry, typedName) => {
+          // A view's own object needs a view; the picker without one offers none.
+          if (entry.object !== undefined) {
+            return false;
+          }
           // One line, without what XML cannot hold, as a rename in place keeps a name.
           const name = nameText(typedName).trim();
           // A new element goes into the top-level folder of its layer, as in a view.
@@ -381,8 +430,10 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           }
         }}
         onOpenView={(chosen) => {
+          // The sheet, and the search or the view picker under it, give way to the view.
           setObject(undefined);
           setSearching(false);
+          setPicking(false);
           navigate({ screen: 'workbench', modelId, viewId: chosen });
         }}
         onViewsGone={viewsGone}
@@ -390,12 +441,26 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       <ViewPicker
         modelId={modelId}
         open={picking}
+        canEdit={canEdit}
         onClose={() => {
           setPicking(false);
         }}
         onChoose={(chosen) => {
           setPicking(false);
           navigate({ screen: 'workbench', modelId, viewId: chosen });
+        }}
+        onDetails={(view) => {
+          setObject({ id: view.id, kind: 'view', type: view.type, label: view.label });
+        }}
+        onNew={() => {
+          setNewViewOpen(true);
+        }}
+      />
+      <NewView
+        open={newViewOpen}
+        onCreate={createView}
+        onClose={() => {
+          setNewViewOpen(false);
         }}
       />
     </div>

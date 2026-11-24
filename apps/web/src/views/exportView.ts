@@ -5,11 +5,12 @@
 // editor's, without the selection. The images of the view go into the file as data URLs: a PNG is
 // drawn from the SVG, which can load nothing from elsewhere, and an SVG file stands on its own.
 // Copy As Image to Clipboard (ExportAsImageToClipboardAction) puts the PNG at 100% on the
-// browser's clipboard, which a page has only in a secure context.
+// browser's clipboard, which a page has only in a secure context. Both shells export with it
+// (ADR-0020).
 
 import { safeFileName } from '@webarchi/core';
 import { sceneImageHrefs, sceneSvgDocument, type Scene } from '@webarchi/notation';
-import { download } from '../../download.ts';
+import { download } from '../download.ts';
 
 /** The scales of the PNG export: Archi's export offers 25% to 500%; these are the useful ones. */
 export const PNG_SCALES = [1, 2] as const;

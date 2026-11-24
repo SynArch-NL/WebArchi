@@ -29,6 +29,7 @@ import {
   type DiagramPress,
   type TouchOptions,
 } from '@webarchi/diagram';
+import { defaultName } from '@webarchi/core';
 import type { Point } from '@webarchi/notation';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -40,6 +41,8 @@ import { isTextField, useEditing } from '../editing/EditingContext.tsx';
 import { menuProfiles } from '../model/profiles.ts';
 import { navigate } from '../routing.ts';
 import { ArmDialog } from '../views/ArmDialog.tsx';
+import { findComponent } from '../views/componentEdits.ts';
+import { exportPng, exportSvg, PNG_SCALES } from '../views/exportView.ts';
 import { useConnectionEdits, type ConnectionEdits } from '../views/connectionEdits.ts';
 import { storedGrid } from '../views/grid.ts';
 import { LabelEditor } from '../views/LabelEditor.tsx';
@@ -245,6 +248,27 @@ export function TouchView({
   };
   const editLabel = useRef(startLabelEdit);
   editLabel.current = startLabelEdit;
+  /** The view that a view reference refers to, or nothing for another component (#174). */
+  const referencedView = (id: string): string | undefined => {
+    const read = content.data?.view;
+    const component = read === undefined ? undefined : findComponent(read, id);
+    const referenced = component?.referencedModel;
+    return component?.eClass === 'DiagramModelReference' && typeof referenced === 'string'
+      ? referenced
+      : undefined;
+  };
+  /** A double tap opens a view reference's view, and renames anything else in place. */
+  const openTarget = useRef((id: string) => {
+    editLabel.current(id);
+  });
+  openTarget.current = (id) => {
+    const referenced = referencedView(id);
+    if (referenced === undefined) {
+      editLabel.current(id);
+    } else {
+      navigate({ screen: 'workbench', modelId, viewId: referenced });
+    }
+  };
 
   const edits = useViewEdits({
     modelId,
@@ -298,9 +322,9 @@ export function TouchView({
             editLabel.current(target.id);
           },
           // A double click elsewhere on an object renames it too (§2.3); a view reference opens
-          // with #174.
+          // its view, as the classic shell's double click does (#174).
           onOpen: (target) => {
-            editLabel.current(target.id);
+            openTarget.current(target.id);
           },
           onOpenBackground: (press) => {
             openPicker.current(press);
@@ -507,7 +531,8 @@ export function TouchView({
     if (press.target === undefined) {
       openPicker.current(press);
     } else {
-      startLabelEdit(press.target.id);
+      // A view reference opens its view; anything else is renamed in place (#174).
+      openTarget.current(press.target.id);
     }
   };
 
@@ -575,9 +600,21 @@ export function TouchView({
     oneConnection?.text ??
     '';
 
+  /** The view that the one selected object refers to, when it is a view reference. */
+  const selectedReference = useMemo(
+    () => (oneObject === undefined ? undefined : referencedView(oneObject.id)),
+    // The view's read and the selection decide; `referencedView` reads the read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [oneObject?.id, content.data],
+  );
+
   /** The entries of the selection's menu, in the order of use (§2.5). */
   const selectionEntries = (pressed = false): MenuEntry[] => {
     const entries: MenuEntry[] = [];
+    // A view reference opens its view, first (#174).
+    if (selectedReference !== undefined) {
+      entries.push({ id: 'openReference', label: t('touch.edit.openReference') });
+    }
     if (canEdit && oneObject !== undefined) {
       entries.push({ id: 'rename', label: t('touch.edit.rename') });
     }
@@ -627,6 +664,13 @@ export function TouchView({
       : []),
     { id: 'selectAll', label: t('touch.edit.selectAll') },
     { id: 'fit', label: t('touch.edit.fit'), separated: true },
+    // The view's own (§2.5, #174): its properties, and Export View As Image.
+    { id: 'viewProperties', label: t('touch.edit.viewProperties'), separated: true },
+    { id: 'exportSvg', label: t('touch.edit.exportSvg') },
+    ...PNG_SCALES.map((scale) => ({
+      id: `exportPng${String(scale)}`,
+      label: t('touch.edit.exportPng', { percent: scale * 100 }),
+    })),
   ];
   /** The actions of the action bar: the first of the menu (§2.5). */
   const barEntries = (): MenuEntry[] =>
@@ -635,7 +679,10 @@ export function TouchView({
         ? [{ id: 'deleteFromView', label: t('touch.edit.deleteFromView') }]
         : []
       : selectionEntries()
-          .filter((entry) => entry.id === 'rename' || entry.id === 'details')
+          .filter(
+            (entry) =>
+              entry.id === 'openReference' || entry.id === 'rename' || entry.id === 'details',
+          )
           .map(({ id, label }) => ({ id, label }));
 
   const act = (id: string, client?: { x: number; y: number }) => {
@@ -643,7 +690,38 @@ export function TouchView({
     if (engine === undefined) {
       return;
     }
+    const viewName =
+      typeof content.data?.view.name === 'string' && content.data.view.name !== ''
+        ? content.data.view.name
+        : defaultName(content.data?.view.eClass ?? 'ArchimateDiagramModel');
+    /** An export that fails says so, as the classic shell's does. */
+    const exported = (made: Promise<void>) => {
+      made.catch((error: unknown) => {
+        editing.notice(
+          t('views.exportFailed', {
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      });
+    };
+    if (id.startsWith('exportPng')) {
+      exported(exportPng(engine.scene(), viewName, Number(id.slice('exportPng'.length))));
+      return;
+    }
     switch (id) {
+      case 'openReference':
+        if (selectedReference !== undefined) {
+          navigate({ screen: 'workbench', modelId, viewId: selectedReference });
+        }
+        return;
+      case 'viewProperties':
+        // Nothing selected, the details sheet shows the view.
+        select.current([]);
+        act('details');
+        return;
+      case 'exportSvg':
+        exported(exportSvg(engine.scene(), viewName));
+        return;
       case 'add':
         if (client === undefined) {
           pickHere();
@@ -920,6 +998,7 @@ export function TouchView({
           viewpoint={viewpoint}
           profiles={profiles}
           inView={inView}
+          viewId={viewId}
           onClose={() => {
             setPicking(undefined);
             connect.closePicker();
@@ -927,7 +1006,10 @@ export function TouchView({
           }}
           onAdd={(item, withConnections) => {
             if (connect.picking !== undefined) {
-              connect.chooseExisting(item);
+              // The targets of a connection are elements; the picker offers no views then.
+              if (item.kind !== 'view') {
+                connect.chooseExisting(item);
+              }
               return;
             }
             const place = picking;
@@ -952,12 +1034,19 @@ export function TouchView({
               return false;
             }
             const asked = edits.createAt(
-              {
-                kind: 'element',
-                elementType: entry.elementType,
-                ...(entry.profile === undefined ? {} : { profile: entry.profile }),
-                ...(name === '' ? {} : { name }),
-              },
+              // A view's own object takes no typed name; a note or a group is named in place.
+              entry.object !== undefined
+                ? {
+                    kind: 'object',
+                    eClass: entry.object.eClass,
+                    ...(entry.object.legend === true ? { legend: true } : {}),
+                  }
+                : {
+                    kind: 'element',
+                    elementType: entry.elementType,
+                    ...(entry.profile === undefined ? {} : { profile: entry.profile }),
+                    ...(name === '' ? {} : { name }),
+                  },
               {
                 containerId: place.containerId,
                 bounds: {

@@ -3,9 +3,10 @@
 // most, with a field that finds them by name as one types, and the views opened last in this
 // browser first. When the model has more views than that, the list says so, and the field asks
 // the app-api for the views with the name typed, as many again at most: a view is found by a name
-// that narrows the views before it to that many. A way past them is #183. On a phone it covers the
-// screen; on a wide screen it is a panel. Creating, renaming, duplicating, and deleting
-// views follow in T6.
+// that narrows the views before it to that many. A way past them is #183. `New View` creates a view
+// (`NewView.tsx`), and a view's `⋯` shows its sheet, which renames, duplicates, deletes, and edits
+// its properties (`ObjectSheet.tsx`, #174). On a phone it covers the screen; on a wide screen it
+// is a panel.
 
 import { useMemo, useState } from 'react';
 import { Dialog, Heading, Input, Modal, ModalOverlay, SearchField } from 'react-aria-components';
@@ -28,13 +29,21 @@ const VIEW_KINDS = ['view'] as const;
 export function ViewPicker({
   modelId,
   open,
+  canEdit,
   onClose,
   onChoose,
+  onDetails,
+  onNew,
 }: {
   modelId: string;
   open: boolean;
+  canEdit: boolean;
   onClose: () => void;
   onChoose: (viewId: string) => void;
+  /** Shows the sheet of a view, over the picker. */
+  onDetails: (view: { readonly id: string; readonly label: string; readonly type: string }) => void;
+  /** Asks for a new view. */
+  onNew: () => void;
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
@@ -55,7 +64,7 @@ export function ViewPicker({
       : [];
 
   const row = (view: ViewItem) => (
-    <li key={view.id}>
+    <li key={view.id} className={cls('pickRow')}>
       <button
         type="button"
         className={cls('row')}
@@ -66,6 +75,16 @@ export function ViewPicker({
       >
         <ClassIcon type={view.type} className={cls('listIcon')} />
         <span className={cls('rowText')}>{view.label}</span>
+      </button>
+      <button
+        type="button"
+        className={cls('barButton')}
+        aria-label={t('touch.views.details', { name: view.label })}
+        onClick={() => {
+          onDetails(view);
+        }}
+      >
+        <span aria-hidden="true">⋯</span>
       </button>
     </li>
   );
@@ -107,6 +126,13 @@ export function ViewPicker({
               >
                 <Input className={cls('searchInput')} placeholder={t('touch.views.search')} />
               </SearchField>
+              {canEdit ? (
+                <div className={cls('objectActions')}>
+                  <button type="button" className={cls('action', 'segmentAside')} onClick={onNew}>
+                    {t('touch.views.new')}
+                  </button>
+                </div>
+              ) : null}
               <div className={cls('pickerBody')}>
                 {search.isPending ? (
                   <p role="status" className={cls('muted')}>

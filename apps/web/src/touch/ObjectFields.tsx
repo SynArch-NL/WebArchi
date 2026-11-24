@@ -8,7 +8,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { nameText, xmlText } from '@webarchi/editing';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../icons.tsx';
@@ -166,6 +166,92 @@ export function TextArea<Version>({
           onBlur={leave}
         />
       )}
+    </Field>
+  );
+}
+
+/**
+ * The whole number that a text holds, or nothing for any other text: an empty one, a fraction such
+ * as 1.9, or the exponent that a number field takes, such as 1e2, which no count of rows means.
+ */
+export function wholeNumberOf(text: string): number | undefined {
+  const trimmed = text.trim();
+  return /^[-+]?\d+$/.test(trimmed) ? Number(trimmed) : undefined;
+}
+
+/**
+ * A whole number within limits, such as a legend's rows per column: Enter or leaving the field
+ * applies it when it changed, kept within the limits; a text that is no whole number, or one that
+ * keeps the value, shows the stored value again.
+ */
+export function NumberInput<Version>({
+  label,
+  value,
+  min,
+  max,
+  version,
+  readOnly = false,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  version: Version;
+  readOnly?: boolean;
+  onCommit: (value: number, version: Version) => void;
+}) {
+  const id = useId();
+  // A text that the commit took and that changes nothing: the field shows the value again.
+  const refused = useRef(false);
+  const { draft, change, commit, leave, reset } = useDraft(
+    String(value),
+    version,
+    (text, typedAt) => {
+      const typed = wholeNumberOf(text);
+      const kept = typed === undefined ? value : Math.min(max, Math.max(min, typed));
+      if (kept === value) {
+        refused.current = true;
+      } else {
+        onCommit(kept, typedAt);
+      }
+    },
+  );
+  /** Ends a typing; a text that changes nothing shows the stored value again. */
+  const settle = (end: () => void) => {
+    end();
+    if (refused.current) {
+      refused.current = false;
+      reset();
+    }
+  };
+  return (
+    <Field label={label} htmlFor={id}>
+      <input
+        id={id}
+        className={cls('input')}
+        type="number"
+        // A keypad of digits alone has no minus, which a number below zero needs.
+        inputMode={min < 0 ? 'text' : 'numeric'}
+        min={min}
+        max={max}
+        step={1}
+        value={draft}
+        readOnly={readOnly}
+        enterKeyHint="done"
+        onChange={(event) => {
+          change(event.currentTarget.value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            settle(commit);
+          }
+        }}
+        onBlur={() => {
+          settle(leave);
+        }}
+      />
     </Field>
   );
 }

@@ -41,7 +41,7 @@ test.describe('in the touch shell', () => {
     await page.goto(`/#/models/${DEMO_MODEL}`);
     const picker = page.getByRole('dialog', { name: 'Views' });
     await expect(picker).toBeVisible();
-    await picker.getByRole('button', { name: 'Layered View' }).tap();
+    await picker.getByRole('button', { name: 'Layered View', exact: true }).tap();
     const client = figure(page, LAYERED, 'Client');
     await expect(client).toBeVisible();
     await expect(

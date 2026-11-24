@@ -23,8 +23,8 @@ import {
   type PreviewScope,
 } from '../../model/labelPreview.ts';
 import { folderLabelExpressionEdit, useEditSelection } from '../../model/propertyEdits.ts';
+import type { FormatSelection } from '../../views/componentEdits.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
-import type { FormatSelection } from './formatSections.tsx';
 import styles from './PropertiesPanel.module.css';
 import { Field } from './sections.tsx';
 

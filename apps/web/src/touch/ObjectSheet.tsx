@@ -19,13 +19,12 @@ import { useTranslation } from 'react-i18next';
 import { conceptQuery, folderQuery, useModel, viewQuery } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
 import { conceptTitle } from '../model/titles.ts';
-import { useRenameSelection } from '../model/propertyEdits.ts';
 import { canDelete, canDuplicate, useDelete, useDuplicate } from '../model/removeAndDuplicate.tsx';
 import { canMove } from '../model/treeMove.ts';
 import { useGenerateView } from '../views/generateView.tsx';
 import { cls } from './classes.ts';
 import { ConceptDetails, FolderDetails, ModelDetails, type ModelObject } from './ObjectDetails.tsx';
-import { TextInput } from './ObjectFields.tsx';
+import { ViewDetails } from './ViewDetails.tsx';
 import { MoveTo } from './MoveTo.tsx';
 
 /**
@@ -330,51 +329,6 @@ function Details({
         />
       );
     case 'view':
-      return <ViewName modelId={modelId} viewId={object.id} type={object.type} canEdit={canEdit} />;
+      return <ViewDetails modelId={modelId} viewId={object.id} canEdit={canEdit} />;
   }
-}
-
-/** A view's name, which renames it; the view's other properties come with T6. */
-function ViewName({
-  modelId,
-  viewId,
-  type,
-  canEdit,
-}: {
-  modelId: string;
-  viewId: string;
-  type: string;
-  canEdit: boolean;
-}) {
-  const { t } = useTranslation();
-  const content = useQuery(viewQuery(modelId, viewId));
-  const rename = useRenameSelection({
-    modelId,
-    selection: [{ id: viewId, kind: 'view', type, label: '' }],
-    canEdit,
-  });
-  if (content.isError) {
-    return (
-      <p role="alert" className={cls('error')}>
-        {t('touch.details.failed', { message: content.error.message })}
-      </p>
-    );
-  }
-  if (!content.isSuccess) {
-    return (
-      <p role="status" className={cls('muted')}>
-        {t('touch.details.loading')}
-      </p>
-    );
-  }
-  const name = content.data.view.name;
-  return (
-    <TextInput
-      label={t('touch.fields.name')}
-      value={typeof name === 'string' ? name : ''}
-      version={content.data.version}
-      readOnly={!canEdit}
-      onCommit={rename}
-    />
-  );
 }
