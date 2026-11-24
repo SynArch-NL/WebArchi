@@ -15,7 +15,9 @@
 //   release and the next press; every press is where the object was dropped last, as a user aims;
 //   the result names the jumps (a change of place outside a drag) and the end;
 // - S3: one drag each of four different objects, 150 ms apart;
-// - S4: 240 synthetic pointer moves over a pressed object, each timed;
+// - S4: 240 synthetic pointer moves over a pressed object, each with its frame: the engine takes
+//   the moves of a frame together (performance plan, E1), so a move's work is the engine's in the
+//   frame (`webarchi:moves` in the performance timeline) and the style and layout after it;
 // - S5: one drag in the view of 500 objects, and S4 on it.
 // Options: MEASURE_EXTRA_COPIES imports that many more copies of Archisurance first, to bring the
 // dataset near the size of an installation; MEASURE_DELAY_MS holds every call of the app-api that
@@ -334,12 +336,13 @@ function record(scenario: string, result: unknown): void {
 }
 
 /**
- * Synthetic pointer moves over a pressed object, each timed with the style and layout the browser
+ * Synthetic pointer moves over a pressed object, each in a frame of its own: the engine's work in
+ * the frame, which takes the move (performance plan, E1), with the style and layout the browser
  * does before it paints; the gesture is cancelled, so nothing is stored.
  */
 async function moveCost(page: Page, viewId: string, id: string) {
   return page.evaluate(
-    ({ view, object }) => {
+    async ({ view, object, measure }) => {
       const svg = document.querySelector(`[data-view="${view}"] > svg`);
       const node = svg?.querySelector(`g[data-id="${object}"]`);
       if (!(svg instanceof SVGSVGElement) || !(node instanceof SVGGraphicsElement)) {
@@ -360,31 +363,61 @@ async function moveCost(page: Page, viewId: string, id: string) {
           pointerType: 'mouse',
           isPrimary: true,
         });
+      // The engine's frame comes first, as it asked for its frame at the move: this one follows it.
+      const nextFrame = () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
       svg.dispatchEvent(event('pointerdown', x, y));
       const handler: number[] = [];
+      const frame: number[] = [];
       const layout: number[] = [];
+      const work: number[] = [];
       for (let step = 1; step <= 240; step++) {
+        performance.clearMeasures(measure);
         const started = performance.now();
         svg.dispatchEvent(event('pointermove', x + step, y + (step % 24)));
-        const handled = performance.now();
+        handler.push(performance.now() - started);
+        await nextFrame();
+        const timed = performance.getEntriesByName(measure).at(-1);
+        if (timed === undefined) {
+          throw new Error(`the engine did not time the frame of move ${String(step)} (${measure})`);
+        }
+        const engine = timed.duration;
+        const before = performance.now();
         svg.getBoundingClientRect();
         node.getBBox();
-        const laid = performance.now();
-        handler.push(handled - started);
-        layout.push(laid - handled);
+        const laid = performance.now() - before;
+        frame.push(engine);
+        layout.push(laid);
+        work.push(engine + laid);
       }
       svg.dispatchEvent(event('pointercancel', x, y));
       const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
       const at = (values: number[], quantile: number) =>
         Math.round((sorted(values)[Math.floor(values.length * quantile)] ?? 0) * 100) / 100;
+      const quantiles = (values: number[]) => ({
+        p50: at(values, 0.5),
+        p95: at(values, 0.95),
+        max: at(values, 0.999),
+      });
       return {
         objects: svg.querySelectorAll(':scope > g > g:first-child > g').length,
         connections: svg.querySelectorAll(':scope > g > g:nth-child(2) > *').length,
-        handlerMs: { p50: at(handler, 0.5), p95: at(handler, 0.95), max: at(handler, 0.999) },
-        layoutMs: { p50: at(layout, 0.5), p95: at(layout, 0.95) },
+        // The move's handler, which only takes the move for the frame.
+        handlerMs: quantiles(handler),
+        // The engine's work in the frame: the scene, and the update of the nodes.
+        frameMs: quantiles(frame),
+        // The style and layout that the browser does after it, before it paints.
+        layoutMs: quantiles(layout),
+        // The two together: what a move costs, wherever it runs (the budget of §9).
+        workMs: quantiles(work),
       };
     },
-    { view: viewId, object: id },
+    // MOVES_MEASURE of @webarchi/diagram, which this package does not depend on.
+    { view: viewId, object: id, measure: 'webarchi:moves' },
   );
 }
 

@@ -994,17 +994,105 @@ export function connectionLayerOrder(view: ViewInput): Map<string, number> {
   return order;
 }
 
+/** Whether the view draws a connection: not hidden, with a route of two points or more. */
+const isDrawn = (connection: SceneConnection) =>
+  !connection.hidden && connection.points.length >= 2;
+
+/** Whether two routes are the same points. */
+const samePoints = (a: readonly Point[], b: readonly Point[]) =>
+  a === b ||
+  (a.length === b.length &&
+    a.every((point, index) => {
+      const other = b[index];
+      return other?.x === point.x && other.y === point.y;
+    }));
+
+/** The box around a route, to tell whether two routes can cross at all. */
+interface Box {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+function boxOf(points: readonly Point[]): Box {
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const point of points) {
+    left = Math.min(left, point.x);
+    top = Math.min(top, point.y);
+    right = Math.max(right, point.x);
+    bottom = Math.max(bottom, point.y);
+  }
+  return { left, top, right, bottom };
+}
+
+/** A pixel more on every side, for the rounding of a crossing to whole pixels. */
+const meets = (a: Box, b: Box) =>
+  a.left <= b.right + 1 && b.left <= a.right + 1 && a.top <= b.bottom + 1 && b.top <= a.bottom + 1;
+
 /**
  * The lines that the connections draw along their routes, with curves and with jumps over the
  * other connections the view draws. A connection whose line stays the same stays the same object.
+ *
+ * With `previous`, the connections before a change whose lines were drawn: only the lines that the
+ * change can alter are worked out again (performance plan, E3). Those are the lines of the
+ * connections whose routes changed, came, or went, and of those whose routes meet the box of such
+ * a route before or after the change; a jump lies where two routes cross, so no other line can
+ * gain or lose one. The result is the same as without `previous`.
  */
-export function drawnLines(connections: readonly SceneConnection[]): SceneConnection[] {
-  const drawn = connections.filter(
-    (connection) => !connection.hidden && connection.points.length >= 2,
-  );
+export function drawnLines(
+  connections: readonly SceneConnection[],
+  previous?: readonly SceneConnection[],
+): SceneConnection[] {
+  const drawn = connections.filter(isDrawn);
+  let redrawn: ((connection: SceneConnection) => boolean) | undefined;
+  if (previous !== undefined) {
+    const before = new Map(previous.map((connection) => [connection.id, connection]));
+    const changed = new Set<string>();
+    const regions: Box[] = [];
+    for (const connection of connections) {
+      const earlier = before.get(connection.id);
+      before.delete(connection.id);
+      if (
+        earlier !== undefined &&
+        isDrawn(earlier) === isDrawn(connection) &&
+        samePoints(earlier.points, connection.points)
+      ) {
+        continue;
+      }
+      changed.add(connection.id);
+      for (const route of [earlier, connection]) {
+        if (route !== undefined && isDrawn(route)) {
+          regions.push(boxOf(route.points));
+        }
+      }
+    }
+    // The connections that went.
+    for (const gone of before.values()) {
+      if (isDrawn(gone)) {
+        regions.push(boxOf(gone.points));
+      }
+    }
+    redrawn = (connection) => {
+      if (changed.has(connection.id)) {
+        return true;
+      }
+      if (regions.length === 0) {
+        return false;
+      }
+      const box = boxOf(connection.points);
+      return regions.some((region) => meets(region, box));
+    };
+  }
   return connections.map((connection) => {
     if (connection.hidden || connection.points.length < 2) {
       return connection.line.length === 0 ? connection : { ...connection, line: [] };
+    }
+    if (redrawn !== undefined && !redrawn(connection)) {
+      return connection;
     }
     const line = connectionLine(
       connection.points,
@@ -1251,7 +1339,16 @@ export function resizedObject(scene: Scene, id: string, bounds: Bounds): Scene {
 
 /** The scene with an object and everything nested in it moved, and the connections routed again. */
 export function moveObject(scene: Scene, id: string, dx: number, dy: number): Scene {
-  const moved = new Set([id]);
+  return moveObjects(scene, [id], dx, dy);
+}
+
+/**
+ * The scene with objects, and what is nested in them, moved by the same distance, in one pass:
+ * their connections routed once and the lines drawn once (performance plan, E4). None of the
+ * objects may be nested in another of them, which would move it twice.
+ */
+export function moveObjects(scene: Scene, ids: readonly string[], dx: number, dy: number): Scene {
+  const moved = new Set(ids);
   for (const object of scene.objects) {
     if (object.parentId !== undefined && moved.has(object.parentId)) {
       moved.add(object.id);
@@ -1283,7 +1380,10 @@ export function moveObject(scene: Scene, id: string, dx: number, dy: number): Sc
   return {
     ...scene,
     objects,
-    connections: drawnLines(routeConnections(objects, scene.connections, affected, scene.router)),
+    connections: drawnLines(
+      routeConnections(objects, scene.connections, affected, scene.router),
+      scene.connections,
+    ),
   };
 }
 
@@ -1385,6 +1485,9 @@ export function withBendpoints(
   );
   return {
     ...scene,
-    connections: drawnLines(routeConnections(scene.objects, connections, affected, scene.router)),
+    connections: drawnLines(
+      routeConnections(scene.objects, connections, affected, scene.router),
+      scene.connections,
+    ),
   };
 }

@@ -8,6 +8,7 @@ import {
   hiddenConnections,
   midpoint,
   moveObject,
+  moveObjects,
   resizedObject,
   routeConnections,
   type Bounds,
@@ -489,13 +490,12 @@ export function limitedMove(
   return { dx: limitedX, dy: limitedY };
 }
 
-/** The scene with the selected objects, and what is nested in them, moved by whole pixels. */
+/**
+ * The scene with the selected objects, and what is nested in them, moved by whole pixels, in one
+ * pass (performance plan, E4).
+ */
 export function moveSelection(scene: Scene, ids: readonly string[], dx: number, dy: number): Scene {
-  let result = scene;
-  for (const id of topLevelIds(scene, ids)) {
-    result = moveObject(result, id, Math.round(dx), Math.round(dy));
-  }
-  return result;
+  return moveObjects(scene, topLevelIds(scene, ids), Math.round(dx), Math.round(dy));
 }
 
 /** The bounds after dragging a handle by (dx, dy), no smaller than MIN_SIZE. */
@@ -546,9 +546,13 @@ export function resizeObject(scene: Scene, id: string, bounds: Bounds): Scene {
   // The figure and label are drawn again for the new size.
   let result: Scene = resizedObject(scene, id, bounds);
   if (shiftX > 0 || shiftY > 0) {
-    for (const child of children) {
-      result = moveObject(result, child.id, shiftX, shiftY);
-    }
+    // In one pass, as a drag moves a selection (performance plan, E4).
+    result = moveObjects(
+      result,
+      children.map((child) => child.id),
+      shiftX,
+      shiftY,
+    );
   }
   const affected = new Set<string>();
   for (const connection of result.connections) {
@@ -570,8 +574,10 @@ export function resizeObject(scene: Scene, id: string, bounds: Bounds): Scene {
   }
   return {
     ...result,
+    // The lines before this routing are those of `result`, drawn for the places it holds.
     connections: drawnLines(
       routeConnections(result.objects, result.connections, affected, result.router),
+      result.connections,
     ),
   };
 }
@@ -858,7 +864,10 @@ export function reparentObjects(
   return {
     ...scene,
     objects,
-    connections: drawnLines(routeConnections(objects, connections, affected, scene.router)),
+    connections: drawnLines(
+      routeConnections(objects, connections, affected, scene.router),
+      scene.connections,
+    ),
   };
 }
 

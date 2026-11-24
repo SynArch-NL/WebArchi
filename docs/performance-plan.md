@@ -253,6 +253,8 @@ Acceptance: after a move the nodes of the other objects are the same nodes (a GU
 
 ### 4.6 Phase E: the engine during a drag
 
+Built with issue #74 (E1 to E5, 2026-11-24; its measurement in [measurements/performance-phase-e.md](measurements/performance-phase-e.md)): a pointer move in the view of 500 objects costs 1.5 ms at the 95th percentile, against 10.3 ms before.
+
 | # | Workset |
 | --- | --- |
 | E1 | One update per frame: pointer moves are taken together, and the last one is handled before a release. With it, the timing of that frame's work in the browser's performance timeline (the engine's part of D6), which the acceptance below measures |

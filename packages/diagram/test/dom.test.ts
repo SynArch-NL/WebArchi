@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   APPROXIMATE_MEASURE,
@@ -84,7 +84,16 @@ const scene = buildScene(
 );
 
 let mounted: Diagram | undefined;
+// A frame comes at once here, so that every pointer move is handled as it is sent; the moves taken
+// together per frame have tests of their own (frames.test.ts).
+beforeEach(() => {
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => {
+    run(performance.now());
+    return 0;
+  });
+});
 afterEach(() => {
+  vi.unstubAllGlobals();
   mounted?.destroy();
   mounted = undefined;
 });

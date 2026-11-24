@@ -388,6 +388,29 @@ const CLICK_TOLERANCE = 3;
 const GUIDE_THRESHOLD = 5;
 /** How long the arrow keys rest before their moves are one change. */
 export const NUDGE_REST_MS = 400;
+/** What a drag works out once: the objects it moves with what is nested in them, and the rest. */
+interface DragFixed {
+  readonly moving: ReadonlySet<string>;
+  readonly parents: ReadonlyMap<string, string | undefined>;
+  /** The bounds of the objects that do not move, for the guides. */
+  readonly others: readonly Bounds[];
+}
+
+/**
+ * A gesture that starts once the pointer moved beyond its slop from its press: `went` notes a move
+ * beyond it, also one that a frame took together with later moves (E1).
+ */
+interface Slopped {
+  readonly press: Point;
+  readonly slop: number;
+  went?: boolean;
+}
+
+/**
+ * The name of the engine's work for the pointer moves of one frame in the browser's performance
+ * timeline, which the measurement of a drag reads (`pnpm measure:drag`); the last one is kept.
+ */
+export const MOVES_MEASURE = 'webarchi:moves';
 /** How far the grid reaches, in model units: beyond any view. */
 const GRID_REACH = 100_000;
 
@@ -503,28 +526,35 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * with `slop`, it starts once the pointer moved that many pixels from its press.
    */
   let drag:
-    | {
+    | (Slopped & {
         readonly ids: readonly string[];
         readonly origin: Point;
         readonly base: Scene;
-        readonly press: Point;
-        readonly slop: number;
         moved: boolean;
-      }
+        /** The move from `base` of the scene that the drag showed last; none before the first. */
+        shown?: { readonly dx: number; readonly dy: number; readonly scene: Scene };
+        /**
+         * While the objects have not moved: of the moves that later ones took the place of before
+         * their frame, the point farthest from the press, which the frame weighs (E1).
+         */
+        passed?: Point | undefined;
+        /** Whether the drag went beyond its slop before the moves of the frame under way. */
+        wentBefore?: boolean;
+        /** What stays the same for the whole drag, worked out at its first move. */
+        fixed?: DragFixed;
+      })
     | undefined;
   /** A resize by a handle, which starts as a drag does. */
   let resize:
-    | {
+    | (Slopped & {
         readonly id: string;
         readonly direction: ResizeDirection;
         readonly origin: Point;
         readonly base: Scene;
         readonly bounds: Bounds;
-        readonly press: Point;
-        readonly slop: number;
         started: boolean;
         changed: boolean;
-      }
+      })
     | undefined;
   /**
    * A connection being drawn: the gesture, where its press began, and whether that press was a
@@ -533,25 +563,21 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let connect: { gesture: Connect; press: Point; released: boolean } | undefined;
   /** A drag of a bendpoint handle: which, where its press began, and the scene it changes. */
   let bend:
-    | {
+    | (Slopped & {
         readonly handle: BendpointHandle;
-        readonly press: Point;
-        readonly slop: number;
         readonly base: Scene;
         readonly original: readonly Bendpoint[];
         moved: boolean;
-      }
+      })
     | undefined;
   /** A drag of an end handle: which end, where its press began, and its feedback. */
   let reconnect:
-    | {
+    | (Slopped & {
         readonly handle: EndHandle;
-        readonly press: Point;
-        readonly slop: number;
         readonly lineReach: number | undefined;
         gesture: Connect;
         moved: boolean;
-      }
+      })
     | undefined;
   /** A marquee under way: where it began, where the pointer is, and the keys held. */
   let marquee: { origin: Point; pointer: Point; modifiers: Modifiers } | undefined;
@@ -616,13 +642,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let shownPlus: { readonly id: string; readonly centre: Point } | undefined;
   /** A press on the connect handle: its gesture, where it began, and whether it moved. */
   let plus:
-    | {
-        readonly press: Point;
-        readonly slop: number;
+    | (Slopped & {
         readonly lineReach: number | undefined;
         gesture: Connect;
         moved: boolean;
-      }
+      })
     | undefined;
   // Without rules, no connection can be drawn.
   const rules: ConnectRules = options.connectRules ?? {
@@ -708,8 +732,26 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       : undefined;
   };
 
+  /**
+   * The marks of each selected object as last drawn: its border and handles, with the offset of
+   * each from the object's place. While the object only moves, they move with it and are not made
+   * again (performance plan, E5); `key` names everything else they are drawn from.
+   */
+  let objectMarks = new Map<
+    string,
+    {
+      readonly key: string;
+      readonly place: Point;
+      readonly nodes: readonly { readonly node: SVGElement; readonly offset: Point }[];
+    }
+  >();
+
+  /** The connect handle as last drawn, kept while it belongs to the same component. */
+  let plusMark: { readonly key: string; readonly node: SVGElement } | undefined;
+
   const showSelection = () => {
-    selectionLayer.replaceChildren();
+    const children: SVGElement[] = [];
+    const marks: typeof objectMarks = new Map();
     const large = touchOptions.largeTargets === true;
     const size = (large ? LARGE_HANDLE : HANDLE) / viewport.k;
     const handle = (x: number, y: number, primary: boolean) =>
@@ -731,29 +773,52 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       const object = scene.objects.find((each) => each.id === id);
       if (object !== undefined) {
         const { x, y, width, height } = object.bounds;
-        selectionLayer.appendChild(
-          createSvgElement(document, {
-            tag: 'rect',
-            attributes: {
-              x,
-              y,
-              width,
-              height,
-              fill: 'none',
-              stroke: '#000000',
-              'stroke-width': 1 / viewport.k,
-              'stroke-dasharray': `${String(3 / viewport.k)} ${String(2 / viewport.k)}`,
-            },
-          }),
-        );
-        if (isResizable(object)) {
+        const resizable = isResizable(object);
+        const key = [primary, width, height, viewport.k, large, resizable].join(' ');
+        const kept = objectMarks.get(id);
+        if (kept?.key === key) {
+          if (kept.place.x !== x || kept.place.y !== y) {
+            for (const { node, offset } of kept.nodes) {
+              node.setAttribute('x', svgNumber(x + offset.x));
+              node.setAttribute('y', svgNumber(y + offset.y));
+            }
+          }
+          marks.set(id, { ...kept, place: { x, y } });
+          children.push(...kept.nodes.map(({ node }) => node));
+          continue;
+        }
+        // Each mark with its place from the object's, by which it moves with it.
+        const drawn: { readonly node: SVGElement; readonly offset: Point }[] = [
+          {
+            node: createSvgElement(document, {
+              tag: 'rect',
+              attributes: {
+                x,
+                y,
+                width,
+                height,
+                fill: 'none',
+                stroke: '#000000',
+                'stroke-width': 1 / viewport.k,
+                'stroke-dasharray': `${String(3 / viewport.k)} ${String(2 / viewport.k)}`,
+              },
+            }),
+            offset: { x: 0, y: 0 },
+          },
+        ];
+        if (resizable) {
           for (const [index, position] of handlePositions(object.bounds).entries()) {
             const direction = RESIZE_DIRECTIONS[index];
             if (direction !== undefined && shows(direction, object.bounds)) {
-              selectionLayer.appendChild(handle(position.x, position.y, primary));
+              drawn.push({
+                node: handle(position.x, position.y, primary),
+                offset: { x: position.x - size / 2 - x, y: position.y - size / 2 - y },
+              });
             }
           }
         }
+        marks.set(id, { key, place: { x, y }, nodes: drawn });
+        children.push(...drawn.map(({ node }) => node));
         continue;
       }
       const connection = scene.connections.find((each) => each.id === id && !each.hidden);
@@ -762,7 +827,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       if (!editable) {
         for (const point of connection.points) {
-          selectionLayer.appendChild(handle(point.x, point.y, primary));
+          children.push(handle(point.x, point.y, primary));
         }
         continue;
       }
@@ -774,14 +839,14 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       const last = connection.points.at(-1);
       for (const point of [first, last]) {
         if (point !== undefined) {
-          selectionLayer.appendChild(handle(point.x, point.y, primary));
+          children.push(handle(point.x, point.y, primary));
         }
       }
       for (const bendpoint of bendpointHandles(scene, connection)) {
         const create = bendpoint.kind === 'create';
         const diameter =
           ((create ? 6 : primary ? 9 : 8) * (large ? LARGE_HANDLE / HANDLE : 1)) / viewport.k;
-        selectionLayer.appendChild(
+        children.push(
           createSvgElement(document, {
             tag: 'circle',
             attributes: {
@@ -802,40 +867,56 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       plusId === undefined ? undefined : connectHandlePosition(scene, plusId, viewport.k);
     shownPlus = plusId === undefined || centre === undefined ? undefined : { id: plusId, centre };
     if (plusId !== undefined && centre !== undefined) {
-      const radius = CONNECT_HANDLE / 2 / viewport.k;
-      const arm = radius / 2;
-      selectionLayer.appendChild(
-        createSvgElement(document, {
-          tag: 'g',
-          attributes: { 'data-connect-handle': plusId },
-          children: [
-            {
-              tag: 'circle',
-              attributes: {
-                cx: centre.x,
-                cy: centre.y,
-                r: radius,
-                fill: '#ffffff',
-                stroke: '#000000',
-                'stroke-width': 1 / viewport.k,
+      // Drawn around its centre, which it moves to: it moves with its object as its marks do.
+      const key = `${plusId} ${String(viewport.k)}`;
+      if (plusMark?.key !== key) {
+        const radius = CONNECT_HANDLE / 2 / viewport.k;
+        const arm = radius / 2;
+        plusMark = {
+          key,
+          node: createSvgElement(document, {
+            tag: 'g',
+            attributes: { 'data-connect-handle': plusId },
+            children: [
+              {
+                tag: 'circle',
+                attributes: {
+                  cx: 0,
+                  cy: 0,
+                  r: radius,
+                  fill: '#ffffff',
+                  stroke: '#000000',
+                  'stroke-width': 1 / viewport.k,
+                },
               },
-            },
-            {
-              tag: 'path',
-              attributes: {
-                d:
-                  `M ${svgNumber(centre.x - arm)} ${svgNumber(centre.y)} ` +
-                  `H ${svgNumber(centre.x + arm)} ` +
-                  `M ${svgNumber(centre.x)} ${svgNumber(centre.y - arm)} ` +
-                  `V ${svgNumber(centre.y + arm)}`,
-                fill: 'none',
-                stroke: '#000000',
-                'stroke-width': 1.5 / viewport.k,
+              {
+                tag: 'path',
+                attributes: {
+                  d:
+                    `M ${svgNumber(-arm)} 0 H ${svgNumber(arm)} ` +
+                    `M 0 ${svgNumber(-arm)} V ${svgNumber(arm)}`,
+                  fill: 'none',
+                  stroke: '#000000',
+                  'stroke-width': 1.5 / viewport.k,
+                },
               },
-            },
-          ],
-        }),
+            ],
+          }),
+        };
+      }
+      plusMark.node.setAttribute(
+        'transform',
+        `translate(${svgNumber(centre.x)} ${svgNumber(centre.y)})`,
       );
+      children.push(plusMark.node);
+    } else {
+      plusMark = undefined;
+    }
+    objectMarks = marks;
+    // The layer changes only when its marks do.
+    const shown = selectionLayer.childNodes;
+    if (shown.length !== children.length || children.some((node, index) => shown[index] !== node)) {
+      selectionLayer.replaceChildren(...children);
     }
   };
 
@@ -1329,6 +1410,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   };
 
   const onPointerDown = (event: PointerEvent) => {
+    handleMoves();
     const client = { x: event.clientX, y: event.clientY };
     if (longPressed === event.pointerId) {
       // A new press of a pointer whose long press was reported: its old gesture is over.
@@ -1559,20 +1641,68 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * it started before, or now that the pointer moved beyond it. From then on, it is no long press
    * and its release no tap.
    */
-  const starts = (
-    gesture: { readonly press: Point; readonly slop: number },
-    started: boolean,
-    client: Point,
-  ) => {
-    if (!started && !beyond(gesture.press, client, gesture.slop)) {
-      return false;
+  /**
+   * Whether a gesture has started: it moved beyond its slop, at this move or an earlier one.
+   * `onPointerMove` made such a gesture no long press and no tap as the move came.
+   */
+  const starts = (gesture: Slopped, started: boolean, client: Point) =>
+    started || gesture.went === true || beyond(gesture.press, client, gesture.slop);
+  /**
+   * Where a drag takes its objects for the pointer at a model point: the move snapped to the grid
+   * or the guides, the container under the pointer, and the move kept within the objects' own
+   * container when they do not leave it.
+   */
+  const dragMove = (
+    gesture: NonNullable<typeof drag>,
+    at: Point,
+  ): {
+    readonly dx: number;
+    readonly dy: number;
+    readonly guides: readonly Guide[];
+    readonly target: string | undefined;
+    readonly leaving: boolean;
+  } => {
+    const first = gesture.base.objects.find((each) => each.id === gesture.ids[0]);
+    if (gesture.fixed === undefined) {
+      const moving = withNested(gesture.base, gesture.ids);
+      gesture.fixed = {
+        moving,
+        parents: new Map(gesture.base.objects.map((object) => [object.id, object.parentId])),
+        others: gesture.base.objects
+          .filter((object) => !moving.has(object.id))
+          .map((object) => object.bounds),
+      };
     }
-    // A gesture that moved is no long press and no tap.
-    clearLongPress();
-    press = undefined;
-    return true;
+    const { fixed } = gesture;
+    let dx = at.x - gesture.origin.x;
+    let dy = at.y - gesture.origin.y;
+    let shownGuides: readonly Guide[] = [];
+    if (first !== undefined) {
+      if (gridSettings.snap) {
+        ({ dx, dy } = gridMove(first.bounds, dx, dy, gridSettings.size));
+      } else if (gridSettings.guides) {
+        const snappedMove = guideMove(
+          first.bounds,
+          dx,
+          dy,
+          fixed.others,
+          GUIDE_THRESHOLD / viewport.k,
+        );
+        ({ dx, dy } = snappedMove);
+        shownGuides = snappedMove.guides;
+      }
+    }
+    // The container under the pointer takes the drop (ContainerHighlightEditPolicy shows it);
+    // an object leaves its own container only for another one.
+    const target = containerAt(gesture.base, at, fixed.moving);
+    const leaving = gesture.ids.some((id) => fixed.parents.get(id) !== target);
+    if (!leaving) {
+      ({ dx, dy } = limitedMove(gesture.base, gesture.ids, dx, dy));
+    }
+    return { dx, dy, guides: shownGuides, target, leaving };
   };
-  const onPointerMove = (event: PointerEvent) => {
+  /** One pointer move, as the frame that takes the moves handles it. */
+  const handleMove = (event: PointerEvent) => {
     const client = { x: event.clientX, y: event.clientY };
     if (event.pointerType === 'touch' && touches.has(event.pointerId)) {
       touches.set(event.pointerId, client);
@@ -1589,13 +1719,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if ((touchSpent && event.pointerType === 'touch') || longPressed === event.pointerId) {
       return;
     }
-    // A pointer that moved beyond a tap is no tap, wherever it is released, whatever it began.
-    if (press?.pointerId === event.pointerId && !withinTap(press.client, client)) {
-      press = undefined;
-    }
-    if (longPress?.pointerId === event.pointerId && !withinTap(longPress.press, client)) {
-      clearLongPress();
-    }
+    // A pointer that went beyond a tap is no tap and no long press: `onPointerMove` noted it.
     if (pan?.pointerId === event.pointerId) {
       if (!pan.moved && withinTap(pan.press, client)) {
         return;
@@ -1717,48 +1841,27 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       if (!starts(drag, drag.moved, client)) {
         return;
       }
-      const first = drag.base.objects.find((each) => each.id === drag?.ids[0]);
-      let dx = at.x - drag.origin.x;
-      let dy = at.y - drag.origin.y;
-      guides = [];
-      if (first !== undefined) {
-        if (gridSettings.snap) {
-          ({ dx, dy } = gridMove(first.bounds, dx, dy, gridSettings.size));
-        } else if (gridSettings.guides) {
-          const moving = new Set(drag.ids);
-          for (const object of drag.base.objects) {
-            for (let parent = object.parentId; parent !== undefined;) {
-              if (moving.has(parent)) {
-                moving.add(object.id);
-                break;
-              }
-              parent = drag.base.objects.find((each) => each.id === parent)?.parentId;
-            }
-          }
-          const others = drag.base.objects
-            .filter((object) => !moving.has(object.id))
-            .map((object) => object.bounds);
-          const snappedMove = guideMove(first.bounds, dx, dy, others, GUIDE_THRESHOLD / viewport.k);
-          ({ dx, dy } = snappedMove);
-          guides = snappedMove.guides;
-        }
-      }
-      // The container under the pointer takes the drop (ContainerHighlightEditPolicy shows it);
-      // an object leaves its own container only for another one.
-      const moving = withNested(drag.base, drag.ids);
-      const target = containerAt(drag.base, at, moving);
-      const parents = new Map(drag.base.objects.map((object) => [object.id, object.parentId]));
-      const leaving = drag.ids.some((id) => parents.get(id) !== target);
-      dropTarget = { id: target, changed: leaving };
-      if (!leaving) {
-        ({ dx, dy } = limitedMove(drag.base, drag.ids, dx, dy));
-      }
+      const move = dragMove(drag, at);
+      const { dx, dy } = move;
+      guides = move.guides;
+      dropTarget = { id: move.target, changed: move.leaving };
       if (dx !== 0 || dy !== 0) {
         pendingPress = undefined;
         drag.moved = true;
       }
-      scene = moveSelection(drag.base, drag.ids, dx, dy);
-      render();
+      // The same place as the scene shown builds no new scene (performance plan, E2); the
+      // container under the pointer and its feedback follow the pointer itself.
+      // A scene that something else changed since, such as a nudge, is built again.
+      const rounded = { dx: Math.round(dx), dy: Math.round(dy) };
+      if (
+        drag.shown?.dx !== rounded.dx ||
+        drag.shown.dy !== rounded.dy ||
+        drag.shown.scene !== scene
+      ) {
+        scene = moveSelection(drag.base, drag.ids, rounded.dx, rounded.dy);
+        drag.shown = { ...rounded, scene };
+        render();
+      }
       showFeedback();
     } else if (resize !== undefined) {
       if (!starts(resize, resize.started, client)) {
@@ -1787,6 +1890,133 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       svg.style.cursor =
         connect.gesture.allowed || rules.endsAnywhere === true ? 'crosshair' : 'not-allowed';
       showFeedback();
+    }
+  };
+  /**
+   * The pointer moves not handled yet, the last one of each pointer (performance plan, E1): a
+   * pointer reports more moves than the screen shows frames, so the moves are taken together and
+   * handled once per frame. Every other event of the pointer, the wheel, and the keys, and every
+   * call of the host that changes the diagram, handles them first, so that a release ends a
+   * gesture where its last move took it, and a zoom comes after the moves made before it. The work of a frame is timed in the
+   * browser's performance timeline (`MOVES_MEASURE`).
+   */
+  const waitingMoves = new Map<number, PointerEvent>();
+  let movesFrame: number | undefined;
+  /** Runs a step of a frame; one that fails ends its gesture, and is reported after it. */
+  const guarded = (step: () => void) => {
+    try {
+      step();
+    } catch (error) {
+      // A move that fails, half done, ends its gesture without its result, as a cancel does,
+      // and is reported as an uncaught error after the event or call that took it, which still
+      // runs.
+      cancelGesture();
+      setTimeout(() => {
+        throw error;
+      });
+    }
+  };
+  /**
+   * A drag whose objects have not moved yet is no click once one of its moves would have moved
+   * them, also a move that a later one took the place of before the frame, when the pointer came
+   * back: the farthest of those is weighed as it would have been in a frame of its own.
+   */
+  const weighPassed = (gesture: NonNullable<typeof drag>, client: Point) => {
+    if (
+      gesture.moved ||
+      !(gesture.wentBefore === true || beyond(gesture.press, client, gesture.slop))
+    ) {
+      return;
+    }
+    const { dx, dy } = dragMove(gesture, modelPoint(client));
+    if (dx !== 0 || dy !== 0) {
+      pendingPress = undefined;
+      gesture.moved = true;
+    }
+  };
+  const handleMoves = () => {
+    if (movesFrame !== undefined) {
+      const asked = movesFrame;
+      movesFrame = undefined;
+      cancelAnimationFrame(asked);
+    }
+    const passed = drag?.passed;
+    if (drag !== undefined) {
+      drag.passed = undefined;
+    }
+    if (waitingMoves.size === 0 && passed === undefined) {
+      return;
+    }
+    const moves = [...waitingMoves.values()];
+    waitingMoves.clear();
+    const start = performance.now();
+    const gesture = drag;
+    if (gesture !== undefined && passed !== undefined) {
+      guarded(() => {
+        weighPassed(gesture, passed);
+      });
+    }
+    for (const move of moves) {
+      guarded(() => {
+        handleMove(move);
+      });
+    }
+    if (drag !== undefined) {
+      drag.wentBefore = drag.went === true;
+    }
+    performance.clearMeasures(MOVES_MEASURE);
+    performance.measure(MOVES_MEASURE, { start, end: performance.now() });
+  };
+  const onPointerMove = (event: PointerEvent) => {
+    // What a gesture takes from the way that a pointer went, rather than from where it is when the
+    // frame comes, is noted at every move: a pointer that went beyond a tap is no tap, wherever it
+    // is released, whatever it began, and no long press, and it moves the view; beyond a gesture's
+    // slop, the gesture starts.
+    if (
+      pinch === undefined &&
+      !(touchSpent && event.pointerType === 'touch') &&
+      longPressed !== event.pointerId
+    ) {
+      const client = { x: event.clientX, y: event.clientY };
+      if (press?.pointerId === event.pointerId && !withinTap(press.client, client)) {
+        press = undefined;
+      }
+      if (longPress?.pointerId === event.pointerId && !withinTap(longPress.press, client)) {
+        clearLongPress();
+      }
+      if (pan?.pointerId === event.pointerId && !withinTap(pan.press, client)) {
+        pan.moved = true;
+      }
+      for (const gesture of [drag, resize, bend, reconnect, plus]) {
+        if (gesture !== undefined && beyond(gesture.press, client, gesture.slop)) {
+          // A gesture that moved is no long press and no tap, as `starts` says at its frame.
+          gesture.went = true;
+          clearLongPress();
+          press = undefined;
+        }
+      }
+    }
+    // The last move of a pointer comes last, after the other pointers' moves.
+    const earlier = waitingMoves.get(event.pointerId);
+    const gesture = drag;
+    if (earlier !== undefined && gesture?.moved === false) {
+      const point = { x: earlier.clientX, y: earlier.clientY };
+      const from = (at: Point) => Math.hypot(at.x - gesture.press.x, at.y - gesture.press.y);
+      if (gesture.passed === undefined || from(point) > from(gesture.passed)) {
+        gesture.passed = point;
+      }
+    }
+    waitingMoves.delete(event.pointerId);
+    waitingMoves.set(event.pointerId, event);
+    if (movesFrame === undefined) {
+      // A frame that runs at once, as a test's may, has handled the moves before this returns.
+      const request = { ran: false };
+      const asked = requestAnimationFrame(() => {
+        request.ran = true;
+        movesFrame = undefined;
+        handleMoves();
+      });
+      movesFrame = request.ran ? undefined : asked;
     }
   };
   /** Ends a gesture without its result: a dragged object goes back to where it was. */
@@ -1850,6 +2080,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   };
   // The browser releases the pointer capture by itself after pointerup and pointercancel.
   const onPointerUp = (event: PointerEvent) => {
+    // The last moves first: the release ends the gesture where they took it.
+    handleMoves();
     const client = { x: event.clientX, y: event.clientY };
     if (event.pointerType === 'touch') {
       touches.delete(event.pointerId);
@@ -2055,12 +2287,14 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    handleMoves();
     if (event.key === ' ' && !spaceDown) {
       spaceDown = true;
       svg.style.cursor = 'grab';
     }
   };
   const onKeyUp = (event: KeyboardEvent) => {
+    handleMoves();
     if (event.key === ' ') {
       spaceDown = false;
       svg.style.cursor = '';
@@ -2068,6 +2302,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   };
   /** A double click edits the label under it, or opens the object or connection (REQ_OPEN). */
   const onDoubleClick = (event: MouseEvent) => {
+    handleMoves();
     if (readOnly || event.button !== 0 || mode === 'create' || mode === 'connect') {
       return;
     }
@@ -2096,6 +2331,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * release already did all that.
    */
   const onLostCapture = (event: PointerEvent) => {
+    handleMoves();
     if (event.pointerType !== 'touch' || !touches.delete(event.pointerId)) {
       return;
     }
@@ -2111,6 +2347,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   };
   /** The browser took a pointer away: what it began ends without its result. */
   const onPointerCancel = (event: PointerEvent) => {
+    handleMoves();
     touches.delete(event.pointerId);
     if (pinch !== undefined && (event.pointerId === pinch.a || event.pointerId === pinch.b)) {
       pinch = undefined;
@@ -2129,6 +2366,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   svg.addEventListener('lostpointercapture', onLostCapture);
   host.addEventListener('keydown', onKeyDown);
   host.addEventListener('keyup', onKeyUp);
+  // A wheel zooms or pans at once (d3's zoom, on the SVG element): the moves before it are
+  // handled first, at the view they were made in. Taken on the way down, before d3 takes it.
+  host.addEventListener('wheel', handleMoves, { capture: true, passive: true });
 
   const fit = () => {
     setViewport(fitViewport(sceneExtent(scene), host.clientWidth, host.clientHeight));
@@ -2167,11 +2407,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     viewport: () => viewport,
     size: () => ({ width: host.clientWidth, height: host.clientHeight }),
     select(ids, primary) {
+      handleMoves();
       selected = keptSelection(scene, { ids: [...ids], primary: primary ?? ids.at(-1) });
       showSelection();
     },
     selection: () => selected,
     selectAll() {
+      handleMoves();
       selected = selectAll(scene);
       showSelection();
       return selected;
@@ -2179,8 +2421,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     targetAt,
     pointAt: modelPoint,
     containerAt: (client) => containerAt(scene, modelPoint(client), new Set()),
-    cancel: cancelGesture,
+    cancel() {
+      handleMoves();
+      cancelGesture();
+    },
     setFrozen(next) {
+      handleMoves();
       frozen = next;
       if (next) {
         cancelGesture();
@@ -2189,10 +2435,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     },
     grid: () => gridSettings,
     setGrid(settings) {
+      handleMoves();
       gridSettings = settings;
       showGrid();
     },
     nudge(dx, dy) {
+      handleMoves();
       if (!editable || frozen) {
         return;
       }
@@ -2212,8 +2460,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       nudgeTimer = setTimeout(flushNudge, NUDGE_REST_MS);
     },
-    flush: flushNudge,
+    flush() {
+      handleMoves();
+      flushNudge();
+    },
     reveal(id) {
+      handleMoves();
       const bounds = boundsOf(id);
       if (bounds === undefined) {
         return;
@@ -2230,12 +2482,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
     },
     zoomTo(scale) {
+      handleMoves();
       panTo(centreOfView(), Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale)));
     },
     panTo(centre) {
+      handleMoves();
       panTo(centre);
     },
     update(nextScene) {
+      handleMoves();
       // A gesture that changes the scene goes on with the scene it started on; the scene from
       // outside waits for its end (the user's choice, 2026-10-14). A marquee, a creation, drawing
       // a connection, and moving its end, which change nothing until they end, go on over the new
@@ -2252,12 +2507,14 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       takeScene(nextScene);
     },
     setMode(nextMode) {
+      handleMoves();
       cancelGesture();
       mode = nextMode;
       svg.style.cursor = mode === 'create' || mode === 'connect' ? 'crosshair' : '';
       showSelection();
     },
     setTouch(touch) {
+      handleMoves();
       touchOptions = touch;
       // A long press waiting under the old options is no gesture of the new ones, and neither is
       // a pinch that they no longer allow; its fingers start nothing until they are lifted.
@@ -2268,10 +2525,19 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       showSelection();
     },
-    fit,
+    fit() {
+      handleMoves();
+      fit();
+    },
     destroy() {
       // Nothing is taken into use any more: the moves by the keys are reported, and that is all;
-      // a pointer gesture under way ends for the host without its result.
+      // a pointer gesture under way ends for the host without its result, and so do its moves
+      // that wait for a frame.
+      waitingMoves.clear();
+      if (movesFrame !== undefined) {
+        cancelAnimationFrame(movesFrame);
+        movesFrame = undefined;
+      }
       heldScene = undefined;
       flushNudge();
       heldScene = undefined;
@@ -2286,6 +2552,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       svg.removeEventListener('lostpointercapture', onLostCapture);
       host.removeEventListener('keydown', onKeyDown);
       host.removeEventListener('keyup', onKeyUp);
+      host.removeEventListener('wheel', handleMoves, { capture: true });
       svg.remove();
     },
   };

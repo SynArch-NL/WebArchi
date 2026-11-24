@@ -1,0 +1,416 @@
+// @vitest-environment happy-dom
+
+// The engine during a drag (performance plan, phase E; #74): the pointer moves taken together and
+// handled once per frame, the last one before a release (E1); no new scene for the same snapped
+// place, with the container under the pointer worked out for every move (E2); and the handles of
+// the selection kept while their object moves (E5).
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { APPROXIMATE_MEASURE, buildScene, type Scene, type ViewNode } from '@webarchi/notation';
+
+import {
+  DEFAULT_GRID,
+  LONG_PRESS_MS,
+  MOVES_MEASURE,
+  mountDiagram,
+  type ConnectionDrawn,
+  type ConnectRules,
+  type Diagram,
+  type DiagramPress,
+} from '../src/index.ts';
+
+const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+
+const element = (
+  id: string,
+  bounds: ReturnType<typeof at>,
+  extra: Partial<ViewNode> = {},
+): ViewNode => ({
+  eClass: 'DiagramModelArchimateObject',
+  id,
+  archimateElement: id,
+  bounds,
+  ...extra,
+});
+
+// In happy-dom the diagram lies at (0, 0) and is not zoomed, so client and model points agree.
+const scene = buildScene(
+  {
+    id: 'v',
+    children: [
+      element('a', at(0, 0, 300, 200), {
+        children: [element('r', at(20, 40, 120, 55))],
+      }),
+      element('r2', at(500, 40, 120, 55), {
+        sourceConnections: [
+          {
+            eClass: 'DiagramModelArchimateConnection',
+            id: 'c1',
+            source: 'r2',
+            target: 's',
+            archimateRelationship: 'serves',
+          },
+        ],
+      }),
+      element('s', at(500, 300, 120, 55)),
+    ],
+  },
+  new Map([
+    ['a', { type: 'BusinessActor', name: 'Customer' }],
+    ['r', { type: 'BusinessRole', name: 'Insurant' }],
+    ['r2', { type: 'BusinessRole', name: 'Client' }],
+    ['s', { type: 'BusinessService', name: 'Claims' }],
+    ['serves', { type: 'ServingRelationship', name: '' }],
+  ]),
+  APPROXIMATE_MEASURE,
+);
+
+/** The frames asked for and not run yet; `frame()` runs them as the browser would. */
+let frames: FrameRequestCallback[] = [];
+let mounted: Diagram | undefined;
+beforeEach(() => {
+  frames = [];
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => {
+    frames.push(run);
+    return frames.length;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (asked: number) => {
+    frames[asked - 1] = () => undefined;
+  });
+});
+afterEach(() => {
+  mounted?.destroy();
+  mounted = undefined;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const frame = () => {
+  const due = frames;
+  frames = [];
+  for (const run of due) {
+    run(performance.now());
+  }
+};
+
+function mount(
+  grid = {},
+  extra: {
+    readonly connectRules?: ConnectRules;
+    readonly longPresses?: DiagramPress[];
+    readonly connected?: (ConnectionDrawn | undefined)[];
+  } = {},
+) {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const changes: Scene[] = [];
+  const { longPresses, connected } = extra;
+  mounted = mountDiagram(host, scene, {
+    onChange: (changed) => changes.push(changed),
+    grid: { ...DEFAULT_GRID, snap: false, visible: false, guides: false, ...grid },
+    ...(extra.connectRules === undefined ? {} : { connectRules: extra.connectRules }),
+    ...(connected === undefined
+      ? {}
+      : { onConnect: (drawn: ConnectionDrawn | undefined) => connected.push(drawn) }),
+    ...(longPresses === undefined
+      ? {}
+      : { touch: { onLongPress: (press: DiagramPress) => longPresses.push(press) } }),
+  });
+  const [, , feedback, selection] = [...(mounted.svg.firstElementChild?.children ?? [])];
+  return { diagram: mounted, changes, feedback, selection };
+}
+
+function fire(diagram: Diagram, type: string, x: number, y: number, pointerType = 'mouse') {
+  diagram.svg.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 1,
+      pointerType,
+      button: 0,
+      buttons: type === 'pointerup' ? 0 : 1,
+      clientX: x,
+      clientY: y,
+    }),
+  );
+}
+
+const boundsOf = (diagram: Diagram, id: string) =>
+  diagram.scene().objects.find((object) => object.id === id)?.bounds;
+
+describe('the pointer moves of a drag (E1)', () => {
+  it('handles the moves of a frame together, at the last one, and times them', () => {
+    const { diagram } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    performance.clearMeasures(MOVES_MEASURE);
+    fire(diagram, 'pointermove', 570, 60);
+    fire(diagram, 'pointermove', 580, 70);
+    fire(diagram, 'pointermove', 590, 80);
+    // One frame is asked for, and nothing moves before it comes.
+    expect(frames).toHaveLength(1);
+    expect(boundsOf(diagram, 'r2')).toEqual(at(500, 40, 120, 55));
+    frame();
+    expect(boundsOf(diagram, 'r2')).toEqual(at(530, 60, 120, 55));
+    expect(performance.getEntriesByName(MOVES_MEASURE)).toHaveLength(1);
+    fire(diagram, 'pointerup', 590, 80);
+  });
+
+  it('handles the waiting moves before a release, which ends the drag where they took it', () => {
+    const { diagram, changes } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 600, 100);
+    fire(diagram, 'pointerup', 600, 100);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.objects.find((object) => object.id === 'r2')?.bounds).toEqual(
+      at(540, 80, 120, 55),
+    );
+    // The frame asked for finds nothing left to do.
+    frame();
+    expect(changes).toHaveLength(1);
+  });
+
+  it('handles the waiting moves before a wheel zooms, at the view they were made in', () => {
+    const { diagram } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 590, 80);
+    // To the host, which takes a wheel on its way down to d3's zoom on the SVG element; d3's
+    // own handling needs SVG geometry that happy-dom does not have.
+    diagram.svg.parentElement?.dispatchEvent(
+      new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -100, clientX: 590 }),
+    );
+    // The move was handled at the scale of 1, before the wheel changed it.
+    expect(boundsOf(diagram, 'r2')).toEqual(at(530, 60, 120, 55));
+    fire(diagram, 'pointercancel', 590, 80);
+  });
+
+  it('takes a drag that moved and came back before its frame as no click', () => {
+    const { diagram } = mount();
+    diagram.select(['r2', 's'], 's');
+    // A plain press on a selected object waits for the release to select it alone, unless the
+    // drag moves the objects first: here away and back, both before the frame.
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 600, 60);
+    fire(diagram, 'pointermove', 560, 60);
+    fire(diagram, 'pointerup', 560, 60);
+    // Both stay selected; the press made r2 the primary one.
+    expect(diagram.selection()).toEqual({ ids: ['r2', 's'], primary: 'r2' });
+  });
+
+  it('weighs the passed moves by the grid: one that moves the objects is no click', () => {
+    const { diagram } = mount({ snap: true, size: 12 });
+    diagram.select(['a', 's'], 's');
+    // a lies on the grid: 40 to the right and back before the frame moved it, so no click.
+    fire(diagram, 'pointerdown', 250, 150);
+    fire(diagram, 'pointermove', 290, 150);
+    fire(diagram, 'pointermove', 250, 150);
+    fire(diagram, 'pointerup', 250, 150);
+    expect(diagram.selection().ids).toEqual(['a', 's']);
+    // 3 to the right and back stays on the same place of the grid: a click, which selects a alone.
+    fire(diagram, 'pointerdown', 250, 150);
+    fire(diagram, 'pointermove', 253, 150);
+    fire(diagram, 'pointermove', 250, 150);
+    fire(diagram, 'pointerup', 250, 150);
+    expect(diagram.selection().ids).toEqual(['a']);
+  });
+
+  it('takes a move beyond the slop that a frame took together with one back, as a drag', () => {
+    const { diagram, changes } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 600, 60);
+    fire(diagram, 'pointermove', 561, 60);
+    fire(diagram, 'pointerup', 561, 60);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.objects.find((object) => object.id === 'r2')?.bounds).toEqual(
+      at(501, 40, 120, 55),
+    );
+  });
+
+  it('takes a pen that moved beyond the slop as no long press, before its frame comes', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const longPresses: DiagramPress[] = [];
+    const { diagram } = mount({}, { longPresses });
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60, 'pen');
+    // Within a tap, but beyond the drag's slop: the drag has started, though no frame came yet.
+    fire(diagram, 'pointermove', 565, 60, 'pen');
+    vi.advanceTimersByTime(LONG_PRESS_MS + 100);
+    expect(longPresses).toHaveLength(0);
+    frame();
+    expect(boundsOf(diagram, 'r2')).toEqual(at(505, 40, 120, 55));
+    fire(diagram, 'pointerup', 565, 60, 'pen');
+  });
+
+  it('reports a move that fails after the event that took it, which still runs', () => {
+    const failed = new Error('a rule failed');
+    const later: (() => void)[] = [];
+    vi.stubGlobal('setTimeout', (run: () => void) => {
+      later.push(run);
+      return 0;
+    });
+    const { diagram } = mount(
+      {},
+      {
+        connectRules: {
+          canStart: () => {
+            throw failed;
+          },
+          canConnect: () => false,
+        },
+      },
+    );
+    diagram.setMode('connect');
+    // Over r2, the connect tool asks the rules for the cursor: they fail.
+    fire(diagram, 'pointermove', 560, 60);
+    // A press on the background takes the move first, and still selects nothing.
+    fire(diagram, 'pointerdown', 700, 500);
+    fire(diagram, 'pointerup', 700, 500);
+    expect(diagram.selection().ids).toEqual([]);
+    const thrown = later.map((run) => {
+      try {
+        run();
+        return undefined;
+      } catch (error) {
+        return error;
+      }
+    });
+    expect(thrown).toContain(failed);
+  });
+
+  it('ends a gesture whose move fails without its result', () => {
+    const failed = new Error('a rule failed');
+    const later: (() => void)[] = [];
+    vi.stubGlobal('setTimeout', (run: () => void) => {
+      later.push(run);
+      return 0;
+    });
+    const connected: (ConnectionDrawn | undefined)[] = [];
+    let failing = false;
+    const { diagram, feedback } = mount(
+      {},
+      {
+        connected,
+        connectRules: {
+          canStart: () => true,
+          canConnect: () => {
+            if (failing) {
+              throw failed;
+            }
+            return false;
+          },
+        },
+      },
+    );
+    diagram.setMode('connect');
+    // From r2 to s: the release takes the move, whose rules fail.
+    fire(diagram, 'pointerdown', 560, 60);
+    failing = true;
+    fire(diagram, 'pointermove', 560, 320);
+    fire(diagram, 'pointerup', 560, 320);
+    expect(connected).toHaveLength(0);
+    expect(feedback?.children).toHaveLength(0);
+    expect(
+      later.some((run) => {
+        try {
+          run();
+          return false;
+        } catch (error) {
+          return error === failed;
+        }
+      }),
+    ).toBe(true);
+  });
+
+  it('drops the waiting moves when it is destroyed', () => {
+    const { diagram, changes } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 600, 100);
+    diagram.destroy();
+    mounted = undefined;
+    frame();
+    expect(changes).toHaveLength(0);
+  });
+});
+
+describe('the same snapped place (E2)', () => {
+  it('builds no new scene, but follows the container under the pointer, which the release takes', () => {
+    const { diagram, changes, feedback } = mount({ snap: true, size: 12 });
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    // r2's left edge at 485, snapped to 480.
+    fire(diagram, 'pointermove', 545, 60);
+    frame();
+    const shown = diagram.scene();
+    expect(boundsOf(diagram, 'r2')?.x).toBe(480);
+    // Within the same step of the grid the scene stays the same object.
+    fire(diagram, 'pointermove', 543, 61);
+    frame();
+    expect(diagram.scene()).toBe(shown);
+    expect(feedback?.querySelector('[data-drop-target]')).toBeNull();
+    // Into a: the pointer crosses the edge of a at 300 within one step of the grid of r2's place.
+    fire(diagram, 'pointermove', 302, 130);
+    frame();
+    const before = diagram.scene();
+    fire(diagram, 'pointermove', 299, 131);
+    frame();
+    expect(diagram.scene()).toBe(before);
+    expect(feedback?.querySelector('[data-drop-target]')?.getAttribute('data-drop-target')).toBe(
+      'a',
+    );
+    fire(diagram, 'pointerup', 299, 131);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.objects.find((object) => object.id === 'r2')?.parentId).toBe('a');
+  });
+});
+
+describe('a scene changed during a drag', () => {
+  it('builds the scene again at the same place when a nudge changed it', () => {
+    const { diagram } = mount({ snap: true, size: 12 });
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 585, 60);
+    frame();
+    expect(boundsOf(diagram, 'r2')?.x).toBe(528);
+    diagram.nudge(12, 0);
+    expect(boundsOf(diagram, 'r2')?.x).toBe(540);
+    // The same snapped place as before the nudge: the drag shows its own scene again.
+    fire(diagram, 'pointermove', 586, 61);
+    frame();
+    expect(boundsOf(diagram, 'r2')?.x).toBe(528);
+    fire(diagram, 'pointercancel', 586, 61);
+  });
+});
+
+describe('the handles of the selection (E5)', () => {
+  it('moves the border and handles of a selected object with it, without making them again', () => {
+    const { diagram, selection } = mount();
+    diagram.select(['r2']);
+    const before = [...(selection?.children ?? [])];
+    expect(before).toHaveLength(9);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 590, 80);
+    frame();
+    const after = [...(selection?.children ?? [])];
+    expect(after.every((node, index) => node === before[index])).toBe(true);
+    // The border at the new place, and the handle at its top left corner.
+    expect(after[0]?.getAttribute('x')).toBe('530');
+    expect(after[0]?.getAttribute('y')).toBe('60');
+    expect(after[1]?.getAttribute('x')).toBe('527');
+    fire(diagram, 'pointerup', 590, 80);
+  });
+
+  it('draws them again when the object changes more than its place', () => {
+    const { diagram, selection } = mount();
+    diagram.select(['r2']);
+    const [border] = [...(selection?.children ?? [])];
+    diagram.select(['r2', 's'], 's');
+    // r2 is no longer the primary selection: its handles are drawn light.
+    expect(selection?.firstElementChild).not.toBe(border);
+    expect(selection?.querySelectorAll('[data-handle="secondary"]')).toHaveLength(8);
+  });
+});
