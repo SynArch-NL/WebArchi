@@ -18,7 +18,9 @@ import {
   addConnection,
   bendpointPositions,
   buildScene,
+  drawnLines,
   moveObject,
+  moveObjects,
   sceneExtent,
   type Bounds,
   type Point,
@@ -1014,5 +1016,81 @@ describe("the order of Archi's connection layer (GEF's AbstractGraphicalEditPart
     });
     // z-a comes with the target connections of a; c-z once c has both its ends, at b.
     expect([...order.keys()]).toEqual(['c', 'z-a', 'c-z']);
+  });
+});
+
+describe('the lines of the connections after a change (performance plan, E3 and E4; #74)', () => {
+  /**
+   * A grid of 5 by 5 objects, each connected to the object two columns on and one row down, and
+   * to the one below it, so that many lines cross and jump.
+   */
+  const crossing = () => {
+    const children: ViewNode[] = [];
+    for (let row = 0; row < 5; row += 1) {
+      for (let column = 0; column < 5; column += 1) {
+        const id = `o-${String(row)}-${String(column)}`;
+        const targets = [
+          row < 4 && column < 3 ? `o-${String(row + 1)}-${String(column + 2)}` : undefined,
+          row < 4 ? `o-${String(row + 1)}-${String(column)}` : undefined,
+          row < 3 && column > 1 ? `o-${String(row + 2)}-${String(column - 2)}` : undefined,
+        ].filter((target) => target !== undefined);
+        children.push(
+          element(id, 'actor', at(column * 160, row * 120, 120, 55), {
+            sourceConnections: targets.map((target) => ({
+              eClass: 'DiagramModelArchimateConnection',
+              id: `${id}-${target}`,
+              source: id,
+              target,
+              archimateRelationship: 'about',
+            })),
+          }),
+        );
+      }
+    }
+    return scene({ id: 'v', children });
+  };
+  const lines = (result: Scene) =>
+    new Map(result.connections.map((connection) => [connection.id, connection.line]));
+
+  it('draws again only what a move can change, with the lines of drawing all of them', () => {
+    let result = crossing();
+    // Lines jump here: some lines have more points than their routes.
+    expect(
+      result.connections.some((connection) => connection.line.length > connection.points.length),
+    ).toBe(true);
+    const moves: [string, number, number][] = [
+      ['o-2-2', 37, -21],
+      ['o-0-4', -300, 260],
+      ['o-4-0', 410, -380],
+      ['o-2-2', -37, 21],
+      ['o-1-3', 5, 5],
+    ];
+    for (const [id, dx, dy] of moves) {
+      const before = result;
+      result = moveObject(result, id, dx, dy);
+      expect(lines(result)).toEqual(
+        lines({ ...result, connections: drawnLines(result.connections) }),
+      );
+      // What lies far from the move keeps its line, and the same object.
+      const kept = result.connections.filter((connection) =>
+        before.connections.includes(connection),
+      );
+      expect(kept.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('moves several objects in one pass as one after the other', () => {
+    const start = crossing();
+    const together = moveObjects(start, ['o-1-1', 'o-3-2', 'o-0-4'], 24, -36);
+    const oneByOne = moveObject(
+      moveObject(moveObject(start, 'o-1-1', 24, -36), 'o-3-2', 24, -36),
+      'o-0-4',
+      24,
+      -36,
+    );
+    expect(together.objects).toEqual(oneByOne.objects);
+    expect(together.connections.map(({ points, line }) => ({ points, line }))).toEqual(
+      oneByOne.connections.map(({ points, line }) => ({ points, line })),
+    );
   });
 });
