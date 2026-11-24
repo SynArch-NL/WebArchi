@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { refusedTreeAction, type TreeActionId } from '../src/workbench/tree/treeMenu.ts';
+import { refusedTreeAction, type TreeActionId } from '../src/model/treeActions.ts';
 
 const EDITS: readonly TreeActionId[] = [
   'cut',

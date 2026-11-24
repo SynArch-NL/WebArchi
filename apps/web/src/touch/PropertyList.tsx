@@ -1,0 +1,460 @@
+// The user properties of an object in the touch shell's details sheet (touch-shell-plan §2.7,
+// #173), with what the classic shell's Properties tab does (`workbench/properties/PropertiesTab.tsx`,
+// Archi's UserPropertiesSection) for a finger:
+// - each property is a row with its name and value as fields, which apply on Enter or when they are
+//   left; the name suggests the keys of the model, the value the values used with its key;
+// - a value that holds a link has a button that opens it;
+// - a row's `⋯` moves it up or down, or removes it, instead of a drag and a selection of rows;
+// - New adds a row at the end and edits its name at once; New Multiple... adds keys of the model
+//   with empty values; Sort by Name sorts the rows.
+// The edits are those of `property-rows.ts` of `@webarchi/editing`; a name or value applies at the
+// version that the row showed when its typing started. The Properties Manager comes with the
+// managers (T8).
+
+import { useQuery } from '@tanstack/react-query';
+import type { Operation } from '@webarchi/app-api-client';
+import {
+  addKeys,
+  addRow,
+  linkOf,
+  moveRows,
+  nameText,
+  propertyRows,
+  removeRows,
+  setRow,
+  sortRows,
+  type Owner,
+  type PropertyRow,
+} from '@webarchi/editing';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { useTranslation } from 'react-i18next';
+
+import { propertyKeysQuery, propertyValuesQuery } from '../api/queries.ts';
+import { useEditing } from '../editing/EditingContext.tsx';
+import { useDraft } from '../model/draft.ts';
+import { useOwners } from '../model/owners.ts';
+import type { SelectedObject } from '../model/selected.ts';
+import { cls } from './classes.ts';
+import { Check } from './ObjectFields.tsx';
+import { PointMenu } from './PointMenu.tsx';
+
+/** The properties of one object, which a reader only reads. */
+export function PropertyList({
+  modelId,
+  object,
+  canEdit,
+}: {
+  modelId: string;
+  object: SelectedObject;
+  canEdit: boolean;
+}) {
+  const { t } = useTranslation();
+  const result = useOwners({ modelId, selection: [object] });
+  if (result.status === 'pending') {
+    return (
+      <p role="status" className={cls('muted')}>
+        {t('touch.details.loading')}
+      </p>
+    );
+  }
+  if (result.status === 'error') {
+    return (
+      <p role="alert" className={cls('error')}>
+        {t('properties.failed', { message: result.message })}
+      </p>
+    );
+  }
+  const [owner] = result.owners;
+  return owner === undefined ? null : <Rows modelId={modelId} owner={owner} canEdit={canEdit} />;
+}
+
+/** What a field of a row applies to: the row and its owner, as they were when typing started. */
+interface RowAt {
+  readonly row: PropertyRow;
+  readonly owners: readonly Owner[];
+}
+
+/** The rows of one owner: the touch shell's sheet shows one object. */
+function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canEdit: boolean }) {
+  const { t } = useTranslation();
+  const { run } = useEditing();
+  const owners = [owner];
+  const rows = propertyRows(owners);
+  const keysList = useId();
+  const valuesList = useId();
+  /** The key of the value being edited, for its suggestions. */
+  const [valueKey, setValueKey] = useState<string | undefined>(undefined);
+  const keys = useQuery({ ...propertyKeysQuery(modelId), enabled: canEdit });
+  const values = useQuery({
+    ...propertyValuesQuery(modelId, valueKey ?? ''),
+    enabled: canEdit && valueKey !== undefined,
+  });
+  const [menu, setMenu] = useState<
+    { readonly at: { x: number; y: number }; readonly index: number } | undefined
+  >(undefined);
+  const [adding, setAdding] = useState(false);
+  // After New, the name of the new row takes the focus once the row is there.
+  const [pendingNew, setPendingNew] = useState<number | undefined>(undefined);
+  const names = useRef<(HTMLInputElement | null)[]>([]);
+  useEffect(() => {
+    if (pendingNew !== undefined && rows.length > pendingNew) {
+      setPendingNew(undefined);
+      names.current[pendingNew]?.focus();
+    }
+  }, [pendingNew, rows.length]);
+
+  const apply = (label: string, operation: Operation | undefined) => {
+    if (operation !== undefined) {
+      void run(label, operation);
+    }
+  };
+
+  const newRow = () => {
+    const operation = addRow(owners);
+    if (operation === undefined) {
+      return;
+    }
+    setPendingNew(rows.length);
+    void run(t('editing.labels.addProperty'), operation).then((result) => {
+      // A refused New has no row to edit.
+      if (result === undefined) {
+        setPendingNew(undefined);
+      }
+    });
+  };
+
+  const menuRow = menu === undefined ? undefined : rows[menu.index];
+  return (
+    <>
+      {rows.length === 0 ? (
+        <p className={cls('muted')}>{t('touch.details.none')}</p>
+      ) : (
+        <ul className={cls('propertyRows')} aria-label={t('properties.table.label')}>
+          {rows.map((row, index) => {
+            const link = row.value === undefined ? undefined : linkOf(row.value);
+            const at: RowAt = { row, owners };
+            const name = row.key.trim() === '' ? t('properties.table.blank') : row.key;
+            return (
+              // Keys may repeat, as in Archi; the place tells them apart.
+              <li key={index} className={cls('propertyRow')}>
+                <Cell
+                  inputRef={(element) => {
+                    names.current[index] = element;
+                  }}
+                  label={t('touch.properties.name', { number: index + 1 })}
+                  value={row.key}
+                  at={at}
+                  list={keysList}
+                  readOnly={!canEdit}
+                  onCommit={(text, typedAt) => {
+                    if (text !== typedAt.row.key) {
+                      apply(
+                        t('editing.labels.setPropertyName'),
+                        setRow(typedAt.owners, typedAt.row, { key: text }),
+                      );
+                    }
+                  }}
+                />
+                <Cell
+                  label={t('touch.properties.value', { name })}
+                  value={row.value ?? ''}
+                  at={at}
+                  list={valuesList}
+                  readOnly={!canEdit}
+                  onFocus={() => {
+                    setValueKey(row.key);
+                  }}
+                  onCommit={(text, typedAt) => {
+                    if (text !== typedAt.row.value) {
+                      apply(
+                        t('editing.labels.setProperty'),
+                        setRow(typedAt.owners, typedAt.row, { value: text }),
+                      );
+                    }
+                  }}
+                />
+                <span className={cls('propertyTools')}>
+                  {link === undefined ? null : (
+                    <a
+                      href={link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={cls('barButton')}
+                      aria-label={t('touch.properties.openLink', { name })}
+                    >
+                      <span aria-hidden="true">↗</span>
+                    </a>
+                  )}
+                  {canEdit ? (
+                    <button
+                      type="button"
+                      className={cls('barButton')}
+                      aria-haspopup="menu"
+                      aria-label={t('touch.properties.actions', { name })}
+                      onClick={(event) => {
+                        const box = event.currentTarget.getBoundingClientRect();
+                        setMenu({ at: { x: box.left, y: box.bottom }, index });
+                      }}
+                    >
+                      <span aria-hidden="true">⋯</span>
+                    </button>
+                  ) : null}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <datalist id={keysList}>
+        {(keys.data?.keys ?? []).map((key) => (
+          <option key={key} value={key} />
+        ))}
+      </datalist>
+      <datalist id={valuesList}>
+        {(values.data?.values ?? []).map((value) => (
+          <option key={value} value={value} />
+        ))}
+      </datalist>
+      {canEdit ? (
+        <div
+          className={cls('objectActions')}
+          role="toolbar"
+          aria-label={t('properties.table.tools')}
+        >
+          <button type="button" className={cls('action')} onClick={newRow}>
+            {t('properties.table.new')}
+          </button>
+          <button
+            type="button"
+            className={cls('action')}
+            onClick={() => {
+              setAdding(true);
+            }}
+          >
+            {t('properties.table.newMultiple')}
+          </button>
+          {rows.length > 1 ? (
+            <button
+              type="button"
+              className={cls('action')}
+              onClick={() => {
+                apply(t('editing.labels.sortProperties'), sortRows(owner));
+              }}
+            >
+              {t('properties.table.sortByName')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <PointMenu
+        at={menuRow === undefined ? undefined : menu?.at}
+        label={t('touch.properties.actions', {
+          name:
+            menuRow === undefined || menuRow.key.trim() === ''
+              ? t('properties.table.blank')
+              : menuRow.key,
+        })}
+        entries={
+          menu === undefined
+            ? []
+            : [
+                { id: 'up', label: t('touch.properties.moveUp'), disabled: menu.index === 0 },
+                {
+                  id: 'down',
+                  label: t('touch.properties.moveDown'),
+                  disabled: menu.index === rows.length - 1,
+                },
+                { id: 'remove', label: t('properties.table.remove'), separated: true },
+              ]
+        }
+        onAction={(id) => {
+          if (menu === undefined || menuRow === undefined) {
+            return;
+          }
+          if (id === 'remove') {
+            apply(t('editing.labels.removeProperty'), removeRows(owners, [menuRow]));
+          } else {
+            apply(
+              t('editing.labels.moveProperty'),
+              moveRows(owner, [menuRow], id === 'up' ? menu.index - 1 : menu.index + 2),
+            );
+          }
+        }}
+        onClose={() => {
+          setMenu(undefined);
+        }}
+      />
+      <AddKeys
+        open={adding}
+        keys={keys.data?.keys ?? []}
+        onAdd={(chosen, unique) => {
+          setAdding(false);
+          apply(t('editing.labels.addProperties'), addKeys(owners, chosen, unique));
+        }}
+        onCancel={() => {
+          setAdding(false);
+        }}
+      />
+    </>
+  );
+}
+
+/** The name or the value of a row, applied at the row and owners as typing started. */
+function Cell({
+  label,
+  value,
+  at,
+  list,
+  readOnly,
+  inputRef,
+  onFocus,
+  onCommit,
+}: {
+  label: string;
+  value: string;
+  at: RowAt;
+  list: string;
+  readOnly: boolean;
+  inputRef?: (element: HTMLInputElement | null) => void;
+  onFocus?: () => void;
+  onCommit: (text: string, at: RowAt) => void;
+}) {
+  const { draft, change, commit, leave } = useDraft(value, at, onCommit);
+  return (
+    <input
+      ref={inputRef}
+      className={cls('input')}
+      aria-label={label}
+      value={draft}
+      list={list}
+      readOnly={readOnly}
+      enterKeyHint="done"
+      onFocus={onFocus}
+      onChange={(event) => {
+        change(nameText(event.currentTarget.value));
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          commit();
+        }
+      }}
+      onBlur={leave}
+    />
+  );
+}
+
+/**
+ * New Multiple... (UserPropertiesKeySelectionDialog): the keys of the model to check, Select All
+ * and Deselect All, and Add Selected, Add Unique (only the keys an object does not have), or
+ * Cancel. Without keys in the model, nothing can be added.
+ */
+function AddKeys({
+  open,
+  keys,
+  onAdd,
+  onCancel,
+}: {
+  open: boolean;
+  keys: readonly string[];
+  onAdd: (keys: readonly string[], unique: boolean) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation();
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (open) {
+      setChecked(new Set());
+    }
+  }, [open]);
+  const chosen = keys.filter((key) => checked.has(key));
+  return (
+    <ModalOverlay
+      className={cls('overlay')}
+      isOpen={open}
+      isDismissable
+      onOpenChange={(next) => {
+        if (!next) {
+          onCancel();
+        }
+      }}
+    >
+      <Modal className={cls('picker')}>
+        <Dialog className={cls('pickerDialog')}>
+          <div className={cls('pickerHead')}>
+            <Heading slot="title" className={cls('pickerTitle')}>
+              {t('properties.table.addMultipleTitle')}
+            </Heading>
+          </div>
+          <div className={cls('pickerBody')}>
+            <p className={cls('pickerNote')}>{t('properties.table.addMultipleMessage')}</p>
+            {keys.length === 0 ? (
+              <p className={cls('muted', 'pickerNote')}>{t('properties.table.noKeys')}</p>
+            ) : (
+              keys.map((key) => (
+                <Check
+                  key={key}
+                  label={key}
+                  checked={checked.has(key)}
+                  onChange={(on) => {
+                    const next = new Set(checked);
+                    if (on) {
+                      next.add(key);
+                    } else {
+                      next.delete(key);
+                    }
+                    setChecked(next);
+                  }}
+                />
+              ))
+            )}
+          </div>
+          <div className={cls('objectActions', 'dialogActions')}>
+            <button
+              type="button"
+              className={cls('action')}
+              onClick={() => {
+                setChecked(new Set(keys));
+              }}
+            >
+              {t('properties.table.selectAll')}
+            </button>
+            <button
+              type="button"
+              className={cls('action')}
+              onClick={() => {
+                setChecked(new Set());
+              }}
+            >
+              {t('properties.table.deselectAll')}
+            </button>
+            <button
+              type="button"
+              className={cls('action')}
+              disabled={chosen.length === 0}
+              onClick={() => {
+                onAdd(chosen, false);
+              }}
+            >
+              {t('properties.table.addSelected')}
+            </button>
+            <button
+              type="button"
+              className={cls('action')}
+              disabled={chosen.length === 0}
+              onClick={() => {
+                onAdd(chosen, true);
+              }}
+            >
+              {t('properties.table.addUnique')}
+            </button>
+            <button type="button" className={cls('action')} onClick={onCancel}>
+              {t('properties.table.cancel')}
+            </button>
+          </div>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}

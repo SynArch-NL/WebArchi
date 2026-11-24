@@ -105,6 +105,7 @@
 .menuItem {
   display: flex;
   align-items: center;
+  gap: 8px;
   min-height: 44px;
   padding: 0 12px;
   border-radius: var(--radius);
@@ -279,6 +280,101 @@
 
 .choiceHeading {
   padding: 12px 12px 4px;
+}
+
+/* The search's filters: groups that open in place, with options as rows of 44 pixels. */
+.filters {
+  max-height: 45dvh;
+  overflow: auto;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.groupRow {
+  font-weight: 600;
+}
+
+.groupBody {
+  padding-left: 12px;
+}
+
+.checkRow input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex: none;
+}
+
+/* The actions of an object that the search or Browse chose, under its name. */
+.objectActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.objectBody {
+  padding: 0 4px;
+}
+
+/* The search's two panes: Search and Browse, as a segmented control. */
+.segments {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.segment {
+  flex: 1;
+  min-height: 44px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.segment[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-selection);
+  font-weight: 600;
+}
+
+/* Browse: the path of folders above the rows. */
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0 8px;
+}
+
+.crumbItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.crumb {
+  min-height: 44px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.crumb[aria-current='page'] {
+  color: inherit;
+  font-weight: 600;
+}
+
+/* A concept that no view shows, in italics as in the classic shell's tree. */
+.unused .rowText {
+  font-style: italic;
 }
 
 .page {
@@ -466,27 +562,6 @@
 .prose {
   margin: 0;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.properties {
-  margin: 0;
-}
-
-.property {
-  display: grid;
-  grid-template-columns: minmax(80px, 40%) 1fr;
-  gap: 8px;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.property dt {
-  color: var(--color-muted);
-}
-
-.property dd {
-  margin: 0;
   overflow-wrap: anywhere;
 }
 
@@ -765,4 +840,116 @@
   .canvas {
     background: #ffffff;
   }
+}
+
+/* The fields of the details (#173): a label above each, and text of at least 16 pixels, so that a
+   phone does not zoom the page into the field. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.fieldHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fieldLabel {
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.fieldSwitch {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.fieldSwitch[aria-pressed='true'] {
+  background: var(--color-selection);
+}
+
+.input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: inherit;
+  font: inherit;
+  font-size: max(1rem, 16px);
+}
+
+/* A reader's field, and a name that a top-level folder keeps. */
+.input[readonly],
+.input:disabled {
+  background: transparent;
+}
+
+.textArea {
+  min-height: 96px;
+  padding: 8px 12px;
+  resize: vertical;
+}
+
+.markdown {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+.labelPreview {
+  display: block;
+  min-height: 1.5em;
+}
+
+/* The user properties: a row of a name and a value, with its link and its actions. */
+.propertyRows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.propertyRow {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.propertyTools {
+  display: flex;
+}
+
+.dialogActions {
+  justify-content: flex-end;
+  margin: 8px 0 0;
+}
+
+/* Browse: the path of folders, and New for the folder shown. */
+.browseHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.segmentAside {
+  border: 1px solid var(--color-border);
 }

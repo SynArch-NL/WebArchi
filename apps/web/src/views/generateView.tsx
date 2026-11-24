@@ -3,7 +3,7 @@
 // that allow every selected element, and "Add all available connections"; the app-api generates
 // the view (generateView), which then opens. The last viewpoint and the option are remembered for
 // the browser, as Archi keeps them in its preferences (GenerateView_LastViewpoint,
-// GenerateView_AllConnections).
+// GenerateView_AllConnections). Both shells generate views with it (ADR-0020).
 
 import {
   createArchiId,
@@ -14,10 +14,9 @@ import {
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
-import styles from '../../dialog/ConfirmDialog.module.css';
-import { useEditing } from '../../editing/EditingContext.tsx';
-import { useWorkbench } from '../WorkbenchContext.tsx';
+import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
+import styles from '../dialog/ConfirmDialog.module.css';
+import { useEditing } from '../editing/EditingContext.tsx';
 
 /** An element that a view is generated for, with what the dialog shows of it. */
 export interface GenerateElement {
@@ -26,14 +25,16 @@ export interface GenerateElement {
   readonly label: string;
 }
 
-interface Remembered {
+/** The choices of the dialog that the browser remembers. */
+export interface Remembered {
   readonly viewpoint: string;
   readonly allConnections: boolean;
 }
 
 const KEY = 'webarchi.generateView';
 
-function remembered(): Remembered {
+/** The last viewpoint and option, as the browser remembers them. */
+export function remembered(): Remembered {
   try {
     const stored = JSON.parse(window.localStorage.getItem(KEY) ?? '{}') as Partial<Remembered>;
     return {
@@ -45,7 +46,8 @@ function remembered(): Remembered {
   }
 }
 
-function remember(choice: Remembered): void {
+/** Remembers the viewpoint and option for the next dialog. */
+export function remember(choice: Remembered): void {
   try {
     window.localStorage.setItem(KEY, JSON.stringify(choice));
   } catch {
@@ -144,17 +146,23 @@ function GenerateViewDialog({ elements, onGenerate, onCancel }: DialogProps) {
   );
 }
 
+/** What Generate View For... does with the new view, as the shell gives it. */
+export interface GenerateViewInput {
+  /** Opens the generated view. */
+  readonly openView: (view: { readonly id: string; readonly label: string }) => void;
+}
+
 /**
  * Generate View For...: `start` asks for the selected elements (nothing happens without one), and
  * `dialog` is the question to render. The new view opens once it is generated, as one "Generate
  * View" in the history.
  */
-export function useGenerateView(): {
+export function useGenerateView(input: GenerateViewInput): {
   readonly start: (selection: readonly GenerateElement[]) => void;
   readonly dialog: ReactNode;
 } {
   const { t } = useTranslation();
-  const { openView } = useWorkbench();
+  const { openView } = input;
   const { run } = useEditing();
   const [asking, setAsking] = useState<readonly GenerateElement[] | undefined>(undefined);
   const start = useCallback((selection: readonly GenerateElement[]) => {

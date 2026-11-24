@@ -136,7 +136,7 @@ import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon, MenuIcon } from '../../icons.tsx';
 import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
-import { useDelete } from '../tree/removeAndDuplicate.tsx';
+import { useDelete } from '../../model/removeAndDuplicate.tsx';
 import { heldCopy, holdCopyOf, setPasteOffset, useHeldCopy, whenCopied } from '../clipboard.ts';
 import { openFindReplace } from '../findReplace.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
@@ -148,7 +148,7 @@ import { LabelEditor } from '../../views/LabelEditor.tsx';
 import { magicChoiceOf, type MagicChoice } from '../../views/magicConnector.ts';
 import { ExportMenu } from './ExportMenu.tsx';
 import { canCopyImage, copyPngToClipboard } from './exportView.ts';
-import { useGenerateView, type GenerateElement } from './GenerateView.tsx';
+import { useGenerateView, type GenerateElement } from '../../views/generateView.tsx';
 import { Palette, SELECT_TOOL, type PaletteTool } from './Palette.tsx';
 import { lastPasteSpecial, rememberPasteSpecial } from './pasteSpecial.ts';
 import { QuickAdd } from './QuickAdd.tsx';
@@ -244,8 +244,11 @@ function ViewEditor({
   const editing = useEditing();
   const queries = useQueryClient();
   const { modelId, selected, selection, linked } = workbench;
-  const { ask: askDelete, dialog: deleteDialog } = useDelete();
-  const generate = useGenerateView();
+  const { ask: askDelete, dialog: deleteDialog } = useDelete({
+    modelId,
+    closeViews: workbench.closeViews,
+  });
+  const generate = useGenerateView({ openView: workbench.openView });
   // The view and its scene, as both shells read and draw them (viewScene.ts).
   const read = useViewScene(modelId, viewId);
   const { content, model, concepts, views, scene } = read;

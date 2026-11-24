@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
-import type { TreeItem } from '../src/workbench/tree/items.ts';
+import type { TreeItem } from '../src/model/treeItems.ts';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import { MAX_VIEWS_AT_ONCE, useOpenItems } from '../src/workbench/tree/TreeRows.tsx';
 import {

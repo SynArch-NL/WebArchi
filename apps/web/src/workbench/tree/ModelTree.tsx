@@ -46,7 +46,8 @@ import {
   modelItem,
   ROOT_ITEM,
   type TreeItem,
-} from './items.ts';
+} from '../../model/treeItems.ts';
+import { useMove } from '../../model/treeMove.ts';
 import {
   archiKeys,
   archiPointer,
@@ -57,7 +58,7 @@ import {
   useSelection,
   useTreeState,
 } from './TreeRows.tsx';
-import { useMove, useTreeDrag } from './move.tsx';
+import { useTreeDrag } from './move.tsx';
 
 /** The reads that the tree shows: the model's own data, its top folders, and their folders. */
 const TREE_READS: readonly ReadKind[] = ['model', 'tree', 'folder'];
@@ -74,7 +75,7 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
   const { virtualizer, scrollToItem } = useScrollToItem();
   const { open, question } = useOpenItems();
-  const drag = useTreeDrag(useMove());
+  const drag = useTreeDrag(useMove({ modelId }));
   const viewsFolderOpened = useRef(false);
   const read = useRef(new Map<string, TreeItem>());
   const wasExpanded = useRef<readonly string[]>(expandedItems);

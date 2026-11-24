@@ -12,15 +12,9 @@ import { delay, http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { UndoRedo } from '../src/editing/EditingControls.tsx';
-import type { TreeItem } from '../src/workbench/tree/items.ts';
+import type { TreeItem } from '../src/model/treeItems.ts';
+import { canDrag, canDropOn, canGoInto, pasteable, type Placed } from '../src/model/treeMove.ts';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
-import {
-  canDrag,
-  canDropOn,
-  canGoInto,
-  pasteable,
-  type Placed,
-} from '../src/workbench/tree/move.tsx';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';

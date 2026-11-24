@@ -11,7 +11,7 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ManagerDialogs } from '../src/workbench/ManagerDialogs.tsx';
-import { closeManager, openPropertiesManager } from '../src/workbench/managers.ts';
+import { closeManager, openPropertiesManager } from '../src/model/managers.ts';
 import { keyChange } from '../src/workbench/PropertiesManager.tsx';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';

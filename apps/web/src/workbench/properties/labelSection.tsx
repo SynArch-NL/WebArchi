@@ -7,55 +7,26 @@
 //
 // WebArchi adds a preview, which Archi does not have: the label that the shown component would
 // show with the expression being typed, or for a folder that of its first item, rendered by the
-// app-api as the view and the model tree render them.
+// app-api as the view and the model tree render them (labelPreview.ts, shared with the touch
+// shell).
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { Operation } from '@webarchi/app-api-client';
-import { hasLabelExpression, LABEL_EXPRESSION } from '@webarchi/core';
-import { useEffect, useRef, useState } from 'react';
+import { hasLabelExpression } from '@webarchi/core';
 import { useTranslation } from 'react-i18next';
 
-import { componentLabelPreviewQuery, folderLabelPreviewQuery } from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
+import { useDraft } from '../../model/draft.ts';
+import {
+  expressionOf,
+  PREVIEW_MAX_LENGTH,
+  useLabelPreview,
+  type PreviewScope,
+} from '../../model/labelPreview.ts';
+import { folderLabelExpressionEdit, useEditSelection } from '../../model/propertyEdits.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
-import { useEditSelection } from './edits.ts';
 import type { FormatSelection } from './formatSections.tsx';
 import styles from './PropertiesPanel.module.css';
 import { Field } from './sections.tsx';
-
-/** How long typing pauses before the preview renders the expression. */
-const PREVIEW_DELAY_MS = 300;
-/** The longest expression that the preview reads take (`LabelPreviewQuery` of the app-api). */
-const PREVIEW_MAX_LENGTH = 2000;
-
-/** The text after it has not changed for a while. */
-function useDebounced(text: string, delay: number): string {
-  const [settled, setSettled] = useState(text);
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setSettled(text);
-    }, delay);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [text, delay]);
-  return settled;
-}
-
-/** The label expression of an object's features, empty without one. */
-export function expressionOf(object: Readonly<Record<string, unknown>>): string {
-  const features = object.features;
-  return Array.isArray(features)
-    ? (((features as { name?: unknown; value?: unknown }[]).find(
-        (feature) => feature.name === LABEL_EXPRESSION,
-      )?.value as string | undefined) ?? '')
-    : '';
-}
-
-/** What the preview renders: a component of a view, or the first item of a folder. */
-export type PreviewScope =
-  | { readonly kind: 'component'; readonly viewId: string; readonly componentId: string }
-  | { readonly kind: 'folder'; readonly folderId: string };
 
 /**
  * The field of a label expression with its preview of the label for the expression being typed;
@@ -76,43 +47,9 @@ function LabelExpressionField<Version>({
   preview: PreviewScope;
 }) {
   const { t } = useTranslation();
-  const { revision } = useEditing();
-  const [text, setText] = useState(expression);
-  const typing = useRef(false);
-  const typedAt = useRef(version);
-  useEffect(() => {
-    if (!typing.current) {
-      setText(expression);
-    }
-  }, [expression, revision]);
-  const settled = useDebounced(text, PREVIEW_DELAY_MS);
-  // A longer expression is saved, but the preview, a read with the expression in its address,
-  // does not take it.
-  const previewable = settled.length <= PREVIEW_MAX_LENGTH;
+  const { draft: text, change, commit } = useDraft(expression, version, onCommit);
   const { modelId } = useWorkbench();
-  // One query of the two runs, for the scope of the preview.
-  const ofComponent = useQuery({
-    ...componentLabelPreviewQuery(
-      modelId,
-      preview.kind === 'component' ? preview.viewId : '',
-      preview.kind === 'component' ? preview.componentId : '',
-      settled,
-    ),
-    enabled: preview.kind === 'component' && previewable,
-    placeholderData: keepPreviousData,
-  });
-  const ofFolder = useQuery({
-    ...folderLabelPreviewQuery(modelId, preview.kind === 'folder' ? preview.folderId : '', settled),
-    enabled: preview.kind === 'folder' && previewable,
-    placeholderData: keepPreviousData,
-  });
-  const rendered = preview.kind === 'component' ? ofComponent : ofFolder;
-  const commit = () => {
-    typing.current = false;
-    if (text !== expression) {
-      onCommit(text, typedAt.current);
-    }
-  };
+  const { settled, previewable, rendered } = useLabelPreview({ modelId, text, preview });
   const result = rendered.data;
   const previewLabel =
     result?.object === undefined
@@ -128,11 +65,7 @@ function LabelExpressionField<Version>({
           value={text}
           rows={4}
           onChange={(event) => {
-            if (!typing.current) {
-              typedAt.current = version;
-            }
-            typing.current = true;
-            setText(event.currentTarget.value);
+            change(event.currentTarget.value);
           }}
           onBlur={commit}
           onKeyDown={(event) => {
@@ -208,23 +141,14 @@ export function FolderLabelTab({
   version: string;
 }) {
   const { t } = useTranslation();
-  const edit = useEditSelection();
+  const edit = useEditSelection(useWorkbench());
   return (
     <LabelExpressionField
       expression={expression}
       version={version}
       preview={{ kind: 'folder', folderId }}
       onCommit={(typed, typedVersion) => {
-        edit(t('editing.labels.setExpression'), typedVersion, ({ target, expected }) =>
-          target.kind === 'folder' && 'id' in target
-            ? {
-                type: 'setLabelExpression',
-                target: { kind: 'folder', id: target.id },
-                expression: typed,
-                expected,
-              }
-            : undefined,
-        );
+        edit(t('editing.labels.setExpression'), typedVersion, folderLabelExpressionEdit(typed));
       }}
     />
   );

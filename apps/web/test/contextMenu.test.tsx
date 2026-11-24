@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { startI18n } from '../src/i18n/index.ts';
 import { ContextMenu, type MenuEntry } from '../src/menu/ContextMenu.tsx';
-import type { TreeItem } from '../src/workbench/tree/items.ts';
+import type { TreeItem } from '../src/model/treeItems.ts';
 import { treeMenu } from '../src/workbench/tree/treeMenu.ts';
 
 const i18n = startI18n();

@@ -45,34 +45,27 @@ import {
   openModelImport,
   openSaveAsTemplate,
 } from '../../exchange/exchangeDialogs.ts';
-import { openPropertiesManager, openSpecializationsManager } from '../managers.ts';
-import { useGenerateView } from '../views/GenerateView.tsx';
+import { openPropertiesManager, openSpecializationsManager } from '../../model/managers.ts';
+import { useGenerateView } from '../../views/generateView.tsx';
 import { requestValidation } from '../validator/validation.ts';
 import { useTreeFind } from './treeFind.ts';
 import type { Expected } from '../../editing/operations.ts';
-import { useCreate, type CreateIn } from './create.ts';
-import { canMove, pasteable, placedOf, useMove, useTreeClipboard } from './move.tsx';
-import { useDelete, useDuplicate } from './removeAndDuplicate.tsx';
-import { useInlineRename } from './inlineRename.ts';
+import { newPlaceOf, useCreate } from '../../model/treeCreate.ts';
+import { canMove, pasteable, useMove } from '../../model/treeMove.ts';
+import { placedOf, useTreeClipboard } from './move.tsx';
+import { useDelete, useDuplicate } from '../../model/removeAndDuplicate.tsx';
+import { useInlineRename } from '../../model/treeRename.ts';
 import {
   isOutsideViewpoint,
   isUnused,
   MODEL_ITEM,
   ROOT_ITEM,
-  selectionOf,
   type TreeItem,
-} from './items.ts';
+} from '../../model/treeItems.ts';
+import { selectionOf } from './items.ts';
 import styles from './ModelTree.module.css';
-import {
-  menuProfiles,
-  refusedTreeAction,
-  treeMenu,
-  type MenuItemState,
-  type MenuProfile,
-  type NewId,
-  type NewIn,
-  type TreeActionId,
-} from './treeMenu.ts';
+import { refusedTreeAction, type NewId, type TreeActionId } from '../../model/treeActions.ts';
+import { menuProfiles, treeMenu, type MenuItemState, type MenuProfile } from './treeMenu.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
 
 export const ROW_HEIGHT = 22;
@@ -438,25 +431,32 @@ export function TreeRows({
   initialRename,
 }: TreeRowsProps) {
   const { t } = useTranslation();
-  const { modelId, activeView, showPanel, canEdit, isOwner } = useWorkbench();
+  const { modelId, activeView, showPanel, canEdit, isOwner, reveal, openView, closeViews } =
+    useWorkbench();
   const { notice } = useEditing();
   const client = useQueryClient();
   const model = useModel(modelId);
   const profiles: readonly MenuProfile[] = menuProfiles(modelId, model.data?.profiles);
   const [pendingRename, setPendingRename] = useState<Expected | undefined>(undefined);
-  const create = useCreate({ profiles, onCreated: setPendingRename });
+  const create = useCreate({
+    profiles,
+    onCreated: setPendingRename,
+    reveal,
+    openView,
+    closeViews,
+  });
   const clipboard = useTreeClipboard();
-  const move = useMove();
-  const remove = useDelete();
-  const generate = useGenerateView();
+  const move = useMove({ modelId });
+  const remove = useDelete({ modelId, closeViews });
+  const generate = useGenerateView({ openView });
   const findOwner = `tree:${useId()}`;
   useTreeFind(findOwner, () => selectedItems().map((item) => item.getItemData()));
-  const duplicate = useDuplicate(treeState.selectItems);
+  const duplicate = useDuplicate({ select: treeState.selectItems, openView, closeViews });
   const viewpoint =
     activeView?.viewpoint === undefined ? undefined : getViewpoint(activeView.viewpoint);
   const scrollElement = useRef<HTMLDivElement>(null);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | undefined>(undefined);
-  const rename = useInlineRename();
+  const rename = useInlineRename({ modelId });
   const items = tree.getItems();
   // The key of each row is its item's ID, made unique for an item that shows twice for a moment
   // (one folder's answer in before another's), because rows that share a key would stay behind.
@@ -485,34 +485,11 @@ export function TreeRows({
    * The folder that New ▸ creates in: the first selected folder, or the folder of the first
    * selected concept or view; none for the model (TreeModelViewActionFactory.getNewObjectActions).
    */
-  const newPlace = (): { place: NewIn; folder: CreateIn } | undefined => {
+  const newPlace = () => {
     const [first] = selectedItems();
-    if (first === undefined) {
-      return undefined;
-    }
-    const kind = first.getItemData().kind;
-    const folder =
-      kind === 'folder'
-        ? first
-        : kind === 'element' || kind === 'relationship' || kind === 'view'
-          ? first.getParent()
-          : undefined;
-    const chain: ItemInstance<TreeItem>[] = [];
-    for (
-      let current = folder;
-      current !== undefined && current.getId() !== MODEL_ITEM;
-      current = current.getParent()
-    ) {
-      chain.unshift(current);
-    }
-    const top = chain[0]?.getItemData();
-    if (folder === undefined || top?.kind !== 'folder' || top.folderType === undefined) {
-      return undefined;
-    }
-    return {
-      place: { topType: top.folderType, profiles },
-      folder: { id: folder.getId(), path: chain.slice(0, -1).map((each) => each.getId()) },
-    };
+    return first === undefined
+      ? undefined
+      : newPlaceOf(placedOf(first), (id) => tree.getItemInstance(id).getItemData(), profiles);
   };
 
   // A model just created is renamed in place once its row is there (NewArchimateModelAction).

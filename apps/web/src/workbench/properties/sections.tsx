@@ -7,12 +7,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConceptViewsResponse, RelationsResponse } from '@webarchi/app-api-client';
 import { nameText, xmlText } from '@webarchi/editing';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { treePathQuery, uncancelled } from '../../api/queries.ts';
-import { useEditing } from '../../editing/EditingContext.tsx';
 import { ClassIcon } from '../../icons.tsx';
+import { useDraft } from '../../model/draft.ts';
+import { markdownQuery, savedPreview, savePreview } from '../../model/markdownPreview.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
 
@@ -32,7 +33,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
  * cannot hold are left out. A new stored value replaces the text unless it is being typed; so does
  * a reading again after an edit that was not made. The text applies at the version that the field
  * showed when the typing started, so that a change by someone else read meanwhile conflicts rather
- * than being overwritten.
+ * than being overwritten (draft.ts).
  */
 export function TextField({
   label,
@@ -48,21 +49,7 @@ export function TextField({
   readOnly?: boolean;
   onCommit: (value: string, version: string) => void;
 }) {
-  const { revision } = useEditing();
-  const [text, setText] = useState(value);
-  const typing = useRef(false);
-  const typedAt = useRef(version);
-  useEffect(() => {
-    if (!typing.current) {
-      setText(value);
-    }
-  }, [value, revision]);
-  const commit = () => {
-    typing.current = false;
-    if (text !== value) {
-      onCommit(text, typedAt.current);
-    }
-  };
+  const { draft: text, change, commit, leave } = useDraft(value, version, onCommit);
   return (
     <Field label={label}>
       <input
@@ -71,11 +58,7 @@ export function TextField({
         readOnly={readOnly}
         aria-label={label}
         onChange={(event) => {
-          if (!typing.current) {
-            typedAt.current = version;
-          }
-          typing.current = true;
-          setText(nameText(event.currentTarget.value));
+          change(nameText(event.currentTarget.value));
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
@@ -84,9 +67,7 @@ export function TextField({
           }
         }}
         onBlur={() => {
-          if (typing.current) {
-            commit();
-          }
+          leave();
         }}
       />
     </Field>
@@ -179,16 +160,6 @@ export function TextValue({ label, value }: { label: string; value: string }) {
   );
 }
 
-const MARKDOWN_KEY = 'webarchi.properties.markdown';
-
-function savedPreview(): boolean {
-  try {
-    return window.localStorage.getItem(MARKDOWN_KEY) === 'preview';
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Documentation or purpose: the text, or its Markdown preview. Archi starts with the text
  * (`MARKDOWN_MODE` 0) and keeps the choice for every documentation control; so does this, per
@@ -212,38 +183,15 @@ export function Documentation({
   onCommit?: (text: string, version: string) => void;
 }) {
   const { t } = useTranslation();
-  const { revision } = useEditing();
   const [preview, setPreview] = useState(savedPreview);
-  const [draft, setDraft] = useState(text);
-  const typing = useRef(false);
-  const typedAt = useRef(version);
-  useEffect(() => {
-    if (!typing.current) {
-      setDraft(text);
-    }
-  }, [text, revision]);
-  const commit = () => {
-    typing.current = false;
-    if (draft !== text) {
-      onCommit?.(draft, typedAt.current);
-    }
-  };
+  const { draft, change, commit, leave } = useDraft(text, version, onCommit);
   // markdown-it and DOMPurify load only when a preview is asked for.
-  const html = useQuery({
-    queryKey: ['markdown', draft],
-    queryFn: async () => (await import('../../markdown.ts')).renderMarkdown(draft),
-    enabled: preview,
-    staleTime: Infinity,
-  });
+  const html = useQuery(markdownQuery(draft, preview));
   const id = useId();
   const toggle = () => {
     const next = !preview;
     setPreview(next);
-    try {
-      window.localStorage.setItem(MARKDOWN_KEY, next ? 'preview' : 'text');
-    } catch {
-      // Without storage the choice holds for this panel only.
-    }
+    savePreview(next);
   };
   return (
     <Field label={label}>
@@ -264,11 +212,7 @@ export function Documentation({
             value={draft}
             aria-label={label}
             onChange={(event) => {
-              if (!typing.current) {
-                typedAt.current = version;
-              }
-              typing.current = true;
-              setDraft(xmlText(event.currentTarget.value));
+              change(xmlText(event.currentTarget.value));
             }}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -277,9 +221,7 @@ export function Documentation({
               }
             }}
             onBlur={() => {
-              if (typing.current) {
-                commit();
-              }
+              leave();
             }}
           />
         )}

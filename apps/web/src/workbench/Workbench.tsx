@@ -33,7 +33,7 @@ import { closeFindReplace } from './findReplace.ts';
 import { FindReplaceDialog } from './FindReplaceDialog.tsx';
 import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
 import { ManagerDialogs } from './ManagerDialogs.tsx';
-import { closeManager } from './managers.ts';
+import { closeManager } from '../model/managers.ts';
 import { PANELS } from './panels.tsx';
 import { requestValidation } from './validator/validation.ts';
 import styles from './Workbench.module.css';

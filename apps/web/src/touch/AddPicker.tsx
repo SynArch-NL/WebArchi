@@ -11,6 +11,8 @@
 //   instead, which bring their ends, as a drop from the tree does (#172).
 // - From `⊕` (#172), the picker asks for the target of a connection: only the elements of the model
 //   and the types of new ones that the rules allow from the source, before the relationship.
+// - From `New Element` of the search over the model (#173), it finds or creates an element without
+//   a view: choosing one of the model shows its sheet, and a new one is created in its folder.
 // With an empty field, "New" comes first; with a text, the matches in the model do, with a few
 // types to create below them and the rest a tap away. The lists are virtual, so that a model of
 // thousands of elements scrolls on a phone. On a phone the picker covers the screen; on a wide
@@ -111,6 +113,11 @@ export interface AddPickerProps {
   /** Asks for the target of a connection from `⊕`, instead of what to add. */
   readonly connect?: ConnectMode | undefined;
   /**
+   * Finds or creates an element without a view (#173): the picker's title, and no menu to add an
+   * element without its connections.
+   */
+  readonly withoutView?: { readonly title: string } | undefined;
+  /**
    * Adds an element or relationship of the model, with or without the connections of an element
    * to what the view shows; from `⊕`, it is the target.
    */
@@ -166,6 +173,7 @@ function PickerContent({
   profiles,
   inView,
   connect,
+  withoutView,
   onAdd,
   onCreate,
   close,
@@ -342,7 +350,8 @@ function PickerContent({
         // A relationship names its ends too, as the model tree shows it.
         const name = match.kind === 'relationship' ? match.text : match.label;
         // Only an element of a picker that adds has connections to leave out.
-        const options = connect === undefined && match.kind === 'element';
+        const options =
+          connect === undefined && withoutView === undefined && match.kind === 'element';
         return (
           <div className={cls('pickRow')}>
             <button
@@ -425,9 +434,9 @@ function PickerContent({
     <>
       <div className={cls('pickerHead')}>
         <Heading slot="title" className={cls('pickerTitle')}>
-          {connect === undefined
-            ? t('touch.add.title')
-            : t('touch.connect.pick', { name: connect.from })}
+          {connect !== undefined
+            ? t('touch.connect.pick', { name: connect.from })
+            : (withoutView?.title ?? t('touch.add.title'))}
         </Heading>
         <button
           type="button"

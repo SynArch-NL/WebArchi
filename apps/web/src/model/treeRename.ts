@@ -2,17 +2,17 @@
 // TreeTextCellEditor, RenameCommandHandler): it starts only by F2 or Rename..., never by a click;
 // it edits the stored name of one object; Enter or leaving the field applies it, Escape cancels
 // it; line breaks and characters that XML cannot hold are left out; an unchanged name makes no
-// edit. The version that the rename expects is read when the rename starts.
+// edit. The version that the rename expects is read when the rename starts. The rename is shared
+// by both shells (ADR-0020), each with its own field.
 
 import { useQueryClient } from '@tanstack/react-query';
 import { nameText } from '@webarchi/editing';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useEditing } from '../../editing/EditingContext.tsx';
-import { readExpected, type Expected } from '../../editing/operations.ts';
-import { useWorkbench } from '../WorkbenchContext.tsx';
-import { canRename, nameOf, type TreeItem } from './items.ts';
+import { useEditing } from '../editing/EditingContext.tsx';
+import { readExpected, type Expected } from '../editing/operations.ts';
+import { canRename, nameOf, type TreeItem } from './treeItems.ts';
 
 /** A rename under way: the row, its name before, the text so far, and its version. */
 export interface Renaming {
@@ -23,9 +23,14 @@ export interface Renaming {
   readonly expected: Promise<Expected[]>;
 }
 
-export function useInlineRename() {
+/** What `useInlineRename` renames in, as the shell gives it. */
+export interface InlineRenameInput {
+  readonly modelId: string;
+}
+
+export function useInlineRename(input: InlineRenameInput) {
   const { t } = useTranslation();
-  const { modelId } = useWorkbench();
+  const { modelId } = input;
   const client = useQueryClient();
   const { run, report } = useEditing();
   const [renaming, setRenaming] = useState<Renaming | undefined>(undefined);

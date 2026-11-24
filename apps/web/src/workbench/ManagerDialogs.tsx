@@ -1,7 +1,7 @@
 // The manager that is open in the workbench (managers.ts): the Specializations Manager, the
 // Properties Manager, or none.
 
-import { closeManager, useManager } from './managers.ts';
+import { closeManager, useManager } from '../model/managers.ts';
 import { PropertiesManager } from './PropertiesManager.tsx';
 import { SpecializationsManager } from './SpecializationsManager.tsx';
 

@@ -3,23 +3,35 @@
 // the screen, and the details sheet of what is selected. The view comes from the route, so that a
 // link, a reload, and a switch of the shell show it; a switch from the classic shell hands over its
 // active view and the components selected there, and a switch back hands over this view and its
-// selection (`shell.ts`). Without a view, the picker opens.
+// selection (`shell.ts`). Without a view, the picker opens. `🔍` searches and browses the model
+// without a view (#173): what it finds shows its sheet over it, `New Element` and Browse's `New`
+// create without a view, and `⋯` shows the model's own sheet.
 
 import { useQuery } from '@tanstack/react-query';
-import { defaultName } from '@webarchi/core';
-import { useEffect, useRef, useState } from 'react';
+import type { TreeNode } from '@webarchi/app-api-client';
+import { defaultFolderType, defaultName } from '@webarchi/core';
+import { nameText } from '@webarchi/editing';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { modelQuery, viewQuery } from '../api/queries.ts';
+import { modelQuery, treeQuery, viewQuery } from '../api/queries.ts';
 import { useEditing, useUndoKeys } from '../editing/EditingContext.tsx';
 import { Notices } from '../editing/EditingControls.tsx';
+import type { Expected } from '../editing/operations.ts';
 import { canEditWith } from '../model/access.ts';
+import { menuProfiles } from '../model/profiles.ts';
+import type { NewId } from '../model/treeActions.ts';
+import { useCreate, type CreateIn } from '../model/treeCreate.ts';
 import { hrefOf, navigate } from '../routing.ts';
 import { clearHandover, peekHandover, provideHandover } from '../shells/shell.ts';
+import { AddPicker } from './AddPicker.tsx';
 import { useCompact, useExpanded } from './compact.ts';
 import { rememberView } from './recentViews.ts';
 import { TouchBar } from './TouchBar.tsx';
 import { HistoryButtons, UndoOffer } from './TouchHistory.tsx';
+import { ModelSearch } from './ModelSearch.tsx';
+import type { ModelObject } from './ObjectDetails.tsx';
+import { ObjectSheet } from './ObjectSheet.tsx';
 import { TouchView } from './TouchView.tsx';
 import { ViewPicker } from './ViewPicker.tsx';
 import styles from './Touch.module.css';
@@ -37,15 +49,26 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   const applied = useRef(false);
   const [selection, setSelection] = useState<readonly string[]>([]);
   const [picking, setPicking] = useState(false);
+  /** The search over the model (`🔍`), the object it chose, and an element to add to the view. */
+  const [searching, setSearching] = useState(false);
+  const [object, setObject] = useState<ModelObject | undefined>(undefined);
+  /** An element to add to a view, with the view it was asked for, which alone adds it. */
+  const [adding, setAdding] = useState<
+    { readonly object: ModelObject; readonly viewId: string } | undefined
+  >(undefined);
+  /** The picker of `New Element`, which creates without a view. */
+  const [creating, setCreating] = useState(false);
   /**
    * Whether the view's details sheet is expanded, kept here with the one message after an edit,
    * which outlives a change of the view within its time and gives way to the sheet that covers the
    * bottom below 1024 pixels, or keeps beside its panel from them (#186).
    */
   const [detailsOpen, setDetailsOpen] = useState(false);
-  // Another view starts with the sheet folded, as it did when the view kept it.
+  // Another view starts with the sheet folded, as it did when the view kept it. A request to add an
+  // element ends with its view, which alone takes it.
   useEffect(() => {
     setDetailsOpen(false);
+    setAdding(undefined);
   }, [viewId]);
   const expanded = useExpanded();
   const sheetShown = detailsOpen && viewId !== undefined && content.data !== undefined;
@@ -54,6 +77,51 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   useUndoKeys(editing);
   const compact = useCompact();
   const canEdit = canEditWith(model.data?.access);
+  const tree = useQuery(treeQuery(modelId));
+  const profiles = useMemo(
+    () => menuProfiles(modelId, model.data?.profiles),
+    [modelId, model.data?.profiles],
+  );
+
+  // The views that a delete took along or an undo removed: the open one among them is left.
+  const viewsGone = useCallback(
+    (viewIds: readonly string[]) => {
+      if (viewId !== undefined && viewIds.includes(viewId)) {
+        navigate({ screen: 'workbench', modelId });
+      }
+    },
+    [modelId, viewId],
+  );
+  /** What is being created, by the ID of the new object, for its sheet once it is stored. */
+  const created = useRef(new Map<string, Omit<ModelObject, 'id'>>());
+  const create = useCreate({
+    profiles,
+    onCreated: useCallback((stored: Expected) => {
+      if (stored.target.kind === 'model') {
+        return;
+      }
+      const { id } = stored.target;
+      const shown = created.current.get(id);
+      created.current.delete(id);
+      if (shown !== undefined) {
+        setObject({ ...shown, id });
+      }
+    }, []),
+    // Browse shows the new object in its folder, and its sheet opens.
+    reveal: useCallback(() => undefined, []),
+    // The touch shell creates no views here (T6).
+    openView: useCallback(() => undefined, []),
+    closeViews: viewsGone,
+  });
+  const createIn = (what: NewId, folder: CreateIn, shown: Omit<ModelObject, 'id'>, name = '') => {
+    const id = create(what, folder, name);
+    if (id !== undefined) {
+      created.current.set(id, shown);
+    }
+  };
+  // The object whose sheet shows, for a copy that takes its place.
+  const shownObject = useRef(object);
+  shownObject.current = object;
 
   // The selection belongs to the view: another view starts without one, and the view that a
   // switch handed over starts with what was selected in it.
@@ -139,10 +207,24 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             <span aria-hidden="true">▾</span>
           </button>
         }
-        end={<HistoryButtons redo={!compact} />}
+        end={
+          <>
+            <button
+              type="button"
+              className={styles.barButton}
+              aria-label={t('touch.search.open')}
+              onClick={() => {
+                setSearching(true);
+              }}
+            >
+              <span aria-hidden="true">🔍</span>
+            </button>
+            <HistoryButtons redo={!compact} />
+          </>
+        }
         // On a phone, redo is in `⋯` (§2.2).
-        more={
-          compact
+        more={[
+          ...(compact
             ? [
                 {
                   id: 'redo',
@@ -153,11 +235,19 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
                   disabled: editing.state.redo === undefined,
                 },
               ]
-            : []
-        }
+            : []),
+          { id: 'model', label: t('touch.object.model'), disabled: model.data === undefined },
+        ]}
         onMore={(id) => {
           if (id === 'redo') {
             void editing.redo();
+          } else if (id === 'model' && model.data !== undefined) {
+            setObject({
+              id: modelId,
+              kind: 'model',
+              type: 'ArchimateModel',
+              label: model.data.name,
+            });
           }
         }}
       />
@@ -187,13 +277,116 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             viewId={viewId}
             canEdit={canEdit}
             detailsOpen={detailsOpen}
+            adding={adding?.viewId === viewId ? adding.object : undefined}
+            onAdded={() => {
+              setAdding(undefined);
+            }}
             onDetailsOpenChange={setDetailsOpen}
+            onChoose={setObject}
             selection={selection}
             onSelect={setSelection}
           />
         )}
       </main>
       <UndoOffer hidden={sheetShown && !expanded} beside={sheetShown && expanded} />
+      <ModelSearch
+        modelId={modelId}
+        canEdit={canEdit}
+        open={searching}
+        onClose={() => {
+          setSearching(false);
+        }}
+        onChoose={(match, details) => {
+          if (match.kind === 'view' && !details) {
+            setSearching(false);
+            navigate({ screen: 'workbench', modelId, viewId: match.id });
+          } else {
+            setObject(objectOf(match));
+          }
+        }}
+        onNew={(what, folder, label) => {
+          createIn(what, folder, {
+            kind: what === 'new:folder' ? 'folder' : 'element',
+            type: what === 'new:folder' ? 'Folder' : typeOfNew(what, profiles),
+            label,
+            ...(what === 'new:folder' ? { folderType: 'user' } : {}),
+          });
+        }}
+        onNewElement={() => {
+          setCreating(true);
+        }}
+      />
+      <AddPicker
+        modelId={modelId}
+        open={creating}
+        client={undefined}
+        viewpoint={undefined}
+        profiles={profiles}
+        inView={NOTHING}
+        withoutView={{ title: t('touch.search.newElement') }}
+        onClose={() => {
+          setCreating(false);
+        }}
+        onAdd={(found) => {
+          setObject({ id: found.id, kind: found.kind, type: found.type, label: found.name });
+        }}
+        onCreate={(entry, typedName) => {
+          // One line, without what XML cannot hold, as a rename in place keeps a name.
+          const name = nameText(typedName).trim();
+          // A new element goes into the top-level folder of its layer, as in a view.
+          const folderType = defaultFolderType(entry.elementType);
+          const folder = tree.data?.items.find(
+            (item) => item.kind === 'folder' && item.folderType === folderType,
+          );
+          if (folder === undefined) {
+            editing.notice(t('touch.add.notCreated'));
+            return false;
+          }
+          createIn(
+            entry.profile === undefined
+              ? `new:element:${entry.elementType}`
+              : `new:profile:${entry.profile.id}`,
+            { id: folder.id, path: [] },
+            { kind: 'element', type: entry.elementType, label: name === '' ? entry.label : name },
+            name,
+          );
+          return true;
+        }}
+      />
+      <ObjectSheet
+        modelId={modelId}
+        object={object}
+        canEdit={canEdit}
+        viewOpen={viewId !== undefined}
+        onClose={() => {
+          setObject(undefined);
+        }}
+        onGone={(gone) => {
+          if (shownObject.current?.id === gone.id) {
+            setObject(undefined);
+          }
+        }}
+        onChoose={setObject}
+        onCopied={(original, copy) => {
+          // A redo makes the copy again too; it shows only in place of its original's sheet.
+          if (shownObject.current?.id === original.id) {
+            setObject(copy);
+          }
+        }}
+        onAddToView={(chosen) => {
+          setObject(undefined);
+          setSearching(false);
+          if (viewId !== undefined) {
+            setAdding({ object: chosen, viewId });
+          }
+        }}
+        onOpenView={(chosen) => {
+          setObject(undefined);
+          setSearching(false);
+          navigate({ screen: 'workbench', modelId, viewId: chosen });
+        }}
+        onViewsGone={viewsGone}
+      />
       <ViewPicker
         modelId={modelId}
         open={picking}
@@ -207,4 +400,27 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       />
     </div>
   );
+}
+
+/** No elements: the picker without a view marks none as shown. */
+const NOTHING: ReadonlySet<string> = new Set();
+
+/** The object of a match of the search or of Browse, for its sheet. */
+function objectOf(match: TreeNode): ModelObject {
+  return {
+    id: match.id,
+    kind: match.kind,
+    type: match.type,
+    label: match.text,
+    ...(match.folderType === undefined ? {} : { folderType: match.folderType }),
+  };
+}
+
+/** The class of a new element of New ▸: its own, or that of its specialization. */
+function typeOfNew(what: NewId, profiles: readonly { id: string; conceptType: string }[]): string {
+  if (what.startsWith('new:profile:')) {
+    const id = what.slice('new:profile:'.length);
+    return profiles.find((profile) => profile.id === id)?.conceptType ?? '';
+  }
+  return what.slice('new:element:'.length);
 }
