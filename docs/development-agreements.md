@@ -251,7 +251,7 @@ Further:
 
   Two are times, which hold on the host of those measurements, on which the preview runs as well; a slower host or a network between the browser and the web adds to them, and a measurement on another host says so:
   - **the screen is settled within 0.5 s of the release** for a view of Archisurance on the smoke stack: the view shown again, and everything the edit causes read. Measured on 2026-11-10: the view shown 0.28 s after the release and everything read after 0.27 s; five drags in a row settled 0.25 s after the last release; on the preview, from the write's start to the end of the view's read, 0.25 s in the median and 0.41 s at the 90th percentile. The time is set for a view of Archisurance; the view of 500 objects (0.65 s measured) gets its own with the plan's phase D. Not met today for the first write of a session: 1.04 s on the preview, 0.79 s of it the write, where the writes after it take 0.1 s; issue #112 finds the cause, and the budget holds for that write as for every other;
-  - **a pointer move during a drag, with the work it causes wherever that runs, within 4 ms at the 95th percentile** in the view of 500 objects. Not met today: 11.4 ms measured on 2026-11-10 (0.3 ms in a view of Archisurance); held to from the plan's phases D and E.
+  - **a pointer move during a drag, with the work it causes wherever that runs, within 4 ms at the 95th percentile** in the view of 500 objects. Met since issue #74 (the plan's phase E): 1.6 ms measured on 2026-11-24, 2.0 ms at most, where it was 11.4 ms on 2026-11-10 (0.5 ms in a view of Archisurance; [measurements/performance-phase-e.md](measurements/performance-phase-e.md)). The engine's tests guard what gives it, not the time.
 
 
 ## 10. Environments

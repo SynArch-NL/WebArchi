@@ -85,7 +85,16 @@ const scene: Scene = buildScene(
 );
 
 let mounted: Diagram | undefined;
+// A frame comes at once here, so that every pointer move is handled as it is sent; the moves taken
+// together per frame have tests of their own (frames.test.ts).
+beforeEach(() => {
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => {
+    run(performance.now());
+    return 0;
+  });
+});
 afterEach(() => {
+  vi.unstubAllGlobals();
   mounted?.destroy();
   mounted = undefined;
   vi.useRealTimers();
