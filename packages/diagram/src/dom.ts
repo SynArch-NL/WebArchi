@@ -388,6 +388,14 @@ const CLICK_TOLERANCE = 3;
 const GUIDE_THRESHOLD = 5;
 /** How long the arrow keys rest before their moves are one change. */
 export const NUDGE_REST_MS = 400;
+/** What a drag works out once: the objects it moves with what is nested in them, and the rest. */
+interface DragFixed {
+  readonly moving: ReadonlySet<string>;
+  readonly parents: ReadonlyMap<string, string | undefined>;
+  /** The bounds of the objects that do not move, for the guides. */
+  readonly others: readonly Bounds[];
+}
+
 /**
  * A gesture that starts once the pointer moved beyond its slop from its press: `went` notes a move
  * beyond it, also one that a frame took together with later moves (E1).
@@ -525,6 +533,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         moved: boolean;
         /** The move from `base` of the scene that the drag showed last; none before the first. */
         shown?: { readonly dx: number; readonly dy: number; readonly scene: Scene };
+        /**
+         * While the objects have not moved: of the moves that later ones took the place of before
+         * their frame, the point farthest from the press, which the frame weighs (E1).
+         */
+        passed?: Point | undefined;
+        /** Whether the drag went beyond its slop before the moves of the frame under way. */
+        wentBefore?: boolean;
+        /** What stays the same for the whole drag, worked out at its first move. */
+        fixed?: DragFixed;
       })
     | undefined;
   /** A resize by a handle, which starts as a drag does. */
@@ -1630,6 +1647,60 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    */
   const starts = (gesture: Slopped, started: boolean, client: Point) =>
     started || gesture.went === true || beyond(gesture.press, client, gesture.slop);
+  /**
+   * Where a drag takes its objects for the pointer at a model point: the move snapped to the grid
+   * or the guides, the container under the pointer, and the move kept within the objects' own
+   * container when they do not leave it.
+   */
+  const dragMove = (
+    gesture: NonNullable<typeof drag>,
+    at: Point,
+  ): {
+    readonly dx: number;
+    readonly dy: number;
+    readonly guides: readonly Guide[];
+    readonly target: string | undefined;
+    readonly leaving: boolean;
+  } => {
+    const first = gesture.base.objects.find((each) => each.id === gesture.ids[0]);
+    if (gesture.fixed === undefined) {
+      const moving = withNested(gesture.base, gesture.ids);
+      gesture.fixed = {
+        moving,
+        parents: new Map(gesture.base.objects.map((object) => [object.id, object.parentId])),
+        others: gesture.base.objects
+          .filter((object) => !moving.has(object.id))
+          .map((object) => object.bounds),
+      };
+    }
+    const { fixed } = gesture;
+    let dx = at.x - gesture.origin.x;
+    let dy = at.y - gesture.origin.y;
+    let shownGuides: readonly Guide[] = [];
+    if (first !== undefined) {
+      if (gridSettings.snap) {
+        ({ dx, dy } = gridMove(first.bounds, dx, dy, gridSettings.size));
+      } else if (gridSettings.guides) {
+        const snappedMove = guideMove(
+          first.bounds,
+          dx,
+          dy,
+          fixed.others,
+          GUIDE_THRESHOLD / viewport.k,
+        );
+        ({ dx, dy } = snappedMove);
+        shownGuides = snappedMove.guides;
+      }
+    }
+    // The container under the pointer takes the drop (ContainerHighlightEditPolicy shows it);
+    // an object leaves its own container only for another one.
+    const target = containerAt(gesture.base, at, fixed.moving);
+    const leaving = gesture.ids.some((id) => fixed.parents.get(id) !== target);
+    if (!leaving) {
+      ({ dx, dy } = limitedMove(gesture.base, gesture.ids, dx, dy));
+    }
+    return { dx, dy, guides: shownGuides, target, leaving };
+  };
   /** One pointer move, as the frame that takes the moves handles it. */
   const handleMove = (event: PointerEvent) => {
     const client = { x: event.clientX, y: event.clientY };
@@ -1770,42 +1841,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       if (!starts(drag, drag.moved, client)) {
         return;
       }
-      const first = drag.base.objects.find((each) => each.id === drag?.ids[0]);
-      let dx = at.x - drag.origin.x;
-      let dy = at.y - drag.origin.y;
-      guides = [];
-      if (first !== undefined) {
-        if (gridSettings.snap) {
-          ({ dx, dy } = gridMove(first.bounds, dx, dy, gridSettings.size));
-        } else if (gridSettings.guides) {
-          const moving = new Set(drag.ids);
-          for (const object of drag.base.objects) {
-            for (let parent = object.parentId; parent !== undefined;) {
-              if (moving.has(parent)) {
-                moving.add(object.id);
-                break;
-              }
-              parent = drag.base.objects.find((each) => each.id === parent)?.parentId;
-            }
-          }
-          const others = drag.base.objects
-            .filter((object) => !moving.has(object.id))
-            .map((object) => object.bounds);
-          const snappedMove = guideMove(first.bounds, dx, dy, others, GUIDE_THRESHOLD / viewport.k);
-          ({ dx, dy } = snappedMove);
-          guides = snappedMove.guides;
-        }
-      }
-      // The container under the pointer takes the drop (ContainerHighlightEditPolicy shows it);
-      // an object leaves its own container only for another one.
-      const moving = withNested(drag.base, drag.ids);
-      const target = containerAt(drag.base, at, moving);
-      const parents = new Map(drag.base.objects.map((object) => [object.id, object.parentId]));
-      const leaving = drag.ids.some((id) => parents.get(id) !== target);
-      dropTarget = { id: target, changed: leaving };
-      if (!leaving) {
-        ({ dx, dy } = limitedMove(drag.base, drag.ids, dx, dy));
-      }
+      const move = dragMove(drag, at);
+      const { dx, dy } = move;
+      guides = move.guides;
+      dropTarget = { id: move.target, changed: move.leaving };
       if (dx !== 0 || dy !== 0) {
         pendingPress = undefined;
         drag.moved = true;
@@ -1863,30 +1902,67 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    */
   const waitingMoves = new Map<number, PointerEvent>();
   let movesFrame: number | undefined;
+  /** Runs a step of a frame; one that fails ends its gesture, and is reported after it. */
+  const guarded = (step: () => void) => {
+    try {
+      step();
+    } catch (error) {
+      // A move that fails, half done, ends its gesture without its result, as a cancel does,
+      // and is reported as an uncaught error after the event or call that took it, which still
+      // runs.
+      cancelGesture();
+      setTimeout(() => {
+        throw error;
+      });
+    }
+  };
+  /**
+   * A drag whose objects have not moved yet is no click once one of its moves would have moved
+   * them, also a move that a later one took the place of before the frame, when the pointer came
+   * back: the farthest of those is weighed as it would have been in a frame of its own.
+   */
+  const weighPassed = (gesture: NonNullable<typeof drag>, client: Point) => {
+    if (
+      gesture.moved ||
+      !(gesture.wentBefore === true || beyond(gesture.press, client, gesture.slop))
+    ) {
+      return;
+    }
+    const { dx, dy } = dragMove(gesture, modelPoint(client));
+    if (dx !== 0 || dy !== 0) {
+      pendingPress = undefined;
+      gesture.moved = true;
+    }
+  };
   const handleMoves = () => {
     if (movesFrame !== undefined) {
       const asked = movesFrame;
       movesFrame = undefined;
       cancelAnimationFrame(asked);
     }
-    if (waitingMoves.size === 0) {
+    const passed = drag?.passed;
+    if (drag !== undefined) {
+      drag.passed = undefined;
+    }
+    if (waitingMoves.size === 0 && passed === undefined) {
       return;
     }
     const moves = [...waitingMoves.values()];
     waitingMoves.clear();
     const start = performance.now();
+    const gesture = drag;
+    if (gesture !== undefined && passed !== undefined) {
+      guarded(() => {
+        weighPassed(gesture, passed);
+      });
+    }
     for (const move of moves) {
-      try {
+      guarded(() => {
         handleMove(move);
-      } catch (error) {
-        // A move that fails, half done, ends its gesture without its result, as a cancel does,
-        // and is reported as an uncaught error after the event or call that took it, which still
-        // runs.
-        cancelGesture();
-        setTimeout(() => {
-          throw error;
-        });
-      }
+      });
+    }
+    if (drag !== undefined) {
+      drag.wentBefore = drag.went === true;
     }
     performance.clearMeasures(MOVES_MEASURE);
     performance.measure(MOVES_MEASURE, { start, end: performance.now() });
@@ -1921,6 +1997,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
     }
     // The last move of a pointer comes last, after the other pointers' moves.
+    const earlier = waitingMoves.get(event.pointerId);
+    const gesture = drag;
+    if (earlier !== undefined && gesture?.moved === false) {
+      const point = { x: earlier.clientX, y: earlier.clientY };
+      const from = (at: Point) => Math.hypot(at.x - gesture.press.x, at.y - gesture.press.y);
+      if (gesture.passed === undefined || from(point) > from(gesture.passed)) {
+        gesture.passed = point;
+      }
+    }
     waitingMoves.delete(event.pointerId);
     waitingMoves.set(event.pointerId, event);
     if (movesFrame === undefined) {

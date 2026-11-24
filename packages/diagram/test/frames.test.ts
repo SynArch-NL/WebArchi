@@ -187,6 +187,36 @@ describe('the pointer moves of a drag (E1)', () => {
     fire(diagram, 'pointercancel', 590, 80);
   });
 
+  it('takes a drag that moved and came back before its frame as no click', () => {
+    const { diagram } = mount();
+    diagram.select(['r2', 's'], 's');
+    // A plain press on a selected object waits for the release to select it alone, unless the
+    // drag moves the objects first: here away and back, both before the frame.
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 600, 60);
+    fire(diagram, 'pointermove', 560, 60);
+    fire(diagram, 'pointerup', 560, 60);
+    // Both stay selected; the press made r2 the primary one.
+    expect(diagram.selection()).toEqual({ ids: ['r2', 's'], primary: 'r2' });
+  });
+
+  it('weighs the passed moves by the grid: one that moves the objects is no click', () => {
+    const { diagram } = mount({ snap: true, size: 12 });
+    diagram.select(['a', 's'], 's');
+    // a lies on the grid: 40 to the right and back before the frame moved it, so no click.
+    fire(diagram, 'pointerdown', 250, 150);
+    fire(diagram, 'pointermove', 290, 150);
+    fire(diagram, 'pointermove', 250, 150);
+    fire(diagram, 'pointerup', 250, 150);
+    expect(diagram.selection().ids).toEqual(['a', 's']);
+    // 3 to the right and back stays on the same place of the grid: a click, which selects a alone.
+    fire(diagram, 'pointerdown', 250, 150);
+    fire(diagram, 'pointermove', 253, 150);
+    fire(diagram, 'pointermove', 250, 150);
+    fire(diagram, 'pointerup', 250, 150);
+    expect(diagram.selection().ids).toEqual(['a']);
+  });
+
   it('takes a move beyond the slop that a frame took together with one back, as a drag', () => {
     const { diagram, changes } = mount();
     diagram.select(['r2']);
