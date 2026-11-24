@@ -11,20 +11,19 @@
 //   IconVisibleSection (figureImageSections.tsx, iteration 13).
 // Each tab shows only for the components that its sections' filters accept.
 
-import type { Operation, ViewContent } from '@webarchi/app-api-client';
-import {
-  componentKindOf,
-  hasAlternateFigure,
-  hasFormat,
-  hasLabelExpression,
-  isSubtypeOf,
-} from '@webarchi/core';
+import type { ViewContent } from '@webarchi/app-api-client';
+import { hasAlternateFigure, hasFormat, hasLabelExpression, isSubtypeOf } from '@webarchi/core';
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useEditing } from '../../editing/EditingContext.tsx';
-import { Appearance, type FormatSelection } from './formatSections.tsx';
+import {
+  componentTextEdit,
+  formatSelection,
+  type FormatSelection,
+} from '../../views/componentEdits.ts';
+import { Appearance } from './formatSections.tsx';
 import { FigureTab, ImageChooser, ImageTab, useImageEdit } from './figureImageSections.tsx';
 import { ComponentLabelTab } from './labelSection.tsx';
 import { LegendTab } from './legendSection.tsx';
@@ -40,54 +39,6 @@ const textOf = (object: Fields, key: string): string => {
   const value = object[key];
   return typeof value === 'string' ? value : '';
 };
-
-/** A diagram component of a view and the view it is in, found by its ID. */
-export function findComponent(view: ViewContent['view'], id: string): Fields | undefined {
-  const visit = (container: Fields): Fields | undefined => {
-    for (const name of ['children', 'sourceConnections']) {
-      const list = container[name];
-      for (const child of Array.isArray(list) ? (list as Fields[]) : []) {
-        if (child.id === id) {
-          return child;
-        }
-        const found = visit(child);
-        if (found !== undefined) {
-          return found;
-        }
-      }
-    }
-    return undefined;
-  };
-  return visit(view);
-}
-
-/** The operation of an edit of a component's own text, with the label of Archi's command. */
-function componentTextEdit(
-  componentId: string,
-  field: 'name' | 'documentation' | 'content',
-  value: string,
-  expected: string,
-  t: TFunction,
-): { readonly label: string; readonly operation: Operation } {
-  const target = { kind: 'component' as const, id: componentId };
-  switch (field) {
-    case 'name':
-      return {
-        label: t('editing.labels.rename'),
-        operation: { type: 'rename', target, name: value, expected },
-      };
-    case 'documentation':
-      return {
-        label: t('editing.labels.setDocumentation'),
-        operation: { type: 'setDocumentation', target, documentation: value, expected },
-      };
-    case 'content':
-      return {
-        label: t('editing.labels.setContent'),
-        operation: { type: 'setContent', target, content: value, expected },
-      };
-  }
-}
 
 /** The name of a component without a concept ("Rename"). */
 function ComponentTextField({
@@ -180,24 +131,6 @@ function ImageObjectMain({
       />
     </>
   );
-}
-
-/** The selected components of the view, the shown one first, with what each is. */
-export function formatSelection(content: ViewContent, ids: readonly string[]): FormatSelection {
-  return {
-    components: ids.flatMap((id) => {
-      const component = findComponent(content.view, id);
-      if (component === undefined) {
-        return [];
-      }
-      const conceptId =
-        textOf(component, 'archimateElement') || textOf(component, 'archimateRelationship');
-      const conceptType = content.concepts.find((each) => each.id === conceptId)?.type;
-      return [{ id, component, kind: componentKindOf(component, conceptType) }];
-    }),
-    versions: content.versions,
-    viewId: content.view.id,
-  };
 }
 
 export function componentTabs(

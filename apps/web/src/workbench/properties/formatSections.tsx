@@ -16,7 +16,6 @@
 // stores as nothing come from core: "Default" is no colour, a font equal to the default view font is
 // no font (FontCompoundCommand), and so is the font colour black.
 
-import type { Operation } from '@webarchi/app-api-client';
 import {
   DEFAULT_VIEW_FONT,
   colourClassOf,
@@ -26,9 +25,7 @@ import {
   isFormattedConnection,
   parseFontData,
   readFormat,
-  type ComponentKind,
   type FormatName,
-  type Formats,
 } from '@webarchi/core';
 import {
   defaultFillColour,
@@ -38,11 +35,11 @@ import {
   type LineConnectionType,
 } from '@webarchi/notation';
 import type { TFunction } from 'i18next';
-import { Fragment, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FontDialog } from '../../dialog/FontDialog.tsx';
-import { useEditing } from '../../editing/EditingContext.tsx';
+import { useFormatDraft, useFormatEdit, type FormatSelection } from '../../views/componentEdits.ts';
 import {
   CheckControl,
   ChoiceControl,
@@ -51,104 +48,6 @@ import {
   OpacityControl,
   ToggleControl,
 } from './formatControls.tsx';
-
-type Fields = Readonly<Record<string, unknown>>;
-
-/** A selected diagram component with what it is, for its formats. */
-export interface FormattedComponent {
-  readonly id: string;
-  readonly component: Fields;
-  readonly kind: ComponentKind;
-}
-
-/**
- * The selected components of one view, the shown one first, with the versions of the view's read,
- * which an edit expects.
- */
-export interface FormatSelection {
-  readonly components: readonly FormattedComponent[];
-  readonly versions: Readonly<Record<string, string>>;
-  /** The view of the components. */
-  readonly viewId: string;
-}
-
-type SetFormat = Extract<Operation, { type: 'setFormat' }>;
-/** One operation of a compound. */
-type SingleOperation = Extract<Operation, { type: 'compound' }>['operations'][number];
-
-/**
- * Applies formats to every selected component that has them, under the command's label: one
- * `setFormat`, or a compound of them for several components. An edit of a draft (a typed number, a
- * font dialog) passes the versions that its controls showed when it began, so that a change by
- * someone else read meanwhile conflicts rather than being overwritten (`useFormatDraft`).
- */
-export function useFormatEdit(selection: FormatSelection): (
-  label: string,
-  formats: Formats,
-  versions?: FormatSelection['versions'],
-  /** Operations that come first in the same edit, such as the addImage of a new image. */
-  first?: readonly SingleOperation[],
-) => void {
-  const { run } = useEditing();
-  return useCallback(
-    (
-      label: string,
-      formats: Formats,
-      versions = selection.versions,
-      first: readonly SingleOperation[] = [],
-    ) => {
-      const names = Object.keys(formats) as FormatName[];
-      const operations = selection.components.flatMap(({ id, kind }): SetFormat[] => {
-        const own = Object.fromEntries(
-          names.filter((name) => hasFormat(kind, name)).map((name) => [name, formats[name]]),
-        );
-        return Object.keys(own).length === 0
-          ? []
-          : [
-              {
-                type: 'setFormat',
-                target: { kind: 'component', id },
-                formats: own,
-                expected: versions[id] ?? '',
-              },
-            ];
-      });
-      const all = [...first, ...operations];
-      const [only] = all;
-      if (operations.length === 0) {
-        return;
-      }
-      if (all.length === 1 && only !== undefined) {
-        void run(label, only);
-      } else {
-        void run(label, { type: 'compound', operations: all });
-      }
-    },
-    [selection, run],
-  );
-}
-
-/**
- * The versions of the selection when a draft began: `start` takes them, as a typed number's first
- * key or the opening of the font dialog does, and `versions` gives them to the edit.
- */
-export function useFormatDraft(selection: FormatSelection): {
-  readonly start: () => void;
-  readonly versions: () => FormatSelection['versions'];
-} {
-  const startedAt = useRef(selection.versions);
-  const latest = useRef(selection.versions);
-  latest.current = selection.versions;
-  return useMemo(
-    () => ({
-      start: () => {
-        startedAt.current = latest.current;
-      },
-      versions: () => startedAt.current,
-    }),
-    [],
-  );
-}
 
 /** Whether every selected component has a format: its control shows only then. */
 export function everyHas(selection: FormatSelection, name: FormatName): boolean {

@@ -6,7 +6,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { canCopyImage } from '../src/workbench/views/exportView.ts';
+import { canCopyImage } from '../src/views/exportView.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();

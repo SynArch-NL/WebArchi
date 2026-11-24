@@ -40,6 +40,8 @@ import { openSpecializationsManager } from '../../model/managers.ts';
 import {
   accessTypeEdit,
   ACCESS_TYPES,
+  connectionRouterEdit,
+  CONNECTION_ROUTERS,
   directedEdit,
   documentationEdit,
   junctionTypeEdit,
@@ -51,12 +53,14 @@ import {
   strengthEdit,
   useEditSelection,
   useRenameSelection,
+  viewpointEdit,
   type AccessType,
 } from '../../model/propertyEdits.ts';
+import { findComponent, formatSelection } from '../../views/componentEdits.ts';
 import { useWorkbench, type Selected, type SelectedComponent } from '../WorkbenchContext.tsx';
 import { ArmSettingsTab } from './ArmSettingsTab.tsx';
 import { ColoursTab, FiguresTab } from './AppearanceDefaultsTabs.tsx';
-import { componentTabs, findComponent, formatSelection } from './componentSections.tsx';
+import { componentTabs } from './componentSections.tsx';
 import styles from './PropertiesPanel.module.css';
 import { FolderLabelTab } from './labelSection.tsx';
 import { PropertiesTab } from './PropertiesTab.tsx';
@@ -539,21 +543,12 @@ function ConnectionRouterField({ value, version }: { value: unknown; version: st
     <SelectField
       label={t('properties.connectionRouter')}
       value={value === 2 ? '2' : '0'}
-      options={[
-        { value: '0', label: t('views.menu.routerManual') },
-        { value: '2', label: t('views.menu.routerManhattan') },
-      ]}
+      options={CONNECTION_ROUTERS.map((router) => ({ value: router.value, label: t(router.text) }))}
       onChange={(chosen) => {
-        const connectionRouterType = chosen === '2' ? 2 : 0;
-        edit(t('editing.labels.setConnectionRouter'), version, ({ target, expected }) =>
-          target.kind === 'view'
-            ? {
-                type: 'setConnectionRouter',
-                target: { kind: 'view', id: target.id },
-                connectionRouterType,
-                expected,
-              }
-            : undefined,
+        edit(
+          t('editing.labels.setConnectionRouter'),
+          version,
+          connectionRouterEdit(chosen === '2' ? 2 : 0),
         );
       }}
     />
@@ -737,11 +732,7 @@ function ViewpointField({ value, version }: { value: string; version: string }) 
         label: viewpoint.name,
       }))}
       onChange={(viewpoint) => {
-        edit(t('editing.labels.setViewpoint'), version, ({ target, expected }, selected) =>
-          target.kind === 'view' && selected.type === 'ArchimateDiagramModel'
-            ? { type: 'setViewpoint', target: { kind: 'view', id: target.id }, viewpoint, expected }
-            : undefined,
-        );
+        edit(t('editing.labels.setViewpoint'), version, viewpointEdit(viewpoint));
       }}
     />
   );

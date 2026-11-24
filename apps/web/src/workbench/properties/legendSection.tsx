@@ -16,8 +16,8 @@ import {
 } from '@webarchi/core';
 import { useTranslation } from 'react-i18next';
 
+import { useFormatDraft, useFormatEdit, type FormatSelection } from '../../views/componentEdits.ts';
 import { ChoiceControl, SpinnerControl } from './formatControls.tsx';
-import { useFormatDraft, useFormatEdit, type FormatSelection } from './formatSections.tsx';
 import styles from './PropertiesPanel.module.css';
 import { Field } from './sections.tsx';
 

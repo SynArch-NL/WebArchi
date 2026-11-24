@@ -147,7 +147,7 @@ import { storedGrid, storeGrid } from '../../views/grid.ts';
 import { LabelEditor } from '../../views/LabelEditor.tsx';
 import { magicChoiceOf, type MagicChoice } from '../../views/magicConnector.ts';
 import { ExportMenu } from './ExportMenu.tsx';
-import { canCopyImage, copyPngToClipboard } from './exportView.ts';
+import { canCopyImage, copyPngToClipboard } from '../../views/exportView.ts';
 import { useGenerateView, type GenerateElement } from '../../views/generateView.tsx';
 import { Palette, SELECT_TOOL, type PaletteTool } from './Palette.tsx';
 import { lastPasteSpecial, rememberPasteSpecial } from './pasteSpecial.ts';

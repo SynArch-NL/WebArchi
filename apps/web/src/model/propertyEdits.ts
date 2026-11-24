@@ -9,7 +9,8 @@
 // documentation, the model's purpose (ArchimateModelSection), the specialization
 // (SpecializationSection, SetProfileCommand), the access type (AccessRelationshipSection), directed
 // (AssociationRelationshipSection), the strength (InfluenceRelationshipSection), the junction type
-// (JunctionTypeSection), and a folder's label expression (LabelRendererSection).
+// (JunctionTypeSection), a folder's label expression (LabelRendererSection), and a view's viewpoint
+// (ViewpointSection) and connection router (DiagramModelConnectionSection).
 
 import { useQueryClient } from '@tanstack/react-query';
 import type { Operation } from '@webarchi/app-api-client';
@@ -243,6 +244,36 @@ export const folderLabelExpressionEdit =
           type: 'setLabelExpression',
           target: { kind: 'folder', id: target.id },
           expression,
+          expected,
+        }
+      : undefined;
+
+/** The viewpoint of the selected ArchiMate views (ViewpointSection: "Viewpoint"). */
+export const viewpointEdit =
+  (viewpoint: string): BuildEdit =>
+  ({ target, expected }, selected) =>
+    target.kind === 'view' && selected.type === 'ArchimateDiagramModel'
+      ? { type: 'setViewpoint', target: { kind: 'view', id: target.id }, viewpoint, expected }
+      : undefined;
+
+/**
+ * The routers of a view's connections that Archi offers, in the order of its combo
+ * (DiagramModelConnectionSection), with the keys of their texts: Manual and Manhattan.
+ */
+export const CONNECTION_ROUTERS = [
+  { value: '0', text: 'views.menu.routerManual' },
+  { value: '2', text: 'views.menu.routerManhattan' },
+] as const;
+
+/** The router of the selected views' connections (DiagramModelConnectionSection). */
+export const connectionRouterEdit =
+  (connectionRouterType: 0 | 2): BuildEdit =>
+  ({ target, expected }) =>
+    target.kind === 'view'
+      ? {
+          type: 'setConnectionRouter',
+          target: { kind: 'view', id: target.id },
+          connectionRouterType,
           expected,
         }
       : undefined;
