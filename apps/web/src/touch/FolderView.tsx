@@ -1,16 +1,17 @@
 // The folder view of the touch shell, as a sheet of its own from its button in the bar (#191): the
 // model tree's folders (`Browse.tsx`), with the folder chooser of `Move To…` over it (`MoveTo.tsx`).
+// What its rows' handles drag beside it goes where the open model says (`outside`, #194).
 // A sheet that it opens, such as an object's, comes over it, which stays as it was beneath it. On a
 // phone it covers the screen; on a wider screen it is a panel.
 
 import type { TreeNode } from '@webarchi/app-api-client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
 import type { NewId } from '../model/treeActions.ts';
 import type { CreateIn } from '../model/treeCreate.ts';
-import { Browse } from './Browse.tsx';
+import { Browse, type OutsideDrop } from './Browse.tsx';
 import { cls } from './classes.ts';
 import { MoveTo } from './MoveTo.tsx';
 
@@ -21,6 +22,7 @@ export function FolderView({
   onClose,
   onChoose,
   onNew,
+  outside,
 }: {
   modelId: string;
   open: boolean;
@@ -30,9 +32,13 @@ export function FolderView({
   onChoose: (node: TreeNode, details: boolean) => void;
   /** Creates a folder or an element in a folder, with the name of what it creates. */
   onNew: (what: NewId, folder: CreateIn, label: string) => void;
+  /** What a drop beside the folder view does: into the open view, or a view generated. */
+  outside?: OutsideDrop | undefined;
 }) {
   const { t } = useTranslation();
   const [moving, setMoving] = useState<TreeNode | undefined>(undefined);
+  /** The folder view's panel: what a drag takes beside it goes to `outside`. */
+  const panel = useRef<HTMLElement>(null);
   return (
     <ModalOverlay
       className={cls('overlay')}
@@ -45,7 +51,7 @@ export function FolderView({
       }}
     >
       <Modal className={cls('picker')}>
-        <Dialog className={cls('pickerDialog')}>
+        <Dialog ref={panel} className={cls('pickerDialog')}>
           <div className={cls('pickerHead')}>
             <Heading slot="title" className={cls('pickerTitle')}>
               {t('touch.browse.title')}
@@ -66,6 +72,8 @@ export function FolderView({
               onChoose={onChoose}
               onNew={onNew}
               onMoveTo={setMoving}
+              outside={outside}
+              panel={panel}
             />
           </div>
           <MoveTo
