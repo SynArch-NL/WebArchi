@@ -953,3 +953,39 @@
 .segmentAside {
   border: 1px solid var(--color-border);
 }
+
+/* The folder view (#191): a row's handle to drag it onto a folder, the label that follows the
+   finger, and a folder under it that takes it or not. */
+.dragHandle {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--color-muted);
+  font: inherit;
+  cursor: grab;
+  touch-action: none;
+}
+
+.dragGhost {
+  position: fixed;
+  z-index: 30;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+  pointer-events: none;
+}
+
+.row[data-over='true'],
+.crumb[data-over='true'] {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.row[data-over='false'],
+.crumb[data-over='false'] {
+  cursor: not-allowed;
+}
