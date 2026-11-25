@@ -249,14 +249,61 @@ export function imageRect(bounds: Bounds, lineWidth: number, outline = true): Bo
 }
 
 /**
- * The image of a figure as `IconicDelegate.drawIcon` draws it: at its natural size in one of nine
- * positions of its area, moved by the offsets of that side, or covering the clip bounds in the
- * fill position; always clipped to those bounds, and always opaque.
+ * The size of an image in one of the nine positions: its natural size, or, when it is larger than
+ * the bounds that show it, scaled down to fit in them with its aspect ratio (#215). The side that
+ * limits it takes the bounds' size exactly, the other its proportion, rounded. Archi draws it at
+ * its natural size and clips it (`IconicDelegate` without a maximum size), so that a large image,
+ * such as a specialization's picture, shows as a small part of itself; WebArchi deviates
+ * deliberately, at the user's request of 2026-11-25. The model's data does not change. Bounds
+ * without room give no size.
+ */
+export function fittedImageSize(
+  image: { readonly width: number; readonly height: number },
+  bounds: { readonly width: number; readonly height: number },
+): { readonly width: number; readonly height: number } {
+  if (bounds.width <= 0 || bounds.height <= 0) {
+    return { width: 0, height: 0 };
+  }
+  if (image.width <= bounds.width && image.height <= bounds.height) {
+    return { width: image.width, height: image.height };
+  }
+  return image.width * bounds.height >= image.height * bounds.width
+    ? {
+        width: bounds.width,
+        height: Math.max(1, Math.round((image.height * bounds.width) / image.width)),
+      }
+    : {
+        width: Math.max(1, Math.round((image.width * bounds.height) / image.height)),
+        height: bounds.height,
+      };
+}
+
+/**
+ * Where an image in one of the nine positions can lie whole: its area less the offsets that push
+ * it inwards, within the clip bounds.
+ */
+function imageRoom(area: Bounds, clip: Bounds, offsets: ImageOffsets): Bounds {
+  const left = Math.max(area.x + Math.max(0, offsets.left), clip.x);
+  const top = Math.max(area.y + Math.max(0, offsets.top), clip.y);
+  const right = Math.min(area.x + area.width + Math.min(0, offsets.right), clip.x + clip.width);
+  const bottom = Math.min(area.y + area.height + Math.min(0, offsets.bottom), clip.y + clip.height);
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/**
+ * The image of a figure as `IconicDelegate.drawIcon` draws it: in one of nine positions of its
+ * area, moved by the offsets of that side, or covering the clip bounds in the fill position; always
+ * clipped to those bounds, and always opaque. In the nine positions it has its natural size, or,
+ * larger than the room it has there, the size that fits in it (`fittedImageSize`, `imageRoom`; a
+ * deviation from Archi).
  */
 export function imageShapes(image: FigureImage, placement: ImagePlacement): SvgElement[] {
   const { area, clip } = placement;
   const offsets = placement.offsets ?? { top: 0, right: 0, bottom: 0, left: 0 };
-  let { width, height } = image;
+  let { width, height } =
+    image.position === IMAGE_POSITION_FILL
+      ? image
+      : fittedImageSize(image, imageRoom(area, clip, offsets));
   const left = area.x + offsets.left;
   const centre = area.x + toInt((area.width - width) / 2);
   const right = area.x + area.width - width + offsets.right;
