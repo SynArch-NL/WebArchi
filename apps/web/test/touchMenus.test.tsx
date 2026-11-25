@@ -12,8 +12,10 @@ import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
+import { EditingProvider } from '../src/editing/EditingContext.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { clearCopy } from '../src/views/clipboard.ts';
+import { FolderView } from '../src/touch/FolderView.tsx';
 import { setPainterSource } from '../src/views/formatPainter.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
@@ -229,6 +231,43 @@ describe("the rest of the touch shell's menus", () => {
     expect(
       await within(folders).findByRole('button', { name: 'Layered View', current: true }),
     ).toBeTruthy();
+  });
+
+  it('brings the first object asked for into sight, also behind another marked row', async () => {
+    // Customer (521) comes after Client (1337) in their folder, and is asked for first.
+    const scrolled: string[] = [];
+    const scrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: Element) {
+        scrolled.push(this.textContent);
+      },
+    });
+    try {
+      renderWithProviders(
+        <EditingProvider modelId={MODEL} canEdit={false}>
+          <FolderView
+            modelId={MODEL}
+            open
+            canEdit={false}
+            reveal={['521', '1337']}
+            onClose={() => undefined}
+            onChoose={() => undefined}
+            onNew={() => undefined}
+          />
+        </EditingProvider>,
+      );
+      const folders = await screen.findByRole('dialog', { name: 'Folders' });
+      await within(folders).findByRole('button', { name: 'Customer', current: true });
+      expect(within(folders).getByRole('button', { name: 'Client', current: true })).toBeTruthy();
+      expect(scrolled).toEqual(['Customer']);
+    } finally {
+      if (scrollIntoView === undefined) {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      } else {
+        Object.defineProperty(Element.prototype, 'scrollIntoView', scrollIntoView);
+      }
+    }
   });
 
   it('says so when the folder of Show in Model cannot be read', async () => {

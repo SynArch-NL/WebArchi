@@ -458,8 +458,14 @@ export function Browse({
                 )}
                 aria-current={marked.has(item.id) ? 'true' : undefined}
                 ref={(element) => {
-                  // The first marked row comes into sight once its folder shows.
-                  if (element !== null && marked.has(item.id) && !scrolled.current) {
+                  // The first object asked for comes into sight once its folder shows, also when
+                  // another marked row comes before it.
+                  if (
+                    element !== null &&
+                    item.id === reveal?.[0] &&
+                    marked.has(item.id) &&
+                    !scrolled.current
+                  ) {
                     scrolled.current = true;
                     element.scrollIntoView({ block: 'center' });
                   }
