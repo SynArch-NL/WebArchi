@@ -47,10 +47,13 @@ import type { Point } from '@webarchi/notation';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { metamodelQuery, treeQuery } from '../api/queries.ts';
+import { metamodelQuery, readView, treeQuery } from '../api/queries.ts';
 import { DeleteDialog } from '../editing/DeleteDialog.tsx';
 import type { DeleteQuestion } from '../editing/deletes.ts';
 import { isTextField, useEditing } from '../editing/EditingContext.tsx';
+import { ClassIcon } from '../icons.tsx';
+import { openFindReplace } from '../model/findReplace.ts';
+import { LEVEL_ICONS, type IssueLevel } from '../model/validation.ts';
 import { menuProfiles } from '../model/profiles.ts';
 import { navigate } from '../routing.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
@@ -79,6 +82,7 @@ import { storedGrid, storeGrid } from '../views/grid.ts';
 import { lastPasteSpecial, rememberPasteSpecial } from '../views/pasteSpecial.ts';
 import { LabelEditor } from '../views/LabelEditor.tsx';
 import { useViewEdits, type Rename } from '../views/viewEdits.ts';
+import { findSourceOf, useViewFind } from '../views/viewFind.ts';
 import { timed, useViewScene } from '../views/viewScene.ts';
 import { ActionBar, type ScreenBounds } from './ActionBar.tsx';
 import { AddPicker } from './AddPicker.tsx';
@@ -109,6 +113,8 @@ export interface AddingObject {
   /** The point of the window where it goes, in the container there. */
   readonly client?: { readonly x: number; readonly y: number } | undefined;
 }
+/** The owner of a view's Find/Replace, which `⋯` opens for the open view (#176). */
+export const viewFindOwner = (viewId: string) => `touch-view:${viewId}`;
 
 /** Where the picker opens: in the window, and the model's point and container of the new object. */
 interface PickAt {
@@ -153,6 +159,8 @@ export function TouchView({
   adding,
   onAdded,
   onChoose,
+  validatorCount,
+  onValidator,
 }: {
   modelId: string;
   viewId: string;
@@ -176,6 +184,13 @@ export function TouchView({
   onAdded?: () => void;
   /** Shows the sheet of an object of the model, such as a relation in the details sheet. */
   onChoose: (object: ModelObject) => void;
+  /**
+   * The count of the last validation's issues, with their highest level, shown beside `⤢`; nothing
+   * before one (#176).
+   */
+  validatorCount?: { readonly count: number; readonly level: IssueLevel | undefined } | undefined;
+  /** Opens the Validator's sheet from its count. */
+  onValidator?: () => void;
 }) {
   const { t } = useTranslation();
   const editing = useEditing();
@@ -422,6 +437,36 @@ export function TouchView({
     nameOf: (conceptId) => concepts.get(conceptId)?.label,
   });
   connectRef.current = connect;
+  // Find/Replace in this view (DiagramEditorFindReplaceProvider), as the classic shell's view finds:
+  // a match is selected and shown (#176).
+  const hiddenConnection = (id: string) =>
+    diagram.current?.scene().connections.find((each) => each.id === id)?.hidden === true;
+  useViewFind(viewFindOwner(viewId), {
+    shown: () =>
+      content.data === undefined
+        ? undefined
+        : {
+            view: content.data.view as unknown as AnyDiagramModel,
+            source: findSourceOf(content.data, hiddenConnection),
+          },
+    // A read of its own, not one under way that began before the versions were read.
+    readAgain: () => readView(modelId, viewId),
+    hidden: hiddenConnection,
+    selection: () => diagram.current?.selection().ids ?? [],
+    select: (ids) => {
+      const engine = diagram.current;
+      if (engine === undefined) {
+        return;
+      }
+      engine.select(ids);
+      if (ids[0] !== undefined) {
+        engine.reveal(ids[0]);
+      }
+      select.current(engine.selection().ids);
+    },
+    modelId,
+    run: (label, operation) => edits.runEdit(label, operation),
+  });
   // Order, Align, Match, Default Size, the router; Cut, Copy, and Paste: both shells' edits.
   // The view as read last, which an edit after a wait, such as a paste after its copy, reads.
   const latestView = useRef(content.data?.view);
@@ -1110,6 +1155,10 @@ export function TouchView({
     } else if (command && key === 'v' && canEdit) {
       event.preventDefault();
       act(event.shiftKey ? 'pasteSpecial' : 'paste');
+    } else if (command && key === 'f' && !event.shiftKey) {
+      // Find/Replace in this view, as in the classic shell.
+      event.preventDefault();
+      openFindReplace(viewFindOwner(viewId));
     } else if (command && event.key === '/' && canEdit) {
       event.preventDefault();
       act('defaultSize');
@@ -1284,6 +1333,24 @@ export function TouchView({
             compact={compact}
           />
         ) : null}
+        {sheetCovers || validatorCount === undefined ? null : (
+          <button
+            type="button"
+            className={cls('validatorCount', sheetBeside ? 'validatorBeside' : undefined)}
+            aria-label={t('touch.validator.count', { count: validatorCount.count })}
+            onClick={onValidator}
+          >
+            <ClassIcon
+              type={
+                validatorCount.level === undefined
+                  ? 'ValidatorOk'
+                  : LEVEL_ICONS[validatorCount.level]
+              }
+              className={cls('listIcon')}
+            />
+            <span aria-hidden="true">{validatorCount.count}</span>
+          </button>
+        )}
         {sheetCovers ? null : (
           <button
             type="button"

@@ -483,6 +483,79 @@
   box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
 }
 
+/* Find/Replace and the managers over the sheets, whose overlay is at 10 (#176). */
+.topLayer {
+  position: relative;
+  z-index: 30;
+}
+
+/* The Validator's issues (#176): the issue, its object below it, and its explanation on request. */
+.issue {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.issue .row {
+  border-bottom: none;
+}
+
+.issueObject {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+.issueExplanation {
+  padding: 0 12px 8px;
+  white-space: normal;
+}
+
+/* "About this type" (#176), folded until it is asked for. */
+.aboutToggle {
+  font-weight: 600;
+}
+
+.aboutTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The model's default colours (#176): a group opens its items. */
+.colourGroup {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.defaultColour {
+  margin: 4px 0;
+}
+
+/* `Open Specializations Manager...` under the specialization (#176). */
+.manage {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+/* The Validator's count beside `⤢` (#176), which it follows to its places. */
+.validatorCount {
+  position: absolute;
+  right: calc(56px + max(12px, env(safe-area-inset-right)));
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 22px;
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+  cursor: pointer;
+}
+
 .fit {
   position: absolute;
   right: max(12px, env(safe-area-inset-right));
@@ -822,13 +895,18 @@
     bottom: 0;
   }
 
-  .fit {
+  .fit,
+  .validatorCount {
     bottom: max(16px, env(safe-area-inset-bottom));
   }
 
   /* Beside the open panel: its width, 360 px, as `DETAILS_PANEL_WIDTH` of `TouchView.tsx`. */
   .fitBeside {
     right: calc(360px + max(12px, env(safe-area-inset-right)));
+  }
+
+  .validatorBeside {
+    right: calc(360px + 56px + max(12px, env(safe-area-inset-right)));
   }
 
   .undoOfferBeside {

@@ -8,18 +8,29 @@
 // (#191), whose `New` creates in a folder: what they find or create shows its sheet over them; `⋯`
 // shows the model's own sheet.
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TreeNode } from '@webarchi/app-api-client';
 import { defaultFolderType, defaultName, isElementType } from '@webarchi/core';
 import { nameText } from '@webarchi/editing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import { modelQuery, treeQuery, viewQuery } from '../api/queries.ts';
+import { FindReplaceDialog } from '../dialog/FindReplaceDialog.tsx';
+import { ManagerDialogs } from '../dialog/ManagerDialogs.tsx';
 import { useEditing, useUndoKeys } from '../editing/EditingContext.tsx';
 import { Notices } from '../editing/EditingControls.tsx';
 import type { Expected } from '../editing/operations.ts';
 import { canEditWith } from '../model/access.ts';
+import { closeFindReplace, openFindReplace } from '../model/findReplace.ts';
+import { requestValidation } from '../model/validation.ts';
+import {
+  closeManager,
+  openPropertiesManager,
+  openSpecializationsManager,
+} from '../model/managers.ts';
+import { useModelFind } from '../model/modelFind.ts';
 import { menuProfiles } from '../model/profiles.ts';
 import type { NewId } from '../model/treeActions.ts';
 import { useCreate, type CreateIn } from '../model/treeCreate.ts';
@@ -37,7 +48,8 @@ import { ModelSearch } from './ModelSearch.tsx';
 import type { ModelObject } from './ObjectDetails.tsx';
 import { NewView, type NewViewChoice } from './NewView.tsx';
 import { ObjectSheet } from './ObjectSheet.tsx';
-import { TouchView, type AddingObject } from './TouchView.tsx';
+import { TouchView, viewFindOwner, type AddingObject } from './TouchView.tsx';
+import { useValidationCount, ValidatorSheet, type Revealed } from './ValidatorSheet.tsx';
 import { ViewPicker } from './ViewPicker.tsx';
 import styles from './Touch.module.css';
 
@@ -58,6 +70,12 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   const [searching, setSearching] = useState(false);
   /** The folder view (#191). */
   const [browsing, setBrowsing] = useState(false);
+  /** The Validator's sheet (#176). */
+  const [validating, setValidating] = useState(false);
+  /** A selection that a view opened for it takes, such as a Validator issue's component. */
+  const selectInView = useRef<
+    { readonly viewId: string; readonly ids: readonly string[] } | undefined
+  >(undefined);
   const [object, setObject] = useState<ModelObject | undefined>(undefined);
   /** An object to add to a view, with the view it was asked for, which alone adds it. */
   const [adding, setAdding] = useState<
@@ -88,6 +106,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     },
   });
   const editing = useEditing();
+  const client = useQueryClient();
   // Ctrl+Z and Ctrl+Y (Cmd on a Mac), as in the classic shell.
   useUndoKeys(editing);
   const compact = useCompact();
@@ -189,6 +208,9 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       applied.current = true;
       clearHandover(handover);
       setSelection(handover.selection);
+    } else if (selectInView.current !== undefined && selectInView.current.viewId === viewId) {
+      setSelection(selectInView.current.ids);
+      selectInView.current = undefined;
     } else {
       if (handover !== undefined && !applied.current && viewId !== undefined) {
         // Another view came first: what was handed over is no longer asked for.
@@ -304,6 +326,74 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       }
     },
   };
+  // Find/Replace in the model (#176): from the object whose sheet shows, or else the match shown
+  // last, and a match shows its sheet, over which the dialog stays. Replace needs the stored name,
+  // which the find searches: a match that the find showed brings it; another object's sheet shows
+  // a label that may differ (a default name), so Replace finds on from it rather than renaming.
+  const modelFindOwner = `touch-model:${modelId}`;
+  const lastFound = useRef<{ readonly object: ModelObject; readonly name: string } | undefined>(
+    undefined,
+  );
+  useModelFind(modelFindOwner, {
+    modelId,
+    first: () => {
+      const from = object ?? lastFound.current?.object;
+      if (from === undefined) {
+        return undefined;
+      }
+      const found = lastFound.current;
+      return {
+        id: from.id,
+        kind: from.kind,
+        name: found?.object.id === from.id ? found.name : '',
+        ...(from.folderType === undefined ? {} : { folderType: from.folderType }),
+      };
+    },
+    show: (matches) => {
+      const [first] = matches;
+      if (first !== undefined) {
+        const found: ModelObject = {
+          id: first.kind === 'model' ? modelId : first.id,
+          kind: first.kind,
+          type: first.kind === 'model' ? 'ArchimateModel' : first.type,
+          label: first.text,
+          ...(first.folderType === undefined ? {} : { folderType: first.folderType }),
+        };
+        lastFound.current = { object: found, name: first.name };
+        setObject(found);
+      }
+    },
+  });
+  /** The count of the last validation's issues, beside the view's `⤢` once it validated (#176). */
+  const validatorCount = useValidationCount(modelId);
+  // Find/Replace and a manager belong to the model: they close with it, as the workbench's do.
+  useEffect(
+    () => () => {
+      closeFindReplace();
+      closeManager();
+    },
+    [modelId],
+  );
+  /**
+   * Shows the object of a Validator issue: a concept's sheet, or a view opened with the component
+   * selected, which the open view selects at once.
+   */
+  const reveal = (revealed: Revealed) => {
+    setValidating(false);
+    if (revealed.kind === 'object') {
+      setObject(revealed.object);
+      return;
+    }
+    const ids = revealed.componentId === undefined ? [] : [revealed.componentId];
+    if (revealed.viewId === viewId) {
+      setSelection(ids);
+      return;
+    }
+    selectInView.current = { viewId: revealed.viewId, ids };
+    setObject(undefined);
+    navigate({ screen: 'workbench', modelId, viewId: revealed.viewId });
+  };
+
   return (
     <div className={styles.shell}>
       <TouchBar
@@ -385,10 +475,38 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
               ]
             : []),
           { id: 'model', label: t('touch.object.model'), disabled: model.data === undefined },
+          // The model's tools (#176).
+          ...(viewId === undefined
+            ? []
+            : [{ id: 'findInView', label: t('touch.tools.findInView'), separated: true }]),
+          {
+            id: 'findInModel',
+            label: t('touch.tools.findInModel'),
+            separated: viewId === undefined,
+          },
+          { id: 'validate', label: t('touch.tools.validate') },
+          ...(canEdit
+            ? [
+                { id: 'propertiesManager', label: t('touch.tools.propertiesManager') },
+                { id: 'specializationsManager', label: t('touch.tools.specializationsManager') },
+              ]
+            : []),
         ]}
         onMore={(id) => {
           if (id === 'redo') {
             void editing.redo();
+          } else if (id === 'findInView' && viewId !== undefined) {
+            openFindReplace(viewFindOwner(viewId));
+          } else if (id === 'findInModel') {
+            openFindReplace(modelFindOwner);
+          } else if (id === 'validate') {
+            // Validate Model validates again, as the classic shell's does, and shows the issues.
+            void requestValidation(client, modelId);
+            setValidating(true);
+          } else if (id === 'propertiesManager') {
+            openPropertiesManager();
+          } else if (id === 'specializationsManager') {
+            openSpecializationsManager();
           } else if (id === 'model' && model.data !== undefined) {
             setObject({
               id: modelId,
@@ -433,6 +551,10 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             onChoose={setObject}
             selection={selection}
             onSelect={setSelection}
+            validatorCount={validatorCount}
+            onValidator={() => {
+              setValidating(true);
+            }}
           />
         )}
       </main>
@@ -575,6 +697,23 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         }}
       />
       {generate.dialog}
+      <ValidatorSheet
+        modelId={modelId}
+        open={validating}
+        onClose={() => {
+          setValidating(false);
+        }}
+        onReveal={reveal}
+      />
+      {/* Find/Replace and the managers stay usable over a sheet, which leaves the rest of the page
+          inert: React Aria keeps its top layer out of that, and the layer lies over the sheets. */}
+      {createPortal(
+        <div data-react-aria-top-layer="true" className={styles.topLayer}>
+          <FindReplaceDialog canEdit={canEdit} />
+          <ManagerDialogs modelId={modelId} />
+        </div>,
+        document.body,
+      )}
       <NewView
         open={newViewOpen}
         onCreate={createView}

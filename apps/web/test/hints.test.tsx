@@ -4,7 +4,8 @@ import { cleanup, screen } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { HintsPanel, hintKey } from '../src/workbench/hints/HintsPanel.tsx';
+import { hintKey } from '../src/model/hints.ts';
+import { HintsPanel } from '../src/workbench/hints/HintsPanel.tsx';
 import {
   useWorkbench,
   WorkbenchProvider,
@@ -45,13 +46,9 @@ const view = (type: string, viewpoint?: string): Selected => ({
 
 describe('the hints panel', () => {
   it('finds a hint as HintsView does: by class, with the viewpoint of an ArchiMate view', () => {
-    expect(hintKey({ id: 'm', kind: 'model', type: 'ArchimateModel', label: 'M' })).toBe(
-      'ArchimateModel',
-    );
-    expect(hintKey({ id: 'f', kind: 'folder', type: 'Folder', label: 'F' })).toBe('Folder');
-    expect(hintKey({ id: 'a', kind: 'element', type: 'BusinessActor', label: 'A' })).toBe(
-      'BusinessActor',
-    );
+    expect(hintKey({ kind: 'model', type: 'ArchimateModel' })).toBe('ArchimateModel');
+    expect(hintKey({ kind: 'folder', type: 'Folder' })).toBe('Folder');
+    expect(hintKey({ kind: 'element', type: 'BusinessActor' })).toBe('BusinessActor');
     expect(hintKey(view('ArchimateDiagramModel', 'layered'))).toBe('ArchimateDiagramModellayered');
     expect(hintKey(view('ArchimateDiagramModel', ''))).toBe('ArchimateDiagramModel');
     expect(hintKey(view('SketchModel'))).toBe('SketchModel');

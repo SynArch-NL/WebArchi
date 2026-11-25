@@ -1,0 +1,33 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 2px 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button:disabled {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+.rules {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  padding: 6px 10px 8px;
+}
+
+.rule {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

@@ -7,6 +7,7 @@ The two local stacks, `webarchi-preview` (`docker-compose.preview.yml`) and `web
 | `docker-compose.preview.yml`, `docker-compose.test.yml` | The two stacks; they differ in names, ports, subnets, secrets and restart policies only |
 | `docker-compose.production.yml` | The production stack: the preview's layout without the test scripts' client, the published ports of the app-api and HealthyData, and the ACME sidecar |
 | `healthydata.Dockerfile` | HealthyData, built from `.cache/healthydata` (`origin/main`) |
+| `healthydata.Dockerfile.dockerignore` | What HealthyData's build leaves out of the clone (`.git`, environment files and keys, built output). Docker's BuildKit, with which Compose builds, reads it instead of the clone's own `.dockerignore`, which since HealthyData's pull request #167 leaves out the whole working copy, as HealthyData's own Dockerfile copies nothing (#196). A builder without BuildKit (`DOCKER_BUILDKIT=0`) would read the clone's and fail |
 | `semantic-install.Dockerfile` | The one-shot installation of the semantic assets |
 | `postgres.Dockerfile` | `postgres:16-alpine` with `pki/wait-for-files.sh`, `pki/pg-hba.sh` and the init scripts `pki/10-onedb-schema.sh`, `pki/20-onedb-roles.sh` (W6) and `pki/30-pg-hba.sh` |
 | `cert-sidecar.Dockerfile` | `smallstep/step-cli` with `pki/issue-and-renew.sh` |

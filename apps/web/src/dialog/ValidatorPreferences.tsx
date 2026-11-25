@@ -8,9 +8,9 @@ import type { ValidationCheck } from '@webarchi/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
-import { RULE_ORDER, enabledRules, setEnabledRules } from './rules.ts';
-import styles from './ValidatorPanel.module.css';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { RULE_ORDER, enabledRules, setEnabledRules } from '../model/validatorRules.ts';
+import styles from './ValidatorPreferences.module.css';
 
 export function ValidatorPreferences({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();

@@ -32,15 +32,14 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { imageUrl, profilesQuery, useModel } from '../api/queries.ts';
-import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
-import { ImageGalleryDialog } from '../dialog/ImageGalleryDialog.tsx';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { ImageGalleryDialog } from './ImageGalleryDialog.tsx';
 import { useEditing } from '../editing/EditingContext.tsx';
 import { imageEdit, imageSource, type AddImage } from '../editing/imageChoice.ts';
 import { ClassIcon } from '../icons.tsx';
-import { MenuButton } from './properties/formatControls.tsx';
-import dialogStyles from '../dialog/ConfirmDialog.module.css';
+import { MenuButton } from '../menu/MenuButton.tsx';
+import dialogStyles from './ConfirmDialog.module.css';
 import styles from './Managers.module.css';
-import { useWorkbench } from './WorkbenchContext.tsx';
 
 type Single = Extract<Operation, { type: 'compound' }>['operations'][number];
 
@@ -148,15 +147,16 @@ export function managerOperations(
 }
 
 export function SpecializationsManager({
+  modelId,
   conceptType,
   onClose,
 }: {
+  modelId: string;
   /** The type of a new specialization (setDefaultClass). */
   conceptType: string;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const { modelId } = useWorkbench();
   const { run, report } = useEditing();
   const model = useModel(modelId);
   // The working copy starts from a read made when the manager opens, not from an older one.

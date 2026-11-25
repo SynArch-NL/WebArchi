@@ -1574,6 +1574,27 @@ export const en = {
       removeImage: 'Remove Image',
       noImage: 'No image',
     },
+    // #176: the model's tools.
+    tools: {
+      findInView: 'Find/Replace in View…',
+      findInModel: 'Find/Replace in Model…',
+      validate: 'Validate Model',
+      propertiesManager: 'Properties Manager…',
+      specializationsManager: 'Specializations Manager…',
+    },
+    validator: {
+      close: 'Close',
+      rules: 'Rules…',
+      explanation: 'Explanation',
+      count: 'The Validator: {{count}} issues',
+    },
+    about: {
+      title: 'About this type',
+      none: 'There is no hint for this type.',
+    },
+    settings: {
+      figures: 'Default Figures',
+    },
     details: {
       label: 'Details',
       several: '{{count}} selected objects',
