@@ -89,8 +89,16 @@
   text-overflow: ellipsis;
 }
 
+/* A menu taller than the room on the screen scrolls within it (#204): React Aria gives the popover
+   the height that is left beside its trigger, inline, and the content scrolls within that height,
+   not the page. A scroll bar that takes room keeps a gutter of its own, so that the labels keep
+   their width. */
 .popover {
   min-width: 200px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
