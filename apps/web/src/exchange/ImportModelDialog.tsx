@@ -20,7 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import { useEditing } from '../editing/EditingContext.tsx';
 import { OperationFailure } from '../editing/operations.ts';
-import { ModelErrorDialog } from '../library/ImportReport.tsx';
+import { ModelErrorDialog } from './ImportReport.tsx';
 import styles from './ExchangeDialogs.module.css';
 import { base64OfFile, modelImportOptions, setModelImportOptions } from './importModel.ts';
 import { StatusLogDialog } from './StatusLogDialog.tsx';
