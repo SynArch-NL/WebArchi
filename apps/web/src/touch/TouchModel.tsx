@@ -721,6 +721,9 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         open={browsing}
         canEdit={canEdit}
         reveal={revealing}
+        viewpoint={
+          typeof content.data?.view.viewpoint === 'string' ? content.data.view.viewpoint : undefined
+        }
         onClose={closeFolders}
         onChoose={(node, details) => {
           if (node.kind === 'view' && !details) {

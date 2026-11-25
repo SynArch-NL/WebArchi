@@ -15,9 +15,10 @@ import * as fixtures from './fixtures/archisurance.ts';
 import { ADMIN_CODE, ADMIN_PASSWORD, session } from './fixtures/session.ts';
 import { providerMethods, providerOnlyMethods } from './fixtures/sso.ts';
 import { refused } from './mocks/handlers.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { renderWithProviders, server, useClassicShell, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
+useClassicShell();
 afterEach(() => {
   cleanup();
   window.location.hash = '';
@@ -261,13 +262,7 @@ describe('the session', () => {
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
       // The admin's menu starts with the administration (the slice `admin-users`).
-    ).toEqual([
-      'Users...',
-      'Touch Interface (Preview)',
-      'Change Password...',
-      'Sign Out Everywhere',
-      'Sign Out',
-    ]);
+    ).toEqual(['Users...', 'Modern UI', 'Change Password...', 'Sign Out Everywhere', 'Sign Out']);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Sign Out' }));
     await screen.findByRole('heading', { name: 'Sign in' });
     expect(screen.queryByText('Your session has ended. Sign in again to continue.')).toBeNull();
@@ -417,12 +412,7 @@ describe('the sign-in through the provider (iteration 20b)', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual([
-      'Signed in through Mock provider',
-      'Touch Interface (Preview)',
-      'Sign Out Everywhere',
-      'Sign Out',
-    ]);
+    ).toEqual(['Signed in through Mock provider', 'Modern UI', 'Sign Out Everywhere', 'Sign Out']);
     expect(
       within(menu)
         .getByRole('menuitem', { name: 'Signed in through Mock provider' })
@@ -444,6 +434,6 @@ describe('the sign-in through the provider (iteration 20b)', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Users...', 'Touch Interface (Preview)', 'Sign Out Everywhere', 'Sign Out']);
+    ).toEqual(['Users...', 'Modern UI', 'Sign Out Everywhere', 'Sign Out']);
   });
 });

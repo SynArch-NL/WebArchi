@@ -8,7 +8,7 @@ import { dirname } from 'node:path';
 import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 
-import { ADMIN_STORAGE_STATE, SMOKE_ADMIN, WEB_ORIGIN } from './auth.ts';
+import { ADMIN_STORAGE_STATE, CLASSIC_SHELL, SMOKE_ADMIN, WEB_ORIGIN } from './auth.ts';
 
 /**
  * Trusts the stack's root for this process's fetches, as the smoke suite does (ADR-0016): the web
@@ -85,7 +85,8 @@ async function signInAsAdmin(web: string): Promise<string> {
           sameSite: 'Strict',
         },
       ],
-      origins: [],
+      // The classic shell, which the classic shell's flows expect (auth.ts).
+      origins: [CLASSIC_SHELL],
     };
     mkdirSync(dirname(ADMIN_STORAGE_STATE), { recursive: true });
     writeFileSync(ADMIN_STORAGE_STATE, `${JSON.stringify(state, null, 2)}\n`);

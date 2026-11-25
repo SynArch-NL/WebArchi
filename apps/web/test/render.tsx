@@ -5,9 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { configure, render } from '@testing-library/react';
 import { setupServer } from 'msw/node';
 import type { ReactElement } from 'react';
-import { afterAll, afterEach, beforeAll } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 
 import { startI18n } from '../src/i18n/index.ts';
+import { resetShell } from '../src/shells/shell.ts';
 import { handlers } from './mocks/handlers.ts';
 
 startI18n();
@@ -24,6 +25,17 @@ export const server = setupServer(...handlers);
 const clients = new Set<QueryClient>();
 
 /** Starts the fixture server for the tests of a file. */
+/**
+ * The classic shell's screens: the browser remembers the classic shell, as a browser that
+ * remembers none starts in Modern UI, the touch shell (touch-shell-plan §2.8).
+ */
+export function useClassicShell(): void {
+  beforeEach(() => {
+    window.localStorage.setItem('webarchi.shell', 'classic');
+    resetShell();
+  });
+}
+
 export function useFixtureServer(): void {
   beforeAll(() => {
     server.listen({ onUnhandledFrame: 'error' });

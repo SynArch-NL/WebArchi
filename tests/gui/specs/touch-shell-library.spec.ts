@@ -1,7 +1,8 @@
 // The models, exchange, and templates of the touch shell (#177, touch-shell-plan §2.7), in the
 // projects of a phone, a tablet, and a PC with touch:
-// - New Empty Model from the library's `+`, which opens at its view with its name chosen in its
-//   sheet, renamed there, and deleted from its `⋯` in the library after the question;
+// - the system status below the list; New Empty Model from the library's `+`, which opens at its
+//   view with its name chosen in its sheet, renamed there, and deleted from its `⋯` in the library
+//   after the question;
 // - a copy of Archisurance exported from its `⋯` as an .archimate file, an Open Exchange file, and
 //   CSV files, the first two imported back by Import File… as new models; Import Another Model…
 //   and Import CSV Data… from the open model's `⋯`, with the Status Log;
@@ -98,6 +99,10 @@ test('creates a model, names it in its sheet, and deletes it from the library', 
 }) => {
   const name = `Touch model ${String(Date.now())}`;
   await page.goto('/');
+  // The system status of the app-api and HealthyData, below the list.
+  const status = page.getByRole('region', { name: 'System status' });
+  await expect(status).toContainText('App API');
+  await expect(status).toContainText('HealthyData');
   await page.getByRole('button', { name: 'New Model', exact: true }).tap();
   await menuItem(page, 'New Empty Model').tap();
   // The new model opens at its view, with its name chosen in its sheet to type over.

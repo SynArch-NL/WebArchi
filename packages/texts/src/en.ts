@@ -1376,12 +1376,12 @@ export const en = {
   },
   // The switch between the classic interface and the touch interface (ADR-0020).
   shell: {
-    touch: 'Touch Interface (Preview)',
+    touch: 'Modern UI',
     classic: 'Classic Interface',
   },
   // The touch interface (touch-shell-plan.md).
   touch: {
-    loading: 'Opening the touch interface…',
+    loading: 'Opening Modern UI…',
     more: 'More',
     models: 'Models',
     library: {

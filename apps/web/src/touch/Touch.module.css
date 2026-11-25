@@ -393,6 +393,11 @@
   font-style: italic;
 }
 
+/* A concept that the open view's viewpoint does not allow, grey as in the classic shell's tree. */
+.outside .rowText {
+  color: var(--color-ghost);
+}
+
 .page {
   flex: 1;
   overflow: auto;

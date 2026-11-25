@@ -16,6 +16,7 @@ import { EditingProvider } from '../src/editing/EditingContext.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { clearCopy } from '../src/views/clipboard.ts';
 import { FolderView } from '../src/touch/FolderView.tsx';
+import touchStyles from '../src/touch/Touch.module.css';
 import { setPainterSource } from '../src/views/formatPainter.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
@@ -268,6 +269,72 @@ describe("the rest of the touch shell's menus", () => {
         Object.defineProperty(Element.prototype, 'scrollIntoView', scrollIntoView);
       }
     }
+  });
+
+  it("greys a concept that the open view's viewpoint does not allow, as the classic tree does", async () => {
+    renderWithProviders(
+      <EditingProvider modelId={MODEL} canEdit={false}>
+        <FolderView
+          modelId={MODEL}
+          open
+          canEdit={false}
+          reveal={['521']}
+          viewpoint="technology"
+          onClose={() => undefined}
+          onChoose={() => undefined}
+          onNew={() => undefined}
+        />
+      </EditingProvider>,
+    );
+    const folders = await screen.findByRole('dialog', { name: 'Folders' });
+    const customer = await within(folders).findByRole('button', {
+      name: 'Customer',
+      current: true,
+    });
+    // A business role is outside the Technology viewpoint.
+    expect(customer.className).toContain(touchStyles.outside);
+    cleanup();
+
+    // A relationship whose ends are outside it, as Archi's filter judges a relationship.
+    renderWithProviders(
+      <EditingProvider modelId={MODEL} canEdit={false}>
+        <FolderView
+          modelId={MODEL}
+          open
+          canEdit={false}
+          reveal={['756']}
+          viewpoint="technology"
+          onClose={() => undefined}
+          onChoose={() => undefined}
+          onNew={() => undefined}
+        />
+      </EditingProvider>,
+    );
+    const relations = await screen.findByRole('dialog', { name: 'Folders' });
+    const aggregation = await within(relations).findByRole('button', {
+      name: 'Aggregation relation (Negotiation - Customer)',
+      current: true,
+    });
+    expect(aggregation.className).toContain(touchStyles.outside);
+    cleanup();
+
+    // Without a view, nothing is grey.
+    renderWithProviders(
+      <EditingProvider modelId={MODEL} canEdit={false}>
+        <FolderView
+          modelId={MODEL}
+          open
+          canEdit={false}
+          reveal={['521']}
+          onClose={() => undefined}
+          onChoose={() => undefined}
+          onNew={() => undefined}
+        />
+      </EditingProvider>,
+    );
+    const again = await screen.findByRole('dialog', { name: 'Folders' });
+    const plain = await within(again).findByRole('button', { name: 'Customer', current: true });
+    expect(plain.className).not.toContain(touchStyles.outside);
   });
 
   it('says so when the folder of Show in Model cannot be read', async () => {

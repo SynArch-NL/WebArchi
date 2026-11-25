@@ -60,8 +60,33 @@ function showTouch(hash: string, selection?: readonly string[]) {
   return renderWithProviders(<App />);
 }
 
+/** The browser remembers the classic shell, from which a switch starts. */
+function rememberClassic() {
+  window.localStorage.setItem('webarchi.shell', 'classic');
+  resetShell();
+}
+
 describe('the choice of the shell', () => {
-  it('starts in the classic shell, and remembers a switch for the browser', () => {
+  it('starts in Modern UI when the stored value is unknown, or the storage cannot be read', () => {
+    window.localStorage.setItem('webarchi.shell', 'something else');
+    resetShell();
+    expect(currentShell()).toBe('touch');
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('The storage is blocked.');
+    });
+    try {
+      resetShell();
+      expect(currentShell()).toBe('touch');
+    } finally {
+      getItem.mockRestore();
+    }
+  });
+
+  it('starts in Modern UI when the browser remembers no shell, and remembers a switch', () => {
+    expect(currentShell()).toBe('touch');
+    switchShell('classic');
+    expect(window.localStorage.getItem('webarchi.shell')).toBe('classic');
+    resetShell();
     expect(currentShell()).toBe('classic');
     switchShell('touch');
     expect(window.localStorage.getItem('webarchi.shell')).toBe('touch');
@@ -70,6 +95,8 @@ describe('the choice of the shell', () => {
   });
 
   it('hands the view and its selection over once, for the model and the view it names', () => {
+    // From the classic shell, which the browser remembers.
+    rememberClassic();
     const stop = provideHandover(() => ({ modelId: MODEL, viewId: LAYERED, selection: ['a'] }));
     switchShell('touch');
     stop();
@@ -85,6 +112,8 @@ describe('the choice of the shell', () => {
   });
 
   it('clears a view from the route when the shell hands over none', () => {
+    // From the classic shell, which the browser remembers.
+    rememberClassic();
     window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
     const stop = provideHandover(() => ({ modelId: MODEL, selection: [] }));
     switchShell('touch');
@@ -100,6 +129,8 @@ describe('the choice of the shell', () => {
       }),
     );
     window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
+    // The browser remembers the classic shell.
+    switchShell('classic');
     renderWithProviders(<App />);
     // The view's tab is there, while its read is under way.
     await waitFor(() => {
@@ -116,6 +147,8 @@ describe('the choice of the shell', () => {
   });
 
   it('forgets a handover that no shell took once the route leaves its model', () => {
+    // From the classic shell, which the browser remembers.
+    rememberClassic();
     const stop = provideHandover(() => ({ modelId: MODEL, viewId: LAYERED, selection: ['a'] }));
     switchShell('touch');
     stop();

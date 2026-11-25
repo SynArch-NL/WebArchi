@@ -7,11 +7,17 @@
 
 import { expect, test } from '@playwright/test';
 
-import { ADMIN_STORAGE_STATE, MUTATION_HEADERS, SMOKE_ADMIN, WEB_URL } from '../auth.ts';
+import {
+  ADMIN_STORAGE_STATE,
+  MUTATION_HEADERS,
+  SIGNED_OUT,
+  SMOKE_ADMIN,
+  WEB_URL,
+} from '../auth.ts';
 import { GUI_MAIL_DOMAIN, codeFor } from '../mailpit.ts';
 import { DEMO_MODEL } from '../support.ts';
 
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({ storageState: SIGNED_OUT });
 
 test('shows the login without a session, keeps the link to a model, and signs out again', async ({
   page,
