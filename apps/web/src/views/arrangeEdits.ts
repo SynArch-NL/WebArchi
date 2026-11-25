@@ -6,7 +6,9 @@
 // - Align and Match Width, Height, and Size of two or more objects to the primary selection
 //   (GEF's AlignmentAction and MatchSizeAction);
 // - Default Size (DefaultEditPartSizeAction) and Reset Image Aspect Ratio (ResetAspectRatioAction);
-// - the view's Connection Router (ConnectionRouterAction).
+// - the view's Connection Router (ConnectionRouterAction);
+// - Delete from View (keep children) (DeleteContainerAction), whose children stay where they are on
+//   the canvas.
 // Each acts on the engine's selection and runs in turn with the view's other edits
 // (`viewEdits.ts`), as one command under the label of its menu entry.
 
@@ -62,6 +64,8 @@ export interface ArrangeEdits {
   readonly resetAspectRatio: () => void;
   /** Sets the router of the view's connections: Manual (0) or Manhattan (2). */
   readonly setConnectionRouter: (connectionRouterType: 0 | 2) => void;
+  /** Deletes the selected containers from the view, keeping their children in the view. */
+  readonly deleteKeepChildren: () => void;
 }
 
 /** The stored bounds of a component, to keep a default size (-1) when only its place changes. */
@@ -202,6 +206,78 @@ export function arrangeEdits(input: ArrangeInput): ArrangeEdits {
     aspectRatioChanges,
     resetAspectRatio: () => {
       setBoundsOf(t('views.menu.resetAspectRatio'), aspectRatioChanges());
+    },
+    /**
+     * Delete from View (keep children) (Archi: DeleteContainerAction): the children of every
+     * selected container move to its container, at the same place on the canvas, and then the
+     * container leaves the view; as one compound of reparentComponents and delete.
+     */
+    deleteKeepChildren: () => {
+      const current = diagram.current;
+      if (current === undefined) {
+        return;
+      }
+      const figure = current.scene();
+      const chosen = new Set(current.selection().ids);
+      const containers = figure.objects.filter(
+        (object) =>
+          chosen.has(object.id) && figure.objects.some((each) => each.parentId === object.id),
+      );
+      if (containers.length === 0) {
+        return;
+      }
+      // The nearest container above that the delete does not take: Archi's action handles the
+      // containers one after the other, so the children of a container in a deleted container end
+      // up where that container's children go.
+      const deleted = new Set(containers.map((container) => container.id));
+      const keptAbove = (container: SceneObject): SceneObject | undefined => {
+        let parent = figure.objects.find((each) => each.id === container.parentId);
+        while (parent !== undefined && deleted.has(parent.id)) {
+          const above = parent.parentId;
+          parent = figure.objects.find((each) => each.id === above);
+        }
+        return parent;
+      };
+      const moves = containers.flatMap((container) => {
+        const parent = keptAbove(container);
+        const origin = { x: parent?.bounds.x ?? 0, y: parent?.bounds.y ?? 0 };
+        return (
+          figure.objects
+            // A child that is a deleted container itself stays where it is: its own children
+            // move, and a move would change the version that its delete expects.
+            .filter((child) => child.parentId === container.id && !deleted.has(child.id))
+            .map((child) => {
+              const stored = storedBoundsOf(view(), child.id);
+              return {
+                target: { kind: 'component' as const, id: child.id },
+                expected: versionOf(child.id),
+                container:
+                  parent === undefined
+                    ? { kind: 'view' as const, id: viewId }
+                    : { kind: 'component' as const, id: parent.id },
+                bounds: {
+                  x: child.bounds.x - origin.x,
+                  y: child.bounds.y - origin.y,
+                  width: stored.width === -1 ? -1 : child.bounds.width,
+                  height: stored.height === -1 ? -1 : child.bounds.height,
+                },
+              };
+            })
+        );
+      });
+      void runEdit(t('editing.labels.deleteKeepChildren'), {
+        type: 'compound',
+        operations: [
+          { type: 'reparentComponents', moves },
+          {
+            type: 'delete',
+            targets: containers.map((container) => ({
+              target: { kind: 'component' as const, id: container.id },
+              expected: versionOf(container.id),
+            })),
+          },
+        ],
+      });
     },
     /**
      * Connection Router ▸ Manual or Manhattan (ConnectionRouterAction, ConnectionRouterTypeCommand,
