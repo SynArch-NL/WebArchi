@@ -2,8 +2,9 @@
 // projects of a phone, a tablet, and a PC with touch, on a copy of Archisurance with a new view of a
 // group that holds Client: Show in Model opens the folder view at Client's folder with its row
 // marked, Generate View For… generates a view for Client, which opens, Delete from View (keep
-// children) takes the group and leaves Client in the view, and Zoom in the canvas's menu zooms to
-// 100% and in. The export passes Archi's checker afterwards.
+// children) takes the group and leaves Client in the view, Zoom in the canvas's menu zooms to 100%
+// and in, and the bar's `⋯` scrolls to its last entry (#204). The export passes Archi's checker
+// afterwards.
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
@@ -17,7 +18,7 @@ import {
   viewCanvas,
   viewRoot,
 } from '../support.ts';
-import { doubleTap, longPress, tap, type ScreenPoint } from '../touch.ts';
+import { doubleTap, drag, longPress, tap, type ScreenPoint } from '../touch.ts';
 
 const VIEW = 'id-touch-menus-view';
 
@@ -92,7 +93,7 @@ test.afterEach(async ({ request }) => {
 test('shows an element in the model, generates a view for it, keeps a group’s children, and zooms', async ({
   page,
   request,
-}) => {
+}, testInfo) => {
   modelId = await importArchisurance(request);
   await createView(request);
   // The browser remembers the touch shell, as after a switch.
@@ -156,4 +157,30 @@ test('shows an element in the model, generates a view for it, keeps a group’s 
   await menuItem(page, 'Zoom…').tap();
   await menuItem(page, 'Zoom In').tap();
   await expect.poll(() => scaleOf(page)).toBe(1.5);
+
+  // The bar's `⋯`, taller than a phone's screen for an admin who owns the model, scrolls by a
+  // finger to its last entry, within the menu and not the page (#204).
+  await page.getByRole('button', { name: 'More', exact: true }).tap();
+  const popover = page.getByRole('menu', { name: 'More' }).locator('xpath=..');
+  const last = menuItem(page, 'Classic Interface');
+  if (testInfo.project.name === 'touch-phone') {
+    expect(await popover.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
+      true,
+    );
+    await expect(last).not.toBeInViewport();
+  }
+  const shown = await boxOf(popover);
+  const bottom = Math.min(shown.y + shown.height, page.viewportSize()?.height ?? shown.height);
+  await drag(
+    page,
+    { x: shown.x + shown.width / 2, y: bottom - 30 },
+    { x: shown.x + shown.width / 2, y: shown.y + 30 },
+  );
+  await expect(last).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  if (testInfo.project.name === 'touch-phone') {
+    expect(await popover.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  }
+  await page.keyboard.press('Escape');
+  await expect(last).toHaveCount(0);
 });
