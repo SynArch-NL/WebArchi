@@ -146,7 +146,7 @@ The full plan, with iterations, acceptance criteria, and decision points, is in 
 
 Still to come, each with its [milestone](https://github.com/SynArch-NL/WebArchi/milestones) on GitHub. Section 3 of the plan gives the dependencies between them; beyond those, what is picked up next is decided when the work starts.
 
-- **Iteration 23, next:** the [touch shell](docs/touch-shell-plan.md), beside the classic interface with a live switch: the view on the whole screen, one picker for existing and new objects, and every function of the classic interface, on a phone, a tablet, and a PC ([ADR-0020](docs/adr/0020-touch-shell.md)).
+- **Iteration 23, nearly done:** the [touch shell](docs/touch-shell-plan.md), beside the classic interface with a live switch: the view on the whole screen, one picker for existing and new objects, and every function of the classic interface, on a phone, a tablet, and a PC ([ADR-0020](docs/adr/0020-touch-shell.md)). It is named Modern UI in the interface, and a browser starts in it unless it remembers the classic interface. Its measurement on a large view follows after [#73](https://github.com/SynArch-NL/WebArchi/issues/73) of the performance plan.
 - **[Performance plan](docs/performance-plan.md):** edits that stay smooth on large views and read only what they can have changed.
 - **Iteration 18:** the visualiser, the navigator, and read-only share links.
 - **Iteration 19:** Sketch and Canvas, once it is decided whether they are built ([#86](https://github.com/SynArch-NL/WebArchi/issues/86)).

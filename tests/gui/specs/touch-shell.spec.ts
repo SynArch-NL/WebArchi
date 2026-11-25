@@ -1,7 +1,8 @@
 // The touch shell (ADR-0020, issue #170), in the projects of a phone, a tablet, and a PC with
 // touch: a model and a view opened from the picker, the view moved by a finger and pinched by two,
-// an element selected by a tap and read in the details sheet; and, on the PC, the switch between
-// the shells that keeps the view, its selection, and the command stack of the open model.
+// an element selected by a tap and read in the details sheet; a browser that remembers no shell
+// starting in it, named Modern UI (#179); and, on the PC, the switch between the shells that keeps
+// the view, its selection, and the command stack of the open model.
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -93,10 +94,23 @@ test.describe('in the touch shell', () => {
   });
 });
 
+test('starts in Modern UI when the browser remembers no shell', async ({ page }) => {
+  // A browser that remembers nothing, unlike the suite's storage state, which remembers the classic
+  // shell for the classic flows.
+  await page.addInitScript(() => {
+    window.localStorage.removeItem('webarchi.shell');
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Models' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'More', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Signed in as Administrator' })).toHaveCount(0);
+});
+
 test('switches from the classic shell and back with the view, its selection, and Undo', async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'touch-pc', 'The classic shell runs on the PC.');
+  // The suite's storage state remembers the classic shell; a switch changes it.
   await openWorkbench(page);
   await treeRow(page, 'Layered View', 3).dblclick();
   const client = figure(page, LAYERED, 'Client');
@@ -119,7 +133,7 @@ test('switches from the classic shell and back with the view, its selection, and
 
   // To the touch shell: the same view, with Client selected and where it was moved.
   await page.getByRole('button', { name: 'Signed in as Administrator' }).click();
-  await page.getByRole('menuitem', { name: 'Touch Interface (Preview)' }).click();
+  await page.getByRole('menuitem', { name: 'Modern UI' }).click();
   const sheet = page.getByRole('complementary', { name: 'Details' });
   await expect(sheet.getByRole('heading', { level: 2 })).toHaveText('Client (Business Actor)');
   await expect(client).toHaveAttribute('transform', moved ?? '');

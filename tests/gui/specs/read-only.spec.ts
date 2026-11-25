@@ -6,7 +6,7 @@
 
 import { expect, test } from '@playwright/test';
 
-import { MUTATION_HEADERS, WEB_URL } from '../auth.ts';
+import { MUTATION_HEADERS, SIGNED_OUT, WEB_URL } from '../auth.ts';
 import { GUI_MAIL_DOMAIN, firstSignIn } from '../mailpit.ts';
 import { deleteModel, importArchisurance, treeRow } from '../support.ts';
 
@@ -42,7 +42,7 @@ test('shows a reader the model without the palette and the edits, and sends them
   const context = await browser.newContext({
     baseURL: WEB_URL,
     ignoreHTTPSErrors: true,
-    storageState: { cookies: [], origins: [] },
+    storageState: SIGNED_OUT,
   });
   try {
     const theirs = await context.newPage();

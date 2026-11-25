@@ -3,8 +3,10 @@
 // with the same selection there. The open model, with its command stack and event stream, stays
 // above both shells (`OpenModel`), so the switch keeps Undo and the reads already made.
 //
-// Until iteration 23 is complete, a browser starts in the classic shell, and the switch names the
-// touch shell as a preview (touch-shell-plan §2.8).
+// The touch shell is named "Modern UI" in the interface, and a browser that remembers no shell
+// starts in it, whatever its pointer (the user, 2026-11-25; touch-shell-plan §2.8, T11). A switch
+// to the classic shell is remembered from then on. The stored value stays `touch`, so that a
+// browser keeps what it remembered before.
 
 import { useSyncExternalStore } from 'react';
 
@@ -28,11 +30,15 @@ let source: (() => Handover | undefined) | undefined;
 /** What the last switch handed over, until the other shell takes it. */
 let pending: Handover | undefined;
 
+/** The shell of a browser that remembers none: Modern UI, the touch shell. */
+const FIRST_CHOICE: Shell = 'touch';
+
 function stored(): Shell {
   try {
-    return window.localStorage.getItem(SHELL_KEY) === 'touch' ? 'touch' : 'classic';
+    const remembered = window.localStorage.getItem(SHELL_KEY);
+    return remembered === 'touch' || remembered === 'classic' ? remembered : FIRST_CHOICE;
   } catch {
-    return 'classic';
+    return FIRST_CHOICE;
   }
 }
 

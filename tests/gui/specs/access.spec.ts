@@ -5,7 +5,7 @@
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { MUTATION_HEADERS, SMOKE_ADMIN, WEB_URL } from '../auth.ts';
+import { MUTATION_HEADERS, SIGNED_OUT, SMOKE_ADMIN, WEB_URL } from '../auth.ts';
 import { GUI_MAIL_DOMAIN, firstSignInByApi } from '../mailpit.ts';
 import { deleteModel, importArchisurance } from '../support.ts';
 
@@ -99,7 +99,7 @@ test('shows a model of another user without a grant, and Give Myself Access make
   const theirs = await playwright.request.newContext({
     baseURL: WEB_URL,
     ignoreHTTPSErrors: true,
-    storageState: { cookies: [], origins: [] },
+    storageState: SIGNED_OUT,
   });
   // The first sign-in verifies the address with the mailed code (ADR-0017).
   const token = await firstSignInByApi(theirs, emailOf(name), PASSWORD);

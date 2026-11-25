@@ -7,7 +7,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { MUTATION_HEADERS, WEB_URL } from '../auth.ts';
+import { MUTATION_HEADERS, SIGNED_OUT, WEB_URL } from '../auth.ts';
 import { GUI_MAIL_DOMAIN, firstSignIn } from '../mailpit.ts';
 import {
   boxOf,
@@ -57,7 +57,7 @@ test("shows another user's rename, move, and relationship within 2 s, keeping th
   const context = await browser.newContext({
     baseURL: WEB_URL,
     ignoreHTTPSErrors: true,
-    storageState: { cookies: [], origins: [] },
+    storageState: SIGNED_OUT,
   });
   try {
     // The editor opens the view in a context of their own.

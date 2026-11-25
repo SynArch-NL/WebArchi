@@ -8,7 +8,7 @@
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import { ADMIN_STORAGE_STATE, MUTATION_HEADERS, WEB_URL } from '../auth.ts';
+import { ADMIN_STORAGE_STATE, MUTATION_HEADERS, SIGNED_OUT, WEB_URL } from '../auth.ts';
 import { GUI_MAIL_DOMAIN } from '../mailpit.ts';
 import { DEMO_MODEL } from '../support.ts';
 
@@ -16,7 +16,7 @@ import { DEMO_MODEL } from '../support.ts';
 const PROVIDER = 'Mock provider';
 const ISSUER = 'http://127.0.0.1:3012';
 
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({ storageState: SIGNED_OUT });
 
 /**
  * The sign-in through the provider as a user does it: the button, the provider's form with the

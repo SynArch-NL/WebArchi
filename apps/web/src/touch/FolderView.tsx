@@ -24,6 +24,7 @@ export function FolderView({
   onNew,
   outside,
   reveal,
+  viewpoint,
 }: {
   modelId: string;
   open: boolean;
@@ -37,6 +38,8 @@ export function FolderView({
   outside?: OutsideDrop | undefined;
   /** Objects to show at their folder, with their rows marked (Show in Model, #200). */
   reveal?: readonly string[] | undefined;
+  /** The viewpoint of the open view, outside which concepts are grey (#179). */
+  viewpoint?: string | undefined;
 }) {
   const { t } = useTranslation();
   const [moving, setMoving] = useState<TreeNode | undefined>(undefined);
@@ -78,6 +81,7 @@ export function FolderView({
               outside={outside}
               panel={panel}
               reveal={reveal}
+              viewpoint={viewpoint}
             />
           </div>
           <MoveTo
