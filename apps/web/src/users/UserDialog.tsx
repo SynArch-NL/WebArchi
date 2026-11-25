@@ -24,7 +24,7 @@ import { useTranslation } from 'react-i18next';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
 import sessionStyles from '../session/Session.module.css';
-import styles from './Admin.module.css';
+import styles from './Users.module.css';
 import { useChangeUser, useCreateUser } from './usersApi.ts';
 
 export const LEVELS: readonly UserLevel[] = ['admin', 'model-admin', 'user'];
