@@ -8,7 +8,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { nameText, xmlText } from '@webarchi/editing';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../icons.tsx';
@@ -64,6 +64,7 @@ export function TextInput<Version>({
   version,
   readOnly = false,
   placeholder,
+  selected = false,
   onCommit,
 }: {
   label: string;
@@ -72,13 +73,47 @@ export function TextInput<Version>({
   version: Version;
   readOnly?: boolean;
   placeholder?: string;
+  /** Whether the field takes the focus with its text chosen when it shows, to type over it. */
+  selected?: boolean;
   onCommit: (text: string, version: Version) => void;
 }) {
   const id = useId();
   const { draft, change, commit, leave } = useDraft(value, version, onCommit);
+  const input = useRef<HTMLInputElement>(null);
+  // A field `selected` takes the focus with its text chosen when it shows. The dialog around it
+  // (React Aria's) may take the focus for itself as it opens; the field then takes it back, once,
+  // and not after the user's first press or key, which may focus the dialog on purpose.
+  useEffect(() => {
+    const field = input.current;
+    if (!selected || field === null) {
+      return;
+    }
+    field.focus();
+    field.select();
+    const dialog = field.closest('[role="dialog"]');
+    const stop = () => {
+      dialog?.removeEventListener('focusin', back);
+      document.removeEventListener('pointerdown', stop, true);
+      document.removeEventListener('keydown', stop, true);
+    };
+    const back = (event: Event) => {
+      if (event.target === dialog) {
+        stop();
+        field.focus();
+        field.select();
+      }
+    };
+    dialog?.addEventListener('focusin', back);
+    document.addEventListener('pointerdown', stop, true);
+    document.addEventListener('keydown', stop, true);
+    return stop;
+    // When the field shows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <Field label={label} htmlFor={id}>
       <input
+        ref={input}
         id={id}
         className={cls('input')}
         value={draft}

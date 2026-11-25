@@ -9,3 +9,11 @@ import type { ModelSummary } from '@webarchi/app-api-client';
 export function canEditWith(access: ModelSummary['access'] | undefined): boolean {
   return access === undefined || access.role === 'editor' || access.role === 'owner';
 }
+
+/**
+ * Whether the user owns the model, which Save As Template asks (decision 5.16); also until the
+ * access is read, as the app-api decides in the end.
+ */
+export function isOwnerWith(access: ModelSummary['access'] | undefined): boolean {
+  return access === undefined || access.role === 'owner';
+}

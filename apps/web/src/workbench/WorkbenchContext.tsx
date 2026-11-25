@@ -19,7 +19,7 @@ import {
 import type { ModelSummary } from '@webarchi/app-api-client';
 
 import { EditingFor } from '../editing/EditingContext.tsx';
-import { canEditWith } from '../model/access.ts';
+import { canEditWith, isOwnerWith } from '../model/access.ts';
 import type { SelectedObject } from '../model/selected.ts';
 import { createDiagramHub, type DiagramHub } from './diagrams.ts';
 
@@ -168,7 +168,7 @@ export function WorkbenchProvider({
   const [linked, setLinkedState] = useState(savedLinked);
   const [diagrams] = useState(createDiagramHub);
   const canEdit = canEditWith(access);
-  const isOwner = access === undefined || access.role === 'owner';
+  const isOwner = isOwnerWith(access);
   const reveal = useCallback(
     (
       id: string,

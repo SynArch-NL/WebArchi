@@ -15,7 +15,7 @@
 // the Specializations Manager, and its properties the Properties Manager (#176).
 
 import { useQuery } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { AppearanceDefaults, ArmSettings } from '@webarchi/core';
 import { useTranslation } from 'react-i18next';
 
@@ -48,6 +48,7 @@ import {
 } from '../model/propertyEdits.ts';
 import type { SelectedObject } from '../model/selected.ts';
 import { openSpecializationsManager } from '../model/managers.ts';
+import { forgetCreated, wasCreated } from '../model/newModel.ts';
 import { cls } from './classes.ts';
 import { Check, Choice, Field, Section, TextArea, TextInput } from './ObjectFields.tsx';
 import { AboutType } from './AboutType.tsx';
@@ -505,6 +506,13 @@ export function LabelExpression<Version>({
 export function ModelDetails({ modelId, canEdit }: { modelId: string; canEdit: boolean }) {
   const { t } = useTranslation();
   const model = useModel(modelId);
+  // A model just created in the library has its name chosen to type over, once (`newModel.ts`).
+  const [naming] = useState(() => wasCreated(modelId));
+  useEffect(() => {
+    if (naming) {
+      forgetCreated(modelId);
+    }
+  }, [naming, modelId]);
   if (model.isError) {
     return <Failed message={model.error.message} />;
   }
@@ -523,6 +531,7 @@ export function ModelDetails({ modelId, canEdit }: { modelId: string; canEdit: b
       <ModelFields
         modelId={modelId}
         object={object}
+        naming={naming && canEdit}
         name={data.name}
         file={data.source ?? ''}
         purpose={data.purpose}
@@ -578,6 +587,7 @@ function ModelSettingsSections({
 function ModelFields({
   modelId,
   object,
+  naming,
   name,
   file,
   purpose,
@@ -586,6 +596,8 @@ function ModelFields({
 }: {
   modelId: string;
   object: SelectedObject;
+  /** Whether the name is chosen to type over, for a model just created. */
+  naming: boolean;
   name: string;
   file: string;
   purpose: string;
@@ -601,6 +613,7 @@ function ModelFields({
         value={name}
         version={version}
         readOnly={!canEdit}
+        selected={naming}
         onCommit={rename}
       />
       {file === '' ? null : (

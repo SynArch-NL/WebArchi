@@ -16,13 +16,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
-import { modelQuery, treeQuery, viewQuery } from '../api/queries.ts';
+import { folderQuery, modelQuery, treeQuery, uncancelled, viewQuery } from '../api/queries.ts';
 import { FindReplaceDialog } from '../dialog/FindReplaceDialog.tsx';
 import { ManagerDialogs } from '../dialog/ManagerDialogs.tsx';
 import { useEditing, useUndoKeys } from '../editing/EditingContext.tsx';
 import { Notices } from '../editing/EditingControls.tsx';
 import type { Expected } from '../editing/operations.ts';
-import { canEditWith } from '../model/access.ts';
+import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
+import {
+  closeExchangeDialog,
+  openCsvExport,
+  openCsvImport,
+  openExchangeExport,
+  openModelImport,
+  openSaveAsTemplate,
+} from '../exchange/exchangeDialogs.ts';
+import { canEditWith, isOwnerWith } from '../model/access.ts';
 import { closeFindReplace, openFindReplace } from '../model/findReplace.ts';
 import { requestValidation } from '../model/validation.ts';
 import {
@@ -31,6 +40,7 @@ import {
   openSpecializationsManager,
 } from '../model/managers.ts';
 import { useModelFind } from '../model/modelFind.ts';
+import { forgetCreated, wasCreated } from '../model/newModel.ts';
 import { menuProfiles } from '../model/profiles.ts';
 import type { NewId } from '../model/treeActions.ts';
 import { useCreate, type CreateIn } from '../model/treeCreate.ts';
@@ -52,6 +62,15 @@ import { TouchView, viewFindOwner, type AddingObject } from './TouchView.tsx';
 import { useValidationCount, ValidatorSheet, type Revealed } from './ValidatorSheet.tsx';
 import { ViewPicker } from './ViewPicker.tsx';
 import styles from './Touch.module.css';
+
+/** The entries of `⋯` that open an exchange or template dialog of the model (#177). */
+const EXCHANGE = new Map<string, (modelId: string, modelName: string) => void>([
+  ['importModel', openModelImport],
+  ['importCsv', openCsvImport],
+  ['exportExchange', openExchangeExport],
+  ['exportCsv', openCsvExport],
+  ['saveAsTemplate', openSaveAsTemplate],
+]);
 
 export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: string }) {
   const { t } = useTranslation();
@@ -118,11 +137,64 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   useUndoKeys(editing);
   const compact = useCompact();
   const canEdit = canEditWith(model.data?.access);
+  const isOwner = isOwnerWith(model.data?.access);
   const tree = useQuery(treeQuery(modelId));
   const profiles = useMemo(
     () => menuProfiles(modelId, model.data?.profiles),
     [modelId, model.data?.profiles],
   );
+
+  // A model just created in the library opens at its first view, with its sheet over it to name
+  // it, as the classic shell's tree renames it (NewArchimateModelAction); the sheet's name field
+  // takes the mark (`ModelDetails`). The view picker waits until the first view is known, and opens
+  // only for a model without one.
+  const opening = useRef(wasCreated(modelId));
+  useEffect(() => {
+    if (!opening.current) {
+      return;
+    }
+    const run = { live: true };
+    let opened = false;
+    void (async () => {
+      let found = viewId !== undefined;
+      if (!found) {
+        const folders = await uncancelled(() => client.query(treeQuery(modelId)));
+        const views = folders.items.find((item) => item.folderType === 'diagrams');
+        const contents =
+          views === undefined
+            ? undefined
+            : await uncancelled(() => client.query(folderQuery(modelId, views.id)));
+        const first = contents?.items.find((item) => item.kind === 'view');
+        if (first !== undefined && run.live) {
+          found = true;
+          navigate({ screen: 'workbench', modelId, viewId: first.id });
+        }
+      }
+      const read = await uncancelled(() => client.query(modelQuery(modelId)));
+      if (run.live) {
+        // The sheet's name field takes the mark.
+        opened = true;
+        setObject({ id: modelId, kind: 'model', type: 'ArchimateModel', label: read.name });
+      }
+      return found;
+    })()
+      .catch(() => false)
+      .then((found) => {
+        opening.current = false;
+        // A model whose sheet did not open forgets the mark, which holds once.
+        if (!opened) {
+          forgetCreated(modelId);
+        }
+        if (run.live && !found) {
+          setPicking(true);
+        }
+      });
+    return () => {
+      run.live = false;
+    };
+    // Once, when the new model opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // The views that a delete took along or an undo removed: the open one among them is left.
   const viewsGone = useCallback(
@@ -233,7 +305,11 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   // Without a view, and without one still coming from a switch, the picker opens: at the start,
   // and when the view left the model.
   useEffect(() => {
-    if (viewId === undefined && (handover?.viewId === undefined || applied.current)) {
+    if (
+      viewId === undefined &&
+      !opening.current &&
+      (handover?.viewId === undefined || applied.current)
+    ) {
       setPicking(true);
     }
   }, [viewId, handover]);
@@ -373,11 +449,13 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   });
   /** The count of the last validation's issues, beside the view's `⤢` once it validated (#176). */
   const validatorCount = useValidationCount(modelId);
-  // Find/Replace and a manager belong to the model: they close with it, as the workbench's do.
+  // Find/Replace, a manager, and an exchange or template dialog belong to the model: they close
+  // with it, as the workbench's Find/Replace and managers do.
   useEffect(
     () => () => {
       closeFindReplace();
       closeManager();
+      closeExchangeDialog();
     },
     [modelId],
   );
@@ -498,6 +576,43 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
                 { id: 'specializationsManager', label: t('touch.tools.specializationsManager') },
               ]
             : []),
+          // The model's exchange and templates (#177), as the classic model tree's Import ▸,
+          // Export ▸, and Save As Template…, once the model's name is read for their dialogs.
+          ...(canEdit
+            ? [
+                {
+                  id: 'importModel',
+                  label: t('touch.tools.importModel'),
+                  separated: true,
+                  disabled: model.data === undefined,
+                },
+                {
+                  id: 'importCsv',
+                  label: t('touch.tools.importCsv'),
+                  disabled: model.data === undefined,
+                },
+              ]
+            : []),
+          {
+            id: 'exportExchange',
+            label: t('touch.tools.exportExchange'),
+            separated: !canEdit,
+            disabled: model.data === undefined,
+          },
+          {
+            id: 'exportCsv',
+            label: t('touch.tools.exportCsv'),
+            disabled: model.data === undefined,
+          },
+          ...(isOwner
+            ? [
+                {
+                  id: 'saveAsTemplate',
+                  label: t('touch.tools.saveAsTemplate'),
+                  disabled: model.data === undefined,
+                },
+              ]
+            : []),
         ]}
         onMore={(id) => {
           if (id === 'redo') {
@@ -514,6 +629,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             openPropertiesManager();
           } else if (id === 'specializationsManager') {
             openSpecializationsManager();
+          } else if (EXCHANGE.has(id) && model.data !== undefined) {
+            EXCHANGE.get(id)?.(modelId, model.data.name);
           } else if (id === 'model' && model.data !== undefined) {
             setObject({
               id: modelId,
@@ -729,6 +846,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         </div>,
         document.body,
       )}
+      <ExchangeDialogs modelId={modelId} />
       <NewView
         open={newViewOpen}
         onCreate={createView}
