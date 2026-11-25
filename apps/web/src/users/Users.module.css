@@ -1,4 +1,5 @@
-/* The administration of users (the slice `admin-users`); the layout is the library's. */
+/* The administration of users (the slice `admin-users`) in both shells; the classic layout is the
+   library's. */
 
 .back {
   align-self: center;

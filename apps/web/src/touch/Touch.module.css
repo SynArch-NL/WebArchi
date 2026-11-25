@@ -129,6 +129,14 @@
   cursor: default;
 }
 
+/* The user's name over the account's entries in `⋯`. */
+.menuHeader {
+  padding: 6px 12px 2px;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
 /* The point where a context menu was asked, which its popover is placed at. */
 .pointAnchor {
   position: fixed;
@@ -421,6 +429,28 @@
 .rowAside {
   color: var(--color-muted);
   font-size: 0.9rem;
+}
+
+/* A row of two lines, such as a user's address over the name, level, and state. */
+.rowStack {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rowSub {
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A deleted user, shown on request. */
+.gone .rowText {
+  color: var(--color-muted);
+  text-decoration: line-through;
 }
 
 /* The library's statuses above its list: creating, importing, and deleting, and their failures. */

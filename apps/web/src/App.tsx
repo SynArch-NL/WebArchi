@@ -21,9 +21,8 @@ const TouchShell = lazy(() =>
 
 /**
  * The screens, in the shell that the browser shows (ADR-0020): the model library, the workbench
- * of the model chosen there, and the administration, which stays in the classic shell until the
- * touch shell has it (T10). An open model stays open while the user switches between the shells,
- * with its command stack and event stream (`OpenModel`).
+ * of the model chosen there, and the administration of users. An open model stays open while the
+ * user switches between the shells, with its command stack and event stream (`OpenModel`).
  */
 export function App() {
   const { t } = useTranslation();
@@ -34,18 +33,17 @@ export function App() {
   useEffect(() => {
     forgetHandoverOutside(openModel);
   }, [openModel]);
-  if (route.screen === 'admin') {
-    return (
-      <Suspense fallback={<p role="status">{t('admin.users.loading')}</p>}>
-        <AdminUsers />
-      </Suspense>
-    );
-  }
   let screen: ReactNode;
   if (shell === 'touch') {
     screen = (
       <Suspense fallback={<p role="status">{t('touch.loading')}</p>}>
         <TouchShell route={route} />
+      </Suspense>
+    );
+  } else if (route.screen === 'admin') {
+    screen = (
+      <Suspense fallback={<p role="status">{t('admin.users.loading')}</p>}>
+        <AdminUsers />
       </Suspense>
     );
   } else if (route.screen === 'workbench') {
