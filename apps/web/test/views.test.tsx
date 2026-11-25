@@ -1,15 +1,22 @@
 // @vitest-environment happy-dom
 
+import { QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { CopySnapshot, OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import { TREE_DRAG_FORMAT } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { IMAGE_LOAD_LIMIT_MS, imageUrl, viewImagesQuery } from '../src/api/queries.ts';
+import {
+  IMAGE_LOAD_LIMIT_MS,
+  imageUrl,
+  newImageVersion,
+  viewImagesQuery,
+} from '../src/api/queries.ts';
 import { clearCopy, heldCopy } from '../src/views/clipboard.ts';
 import { imageFileName } from '../src/views/exportView.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
+import { invalidateReads } from '../src/editing/EditingContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
@@ -400,7 +407,7 @@ describe('views in the editor area', { timeout: 30_000 }, () => {
     }
   });
 
-  it('loads an image from the address of its bytes, so that other bytes under its path show', async () => {
+  it('loads the images of a new version from new addresses, so that other bytes under a path show', async () => {
     class LoadingImage {
       src = '';
       naturalWidth = 16;
@@ -409,26 +416,34 @@ describe('views in the editor area', { timeout: 30_000 }, () => {
         return Promise.resolve();
       }
     }
-    let version = '"first"';
-    server.use(
-      http.head(
-        '*/api/models/:modelId/image',
-        () => new HttpResponse(null, { headers: { etag: version } }),
-      ),
-    );
     vi.stubGlobal('Image', LoadingImage);
     try {
       const query = viewImagesQuery('m 2', ['images/b.png']);
       const load = query.queryFn as unknown as () => Promise<ReadonlyMap<string, { href: string }>>;
-      const first = (await load()).get('images/b.png')?.href;
+      const plain = '/api/models/m%202/image?path=images%2Fb.png';
+      expect((await load()).get('images/b.png')?.href).toBe(plain);
       // The same bytes keep their address at every load.
-      expect((await load()).get('images/b.png')?.href).toBe(first);
-      expect(first).toBe('/api/models/m%202/image?path=images%2Fb.png&version=%22first%22');
-      // Other bytes under the path, after an import, come from another address.
-      version = '"second"';
-      expect((await load()).get('images/b.png')?.href).toBe(
-        '/api/models/m%202/image?path=images%2Fb.png&version=%22second%22',
-      );
+      expect((await load()).get('images/b.png')?.href).toBe(plain);
+      // After an edit that can put other bytes under the path, a new version.
+      newImageVersion('m 2');
+      expect((await load()).get('images/b.png')?.href).toBe(`${plain}&version=1`);
+      expect((await load()).get('images/b.png')?.href).toBe(`${plain}&version=1`);
+      // The reads of an edit that read the images again give the version (C1).
+      invalidateReads(new QueryClient(), 'm 2', {
+        kinds: new Set(['images']),
+        views: new Set(),
+        allViews: false,
+        confirmsOnly: false,
+      });
+      expect((await load()).get('images/b.png')?.href).toBe(`${plain}&version=2`);
+      // Reads without the images keep it.
+      invalidateReads(new QueryClient(), 'm 2', {
+        kinds: new Set(['view']),
+        views: new Set(),
+        allViews: true,
+        confirmsOnly: false,
+      });
+      expect((await load()).get('images/b.png')?.href).toBe(`${plain}&version=2`);
     } finally {
       vi.unstubAllGlobals();
     }

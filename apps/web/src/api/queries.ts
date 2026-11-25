@@ -505,39 +505,42 @@ async function loadImage(href: string): Promise<SceneImage | undefined> {
   return width > 0 && height > 0 ? { href, width, height } : undefined;
 }
 
+/** The version of the images of each model in this page, by the model: none at first. */
+const imageVersions = new Map<string, number>();
+
 /**
- * Where an image is loaded from: its address with the version of its bytes, the `ETag` that the
- * image route answers. The view's scene keeps an object whose drawing did not change
- * (`views/keepScene.ts`, D1), and the browser keeps the bytes of an address it loaded. An import
- * into a model and its inverse can put other bytes under the same path, after which the images are
- * read again (performance plan C1): their new version is a new address, which makes the objects
- * that show them new, and which the browser loads. Equal bytes keep their address, in every view
- * and at every load. Without a version, as when the route does not answer, the plain address.
+ * A new version of a model's images: an edit or another tab's change can have put other bytes
+ * under their paths (an import into a model, its inverse, a change of the images or of the profiles;
+ * performance plan C1), so they are read again (`invalidateReads`). Their new addresses make the
+ * objects that show them new in the view's scene, which keeps an object whose drawing did not change
+ * (`views/keepScene.ts`, D1), and the browser loads the new bytes, which it would not do for an
+ * address it loaded before.
  */
-async function imageLoadUrl(modelId: string, path: string): Promise<string> {
+export function newImageVersion(modelId: string): void {
+  imageVersions.set(modelId, (imageVersions.get(modelId) ?? 0) + 1);
+}
+
+/**
+ * Where an image is loaded from: its address, with the version of the model's images once there
+ * is one (`newImageVersion`). The same bytes keep their address in every view and at every load.
+ */
+function imageLoadUrl(modelId: string, path: string): string {
   const url = imageUrl(modelId, path);
-  try {
-    const head = await fetch(url, { method: 'HEAD', cache: 'no-cache' });
-    const version = head.ok ? head.headers.get('etag') : null;
-    return version === null ? url : `${url}&version=${encodeURIComponent(version)}`;
-  } catch {
-    return url;
-  }
+  const version = imageVersions.get(modelId);
+  return version === undefined ? url : `${url}&version=${String(version)}`;
 }
 
 /**
  * The images that a view shows, by their path, loaded before it is drawn: an image object takes
- * the size of its image. An ordinary edit never changes the bytes at a path; an import can, and an
- * image loaded again then comes from the address of its new bytes (`imageLoadUrl`).
+ * the size of its image. An ordinary edit never changes the bytes at a path; an import can, and the
+ * images read again then come from the addresses of a new version (`newImageVersion`).
  */
 export const viewImagesQuery = (modelId: string, paths: readonly string[]) =>
   queryOptions({
     queryKey: queryKeys.images(modelId, paths),
     queryFn: async () => {
       const loaded = await Promise.all(
-        paths.map(
-          async (path) => [path, await loadImage(await imageLoadUrl(modelId, path))] as const,
-        ),
+        paths.map(async (path) => [path, await loadImage(imageLoadUrl(modelId, path))] as const),
       );
       return new Map(
         loaded.flatMap(([path, image]) => (image === undefined ? [] : [[path, image] as const])),
