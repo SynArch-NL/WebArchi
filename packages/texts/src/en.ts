@@ -1398,6 +1398,30 @@ export const en = {
       exportExchange: 'Export to Open Exchange File…',
       exportCsv: 'Export to CSV…',
       delete: 'Delete Model…',
+      access: 'Access…',
+      giveMyself: 'Give Myself Access',
+    },
+    // The account in `⋯` (T10): the entries that open something, with the touch shell's ellipsis.
+    account: {
+      users: 'Users…',
+      changePassword: 'Change Password…',
+      setPassword: 'Set Password…',
+    },
+    // The administration of users (T10).
+    admin: {
+      newUser: 'New User…',
+      showDeleted: 'Show Deleted Users',
+      hideDeleted: 'Hide Deleted Users',
+      cleanup: 'Clean Up Grants',
+      user: '{{address}}: {{details}}',
+      actions: 'Actions of {{name}}',
+      edit: 'Edit…',
+      setPassword: 'Set Password…',
+      identities: 'Identities…',
+      endSessions: 'End Sessions',
+      delete: 'Delete User…',
+      mayNotSignIn: 'may not sign in',
+      unverified: 'address not verified',
     },
     views: {
       choose: 'Choose a View',
@@ -1601,6 +1625,7 @@ export const en = {
       exportExchange: 'Export to Open Exchange File…',
       exportCsv: 'Export to CSV…',
       saveAsTemplate: 'Save As Template…',
+      access: 'Access…',
     },
     validator: {
       close: 'Close',

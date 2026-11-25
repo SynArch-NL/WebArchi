@@ -82,8 +82,8 @@ describe('the administration of users', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Signed in as Administrator' }));
     const menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: 'Users...' })).toBeDefined();
-    // The administration has no touch shell yet (T10), so it offers no switch to it.
-    expect(within(menu).queryByRole('menuitem', { name: 'Touch Interface (Preview)' })).toBeNull();
+    // The touch shell has the administration too (T10), so the switch is offered on it.
+    expect(within(menu).getByRole('menuitem', { name: 'Touch Interface (Preview)' })).toBeDefined();
     fireEvent.keyDown(menu, { key: 'Escape' });
     cleanup();
 

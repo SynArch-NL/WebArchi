@@ -4,16 +4,18 @@
 // - `+` in the bar: New Empty Model, New Model From Template… with the template gallery and its
 //   manager, and Import File… of an .archimate, Open Exchange, or .architemplate file, whose
 //   problems, refusal, or warnings it reports (`exchange/fileImport.ts`, `ImportReport.tsx`);
-// - a model's `⋯`: its exports (`exchange/modelExports.ts`), and Delete for an owner, asked first;
+// - a model's `⋯`: its exports (`exchange/modelExports.ts`), Delete for an owner, asked first,
+//   Access… with the model's grants for whoever manages its access (`access/AccessDialog.tsx`,
+//   T10), and Give Myself Access where that user has no role;
 // - the system status of the app-api and HealthyData below the list.
 // A new model opens at once, at its first view with its name ready to change (`model/newModel.ts`).
 // A model whose access was lost while it was open is named once, as the classic library names it.
-// Sharing a model (Access…, Give Myself Access) follows in T10; until then the classic shell does
-// it, one switch away.
 
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { AccessDialog } from '../access/AccessDialog.tsx';
+import { useGiveAccess } from '../access/accessApi.ts';
 import { useDeleteModel, useModels } from '../api/queries.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
@@ -28,6 +30,7 @@ import {
 import { takeLostAccess } from '../model/lostAccess.ts';
 import { useNewModel } from '../model/newModel.ts';
 import { hrefOf } from '../routing.ts';
+import { useSessionUser } from '../session/SessionGate.tsx';
 import { StatusPanel } from '../StatusPanel.tsx';
 import { NewModelFromTemplateDialog } from '../templates/NewModelFromTemplateDialog.tsx';
 import { TemplateManagerDialog } from '../templates/TemplateManagerDialog.tsx';
@@ -47,6 +50,8 @@ interface ListedModel {
   readonly id: string;
   readonly name: string;
   readonly role: string | null;
+  /** Whether the user manages the model's access (ADR-0016). */
+  readonly manage: boolean;
 }
 
 function errorMessage(error: unknown): string {
@@ -59,6 +64,10 @@ export function TouchLibrary() {
   const imports = useFileImport();
   const create = useNewModel();
   const deleteModel = useDeleteModel();
+  const user = useSessionUser();
+  const giveMyself = useGiveAccess();
+  /** The model whose Access… dialog is open. */
+  const [access, setAccess] = useState<ListedModel | undefined>(undefined);
   const [lost] = useState(() => takeLostAccess());
   /** Where the menu of `+` was asked. */
   const [newAt, setNewAt] = useState<{ x: number; y: number } | undefined>(undefined);
@@ -83,6 +92,18 @@ export function TouchLibrary() {
     ...(model.role === null
       ? []
       : MODEL_EXPORTS.map((each) => ({ id: each.id, label: t(EXPORT_LABELS[each.id]) }))),
+    ...(model.manage
+      ? [{ id: 'access', label: t('touch.library.access'), separated: model.role !== null }]
+      : []),
+    ...(model.role === null && model.manage && user !== undefined
+      ? [
+          {
+            id: 'giveMyself',
+            label: t('touch.library.giveMyself'),
+            disabled: giveMyself.isPending,
+          },
+        ]
+      : []),
     ...(model.role === 'owner'
       ? [
           {
@@ -151,6 +172,16 @@ export function TouchLibrary() {
               })}
             </p>
           ) : null}
+          {giveMyself.isError ? (
+            <p className={cls('error')}>
+              {t('library.giveMyselfFailed', {
+                name:
+                  models.data?.items.find((item) => item.id === giveMyself.variables.modelId)
+                    ?.name ?? '',
+                message: errorMessage(giveMyself.error),
+              })}
+            </p>
+          ) : null}
           {lost === undefined ? null : (
             <p className={cls('notice')}>
               {t(lost.deleted ? 'library.deletedElsewhere' : 'library.lostAccess', {
@@ -202,6 +233,7 @@ export function TouchLibrary() {
                 id: model.id,
                 name: model.name,
                 role: model.access.role,
+                manage: model.access.manage,
               };
               const content = (
                 <>
@@ -210,7 +242,7 @@ export function TouchLibrary() {
                 </>
               );
               // A model that the user administers without a role is listed, not opened, as in
-              // the classic library, which offers to give oneself access (T10).
+              // the classic library; its `⋯` gives the user access.
               return (
                 <li key={model.id} className={cls('pickRow')}>
                   {model.access.role === null ? (
@@ -264,7 +296,11 @@ export function TouchLibrary() {
       />
       <PointMenu
         at={menu?.at}
-        label={menu === undefined ? '' : t('touch.library.actions', { name: menu.model.name })}
+        label={
+          menu === undefined
+            ? t('touch.models')
+            : t('touch.library.actions', { name: menu.model.name })
+        }
         entries={menu === undefined ? [] : modelEntries(menu.model)}
         onAction={(id) => {
           if (menu === undefined) {
@@ -273,6 +309,10 @@ export function TouchLibrary() {
           const { model } = menu;
           if (id === 'delete') {
             setDeleting(model);
+          } else if (id === 'access') {
+            setAccess(model);
+          } else if (id === 'giveMyself' && user !== undefined) {
+            giveMyself.mutate({ modelId: model.id, userId: user.id, role: 'reader' });
           } else if (isModelExport(id)) {
             exportModel(id, model.id, model.name);
           }
@@ -282,6 +322,15 @@ export function TouchLibrary() {
         }}
       />
       <ExchangeDialogs />
+      {access === undefined ? null : (
+        <AccessDialog
+          modelId={access.id}
+          name={access.name}
+          onClose={() => {
+            setAccess(undefined);
+          }}
+        />
+      )}
       {templates === 'none' ? null : (
         <NewModelFromTemplateDialog
           busy={create.templatePending}

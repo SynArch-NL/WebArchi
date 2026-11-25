@@ -22,6 +22,7 @@ import { ManagerDialogs } from '../dialog/ManagerDialogs.tsx';
 import { useEditing, useUndoKeys } from '../editing/EditingContext.tsx';
 import { Notices } from '../editing/EditingControls.tsx';
 import type { Expected } from '../editing/operations.ts';
+import { AccessDialog } from '../access/AccessDialog.tsx';
 import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
 import {
   closeExchangeDialog,
@@ -103,6 +104,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     { readonly viewId: string; readonly ids: readonly string[] } | undefined
   >(undefined);
   const [object, setObject] = useState<ModelObject | undefined>(undefined);
+  /** The model whose Access… dialog is open (T10). */
+  const [access, setAccess] = useState<{ readonly id: string; readonly name: string }>();
   /** An object to add to a view, with the view it was asked for, which alone adds it. */
   const [adding, setAdding] = useState<
     { readonly object: AddingObject; readonly viewId: string } | undefined
@@ -613,6 +616,10 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
                 },
               ]
             : []),
+          // The model's grants, for whoever manages its access (ADR-0016, T10).
+          ...(model.data?.access.manage === true
+            ? [{ id: 'access', label: t('touch.tools.access'), separated: true }]
+            : []),
         ]}
         onMore={(id) => {
           if (id === 'redo') {
@@ -629,6 +636,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             openPropertiesManager();
           } else if (id === 'specializationsManager') {
             openSpecializationsManager();
+          } else if (id === 'access' && model.data !== undefined) {
+            setAccess({ id: modelId, name: model.data.name });
           } else if (EXCHANGE.has(id) && model.data !== undefined) {
             EXCHANGE.get(id)?.(modelId, model.data.name);
           } else if (id === 'model' && model.data !== undefined) {
@@ -847,6 +856,15 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         document.body,
       )}
       <ExchangeDialogs modelId={modelId} />
+      {access === undefined ? null : (
+        <AccessDialog
+          modelId={access.id}
+          name={access.name}
+          onClose={() => {
+            setAccess(undefined);
+          }}
+        />
+      )}
       <NewView
         open={newViewOpen}
         onCreate={createView}

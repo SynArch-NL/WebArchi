@@ -17,7 +17,8 @@ import { methodsOptions, signOut, signOutEverywhere } from './session.ts';
 import { useSessionUser } from './SessionGate.tsx';
 
 /** What the account offers. */
-export type AccountAction = 'via' | 'users' | 'password' | 'everywhere' | 'out';
+const ACCOUNT_ACTIONS = ['via', 'users', 'password', 'everywhere', 'out'] as const;
+export type AccountAction = (typeof ACCOUNT_ACTIONS)[number];
 
 export interface AccountEntry {
   readonly id: AccountAction;
@@ -26,8 +27,11 @@ export interface AccountEntry {
   readonly disabled?: boolean;
 }
 
-/** The account of the signed-in user, in groups of entries; nothing outside the gate. */
-export function useAccount() {
+/**
+ * The account of the signed-in user, in groups of entries; nothing outside the gate. The touch
+ * shell names the entries that open something with its own ellipsis (`…`).
+ */
+export function useAccount(shell: 'classic' | 'touch' = 'classic') {
   const { t } = useTranslation();
   const client = useQueryClient();
   const user = useSessionUser();
@@ -54,15 +58,29 @@ export function useAccount() {
         ]
       : []),
     // The administration is the admin's; the app-api refuses everyone else (ADR-0016).
-    ...(user.level === 'admin' ? [[{ id: 'users' as const, label: t('session.user.users') }]] : []),
+    ...(user.level === 'admin'
+      ? [
+          [
+            {
+              id: 'users' as const,
+              label: shell === 'touch' ? t('touch.account.users') : t('session.user.users'),
+            },
+          ],
+        ]
+      : []),
     ...(passwordOffered
       ? [
           [
             {
               id: 'password' as const,
-              label: user.hasPassword
-                ? t('session.user.changePassword')
-                : t('session.user.setPassword'),
+              label:
+                shell === 'touch'
+                  ? user.hasPassword
+                    ? t('touch.account.changePassword')
+                    : t('touch.account.setPassword')
+                  : user.hasPassword
+                    ? t('session.user.changePassword')
+                    : t('session.user.setPassword'),
             },
           ],
         ]
@@ -107,5 +125,5 @@ export function useAccount() {
 
 /** Whether an ID is an action of the account. */
 export function isAccountAction(id: string): id is AccountAction {
-  return ['via', 'users', 'password', 'everywhere', 'out'].includes(id);
+  return (ACCOUNT_ACTIONS as readonly string[]).includes(id);
 }

@@ -7,7 +7,6 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ContextMenu, type MenuEntry } from '../menu/ContextMenu.tsx';
-import { useRoute } from '../routing.ts';
 import { switchShell } from '../shells/shell.ts';
 import { isAccountAction, useAccount } from './account.tsx';
 import styles from './Session.module.css';
@@ -17,8 +16,6 @@ export function UserMenu() {
   const account = useAccount();
   const button = useRef<HTMLButtonElement>(null);
   const [menuAt, setMenuAt] = useState<{ readonly x: number; readonly y: number } | undefined>();
-  // The administration has no touch shell yet (T10), so it offers no switch to it.
-  const touchOffered = useRoute().screen !== 'admin';
   if (account === undefined) {
     return null;
   }
@@ -34,9 +31,7 @@ export function UserMenu() {
       ...(entry.disabled === true ? { disabled: true } : {}),
     })),
   );
-  if (touchOffered) {
-    groups.splice(at, 0, [{ kind: 'action', id: 'touch', label: t('shell.touch') }]);
-  }
+  groups.splice(at, 0, [{ kind: 'action', id: 'touch', label: t('shell.touch') }]);
   const entries = groups.flatMap((group, index): MenuEntry[] =>
     index === 0 ? group : [{ kind: 'separator' }, ...group],
   );

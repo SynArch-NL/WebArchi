@@ -250,6 +250,7 @@ describe("the touch shell's library", () => {
       'Export Model File (.archimate)',
       'Export to Open Exchange File…',
       'Export to CSV…',
+      'Access…',
       'Delete Model…',
     ]);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
@@ -305,7 +306,7 @@ describe("the touch shell's library", () => {
     expect(await screen.findByText(/^The model Archisurance could not be deleted: /)).toBeTruthy();
   });
 
-  it('offers a reader the exports only, and a model without a role no menu', async () => {
+  it('offers a reader the exports only, and a model without a role that the user does not manage no menu', async () => {
     server.use(
       http.get('*/api/models', () =>
         HttpResponse.json({
@@ -315,7 +316,7 @@ describe("the touch shell's library", () => {
               id: 'other',
               iri: 'https://synarch.nl/id/model/other',
               name: 'Other',
-              access: { role: null, manage: true },
+              access: { role: null, manage: false },
             },
           ],
         }),
