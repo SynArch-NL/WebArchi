@@ -10,9 +10,9 @@ import type { OperationRequest, PropertyKeyUsageResponse } from '@webarchi/app-a
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ManagerDialogs } from '../src/workbench/ManagerDialogs.tsx';
+import { ManagerDialogs } from '../src/dialog/ManagerDialogs.tsx';
 import { closeManager, openPropertiesManager } from '../src/model/managers.ts';
-import { keyChange } from '../src/workbench/PropertiesManager.tsx';
+import { keyChange } from '../src/dialog/PropertiesManager.tsx';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
@@ -48,7 +48,7 @@ function routes() {
 async function open() {
   renderWithProviders(
     <WorkbenchProvider modelId={fixtures.MODEL_ID}>
-      <ManagerDialogs />
+      <ManagerDialogs modelId={fixtures.MODEL_ID} />
     </WorkbenchProvider>,
   );
   act(() => {

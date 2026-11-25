@@ -125,7 +125,7 @@ import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useDelete } from '../../model/removeAndDuplicate.tsx';
 import { heldCopy, useHeldCopy, whenCopied } from '../../views/clipboard.ts';
-import { openFindReplace } from '../findReplace.ts';
+import { openFindReplace } from '../../model/findReplace.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import { menuProfiles, type MenuProfile } from '../tree/treeMenu.ts';
@@ -140,7 +140,7 @@ import { Palette, SELECT_TOOL, type PaletteTool } from './Palette.tsx';
 import { lastPasteSpecial, rememberPasteSpecial } from '../../views/pasteSpecial.ts';
 import { QuickAdd } from './QuickAdd.tsx';
 import styles from './ViewEditor.module.css';
-import { findSourceOf, useViewFind } from './viewFind.ts';
+import { findSourceOf, useViewFind } from '../../views/viewFind.ts';
 import { isReadAction, viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';
 
 /** The engine's mode for a tool of the palette: a connection tool connects, another creates. */

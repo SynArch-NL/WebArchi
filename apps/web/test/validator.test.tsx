@@ -11,8 +11,8 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HintsPanel } from '../src/workbench/hints/HintsPanel.tsx';
-import { RULE_ORDER, enabledRules, setEnabledRules } from '../src/workbench/validator/rules.ts';
-import { requestValidation } from '../src/workbench/validator/validation.ts';
+import { RULE_ORDER, enabledRules, setEnabledRules } from '../src/model/validatorRules.ts';
+import { requestValidation } from '../src/model/validation.ts';
 import { ValidatorPanel } from '../src/workbench/validator/ValidatorPanel.tsx';
 import {
   useWorkbench,

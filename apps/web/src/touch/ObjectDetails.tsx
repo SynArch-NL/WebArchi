@@ -7,14 +7,16 @@
 //   tab);
 // - a folder: name (kept by a top-level folder), documentation, properties, and the label expression
 //   of its contents with WebArchi's preview;
-// - the model: name, file, purpose, and properties; its appearance defaults and ARM settings come
-//   with T8.
+// - the model: name, file, purpose, and properties, its ARM settings, and its appearance defaults
+//   (`ModelSettings.tsx`, #176);
+// - and "About this type", the hint of the object's class (`AboutType.tsx`, #176).
 // Each edit applies to the object shown, through the same hooks as the classic shell
-// (`model/propertyEdits.ts`, ADR-0020); a reader reads the fields. The managers of properties and
-// specializations come with T8.
+// (`model/propertyEdits.ts`, ADR-0020); a reader reads the fields. A concept's specialization opens
+// the Specializations Manager, and its properties the Properties Manager (#176).
 
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, type ReactNode } from 'react';
+import { useMemo } from 'react';
+import type { AppearanceDefaults, ArmSettings } from '@webarchi/core';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -45,8 +47,11 @@ import {
   type AccessType,
 } from '../model/propertyEdits.ts';
 import type { SelectedObject } from '../model/selected.ts';
+import { openSpecializationsManager } from '../model/managers.ts';
 import { cls } from './classes.ts';
-import { Check, Choice, Field, TextArea, TextInput } from './ObjectFields.tsx';
+import { Check, Choice, Field, Section, TextArea, TextInput } from './ObjectFields.tsx';
+import { AboutType } from './AboutType.tsx';
+import { AppearanceDefaultsSection, ArmSettingsSection } from './ModelSettings.tsx';
 import { PropertyList } from './PropertyList.tsx';
 
 /** An object of the model, as the search, Browse, or a relation names it. */
@@ -57,15 +62,6 @@ export interface ModelObject {
   readonly label: string;
   /** The type of a folder, such as user or business: a top-level folder stays where it is. */
   readonly folderType?: string;
-}
-
-export function Section({ heading, children }: { heading: string; children: ReactNode }) {
-  return (
-    <section className={cls('section')}>
-      <h3 className={cls('sectionHeading')}>{heading}</h3>
-      {children}
-    </section>
-  );
 }
 
 /** Documentation to read, as a view's details show it until T6. */
@@ -181,6 +177,7 @@ export function ConceptDetails({
           </ul>
         )}
       </Section>
+      <AboutType subject={{ kind: data.kind, type: data.type }} />
       <Section heading={t('touch.details.views')}>
         {views.data.items.length === 0 ? (
           <p className={cls('muted')}>{t('touch.details.none')}</p>
@@ -272,6 +269,17 @@ function ConceptFields({
           );
         }}
       />
+      {canEdit ? (
+        <button
+          type="button"
+          className={cls('fieldSwitch', 'manage')}
+          onClick={() => {
+            openSpecializationsManager(concept.type);
+          }}
+        >
+          {t('managers.specializations.open')}
+        </button>
+      ) : null}
       {concept.accessType === undefined ? null : (
         <Choice
           label={t('touch.fields.accessType')}
@@ -359,6 +367,7 @@ export function FolderDetails({
       <Section heading={t('touch.details.properties')}>
         <PropertyList modelId={modelId} object={object} canEdit={canEdit} />
       </Section>
+      <AboutType subject={{ kind: 'folder', type: 'Folder' }} />
     </>
   );
 }
@@ -492,7 +501,7 @@ export function LabelExpression<Version>({
   );
 }
 
-/** The model's details: name, file, purpose, and properties. */
+/** The model's details: name, file, purpose, properties, ARM settings, and appearance defaults. */
 export function ModelDetails({ modelId, canEdit }: { modelId: string; canEdit: boolean }) {
   const { t } = useTranslation();
   const model = useModel(modelId);
@@ -523,6 +532,45 @@ export function ModelDetails({ modelId, canEdit }: { modelId: string; canEdit: b
       <Section heading={t('touch.details.properties')}>
         <PropertyList modelId={modelId} object={object} canEdit={canEdit} />
       </Section>
+      <ModelSettingsSections
+        modelId={modelId}
+        object={object}
+        arm={data.arm}
+        appearance={data.appearance}
+        version={data.version}
+        canEdit={canEdit}
+      />
+      <AboutType subject={{ kind: 'model', type: 'ArchimateModel' }} />
+    </>
+  );
+}
+
+/** The model's ARM settings and appearance defaults (#176), each change one edit of the model. */
+function ModelSettingsSections({
+  modelId,
+  object,
+  arm,
+  appearance,
+  version,
+  canEdit,
+}: {
+  modelId: string;
+  object: SelectedObject;
+  arm: ArmSettings;
+  appearance: AppearanceDefaults;
+  version: string;
+  canEdit: boolean;
+}) {
+  const { edit } = useObjectEdits(modelId, object, canEdit);
+  return (
+    <>
+      <ArmSettingsSection settings={arm} version={version} canEdit={canEdit} edit={edit} />
+      <AppearanceDefaultsSection
+        defaults={appearance}
+        version={version}
+        canEdit={canEdit}
+        edit={edit}
+      />
     </>
   );
 }

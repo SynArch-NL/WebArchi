@@ -36,8 +36,8 @@ import {
   type StyleControl,
 } from '../views/styleControls.ts';
 import { cls } from './classes.ts';
-import { LabelExpression, Section } from './ObjectDetails.tsx';
-import { Check, Choice, Field, NumberInput } from './ObjectFields.tsx';
+import { LabelExpression } from './ObjectDetails.tsx';
+import { Check, Choice, Field, NumberInput, Section } from './ObjectFields.tsx';
 
 /** A label of the classic panel without its colon. */
 const plain = (text: string) => text.replace(/:$/, '');

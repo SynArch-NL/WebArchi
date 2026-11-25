@@ -40,22 +40,16 @@ import { ClassIcon } from '../../icons.tsx';
 import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
-import { enabledRules, subscribeRules } from './rules.ts';
+import { enabledRules, subscribeRules } from '../../model/validatorRules.ts';
 import {
+  LEVEL_ICONS,
   requestValidation,
   translateWith,
   validationQuery,
   type IssueLevel,
-} from './validation.ts';
+} from '../../model/validation.ts';
 import styles from './ValidatorPanel.module.css';
-import { ValidatorPreferences } from './ValidatorPreferences.tsx';
-
-/** Archi's icons of the levels (IHammerImages), generated from its images. */
-export const LEVEL_ICONS: Readonly<Record<IssueLevel, string>> = {
-  error: 'ValidatorError',
-  warning: 'ValidatorWarning',
-  advice: 'ValidatorAdvice',
-};
+import { ValidatorPreferences } from '../../dialog/ValidatorPreferences.tsx';
 
 const COLUMNS: readonly IssueColumn[] = ['type', 'description', 'object'];
 const OK_KEY = 'ok';

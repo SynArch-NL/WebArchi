@@ -23,7 +23,8 @@ import type { FormatSelection } from '../../views/componentEdits.ts';
 import { figurePreview } from '../../views/figurePreview.ts';
 import { useFigureStyle, useImageStyle } from '../../views/styleControls.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
-import { FormatControlView, MenuButton } from './formatControls.tsx';
+import { MenuButton } from '../../menu/MenuButton.tsx';
+import { FormatControlView } from './formatControls.tsx';
 import styles from './PropertiesPanel.module.css';
 import { Field } from './sections.tsx';
 

@@ -14,9 +14,8 @@ import {
   findProviderOf,
   useFindReplaceState,
   type FindParameters,
-} from './findReplace.ts';
+} from '../model/findReplace.ts';
 import styles from './FindReplaceDialog.module.css';
-import { useWorkbench } from './WorkbenchContext.tsx';
 
 type Options = Omit<FindParameters, 'text' | 'replace'>;
 
@@ -54,9 +53,9 @@ function remember(history: string[], text: string) {
   history.unshift(text);
 }
 
-export function FindReplaceDialog() {
+/** The dialog of the part that opened it last; `canEdit`: whether the user may replace. */
+export function FindReplaceDialog({ canEdit }: { canEdit: boolean }) {
   const { t } = useTranslation();
-  const { canEdit } = useWorkbench();
   const { open, owner } = useFindReplaceState();
   const [text, setText] = useState(findHistory[0] ?? '');
   const [replace, setReplace] = useState(replaceHistory[0] ?? '');

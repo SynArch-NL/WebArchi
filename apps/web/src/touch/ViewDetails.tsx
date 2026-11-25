@@ -34,8 +34,8 @@ import type { SelectedObject } from '../model/selected.ts';
 import { componentTextEdit, findComponent, formatSelection } from '../views/componentEdits.ts';
 import { useLegendStyle } from '../views/styleControls.ts';
 import { cls } from './classes.ts';
-import { Section } from './ObjectDetails.tsx';
-import { Choice, TextArea, TextInput } from './ObjectFields.tsx';
+import { Choice, Section, TextArea, TextInput } from './ObjectFields.tsx';
+import { AboutType } from './AboutType.tsx';
 import { PropertyList } from './PropertyList.tsx';
 import { StyleField } from './StyleFields.tsx';
 
@@ -98,6 +98,13 @@ export function ViewDetails({
       <Section heading={t('touch.details.properties')}>
         <PropertyList modelId={modelId} object={object} canEdit={canEdit} />
       </Section>
+      <AboutType
+        subject={{
+          kind: 'view',
+          type,
+          ...(type === 'ArchimateDiagramModel' ? { viewpoint: textOf(view, 'viewpoint') } : {}),
+        }}
+      />
     </>
   );
 }
@@ -306,6 +313,7 @@ export function ComponentDetails({
           <PropertyList modelId={modelId} object={object} canEdit={canEdit} />
         </Section>
       ) : null}
+      <AboutType subject={{ kind: 'component', type: legend ? 'DiagramModelLegend' : eClass }} />
     </>
   );
 }

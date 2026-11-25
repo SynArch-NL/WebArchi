@@ -29,13 +29,13 @@ import {
   viewPanelId,
   type PanelId,
 } from './layout.ts';
-import { closeFindReplace } from './findReplace.ts';
-import { FindReplaceDialog } from './FindReplaceDialog.tsx';
+import { closeFindReplace } from '../model/findReplace.ts';
+import { FindReplaceDialog } from '../dialog/FindReplaceDialog.tsx';
 import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
-import { ManagerDialogs } from './ManagerDialogs.tsx';
+import { ManagerDialogs } from '../dialog/ManagerDialogs.tsx';
 import { closeManager } from '../model/managers.ts';
 import { PANELS } from './panels.tsx';
-import { requestValidation } from './validator/validation.ts';
+import { requestValidation } from '../model/validation.ts';
 import styles from './Workbench.module.css';
 import {
   useWorkbench,
@@ -276,8 +276,8 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
               }}
             />
           )}
-          <FindReplaceDialog />
-          <ManagerDialogs />
+          <WorkbenchFindReplace />
+          <ManagerDialogs modelId={modelId} />
           <ExchangeDialogs modelId={modelId} />
         </div>
       </WorkbenchProvider>
@@ -326,4 +326,10 @@ function Handover({ shownView }: { shownView: () => string | undefined }) {
 function UndoKeys() {
   useUndoKeys(useEditing());
   return null;
+}
+
+/** The Find/Replace dialog, which replaces only for a user who may edit the model. */
+function WorkbenchFindReplace() {
+  const { canEdit } = useWorkbench();
+  return <FindReplaceDialog canEdit={canEdit} />;
 }

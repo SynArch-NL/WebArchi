@@ -37,7 +37,7 @@ import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon, MenuIcon } from '../../icons.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
-import { openFindReplace } from '../findReplace.ts';
+import { openFindReplace } from '../../model/findReplace.ts';
 import {
   openCsvExport,
   openCsvImport,
@@ -47,7 +47,7 @@ import {
 } from '../../exchange/exchangeDialogs.ts';
 import { openPropertiesManager, openSpecializationsManager } from '../../model/managers.ts';
 import { useGenerateView } from '../../views/generateView.tsx';
-import { requestValidation } from '../validator/validation.ts';
+import { requestValidation } from '../../model/validation.ts';
 import { useTreeFind } from './treeFind.ts';
 import type { Expected } from '../../editing/operations.ts';
 import { newPlaceOf, useCreate } from '../../model/treeCreate.ts';

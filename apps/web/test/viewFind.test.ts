@@ -4,8 +4,8 @@
 import type { AnyDiagramModel } from '@webarchi/core';
 import { describe, expect, it } from 'vitest';
 
-import type { FindParameters } from '../src/workbench/findReplace.ts';
-import { findSourceOf, viewReplacements } from '../src/workbench/views/viewFind.ts';
+import type { FindParameters } from '../src/model/findReplace.ts';
+import { findSourceOf, viewReplacements } from '../src/views/viewFind.ts';
 
 const view = {
   eClass: 'ArchimateDiagramModel',
