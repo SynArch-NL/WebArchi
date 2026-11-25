@@ -129,7 +129,10 @@ describe("the touch shell's edits", () => {
       'Select Several',
       'Select All',
       'Fit',
+      'Zoom…',
       'View Properties',
+      'Show in Model',
+      'Find/Replace…',
       'Connection Router…',
       'Grid and Snapping…',
       'Export View As SVG',
@@ -159,7 +162,10 @@ describe("the touch shell's edits", () => {
     expect(itemsOf(menu)).toEqual([
       'Select All',
       'Fit',
+      'Zoom…',
       'View Properties',
+      'Show in Model',
+      'Find/Replace…',
       'Grid and Snapping…',
       'Export View As SVG',
       'Export View As PNG (100%)',
@@ -169,7 +175,12 @@ describe("the touch shell's edits", () => {
     fireEvent.keyDown(menu, { key: 'Escape' });
     rightClick(svg, onFigure(svg, 'Client'));
     const own = await screen.findByRole('menu', { name: 'Client' });
-    expect(itemsOf(own)).toEqual(['Details', 'Copy', 'Select Objects of Same Type']);
+    expect(itemsOf(own)).toEqual([
+      'Details',
+      'Copy',
+      'Select Objects of Same Type',
+      'Show in Model',
+    ]);
   });
 
   it('deletes from the view by the menu, and offers to undo it', async () => {
@@ -206,6 +217,8 @@ describe("the touch shell's edits", () => {
       'Copy',
       'Select Several',
       'Select Objects of Same Type',
+      'Show in Model',
+      'Generate View For…',
       'Order…',
       'Default Size',
       'Copy Style',
@@ -544,7 +557,7 @@ describe("the touch shell's edits", () => {
     ).toEqual(['⋯']);
     rightClick(svg, onFigure(svg, 'Client'));
     const menu = await screen.findByRole('menu', { name: /^Actions of \d+ selected objects$/ });
-    expect(itemsOf(menu)).toEqual(['Copy', 'Select Objects of Same Type']);
+    expect(itemsOf(menu)).toEqual(['Copy', 'Select Objects of Same Type', 'Show in Model']);
   });
 });
 

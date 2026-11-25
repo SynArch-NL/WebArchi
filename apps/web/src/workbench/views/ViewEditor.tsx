@@ -65,7 +65,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   defaultName,
   isElementType,
-  modelTreeSelection,
   sameTypeSelection,
   type AnyDiagramModel,
   type QuickAddEntry,
@@ -84,6 +83,7 @@ import {
 } from '../../views/formatPainter.ts';
 import { arrangeEdits } from '../../views/arrangeEdits.ts';
 import { clipboardEdits } from '../../views/clipboardEdits.ts';
+import { generateElementsOf, inModelOf } from '../../views/viewSelection.ts';
 import { zoomStep as zoomBy } from '../../views/zoom.ts';
 import {
   mountDiagram,
@@ -567,12 +567,8 @@ function ViewEditor({
    * What Select in Model Tree selects for the view's selection (SelectElementInTreeAction): the
    * view itself when nothing is selected, as its background is then.
    */
-  const inTreeOf = (ids: readonly string[]): string[] => {
-    const stored = latest.current.view;
-    return stored === undefined
-      ? []
-      : modelTreeSelection(stored as unknown as AnyDiagramModel, ids.length === 0 ? [viewId] : ids);
-  };
+  const inTreeOf = (ids: readonly string[]): string[] =>
+    inModelOf(latest.current.view, viewId, ids);
   /** Copy As Image to Clipboard: the whole view at 100%, whatever the selection and the zoom. */
   const copyAsImage = () => {
     const shownScene = diagram.current?.scene();
@@ -653,20 +649,7 @@ function ViewEditor({
     if (current === undefined) {
       return [];
     }
-    const figure = current.scene();
-    return current.selection().ids.flatMap((id) => {
-      const elementId = figure.objects.find((object) => object.id === id)?.elementId;
-      const concept = elementId === undefined ? undefined : concepts.get(elementId);
-      return concept === undefined
-        ? []
-        : [
-            {
-              id: concept.id,
-              type: concept.type,
-              label: concept.name === '' ? defaultName(concept.type) : concept.name,
-            },
-          ];
-    });
+    return generateElementsOf(current.scene(), current.selection().ids, concepts);
   };
 
   // Cut, Copy, and Paste as both shells make them (clipboardEdits.ts), at the point pressed last.

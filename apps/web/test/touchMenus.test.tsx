@@ -1,0 +1,395 @@
+// @vitest-environment happy-dom
+
+// The rest of the plan's entries in the touch shell's menus, and the classic shell's keys of a view
+// (#200), on the Layered View of Archisurance: Zoom, Show in Model of an element and of the view,
+// a failed Show in Model, Generate View For… and Ctrl+G, Delete from View (keep children),
+// Find/Replace from the canvas's menu, Shift+Delete, Alt+Enter, Shift+F10 and the menu key, and a
+// reader's edit keys.
+
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import { http, HttpResponse } from 'msw';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { App } from '../src/App.tsx';
+import { resetShell, switchShell } from '../src/shells/shell.ts';
+import { clearCopy } from '../src/views/clipboard.ts';
+import { setPainterSource } from '../src/views/formatPainter.ts';
+import { FakeEventSource } from './fakeEventSource.ts';
+import * as fixtures from './fixtures/archisurance.ts';
+import * as recorded from './fixtures/operations.ts';
+import { useLayoutHeight } from './layoutHeight.ts';
+import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+
+const LAYERED = '4056';
+const MODEL = fixtures.MODEL_ID;
+/** The objects of Client and of the group External Roles and Actors in the Layered View. */
+const CLIENT = '4071';
+const GROUP = '4065';
+
+useLayoutHeight(2000);
+useFixtureServer();
+
+// The lists of the pickers are virtual: their scroll element gets a height.
+const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+beforeAll(() => {
+  const layout = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement): number {
+      if (this.className.includes('pickerBody')) {
+        return 2000;
+      }
+      return (layout?.get?.call(this) as number | undefined) ?? 0;
+    },
+  });
+});
+afterAll(() => {
+  if (clientHeight === undefined) {
+    Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
+  } else {
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
+  }
+});
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.location.hash = '#/';
+  resetShell();
+  clearCopy();
+  setPainterSource(undefined);
+  vi.stubGlobal('EventSource', FakeEventSource);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  resetShell();
+  clearCopy();
+  setPainterSource(undefined);
+});
+
+const withRole = (role: 'reader' | 'editor') => {
+  server.use(
+    http.get(`*/api/models/${MODEL}`, () =>
+      HttpResponse.json({ ...fixtures.model, access: { role, manage: false } }),
+    ),
+  );
+};
+
+/** Answers every operation as made, and keeps it. */
+function recordOperations(extra: Partial<OperationResult> = {}): OperationRequest[] {
+  const sent: OperationRequest[] = [];
+  server.use(
+    http.post('*/api/models/:modelId/operations', async ({ request }) => {
+      const body = (await request.json()) as OperationRequest;
+      sent.push(body);
+      const answer: OperationResult = {
+        dryRun: false,
+        changed: true,
+        valid: true,
+        violations: [],
+        versions: [],
+        inverse: body.operation,
+        ...extra,
+      };
+      return HttpResponse.json(answer);
+    }),
+  );
+  return sent;
+}
+
+/** Shows the Layered View in the touch shell, and answers with its engine's SVG. */
+async function showLayered() {
+  window.location.hash = `#/models/${MODEL}/views/${LAYERED}`;
+  switchShell('touch');
+  renderWithProviders(<App />);
+  let svg: SVGSVGElement | null = null;
+  await waitFor(() => {
+    svg = document.querySelector<SVGSVGElement>(`[data-view="${LAYERED}"] > svg`);
+    expect(svg).not.toBeNull();
+  });
+  return svg as unknown as SVGSVGElement;
+}
+
+/** A right click of the mouse at a point of the window. */
+function rightClick(svg: SVGSVGElement, at: { clientX: number; clientY: number }) {
+  act(() => {
+    svg.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, button: 2, pointerType: 'mouse', ...at }),
+    );
+    svg.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, ...at }),
+    );
+  });
+}
+
+/** The point of the window inside the figure of a component, through the viewport of the view. */
+function pointOf(svg: SVGSVGElement, id: string) {
+  const viewport = /translate\(([-\d.e]+),([-\d.e]+)\) scale\(([-\d.e]+)\)/.exec(
+    svg.querySelector(':scope > g')?.getAttribute('transform') ?? '',
+  );
+  const [dx, dy, k] = [1, 2, 3].map((index) => Number(viewport?.[index] ?? (index === 3 ? 1 : 0)));
+  const at = absolute(id);
+  return {
+    clientX: (at.x + 20) * (k ?? 1) + (dx ?? 0),
+    clientY: (at.y + 8) * (k ?? 1) + (dy ?? 0),
+  };
+}
+
+/** The absolute top left of a component of the Layered View, from the fixture. */
+function absolute(id: string): { x: number; y: number } {
+  const view = fixtures.views[LAYERED]?.view as Record<string, unknown> | undefined;
+  const find = (
+    list: unknown,
+    origin: { x: number; y: number },
+  ): { x: number; y: number } | undefined => {
+    for (const child of (Array.isArray(list) ? list : []) as Record<string, unknown>[]) {
+      const bounds = (child.bounds ?? {}) as { x?: number; y?: number };
+      const at = { x: origin.x + (bounds.x ?? 0), y: origin.y + (bounds.y ?? 0) };
+      if (child.id === id) {
+        return at;
+      }
+      const found = find(child.children, at);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
+  };
+  return find(view?.children, { x: 0, y: 0 }) ?? { x: 0, y: 0 };
+}
+
+/** The items of a menu, plain or checkable. */
+const itemsIn = (menu: HTMLElement) => [
+  ...menu.querySelectorAll<HTMLElement>(
+    '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]',
+  ),
+];
+
+const choose = async (menuName: string, item: string) => {
+  const menu = await screen.findByRole('menu', { name: menuName });
+  const found = itemsIn(menu).find((each) => each.textContent === item);
+  if (found === undefined) {
+    throw new Error(`${item} is not in the menu ${menuName}`);
+  }
+  fireEvent.click(found);
+};
+
+describe("the rest of the touch shell's menus", () => {
+  it('zooms in, out, and to 100% from the menu of the empty canvas', async () => {
+    withRole('reader');
+    const svg = await showLayered();
+    const scale = () =>
+      Number(
+        /scale\(([-\d.e]+)\)/.exec(
+          svg.querySelector(':scope > g')?.getAttribute('transform') ?? '',
+        )?.[1] ?? '1',
+      );
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    await choose('The view', 'Zoom…');
+    await choose('Zoom…', 'Normal (100%)');
+    await waitFor(() => {
+      expect(scale()).toBe(1);
+    });
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    await choose('The view', 'Zoom…');
+    await choose('Zoom…', 'Zoom In');
+    await waitFor(() => {
+      expect(scale()).toBe(1.5);
+    });
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    await choose('The view', 'Zoom…');
+    await choose('Zoom…', 'Zoom Out');
+    await waitFor(() => {
+      expect(scale()).toBe(1);
+    });
+  });
+
+  it('shows an element in the model: the folder view at its folder, with its row marked', async () => {
+    withRole('reader');
+    const svg = await showLayered();
+    rightClick(svg, pointOf(svg, CLIENT));
+    await choose('Client', 'Show in Model');
+    const folders = await screen.findByRole('dialog', { name: 'Folders' });
+    const row = await within(folders).findByRole('button', { name: 'Client', current: true });
+    expect(row).toBeTruthy();
+  });
+
+  it('shows the view itself in the model from the menu of the empty canvas', async () => {
+    withRole('reader');
+    server.use(
+      http.get(`*/api/models/${MODEL}/tree-path/${LAYERED}`, () =>
+        HttpResponse.json({ id: LAYERED, kind: 'view', path: ['e64e9b49'] }),
+      ),
+    );
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    await choose('The view', 'Show in Model');
+    const folders = await screen.findByRole('dialog', { name: 'Folders' });
+    expect(
+      await within(folders).findByRole('button', { name: 'Layered View', current: true }),
+    ).toBeTruthy();
+  });
+
+  it('says so when the folder of Show in Model cannot be read', async () => {
+    withRole('reader');
+    server.use(
+      http.get(`*/api/models/${MODEL}/tree-path/:objectId`, () =>
+        HttpResponse.json({ title: 'Broken', status: 500 }, { status: 500 }),
+      ),
+    );
+    const svg = await showLayered();
+    rightClick(svg, pointOf(svg, CLIENT));
+    await choose('Client', 'Show in Model');
+    const folders = await screen.findByRole('dialog', { name: 'Folders' });
+    expect(
+      (
+        await within(folders).findByText(
+          'The folder of what Show in Model shows could not be read.',
+        )
+      ).textContent,
+    ).toBeTruthy();
+  });
+
+  it('opens Find/Replace for the view from the menu of the empty canvas', async () => {
+    withRole('editor');
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    await choose('The view', 'Find/Replace…');
+    expect(await screen.findByRole('dialog', { name: 'Find/Replace' })).toBeTruthy();
+  });
+
+  it('generates a view for an element from its menu, and by Ctrl+G', async () => {
+    withRole('editor');
+    const svg = await showLayered();
+    rightClick(svg, pointOf(svg, CLIENT));
+    await choose('Client', 'Generate View For…');
+    const question = await screen.findByRole('dialog', { name: 'Generate View' });
+    expect(question.textContent).toContain('Client');
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Generate View' })).toBeNull();
+    });
+    const canvas = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (canvas === null) {
+      throw new Error('The canvas is not there.');
+    }
+    fireEvent.keyDown(canvas, { key: 'g', ctrlKey: true });
+    expect(await screen.findByRole('dialog', { name: 'Generate View' })).toBeTruthy();
+  });
+
+  it('deletes a group from the view and keeps its children, as one edit', async () => {
+    withRole('editor');
+    const sent = recordOperations();
+    const svg = await showLayered();
+    rightClick(svg, pointOf(svg, GROUP));
+    await choose('External Roles and Actors', 'Delete from View (keep children)');
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'compound',
+      operations: [{ type: 'reparentComponents' }, { type: 'delete' }],
+    });
+  });
+
+  it('asks before Delete from Model at Shift+Delete, with the dry run of the selected concept', async () => {
+    withRole('editor');
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        return HttpResponse.json(recorded.deleteDryRun);
+      }),
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+          missing: [],
+        });
+      }),
+    );
+    const svg = await showLayered();
+    rightClick(svg, pointOf(svg, CLIENT));
+    fireEvent.keyDown(await screen.findByRole('menu', { name: 'Client' }), { key: 'Escape' });
+    const canvas = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (canvas === null) {
+      throw new Error('The canvas is not there.');
+    }
+    fireEvent.keyDown(canvas, { key: 'Delete', shiftKey: true });
+    expect(await screen.findByRole('dialog', { name: 'Delete' })).toBeTruthy();
+    expect(sent).toEqual([
+      {
+        operation: {
+          type: 'delete',
+          targets: [{ target: { kind: 'concept', id: '1337' }, expected: 'v-1337' }],
+        },
+        dryRun: true,
+      },
+    ]);
+  });
+
+  it("says that a reader's edit keys change nothing", async () => {
+    withRole('reader');
+    const sent = recordOperations();
+    const svg = await showLayered();
+    rightClick(svg, pointOf(svg, CLIENT));
+    fireEvent.keyDown(await screen.findByRole('menu', { name: 'Client' }), { key: 'Escape' });
+    const canvas = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (canvas === null) {
+      throw new Error('The canvas is not there.');
+    }
+    for (const key of [{ key: 'Delete' }, { key: 'g', ctrlKey: true }, { key: 'ArrowLeft' }]) {
+      fireEvent.keyDown(canvas, key);
+    }
+    expect(
+      (await screen.findAllByText('You may read this model, not change it.')).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByRole('dialog', { name: 'Generate View' })).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it('opens the menu at the menu key, which the browser menu after it does not move', async () => {
+    withRole('editor');
+    const svg = await showLayered();
+    rightClick(svg, pointOf(svg, CLIENT));
+    fireEvent.keyDown(await screen.findByRole('menu', { name: 'Client' }), { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    const canvas = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (canvas === null) {
+      throw new Error('The canvas is not there.');
+    }
+    fireEvent.keyDown(canvas, { key: 'ContextMenu' });
+    expect(await screen.findByRole('menu', { name: 'Client' })).toBeTruthy();
+    // The browser's own `contextmenu` of the key, at the empty canvas, without a press.
+    act(() => {
+      svg.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 1, clientY: 1 }),
+      );
+    });
+    expect(screen.queryByRole('menu', { name: 'The view' })).toBeNull();
+    expect(screen.getByRole('menu', { name: 'Client' })).toBeTruthy();
+  });
+
+  it("takes the classic shell's keys: Alt+Enter for the details, Shift+F10 for the menu", async () => {
+    withRole('editor');
+    const svg = await showLayered();
+    rightClick(svg, pointOf(svg, CLIENT));
+    fireEvent.keyDown(await screen.findByRole('menu', { name: 'Client' }), { key: 'Escape' });
+    const canvas = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (canvas === null) {
+      throw new Error('The canvas is not there.');
+    }
+    fireEvent.keyDown(canvas, { key: 'F10', shiftKey: true });
+    const menu = await screen.findByRole('menu', { name: 'Client' });
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    fireEvent.keyDown(canvas, { key: 'Enter', altKey: true });
+    expect(await screen.findByRole('button', { name: 'Hide the details' })).toBeTruthy();
+  });
+});

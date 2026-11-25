@@ -23,6 +23,7 @@ export function FolderView({
   onChoose,
   onNew,
   outside,
+  reveal,
 }: {
   modelId: string;
   open: boolean;
@@ -34,6 +35,8 @@ export function FolderView({
   onNew: (what: NewId, folder: CreateIn, label: string) => void;
   /** What a drop beside the folder view does: into the open view, or a view generated. */
   outside?: OutsideDrop | undefined;
+  /** Objects to show at their folder, with their rows marked (Show in Model, #200). */
+  reveal?: readonly string[] | undefined;
 }) {
   const { t } = useTranslation();
   const [moving, setMoving] = useState<TreeNode | undefined>(undefined);
@@ -74,6 +77,7 @@ export function FolderView({
               onMoveTo={setMoving}
               outside={outside}
               panel={panel}
+              reveal={reveal}
             />
           </div>
           <MoveTo
