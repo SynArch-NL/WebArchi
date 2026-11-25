@@ -37,7 +37,7 @@ import {
   uncancelled,
 } from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
-import { forgetCreated, wasCreated } from '../../library/newModel.ts';
+import { forgetCreated, wasCreated } from '../../model/newModel.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import {
   isExpandable,

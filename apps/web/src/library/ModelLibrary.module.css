@@ -239,12 +239,3 @@
     font-size: 1rem;
   }
 }
-
-/* The problems or warnings of an import, in its dialog. */
-.report {
-  max-height: 40vh;
-  overflow: auto;
-  margin: 0;
-  padding-left: 20px;
-  overflow-wrap: anywhere;
-}

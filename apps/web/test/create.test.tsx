@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
 import { startI18n } from '../src/i18n/index.ts';
-import { markCreated, wasCreated } from '../src/library/newModel.ts';
+import { markCreated, wasCreated } from '../src/model/newModel.ts';
 import type { MenuEntry } from '../src/menu/ContextMenu.tsx';
 import { newEntries } from '../src/model/treeActions.ts';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';

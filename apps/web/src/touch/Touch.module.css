@@ -423,6 +423,15 @@
   font-size: 0.9rem;
 }
 
+/* The library's statuses above its list: creating, importing, and deleting, and their failures. */
+.libraryStatus:empty {
+  display: none;
+}
+
+.libraryStatus p {
+  margin: 4px 0 8px;
+}
+
 .stage {
   position: relative;
   flex: 1;

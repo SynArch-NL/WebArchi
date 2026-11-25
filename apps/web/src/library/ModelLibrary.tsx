@@ -10,58 +10,38 @@
 // as a new model. "New Model From Template..." opens Archi's gallery of the templates, with its
 // template manager.
 
-import type { ImportResponse } from '@webarchi/app-api-client';
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import {
-  ImportError,
-  exportUrl,
-  useCreateModel,
-  useDeleteModel,
-  useImportModel,
-  useModels,
-} from '../api/queries.ts';
+import { useDeleteModel, useModels } from '../api/queries.ts';
 import { AccessDialog } from '../access/AccessDialog.tsx';
 import { useGiveAccess } from '../access/accessApi.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
-import { openCsvExport, openExchangeExport } from '../exchange/exchangeDialogs.ts';
+import { useFileImport } from '../exchange/fileImport.ts';
+import { ImportReports } from '../exchange/ImportReport.tsx';
+import { exportModel, isModelExport, MODEL_EXPORTS } from '../exchange/modelExports.ts';
 import { ContextMenu } from '../menu/ContextMenu.tsx';
-import { hrefOf, navigate } from '../routing.ts';
+import { hrefOf } from '../routing.ts';
 import { useSessionUser } from '../session/SessionGate.tsx';
 import { UserMenu } from '../session/UserMenu.tsx';
 import { StatusPanel } from '../StatusPanel.tsx';
 import { NewModelFromTemplateDialog } from '../templates/NewModelFromTemplateDialog.tsx';
 import { TemplateManagerDialog } from '../templates/TemplateManagerDialog.tsx';
-import { useCreateFromTemplate } from '../templates/templatesApi.ts';
-import { ImportWarningsDialog, ModelErrorDialog } from './ImportReport.tsx';
 import styles from './ModelLibrary.module.css';
 import { takeLostAccess } from '../model/lostAccess.ts';
-import { markCreated } from './newModel.ts';
+import { useNewModel } from '../model/newModel.ts';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Saves the .archimate file of a model, as the export link did. */
-function downloadArchimate(modelId: string): void {
-  const link = document.createElement('a');
-  link.href = exportUrl(modelId);
-  link.download = '';
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-}
-
 export function ModelLibrary() {
   const { t, i18n } = useTranslation();
   const models = useModels();
-  const importModel = useImportModel();
-  const createModel = useCreateModel();
+  const imports = useFileImport();
+  const create = useNewModel();
   const deleteModel = useDeleteModel();
-  const createFromTemplate = useCreateFromTemplate();
   /** Which of Archi's template dialogs is open: the gallery, or the manager over it. */
   const [templates, setTemplates] = useState<'none' | 'gallery' | 'manager'>('none');
   /** The model whose "Access..." dialog is open (ADR-0016). */
@@ -78,43 +58,19 @@ export function ModelLibrary() {
   const [exportMenu, setExportMenu] = useState<
     { id: string; name: string; at: { x: number; y: number } } | undefined
   >(undefined);
-  /** The warnings of an accepted import, shown once before its model opens. */
-  const [warned, setWarned] = useState<{ id: string; fileName: string; result: ImportResponse }>();
-  /** Whether the "Error in model" of the last refused import was closed. */
-  const [errorSeen, setErrorSeen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const dateFormat = new Intl.DateTimeFormat(i18n.language, {
     dateStyle: 'medium',
     timeStyle: 'short',
   });
 
-  const importFile = (file: File) => {
-    setErrorSeen(false);
-    importModel.mutate(file, {
-      onSuccess: (result) => {
-        if (result.warnings.length > 0) {
-          setWarned({ id: result.id, fileName: file.name, result });
-        } else {
-          navigate({ screen: 'workbench', modelId: result.id });
-        }
-      },
-    });
-  };
   const onFile = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (file !== undefined) {
-      importFile(file);
+      imports.importFile(file);
     }
   };
-
-  const importFileName = importModel.variables?.name ?? '';
-  const importIssues =
-    importModel.error instanceof ImportError ? (importModel.error.issues ?? []) : [];
-  const refused =
-    importModel.error instanceof ImportError && importModel.error.code === 'ModelCheckFailed'
-      ? importModel.error
-      : undefined;
 
   return (
     <div className={styles.library}>
@@ -138,22 +94,15 @@ export function ModelLibrary() {
             <button
               type="button"
               className={styles.secondary}
-              disabled={createModel.isPending}
-              onClick={() => {
-                createModel.mutate(undefined, {
-                  onSuccess: (result) => {
-                    markCreated(result.id);
-                    navigate({ screen: 'workbench', modelId: result.id });
-                  },
-                });
-              }}
+              disabled={create.emptyPending}
+              onClick={create.empty}
             >
               {t('library.newModel')}
             </button>
             <button
               type="button"
               className={styles.secondary}
-              disabled={createFromTemplate.isPending}
+              disabled={create.templatePending}
               onClick={() => {
                 setTemplates('gallery');
               }}
@@ -163,7 +112,7 @@ export function ModelLibrary() {
             <button
               type="button"
               className={styles.primary}
-              disabled={importModel.isPending}
+              disabled={imports.pending}
               onClick={() => fileInput.current?.click()}
             >
               {t('library.import')}
@@ -180,17 +129,17 @@ export function ModelLibrary() {
           <p className={styles.intro}>{t('library.intro')}</p>
 
           <div role="status" aria-live="polite" className={styles.importStatus}>
-            {createModel.isPending || createFromTemplate.isPending ? t('library.creating') : null}
-            {createFromTemplate.isError ? (
+            {create.emptyPending || create.templatePending ? t('library.creating') : null}
+            {create.templateError === undefined ? null : (
               <p className={styles.error}>
-                {t('library.createFailed', { message: errorMessage(createFromTemplate.error) })}
+                {t('library.createFailed', { message: errorMessage(create.templateError) })}
               </p>
-            ) : null}
-            {createModel.isError ? (
+            )}
+            {create.emptyError === undefined ? null : (
               <p className={styles.error}>
-                {t('library.createFailed', { message: errorMessage(createModel.error) })}
+                {t('library.createFailed', { message: errorMessage(create.emptyError) })}
               </p>
-            ) : null}
+            )}
             {deleteModel.isPending && deleted !== undefined
               ? t('library.deleting', { name: deleted.name })
               : null}
@@ -219,20 +168,20 @@ export function ModelLibrary() {
                 })}
               </p>
             ) : null}
-            {importModel.isPending ? t('library.importing', { fileName: importFileName }) : null}
-            {importModel.isError ? (
+            {imports.pending ? t('library.importing', { fileName: imports.fileName }) : null}
+            {imports.error === undefined ? null : (
               <div className={styles.error}>
                 <p>
                   {t('library.importFailed', {
-                    fileName: importFileName,
-                    message: errorMessage(importModel.error),
+                    fileName: imports.fileName,
+                    message: errorMessage(imports.error),
                   })}
                 </p>
-                {importIssues.length > 0 && refused === undefined ? (
+                {imports.issues.length > 0 ? (
                   <details>
                     <summary>{t('library.importIssues')}</summary>
                     <ul>
-                      {importIssues.slice(0, 20).map((issue, index) => (
+                      {imports.issues.slice(0, 20).map((issue, index) => (
                         <li key={index}>
                           <code>{issue.code}</code> {issue.message}
                         </li>
@@ -241,7 +190,7 @@ export function ModelLibrary() {
                   </details>
                 ) : null}
               </div>
-            ) : null}
+            )}
           </div>
 
           {models.isPending ? <p className={styles.state}>{t('library.loading')}</p> : null}
@@ -381,20 +330,16 @@ export function ModelLibrary() {
         <ContextMenu
           label={t('library.exportModel', { name: exportMenu.name })}
           at={exportMenu.at}
-          entries={[
-            { kind: 'action', id: 'archimate', label: t('exchange.menu.exportArchimate') },
-            { kind: 'action', id: 'exchange', label: t('exchange.menu.exportExchange') },
-            { kind: 'action', id: 'csv', label: t('exchange.menu.exportCsv') },
-          ]}
+          entries={MODEL_EXPORTS.map((each) => ({
+            kind: 'action' as const,
+            id: each.id,
+            label: t(each.label),
+          }))}
           onChoose={(id) => {
             const { id: modelId, name } = exportMenu;
             setExportMenu(undefined);
-            if (id === 'archimate') {
-              downloadArchimate(modelId);
-            } else if (id === 'csv') {
-              openCsvExport(modelId, name);
-            } else {
-              openExchangeExport(modelId, name);
+            if (isModelExport(id)) {
+              exportModel(id, modelId, name);
             }
           }}
           onClose={() => {
@@ -405,22 +350,15 @@ export function ModelLibrary() {
       <ExchangeDialogs />
       {templates === 'none' ? null : (
         <NewModelFromTemplateDialog
-          busy={createFromTemplate.isPending}
+          busy={create.templatePending}
           onCreate={(templateId) => {
-            createFromTemplate.mutate(templateId, {
-              onSuccess: (result) => {
-                setTemplates('none');
-                markCreated(result.id);
-                navigate({ screen: 'workbench', modelId: result.id });
-              },
-              onError: () => {
-                setTemplates('none');
-              },
+            create.fromTemplate(templateId, () => {
+              setTemplates('none');
             });
           }}
           onOpenFile={(file) => {
             setTemplates('none');
-            importFile(file);
+            imports.importFile(file);
           }}
           onManage={() => {
             setTemplates('manager');
@@ -451,26 +389,7 @@ export function ModelLibrary() {
           }}
         />
       )}
-      {refused !== undefined && !errorSeen ? (
-        <ModelErrorDialog
-          model={refused.model ?? importFileName}
-          messages={(refused.issues ?? []).map((issue) => issue.message)}
-          onClose={() => {
-            setErrorSeen(true);
-          }}
-        />
-      ) : null}
-      {warned === undefined ? null : (
-        <ImportWarningsDialog
-          fileName={warned.fileName}
-          warnings={warned.result.warnings}
-          onOpen={() => {
-            const { id } = warned;
-            setWarned(undefined);
-            navigate({ screen: 'workbench', modelId: id });
-          }}
-        />
-      )}
+      <ImportReports state={imports} />
     </div>
   );
 }
