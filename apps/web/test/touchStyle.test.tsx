@@ -187,7 +187,10 @@ describe("the touch shell's style, arrangement, and clipboard", () => {
       'Select Several',
       'Select All',
       'Fit',
+      'Zoom…',
       'View Properties',
+      'Show in Model',
+      'Find/Replace…',
       'Connection Router…',
       'Grid and Snapping…',
       'Export View As SVG',
@@ -214,6 +217,8 @@ describe("the touch shell's style, arrangement, and clipboard", () => {
       'Copy',
       'Select Several',
       'Select Objects of Same Type',
+      'Show in Model',
+      'Generate View For…',
       'Order…',
       'Default Size',
       'Copy Style',
@@ -235,7 +240,10 @@ describe("the touch shell's style, arrangement, and clipboard", () => {
     expect(itemsOf(canvas)).toEqual([
       'Select All',
       'Fit',
+      'Zoom…',
       'View Properties',
+      'Show in Model',
+      'Find/Replace…',
       'Grid and Snapping…',
       'Export View As SVG',
       'Export View As PNG (100%)',
@@ -245,7 +253,12 @@ describe("the touch shell's style, arrangement, and clipboard", () => {
     fireEvent.keyDown(canvas, { key: 'Escape' });
     rightClick(svg, pointOf(svg, CLIENT));
     const own = await screen.findByRole('menu', { name: 'Client' });
-    expect(itemsOf(own)).toEqual(['Details', 'Copy', 'Select Objects of Same Type']);
+    expect(itemsOf(own)).toEqual([
+      'Details',
+      'Copy',
+      'Select Objects of Same Type',
+      'Show in Model',
+    ]);
   });
 
   it('styles the selection from the Style tab of the details sheet', async () => {

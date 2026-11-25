@@ -72,6 +72,13 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   const [browsing, setBrowsing] = useState(false);
   /** The Validator's sheet (#176). */
   const [validating, setValidating] = useState(false);
+  /** What Show in Model shows in the folder view, at its folder (#200). */
+  const [revealing, setRevealing] = useState<readonly string[] | undefined>(undefined);
+  /** Closes the folder view, which forgets what it showed for Show in Model. */
+  const closeFolders = () => {
+    setBrowsing(false);
+    setRevealing(undefined);
+  };
   /** A selection that a view opened for it takes, such as a Validator issue's component. */
   const selectInView = useRef<
     { readonly viewId: string; readonly ids: readonly string[] } | undefined
@@ -315,7 +322,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       if (item.kind === 'folder') {
         return;
       }
-      setBrowsing(false);
+      closeFolders();
       if (action === 'view' && viewId !== undefined) {
         setAdding({
           object: { id: item.id, kind: item.kind, type: item.type, client: { x, y } },
@@ -555,6 +562,15 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             onValidator={() => {
               setValidating(true);
             }}
+            onShowInModel={(ids) => {
+              if (ids.length > 0) {
+                setRevealing(ids);
+                setBrowsing(true);
+              }
+            }}
+            onGenerateView={(elements) => {
+              generate.start(elements);
+            }}
           />
         )}
       </main>
@@ -578,12 +594,11 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         modelId={modelId}
         open={browsing}
         canEdit={canEdit}
-        onClose={() => {
-          setBrowsing(false);
-        }}
+        reveal={revealing}
+        onClose={closeFolders}
         onChoose={(node, details) => {
           if (node.kind === 'view' && !details) {
-            setBrowsing(false);
+            closeFolders();
             navigate({ screen: 'workbench', modelId, viewId: node.id });
           } else {
             setObject(objectOf(node));
@@ -663,7 +678,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         onAddToView={(chosen) => {
           setObject(undefined);
           setSearching(false);
-          setBrowsing(false);
+          closeFolders();
           if (viewId !== undefined && chosen.kind !== 'model' && chosen.kind !== 'folder') {
             setAdding({ object: { id: chosen.id, kind: chosen.kind, type: chosen.type }, viewId });
           }
@@ -672,7 +687,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           // The sheet, and the search or the view picker under it, give way to the view.
           setObject(undefined);
           setSearching(false);
-          setBrowsing(false);
+          closeFolders();
           setPicking(false);
           navigate({ screen: 'workbench', modelId, viewId: chosen });
         }}

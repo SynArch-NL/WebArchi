@@ -114,9 +114,9 @@ The action bar shows the first actions of the menu; `⋯`, a long press, or a ri
 
 | Target | Action bar | The rest of the menu |
 | --- | --- | --- |
-| Empty canvas | (none) | Add…, Paste, Select, Select All, Fit, Zoom, the view's properties, Connection Router, Export View As Image, Grid and snapping |
+| Empty canvas | (none) | Add…, Paste, Paste Special, Select, Select All, Fit, Zoom, the view's properties, Show in Model, Find/Replace, Connection Router, Grid and snapping, Export View As Image, Copy As Image |
 | Element | Rename, Style, Details | Add… (at a long press or right click, into the element), Connect, Cut, Copy, Delete from View, Delete from View (keep children), Delete from Model, Show in Model, Select Objects of Same Type, Generate View For…, Order, Default Size, Reset Image Aspect Ratio, Copy Style, Paste Style |
-| Note, Group, Legend, view reference | Edit text or open, Style, Details | Cut, Copy, Delete, Delete (keep children), Order, Default Size, Reset Image Aspect Ratio, Copy Style, Paste Style |
+| Note, Group, Legend, view reference | Edit text or open, Style, Details | Cut, Copy, Delete from View, Delete from View (keep children), Show in Model (of a view reference, its view), Order, Default Size, Reset Image Aspect Ratio, Copy Style, Paste Style |
 | Connection | Style, Details | Connect, Invert Connection Direction, Delete Bendpoints, Delete from View, Delete from Model, Show in Model |
 | Several objects | Align, Style, Delete | Match Width, Match Height, Match Size, Default Size, Order, Cut, Copy, Delete from Model |
 

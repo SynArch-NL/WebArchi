@@ -42,7 +42,12 @@ import {
   type DiagramPress,
   type TouchOptions,
 } from '@webarchi/diagram';
-import { defaultName, sameTypeSelection, type AnyDiagramModel } from '@webarchi/core';
+import {
+  defaultName,
+  isElementType,
+  sameTypeSelection,
+  type AnyDiagramModel,
+} from '@webarchi/core';
 import type { Point } from '@webarchi/notation';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -83,6 +88,9 @@ import { lastPasteSpecial, rememberPasteSpecial } from '../views/pasteSpecial.ts
 import { LabelEditor } from '../views/LabelEditor.tsx';
 import { useViewEdits, type Rename } from '../views/viewEdits.ts';
 import { findSourceOf, useViewFind } from '../views/viewFind.ts';
+import type { GenerateElement } from '../views/generateView.tsx';
+import { generateElementsOf, inModelOf } from '../views/viewSelection.ts';
+import { zoomStep } from '../views/zoom.ts';
 import { timed, useViewScene } from '../views/viewScene.ts';
 import { ActionBar, type ScreenBounds } from './ActionBar.tsx';
 import { AddPicker } from './AddPicker.tsx';
@@ -124,7 +132,7 @@ interface PickAt {
 }
 
 /** The menus that an entry of another menu opens, at the same point. */
-const SUBMENUS = ['order', 'align', 'grid', 'router'] as const;
+const SUBMENUS = ['order', 'align', 'grid', 'router', 'zoom'] as const;
 type Submenu = (typeof SUBMENUS)[number];
 const isSubmenu = (id: string): id is Submenu => (SUBMENUS as readonly string[]).includes(id);
 
@@ -161,6 +169,8 @@ export function TouchView({
   onChoose,
   validatorCount,
   onValidator,
+  onShowInModel,
+  onGenerateView,
 }: {
   modelId: string;
   viewId: string;
@@ -191,6 +201,10 @@ export function TouchView({
   validatorCount?: { readonly count: number; readonly level: IssueLevel | undefined } | undefined;
   /** Opens the Validator's sheet from its count. */
   onValidator?: () => void;
+  /** Shows objects of the model in the folder view, at their folder (Show in Model, #200). */
+  onShowInModel?: (ids: readonly string[]) => void;
+  /** Generates a view for elements (Generate View For…, #200). */
+  onGenerateView?: (elements: readonly GenerateElement[]) => void;
 }) {
   const { t } = useTranslation();
   const editing = useEditing();
@@ -217,6 +231,12 @@ export function TouchView({
   const tapped = useRef<readonly string[] | undefined>(undefined);
   /** The kind of pointer that pressed last, to tell a long press's context menu from a mouse's. */
   const lastPointer = useRef<string>('mouse');
+  /**
+   * Whether Shift+F10 or the menu key opened the menu, so that the browser's `contextmenu` after it
+   * does not open it again at the key's point; a press of a pointer forgets it, as a browser that
+   * keeps the event back for the key sends none.
+   */
+  const keyedMenu = useRef(false);
   /** The pointer over the view, in the window, for Shift+A. */
   const pointer = useRef<{ x: number; y: number } | undefined>(undefined);
 
@@ -704,6 +724,25 @@ export function TouchView({
 
   /** The view as read, for what the menus can copy, paste, and paint. */
   const storedView = content.data?.view;
+  /**
+   * What Show in Model shows for components, or for the view when none is given (Select in Model
+   * Tree, `views/viewSelection.ts`); the selection's is kept per selection and read of the view, as
+   * the bar asks for it on every render while a selection shows.
+   */
+  const inModel = (ids: readonly string[]) => inModelOf(storedView, viewId, ids);
+  const selectionInModel = useMemo(
+    () => inModel(selection),
+    // The selection and the view's read decide.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selection, storedView],
+  );
+  /** The elements that the selected objects show, for Generate View For… (GenerateViewAction). */
+  const generatable = () =>
+    figure === undefined
+      ? []
+      : generateElementsOf(figure, selectedIds, concepts).filter((element) =>
+          isElementType(element.type),
+        );
   /** A selected component that takes part in Copy Style and Paste Style, with what it is. */
   const paintable = (id: string) =>
     storedView === undefined
@@ -782,6 +821,13 @@ export function TouchView({
       label: t('views.menu.selectSameType'),
       separated: !canEdit || several,
     });
+    // Show in Model (Select in Model Tree): the concepts, or the view that a reference refers to.
+    if (selectionInModel.length > 0) {
+      entries.push({ id: 'showInModel', label: t('touch.edit.showInModel') });
+    }
+    if (canEdit && generatable().length > 0) {
+      entries.push({ id: 'generateView', label: t('touch.edit.generateView') });
+    }
     if (canEdit && selectedObjects.length > 0) {
       // Two or more objects line up with, and match, the primary selection.
       if (selectedObjects.length >= 2) {
@@ -825,6 +871,14 @@ export function TouchView({
         label: t('touch.edit.deleteFromView'),
         separated: true,
       });
+      // A selected element or group with objects in it (DeleteContainerAction).
+      if (
+        selectedObjects.some((object) =>
+          figure?.objects.some((each) => each.parentId === object.id),
+        )
+      ) {
+        entries.push({ id: 'deleteKeepChildren', label: t('views.menu.deleteKeepChildren') });
+      }
       if (selectedConcepts.length > 0) {
         entries.push({ id: 'deleteFromModel', label: t('touch.edit.deleteFromModel') });
       }
@@ -843,8 +897,12 @@ export function TouchView({
       : []),
     { id: 'selectAll', label: t('touch.edit.selectAll'), separated: !canEdit },
     { id: 'fit', label: t('touch.edit.fit'), separated: true },
-    // The view's own (§2.5, #174): its properties, its router, the grid, and the image of it.
+    { id: 'zoom', label: t('touch.edit.zoom') },
+    // The view's own (§2.5, #174): its properties, where it is in the model, Find/Replace in it, its
+    // router, the grid, and the image of it.
     { id: 'viewProperties', label: t('touch.edit.viewProperties'), separated: true },
+    { id: 'showViewInModel', label: t('touch.edit.showInModel') },
+    { id: 'findReplace', label: t('touch.edit.findReplace') },
     ...(canEdit ? [{ id: 'router', label: t('touch.edit.router') }] : []),
     { id: 'grid', label: t('touch.edit.grid') },
     { id: 'exportSvg', label: t('touch.edit.exportSvg'), separated: true },
@@ -877,6 +935,12 @@ export function TouchView({
         return [
           { id: 'routerManual', label: t('views.menu.routerManual') },
           { id: 'routerManhattan', label: t('views.menu.routerManhattan') },
+        ];
+      case 'zoom':
+        return [
+          { id: 'zoomIn', label: t('views.zoomIn') },
+          { id: 'zoomOut', label: t('views.zoomOut') },
+          { id: 'zoomActual', label: t('views.actualSize') },
         ];
     }
   };
@@ -973,6 +1037,34 @@ export function TouchView({
       }
     };
     switch (id) {
+      case 'zoomIn':
+        zoomStep(engine, 1);
+        return;
+      case 'zoomOut':
+        zoomStep(engine, -1);
+        return;
+      case 'zoomActual':
+        engine.zoomTo(1);
+        return;
+      case 'showInModel':
+        onShowInModel?.(selectionInModel);
+        return;
+      case 'showViewInModel':
+        onShowInModel?.(inModel([]));
+        return;
+      case 'findReplace':
+        openFindReplace(viewFindOwner(viewId));
+        return;
+      case 'generateView': {
+        const elements = generatable();
+        if (elements.length > 0) {
+          onGenerateView?.(elements);
+        }
+        return;
+      }
+      case 'deleteKeepChildren':
+        arrange.deleteKeepChildren();
+        return;
       case 'style':
         setSheetTab('style');
         openSheet();
@@ -1138,6 +1230,19 @@ export function TouchView({
     // As in the classic shell: Ctrl (Cmd on a Mac) without Alt, which AltGr holds too.
     const command = (event.ctrlKey || event.metaKey) && !event.altKey;
     const key = event.key.toLowerCase();
+    // A reader changes nothing: the keys that edit say so, as in the classic shell (ADR-0016).
+    const edits =
+      (command && !event.shiftKey && (key === 'x' || key === 'g')) ||
+      (command && (key === 'v' || key === '/')) ||
+      event.key === 'F2' ||
+      event.key === 'Delete' ||
+      (event.key.startsWith('Arrow') && !event.altKey && !event.ctrlKey) ||
+      (key === 'a' && event.shiftKey && !command);
+    if (!canEdit && edits) {
+      event.preventDefault();
+      editing.notice(t('workbench.readOnly'));
+      return;
+    }
     if (key === 'a' && event.shiftKey && !command) {
       event.preventDefault();
       pickHere();
@@ -1159,6 +1264,33 @@ export function TouchView({
       // Find/Replace in this view, as in the classic shell.
       event.preventDefault();
       openFindReplace(viewFindOwner(viewId));
+    } else if (command && key === 'g' && !event.shiftKey && canEdit) {
+      event.preventDefault();
+      act('generateView');
+    } else if (event.altKey && event.key === 'Enter') {
+      event.preventDefault();
+      act('details');
+    } else if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
+      // The menu by the keyboard: at the selection, or at the top left of the view. The browser's
+      // `contextmenu` that may follow the key is left out (`keyedMenu`).
+      event.preventDefault();
+      keyedMenu.current = true;
+      const rect = host.current?.getBoundingClientRect();
+      const bounds = selectionBounds;
+      if (rect === undefined) {
+        return;
+      }
+      setMenu(
+        bounds === undefined
+          ? { client: { x: rect.left + 24, y: rect.top + 24 }, of: 'canvas' }
+          : {
+              client: {
+                x: rect.left + bounds.x + bounds.width / 2,
+                y: rect.top + bounds.y + bounds.height / 2,
+              },
+              of: 'selection',
+            },
+      );
     } else if (command && event.key === '/' && canEdit) {
       event.preventDefault();
       act('defaultSize');
@@ -1169,8 +1301,9 @@ export function TouchView({
       event.preventDefault();
       act('rename');
     } else if (event.key === 'Delete' && canEdit && selectedIds.length > 0) {
+      // Shift+Delete deletes from the model, as in the classic shell.
       event.preventDefault();
-      act('deleteFromView');
+      act(event.shiftKey ? 'deleteFromModel' : 'deleteFromView');
     } else if (event.key === 'Escape' && several) {
       event.preventDefault();
       setSeveral(false);
@@ -1241,6 +1374,7 @@ export function TouchView({
           onKeyDown={onKeyDown}
           onPointerDownCapture={(event) => {
             lastPointer.current = event.pointerType;
+            keyedMenu.current = false;
             lastPress.current = diagram.current?.pointAt({ x: event.clientX, y: event.clientY });
           }}
           onPointerMove={(event) => {
@@ -1248,6 +1382,10 @@ export function TouchView({
           }}
           onContextMenu={(event) => {
             event.preventDefault();
+            if (keyedMenu.current) {
+              keyedMenu.current = false;
+              return;
+            }
             // A finger's long press is the engine's; the browser's menu of it is left out.
             if (lastPointer.current !== 'mouse' || diagram.current === undefined) {
               return;

@@ -489,6 +489,11 @@
   z-index: 30;
 }
 
+/* A row that Show in Model marks in the folder view (#200). */
+.row.marked {
+  background: var(--color-selection);
+}
+
 /* The Validator's issues (#176): the issue, its object below it, and its explanation on request. */
 .issue {
   border-bottom: 1px solid var(--color-border);

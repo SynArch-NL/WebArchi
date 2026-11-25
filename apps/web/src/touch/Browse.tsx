@@ -11,11 +11,13 @@
 //   not take it shows no drop;
 // - by `Move To…` in its menu at a right click or a long press, which opens the folder chooser
 //   (`MoveTo.tsx`).
+// Show in Model (#200) opens it at the folder of the objects asked for, with their rows marked, as
+// the classic shell's Select in Model Tree selects them in the tree.
 // An element, a relationship, or a view dragged out of the folder view, over what lies beside it,
 // goes where the open model says (`outside`, #194): into the view, or into a view generated for it;
 // the label under the finger says which.
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TreeNode } from '@webarchi/app-api-client';
 import { LONG_PRESS_MS, TAP_TOLERANCE } from '@webarchi/diagram';
 import {
@@ -29,7 +31,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { folderQuery, treeQuery, useModel } from '../api/queries.ts';
+import { folderQuery, treePathQuery, treeQuery, uncancelled, useModel } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
 import { menuProfiles } from '../model/profiles.ts';
 import { newEntries, type NewId } from '../model/treeActions.ts';
@@ -86,6 +88,7 @@ export function Browse({
   onMoveTo,
   outside,
   panel,
+  reveal,
 }: {
   modelId: string;
   canEdit: boolean;
@@ -99,10 +102,63 @@ export function Browse({
   outside?: OutsideDrop | undefined;
   /** The folder view's own panel: a point outside it lies beside the folder view. */
   panel?: RefObject<Element | null> | undefined;
+  /** Objects to show at their folder, the first's, with their rows marked (Show in Model). */
+  reveal?: readonly string[] | undefined;
 }) {
   const { t } = useTranslation();
+  const client = useQueryClient();
   /** The folders opened, from a top-level folder down. */
   const [path, setPath] = useState<readonly TreeNode[]>([]);
+  /** The rows that Show in Model marks, and whether the first came into sight. */
+  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
+  const scrolled = useRef(false);
+  /** Whether the folders of Show in Model could not be read. */
+  const [revealFailed, setRevealFailed] = useState(false);
+  /** Whether the user went to another folder while they were read, which then stays. */
+  const moved = useRef(false);
+  /** Goes to a folder at the user's hand. */
+  const go = (folders: readonly TreeNode[]) => {
+    moved.current = true;
+    setPath(folders);
+  };
+  // Show in Model: the folders down to the first object's, read one after the other from the top,
+  // as the tree path names them by their IDs.
+  useEffect(() => {
+    const [first] = reveal ?? [];
+    if (first === undefined) {
+      return;
+    }
+    const run = { live: true };
+    moved.current = false;
+    scrolled.current = false;
+    setRevealFailed(false);
+    void (async () => {
+      const where = await uncancelled(() => client.query(treePathQuery(modelId, first)));
+      const folders: TreeNode[] = [];
+      let items = (await uncancelled(() => client.query(treeQuery(modelId)))).items;
+      for (const id of where.path) {
+        const folder = items.find((each) => each.id === id);
+        if (folder === undefined) {
+          break;
+        }
+        folders.push(folder);
+        items = (await uncancelled(() => client.query(folderQuery(modelId, id)))).items;
+      }
+      if (run.live) {
+        if (!moved.current) {
+          setPath(folders);
+        }
+        setMarked(new Set(reveal));
+      }
+    })().catch(() => {
+      if (run.live) {
+        setRevealFailed(true);
+      }
+    });
+    return () => {
+      run.live = false;
+    };
+  }, [client, modelId, reveal]);
   const [newAt, setNewAt] = useState<{ x: number; y: number } | undefined>(undefined);
   const move = useMove({ modelId });
   const [dragging, setDragging] = useState<Dragging | undefined>(undefined);
@@ -311,7 +367,7 @@ export function Browse({
             className={cls('crumb')}
             aria-current={folder === undefined ? 'page' : undefined}
             onClick={() => {
-              setPath([]);
+              go([]);
             }}
           >
             {t('touch.browse.model')}
@@ -326,7 +382,7 @@ export function Browse({
                 data-drop={`crumb:${String(index)}`}
                 data-over={folderOver(dragging, `crumb:${String(index)}`)}
                 onClick={() => {
-                  setPath(path.slice(0, index + 1));
+                  go(path.slice(0, index + 1));
                 }}
               >
                 {each.label}
@@ -348,6 +404,11 @@ export function Browse({
           </button>
         ) : null}
       </div>
+      {revealFailed ? (
+        <p role="alert" className={cls('error', 'pickerNote')}>
+          {t('touch.browse.revealFailed')}
+        </p>
+      ) : null}
       {read.isError ? (
         <p role="alert" className={cls('error', 'pickerNote')}>
           {t('touch.browse.failed', { message: read.error.message })}
@@ -390,7 +451,25 @@ export function Browse({
               ) : null}
               <button
                 type="button"
-                className={cls('row', item.usedInViews === false ? 'unused' : undefined)}
+                className={cls(
+                  'row',
+                  item.usedInViews === false ? 'unused' : undefined,
+                  marked.has(item.id) ? 'marked' : undefined,
+                )}
+                aria-current={marked.has(item.id) ? 'true' : undefined}
+                ref={(element) => {
+                  // The first object asked for comes into sight once its folder shows, also when
+                  // another marked row comes before it.
+                  if (
+                    element !== null &&
+                    item.id === reveal?.[0] &&
+                    marked.has(item.id) &&
+                    !scrolled.current
+                  ) {
+                    scrolled.current = true;
+                    element.scrollIntoView({ block: 'center' });
+                  }
+                }}
                 data-drop={item.kind === 'folder' ? `row:${item.id}` : undefined}
                 data-over={folderOver(dragging, `row:${item.id}`)}
                 onPointerDown={(event) => {
@@ -420,7 +499,7 @@ export function Browse({
                     return;
                   }
                   if (item.kind === 'folder') {
-                    setPath([...path, item]);
+                    go([...path, item]);
                   } else {
                     onChoose(item, false);
                   }

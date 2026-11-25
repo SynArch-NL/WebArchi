@@ -57,14 +57,14 @@
 // Magic Connector's choice, a reconnect, an inversion, and the deletion of bendpoints. Order,
 // Align, Match, Default Size, Reset Image Aspect Ratio, and the Connection Router
 // (`views/arrangeEdits.ts`), Cut, Copy, and Paste (`views/clipboardEdits.ts`), and what the Format
-// Painter paints (`views/formatPainter.ts`) are both shells' too. This editor brings the engine's
+// Painter paints (`views/formatPainter.ts`) are both shells' too, and so are Delete from View
+// (keep children) and the zoom's steps (`views/zoom.ts`). This editor brings the engine's
 // mount with its tools, the selection, the dialogs, the menus, and the keys.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   defaultName,
   isElementType,
-  modelTreeSelection,
   sameTypeSelection,
   type AnyDiagramModel,
   type QuickAddEntry,
@@ -81,8 +81,10 @@ import {
   setPainterSource,
   usePainterSource,
 } from '../../views/formatPainter.ts';
-import { arrangeEdits, storedBoundsOf as storedBoundsIn } from '../../views/arrangeEdits.ts';
+import { arrangeEdits } from '../../views/arrangeEdits.ts';
 import { clipboardEdits } from '../../views/clipboardEdits.ts';
+import { generateElementsOf, inModelOf } from '../../views/viewSelection.ts';
+import { zoomStep as zoomBy } from '../../views/zoom.ts';
 import {
   mountDiagram,
   toScreen,
@@ -104,7 +106,7 @@ import {
   nameText,
   TREE_DRAG_FORMAT,
 } from '@webarchi/editing';
-import { type Scene, type Point, type SceneObject } from '@webarchi/notation';
+import { type Scene, type Point } from '@webarchi/notation';
 import type { DockviewPanelApi, IDockviewPanelProps } from 'dockview-react';
 import {
   useEffect,
@@ -161,9 +163,6 @@ const quickAddTool = (entry: QuickAddEntry): PaletteTool =>
     : entry.kind === 'object'
       ? { kind: 'object', eClass: entry.eClass }
       : { kind: 'object', eClass: 'DiagramModelNote', legend: true };
-
-/** The zoom levels of the editor's steps. */
-const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 
 const textOf = (object: Record<string, unknown>, key: string): string => {
   const value = object[key];
@@ -568,12 +567,8 @@ function ViewEditor({
    * What Select in Model Tree selects for the view's selection (SelectElementInTreeAction): the
    * view itself when nothing is selected, as its background is then.
    */
-  const inTreeOf = (ids: readonly string[]): string[] => {
-    const stored = latest.current.view;
-    return stored === undefined
-      ? []
-      : modelTreeSelection(stored as unknown as AnyDiagramModel, ids.length === 0 ? [viewId] : ids);
-  };
+  const inTreeOf = (ids: readonly string[]): string[] =>
+    inModelOf(latest.current.view, viewId, ids);
   /** Copy As Image to Clipboard: the whole view at 100%, whatever the selection and the zoom. */
   const copyAsImage = () => {
     const shownScene = diagram.current?.scene();
@@ -639,9 +634,6 @@ function ViewEditor({
   const connect = useRef(connectAt);
   connect.current = connectAt;
 
-  /** The stored bounds of a component, to keep a default size (-1) when only its place changes. */
-  const storedBoundsOf = (id: string) => storedBoundsIn(latest.current.view, id);
-
   /** Delete from View of the selected objects and connections, as the view's edits make it. */
   const deleteFromView = () => {
     const current = diagram.current;
@@ -657,20 +649,7 @@ function ViewEditor({
     if (current === undefined) {
       return [];
     }
-    const figure = current.scene();
-    return current.selection().ids.flatMap((id) => {
-      const elementId = figure.objects.find((object) => object.id === id)?.elementId;
-      const concept = elementId === undefined ? undefined : concepts.get(elementId);
-      return concept === undefined
-        ? []
-        : [
-            {
-              id: concept.id,
-              type: concept.type,
-              label: concept.name === '' ? defaultName(concept.type) : concept.name,
-            },
-          ];
-    });
+    return generateElementsOf(current.scene(), current.selection().ids, concepts);
   };
 
   // Cut, Copy, and Paste as both shells make them (clipboardEdits.ts), at the point pressed last.
@@ -687,79 +666,6 @@ function ViewEditor({
   const copySelection = clipboard.copy;
   const cutSelection = clipboard.cut;
   const pasteHeld = clipboard.paste;
-
-  /**
-   * Delete from View (keep children) (Archi: DeleteContainerAction): the children of every
-   * selected container move to its container, at the same place on the canvas, and then the
-   * container leaves the view; as one compound of reparentComponents and delete.
-   */
-  const deleteKeepChildren = () => {
-    const current = diagram.current;
-    if (current === undefined) {
-      return;
-    }
-    const figure = current.scene();
-    const chosen = new Set(current.selection().ids);
-    const containers = figure.objects.filter(
-      (object) =>
-        chosen.has(object.id) && figure.objects.some((each) => each.parentId === object.id),
-    );
-    if (containers.length === 0) {
-      return;
-    }
-    // The nearest container above that the delete does not take: Archi's action handles the
-    // containers one after the other, so the children of a container in a deleted container end
-    // up where that container's children go.
-    const deleted = new Set(containers.map((container) => container.id));
-    const keptAbove = (container: SceneObject): SceneObject | undefined => {
-      let parent = figure.objects.find((each) => each.id === container.parentId);
-      while (parent !== undefined && deleted.has(parent.id)) {
-        const above = parent.parentId;
-        parent = figure.objects.find((each) => each.id === above);
-      }
-      return parent;
-    };
-    const moves = containers.flatMap((container) => {
-      const parent = keptAbove(container);
-      const origin = { x: parent?.bounds.x ?? 0, y: parent?.bounds.y ?? 0 };
-      return (
-        figure.objects
-          // A child that is a deleted container itself stays where it is: its own children move,
-          // and a move would change the version that its delete expects.
-          .filter((child) => child.parentId === container.id && !deleted.has(child.id))
-          .map((child) => {
-            const stored = storedBoundsOf(child.id);
-            return {
-              target: { kind: 'component' as const, id: child.id },
-              expected: versionOf(child.id),
-              container:
-                parent === undefined
-                  ? { kind: 'view' as const, id: viewId }
-                  : { kind: 'component' as const, id: parent.id },
-              bounds: {
-                x: child.bounds.x - origin.x,
-                y: child.bounds.y - origin.y,
-                width: stored.width === -1 ? -1 : child.bounds.width,
-                height: stored.height === -1 ? -1 : child.bounds.height,
-              },
-            };
-          })
-      );
-    });
-    void runEdit(t('editing.labels.deleteKeepChildren'), {
-      type: 'compound',
-      operations: [
-        { type: 'reparentComponents', moves },
-        {
-          type: 'delete',
-          targets: containers.map((container) => ({
-            target: { kind: 'component' as const, id: container.id },
-            expected: versionOf(container.id),
-          })),
-        },
-      ],
-    });
-  };
 
   // An end of a selected connection dragged to another component, as the connection edits allow
   // and make it.
@@ -778,6 +684,7 @@ function ViewEditor({
     t,
   });
   const setConnectionRouter = arrange.setConnectionRouter;
+  const deleteKeepChildren = arrange.deleteKeepChildren;
 
   /**
    * Delete from Model (Archi: DeleteFromModelAction): the concepts that the selection shows leave
@@ -1102,16 +1009,8 @@ function ViewEditor({
 
   const zoomStep = (direction: 1 | -1) => {
     const current = diagram.current;
-    if (current === undefined) {
-      return;
-    }
-    const k = current.viewport().k;
-    const next =
-      direction > 0
-        ? ZOOM_LEVELS.find((level) => level > k + 1e-6)
-        : [...ZOOM_LEVELS].reverse().find((level) => level < k - 1e-6);
-    if (next !== undefined) {
-      current.zoomTo(next);
+    if (current !== undefined) {
+      zoomBy(current, direction);
     }
   };
 

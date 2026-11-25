@@ -1506,6 +1506,7 @@ export const en = {
       model: 'Model',
       loading: 'Reading the folder…',
       failed: 'The folder could not be read: {{message}}',
+      revealFailed: 'The folder of what Show in Model shows could not be read.',
       empty: 'The folder is empty.',
       new: 'New',
       details: 'Details of {{name}}',
@@ -1561,6 +1562,11 @@ export const en = {
       copyStyle: 'Copy Style',
       pasteStyle: 'Paste Style',
       styleCopied: 'Style copied.',
+      // #200: the rest of the plan's entries.
+      zoom: 'Zoom…',
+      showInModel: 'Show in Model',
+      generateView: 'Generate View For…',
+      findReplace: 'Find/Replace…',
     },
     style: {
       appearance: 'Appearance',
