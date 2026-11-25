@@ -10,7 +10,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TreeNode } from '@webarchi/app-api-client';
-import { defaultFolderType, defaultName } from '@webarchi/core';
+import { defaultFolderType, defaultName, isElementType } from '@webarchi/core';
 import { nameText } from '@webarchi/editing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -35,18 +35,20 @@ import { menuProfiles } from '../model/profiles.ts';
 import type { NewId } from '../model/treeActions.ts';
 import { useCreate, type CreateIn } from '../model/treeCreate.ts';
 import { hrefOf, navigate } from '../routing.ts';
+import { useGenerateView } from '../views/generateView.tsx';
 import { clearHandover, peekHandover, provideHandover } from '../shells/shell.ts';
 import { AddPicker } from './AddPicker.tsx';
 import { useCompact, useExpanded } from './compact.ts';
 import { rememberView } from './recentViews.ts';
 import { TouchBar } from './TouchBar.tsx';
 import { HistoryButtons, UndoOffer } from './TouchHistory.tsx';
+import type { OutsideDrop } from './Browse.tsx';
 import { FolderView } from './FolderView.tsx';
 import { ModelSearch } from './ModelSearch.tsx';
 import type { ModelObject } from './ObjectDetails.tsx';
 import { NewView, type NewViewChoice } from './NewView.tsx';
 import { ObjectSheet } from './ObjectSheet.tsx';
-import { TouchView, viewFindOwner } from './TouchView.tsx';
+import { TouchView, viewFindOwner, type AddingObject } from './TouchView.tsx';
 import { useValidationCount, ValidatorSheet, type Revealed } from './ValidatorSheet.tsx';
 import { ViewPicker } from './ViewPicker.tsx';
 import styles from './Touch.module.css';
@@ -75,9 +77,9 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
     { readonly viewId: string; readonly ids: readonly string[] } | undefined
   >(undefined);
   const [object, setObject] = useState<ModelObject | undefined>(undefined);
-  /** An element to add to a view, with the view it was asked for, which alone adds it. */
+  /** An object to add to a view, with the view it was asked for, which alone adds it. */
   const [adding, setAdding] = useState<
-    { readonly object: ModelObject; readonly viewId: string } | undefined
+    { readonly object: AddingObject; readonly viewId: string } | undefined
   >(undefined);
   /** The picker of `New Element`, which creates without a view. */
   const [creating, setCreating] = useState(false);
@@ -95,6 +97,14 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
   }, [viewId]);
   const expanded = useExpanded();
   const sheetShown = detailsOpen && viewId !== undefined && content.data !== undefined;
+  /** The stage beside the folder view, where its rows' handles drop what they drag (#194). */
+  const stage = useRef<HTMLElement>(null);
+  /** Generate View For… of an element dropped on the stage without a view; the new view opens. */
+  const generate = useGenerateView({
+    openView: (view) => {
+      navigate({ screen: 'workbench', modelId, viewId: view.id });
+    },
+  });
   const editing = useEditing();
   const client = useQueryClient();
   // Ctrl+Z and Ctrl+Y (Cmd on a Mac), as in the classic shell.
@@ -250,6 +260,72 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         : content.isError
           ? t('touch.views.choose')
           : t('touch.view.loading');
+  /**
+   * A drop beside the folder view, on the stage (#194): an element, a relationship, or a view goes
+   * into the open view at the point of its release, as a drop from the classic model tree; without
+   * a view, an element asks for a view generated for it (Generate View For…, whose dialog is the
+   * question). A reader drags nothing; the folder view gives way to what the drop does.
+   */
+  const outside: OutsideDrop = {
+    // By the point's place: the folder view's sheet leaves the rest of the page inert, which takes
+    // it out of the browser's hit testing.
+    at: (item, x, y) => {
+      if (!canEdit || item.kind === 'folder') {
+        return undefined;
+      }
+      const within = (element: Element | null | undefined) => {
+        const box = element?.getBoundingClientRect();
+        return (
+          box !== undefined &&
+          box.width > 0 &&
+          box.height > 0 &&
+          x >= box.left &&
+          x <= box.right &&
+          y >= box.top &&
+          y <= box.bottom
+        );
+      };
+      if (viewId !== undefined) {
+        // On the view's canvas, not on what lies over it (the details sheet or its panel, `⤢`,
+        // the action bar, the message after an edit), where the object would hide, and not the open
+        // view itself, which a view does not refer to. The view's ID may hold any character, so it
+        // is compared, not put into a selector.
+        const canvas = [
+          ...(stage.current?.querySelectorAll<HTMLElement>('[data-view]') ?? []),
+        ].find((each) => each.dataset.view === viewId);
+        // What lies over it is found in the whole shell: the message after an edit, which offers
+        // its Undo, stands outside the stage.
+        const covering = [
+          ...(stage.current?.parentElement?.querySelectorAll(
+            'aside, button, [role="toolbar"], [role="status"]',
+          ) ?? []),
+        ].filter((each) => canvas?.contains(each) !== true);
+        const onCanvas = within(canvas) && !covering.some(within);
+        return onCanvas &&
+          content.data !== undefined &&
+          !(item.kind === 'view' && item.id === viewId)
+          ? 'view'
+          : undefined;
+      }
+      return within(stage.current) && item.kind === 'element' && isElementType(item.type)
+        ? 'generate'
+        : undefined;
+    },
+    drop: (item, action, x, y) => {
+      if (item.kind === 'folder') {
+        return;
+      }
+      setBrowsing(false);
+      if (action === 'view' && viewId !== undefined) {
+        setAdding({
+          object: { id: item.id, kind: item.kind, type: item.type, client: { x, y } },
+          viewId,
+        });
+      } else if (action === 'generate') {
+        generate.start([{ id: item.id, type: item.type, label: item.text }]);
+      }
+    },
+  };
   // Find/Replace in the model (#176): from the object whose sheet shows, or else the match shown
   // last, and a match shows its sheet, over which the dialog stays. Replace needs the stored name,
   // which the find searches: a match that the find showed brings it; another object's sheet shows
@@ -442,7 +518,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
         }}
       />
       <Notices />
-      <main className={styles.stage}>
+      <main ref={stage} className={styles.stage}>
         {model.isError ? (
           <p role="alert" className={styles.error}>
             {t('touch.view.modelFailed', { message: model.error.message })}
@@ -513,6 +589,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
             setObject(objectOf(node));
           }
         }}
+        outside={outside}
         onNew={(what, folder, label) => {
           createIn(what, folder, {
             kind: what === 'new:folder' ? 'folder' : 'element',
@@ -587,8 +664,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           setObject(undefined);
           setSearching(false);
           setBrowsing(false);
-          if (viewId !== undefined) {
-            setAdding({ object: chosen, viewId });
+          if (viewId !== undefined && chosen.kind !== 'model' && chosen.kind !== 'folder') {
+            setAdding({ object: { id: chosen.id, kind: chosen.kind, type: chosen.type }, viewId });
           }
         }}
         onOpenView={(chosen) => {
@@ -619,6 +696,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
           setNewViewOpen(true);
         }}
       />
+      {generate.dialog}
       <ValidatorSheet
         modelId={modelId}
         open={validating}

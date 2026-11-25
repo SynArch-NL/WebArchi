@@ -1110,6 +1110,18 @@
   pointer-events: none;
 }
 
+/* Beside the folder view, the label says what a release does there (#194). */
+.dragGhost[data-over='true'] {
+  border-color: var(--color-accent);
+}
+
+.dragAction {
+  display: block;
+  color: var(--color-accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
 .row[data-over='true'],
 .crumb[data-over='true'] {
   outline: 2px solid var(--color-accent);

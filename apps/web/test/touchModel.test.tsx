@@ -556,7 +556,7 @@ describe('the bar and the folder view of the touch shell (#191)', () => {
     const folders = await openFolders();
     fireEvent.click(await within(folders).findByRole('button', { name: 'Business' }));
     fireEvent.click(await within(folders).findByRole('button', { name: 'Actors' }));
-    const handle = await within(folders).findByRole('button', { name: 'Drag Client to a folder' });
+    const handle = await within(folders).findByRole('button', { name: 'Drag Client' });
     const crumbs = within(folders).getByRole('navigation', { name: 'Folders' });
     const business = within(crumbs).getByRole('button', { name: 'Business' });
     const actors = within(crumbs).getByRole('button', { name: 'Actors' });
@@ -653,5 +653,164 @@ describe('Browse in the touch shell', () => {
     );
     expect(within(sheet).getByRole('textbox', { name: 'Purpose' })).toBeTruthy();
     expect(await within(sheet).findByRole('heading', { name: 'Properties' })).toBeTruthy();
+  });
+});
+
+describe("the folder view's drop beside it (#194)", () => {
+  /**
+   * Drags the row of `name` in a folder of the folder view by its handle, to a point beside the
+   * folder view: happy-dom lays nothing out, so the element under the pointer (outside the panel)
+   * and the boxes of the canvas, the details sheet, and the stage are told.
+   */
+  async function dragRow(
+    folders: HTMLElement,
+    path: readonly string[],
+    name: string,
+    to: { x: number; y: number } = { x: 600, y: 400 },
+  ) {
+    for (const folder of path) {
+      fireEvent.click(await within(folders).findByRole('button', { name: folder }));
+    }
+    const handle = await within(folders).findByRole('button', { name: `Drag ${name}` });
+    vi.spyOn(document, 'elementFromPoint').mockImplementation(() => document.body);
+    const box = (element: Element | null, rect: DOMRect) => {
+      if (element !== null) {
+        vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(rect);
+      }
+    };
+    // The stage and the canvas below the bar; the folded details sheet at the bottom.
+    box(document.querySelector('main'), new DOMRect(0, 44, 1200, 800));
+    box(document.querySelector('[data-view]'), new DOMRect(0, 44, 1200, 800));
+    box(document.querySelector('main aside'), new DOMRect(0, 788, 1200, 56));
+    // `⤢` at the bottom right of the canvas.
+    box(screen.queryByRole('button', { name: 'Fit' }), new DOMRect(1140, 720, 44, 44));
+    const pointer = (type: string, at: { x: number; y: number }) => {
+      fireEvent(
+        handle,
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 7,
+          clientX: at.x,
+          clientY: at.y,
+        }),
+      );
+    };
+    pointer('pointerdown', { x: 0, y: 5 });
+    pointer('pointermove', to);
+    return {
+      label: () => document.querySelector('[class*="dragGhost"]')?.textContent ?? '',
+      release: () => {
+        pointer('pointerup', to);
+      },
+    };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Opens the model without a view, and its folder view. */
+  async function foldersWithoutView() {
+    window.location.hash = `#/models/${MODEL}`;
+    switchShell('touch');
+    renderWithProviders(<App />);
+    // Without a view, the view picker opens; it is closed to browse the folders.
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Views' })).getByRole('button', {
+        name: 'Close',
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Folders' }));
+    return screen.findByRole('dialog', { name: 'Folders' });
+  }
+
+  it('adds an element dropped on the view beside it, where it was released', async () => {
+    const sent = recordOperations();
+    const folders = await openFolders();
+    const drag = await dragRow(folders, ['Business', 'Actors'], 'Client');
+    // The label under the finger says what a release does there.
+    expect(drag.label()).toBe('ClientAdd to View');
+    drag.release();
+    // The folder view gives way, and the view adds Client.
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Folders' })).toBeNull();
+    });
+    await waitFor(() => {
+      expect(sent.length).toBeGreaterThan(0);
+    });
+    expect(JSON.stringify(sent[0]?.operation)).toContain('"1337"');
+    // The message after the edit offers its Undo over the canvas, where a drop adds nothing.
+    const offer = (await screen.findByRole('button', { name: 'Undo' })).closest('[role="status"]');
+    if (offer !== null) {
+      vi.spyOn(offer, 'getBoundingClientRect').mockReturnValue(new DOMRect(400, 700, 400, 48));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Folders' }));
+    const again = await screen.findByRole('dialog', { name: 'Folders' });
+    const onOffer = await dragRow(again, ['Business', 'Actors'], 'Client', { x: 600, y: 720 });
+    expect(onOffer.label()).toBe('Client');
+  });
+
+  it('adds another view as a reference, and offers nothing for the open view itself', async () => {
+    const sent = recordOperations();
+    const folders = await openFolders();
+    fireEvent.click(await within(folders).findByRole('button', { name: 'Views' }));
+    const own = await dragRow(folders, [], 'Layered View');
+    expect(own.label()).toBe('Layered View');
+    own.release();
+    const handles = within(folders)
+      .getAllByRole('button', { name: /^Drag / })
+      .filter((each) => each.getAttribute('aria-label') !== 'Drag Layered View');
+    const other = handles[0]?.getAttribute('aria-label')?.slice('Drag '.length) ?? '';
+    const drag = await dragRow(folders, [], other);
+    expect(drag.label()).toBe(`${other}Add to View`);
+    drag.release();
+    await waitFor(() => {
+      expect(sent.length).toBeGreaterThan(0);
+    });
+    expect(JSON.stringify(sent[0]?.operation)).toContain('DiagramModelReference');
+  });
+
+  it('offers nothing beside it off the canvas, as over the bar, the details sheet, or `⤢`', async () => {
+    const sent = recordOperations();
+    const folders = await openFolders();
+    const sheet = await dragRow(folders, ['Business', 'Actors'], 'Client', { x: 600, y: 800 });
+    expect(sheet.label()).toBe('Client');
+    sheet.release();
+    const fit = await dragRow(folders, [], 'Client', { x: 1160, y: 740 });
+    expect(fit.label()).toBe('Client');
+    fit.release();
+    const drag = await dragRow(folders, [], 'Client', { x: 600, y: 10 });
+    expect(drag.label()).toBe('Client');
+    drag.release();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(sent).toHaveLength(0);
+    expect(screen.getByRole('dialog', { name: 'Folders' })).toBeTruthy();
+  });
+
+  it('asks for a view generated for an element dropped beside it without a view', async () => {
+    const sent = recordOperations();
+    const folders = await foldersWithoutView();
+    const drag = await dragRow(folders, ['Business', 'Actors'], 'Client');
+    expect(drag.label()).toBe('ClientGenerate View For…');
+    drag.release();
+    const question = await screen.findByRole('dialog', { name: 'Generate View' });
+    expect(question.textContent).toContain('Generate View for Elements: Client.');
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Generate View' })).toBeNull();
+    });
+    expect(sent).toHaveLength(0);
+  });
+
+  it('generates no view for a relationship dropped beside it without a view', async () => {
+    const folders = await foldersWithoutView();
+    fireEvent.click(await within(folders).findByRole('button', { name: 'Relations' }));
+    const first = (await within(folders).findAllByRole('button', { name: /^Drag / }))[0];
+    const name = first?.getAttribute('aria-label')?.slice('Drag '.length) ?? '';
+    const drag = await dragRow(folders, [], name);
+    expect(drag.label()).toBe(name);
   });
 });

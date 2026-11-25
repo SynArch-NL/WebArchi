@@ -11,6 +11,9 @@
 //   not take it shows no drop;
 // - by `Move To…` in its menu at a right click or a long press, which opens the folder chooser
 //   (`MoveTo.tsx`).
+// An element, a relationship, or a view dragged out of the folder view, over what lies beside it,
+// goes where the open model says (`outside`, #194): into the view, or into a view generated for it;
+// the label under the finger says which.
 
 import { useQuery } from '@tanstack/react-query';
 import type { TreeNode } from '@webarchi/app-api-client';
@@ -22,6 +25,7 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -35,14 +39,44 @@ import { cls } from './classes.ts';
 import { PointMenu, type MenuEntry } from './PointMenu.tsx';
 import { swallowAfterLongPress } from './swallowClicks.ts';
 
-/** A drag of an item by its handle, and the folder under the pointer that takes it, if any. */
+/** What a release beside the folder view does with an item: add it to the view, or generate one. */
+export type OutsideAction = 'view' | 'generate';
+
+/** A drop of an item beside the folder view, which the open model decides and makes (#194). */
+export interface OutsideDrop {
+  /** What a release of the item at a point of the window does there; nothing for nothing. */
+  readonly at: (item: TreeNode, x: number, y: number) => OutsideAction | undefined;
+  readonly drop: (item: TreeNode, action: OutsideAction, x: number, y: number) => void;
+}
+
+/**
+ * The drop target under the pointer: a folder of the list or the path (`data-drop`), with whether
+ * it takes the item, or what a release beside the folder view does.
+ */
+type Over =
+  | { readonly kind: 'folder'; readonly key: string; readonly allowed: boolean }
+  | { readonly kind: 'outside'; readonly action: OutsideAction };
+
+const sameOver = (a: Over | undefined, b: Over | undefined) =>
+  a?.kind === 'folder' && b?.kind === 'folder'
+    ? a.key === b.key && a.allowed === b.allowed
+    : a?.kind === 'outside' && b?.kind === 'outside'
+      ? a.action === b.action
+      : a === b;
+
+/** A drag of an item by its handle, and what lies under the pointer, if it takes anything. */
 interface Dragging {
   readonly item: TreeNode;
   readonly placed: Placed;
   readonly pointerId: number;
-  /** The drop target under the pointer (`data-drop`), and whether it takes the item. */
-  readonly over?: { readonly key: string; readonly allowed: boolean } | undefined;
+  readonly over?: Over | undefined;
 }
+
+/** The folder of the list or the path that the pointer is over, with whether it takes the item. */
+const folderOver = (dragging: Dragging | undefined, key: string) =>
+  dragging?.over?.kind === 'folder' && dragging.over.key === key
+    ? String(dragging.over.allowed)
+    : undefined;
 
 export function Browse({
   modelId,
@@ -50,6 +84,8 @@ export function Browse({
   onChoose,
   onNew,
   onMoveTo,
+  outside,
+  panel,
 }: {
   modelId: string;
   canEdit: boolean;
@@ -59,6 +95,10 @@ export function Browse({
   onNew: (what: NewId, folder: CreateIn, label: string) => void;
   /** Asks for the folder that an item moves to (`Move To…`). */
   onMoveTo: (node: TreeNode) => void;
+  /** What a drop beside the folder view does, if anything. */
+  outside?: OutsideDrop | undefined;
+  /** The folder view's own panel: a point outside it lies beside the folder view. */
+  panel?: RefObject<Element | null> | undefined;
 }) {
   const { t } = useTranslation();
   /** The folders opened, from a top-level folder down. */
@@ -129,13 +169,25 @@ export function Browse({
   };
   const takes = (placed: Placed, target: Placed) =>
     canGoInto(placed, target) && parentOf(placed) !== target.item.id;
+  /** The list's own element, the panel when none is given. */
+  const root = useRef<HTMLDivElement>(null);
   /** The drop target under a point of the window, as a drag of a finger has no hover. */
-  const overAt = (placed: Placed, x: number, y: number): Dragging['over'] => {
-    const key = document.elementFromPoint(x, y)?.closest('[data-drop]')?.getAttribute('data-drop');
+  const overAt = (
+    { item, placed }: Pick<Dragging, 'item' | 'placed'>,
+    x: number,
+    y: number,
+  ): Over | undefined => {
+    const under = document.elementFromPoint(x, y);
+    const own = panel?.current ?? root.current;
+    if (under !== null && own !== null && !own.contains(under)) {
+      const action = outside?.at(item, x, y);
+      return action === undefined ? undefined : { kind: 'outside', action };
+    }
+    const key = under?.closest('[data-drop]')?.getAttribute('data-drop');
     const target = key == null ? undefined : folderOf(key);
     return key == null || target === undefined
       ? undefined
-      : { key, allowed: takes(placed, target) };
+      : { kind: 'folder', key, allowed: takes(placed, target) };
   };
   const startDrag = (event: ReactPointerEvent, item: TreeNode) => {
     event.preventDefault();
@@ -167,8 +219,8 @@ export function Browse({
       node.style.top = `${String(event.clientY + 12)}px`;
     }
     // The list renders again only when the target under the pointer changes, also to none.
-    const over = overAt(dragging.placed, event.clientX, event.clientY);
-    if (over?.key !== dragging.over?.key || over?.allowed !== dragging.over?.allowed) {
+    const over = overAt(dragging, event.clientX, event.clientY);
+    if (!sameOver(over, dragging.over)) {
       setDragging({ ...dragging, over });
     }
   };
@@ -177,7 +229,11 @@ export function Browse({
       return;
     }
     setDragging(undefined);
-    const over = overAt(dragging.placed, event.clientX, event.clientY);
+    const over = overAt(dragging, event.clientX, event.clientY);
+    if (over?.kind === 'outside') {
+      outside?.drop(dragging.item, over.action, event.clientX, event.clientY);
+      return;
+    }
     const target = over?.allowed === true ? folderOf(over.key) : undefined;
     if (target !== undefined) {
       move([dragging.placed], target);
@@ -247,7 +303,7 @@ export function Browse({
   };
 
   return (
-    <div className={cls('browse')}>
+    <div ref={root} className={cls('browse')}>
       <div className={cls('browseHead')}>
         <nav className={cls('crumbs')} aria-label={t('touch.browse.path')}>
           <button
@@ -268,11 +324,7 @@ export function Browse({
                 className={cls('crumb')}
                 aria-current={index === path.length - 1 ? 'page' : undefined}
                 data-drop={`crumb:${String(index)}`}
-                data-over={
-                  dragging?.over?.key === `crumb:${String(index)}`
-                    ? String(dragging.over.allowed)
-                    : undefined
-                }
+                data-over={folderOver(dragging, `crumb:${String(index)}`)}
                 onClick={() => {
                   setPath(path.slice(0, index + 1));
                 }}
@@ -340,11 +392,7 @@ export function Browse({
                 type="button"
                 className={cls('row', item.usedInViews === false ? 'unused' : undefined)}
                 data-drop={item.kind === 'folder' ? `row:${item.id}` : undefined}
-                data-over={
-                  dragging?.over?.key === `row:${item.id}`
-                    ? String(dragging.over.allowed)
-                    : undefined
-                }
+                data-over={folderOver(dragging, `row:${item.id}`)}
                 onPointerDown={(event) => {
                   rowPress.onPointerDown(event, item);
                 }}
@@ -403,9 +451,17 @@ export function Browse({
           ref={ghost}
           className={cls('dragGhost')}
           style={{ left: ghostAt.current.x + 12, top: ghostAt.current.y + 12 }}
+          data-over={dragging.over?.kind === 'outside' ? 'true' : undefined}
           aria-hidden="true"
         >
           {dragging.item.text}
+          {dragging.over?.kind === 'outside' ? (
+            <span className={cls('dragAction')}>
+              {dragging.over.action === 'view'
+                ? t('touch.browse.dropOnView')
+                : t('touch.browse.dropGenerate')}
+            </span>
+          ) : null}
         </div>
       )}
       <PointMenu

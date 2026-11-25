@@ -1497,7 +1497,10 @@ export const en = {
       title: 'Folders',
       open: 'Folders',
       close: 'Close',
-      drag: 'Drag {{name}} to a folder',
+      drag: 'Drag {{name}}',
+      // #194: what a release beside the folder view does.
+      dropOnView: 'Add to View',
+      dropGenerate: 'Generate View For…',
       detailsEntry: 'Details',
       path: 'Folders',
       model: 'Model',

@@ -7,7 +7,10 @@
 //   view, which moves into the new folder and is added to the view;
 // - in the folder view, an element moves onto a subfolder by the drag of its handle, and another by
 //   `Move To…` in its menu at a long press, through the folder chooser; on the PC a third by the
-//   same menu at a right click.
+//   same menu at a right click;
+// - on a tablet and a PC, where the view shows beside the folder view, an element dragged out of it
+//   onto the view is added with its connection; without a view, one dropped beside it asks for a
+//   view generated for it, which a cancel leaves out and an OK opens (#194).
 // After every flow the export passes Archi's checker.
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
@@ -20,7 +23,7 @@ import {
   importArchisurance,
   MUTATION_HEADERS,
 } from '../support.ts';
-import { drag, longPress } from '../touch.ts';
+import { doubleTap, drag, longPress, type ScreenPoint } from '../touch.ts';
 
 const VIEW = 'id-touch-model-view';
 /** CIS, the application service documented as "Customer Information Service". */
@@ -216,7 +219,7 @@ test('moves elements in the folder view by a drag, and by Move To… from their 
     (await folderItems(request, partners?.id ?? '')).map((item) => item.text).sort();
 
   // Client by the drag of its handle onto Partners.
-  const handle = await boxOf(folders.getByRole('button', { name: 'Drag Client to a folder' }));
+  const handle = await boxOf(folders.getByRole('button', { name: 'Drag Client' }));
   const target = await boxOf(partnersRow);
   await drag(
     page,
@@ -247,4 +250,99 @@ test('moves elements in the folder view by a drag, and by Move To… from their 
     await again.getByRole('button', { name: 'Move to Partners' }).click();
     await expect.poll(inPartners).toEqual(['Archisurance', 'Client', 'Customer Relations']);
   }
+});
+
+/** A point beside the folder view, on the stage: right of it when there is room, or else below it. */
+async function besideFolders(page: Page): Promise<ScreenPoint> {
+  // The panel that holds the dialog, which clips its long list: the dialog itself reaches below.
+  const box = await boxOf(page.getByRole('dialog', { name: 'Folders' }).locator('xpath=..'));
+  const width = page.viewportSize()?.width ?? 0;
+  return width - (box.x + box.width) > 120
+    ? { x: box.x + box.width + 80, y: box.y + box.height / 2 }
+    : { x: box.x + box.width / 2, y: box.y + box.height + 24 };
+}
+
+/**
+ * Drags the row of an element by its handle from the folder view to a point beside it, once its
+ * folder is read: the panel grows with the list, so the point is measured after that.
+ */
+async function dragRow(page: Page, name: string) {
+  const row = page
+    .getByRole('dialog', { name: 'Folders' })
+    .getByRole('button', { name: `Drag ${name}` });
+  await expect(row).toBeVisible();
+  const handle = await boxOf(row);
+  await drag(
+    page,
+    { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 },
+    await besideFolders(page),
+  );
+}
+
+test('drags an element out of the folder view onto the view, or into a view generated for it', async ({
+  page,
+  request,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name === 'touch-phone',
+    'On a phone, the folder view covers the view.',
+  );
+  modelId = await importArchisurance(request);
+  await createView(request);
+  await openView(page);
+
+  // Insurant in the view first, through the picker.
+  const canvas = await boxOf(page.locator(`[data-view="${VIEW}"] > svg`));
+  await doubleTap(page, { x: canvas.x + 60, y: canvas.y + 60 });
+  const picker = page.getByRole('dialog', { name: 'Add to View' });
+  await picker.getByRole('searchbox').fill('Insurant');
+  await picker.getByRole('button', { name: 'Insurant, Business Role', exact: true }).tap();
+  await expect(figure(page, VIEW, 'Insurant')).toBeVisible();
+
+  // Client, dragged out of the folder view onto the view, comes with its assignment to Insurant.
+  await page.getByRole('button', { name: 'Folders' }).tap();
+  const folders = page.getByRole('dialog', { name: 'Folders' });
+  await folders.getByRole('button', { name: 'Business', exact: true }).tap();
+  await folders.getByRole('button', { name: 'Actors', exact: true }).tap();
+  await dragRow(page, 'Client');
+  await expect(folders).toBeHidden();
+  await expect(figure(page, VIEW, 'Client')).toBeVisible();
+  await expect
+    .poll(async () => {
+      const answer = await request.get(`/api/models/${modelId}/views/${VIEW}`);
+      const { view } = (await answer.json()) as {
+        view: { children?: { sourceConnections?: unknown[] }[] };
+      };
+      return (view.children ?? []).flatMap((child) => child.sourceConnections ?? []).length;
+    })
+    .toBe(1);
+
+  // Without a view, Client dropped beside the folder view asks for a view generated for it.
+  // The views of the model's folder of views, where a generated view goes.
+  const tree = await request.get(`/api/models/${modelId}/tree`);
+  const diagrams = (
+    (await tree.json()) as { items: { id: string; folderType?: string }[] }
+  ).items.find((item) => item.folderType === 'diagrams');
+  const views = async () =>
+    (await folderItems(request, diagrams?.id ?? '')).filter((item) => item.kind === 'view').length;
+  const before = await views();
+  await page.goto(`/#/models/${encodeURIComponent(modelId)}`);
+  await page.getByRole('dialog', { name: 'Views' }).getByRole('button', { name: 'Close' }).tap();
+  const generate = async () => {
+    await page.getByRole('button', { name: 'Folders' }).tap();
+    await folders.getByRole('button', { name: 'Business', exact: true }).tap();
+    await folders.getByRole('button', { name: 'Actors', exact: true }).tap();
+    await dragRow(page, 'Client');
+    const question = page.getByRole('dialog', { name: 'Generate View' });
+    await expect(question).toContainText('Client');
+    return question;
+  };
+  // Cancel leaves the model as it was.
+  await (await generate()).getByRole('button', { name: 'Cancel' }).tap();
+  expect(await views()).toBe(before);
+  // OK generates the view, which opens.
+  await (await generate()).getByRole('button', { name: 'OK' }).tap();
+  await expect(page).toHaveURL(/\/views\//);
+  await expect.poll(views).toBe(before + 1);
+  await expect(page.locator('[data-view] > svg')).toBeVisible();
 });

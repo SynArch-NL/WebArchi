@@ -105,6 +105,14 @@ const DETAILS_PANEL_WIDTH = 360;
 /** The smallest font of the label editor, in pixels: a phone zooms the page into a smaller one. */
 const LABEL_FONT_MIN = 16;
 
+/** An object of the model to add to the view, and where, if not in its middle. */
+export interface AddingObject {
+  readonly id: string;
+  readonly kind: 'element' | 'relationship' | 'view';
+  readonly type: string;
+  /** The point of the window where it goes, in the container there. */
+  readonly client?: { readonly x: number; readonly y: number } | undefined;
+}
 /** The owner of a view's Find/Replace, which `⋯` opens for the open view (#176). */
 export const viewFindOwner = (viewId: string) => `touch-view:${viewId}`;
 
@@ -168,10 +176,11 @@ export function TouchView({
   detailsOpen: boolean;
   onDetailsOpenChange: (open: boolean) => void;
   /**
-   * An element of the model to add in the middle of the view, as "Add to Current View" of an
-   * object that the search chose asks (#173); `onAdded` once it is asked for.
+   * An object of the model to add to the view, as "Add to Current View" of an object that the
+   * search chose asks (#173), in the middle of the view; or as a drop from the folder view
+   * (#194), at its point of the window. `onAdded` once it is asked for.
    */
-  adding?: { readonly id: string; readonly type: string } | undefined;
+  adding?: AddingObject | undefined;
   onAdded?: () => void;
   /** Shows the sheet of an object of the model, such as a relation in the details sheet. */
   onChoose: (object: ModelObject) => void;
@@ -536,9 +545,10 @@ export function TouchView({
     }
   }, [selection, scene]);
 
-  // "Add to Current View" of an object that the search chose: in the middle of the view, with its
-  // connections to what the view shows, as a drop from the model tree adds it. A reader's view
-  // adds nothing, and the request ends; a change of the view ends it too (TouchModel).
+  // "Add to Current View" of an object that the search chose, in the middle of the view, or a drop
+  // from the folder view, at its point: with its connections to what the view shows, as a drop
+  // from the model tree adds it (a relationship with its ends, a view as a reference). A reader's
+  // view adds nothing, and the request ends; a change of the view ends it too (TouchModel).
   const added = useRef(onAdded);
   added.current = onAdded;
   useEffect(() => {
@@ -552,10 +562,10 @@ export function TouchView({
       return;
     }
     const rect = element.getBoundingClientRect();
-    const middle = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    const at = adding.client ?? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     void edits.addFromModel(
-      { modelId, items: [{ id: adding.id, kind: 'element', type: adding.type }] },
-      { at: engine.pointAt(middle), containerId: engine.containerAt(middle), copy: false },
+      { modelId, items: [{ id: adding.id, kind: adding.kind, type: adding.type }] },
+      { at: engine.pointAt(at), containerId: engine.containerAt(at), copy: false },
     );
     added.current?.();
     // The element asked for decides; the edits and the engine are read as they are.
