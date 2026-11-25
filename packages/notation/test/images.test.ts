@@ -145,6 +145,20 @@ describe('where an image goes (IconicDelegate)', () => {
       }),
     )[0];
     expect(tab).toMatchObject({ x: 0, y: 18, width: 82, height: 82 });
+    // An offset counts only in the positions at its side: in the middle, the tab's offset does not.
+    const middle = imagesIn(
+      imageShapes(image(4, 1024, 1024), {
+        area: at(0, 0, 200, 100),
+        clip: at(0, 0, 200, 100),
+        offsets: { top: 18, right: 0, bottom: 0, left: 0 },
+      }),
+    )[0];
+    expect(middle).toMatchObject({ x: 50, y: 0, width: 100, height: 100 });
+    // A scaled image lies in its room, also at the right of a clip smaller than its area.
+    const right = imagesIn(
+      imageShapes(image(2, 400, 200), { area: at(10, 20, 100, 60), clip: at(10, 20, 50, 60) }),
+    )[0];
+    expect(right).toMatchObject({ x: 10, y: 20, width: 50, height: 25 });
     // The side that limits it takes the room's size exactly.
     expect(fittedImageSize({ width: 300, height: 300 }, { width: 120, height: 55 })).toEqual({
       width: 55,
