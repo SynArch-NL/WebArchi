@@ -506,15 +506,38 @@ async function loadImage(href: string): Promise<SceneImage | undefined> {
 }
 
 /**
+ * Where an image is loaded from: its address with the version of its bytes, the `ETag` that the
+ * image route answers. The view's scene keeps an object whose drawing did not change
+ * (`views/keepScene.ts`, D1), and the browser keeps the bytes of an address it loaded. An import
+ * into a model and its inverse can put other bytes under the same path, after which the images are
+ * read again (performance plan C1): their new version is a new address, which makes the objects
+ * that show them new, and which the browser loads. Equal bytes keep their address, in every view
+ * and at every load. Without a version, as when the route does not answer, the plain address.
+ */
+async function imageLoadUrl(modelId: string, path: string): Promise<string> {
+  const url = imageUrl(modelId, path);
+  try {
+    const head = await fetch(url, { method: 'HEAD', cache: 'no-cache' });
+    const version = head.ok ? head.headers.get('etag') : null;
+    return version === null ? url : `${url}&version=${encodeURIComponent(version)}`;
+  } catch {
+    return url;
+  }
+}
+
+/**
  * The images that a view shows, by their path, loaded before it is drawn: an image object takes
- * the size of its image, and the bytes at a path never change.
+ * the size of its image. An ordinary edit never changes the bytes at a path; an import can, and an
+ * image loaded again then comes from the address of its new bytes (`imageLoadUrl`).
  */
 export const viewImagesQuery = (modelId: string, paths: readonly string[]) =>
   queryOptions({
     queryKey: queryKeys.images(modelId, paths),
     queryFn: async () => {
       const loaded = await Promise.all(
-        paths.map(async (path) => [path, await loadImage(imageUrl(modelId, path))] as const),
+        paths.map(
+          async (path) => [path, await loadImage(await imageLoadUrl(modelId, path))] as const,
+        ),
       );
       return new Map(
         loaded.flatMap(([path, image]) => (image === undefined ? [] : [[path, image] as const])),

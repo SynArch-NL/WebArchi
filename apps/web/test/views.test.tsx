@@ -400,6 +400,40 @@ describe('views in the editor area', { timeout: 30_000 }, () => {
     }
   });
 
+  it('loads an image from the address of its bytes, so that other bytes under its path show', async () => {
+    class LoadingImage {
+      src = '';
+      naturalWidth = 16;
+      naturalHeight = 8;
+      decode(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+    let version = '"first"';
+    server.use(
+      http.head(
+        '*/api/models/:modelId/image',
+        () => new HttpResponse(null, { headers: { etag: version } }),
+      ),
+    );
+    vi.stubGlobal('Image', LoadingImage);
+    try {
+      const query = viewImagesQuery('m 2', ['images/b.png']);
+      const load = query.queryFn as unknown as () => Promise<ReadonlyMap<string, { href: string }>>;
+      const first = (await load()).get('images/b.png')?.href;
+      // The same bytes keep their address at every load.
+      expect((await load()).get('images/b.png')?.href).toBe(first);
+      expect(first).toBe('/api/models/m%202/image?path=images%2Fb.png&version=%22first%22');
+      // Other bytes under the path, after an import, come from another address.
+      version = '"second"';
+      expect((await load()).get('images/b.png')?.href).toBe(
+        '/api/models/m%202/image?path=images%2Fb.png&version=%22second%22',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('draws the view without an image that does not load in time', async () => {
     class StalledImage {
       src = '';

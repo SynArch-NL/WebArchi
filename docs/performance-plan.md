@@ -240,6 +240,8 @@ Acceptance: `measure:drag` counts at most one read after a plain move, and one r
 
 ### 4.5 Phase D: a cheaper redraw
 
+Split into one issue per pull request (#73): D1 #210, D2 #211, D3 #212, D4 and D5 #213, D6 #214. D1 was built with issue #210 (2026-11-25). After a drag in the view of 500 objects, the time from the view's answer to the change of its SVG fell from 119 to 78 ms at the median, and building the scene, which now compares it with the one before, rose from 19 to 25 ms (`pnpm measure:drag`, S5, on the development machine).
+
 | # | Workset |
 | --- | --- |
 | D1 | The scene keeps the objects of view nodes that did not change between two reads, so that the engine leaves their nodes alone: after a move, the read touches the moved object, its connections, and the connections whose drawn line changes because a moved route now crosses them or no longer does (their line jumps). An object is kept only when the whole scene object would be the same: what is drawn of it, the jumps included, and what the engine works with, such as its container, its bounds, and the element or the ends it refers to. An object moved into another container at the same place on the screen is a new object. Guarded by a test of that crossing, by one of such a move followed by a drag, by the golden images and by tests that an equal input gives the same objects |

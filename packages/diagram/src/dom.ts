@@ -670,8 +670,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return node;
     },
     (previous, next, node) => {
-      // Moving changes only the position; the drawing at (0, 0) stays the same.
-      if (previous.figure !== next.figure || previous.label !== next.label) {
+      // Moving changes only the position; the drawing at (0, 0) stays the same. The drawing is the
+      // figure, the label, and the style, whose font, colour, and ghosting the label is drawn with
+      // (`drawObject`); a read that keeps the parts that did not change (performance plan, D1)
+      // gives a new style for a change of the style alone.
+      if (
+        previous.figure !== next.figure ||
+        previous.label !== next.label ||
+        previous.style !== next.style
+      ) {
         return false;
       }
       placeObject(node, next);

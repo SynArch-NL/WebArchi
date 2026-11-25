@@ -209,6 +209,8 @@ export const handlers = [
       notFound('ImageNotFound', `No image ${url.searchParams.get('path') ?? ''}`),
     ),
   ),
+  // The version of an image's bytes, asked before it loads (`imageLoadUrl`): none here.
+  http.head('*/api/models/:modelId/image', () => new HttpResponse(null, { status: 404 })),
   http.get<ModelParams & { objectId: string }>(
     '*/api/models/:modelId/tree-path/:objectId',
     ofModel(({ objectId }) => {
