@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react';
 
-import { layersOf } from './shells/backLayers.tsx';
+import { openWithinPage } from './shells/backLayers.tsx';
 
 export type Route =
   | { readonly screen: 'library' }
@@ -52,13 +52,9 @@ export function useRoute(): Route {
 }
 
 /**
- * Opens a screen. From the entry of a layer of back (#220), such as a picker that chose the screen,
- * the screen takes the place of that entry, so that back from it does not pass the layer's.
+ * Opens a screen. In the touch shell, from the entry of its layers of back (#220), such as a picker
+ * that chose the screen, the screen takes that entry's place (`openWithinPage`).
  */
 export function navigate(route: Route): void {
-  if (layersOf(window.history.state, window.location.href) > 0) {
-    window.location.replace(hrefOf(route));
-  } else {
-    window.location.hash = hrefOf(route);
-  }
+  openWithinPage(hrefOf(route));
 }

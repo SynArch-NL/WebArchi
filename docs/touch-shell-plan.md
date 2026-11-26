@@ -69,7 +69,7 @@ Written on 2026-11-22, on `main` at `479a452`, for issue [#83](https://github.co
   - a text being typed in a field, whose typing back ends without applying it;
   - the details sheet where it covers the view, below 1024 px, which back folds.
 
-  The selection and a gesture of the canvas are not. The overview of the views on a model without a view is that model's screen, which back leaves for the library and a view that opens, as by forward, closes; over a view, the view picker is a layer. Each open layer has an entry of its own in the browser's history, with the address of the screen (`shells/backLayers.tsx`); the classic shell keeps none, and its back navigates as before.
+  The selection and a gesture of the canvas are not. The overview of the views on a model without a view is that model's screen, which back leaves for the library and a view that opens, as by forward, closes; over a view, the view picker is a layer. While layers are open, the browser's history has one entry for them, with the address of the screen (`shells/backLayers.tsx`). Back from it cancels the topmost layer, and it comes again while others stay open. A screen opened from it, by a view chosen or a link, takes its place, so that back and forward move between the two screens. The classic shell keeps no such entry, and its back navigates as before.
 
 ### 2.3 Gestures
 

@@ -10,6 +10,9 @@
 //   covers the view;
 // - a picker closed by Escape and a dialog closed by its own button leave nothing behind: the next
 //   back leaves the view at once, and forward returns to it, without the overview of the views.
+// - a view opened from a sheet over the view picker, a link followed while a name is edited, and a
+//   link followed from the covering sheet leave no entry of the layers between the two screens:
+//   back and forward move between them.
 // The export passes Archi's checker after every flow.
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
@@ -198,4 +201,58 @@ test('leaves nothing behind when a picker closes by Escape or a dialog by its ow
   await back(page);
   await expect(overview).toBeVisible();
   await expect(page).not.toHaveURL(/\/views\//);
+});
+
+test('leaves no entry of the layers between two screens that a layer opened', async ({ page }) => {
+  // A view opened from the sheet of a view over the view picker.
+  await page.getByRole('button', { name: 'Archisurance, Layered View: Choose a View' }).tap();
+  const views = page.getByRole('dialog', { name: 'Views' });
+  await views.getByRole('searchbox').fill('Business Function');
+  await views.getByRole('button', { name: 'Details of Business Function View' }).tap();
+  const sheet = page.getByRole('dialog', { name: /^Business Function View/ });
+  await sheet.getByRole('button', { name: 'Open View' }).tap();
+  await expect(page).not.toHaveURL(IN_VIEW);
+  await expect(page).toHaveURL(/\/views\//);
+  const other = page.url();
+  await expect(sheet).toBeHidden();
+  await expect(views).toBeHidden();
+
+  await back(page);
+  await expect(page).toHaveURL(IN_VIEW);
+  await expect(figure(page, LAYERED, 'Client')).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(other);
+
+  // The library's link tapped while a name is edited: the blur ends the edit, whose entry goes, and
+  // the link is followed once it has gone.
+  await back(page);
+  await expect(figure(page, LAYERED, 'Client')).toBeVisible();
+  await doubleTap(page, await middleOf(page, 'Client'));
+  const editor = page.getByRole('textbox', { name: 'Label' });
+  await expect(editor).toBeVisible();
+  await page.getByRole('link', { name: 'Models' }).tap();
+  await expect(page.getByRole('list', { name: 'Models' })).toBeVisible();
+  await back(page);
+  await expect(page).toHaveURL(IN_VIEW);
+  await expect(figure(page, LAYERED, 'Client')).toBeVisible();
+  await expect(editor).toBeHidden();
+  await page.goForward();
+  await expect(page.getByRole('list', { name: 'Models' })).toBeVisible();
+  await back(page);
+  await expect(page).toHaveURL(IN_VIEW);
+
+  // Below 1024 pixels: the library's link followed from the details sheet that covers the view.
+  if ((page.viewportSize()?.width ?? 0) < 1024) {
+    await tap(page, await middleOf(page, 'Client'));
+    const details = page.getByRole('complementary', { name: 'Details' });
+    await details.getByRole('button', { name: 'Show the details' }).tap();
+    await expect(details.getByRole('button', { name: 'Hide the details' })).toBeVisible();
+    await page.getByRole('link', { name: 'Models' }).tap();
+    await expect(page.getByRole('list', { name: 'Models' })).toBeVisible();
+    await back(page);
+    await expect(page).toHaveURL(IN_VIEW);
+    await expect(figure(page, LAYERED, 'Client')).toBeVisible();
+    await page.goForward();
+    await expect(page.getByRole('list', { name: 'Models' })).toBeVisible();
+  }
 });
