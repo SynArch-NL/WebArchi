@@ -35,7 +35,7 @@ import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import { imageUrl, profilesQuery, useModel } from '../api/queries.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { ImageGalleryDialog } from './ImageGalleryDialog.tsx';
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import { imageEdit, imageSource, type AddImage } from '../editing/imageChoice.ts';
 import { ClassIcon } from '../icons.tsx';
 import { MenuButton } from '../menu/MenuButton.tsx';
@@ -158,7 +158,7 @@ export function SpecializationsManager({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const { run, report } = useEditing();
+  const { run, report } = useEditingActions();
   const model = useModel(modelId);
   // The working copy starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...profilesQuery(modelId), refetchOnMount: 'always' });

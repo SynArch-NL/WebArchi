@@ -13,7 +13,7 @@ import type { Operation } from '@webarchi/app-api-client';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import type { Expected } from '../editing/operations.ts';
 import type { MenuProfile } from './profiles.ts';
 import type { NewId, NewIn } from './treeActions.ts';
@@ -76,7 +76,7 @@ export interface CreateInput {
 
 export function useCreate(input: CreateInput) {
   const { t } = useTranslation();
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   const { profiles, onCreated, reveal, openView, closeViews } = input;
   return useCallback(
     /**

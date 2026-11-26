@@ -120,7 +120,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { metamodelQuery, readView, treeQuery } from '../../api/queries.ts';
-import { useEditing } from '../../editing/EditingContext.tsx';
+import { useEditingActions } from '../../editing/EditingContext.tsx';
 import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon, MenuIcon } from '../../icons.tsx';
 import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
@@ -227,7 +227,7 @@ function ViewEditor({
 }) {
   const { t } = useTranslation();
   const workbench = useWorkbench();
-  const editing = useEditing();
+  const editing = useEditingActions();
   const queries = useQueryClient();
   const { modelId, selected, selection, linked } = workbench;
   const { ask: askDelete, dialog: deleteDialog } = useDelete({
@@ -330,6 +330,14 @@ function ViewEditor({
           },
           // A move, a resize, and bendpoints; the scene shown; a gesture under way.
           ...viewEdits,
+          // A scene shown also shows in the outline, while this view is the active one: the view's
+          // activation no longer follows its scenes (performance plan D3).
+          onSceneShown: (taken) => {
+            viewEdits.onSceneShown(taken);
+            if (latest.current.workbench.diagrams.active()?.viewId === viewId) {
+              latest.current.workbench.diagrams.changed();
+            }
+          },
           onEdit: (target) => {
             editLabel.current(target.id);
           },
@@ -417,8 +425,18 @@ function ViewEditor({
     versions,
     view,
     views,
+    scene,
   });
-  latest.current = { workbench, revealInTree, concepts, viewSelection, versions, view, views };
+  latest.current = {
+    workbench,
+    revealInTree,
+    concepts,
+    viewSelection,
+    versions,
+    view,
+    views,
+    scene,
+  };
   // The connections' edits as both shells make them (connectionEdits.ts), with this editor's
   // dialogs and menu for their questions.
   const connections = useConnectionEdits({
@@ -922,14 +940,22 @@ function ViewEditor({
     }
   }, [scene, select, request]);
 
-  // The active view: when this tab becomes active, the workbench follows it.
+  // The active view: when this tab becomes active, the workbench follows it. It follows the view's
+  // viewpoint, not every read of the view: a new scene neither activates the view again nor shows it
+  // in the tree again (performance plan D3, #212); the controller reads the latest scene.
+  const shown = view !== undefined && scene !== undefined;
+  const viewpoint =
+    view !== undefined && textOf(view, 'eClass') === 'ArchimateDiagramModel'
+      ? textOf(view, 'viewpoint')
+      : undefined;
   useEffect(() => {
-    if (view === undefined || scene === undefined) {
+    const first = latest.current.scene;
+    if (!shown || first === undefined) {
       return;
     }
     const controller: ActiveDiagram = {
       viewId,
-      scene: () => diagram.current?.scene() ?? scene,
+      scene: () => diagram.current?.scene() ?? latest.current.scene ?? first,
       viewport: () => diagram.current?.viewport() ?? { x: 0, y: 0, k: 1 },
       size: () => diagram.current?.size() ?? { width: 0, height: 0 },
       panTo: (centre) => {
@@ -938,13 +964,7 @@ function ViewEditor({
     };
     const activate = () => {
       const { workbench: now, revealInTree: showInTree } = latest.current;
-      now.setActiveView({
-        id: viewId,
-        viewpoint:
-          textOf(view, 'eClass') === 'ArchimateDiagramModel'
-            ? textOf(view, 'viewpoint')
-            : undefined,
-      });
+      now.setActiveView({ id: viewId, viewpoint });
       now.diagrams.setActive(controller);
       if (now.linked) {
         void showInTree(viewId).catch(() => undefined);
@@ -980,9 +1000,8 @@ function ViewEditor({
       }
       deactivate();
     };
-    // The view decides; the rest is read through `latest`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, scene, panel]);
+    // The view's identity and viewpoint decide; the rest is read through `latest`.
+  }, [shown, viewId, viewpoint, panel]);
 
   // A selection elsewhere selects the figures of its concepts here, when the tree is linked
   // (TreeSelectionSynchroniser selects the figures of every selected concept).
@@ -1051,8 +1070,9 @@ function ViewEditor({
               },
             ];
       }),
-      undo: editing.state.undo,
-      redo: editing.state.redo,
+      // The labels of Undo and Redo as the menu opens: the view does not render for the stack.
+      undo: editing.current().undo,
+      redo: editing.current().redo,
       grid,
       copy: canCopySelection(latest.current.view, chosen.ids),
       copyImage: canCopyImage(),

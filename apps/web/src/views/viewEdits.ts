@@ -94,7 +94,7 @@ import {
   viewReadStartOf,
 } from '../api/queries.ts';
 import { prepareDelete, runDelete, type DeleteQuestion } from '../editing/deletes.ts';
-import { invalidateModel, type Editing } from '../editing/EditingContext.tsx';
+import { invalidateModel, type EditingActions } from '../editing/EditingContext.tsx';
 import { OperationFailure } from '../editing/operations.ts';
 import type { ViewScene } from './viewScene.ts';
 
@@ -117,7 +117,7 @@ const textOf = (object: Record<string, unknown>, key: string): string => {
   return typeof value === 'string' ? value : '';
 };
 
-type CommandHooksOf = NonNullable<Parameters<Editing['run']>[2]>;
+type CommandHooksOf = NonNullable<Parameters<EditingActions['run']>[2]>;
 
 /**
  * One edit under its guard: the generation it belongs to, whether it was handed over to the
@@ -176,8 +176,8 @@ export interface ViewEditsInput {
   readonly tree: TreeResponse | undefined;
   /** The rules that the app-api installed (`matrixOf`), for ARM; nothing until they are read. */
   readonly matrix: RelationshipsMatrix | undefined;
-  /** The editing of the open model (`useEditing`). */
-  readonly editing: Editing;
+  /** The functions of the editing of the open model (`useEditingActions`). */
+  readonly editing: EditingActions;
   readonly queries: QueryClient;
   readonly t: TFunction;
   /** The element that the engine is mounted in. */

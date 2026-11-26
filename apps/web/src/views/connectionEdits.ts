@@ -56,7 +56,7 @@ import type { TFunction } from 'i18next';
 import { useRef, type RefObject } from 'react';
 
 import { conceptQuery, relationsQuery, uncancelled } from '../api/queries.ts';
-import { invalidateModel, type Editing } from '../editing/EditingContext.tsx';
+import { invalidateModel, type EditingActions } from '../editing/EditingContext.tsx';
 import { applyOperation, OperationFailure } from '../editing/operations.ts';
 import type { MenuEntry } from '../menu/ContextMenu.tsx';
 import {
@@ -161,8 +161,8 @@ export interface ConnectionEditsInput {
   readonly matrix: RelationshipsMatrix | undefined;
   /** The model tree as read, for the top-level folder of a new element; nothing until it is. */
   readonly tree: TreeResponse | undefined;
-  /** The editing of the open model (`useEditing`). */
-  readonly editing: Editing;
+  /** The functions of the editing of the open model (`useEditingActions`). */
+  readonly editing: EditingActions;
   readonly queries: QueryClient;
   readonly t: TFunction;
   /** What the view has at the moment, read at each use. */

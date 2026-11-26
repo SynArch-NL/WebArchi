@@ -43,7 +43,7 @@ import { defaultSize, type Bounds, type Point, type Scene } from '@webarchi/nota
 import type { TFunction } from 'i18next';
 import { useRef, useState, type RefObject } from 'react';
 
-import type { Editing } from '../editing/EditingContext.tsx';
+import type { EditingActions } from '../editing/EditingContext.tsx';
 import { relationshipLabel, type ConnectionEdits } from '../views/connectionEdits.ts';
 import { magicContainerAt } from '../views/magicConnector.ts';
 import type { ViewEdits } from '../views/viewEdits.ts';
@@ -83,7 +83,7 @@ export interface TouchConnectInput {
   readonly questions: ConnectQuestions;
   readonly matrix: RelationshipsMatrix | undefined;
   readonly tree: TreeResponse | undefined;
-  readonly editing: Editing;
+  readonly editing: EditingActions;
   readonly t: TFunction;
   readonly canEdit: boolean;
   /** The view's viewpoint, which limits the types. */

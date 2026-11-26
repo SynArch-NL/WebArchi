@@ -20,7 +20,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { viewQuery } from '../api/queries.ts';
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import { ClassIcon } from '../icons.tsx';
 import {
   connectionRouterEdit,
@@ -203,7 +203,7 @@ export function ComponentDetails({
   onOpenView: (viewId: string) => void;
 }) {
   const { t } = useTranslation();
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   const content = useQuery(viewQuery(modelId, viewId));
   if (content.isError) {
     return <Failed message={content.error.message} />;

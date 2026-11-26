@@ -12,7 +12,7 @@
 
 import { useTranslation } from 'react-i18next';
 
-import { useEditing } from '../../editing/EditingContext.tsx';
+import { useEditingActions } from '../../editing/EditingContext.tsx';
 import { useDraft } from '../../model/draft.ts';
 import {
   expressionOf,
@@ -96,7 +96,7 @@ function LabelExpressionField<Version>({
 /** The Label tab of the selected components of a view: every one has a label expression. */
 export function ComponentLabelTab({ selection }: { selection: FormatSelection }) {
   const { t } = useTranslation();
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   const [first] = selection.components;
   if (first === undefined) {
     return null;

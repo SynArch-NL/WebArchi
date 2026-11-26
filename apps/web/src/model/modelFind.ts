@@ -14,7 +14,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { findInModel } from '../api/queries.ts';
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import { readCurrent } from '../editing/operations.ts';
 import {
   MAX_REPLACE_ALL,
@@ -48,7 +48,7 @@ export interface ModelFindInput {
 export function useModelFind(owner: string, input: ModelFindInput): void {
   const { t } = useTranslation();
   const { modelId, first, show } = input;
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   const client = useQueryClient();
 
   /**

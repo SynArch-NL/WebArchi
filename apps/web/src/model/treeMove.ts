@@ -14,7 +14,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import { readExpected } from '../editing/operations.ts';
 import type { TreeItem } from './treeItems.ts';
 
@@ -87,7 +87,7 @@ export function useMove(input: MoveInput) {
   const { t } = useTranslation();
   const { modelId } = input;
   const client = useQueryClient();
-  const { run, report } = useEditing();
+  const { run, report } = useEditingActions();
   return useCallback(
     (objects: readonly Placed[], folder: Placed) => {
       const moving = objects.filter(

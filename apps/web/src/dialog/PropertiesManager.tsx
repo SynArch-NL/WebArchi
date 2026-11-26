@@ -18,7 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import { propertyKeyUsageQuery, useModel } from '../api/queries.ts';
 import dialogStyles from './ConfirmDialog.module.css';
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import styles from './Managers.module.css';
 
 interface KeyRow {
@@ -45,7 +45,7 @@ export function keyChange(
 
 export function PropertiesManager({ modelId, onClose }: { modelId: string; onClose: () => void }) {
   const { t } = useTranslation();
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   const model = useModel(modelId);
   // The table starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...propertyKeyUsageQuery(modelId), refetchOnMount: 'always' });

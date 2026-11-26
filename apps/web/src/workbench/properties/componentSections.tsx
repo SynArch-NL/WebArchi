@@ -17,7 +17,7 @@ import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useEditing } from '../../editing/EditingContext.tsx';
+import { useEditingActions } from '../../editing/EditingContext.tsx';
 import {
   componentTextEdit,
   formatSelection,
@@ -57,7 +57,7 @@ function ComponentTextField({
   version: string;
 }) {
   const { t } = useTranslation();
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   return (
     <TextField
       label={label}
@@ -86,7 +86,7 @@ function ComponentDocumentation({
   version: string;
 }) {
   const { t } = useTranslation();
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   return (
     <Documentation
       label={label}

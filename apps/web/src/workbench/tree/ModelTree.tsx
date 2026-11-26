@@ -36,7 +36,7 @@ import {
   treeQuery,
   uncancelled,
 } from '../../api/queries.ts';
-import { useEditing } from '../../editing/EditingContext.tsx';
+import { useEditingRevision } from '../../editing/EditingContext.tsx';
 import { forgetCreated, wasCreated } from '../../model/newModel.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import {
@@ -195,7 +195,7 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
 
   // After an edit that can have changed what the tree shows, the tree reads again what it has
   // read; an edit of a view alone, such as a move, leaves it as it is (performance plan, phase C).
-  const { stale } = useEditing();
+  const { stale } = useEditingRevision();
   const treeStale = TREE_READS.reduce((sum, kind) => sum + stale[kind], 0);
   const seenStale = useRef(treeStale);
   useEffect(() => {

@@ -19,7 +19,7 @@ import { useTranslation } from 'react-i18next';
 
 import { DeleteDialog } from '../editing/DeleteDialog.tsx';
 import { prepareDelete, runDelete, type DeleteQuestion } from '../editing/deletes.ts';
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import type { TreeItem } from './treeItems.ts';
 import { canMove } from './treeMove.ts';
 
@@ -54,7 +54,7 @@ export function useDelete(input: DeleteInput) {
   const { t } = useTranslation();
   const { modelId, closeViews } = input;
   const client = useQueryClient();
-  const { run, report } = useEditing();
+  const { run, report } = useEditingActions();
   const [asking, setAsking] = useState<DeleteQuestion | undefined>(undefined);
   // A confirmed delete runs with the editing and the tabs as they are when the user confirms it.
   const latest = useRef({ run, closeViews });
@@ -145,7 +145,7 @@ export interface DuplicateInput {
 /** Duplicate, with the copies selected and copied views opened behind the active tab. */
 export function useDuplicate(input: DuplicateInput) {
   const { t } = useTranslation();
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   const { select, openView, closeViews } = input;
   return useCallback(
     (objects: readonly TreeItem[]) => {

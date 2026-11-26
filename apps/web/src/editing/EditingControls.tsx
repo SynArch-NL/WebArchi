@@ -3,12 +3,14 @@
 
 import { useTranslation } from 'react-i18next';
 
-import { useEditing } from './EditingContext.tsx';
+import { useEditingActions, useEditingStatus } from './EditingContext.tsx';
 import styles from './EditingControls.module.css';
 
 export function UndoRedo() {
   const { t } = useTranslation();
-  const { state, undo, redo } = useEditing();
+  // The busy flag shows here: this small group renders with every step of an edit.
+  const { state } = useEditingStatus();
+  const { undo, redo } = useEditingActions();
   return (
     <div className={styles.history} role="group" aria-label={t('editing.undo')}>
       <button
@@ -57,7 +59,8 @@ export function UndoRedo() {
 /** The messages of edits that were not made, until they are dismissed. */
 export function Notices() {
   const { t } = useTranslation();
-  const { notices, dismiss } = useEditing();
+  const { notices } = useEditingStatus();
+  const { dismiss } = useEditingActions();
   if (notices.length === 0) {
     return null;
   }

@@ -10,7 +10,7 @@ import { nameText } from '@webarchi/editing';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import { readExpected, type Expected } from '../editing/operations.ts';
 import { canRename, nameOf, type TreeItem } from './treeItems.ts';
 
@@ -32,7 +32,7 @@ export function useInlineRename(input: InlineRenameInput) {
   const { t } = useTranslation();
   const { modelId } = input;
   const client = useQueryClient();
-  const { run, report } = useEditing();
+  const { run, report } = useEditingActions();
   const [renaming, setRenaming] = useState<Renaming | undefined>(undefined);
   // The rename under way, also for a blur that comes after Enter has ended it.
   const session = useRef<Renaming | undefined>(undefined);

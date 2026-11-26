@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions, useEditingStatus } from '../editing/EditingContext.tsx';
 import { cls } from './classes.ts';
 
 /** How long the message after an edit stays, in milliseconds. */
@@ -15,7 +15,8 @@ export const UNDO_OFFER_MS = 5000;
 /** `↶`, and `↷` unless it is in `⋯`, with "Saving…" while an edit is under way. */
 export function HistoryButtons({ redo: withRedo }: { redo: boolean }) {
   const { t } = useTranslation();
-  const { state, undo, redo } = useEditing();
+  const { state } = useEditingStatus();
+  const { undo, redo } = useEditingActions();
   return (
     <>
       {state.busy ? (
@@ -76,7 +77,8 @@ export function UndoOffer({
   beside?: boolean;
 }) {
   const { t } = useTranslation();
-  const { state, undo } = useEditing();
+  const { state } = useEditingStatus();
+  const { undo } = useEditingActions();
   const [offered, setOffered] = useState<{ readonly label: string; readonly key: number }>();
   const before = useRef(state);
   useEffect(() => {

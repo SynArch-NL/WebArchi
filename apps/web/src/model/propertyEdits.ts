@@ -19,7 +19,7 @@ import { targetOf } from '@webarchi/editing';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import { readExpected, type Expected } from '../editing/operations.ts';
 import type { SelectedObject } from './selected.ts';
 
@@ -53,7 +53,7 @@ export function useEditSelection(input: EditSelectionInput) {
   const { t } = useTranslation();
   const { modelId, selection, canEdit } = input;
   const client = useQueryClient();
-  const { run, report, notice } = useEditing();
+  const { run, report, notice } = useEditingActions();
   return useCallback(
     (label: string, version: string, build: BuildEdit) => {
       if (!canEdit) {

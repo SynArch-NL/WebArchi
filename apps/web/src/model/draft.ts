@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingRevision } from '../editing/EditingContext.tsx';
 import { useBackLayer } from '../shells/backLayers.tsx';
 
 /** A field's text being typed, and what applies it. */
@@ -33,7 +33,7 @@ export function useDraft<Version>(
   version: Version,
   onCommit: ((text: string, version: Version) => void) | undefined,
 ): Draft {
-  const { revision } = useEditing();
+  const { revision } = useEditingRevision();
   const [draft, setDraft] = useState(value);
   const typing = useRef(false);
   /** Whether a typing is under way, which back ends. */

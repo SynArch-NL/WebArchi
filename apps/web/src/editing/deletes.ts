@@ -8,7 +8,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { DeleteImpact, Operation, OperationResult } from '@webarchi/app-api-client';
 import type { Addressable } from '@webarchi/editing';
 
-import type { Editing } from './EditingContext.tsx';
+import type { EditingActions } from './EditingContext.tsx';
 import { applyOperation, readExpected } from './operations.ts';
 
 type DeleteOperation = Extract<Operation, { type: 'delete' }>;
@@ -49,7 +49,7 @@ export async function prepareDelete(
  * redone, and `after` follows once it was made.
  */
 export function runDelete(
-  run: Editing['run'],
+  run: EditingActions['run'],
   label: string,
   { operation, impact }: PreparedDelete,
   closeViews: (ids: readonly string[]) => void,
