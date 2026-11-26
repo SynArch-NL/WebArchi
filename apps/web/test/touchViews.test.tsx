@@ -233,6 +233,35 @@ describe('views in the touch shell', () => {
     await within(picker).findByRole('button', { name: '"x" as Capability' });
   }, 20_000);
 
+  it('gives the search field the keys again after a layer chosen by a mouse, not by a finger', async () => {
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    const menu = await screen.findByRole('menu', { name: 'The view' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add…' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add to View' });
+    const search = within(picker).getByRole('searchbox');
+    const choose = async (layer: string, pointerType: 'mouse' | 'touch') => {
+      fireEvent.click(within(picker).getByRole('button', { name: /Layers/ }));
+      const option = within(await screen.findByRole('listbox')).getByRole('option', {
+        name: layer,
+      });
+      fireEvent.pointerDown(option, { pointerType });
+      fireEvent.click(option);
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).toBeNull();
+      });
+      await new Promise((resolve) => {
+        setTimeout(resolve, 10);
+      });
+    };
+    // A finger keeps the list in view, without the screen's keyboard: the field stays unfocused.
+    await choose('Business', 'touch');
+    expect(document.activeElement).not.toBe(search);
+    // A mouse gives the field the keys, which the choice would take for a layer's first letters.
+    await choose('Application', 'mouse');
+    expect(document.activeElement).toBe(search);
+  }, 20_000);
+
   it('adds a note and a reference to another view through the picker', async () => {
     const sent = recordOperations();
     const svg = await showLayered();

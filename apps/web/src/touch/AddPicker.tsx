@@ -26,7 +26,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import type { SearchNode } from '@webarchi/app-api-client';
 import { defaultName } from '@webarchi/core';
 import { TYPE_MENUS } from '@webarchi/editing';
-import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   Button,
   Dialog,
@@ -203,6 +203,25 @@ function PickerContent({
   const [layer, setLayer] = useState<string | undefined>(undefined);
   /** The search field, which takes the keys again after a layer chosen with a mouse. */
   const searchField = useRef<HTMLInputElement>(null);
+  /**
+   * How the user last pointed or typed: a finger or a pen, a mouse, or the keyboard. A device may
+   * have both a mouse and a touch screen, so the input that made a choice decides, not the device.
+   */
+  const lastInput = useRef<'touch' | 'mouse' | 'keyboard'>('mouse');
+  useEffect(() => {
+    const pointed = (event: PointerEvent) => {
+      lastInput.current = event.pointerType === 'mouse' ? 'mouse' : 'touch';
+    };
+    const typed = () => {
+      lastInput.current = 'keyboard';
+    };
+    window.addEventListener('pointerdown', pointed, { capture: true });
+    window.addEventListener('keydown', typed, { capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', pointed, { capture: true });
+      window.removeEventListener('keydown', typed, { capture: true });
+    };
+  }, []);
   /** The entries of the choice of layer, with their names: as the picker adds, connects, or creates. */
   const layerEntries = useMemo(
     () =>
@@ -538,9 +557,10 @@ function PickerContent({
             setLayer(key === ALL_LAYERS || key === null ? undefined : String(key));
             setAllMatches(false);
             setAllTypes(false);
-            // With a mouse, the keys go to the search again, where they type: on the choice, they
-            // would choose another layer by its first letters. A finger keeps the list in view.
-            if (window.matchMedia('(pointer: fine)').matches) {
+            // After a choice by a mouse or the keyboard, the keys go to the search again, where they
+            // type: on the choice, they would choose another layer by its first letters. A choice by
+            // a finger or a pen keeps the list in view, without the screen's keyboard over it.
+            if (lastInput.current !== 'touch') {
               window.setTimeout(() => {
                 searchField.current?.focus();
               }, 0);

@@ -2,7 +2,8 @@
 // touch, on a copy of Archisurance with an empty view of its own:
 // - Add to View has no row of chips: one choice beside the search field, at least 44 by 44 pixels,
 //   lists every layer, Relations, and Views; back closes the list and keeps the picker; a layer
-//   chosen shows in the choice and narrows the types to create;
+//   chosen by a finger shows in the choice, leaves the search field unfocused, and narrows the
+//   types to create;
 // - New Element offers Relations but not Views, and the picker of `⊕` neither.
 // The export passes Archi's checker after every flow.
 
@@ -108,6 +109,9 @@ test('chooses the layer of Add to View in one compact list that holds every laye
   await page.getByRole('option', { name: 'Implementation & Migration' }).tap();
   await expect(page.getByRole('listbox')).toBeHidden();
   await expect(choice).toContainText('Implementation & Migration');
+  // A finger's choice leaves the search field unfocused, so that no screen keyboard covers the
+  // list: also on the PC with a touch screen, whose first pointer is a mouse.
+  await expect(picker.getByRole('searchbox')).not.toBeFocused();
   await picker.getByRole('searchbox').fill('Pilot');
   // The layer's five types, all of them shown: the rest of the model's types are not among them.
   await picker.getByRole('button', { name: 'Show all types' }).tap();
