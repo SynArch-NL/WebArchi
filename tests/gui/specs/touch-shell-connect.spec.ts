@@ -175,6 +175,9 @@ test('connects two elements by ⊕, reusing their relationship, and adds a conne
   await expect
     .poll(async () => (await connectionsOf(request)).map((each) => each.archimateRelationship))
     .toEqual([ASSIGNMENT]);
+  // The new connection is selected once the read that holds it is shown, which may follow the
+  // stored connection; a tap before it would lose the selection to it.
+  await expect(page.getByRole('toolbar', { name: 'Actions of Assignment relation' })).toBeVisible();
 
   // `⊕` dragged onto an empty spot opens the picker of its targets there.
   await tap(page, await middleOf(page, 'Client'));
@@ -240,6 +243,9 @@ test('bends a connection, and connects an element to it by ⊕', async ({ page, 
   await expect
     .poll(async () => (await connectionsOf(request)).some((each) => each.target === 'c-assign'))
     .toBe(true);
+  await expect(
+    page.getByRole('toolbar', { name: 'Actions of Association relation' }),
+  ).toBeVisible();
 
   // The picker's `Relations` adds a relationship of the model, which brings its end that the
   // view does not show: Register's access to Customer File.

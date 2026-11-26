@@ -63,6 +63,7 @@
 import { select } from 'd3-selection';
 import { zoom, zoomIdentity, type D3ZoomEvent } from 'd3-zoom';
 
+import { patchSvgElement, svgAttribute } from './svgPatch.ts';
 import {
   bendpointFrom,
   drawObject,
@@ -153,7 +154,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 export function createSvgElement(document: Document, element: SvgElement): SVGElement {
   const node = document.createElementNS(SVG_NS, element.tag);
   for (const [name, value] of Object.entries(element.attributes)) {
-    node.setAttribute(name, typeof value === 'number' ? svgNumber(value) : value);
+    node.setAttribute(name, svgAttribute(value));
   }
   if (element.text !== undefined) {
     node.textContent = element.text;
@@ -413,6 +414,9 @@ interface Slopped {
 export const MOVES_MEASURE = 'webarchi:moves';
 /** How far the grid reaches, in model units: beyond any view. */
 const GRID_REACH = 100_000;
+
+/** The attribute that the engine gives a connection's node beside its drawing. */
+const CONNECTION_ATTRIBUTES: ReadonlySet<string> = new Set(['data-id']);
 
 const CURSORS: Readonly<Record<ResizeDirection, string>> = {
   n: 'ns-resize',
@@ -685,10 +689,18 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return true;
     },
   );
+  /**
+   * The drawing of a connection that a patch made and could not use, which the new node then takes,
+   * so that a connection is not drawn twice.
+   */
+  const unpatched = new WeakMap<SceneConnection, SvgElement | undefined>();
   const updateConnections = keyedLayer<SceneConnection>(
     connectionLayer,
     (connection) => {
-      const drawing = drawSceneConnection(connection, idPrefix);
+      const drawing = unpatched.has(connection)
+        ? unpatched.get(connection)
+        : drawSceneConnection(connection, idPrefix);
+      unpatched.delete(connection);
       if (drawing === undefined) {
         return undefined;
       }
@@ -696,7 +708,16 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       node.setAttribute('data-id', connection.id);
       return node;
     },
-    () => false,
+    (previous, next, node) => {
+      // A connection whose route, line, or label changed keeps its node where its drawing keeps
+      // its shape (performance plan, D2); a hidden one has no drawing.
+      const drawing = drawSceneConnection(next, idPrefix);
+      if (drawing !== undefined && patchSvgElement(node, drawing, CONNECTION_ATTRIBUTES)) {
+        return true;
+      }
+      unpatched.set(next, drawing);
+      return false;
+    },
   );
 
   /**
