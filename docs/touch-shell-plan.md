@@ -96,8 +96,7 @@ The picker adds objects to the view. It opens from a double tap or double click 
 
 ```text
 ┌ Add to view ─────────────────────────────┐
-│ 🔍 crm                                   │
-│ [All] [Business] [Application] [Tech] …  │  the layers, in their colours
+│ 🔍 crm                         [All ▾]   │  the layer chosen; ▾ lists every layer
 │ In this model                            │
 │  ▣ CRM System    Application Component ✓ │  ✓: already in this view
 │  ▣ CRM Service   Application Service     │
@@ -109,6 +108,7 @@ The picker adds objects to the view. It opens from a double tap or double click 
 └──────────────────────────────────────────┘
 ```
 
+- **The layer** is chosen beside the search field, in a list of every layer in its colour, Relations, and Views (#227, the user's choice on 2026-11-26, which replaced a row of chips that a phone could show only in part).
 - **"In this model"** filters the model tree that the shell already holds, with the tree filter of `packages/editing`, so typing makes no request. It lists the elements, and on request the relationships and the views, as the tree can drop all three. Choosing an element adds a reference to it where the picker was opened, with its connections to what the view holds, as a drop from the tree does (`tree-drop.ts`); "Add without connections" in the result's menu is the drop with Ctrl. A relationship brings its ends, and a view becomes a reference to it, as their drops do.
 - **"New"** lists the types that the view's viewpoint allows, in the palette's order, as Quick Add does (`quickAddEntries`, `quickAddMatch`), the model's specializations, as the palette has them, and the view's own objects (Note, Group, Junction, Legend). Choosing one creates the element with the typed text as its name in one step. With an empty field, the types used last in this browser come first.
 - **Placed in another object,** the new object is nested, and ARM asks for the relationship as in the classic shell.

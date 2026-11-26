@@ -127,7 +127,8 @@ test('creates a view with its viewpoint and builds it with the view objects, a r
   // A reference to the Layered View, from the picker's views.
   // Right of the legend, which its rows made taller, and below the group.
   const references = await picker(page, await onCanvas(page, 300, 450));
-  await references.getByRole('button', { name: 'Views', exact: true }).tap();
+  await references.getByRole('button', { name: /Layers/ }).tap();
+  await page.getByRole('option', { name: 'Views', exact: true }).tap();
   await references.getByRole('button', { name: /^Layered View/ }).tap();
   await expect
     .poll(async () => (await childrenOf(request, viewId)).map((child) => child.eClass).sort())

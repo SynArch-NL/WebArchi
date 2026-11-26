@@ -256,7 +256,8 @@ test('bends a connection, and connects an element to it by ⊕', async ({ page, 
   await expect(page.getByRole('toolbar', { name: 'Actions of Association relation' })).toBeHidden();
   await doubleTap(page, { x: file.x + file.width + 120, y: file.y + file.height / 2 });
   const picker = page.getByRole('dialog', { name: 'Add to View' });
-  await picker.getByRole('button', { name: 'Relations', exact: true }).tap();
+  await picker.getByRole('button', { name: /Layers/ }).tap();
+  await page.getByRole('option', { name: 'Relations', exact: true }).tap();
   await picker.getByRole('searchbox').fill('create');
   await picker
     .getByRole('button', { name: 'create/ update (Register - Customer File), Access relation' })

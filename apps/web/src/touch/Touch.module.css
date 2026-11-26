@@ -866,60 +866,92 @@
   font-weight: 700;
 }
 
-/* The layers' chips: one row that scrolls sideways, each chip a target of 44 pixels high. */
-.chips {
+/* The search field, and the choice of layer beside it (#227). */
+.searchRow {
   display: flex;
   gap: 8px;
   margin-bottom: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
-.chip {
+.searchRow > .searchField {
+  flex: 1;
+  min-width: 120px;
+  margin-bottom: 0;
+}
+
+/* The choice of layer beside the search field (#227): the layer chosen, with its colour. */
+.layerChoice {
   flex: none;
+  max-width: 60%;
+}
+
+.layerButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 44px;
   min-height: 44px;
-  padding: 0 14px;
+  padding: 0 10px;
   border: 1px solid var(--color-border);
-  border-left-width: 6px;
-  border-radius: 22px;
+  border-radius: var(--radius);
   background: var(--color-bg);
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 
-.chip[aria-pressed='true'] {
+.layerValue {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The layer chosen, in the open list. */
+.menuItem[data-selected] {
   background: var(--color-selection);
-  border-color: var(--color-accent);
   font-weight: 600;
 }
 
+/* A layer's colour, as Archi's default fill of its elements, beside its name. */
+.layerMark {
+  flex: none;
+  width: 0;
+  height: 1.1em;
+  margin-right: 8px;
+  border-left: 6px solid var(--color-border);
+  border-radius: 3px;
+}
+
 /* Archi's default colours of the layers. */
-.chip-strategy {
+.layer-strategy {
   border-left-color: #f5deaa;
 }
 
-.chip-business {
+.layer-business {
   border-left-color: var(--layer-business);
 }
 
-.chip-application {
+.layer-application {
   border-left-color: var(--layer-application);
 }
 
-.chip-technologyPhysical {
+.layer-technologyPhysical {
   border-left-color: var(--layer-technology);
 }
 
-.chip-motivation {
+.layer-motivation {
   border-left-color: #ccccff;
 }
 
-.chip-implementationMigration {
+.layer-implementationMigration {
   border-left-color: #ffe0e0;
 }
 
-.chip-other {
+.layer-other {
   border-left-color: #fbb875;
 }
 
