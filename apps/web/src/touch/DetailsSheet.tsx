@@ -5,13 +5,14 @@
 // a note, a legend, a group, or a view reference, shows its own fields, and nothing selected shows
 // the view's properties (`ViewDetails.tsx`, #174). For an editor, its `Style` tab shows the style
 // of every selected component (`StyleFields.tsx`, #175). Folded, the sheet shows the title only, so
-// that the view keeps the screen; on a wide screen it is a panel at the side.
+// that the view keeps the screen; on a wide screen it is a panel at the side. Below 1024 px a swipe
+// on its head drags it between folded and expanded (`sheetSwipe.ts`, #226).
 
 import { useQuery } from '@tanstack/react-query';
 import type { ViewContent } from '@webarchi/app-api-client';
 import { defaultName } from '@webarchi/core';
 import type { Scene } from '@webarchi/notation';
-import { useId, useMemo, type ReactNode, type RefObject } from 'react';
+import { useId, useMemo, useRef, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { conceptQuery } from '../api/queries.ts';
@@ -20,10 +21,11 @@ import { conceptTitle } from '../model/titles.ts';
 import { navigate } from '../routing.ts';
 import type { ViewConcept } from '../views/viewScene.ts';
 import { cls } from './classes.ts';
+import { useExpanded } from './compact.ts';
 import { ConceptDetails, type ModelObject } from './ObjectDetails.tsx';
 import { StyleDetails } from './StyleFields.tsx';
+import { useSheetSwipe } from './sheetSwipe.ts';
 import { ComponentDetails, ViewDetails } from './ViewDetails.tsx';
-import styles from './Touch.module.css';
 
 const textOf = (object: Readonly<Record<string, unknown>>, key: string): string => {
   const value = object[key];
@@ -68,6 +70,10 @@ export function DetailsSheet({
 }) {
   const { t } = useTranslation();
   const bodyId = useId();
+  const sheet = useRef<HTMLElement>(null);
+  // Below 1024 px the sheet covers the bottom, and its head swipes it; beside the view it does not.
+  const expanded = useExpanded();
+  const swipe = useSheetSwipe({ enabled: !expanded, open, sheet, onOpenChange });
   const { view } = content;
   const first = selection[0];
   const object = scene.objects.find((each) => each.id === first);
@@ -142,10 +148,22 @@ export function DetailsSheet({
 
   return (
     <aside
-      className={open ? `${styles.sheet} ${styles.sheetOpen}` : styles.sheet}
+      ref={sheet}
+      className={cls(
+        'sheet',
+        open ? 'sheetOpen' : undefined,
+        swipe.swiping ? 'sheetSwiping' : undefined,
+      )}
       aria-label={t('touch.details.label')}
     >
-      <div className={cls('sheetHead')}>
+      <div
+        className={cls('sheetHead')}
+        onPointerDown={swipe.onPointerDown}
+        onPointerMove={swipe.onPointerMove}
+        onPointerUp={swipe.onPointerUp}
+        onPointerCancel={swipe.onPointerCancel}
+      >
+        <span className={cls('sheetGrip')} aria-hidden="true" />
         <ClassIcon type={icon} className={cls('sheetIcon')} />
         <h2 className={cls('sheetTitle')}>{title}</h2>
         <button
@@ -162,7 +180,8 @@ export function DetailsSheet({
           <span aria-hidden="true">{open ? '▾' : '▴'}</span>
         </button>
       </div>
-      <div id={bodyId} className={cls('sheetBody')} hidden={!open}>
+      {/* A swipe from folded shows the body as the finger drags the sheet up. */}
+      <div id={bodyId} className={cls('sheetBody')} hidden={!open && !swipe.swiping}>
         {styled ? (
           <div className={cls('segments', 'sheetTabs')} role="group" aria-label={title}>
             {(['details', 'style'] as const).map((each) => (
