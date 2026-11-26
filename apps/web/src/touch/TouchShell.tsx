@@ -6,11 +6,15 @@
 //
 // T2 (#170) gives the library's list, the view picker, the canvas with the touch gestures of the
 // engine, the selection by a tap, and the details sheet to read; the edits follow from T3 on.
+//
+// Back first cancels what is under way on the screen, a dialog, a sheet, a menu, a name being
+// edited, or a text being typed, and only then leaves the screen (#220, `shells/backLayers.tsx`).
 
 import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { Route } from '../routing.ts';
+import { BackLayersProvider } from '../shells/backLayers.tsx';
 import { TouchLibrary } from './TouchLibrary.tsx';
 import { TouchModel } from './TouchModel.tsx';
 
@@ -20,6 +24,14 @@ const TouchAdmin = lazy(() =>
 );
 
 export function TouchShell({ route }: { route: Route }) {
+  return (
+    <BackLayersProvider>
+      <TouchScreen route={route} />
+    </BackLayersProvider>
+  );
+}
+
+function TouchScreen({ route }: { route: Route }) {
   const { t } = useTranslation();
   if (route.screen === 'admin') {
     return (

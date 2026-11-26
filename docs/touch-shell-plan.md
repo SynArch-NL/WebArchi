@@ -63,6 +63,13 @@ Written on 2026-11-22, on `main` at `479a452`, for issue [#83](https://github.co
 - **The action bar** shows three or four actions of the selection and `⋯`. On a phone it is docked at the bottom edge, in reach of the thumb; on wider screens it floats next to the selection and stays on the screen.
 - **The details sheet** shows what is selected: its properties, documentation, relations, and the views it is in. On a phone it comes up from the bottom in three heights (the name and type, half, full); on a wide screen it is a panel on the right that collapses.
 - **Widths:** compact below 600 px (a phone upright), medium from 600 px (a phone on its side, a tablet), and expanded from 1024 px (a tablet on its side, a PC). Only the places of the action bar, the details sheet, and the picker change with the width; the functions do not.
+- **Back** (decision 17, #220): a phone's back button or gesture, and a browser's back, first cancel what is under way on the screen, one thing per press, the topmost first, and only then leave the screen. What is under way is:
+  - a dialog, a sheet, a picker, or a menu, which back closes as Escape or a tap outside it does;
+  - a name being edited in place, which back cancels without storing it;
+  - a text being typed in a field, whose typing back ends without applying it;
+  - the details sheet where it covers the view, below 1024 px, which back folds.
+
+  The selection and a gesture of the canvas are not. The overview of the views on a model without a view is that model's screen, which back leaves for the library and a view that opens, as by forward, closes; over a view, the view picker is a layer. While layers are open, the browser's history has one entry for them, with the address of the screen (`shells/backLayers.tsx`). Back from it cancels the topmost layer, and it comes again while others stay open. A screen opened from it, by a view chosen or a link, takes its place, so that back and forward move between the two screens. The classic shell keeps no such entry, and its back navigates as before.
 
 ### 2.3 Gestures
 
@@ -363,11 +370,13 @@ Results:
 | 14 | A double tap or double click on an empty spot opens the picker at that spot, as the way to create an object directly: an object needs its type, and the picker chooses it and names the object by what was typed in one step | the agent, reading the user's requirement |
 | 15 | The touch shell is named "Modern UI" in the interface, also in the classic shell's switch to it; the code and the documents keep calling it the touch shell | the user, 2026-11-25 |
 | 16 | Modern UI is the first shell of every browser that remembers none, whatever its pointer; it replaces the first choice by a coarse pointer (section 2.8) | the user, 2026-11-25 |
+| 17 | Back stays back, also for what is under way: it first cancels a dialog, a sheet, a picker, a menu, a name being edited, or a text being typed, one per press, and only then leaves the screen (section 2.2) | the user, 2026-11-26 |
 
 ## 6. Risks
 
 - **The size.** A complete alternative is ten pull requests after T1, and the classic shell keeps growing beside it. The live switch keeps every issue useful on its own, and T11's list holds the end state.
 - **The browsers' own gestures** (the page's zoom, swiping back from the edge, pull to refresh) can take a gesture from the canvas, on Safari most of all. `touch-action` and `overscroll-behavior` cover most of it; the WebKit run and the checks on real devices show the rest.
+- **Back's entries in the history** (decision 17): a browser may skip an entry that a page added without a tap, as Chrome does for its back button, and then leaves the screen with a layer open. A layer that opens by itself after a tap, such as the name of a new element, has its entry from that tap; a layer that refuses to close, such as a busy dialog, gets its entry again. The GUI flows go back through each kind of layer; the checks on real devices show the rest.
 - **Large views on a phone or tablet** are slow while #73 and #74 are open; T11's measurement shows it.
 - **Two shells grow apart, or copy each other's code.** The shared modules and the dependency rules hold the line; logic moves out of a classic component when the touch shell needs it, not later.
 - **The GUI suite takes longer** with three touch projects; the touch flows stay few and broad, and each pull request measures how long they take.

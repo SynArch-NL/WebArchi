@@ -10,6 +10,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
+import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
 import { Choice } from './ObjectFields.tsx';
 
@@ -67,6 +68,7 @@ export function NewView({
       }}
     >
       <Modal className={cls('picker')}>
+        <BackLayer />
         <Dialog className={cls('pickerDialog')}>
           <div className={cls('pickerHead')}>
             <Heading slot="title" className={cls('pickerTitle')}>

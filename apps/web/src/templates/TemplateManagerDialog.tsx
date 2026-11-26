@@ -14,6 +14,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import { download } from '../download.ts';
 import styles from '../dialog/ConfirmDialog.module.css';
 import own from './TemplateDialogs.module.css';
@@ -41,6 +42,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
   const { t } = useTranslation();
   const client = useQueryClient();
   const dialog = useRef<HTMLDialogElement>(null);
+  useDialogBackLayer(dialog);
   const fileInput = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const templates = useTemplates();

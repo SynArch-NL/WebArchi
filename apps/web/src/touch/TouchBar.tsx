@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 
 import { isAccountAction, useAccount } from '../session/account.tsx';
 import { switchShell } from '../shells/shell.ts';
+import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
 import type { MenuEntry } from './PointMenu.tsx';
 
@@ -51,6 +52,7 @@ export function TouchBar({
           <span aria-hidden="true">⋯</span>
         </Button>
         <Popover className={cls('popover')} placement="bottom end">
+          <BackLayer />
           <Menu
             className={cls('menu')}
             aria-label={t('touch.more')}

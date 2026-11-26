@@ -14,6 +14,7 @@ import {
   Separator,
 } from 'react-aria-components';
 
+import { useBackLayer } from '../shells/backLayers.tsx';
 import { MenuIcon } from '../icons.tsx';
 import { cls } from './classes.ts';
 import { useCompact } from './compact.ts';
@@ -48,6 +49,8 @@ export function PointMenu({
   onClose: () => void;
 }) {
   const compact = useCompact();
+  // Back closes the menu, in both its forms (#220).
+  useBackLayer(at !== undefined, onClose);
   const anchor = useRef<HTMLDivElement>(null);
   const disabled = entries.filter((entry) => entry.disabled === true).map((entry) => entry.id);
   const menu = (

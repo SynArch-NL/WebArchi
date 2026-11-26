@@ -7,6 +7,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import styles from './ConfirmDialog.module.css';
 
 /** The fonts offered in the list; any other installed font can be typed. */
@@ -46,6 +47,7 @@ export interface FontDialogProps {
 export function FontDialog({ font, onChoose, onCancel }: FontDialogProps) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
+  useDialogBackLayer(dialog);
   const first = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const listId = useId();

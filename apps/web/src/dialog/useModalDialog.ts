@@ -1,12 +1,16 @@
 // A dialog shown as a modal when it mounts, with the focus given back to its opener after; the
 // dialogs of the access and the administration share it (ConfirmDialog keeps its own, older copy).
+// In the touch shell, back cancels it as Escape does (#220).
 
 import { useEffect, type RefObject } from 'react';
+
+import { useDialogBackLayer } from '../shells/backLayers.tsx';
 
 export function useModalDialog(
   dialog: RefObject<HTMLDialogElement | null>,
   first?: RefObject<HTMLElement | null>,
 ): void {
+  useDialogBackLayer(dialog);
   useEffect(() => {
     const element = dialog.current;
     if (element === null) {

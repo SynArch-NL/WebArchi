@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { NewId } from '../model/treeActions.ts';
 import type { CreateIn } from '../model/treeCreate.ts';
+import { BackLayer } from './BackLayer.tsx';
 import { Browse, type OutsideDrop } from './Browse.tsx';
 import { cls } from './classes.ts';
 import { MoveTo } from './MoveTo.tsx';
@@ -57,6 +58,7 @@ export function FolderView({
       }}
     >
       <Modal className={cls('picker')}>
+        <BackLayer />
         <Dialog ref={panel} className={cls('pickerDialog')}>
           <div className={cls('pickerHead')}>
             <Heading slot="title" className={cls('pickerTitle')}>

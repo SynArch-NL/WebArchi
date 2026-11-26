@@ -16,6 +16,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useBackLayer } from '../shells/backLayers.tsx';
 import styles from './ContextMenu.module.css';
 
 export interface MenuAction {
@@ -69,6 +70,8 @@ const isChoosable = (entry: MenuEntry): entry is MenuAction | MenuSubmenu =>
 /** The menu at a place of the window, with its submenus, until it closes. */
 export function ContextMenu(props: ContextMenuProps) {
   const { onClose } = props;
+  // In the touch shell, back closes the menu (#220).
+  useBackLayer(true, onClose);
   // The entries of the opening. A caller may compute them again while the menu is open, from state
   // that changes meanwhile: the model tree offers Expand once it has read the model's folders. An
   // entry added or removed would move the items under the pointer, and the item in focus and the

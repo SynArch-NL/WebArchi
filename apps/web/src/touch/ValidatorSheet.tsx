@@ -26,6 +26,7 @@ import {
   type IssueLevel,
 } from '../model/validation.ts';
 import { enabledRules, subscribeRules } from '../model/validatorRules.ts';
+import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
 import type { ModelObject } from './ObjectDetails.tsx';
 
@@ -170,6 +171,7 @@ export function ValidatorSheet({
       }}
     >
       <Modal className={cls('picker')}>
+        <BackLayer />
         <Dialog className={cls('pickerDialog')}>
           <div className={cls('pickerHead')}>
             <Heading slot="title" className={cls('pickerTitle')}>

@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { folderQuery, treePathQuery, treeQuery } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
 import { canGoInto, parentOf, useMove, type Placed } from '../model/treeMove.ts';
+import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
 
 export function MoveTo({
@@ -39,6 +40,7 @@ export function MoveTo({
       }}
     >
       <Modal className={cls('picker')}>
+        <BackLayer />
         <Dialog className={cls('pickerDialog')}>
           {item === undefined ? null : (
             <>
