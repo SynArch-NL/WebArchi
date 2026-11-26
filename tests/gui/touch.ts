@@ -1,6 +1,6 @@
 // Fingers on the screen for the touch shell's specs (ADR-0020), through Chromium's touch input
-// (`Input.dispatchTouchEvent`): drags of one finger or two, taps, double taps, and long presses,
-// as a phone, a tablet, or a PC with touch gets them.
+// (`Input.dispatchTouchEvent`): drags of one finger or two, flicks, taps, double taps, and long
+// presses, as a phone, a tablet, or a PC with touch gets them.
 
 import type { Page } from '@playwright/test';
 
@@ -42,6 +42,20 @@ export async function touch(
 /** A drag of one finger. */
 export function drag(page: Page, from: ScreenPoint, to: ScreenPoint): Promise<void> {
   return touch(page, [{ from, to }]);
+}
+
+/** A flick of one finger: a quick move that lifts while it moves, without the rest of a drag. */
+export async function flick(page: Page, from: ScreenPoint, to: ScreenPoint): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const at = (step: number) => [
+    { id: 1, x: from.x + ((to.x - from.x) * step) / 4, y: from.y + ((to.y - from.y) * step) / 4 },
+  ];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+  for (let step = 1; step <= 4; step += 1) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(step) });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
 }
 
 /** A tap of one finger. */

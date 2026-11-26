@@ -648,12 +648,34 @@
 }
 
 .sheetHead {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 52px;
   padding: 0 max(4px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
   flex: none;
+  /* A finger's vertical move on the head swipes the sheet (#226), not the page, nor selects. */
+  touch-action: none;
+  user-select: none;
+}
+
+/* While a swipe drags it, the sheet lies over the view's controls, which give way to it once it
+   expanded: the action bar (4) and the message after an edit (6), under the overlays (10). */
+.sheetSwiping {
+  z-index: 7;
+}
+
+/* The sign that the head swipes the sheet: a short bar at its top. */
+.sheetGrip {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--color-border);
 }
 
 .sheetIcon {
@@ -950,6 +972,16 @@
   .sheetOpen {
     max-height: none;
     bottom: 0;
+  }
+
+  /* Beside the view the panel does not swipe: its head leaves the browser its gestures. */
+  .sheetGrip {
+    display: none;
+  }
+
+  .sheetHead {
+    touch-action: auto;
+    user-select: auto;
   }
 
   .fit,
