@@ -184,6 +184,55 @@ describe('views in the touch shell', () => {
     expect(window.location.hash).toBe(`#/models/${MODEL}/views/${LAYERED}`);
   });
 
+  it("narrows the picker's types to the layer chosen beside the search, and widens them for All", async () => {
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    const menu = await screen.findByRole('menu', { name: 'The view' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add…' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add to View' });
+    // No chips: one choice of layer, which lists every layer, Relations, and Views (#227).
+    expect(within(picker).queryByRole('group', { name: 'Layers' })).toBeNull();
+    const choose = async (layer: string) => {
+      fireEvent.click(within(picker).getByRole('button', { name: /Layers/ }));
+      const list = await screen.findByRole('listbox');
+      fireEvent.click(within(list).getByRole('option', { name: layer }));
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox')).toBeNull();
+      });
+    };
+    fireEvent.click(within(picker).getByRole('button', { name: /Layers/ }));
+    const list = await screen.findByRole('listbox');
+    expect(
+      within(list)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([
+      'All',
+      'Strategy',
+      'Business',
+      'Application',
+      'Technology & Physical',
+      'Motivation',
+      'Implementation & Migration',
+      'Other',
+      'Relations',
+      'Views',
+    ]);
+    fireEvent.click(within(list).getByRole('option', { name: 'Business' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox')).toBeNull();
+    });
+    fireEvent.change(within(picker).getByRole('searchbox'), { target: { value: 'x' } });
+    fireEvent.click(await within(picker).findByRole('button', { name: 'Show all types' }));
+    await within(picker).findByRole('button', { name: '"x" as Business Actor' });
+    expect(within(picker).queryByRole('button', { name: '"x" as Capability' })).toBeNull();
+    // All is every layer again, not a layer of its own: Strategy's types come first in it. The list
+    // is virtual, so a type far down it is not drawn here.
+    await choose('All');
+    fireEvent.click(await within(picker).findByRole('button', { name: 'Show all types' }));
+    await within(picker).findByRole('button', { name: '"x" as Capability' });
+  }, 20_000);
+
   it('adds a note and a reference to another view through the picker', async () => {
     const sent = recordOperations();
     const svg = await showLayered();
@@ -201,7 +250,9 @@ describe('views in the touch shell', () => {
     menu = await screen.findByRole('menu', { name: 'The view' });
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add…' }));
     picker = await screen.findByRole('dialog', { name: 'Add to View' });
-    fireEvent.click(within(picker).getByRole('button', { name: 'Views' }));
+    // The views, chosen in the list of layers beside the search field (#227).
+    fireEvent.click(within(picker).getByRole('button', { name: /Layers/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Views' }));
     // The open view is not offered.
     await within(picker).findByRole('button', { name: /^Actor Cooperation view/ });
     expect(within(picker).queryByRole('button', { name: /^Layered View/ })).toBeNull();

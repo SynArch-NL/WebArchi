@@ -7,9 +7,10 @@
 // - "New": the element types of the view's viewpoint and the model's specializations of them
 //   (`newEntries.ts`), the types used last first with an empty field. Choosing one creates the
 //   element with the typed text as its name in one step.
-// - The layers' chips narrow both lists to a layer; `Relations` lists the model's relationships
-//   instead, which bring their ends, as a drop from the tree does (#172); `Views` lists the model's
-//   other views, which become view references, as a view dropped from the tree does (#174).
+// - The choice of layer beside the field narrows both lists to a layer, from a list of every layer
+//   in its colour (#227); `Relations` lists the model's relationships instead, which bring their
+//   ends, as a drop from the tree does (#172); `Views` lists the model's other views, which become
+//   view references, as a view dropped from the tree does (#174).
 // - "New" also offers the view's own objects of Quick Add with all layers: a note, a group, and a
 //   legend (#174), which take no typed name; a note and a group are named in place.
 // - From `⊕` (#172), the picker asks for the target of a connection: only the elements of the model
@@ -31,6 +32,8 @@ import {
   Dialog,
   Heading,
   Input,
+  ListBox,
+  ListBoxItem,
   Menu,
   MenuItem,
   MenuTrigger,
@@ -38,6 +41,8 @@ import {
   ModalOverlay,
   Popover,
   SearchField,
+  Select,
+  SelectValue,
 } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
@@ -53,23 +58,26 @@ import {
 } from './newEntries.ts';
 import { cls } from './classes.ts';
 
-/** The layers of the chips: those of the search's type menus, without the relations. */
+/** The layers of the choice: those of the search's type menus, without the relations. */
 const LAYERS = TYPE_MENUS.filter((menu) => menu.id !== 'relations').map((menu) => ({
   id: menu.id,
   types: menu.groups.flat(),
 }));
 const ELEMENT_TYPES = LAYERS.flatMap((layer) => layer.types);
 const ELEMENT_KINDS = ['element'] as const;
-/** The chip of the model's relationships, and their types. */
+/** The choice of the model's relationships, and their types. */
 const RELATIONS = 'relations';
 const RELATIONSHIP_TYPES = TYPE_MENUS.filter((menu) => menu.id === RELATIONS).flatMap((menu) =>
   menu.groups.flat(),
 );
 const RELATIONSHIP_KINDS = ['relationship'] as const;
-/** The chip of the model's views, which a view refers to. */
+/** The choice of the model's views, which a view refers to. */
 const VIEWS = 'views';
 const VIEW_KINDS = ['view'] as const;
 const VIEW_BASE = { views: true };
+
+/** The key of the choice of every layer, which has no layer of its own. */
+const ALL_LAYERS = 'all';
 
 /** How many of each list show with a text before the rest is asked for. */
 const FIRST_MATCHES = 8;
@@ -193,6 +201,29 @@ function PickerContent({
   const { t } = useTranslation();
   const [text, setText] = useState('');
   const [layer, setLayer] = useState<string | undefined>(undefined);
+  /** The search field, which takes the keys again after a layer chosen with a mouse. */
+  const searchField = useRef<HTMLInputElement>(null);
+  /** The entries of the choice of layer, with their names: as the picker adds, connects, or creates. */
+  const layerEntries = useMemo(
+    () =>
+      [
+        undefined,
+        ...LAYERS.map((each) => each.id),
+        // The model's relationships are added, not connected to; its views are referred to.
+        ...(connect === undefined ? [RELATIONS] : []),
+        ...(connect === undefined && withoutView === undefined ? [VIEWS] : []),
+      ].map((id) => ({
+        key: id ?? ALL_LAYERS,
+        id,
+        label:
+          id === undefined
+            ? t('touch.add.allLayers')
+            : id === VIEWS
+              ? t('touch.add.views')
+              : t(`workbench.search.menus.${id}` as 'workbench.search.menus.strategy'),
+      })),
+    [connect, withoutView, t],
+  );
   const [allMatches, setAllMatches] = useState(false);
   const [allTypes, setAllTypes] = useState(false);
   const relations = layer === RELATIONS;
@@ -480,48 +511,61 @@ function PickerContent({
           <span aria-hidden="true">✕</span>
         </button>
       </div>
-      <SearchField
-        className={cls('searchField')}
-        aria-label={connect === undefined ? t('touch.add.search') : t('touch.connect.search')}
-        value={text}
-        onChange={(value) => {
-          setText(value);
-          setAllMatches(false);
-          setAllTypes(false);
-        }}
-        autoFocus
-      >
-        <Input
-          className={cls('searchInput')}
-          placeholder={connect === undefined ? t('touch.add.search') : t('touch.connect.search')}
-        />
-      </SearchField>
-      <div className={cls('chips')} role="group" aria-label={t('touch.add.layers')}>
-        {[
-          undefined,
-          ...LAYERS.map((each) => each.id),
-          // The model's relationships are added, not connected to; its views are referred to.
-          ...(connect === undefined ? [RELATIONS] : []),
-          ...(connect === undefined && withoutView === undefined ? [VIEWS] : []),
-        ].map((id) => (
-          <button
-            key={id ?? 'all'}
-            type="button"
-            className={cls('chip', id === undefined ? undefined : `chip-${id}`)}
-            aria-pressed={layer === id}
-            onClick={() => {
-              setLayer(id);
-              setAllMatches(false);
-              setAllTypes(false);
-            }}
-          >
-            {id === undefined
-              ? t('touch.add.allLayers')
-              : id === VIEWS
-                ? t('touch.add.views')
-                : t(`workbench.search.menus.${id}` as 'workbench.search.menus.strategy')}
-          </button>
-        ))}
+      <div className={cls('searchRow')}>
+        <SearchField
+          className={cls('searchField')}
+          aria-label={connect === undefined ? t('touch.add.search') : t('touch.connect.search')}
+          value={text}
+          onChange={(value) => {
+            setText(value);
+            setAllMatches(false);
+            setAllTypes(false);
+          }}
+          autoFocus
+        >
+          <Input
+            ref={searchField}
+            className={cls('searchInput')}
+            placeholder={connect === undefined ? t('touch.add.search') : t('touch.connect.search')}
+          />
+        </SearchField>
+        {/* The layer chosen, beside the field: one tap opens every layer in its colour (#227). */}
+        <Select
+          className={cls('layerChoice')}
+          aria-label={t('touch.add.layers')}
+          value={layer ?? ALL_LAYERS}
+          onChange={(key) => {
+            setLayer(key === ALL_LAYERS || key === null ? undefined : String(key));
+            setAllMatches(false);
+            setAllTypes(false);
+            // With a mouse, the keys go to the search again, where they type: on the choice, they
+            // would choose another layer by its first letters. A finger keeps the list in view.
+            if (window.matchMedia('(pointer: fine)').matches) {
+              window.setTimeout(() => {
+                searchField.current?.focus();
+              }, 0);
+            }
+          }}
+        >
+          <Button className={cls('layerButton')}>
+            <SelectValue className={cls('layerValue')} />
+            <span aria-hidden="true">▾</span>
+          </Button>
+          <Popover className={cls('popover')} placement="bottom end">
+            <BackLayer />
+            <ListBox className={cls('menu')}>
+              {layerEntries.map(({ key, id, label }) => (
+                <ListBoxItem key={key} id={key} className={cls('menuItem')} textValue={label}>
+                  <span
+                    className={cls('layerMark', id === undefined ? undefined : `layer-${id}`)}
+                    aria-hidden="true"
+                  />
+                  {label}
+                </ListBoxItem>
+              ))}
+            </ListBox>
+          </Popover>
+        </Select>
       </div>
       <div ref={body} className={cls('pickerBody')}>
         <div className={cls('virtualRows')} style={{ height: virtual.getTotalSize() }}>
