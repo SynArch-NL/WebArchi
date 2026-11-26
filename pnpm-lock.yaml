@@ -669,6 +669,9 @@ importers:
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
+      '@webarchi/archimate-io':
+        specifier: workspace:*
+        version: link:../../packages/archimate-io
       typescript:
         specifier: ~6.0.3
         version: 6.0.3

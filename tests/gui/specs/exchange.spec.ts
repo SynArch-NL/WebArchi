@@ -8,7 +8,13 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { DEMO_MODEL, deleteModel, exportPassesTheChecker, treeRow } from '../support.ts';
+import {
+  DEMO_MODEL,
+  deleteModel,
+  exportPassesTheChecker,
+  modelIdsNamed,
+  treeRow,
+} from '../support.ts';
 
 const SAMPLE = new URL(
   '../../../archi-master/tests/org.opengroup.archimate.xmlexchange.tests/testdata/Sample1.xml',
@@ -80,11 +86,12 @@ test("exports from the model tree's Export menu with the options kept for the ne
   page,
   request,
 }) => {
-  const stored = async () =>
-    ((await (await request.get('/api/models')).json()) as { items: { id: string }[] }).items
-      .map((item) => item.id)
-      .sort();
-  const before = await stored();
+  // The demo model's last change, which an export leaves as it is. The list of all models is no
+  // measure here, as the other workers import and delete beside this flow (#232).
+  const lastChange = async () =>
+    ((await (await request.get(`/api/models/${DEMO_MODEL}`)).json()) as { lastChange?: unknown })
+      .lastChange;
+  const before = await lastChange();
   await page.goto(`/#/models/${DEMO_MODEL}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
   await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
@@ -120,17 +127,16 @@ test("exports from the model tree's Export menu with the options kept for the ne
     .getByRole('button', { name: 'Cancel' })
     .click();
 
-  // Nothing was stored by the exports: the same models as before.
-  expect(await stored()).toEqual(before);
-  expect(before).toContain(DEMO_MODEL);
+  // Nothing was stored by the exports: the demo model is unchanged.
+  expect(await lastChange()).toEqual(before);
 });
 
 test('refuses an exchange file that fails the XSDs, with its problems', async ({
   page,
   request,
 }) => {
-  const before = ((await (await request.get('/api/models')).json()) as { items: unknown[] }).items
-    .length;
+  // Sample1's model is named "Test": no model of that name comes of the refused import.
+  const before = await modelIdsNamed(request, 'Test');
   await page.goto('/');
   await page.getByLabel('Import file…').setInputFiles({
     name: 'Sample1.xml',
@@ -143,7 +149,5 @@ test('refuses an exchange file that fails the XSDs, with its problems', async ({
   await expect(status).toContainText('not valid against the XSDs of the Open Exchange format');
   await status.getByText('Problems in the file').click();
   await expect(status.getByRole('listitem').first()).toContainText('SchemaViolation');
-  const after = ((await (await request.get('/api/models')).json()) as { items: unknown[] }).items
-    .length;
-  expect(after).toBe(before);
+  expect(await modelIdsNamed(request, 'Test')).toEqual(before);
 });
