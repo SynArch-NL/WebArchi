@@ -222,6 +222,10 @@ describe('views in the touch shell', () => {
     await waitFor(() => {
       expect(screen.queryByRole('listbox')).toBeNull();
     });
+    // The choice shows the layer chosen with its colour: its entry's mark and name.
+    const choice = within(picker).getByRole('button', { name: /Layers/ });
+    expect(choice.textContent).toContain('Business');
+    expect(choice.querySelector('[class*="layer-business"]')).not.toBeNull();
     fireEvent.change(within(picker).getByRole('searchbox'), { target: { value: 'x' } });
     fireEvent.click(await within(picker).findByRole('button', { name: 'Show all types' }));
     await within(picker).findByRole('button', { name: '"x" as Business Actor' });
