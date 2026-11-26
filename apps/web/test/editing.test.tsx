@@ -14,7 +14,7 @@ import { useRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { useModel, viewQuery } from '../src/api/queries.ts';
-import { useEditing, useUndoKeys } from '../src/editing/EditingContext.tsx';
+import { useEditingActions, useUndoKeys } from '../src/editing/EditingContext.tsx';
 import { ConfirmDialog } from '../src/dialog/ConfirmDialog.tsx';
 import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
 import { readVersions } from '../src/editing/operations.ts';
@@ -61,7 +61,7 @@ function operationsRoute(...answers: Response[]) {
 }
 
 function Harness() {
-  const editing = useEditing();
+  const editing = useEditingActions();
   useUndoKeys(editing);
   const model = useModel(fixtures.MODEL_ID);
   return (
@@ -331,7 +331,7 @@ const moveResult = {
 
 /** Reads the Layered View, as an open view does, and makes a move in it with a hold around it. */
 function MoveHarness() {
-  const editing = useEditing();
+  const editing = useEditingActions();
   const client = useQueryClient();
   const view = useQuery(viewQuery(fixtures.MODEL_ID, LAYERED));
   const model = useModel(fixtures.MODEL_ID);

@@ -72,8 +72,35 @@ export interface Notice {
   readonly text: string;
 }
 
-export interface Editing {
+// The editing of a model is split by how often its parts change (performance plan D3, #212), so
+// that what uses a part renders only when that part changes:
+// - the functions (`EditingActions`, `useEditingActions`) never change while the model is open;
+// - the labels of Undo and Redo (`HistoryLabels`, `useHistoryLabels`) change with the history;
+// - the revision and the stale reads (`EditingRevision`, `useEditingRevision`) change with the
+//   reads after the edits;
+// - the stack's state, with its busy flag, and the notices (`EditingStatus`, `useEditingStatus`)
+//   change with every step of every edit.
+// A component takes the parts it shows, so that the busy flag renders only what shows it.
+
+/** The stack's state, with its busy flag, and the notices: they change with every step of an edit. */
+export interface EditingStatus {
   readonly state: StackState;
+  readonly notices: readonly Notice[];
+}
+
+/** The labels of Undo and Redo, which change with the history and not with the busy flag. */
+export interface HistoryLabels {
+  readonly undo: string | undefined;
+  readonly redo: string | undefined;
+}
+
+/** The functions of the editing, which stay the same while the model is open. */
+export interface EditingActions {
+  /**
+   * The stack's state now, for what reads it when it is used rather than when it renders, such as a
+   * menu as it opens.
+   */
+  readonly current: () => StackState;
   /**
    * Applies an edit under its label (Archi's command label) and keeps it for Undo. A refused edit
    * shows its reason as a notice and resolves to nothing.
@@ -108,6 +135,21 @@ export interface Editing {
    */
   readonly settled: () => Promise<void>;
   /**
+   * Keeps the reads after the edits waiting while a gesture or the preparation of an edit is
+   * under way in a view, so that they start when the user's hand is still (performance plan,
+   * phase C); the answer releases the hold, once.
+   */
+  readonly hold: () => () => void;
+  /** Shows a message, as a refused edit shows its reason. */
+  readonly notice: (text: string) => void;
+  readonly dismiss: (id: number) => void;
+  /** Shows why an edit under its label could not start, as a refused edit shows it. */
+  readonly report: (label: string, error: unknown) => void;
+}
+
+/** What changes with the reads after the edits. */
+export interface EditingRevision {
+  /**
    * Grows each time the reads after the edits are marked stale, also after a refused edit that
    * found the model changed: what resets on an edit, such as a text field, follows it.
    */
@@ -118,18 +160,6 @@ export interface Editing {
    * since it looked, whatever the renders in between.
    */
   readonly stale: Readonly<Record<ReadKind, number>>;
-  /**
-   * Keeps the reads after the edits waiting while a gesture or the preparation of an edit is
-   * under way in a view, so that they start when the user's hand is still (performance plan,
-   * phase C); the answer releases the hold, once.
-   */
-  readonly hold: () => () => void;
-  /** Shows a message, as a refused edit shows its reason. */
-  readonly notice: (text: string) => void;
-  readonly notices: readonly Notice[];
-  readonly dismiss: (id: number) => void;
-  /** Shows why an edit under its label could not start, as a refused edit shows it. */
-  readonly report: (label: string, error: unknown) => void;
 }
 
 /** At most this many notices show at once; the oldest goes first. */
@@ -263,7 +293,10 @@ export function failureText(label: string, error: unknown, t: TFunction): string
   });
 }
 
-const EditingContext = createContext<Editing | undefined>(undefined);
+const ActionsContext = createContext<EditingActions | undefined>(undefined);
+const StatusContext = createContext<EditingStatus | undefined>(undefined);
+const HistoryContext = createContext<HistoryLabels | undefined>(undefined);
+const RevisionContext = createContext<EditingRevision | undefined>(undefined);
 /** The model whose editing the nearest provider holds. */
 const EditingModelContext = createContext<string | undefined>(undefined);
 
@@ -601,44 +634,42 @@ export function EditingProvider({
   const lastAnswerAt = useCallback((group: string) => answered.current.get(group), []);
   const undo = useCallback(() => step('undo'), [step]);
   const redo = useCallback(() => step('redo'), [step]);
+  const current = useCallback(() => stack.getState(), [stack]);
 
-  const value = useMemo(
+  const actions = useMemo<EditingActions>(
     () => ({
-      state,
+      current,
       run,
       takeDropped,
       lastAnswerAt,
       undo,
       redo,
       settled,
-      revision,
-      stale: staleCounts,
       hold,
       notice: notify,
-      notices,
       dismiss,
       report,
     }),
-    [
-      state,
-      run,
-      takeDropped,
-      lastAnswerAt,
-      undo,
-      redo,
-      settled,
-      revision,
-      staleCounts,
-      hold,
-      notify,
-      notices,
-      dismiss,
-      report,
-    ],
+    [current, run, takeDropped, lastAnswerAt, undo, redo, settled, hold, notify, dismiss, report],
+  );
+  const status = useMemo<EditingStatus>(() => ({ state, notices }), [state, notices]);
+  const history = useMemo<HistoryLabels>(
+    () => ({ undo: state.undo, redo: state.redo }),
+    [state.undo, state.redo],
+  );
+  const reads = useMemo<EditingRevision>(
+    () => ({ revision, stale: staleCounts }),
+    [revision, staleCounts],
   );
   return (
     <EditingModelContext.Provider value={modelId}>
-      <EditingContext.Provider value={value}>{children}</EditingContext.Provider>
+      <ActionsContext.Provider value={actions}>
+        <RevisionContext.Provider value={reads}>
+          <HistoryContext.Provider value={history}>
+            <StatusContext.Provider value={status}>{children}</StatusContext.Provider>
+          </HistoryContext.Provider>
+        </RevisionContext.Provider>
+      </ActionsContext.Provider>
     </EditingModelContext.Provider>
   );
 }
@@ -667,12 +698,32 @@ export function EditingFor({
   );
 }
 
-export function useEditing(): Editing {
-  const editing = useContext(EditingContext);
-  if (editing === undefined) {
-    throw new Error('useEditing is used outside the editing of a model');
+/** A part of the editing of the open model, which a provider above must hold. */
+function part<T>(value: T | undefined, hook: string): T {
+  if (value === undefined) {
+    throw new Error(`${hook} is used outside the editing of a model`);
   }
-  return editing;
+  return value;
+}
+
+/** The functions of the editing, which never render what uses them. */
+export function useEditingActions(): EditingActions {
+  return part(useContext(ActionsContext), 'useEditingActions');
+}
+
+/** The revision and the stale reads, which change with the reads after the edits. */
+export function useEditingRevision(): EditingRevision {
+  return part(useContext(RevisionContext), 'useEditingRevision');
+}
+
+/** The labels of Undo and Redo, which change with the history and not with the busy flag. */
+export function useHistoryLabels(): HistoryLabels {
+  return part(useContext(HistoryContext), 'useHistoryLabels');
+}
+
+/** The stack's state, with its busy flag, and the notices, which change with every step. */
+export function useEditingStatus(): EditingStatus {
+  return part(useContext(StatusContext), 'useEditingStatus');
 }
 
 const NOT_TEXT_INPUTS: ReadonlySet<string> = new Set([
@@ -703,7 +754,7 @@ export function isTextField(target: EventTarget | null): boolean {
  * platform's Undo and Redo keys). Inside a text field the keys act on the text, as Archi's
  * property sections let them (TextControlGlobalActionDisablementListener).
  */
-export function useUndoKeys(editing: Pick<Editing, 'undo' | 'redo'>): void {
+export function useUndoKeys(editing: Pick<EditingActions, 'undo' | 'redo'>): void {
   const { undo, redo } = editing;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

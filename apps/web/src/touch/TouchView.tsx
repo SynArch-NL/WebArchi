@@ -55,7 +55,7 @@ import { useTranslation } from 'react-i18next';
 import { metamodelQuery, readView, treeQuery } from '../api/queries.ts';
 import { DeleteDialog } from '../editing/DeleteDialog.tsx';
 import type { DeleteQuestion } from '../editing/deletes.ts';
-import { isTextField, useEditing } from '../editing/EditingContext.tsx';
+import { isTextField, useEditingActions } from '../editing/EditingContext.tsx';
 import { ClassIcon } from '../icons.tsx';
 import { openFindReplace } from '../model/findReplace.ts';
 import { LEVEL_ICONS, type IssueLevel } from '../model/validation.ts';
@@ -207,7 +207,7 @@ export function TouchView({
   onGenerateView?: (elements: readonly GenerateElement[]) => void;
 }) {
   const { t } = useTranslation();
-  const editing = useEditing();
+  const editing = useEditingActions();
   const queries = useQueryClient();
   const compact = useCompact();
   const read = useViewScene(modelId, viewId);

@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import styles from '../dialog/ConfirmDialog.module.css';
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 
 /** An element that a view is generated for, with what the dialog shows of it. */
 export interface GenerateElement {
@@ -163,7 +163,7 @@ export function useGenerateView(input: GenerateViewInput): {
 } {
   const { t } = useTranslation();
   const { openView } = input;
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   const [asking, setAsking] = useState<readonly GenerateElement[] | undefined>(undefined);
   const start = useCallback((selection: readonly GenerateElement[]) => {
     const elements = generatableElements(selection);

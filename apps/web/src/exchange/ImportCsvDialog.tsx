@@ -10,14 +10,14 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import { OperationFailure } from '../editing/operations.ts';
 import { csvFileKind } from './csv.ts';
 import styles from './ExchangeDialogs.module.css';
 
 export function ImportCsvDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
-  const editing = useEditing();
+  const editing = useEditingActions();
   const [files, setFiles] = useState<readonly File[]>([]);
   const [importing, setImporting] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);

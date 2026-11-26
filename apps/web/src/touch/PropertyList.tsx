@@ -31,7 +31,7 @@ import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
 import { propertyKeysQuery, propertyValuesQuery } from '../api/queries.ts';
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import { useDraft } from '../model/draft.ts';
 import { useOwners } from '../model/owners.ts';
 import type { SelectedObject } from '../model/selected.ts';
@@ -80,7 +80,7 @@ interface RowAt {
 /** The rows of one owner: the touch shell's sheet shows one object. */
 function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canEdit: boolean }) {
   const { t } = useTranslation();
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   const owners = [owner];
   const rows = propertyRows(owners);
   const keysList = useId();

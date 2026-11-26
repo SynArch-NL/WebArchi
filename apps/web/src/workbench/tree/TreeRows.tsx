@@ -66,7 +66,7 @@ import { selectionOf } from './items.ts';
 import styles from './ModelTree.module.css';
 import { refusedTreeAction, type NewId, type TreeActionId } from '../../model/treeActions.ts';
 import { menuProfiles, treeMenu, type MenuItemState, type MenuProfile } from './treeMenu.ts';
-import { useEditing } from '../../editing/EditingContext.tsx';
+import { useEditingActions } from '../../editing/EditingContext.tsx';
 
 export const ROW_HEIGHT = 22;
 const INDENT = 16;
@@ -433,7 +433,7 @@ export function TreeRows({
   const { t } = useTranslation();
   const { modelId, activeView, showPanel, canEdit, isOwner, reveal, openView, closeViews } =
     useWorkbench();
-  const { notice } = useEditing();
+  const { notice } = useEditingActions();
   const client = useQueryClient();
   const model = useModel(modelId);
   const profiles: readonly MenuProfile[] = menuProfiles(modelId, model.data?.profiles);

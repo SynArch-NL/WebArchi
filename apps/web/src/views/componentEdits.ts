@@ -18,7 +18,7 @@ import {
 import type { TFunction } from 'i18next';
 import { useCallback, useMemo, useRef } from 'react';
 
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 
 type Fields = Readonly<Record<string, unknown>>;
 
@@ -100,7 +100,7 @@ export function useFormatEdit(selection: FormatSelection): (
   /** Operations that come first in the same edit, such as the addImage of a new image. */
   first?: readonly SingleOperation[],
 ) => void {
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   return useCallback(
     (
       label: string,

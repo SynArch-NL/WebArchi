@@ -60,7 +60,7 @@ import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import { imageEdit, type ImageChoice } from '../editing/imageChoice.ts';
 import {
   useFormatDraft,
@@ -697,7 +697,7 @@ export function useImageEdit(
   modelId: string,
 ): (choice: ImageChoice | null) => void {
   const { t } = useTranslation();
-  const { report } = useEditing();
+  const { report } = useEditingActions();
   const edit = useFormatEdit(selection);
   return (choice) => {
     if (choice === null) {

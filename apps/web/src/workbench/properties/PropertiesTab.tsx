@@ -43,7 +43,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { propertyKeysQuery, propertyValuesQuery } from '../../api/queries.ts';
-import { useEditing } from '../../editing/EditingContext.tsx';
+import { useEditingActions } from '../../editing/EditingContext.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { openPropertiesManager } from '../../model/managers.ts';
 import { useOwners } from '../../model/owners.ts';
@@ -86,7 +86,7 @@ export function PropertiesTab() {
 function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   const { t } = useTranslation();
   const { modelId } = useWorkbench();
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   const rows = propertyRows(owners);
   const [only] = owners;
   const single = owners.length === 1 ? only : undefined;

@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { modelQuery } from '../api/queries.ts';
-import { useEditing, useUndoKeys } from '../editing/EditingContext.tsx';
+import { useEditingActions, useUndoKeys } from '../editing/EditingContext.tsx';
 import { Notices, UndoRedo } from '../editing/EditingControls.tsx';
 import { OpenModel } from '../model/OpenModel.tsx';
 import { hrefOf } from '../routing.ts';
@@ -324,7 +324,7 @@ function Handover({ shownView }: { shownView: () => string | undefined }) {
 
 /** Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) anywhere in the workbench, outside text fields. */
 function UndoKeys() {
-  useUndoKeys(useEditing());
+  useUndoKeys(useEditingActions());
   return null;
 }
 

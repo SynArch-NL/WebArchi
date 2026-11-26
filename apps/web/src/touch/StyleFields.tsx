@@ -19,7 +19,7 @@ import type { ViewContent } from '@webarchi/app-api-client';
 import { imageUrl } from '../api/queries.ts';
 import { FontDialog } from '../dialog/FontDialog.tsx';
 import { ImageGalleryDialog } from '../dialog/ImageGalleryDialog.tsx';
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions, useEditingRevision } from '../editing/EditingContext.tsx';
 import { expressionOf } from '../model/labelPreview.ts';
 import { formatSelection } from '../views/componentEdits.ts';
 import { figurePreview } from '../views/figurePreview.ts';
@@ -48,7 +48,7 @@ const plain = (text: string) => text.replace(/:$/, '');
  */
 function ColourField({ control, readOnly }: { control: ColourStyle; readOnly: boolean }) {
   const { t } = useTranslation();
-  const { revision } = useEditing();
+  const { revision } = useEditingRevision();
   const id = useId();
   const picker = useRef<HTMLInputElement>(null);
   const colour = control.value ?? control.shown;
@@ -363,7 +363,7 @@ export function StyleDetails({
   ids: readonly string[];
 }) {
   const { t } = useTranslation();
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   const selection = useMemo(() => formatSelection(content, ids), [content, ids]);
   const sections = styleSections(selection);
   const appearance = useAppearanceStyle(selection);

@@ -7,7 +7,7 @@ import { http, HttpResponse } from 'msw';
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { useEditing } from '../src/editing/EditingContext.tsx';
+import { useEditingActions } from '../src/editing/EditingContext.tsx';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import { TreePanel } from '../src/workbench/tree/TreePanel.tsx';
 import {
@@ -36,7 +36,7 @@ function SelectionProbe() {
 
 /** Makes an edit of the model, as a panel does; the app-api answers that it changed the model. */
 function EditProbe() {
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   return (
     <button
       type="button"

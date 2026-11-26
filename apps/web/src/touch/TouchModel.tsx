@@ -19,7 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { folderQuery, modelQuery, treeQuery, uncancelled, viewQuery } from '../api/queries.ts';
 import { FindReplaceDialog } from '../dialog/FindReplaceDialog.tsx';
 import { ManagerDialogs } from '../dialog/ManagerDialogs.tsx';
-import { useEditing, useUndoKeys } from '../editing/EditingContext.tsx';
+import { useEditingActions, useHistoryLabels, useUndoKeys } from '../editing/EditingContext.tsx';
 import { Notices } from '../editing/EditingControls.tsx';
 import type { Expected } from '../editing/operations.ts';
 import { AccessDialog } from '../access/AccessDialog.tsx';
@@ -144,7 +144,8 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       navigate({ screen: 'workbench', modelId, viewId: view.id });
     },
   });
-  const editing = useEditing();
+  const editing = useEditingActions();
+  const history = useHistoryLabels();
   const client = useQueryClient();
   // Ctrl+Z and Ctrl+Y (Cmd on a Mac), as in the classic shell.
   useUndoKeys(editing);
@@ -565,10 +566,10 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
                 {
                   id: 'redo',
                   label:
-                    editing.state.redo === undefined
+                    history.redo === undefined
                       ? t('editing.redo')
-                      : t('editing.redoLabel', { label: editing.state.redo }),
-                  disabled: editing.state.redo === undefined,
+                      : t('editing.redoLabel', { label: history.redo }),
+                  disabled: history.redo === undefined,
                 },
               ]
             : []),
