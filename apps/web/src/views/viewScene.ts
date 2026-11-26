@@ -17,9 +17,10 @@ import {
   type SceneView,
   type ViewInput,
 } from '@webarchi/notation';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 import { modelQuery, viewImagesQuery, viewQuery } from '../api/queries.ts';
+import { sceneKeeper } from './keepScene.ts';
 import { textMeasure } from './textMeasure.ts';
 
 /** A concept that a view shows, as its read model gives it. */
@@ -79,26 +80,30 @@ export function useViewScene(modelId: string, viewId: string) {
   // for them, so that a hidden connection does not show for a moment; without them, Archi's defaults.
   const arm = model.data?.arm ?? (model.isError ? DEFAULT_ARM_SETTINGS : undefined);
   const fillColours = model.data?.appearance.fillColours;
+  // What did not change keeps its objects, so that the engine leaves their nodes alone (D1).
+  const [keepScene] = useState(sceneKeeper);
   const scene = useMemo(
     () =>
       content.data === undefined || images === undefined || arm === undefined
         ? undefined
         : timed('webarchi:scene', () =>
-            buildScene(
-              content.data.view as unknown as ViewInput,
-              concepts as ReadonlyMap<string, SceneConcept>,
-              textMeasure(),
-              {
-                images,
-                views,
-                labels: new Map(Object.entries(content.data.labels)),
-                arm,
-                // A legend with the colour scheme User shows the model's colours.
-                ...(fillColours === undefined ? {} : { fillColours }),
-              },
+            keepScene(
+              buildScene(
+                content.data.view as unknown as ViewInput,
+                concepts as ReadonlyMap<string, SceneConcept>,
+                textMeasure(),
+                {
+                  images,
+                  views,
+                  labels: new Map(Object.entries(content.data.labels)),
+                  arm,
+                  // A legend with the colour scheme User shows the model's colours.
+                  ...(fillColours === undefined ? {} : { fillColours }),
+                },
+              ),
             ),
           ),
-    [content.data, concepts, images, views, arm, fillColours],
+    [content.data, concepts, images, views, arm, fillColours, keepScene],
   );
   return { content, model, concepts, views, scene };
 }

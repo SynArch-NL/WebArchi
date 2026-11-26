@@ -12,13 +12,16 @@
 // - by `Move To…` in its menu at a right click or a long press, which opens the folder chooser
 //   (`MoveTo.tsx`).
 // Show in Model (#200) opens it at the folder of the objects asked for, with their rows marked, as
-// the classic shell's Select in Model Tree selects them in the tree.
+// the classic shell's Select in Model Tree selects them in the tree. With a view open, a concept
+// that its viewpoint does not allow is grey, as in the classic tree (Archi's
+// TreeViewpointFilterProvider, `model/treeItems.ts`, #179).
 // An element, a relationship, or a view dragged out of the folder view, over what lies beside it,
 // goes where the open model says (`outside`, #194): into the view, or into a view generated for it;
 // the label under the finger says which.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TreeNode } from '@webarchi/app-api-client';
+import { getViewpoint } from '@webarchi/core';
 import { LONG_PRESS_MS, TAP_TOLERANCE } from '@webarchi/diagram';
 import {
   useEffect,
@@ -34,6 +37,7 @@ import { useTranslation } from 'react-i18next';
 import { folderQuery, treePathQuery, treeQuery, uncancelled, useModel } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
 import { menuProfiles } from '../model/profiles.ts';
+import { isOutsideViewpoint } from '../model/treeItems.ts';
 import { newEntries, type NewId } from '../model/treeActions.ts';
 import type { CreateIn } from '../model/treeCreate.ts';
 import { canGoInto, canMove, parentOf, useMove, type Placed } from '../model/treeMove.ts';
@@ -89,6 +93,7 @@ export function Browse({
   outside,
   panel,
   reveal,
+  viewpoint,
 }: {
   modelId: string;
   canEdit: boolean;
@@ -104,9 +109,15 @@ export function Browse({
   panel?: RefObject<Element | null> | undefined;
   /** Objects to show at their folder, the first's, with their rows marked (Show in Model). */
   reveal?: readonly string[] | undefined;
+  /** The viewpoint of the open view, outside which concepts are grey. */
+  viewpoint?: string | undefined;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const shownViewpoint = useMemo(
+    () => (viewpoint === undefined ? undefined : getViewpoint(viewpoint)),
+    [viewpoint],
+  );
   /** The folders opened, from a top-level folder down. */
   const [path, setPath] = useState<readonly TreeNode[]>([]);
   /** The rows that Show in Model marks, and whether the first came into sight. */
@@ -454,6 +465,9 @@ export function Browse({
                 className={cls(
                   'row',
                   item.usedInViews === false ? 'unused' : undefined,
+                  shownViewpoint !== undefined && isOutsideViewpoint(item, shownViewpoint)
+                    ? 'outside'
+                    : undefined,
                   marked.has(item.id) ? 'marked' : undefined,
                 )}
                 aria-current={marked.has(item.id) ? 'true' : undefined}

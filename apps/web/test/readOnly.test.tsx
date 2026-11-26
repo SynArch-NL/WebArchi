@@ -14,7 +14,7 @@ import { takeLostAccess } from '../src/model/lostAccess.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { refused } from './mocks/handlers.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { renderWithProviders, server, useClassicShell, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 useLayoutHeight(4000);
@@ -22,6 +22,8 @@ useFixtureServer();
 beforeEach(() => {
   window.localStorage.clear();
 });
+// After the clear above: the classic shell's screens.
+useClassicShell();
 afterEach(() => {
   cleanup();
   window.location.hash = '';

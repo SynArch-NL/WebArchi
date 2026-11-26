@@ -277,6 +277,11 @@ const isOperation = (resource: Resource) => resource.url.endsWith('/operations')
  */
 const shownAfter = (data: Collected, read: Resource) =>
   data.redraws.find((at) => at >= read.end) ?? read.end;
+/** From a read's answer to the first change of the view's SVG after it, if there was one. */
+const drawnAfter = (data: Collected, read: Resource | undefined) => {
+  const drawn = read === undefined ? undefined : data.redraws.find((at) => at >= read.end);
+  return read === undefined || drawn === undefined ? undefined : round(drawn - read.end);
+};
 const isViewRead = (resource: Resource) => /\/views\/[^/]+$/.test(resource.url);
 
 /** The shape of a request's path, without the IDs. */
@@ -642,6 +647,9 @@ test('S5: the view of 500 objects: one drag, and the cost of a pointer move', as
       viewWire: view?.transfer,
       viewArrivedAfterUp: view === undefined ? undefined : round(view.end - up),
       viewShownAfterUp: view === undefined ? undefined : round(shownAfter(data, view) - up),
+      // From the read's answer to the change of the view's SVG: the scene and its update (D1);
+      // nothing when the read changed nothing that shows.
+      drawnAfterReadMs: drawnAfter(data, view),
       settledAfterUp: round(Math.max(...data.resources.map((each) => each.end)) - up),
       sceneMs: round(sceneMs),
     });
@@ -654,6 +662,8 @@ test('S5: the view of 500 objects: one drag, and the cost of a pointer move', as
       viewReadMs: median(later.map((run) => run.viewReadMs ?? Number.NaN)),
       viewArrivedAfterUp: median(later.map((run) => run.viewArrivedAfterUp ?? Number.NaN)),
       viewShownAfterUp: median(later.map((run) => run.viewShownAfterUp ?? Number.NaN)),
+      drawnAfterReadMs: median(later.map((run) => run.drawnAfterReadMs ?? Number.NaN)),
+      sceneMs: median(later.map((run) => run.sceneMs)),
       settledAfterUp: median(later.map((run) => run.settledAfterUp)),
     },
     runs,

@@ -192,6 +192,63 @@ The touch shell is complete when every row has its place (the user's requirement
 | Keyboard | The classic shell's shortcuts | The same, where the function exists, with each function's issue | T2 to T10 |
 | Theme | Light and dark from the system | The same | T2 |
 
+**The check of T11** ([#179](https://github.com/SynArch-NL/WebArchi/issues/179)). Each row above has a GUI flow in the touch projects (`tests/gui/specs/touch-shell*.spec.ts`), named here without its folder. Where a function of a row has no flow of its own, the reason is given: the touch shell's unit test that covers it (`apps/web/test/`), or the shared code that a classic flow covers.
+
+| Row | Checked by |
+| --- | --- |
+| Sign-in | `touch-shell-account`: the password, the mailed code that verifies the address, and the forced change. Single sign-on, the messages on return, and an ended session that keeps the route are the same screen and code in both shells, covered by `sso.spec.ts` and `session.spec.ts`. |
+| Account | `touch-shell-account`: the user's name, Users…, Change Password…, and Sign Out. The rest of the entries by `touchAccount.test.tsx`. |
+| Library: the list, Open | `touch-shell`, `touch-shell-library` |
+| Library: new, templates, import, export, delete, access | `touch-shell-library`, and Access… in `touch-shell-account`. Give Myself Access, the import's report, and the notices after losing a model by `touchAccount.test.tsx`, `touchLibrary.test.tsx`, and `touchShell.test.tsx`: a model without a grant and a lost grant need a second user's session. |
+| Library: the system status | `touch-shell-library` |
+| Workbench: undo, redo, "Saving…", messages | `touch-shell-edits` (undo and redo). "Saving…" and the messages of a refused or conflicting edit come from the shared editing state, which `quick-edits.spec.ts` covers; a reader's message by `touchMenus.test.tsx` and `touchEdits.test.tsx`. |
+| Workbench: the docked panels | None: the touch shell has sheets and menus instead (section 2.1). |
+| Workbench: several views | `touch-shell` (a view from the picker); the recent views by `touchShell.test.tsx`. |
+| Workbench: links, lost access, a reader | Every flow opens its view by its link. A lost grant and the reader's view by `touchShell.test.tsx` and the reader cases of the touch unit tests. |
+| Model tree: the folders and their marks | `touch-shell-model` (the folder view). The italics of a concept that no view shows come from the shared tree items (`tree.test.tsx`). The grey of a concept outside the open view's viewpoint, which the folder view lacked until this check, by `touchMenus.test.tsx`. |
+| Model tree: select, open a view, Link to Editor | `touch-shell`, `touch-shell-menus` (Show in Model). |
+| Model tree: the search | `touch-shell-model` (by documentation); the filters by `touchModel.test.tsx`. |
+| Model tree: New ▸ | `touch-shell-model` (a folder, an element), `touch-shell-views` (a view with its viewpoint). |
+| Model tree: move, delete, duplicate, rename | `touch-shell-model` (a drag onto a folder, Move To…, a rename), `touch-shell-views` (a view renamed and deleted). Duplicate by `touchModel.test.tsx` and `touchViews.test.tsx`. Expand and Collapse all: none, as the folder view shows one folder at a time. |
+| Model tree: into a view, with ARM | `touch-shell-model` (a drag out of the folder view), `touch-shell-edits` (the picker's elements of the model, and ARM). |
+| Model tree: the model's tools | `touch-shell-model` (Generate View For…), `touch-shell-tools`, `touch-shell-library`. |
+| Properties: the model | `touch-shell-tools` (a default colour); the ARM settings by `touchTools.test.tsx`. |
+| Properties: a folder | `touch-shell-model` (a rename in its sheet). |
+| Properties: a concept | `touch-shell-model` (its properties), `touch-shell` (read). The Markdown preview by `touchModel.test.tsx`. |
+| Properties: a view | `touch-shell-views` (its viewpoint); the rest by `touchViews.test.tsx`. |
+| Properties: a component's appearance | `touch-shell-style` (a fill colour); the other fields by `touchStyle.test.tsx`. |
+| Properties: the table of properties | `touch-shell-model` (new rows), `touch-shell-tools` (the Properties Manager); the rest of the table by `touchModel.test.tsx`. |
+| View editor: zoom | `touch-shell` (a pinch), `touch-shell-menus` (Zoom…), `touch.spec.ts` (the engine's pinch); `⤢` by `touch-shell`. The wheel is the engine's, which `frames.test.ts` of the engine covers. |
+| View editor: the palette | `touch-shell-edits`, `touch-shell-connect`, `touch-shell-views` (notes, groups, legends, references), `touch-shell-style` (Copy and Paste Style). A junction is the picker's last type, as the classic palette's (`newEntries.test.ts`). |
+| View editor: creating, renaming | `touch-shell-edits` |
+| View editor: selecting | `touch-shell` (a tap), `touch-shell-edits` (Select Several); Select All and the view's details by `touchEdits.test.tsx`. |
+| View editor: moving, resizing, nudging | `touch-shell-edits` (a move and a resize). The arrows nudge through the engine, as in the classic shell (`views.test.tsx`); a reader's arrows by `touchMenus.test.tsx`. |
+| View editor: renaming in place, opening a reference | `touch-shell-edits`, `touch-shell-views` |
+| View editor: relationships | `touch-shell-connect` |
+| View editor: bendpoints, reconnecting | `touch-shell-connect` (a bendpoint added, moved, and deleted); reconnecting an end by the engine's `touch.test.ts`. |
+| View editor: ARM when nesting | `touch-shell-edits` |
+| View editor: the clipboard | `touch-shell-style` (Copy and Paste); Paste Special and Copy As Image by `touchStyle.test.tsx`. |
+| View editor: the deletes, Invert | `touch-shell-edits` (Delete from View and from Model), `touch-shell-menus` (keeping the children), `touch-shell-connect` (Delete Bendpoints). Invert Connection Direction is the shared connection edit of `connections.spec.ts` in the connection's menu. |
+| View editor: Show in Model, Same Type, Generate View | `touch-shell-menus`; Select Objects of Same Type by `touchEdits.test.tsx`. |
+| View editor: arrangement and the grid | `touch-shell-style` (Align, Order, the grid, the router); Match and Default Size by `touchStyle.test.tsx`; Reset Image Aspect Ratio is the shared arrangement, which `formatting.spec.ts` covers. |
+| View editor: the image of a view | `touch-shell-views` |
+| View editor: the Outline | `touch-shell` (a pinch and a move of the view). |
+| Find/Replace | `touch-shell-tools`; in a view by `touchMenus.test.tsx` and `touchTools.test.tsx`. |
+| Generate View | `touch-shell-model`, `touch-shell-menus` |
+| Validator | `touch-shell-tools` |
+| Hints | `touch-shell-tools` |
+| Managers: properties | `touch-shell-tools` |
+| Managers: specializations | `touch-shell-tools` |
+| Images | `touch-shell-tools` (the gallery, with an image from a file). The gallery of `Style` is the same shared chooser, which `images.spec.ts` covers. |
+| Exchange: exports | `touch-shell-library` |
+| Exchange: imports | `touch-shell-library` |
+| Templates | `touch-shell-library` (Save As Template…, and a model from the template); the manager by `touchLibrary.test.tsx`. |
+| Access | `touch-shell-account` |
+| Administration | `touch-shell-account` (New User…, Edit…); the other actions by `touchAccount.test.tsx`. |
+| Live updates | The open model's event stream is the shared one above both shells (`OpenModel`), which `live-updates.spec.ts` covers; the stream kept at a switch by `touchShell.test.tsx`. |
+| Keyboard | The keys of each function in its unit tests: `touchEdits.test.tsx`, `touchStyle.test.tsx`, `touchMenus.test.tsx`, `touchTools.test.tsx`. |
+| Theme | The touch shell's styles take the web app's colour variables of the light and the dark scheme; the canvas of a view is white in both shells, as the drawing of a view is Archi's. |
+
 ### 2.8 Two shells in one web app (A1)
 
 - **The origin:** the touch shell is served by the web's nginx on the web's origin, as part of the same build. It shares the session cookie (`HttpOnly`, `SameSite=Strict`, [ADR-0016](adr/0016-end-user-authentication-and-https.md)), so one sign-in serves both shells, no script holds a token, and the app-api's check of `Origin` holds as it does. No DNS name, certificate, port, or proxy rule is added, and the app-api's CORS setting stays empty.
@@ -199,8 +256,8 @@ The touch shell is complete when every row has its place (the user's requirement
 - **The boundary:** rules of dependency-cruiser keep `src/touch/` from importing the classic shell's own screens (`workbench/`, `library/`, `admin/`) and the classic shell from importing `src/touch/`. The other folders, such as `api/`, `session/` with the sign-in and the forced password change, `dialog/`, `access/`, `exchange/`, and `templates/`, are shared, or are split into shared logic and each shell's own presentation by the issue that first needs them. Each shell loads lazily, so a browser downloads only the shell it shows; `dockview` and `headless-tree` stay with the classic shell.
 - **The routes are the same** for both shells, so a link to a model or a view opens in whichever shell the browser shows.
 - **A route that the touch shell does not have yet** opened in the classic shell, whichever shell the browser remembered, and the classic shell offered no switch on it: the administration until T10. Since T10 every route has both shells.
-- **The switch:** `⋯` → `Classic interface` in the touch shell, and `Touch interface` in the classic shell's user menu, which every screen of it has, the administration from T10 on. The switch keeps the route (the model and the view), the selection in the open view, the command stack of the open model (undo and redo), the read models already read, the event stream, and the session. For that, `EditingProvider` moves from the workbench to a provider per open model above both shells, and the selection is handed over on the switch. The classic shell's panel layout is kept per browser as it is now.
-- **The first choice:** the shell is remembered per browser. Until the iteration is complete, a browser starts in the classic shell, and the switch names the touch shell as a preview. From T11 on, a browser whose only pointer is coarse (`(pointer: coarse)` without `(any-pointer: fine)`) starts in the touch shell.
+- **The switch:** `⋯` → `Classic interface` in the touch shell, and `Modern UI` in the classic shell's user menu (decision 15), which every screen of it has, the administration from T10 on. The switch keeps the route (the model and the view), the selection in the open view, the command stack of the open model (undo and redo), the read models already read, the event stream, and the session. For that, `EditingProvider` moves from the workbench to a provider per open model above both shells, and the selection is handed over on the switch. The classic shell's panel layout is kept per browser as it is now.
+- **The first choice:** the shell is remembered per browser. Until T11, a browser started in the classic shell, and the switch named the touch shell as a preview; the plan had a browser whose only pointer is coarse start in the touch shell from T11 on. Since T11, the touch shell is named Modern UI in the interface (decision 15), and every browser that remembers no shell starts in it, whatever its pointer (decision 16). A switch to the classic shell is remembered from then on (`shells/shell.ts`).
 - **The sign-in** comes before either shell and stays one screen for both; T10 checks it on a phone.
 
 ### 2.9 Touch in the diagram engine
@@ -264,7 +321,7 @@ One issue per step, one pull request each, in the milestone "Iteration 23"; a pu
 | T8 | The model's tools | Find/Replace, the Validator with its count on the canvas, the hints as "About this type", the Properties Manager, the Specializations Manager, images, the model's properties with its appearance defaults and ARM settings | [#176](https://github.com/SynArch-NL/WebArchi/issues/176) |
 | T9 | Models, exchange, and templates | The library complete: new, from a template, delete, and the import report; the imports and exports of `.archimate`, the Exchange Format, and CSV, with their options and the status log; Save As Template and the template manager | [#177](https://github.com/SynArch-NL/WebArchi/issues/177) |
 | T10 | Access, the account, and the administration | Access… with the grants; the account (change the password, sign out, sign out everywhere); the administration of users, their identities and attempts, on its route in the touch shell with the switch offered there; the sign-in and the forced password change checked on a phone | [#178](https://github.com/SynArch-NL/WebArchi/issues/178) |
-| T11 | Complete, and the first choice on touch | Every row of section 2.7 checked, with a GUI flow or a reason; the coarse pointer chooses the touch shell first; the WebKit run; the measurement of section 2.13; the documents of section 7 | [#179](https://github.com/SynArch-NL/WebArchi/issues/179) |
+| T11 | Complete, and the first choice on touch | Every row of section 2.7 checked, with a GUI flow or a reason; the coarse pointer chooses the touch shell first (since decision 16: every browser that remembers no shell starts in Modern UI); the WebKit run; the measurement of section 2.13; the documents of section 7 | [#179](https://github.com/SynArch-NL/WebArchi/issues/179) |
 
 Results:
 
@@ -276,6 +333,7 @@ Results:
 - **T6** ([#174](https://github.com/SynArch-NL/WebArchi/issues/174)): the views' export, properties, and component edits shared by both shells (`views/exportView.ts`, `views/componentEdits.ts`, `model/propertyEdits.ts`), and on them the touch shell's `New View` with its viewpoint, a view's sheet in the view picker that renames, duplicates, and deletes it, the view's properties (name, documentation, viewpoint, connection router, properties) in its sheet and in the details sheet, notes, groups, legends, and references to the model's views in the picker, the own fields of a note, a group, a legend, a view reference, and a plain connection, a view reference that opens its view, and Export View As Image in the menu of the empty canvas (`commit-summary-iteration23-view-logic.md`, `commit-summary-iteration23-touch-views.md`).
 - **T9** ([#177](https://github.com/SynArch-NL/WebArchi/issues/177)): the library's imports, exports, and new models shared by both shells (`exchange/fileImport.ts`, `exchange/modelExports.ts`, `exchange/ImportReport.tsx`, `model/newModel.ts`), and on them the touch library's `+` (New Empty Model, New Model From Template… with the gallery and its manager, Import File… with the import report), a model's `⋯` (its exports, and Delete for an owner), and the system status below the list; the open model's `⋯` with Import Another Model…, Import CSV Data…, the exports, and Save As Template…; and a new model that opens at its first view with its name chosen in its sheet. The exchange and template dialogs are the shared ones of both shells (`commit-summary-iteration23-library-logic.md`, `commit-summary-iteration23-touch-library.md`).
 - **T10** ([#178](https://github.com/SynArch-NL/WebArchi/issues/178)): the account's entries and the administration's state and dialogs shared by both shells (`session/account.tsx`, `users/`), and on them the account in `⋯` on every touch screen under the user's name (the way of signing in, Users… for an admin, the password, Sign Out Everywhere, Sign Out); Access… in a model's `⋯` in the library and in the open model's `⋯`, and Give Myself Access; the administration of users on its route in the touch shell, with the users as rows, `+` for New User…, `⋯` for the tombstones and Clean Up Grants, a user's `⋯` with its actions, and the sign-in attempts; the classic shell's switch offered on the administration too; and the sign-in's fields and buttons at touch size on a coarse pointer (`commit-summary-iteration23-account-logic.md`, `commit-summary-iteration23-touch-account.md`).
+- **T11** ([#179](https://github.com/SynArch-NL/WebArchi/issues/179)), its first pull request: the check of every row of section 2.7, with the grey of a concept outside the open view's viewpoint added to the folder view; the touch shell named Modern UI in the interface, and the first shell of every browser that remembers none (decisions 15 and 16); the configuration of a WebKit run of the touch flows (`pnpm test:gui:webkit`), which waits for WebKit's libraries on the host and for a way of the flows' gestures in WebKit ([#206](https://github.com/SynArch-NL/WebArchi/issues/206)); and the documents of section 7 (`commit-summary-iteration23-touch-complete.md`). The measurement of section 2.13 follows after [#73](https://github.com/SynArch-NL/WebArchi/issues/73), and closes T11.
 
 ## 4. Order, dependencies, and what stays green
 
@@ -303,6 +361,8 @@ Results:
 | 12 | A long press of 500 ms within 10 px, a double tap within 300 ms and 30 px, targets of 44 px | the agent |
 | 13 | No new app-api contract is planned; an issue that needs one follows data-first | the agent |
 | 14 | A double tap or double click on an empty spot opens the picker at that spot, as the way to create an object directly: an object needs its type, and the picker chooses it and names the object by what was typed in one step | the agent, reading the user's requirement |
+| 15 | The touch shell is named "Modern UI" in the interface, also in the classic shell's switch to it; the code and the documents keep calling it the touch shell | the user, 2026-11-25 |
+| 16 | Modern UI is the first shell of every browser that remembers none, whatever its pointer; it replaces the first choice by a coarse pointer (section 2.8) | the user, 2026-11-25 |
 
 ## 6. Risks
 

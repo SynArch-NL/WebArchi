@@ -8,7 +8,7 @@
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { MUTATION_HEADERS, WEB_URL } from '../auth.ts';
+import { MUTATION_HEADERS, SIGNED_OUT, WEB_URL } from '../auth.ts';
 import { GUI_MAIL_DOMAIN, firstSignIn, firstSignInByApi } from '../mailpit.ts';
 
 async function userIdOf(request: APIRequestContext, email: string): Promise<string> {
@@ -79,7 +79,7 @@ test('manages a user from new to deleted, with the takeover of the model it owne
     const theirs = await playwright.request.newContext({
       baseURL: WEB_URL,
       ignoreHTTPSErrors: true,
-      storageState: { cookies: [], origins: [] },
+      storageState: SIGNED_OUT,
     });
     // The first sign-in verifies the address with the mailed code (ADR-0017).
     const token = await firstSignInByApi(theirs, email, password);
@@ -154,7 +154,7 @@ test('hides the administration from a user and refuses the route', async ({ requ
   const context = await browser.newContext({
     baseURL: WEB_URL,
     ignoreHTTPSErrors: true,
-    storageState: { cookies: [], origins: [] },
+    storageState: SIGNED_OUT,
   });
   try {
     const theirs = await context.newPage();
