@@ -10,6 +10,7 @@ import {
   type Scene,
   type SceneConcept,
   type ViewNode,
+  type ViewInput,
 } from '@webarchi/notation';
 
 import {
@@ -28,6 +29,8 @@ import {
   type Selection,
   type Viewport,
 } from '../src/index.ts';
+import { createSvgElement } from '../src/dom.ts';
+import { patchSvgElement } from '../src/svgPatch.ts';
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 
@@ -49,39 +52,36 @@ function element(
 }
 
 // In happy-dom the diagram lies at (0, 0) and is not zoomed, so client and model points agree.
-const scene = buildScene(
-  {
-    id: 'v',
-    children: [
-      element('a', 'actor', at(0, 0, 300, 200), {
-        children: [element('r', 'role', at(20, 40, 120, 55))],
-        sourceConnections: [
-          {
-            eClass: 'DiagramModelArchimateConnection',
-            id: 'c1',
-            source: 'a',
-            target: 'r2',
-            archimateRelationship: 'assigned',
-          },
-        ],
-      }),
-      element('r2', 'role', at(500, 40, 120, 55)),
-      element('s', 'service', at(500, 300, 120, 55), {
-        sourceConnections: [
-          {
-            eClass: 'DiagramModelArchimateConnection',
-            id: 'c2',
-            source: 's',
-            target: 'r2',
-            archimateRelationship: 'serves',
-          },
-        ],
-      }),
-    ],
-  },
-  CONCEPTS,
-  APPROXIMATE_MEASURE,
-);
+const VIEW: ViewInput = {
+  id: 'v',
+  children: [
+    element('a', 'actor', at(0, 0, 300, 200), {
+      children: [element('r', 'role', at(20, 40, 120, 55))],
+      sourceConnections: [
+        {
+          eClass: 'DiagramModelArchimateConnection',
+          id: 'c1',
+          source: 'a',
+          target: 'r2',
+          archimateRelationship: 'assigned',
+        },
+      ],
+    }),
+    element('r2', 'role', at(500, 40, 120, 55)),
+    element('s', 'service', at(500, 300, 120, 55), {
+      sourceConnections: [
+        {
+          eClass: 'DiagramModelArchimateConnection',
+          id: 'c2',
+          source: 's',
+          target: 'r2',
+          archimateRelationship: 'serves',
+        },
+      ],
+    }),
+  ],
+};
+const scene = buildScene(VIEW, CONCEPTS, APPROXIMATE_MEASURE);
 
 let mounted: Diagram | undefined;
 // A frame comes at once here, so that every pointer move is handled as it is sent; the moves taken
@@ -175,6 +175,116 @@ describe('the DOM of the own engine', () => {
     expect(after[1]?.innerHTML).toContain('#ff0000');
     expect(after[0]).toBe(before[0]);
     expect(after[2]).toBe(before[2]);
+  });
+
+  it('updates a connection whose route changed in its own node (performance plan, D2)', () => {
+    const { diagram, connections } = mount(scene);
+    const [first, second] = [...(connections?.children ?? [])];
+    const routes = [first, second].map((node) =>
+      node?.querySelector('polyline')?.getAttribute('points'),
+    );
+    // Both connections end at r2, so both routes change.
+    diagram.update(moveObject(scene, 'r2', 0, 60));
+    const [firstAfter, secondAfter] = [...(connections?.children ?? [])];
+    // The same nodes, with the new routes.
+    expect(firstAfter).toBe(first);
+    expect(secondAfter).toBe(second);
+    expect(firstAfter?.getAttribute('data-id')).toBe('c1');
+    expect(firstAfter?.querySelector('polyline')?.getAttribute('points')).not.toBe(routes[0]);
+    expect(secondAfter?.querySelector('polyline')?.getAttribute('points')).not.toBe(routes[1]);
+  });
+
+  it('patches a node of the same shape, keeps its own attributes, and leaves another shape alone', () => {
+    const node = createSvgElement(document, {
+      tag: 'g',
+      attributes: { stroke: '#000000', 'stroke-width': 1 },
+      children: [
+        { tag: 'polyline', attributes: { points: '0,0 10,10', 'stroke-dasharray': '4 2' } },
+        { tag: 'text', attributes: { x: 1 }, text: 'old' },
+      ],
+    });
+    node.setAttribute('data-id', 'c');
+    const [line, text] = [...node.children];
+    expect(
+      patchSvgElement(
+        node,
+        {
+          tag: 'g',
+          attributes: { stroke: '#ff0000', 'stroke-width': 1 },
+          children: [
+            { tag: 'polyline', attributes: { points: '0,0 20,20' } },
+            { tag: 'text', attributes: { x: 2 }, text: 'new' },
+          ],
+        },
+        new Set(['data-id']),
+      ),
+    ).toBe(true);
+    expect([...node.children]).toEqual([line, text]);
+    expect(node.getAttribute('stroke')).toBe('#ff0000');
+    expect(node.getAttribute('data-id')).toBe('c');
+    expect(line?.getAttribute('points')).toBe('0,0 20,20');
+    expect(line?.hasAttribute('stroke-dasharray')).toBe(false);
+    expect(text?.textContent).toBe('new');
+    // A text that the drawing no longer has is another shape, as are other children.
+    if (text === undefined) throw new Error('The drawing has no text.');
+    expect(patchSvgElement(text, { tag: 'text', attributes: { x: 2 } })).toBe(false);
+    expect(text.textContent).toBe('new');
+    // Another shape: nothing changes.
+    expect(
+      patchSvgElement(node, { tag: 'g', attributes: { stroke: '#00ff00' }, children: [] }),
+    ).toBe(false);
+    expect(node.getAttribute('stroke')).toBe('#ff0000');
+    expect(node.children).toHaveLength(2);
+  });
+
+  it('moves a labelled connection in its own node, with the hole of its label and its text', () => {
+    const named = new Map([
+      ...CONCEPTS,
+      ['assigned', { type: 'AssignmentRelationship', name: 'assigned' }],
+    ]);
+    const labelled = buildScene(VIEW, named, APPROXIMATE_MEASURE);
+    const { diagram, connections } = mount(labelled);
+    const node = connections?.children[0];
+    const hole = node?.querySelector('clipPath path')?.getAttribute('d');
+    const clip = node?.querySelector('clipPath')?.getAttribute('id');
+    expect(node?.querySelector('text')?.textContent).toContain('assigned');
+    diagram.update(moveObject(labelled, 'r2', 0, 60));
+    expect(connections?.children[0]).toBe(node);
+    // The hole moved with the label, under the same clip path.
+    expect(node?.querySelector('clipPath path')?.getAttribute('d')).not.toBe(hole);
+    expect(node?.querySelector('clipPath')?.getAttribute('id')).toBe(clip);
+    // Another name of the relationship, as long, is written into the same text.
+    diagram.update(
+      buildScene(
+        VIEW,
+        new Map([...named, ['assigned', { type: 'AssignmentRelationship', name: 'assignee' }]]),
+        APPROXIMATE_MEASURE,
+      ),
+    );
+    expect(connections?.children[0]).toBe(node);
+    expect(node?.querySelector('text')?.textContent).toContain('assignee');
+  });
+
+  it('draws a connection anew when its drawing changes shape, and drops a hidden one', () => {
+    const { diagram, connections, ids } = mount(scene);
+    const before = connections?.children[0];
+    // A label adds parts to the drawing: a new node.
+    diagram.update(
+      buildScene(
+        VIEW,
+        new Map([...CONCEPTS, ['assigned', { type: 'AssignmentRelationship', name: 'assigned' }]]),
+        APPROXIMATE_MEASURE,
+      ),
+    );
+    expect(connections?.children[0]).not.toBe(before);
+    expect(ids(connections)).toEqual(['c1', 'c2']);
+    diagram.update({
+      ...scene,
+      connections: scene.connections.map((connection) =>
+        connection.id === 'c1' ? { ...connection, hidden: true } : connection,
+      ),
+    });
+    expect(ids(connections)).toEqual(['c2']);
   });
 
   it('keeps every node when connections are redrawn and one is added', () => {
