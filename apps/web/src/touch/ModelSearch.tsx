@@ -29,6 +29,7 @@ import { useTranslation } from 'react-i18next';
 
 import { propertyKeysQuery, searchQuery, useModel } from '../api/queries.ts';
 import { ClassIcon } from '../icons.tsx';
+import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
 import { Check } from './ObjectFields.tsx';
 
@@ -98,6 +99,7 @@ export function ModelSearch({
       }}
     >
       <Modal className={cls('picker')}>
+        <BackLayer />
         <Dialog className={cls('pickerDialog')}>
           {({ close }) => <SearchContent {...actions} close={close} />}
         </Dialog>

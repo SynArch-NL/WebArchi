@@ -10,6 +10,7 @@ import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../icons.tsx';
+import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
 import type { RelationshipOption } from './connectTargets.ts';
 
@@ -66,6 +67,7 @@ export function RelationshipChoice({
       }}
     >
       <Modal className={cls('choiceSheet')}>
+        <BackLayer />
         <Dialog className={cls('pickerDialog')}>
           <Heading slot="title" className={cls('pickerTitle')}>
             {t('touch.connect.title', { source, target })}
@@ -127,6 +129,7 @@ export function ExistingChoice({
       }}
     >
       <Modal className={cls('choiceSheet')}>
+        <BackLayer />
         <Dialog className={cls('pickerDialog')}>
           <Heading slot="title" className={cls('pickerTitle')}>
             {t('views.newConnection.title')}

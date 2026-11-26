@@ -1,7 +1,7 @@
 // The cell editor over a label, as both shells edit a name or a note's text in place (Archi's
 // LabelDirectEditManager and MultiLineTextDirectEditManager): a text area over the object's bounds
 // at the viewport's scale, with the focus and the text selected; Enter commits a name, Ctrl+Enter a
-// content, Escape cancels, a blur commits.
+// content, Escape cancels, a blur commits. In the touch shell, back cancels too (#220).
 
 import type { Viewport } from '@webarchi/diagram';
 import { toScreen } from '@webarchi/diagram';
@@ -10,6 +10,7 @@ import { fontPixels, parseFont } from '@webarchi/notation';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useBackLayer } from '../shells/backLayers.tsx';
 import styles from './LabelEditor.module.css';
 
 export function LabelEditor({
@@ -52,6 +53,9 @@ export function LabelEditor({
       onCancel();
     }
   };
+  useBackLayer(true, () => {
+    end(false);
+  });
   const topLeft = toScreen(viewport, { x: edit.bounds.x, y: edit.bounds.y });
   const { k } = viewport;
   const editorFont = parseFont(edit.font);

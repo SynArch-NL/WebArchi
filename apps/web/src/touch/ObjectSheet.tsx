@@ -22,6 +22,7 @@ import { conceptTitle } from '../model/titles.ts';
 import { canDelete, canDuplicate, useDelete, useDuplicate } from '../model/removeAndDuplicate.tsx';
 import { canMove } from '../model/treeMove.ts';
 import { useGenerateView } from '../views/generateView.tsx';
+import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
 import { ConceptDetails, FolderDetails, ModelDetails, type ModelObject } from './ObjectDetails.tsx';
 import { ViewDetails } from './ViewDetails.tsx';
@@ -85,6 +86,7 @@ export function ObjectSheet({
       }}
     >
       <Modal className={cls('picker')}>
+        <BackLayer />
         <Dialog className={cls('pickerDialog')}>
           {object === undefined ? null : (
             // The questions and Move To… belong to the object shown: another object, or the

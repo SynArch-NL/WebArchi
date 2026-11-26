@@ -15,6 +15,7 @@ import {
   useFindReplaceState,
   type FindParameters,
 } from '../model/findReplace.ts';
+import { useBackLayer } from '../shells/backLayers.tsx';
 import styles from './FindReplaceDialog.module.css';
 
 type Options = Omit<FindParameters, 'text' | 'replace'>;
@@ -57,6 +58,8 @@ function remember(history: string[], text: string) {
 export function FindReplaceDialog({ canEdit }: { canEdit: boolean }) {
   const { t } = useTranslation();
   const { open, owner } = useFindReplaceState();
+  // In the touch shell, back closes it as Escape does (#220).
+  useBackLayer(open, closeFindReplace);
   const [text, setText] = useState(findHistory[0] ?? '');
   const [replace, setReplace] = useState(replaceHistory[0] ?? '');
   const [options, setOptions] = useState(storedOptions);

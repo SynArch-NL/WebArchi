@@ -15,6 +15,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import { propertyKeyUsageQuery, useModel } from '../api/queries.ts';
 import dialogStyles from './ConfirmDialog.module.css';
 import { useEditing } from '../editing/EditingContext.tsx';
@@ -49,6 +50,7 @@ export function PropertiesManager({ modelId, onClose }: { modelId: string; onClo
   // The table starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...propertyKeyUsageQuery(modelId), refetchOnMount: 'always' });
   const dialog = useRef<HTMLDialogElement>(null);
+  useDialogBackLayer(dialog);
   const titleId = useId();
   const [rows, setRows] = useState<KeyRow[] | undefined>(undefined);
   const [deleted, setDeleted] = useState<readonly string[]>([]);

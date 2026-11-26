@@ -41,6 +41,10 @@ export function useFixtureServer(): void {
     server.listen({ onUnhandledFrame: 'error' });
   });
   afterEach(async () => {
+    // The next test starts with the history's state of a new page, before this test's screen goes:
+    // the test DOM keeps a state across changes of the hash, which a browser does not, and an entry
+    // of a layer of back (#220) would otherwise move the next test's page back.
+    window.history.replaceState(null, '');
     // A read still under way would otherwise reach the network once the server has closed.
     await Promise.all([...clients].map((client) => client.cancelQueries()));
     clients.forEach((client) => {

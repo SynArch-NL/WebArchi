@@ -42,6 +42,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon, IMAGE_ICON, MenuIcon } from '../icons.tsx';
+import { BackLayer } from './BackLayer.tsx';
 import { useModelSearch } from './modelSearch.ts';
 import {
   newEntries,
@@ -167,6 +168,7 @@ export function AddPicker(props: AddPickerProps) {
         className={cls('picker', place === undefined ? undefined : 'pickerAt')}
         {...(place === undefined ? {} : { style: place })}
       >
+        <BackLayer />
         <Dialog className={cls('pickerDialog')}>
           {({ close }) => <PickerContent {...props} close={close} />}
         </Dialog>
@@ -415,6 +417,7 @@ function PickerContent({
                   <span aria-hidden="true">⋯</span>
                 </Button>
                 <Popover className={cls('popover')} placement="bottom end">
+                  <BackLayer />
                   <Menu
                     className={cls('menu')}
                     aria-label={t('touch.add.options', { name: match.label })}

@@ -36,6 +36,7 @@ import { useDraft } from '../model/draft.ts';
 import { useOwners } from '../model/owners.ts';
 import type { SelectedObject } from '../model/selected.ts';
 import { openPropertiesManager } from '../model/managers.ts';
+import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
 import { Check } from './ObjectFields.tsx';
 import { PointMenu } from './PointMenu.tsx';
@@ -391,6 +392,7 @@ function AddKeys({
       }}
     >
       <Modal className={cls('picker')}>
+        <BackLayer />
         <Dialog className={cls('pickerDialog')}>
           <div className={cls('pickerHead')}>
             <Heading slot="title" className={cls('pickerTitle')}>

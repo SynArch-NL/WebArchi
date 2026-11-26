@@ -15,6 +15,7 @@
 import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import styles from '../dialog/ConfirmDialog.module.css';
 import own from './TemplateDialogs.module.css';
 import { thumbnailUrl, useTemplates } from './templatesApi.ts';
@@ -41,6 +42,7 @@ export function NewModelFromTemplateDialog({
 }: NewModelFromTemplateDialogProps) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
+  useDialogBackLayer(dialog);
   const file = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const templates = useTemplates();

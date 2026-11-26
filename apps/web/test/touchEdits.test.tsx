@@ -561,6 +561,73 @@ describe("the touch shell's edits", () => {
   });
 });
 
+describe('back in the touch shell (#220)', () => {
+  /** The browser's back, with its `popstate` once the move is made. */
+  async function back() {
+    await act(async () => {
+      window.history.back();
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+  }
+
+  /** The operations that the app-api is sent. */
+  function operations(): OperationRequest[] {
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        return HttpResponse.json({ dryRun: false, changed: true, valid: true, violations: [] });
+      }),
+    );
+    return sent;
+  }
+
+  const VIEW = `#/models/${MODEL}/views/${LAYERED}`;
+
+  it('cancels a rename and keeps the view, which the next back leaves', async () => {
+    withRole('editor');
+    const sent = operations();
+    window.location.hash = `#/models/${MODEL}`;
+    const svg = await showLayered();
+    rightClick(svg, onFigure(svg, 'Client'));
+    const menu = await screen.findByRole('menu', { name: 'Client' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Rename' }));
+    const editor = await screen.findByRole('textbox', { name: 'Label' });
+    fireEvent.change(editor, { target: { value: 'Customer' } });
+
+    await back();
+    expect(screen.queryByRole('textbox', { name: 'Label' })).toBeNull();
+    expect(window.location.hash).toBe(VIEW);
+    expect(sent).toEqual([]);
+
+    await back();
+    expect(window.location.hash).toBe(`#/models/${MODEL}`);
+    expect(sent).toEqual([]);
+  });
+
+  it("closes a menu, and a dialog's question without its answer", async () => {
+    withRole('editor');
+    const sent = operations();
+    const svg = await showLayered();
+    rightClick(svg, onFigure(svg, 'Client'));
+    await screen.findByRole('menu', { name: 'Client' });
+    await back();
+    expect(screen.queryByRole('menu', { name: 'Client' })).toBeNull();
+    expect(window.location.hash).toBe(VIEW);
+
+    rightClick(svg, onFigure(svg, 'Client'));
+    const menu = await screen.findByRole('menu', { name: 'Client' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Generate View For…' }));
+    await screen.findByRole('dialog', { name: /Generate View/ });
+    await back();
+    expect(screen.queryByRole('dialog', { name: /Generate View/ })).toBeNull();
+    expect(window.location.hash).toBe(VIEW);
+    expect(sent).toEqual([]);
+  });
+});
+
 describe('the label editor in place', () => {
   it("grows with the smallest font that the touch shell asks for, and keeps the figure's otherwise", () => {
     const edit = {

@@ -2,11 +2,13 @@
 // (ADR-0020), after Archi's PropertySectionTextControl: a new stored value replaces the text unless
 // it is being typed; so does a reading again after an edit that was not made (the editing's
 // `revision`). The text applies at the version that the field showed when the typing started, so
-// that a change by someone else read meanwhile conflicts rather than being overwritten.
+// that a change by someone else read meanwhile conflicts rather than being overwritten. In the touch
+// shell, back during a typing ends it without applying it (#220).
 
 import { useEffect, useRef, useState } from 'react';
 
 import { useEditing } from '../editing/EditingContext.tsx';
+import { useBackLayer } from '../shells/backLayers.tsx';
 
 /** A field's text being typed, and what applies it. */
 export interface Draft {
@@ -34,14 +36,23 @@ export function useDraft<Version>(
   const { revision } = useEditing();
   const [draft, setDraft] = useState(value);
   const typing = useRef(false);
+  /** Whether a typing is under way, which back ends. */
+  const [typed, setTyped] = useState(false);
   const typedAt = useRef(version);
   useEffect(() => {
     if (!typing.current) {
       setDraft(value);
     }
   }, [value, revision]);
+  const reset = () => {
+    typing.current = false;
+    setTyped(false);
+    setDraft(value);
+  };
+  useBackLayer(typed, reset);
   const commit = () => {
     typing.current = false;
+    setTyped(false);
     if (draft !== value) {
       onCommit?.(draft, typedAt.current);
     }
@@ -53,6 +64,7 @@ export function useDraft<Version>(
         typedAt.current = version;
       }
       typing.current = true;
+      setTyped(true);
       setDraft(text);
     },
     commit,
@@ -61,9 +73,6 @@ export function useDraft<Version>(
         commit();
       }
     },
-    reset: () => {
-      typing.current = false;
-      setDraft(value);
-    },
+    reset,
   };
 }

@@ -13,6 +13,7 @@ import { Dialog, Heading, Input, Modal, ModalOverlay, SearchField } from 'react-
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../icons.tsx';
+import { BackLayer } from './BackLayer.tsx';
 import { useModelSearch } from './modelSearch.ts';
 import { recentViews } from './recentViews.ts';
 import { cls } from './classes.ts';
@@ -34,9 +35,15 @@ export function ViewPicker({
   onChoose,
   onDetails,
   onNew,
+  overView,
 }: {
   modelId: string;
   open: boolean;
+  /**
+   * Whether the picker lies over a view, as a layer that back closes (#220). Without a view, it is
+   * the model's screen, the overview of its views, which back leaves as it leaves any screen.
+   */
+  overView: boolean;
   canEdit: boolean;
   onClose: () => void;
   onChoose: (viewId: string) => void;
@@ -102,6 +109,7 @@ export function ViewPicker({
       }}
     >
       <Modal className={cls('picker')}>
+        {overView ? <BackLayer /> : null}
         <Dialog className={cls('pickerDialog')}>
           {({ close }) => (
             <>

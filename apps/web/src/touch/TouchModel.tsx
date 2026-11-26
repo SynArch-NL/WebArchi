@@ -46,6 +46,7 @@ import { menuProfiles } from '../model/profiles.ts';
 import type { NewId } from '../model/treeActions.ts';
 import { useCreate, type CreateIn } from '../model/treeCreate.ts';
 import { hrefOf, navigate } from '../routing.ts';
+import { useBackLayer } from '../shells/backLayers.tsx';
 import { useGenerateView } from '../views/generateView.tsx';
 import { clearHandover, peekHandover, provideHandover } from '../shells/shell.ts';
 import { AddPicker } from './AddPicker.tsx';
@@ -119,13 +120,22 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
    */
   const [detailsOpen, setDetailsOpen] = useState(false);
   // Another view starts with the sheet folded, as it did when the view kept it. A request to add an
-  // element ends with its view, which alone takes it.
+  // element ends with its view, which alone takes it. The overview of the views is the screen of
+  // the model without a view (#220): a view that opens, as by forward or a link, closes it.
   useEffect(() => {
     setDetailsOpen(false);
     setAdding(undefined);
+    if (viewId !== undefined) {
+      setPicking(false);
+    }
   }, [viewId]);
   const expanded = useExpanded();
   const sheetShown = detailsOpen && viewId !== undefined && content.data !== undefined;
+  // The sheet that covers the bottom is a layer that back folds (#220); the panel beside the view
+  // on a wide screen is not.
+  useBackLayer(sheetShown && !expanded, () => {
+    setDetailsOpen(false);
+  });
   /** The stage beside the folder view, where its rows' handles drop what they drag (#194). */
   const stage = useRef<HTMLElement>(null);
   /** Generate View For… of an element dropped on the stage without a view; the new view opens. */
@@ -825,6 +835,7 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
       <ViewPicker
         modelId={modelId}
         open={picking}
+        overView={viewId !== undefined}
         canEdit={canEdit}
         onClose={() => {
           setPicking(false);

@@ -31,6 +31,7 @@ import {
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import { imageUrl, profilesQuery, useModel } from '../api/queries.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { ImageGalleryDialog } from './ImageGalleryDialog.tsx';
@@ -162,6 +163,7 @@ export function SpecializationsManager({
   // The working copy starts from a read made when the manager opens, not from an older one.
   const read = useQuery({ ...profilesQuery(modelId), refetchOnMount: 'always' });
   const dialog = useRef<HTMLDialogElement>(null);
+  useDialogBackLayer(dialog);
   const titleId = useId();
   const [rows, setRows] = useState<Row[] | undefined>(undefined);
   // The stored specializations of the read that the working copy starts from, for the deletes.

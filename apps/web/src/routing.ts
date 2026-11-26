@@ -5,6 +5,8 @@
 
 import { useEffect, useState } from 'react';
 
+import { layersOf } from './shells/backLayers.tsx';
+
 export type Route =
   | { readonly screen: 'library' }
   | { readonly screen: 'admin' }
@@ -49,6 +51,14 @@ export function useRoute(): Route {
   return route;
 }
 
+/**
+ * Opens a screen. From the entry of a layer of back (#220), such as a picker that chose the screen,
+ * the screen takes the place of that entry, so that back from it does not pass the layer's.
+ */
 export function navigate(route: Route): void {
-  window.location.hash = hrefOf(route);
+  if (layersOf(window.history.state, window.location.href) > 0) {
+    window.location.replace(hrefOf(route));
+  } else {
+    window.location.hash = hrefOf(route);
+  }
 }
