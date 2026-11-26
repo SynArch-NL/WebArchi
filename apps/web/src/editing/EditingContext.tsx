@@ -55,6 +55,7 @@ import { useTranslation } from 'react-i18next';
 import { followModel, sameChange } from '../api/modelEvents.ts';
 import {
   modelQuery,
+  newImageVersion,
   nextEventSequence,
   queryKeys,
   readAgain,
@@ -179,6 +180,9 @@ const viewOfGroup = (group: string | undefined): string | undefined =>
  * made in when every edit says so.
  */
 export function invalidateReads(client: QueryClient, modelId: string, stale: Stale): void {
+  if (stale.kinds.has('images')) {
+    newImageVersion(modelId);
+  }
   void readAgain(client, {
     predicate: ({ queryKey }) => {
       const kind = readKindOf(queryKey);

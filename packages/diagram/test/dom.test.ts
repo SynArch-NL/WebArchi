@@ -157,6 +157,26 @@ describe('the DOM of the own engine', () => {
     expect(connections?.children[1]).toBe(untouched);
   });
 
+  it('draws an object again when only its style changed, and keeps the node of an equal one', () => {
+    const { diagram, objects } = mount(scene);
+    const before = [...(objects?.children ?? [])];
+    // The same figure and label, as a read that keeps them gives them (performance plan, D1), with
+    // another font colour, which the label is drawn with.
+    diagram.update({
+      ...scene,
+      objects: scene.objects.map((object) =>
+        object.id === 'r'
+          ? { ...object, style: { ...object.style, fontColour: '#ff0000' } }
+          : object,
+      ),
+    });
+    const after = [...(objects?.children ?? [])];
+    expect(after[1]).not.toBe(before[1]);
+    expect(after[1]?.innerHTML).toContain('#ff0000');
+    expect(after[0]).toBe(before[0]);
+    expect(after[2]).toBe(before[2]);
+  });
+
   it('keeps every node when connections are redrawn and one is added', () => {
     // A regression: a redrawn node took the place of the node the update pointed at, so the
     // next insertion failed and nodes went missing.
