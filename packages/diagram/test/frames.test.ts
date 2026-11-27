@@ -7,12 +7,19 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { APPROXIMATE_MEASURE, buildScene, type Scene, type ViewNode } from '@webarchi/notation';
+import {
+  APPROXIMATE_MEASURE,
+  buildScene,
+  moveObject,
+  type Scene,
+  type ViewNode,
+} from '@webarchi/notation';
 
 import {
   DEFAULT_GRID,
   LONG_PRESS_MS,
   MOVES_MEASURE,
+  UPDATE_MEASURE,
   mountDiagram,
   type ConnectionDrawn,
   type ConnectRules,
@@ -412,5 +419,28 @@ describe('the handles of the selection (E5)', () => {
     // r2 is no longer the primary selection: its handles are drawn light.
     expect(selection?.firstElementChild).not.toBe(border);
     expect(selection?.querySelectorAll('[data-handle="secondary"]')).toHaveLength(8);
+  });
+});
+
+describe('the update of a scene (performance plan D6)', () => {
+  it('times the update of a scene taken into use, keeping the latest', () => {
+    const { diagram } = mount();
+    performance.clearMeasures(UPDATE_MEASURE);
+    diagram.update(moveObject(diagram.scene(), 'r2', 12, 0));
+    diagram.update(moveObject(diagram.scene(), 'r2', 12, 0));
+    expect(performance.getEntriesByName(UPDATE_MEASURE)).toHaveLength(1);
+    expect(boundsOf(diagram, 'r2')).toEqual(at(524, 40, 120, 55));
+  });
+
+  it('times a scene held during a drag when the drag ends and takes it', () => {
+    const { diagram } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    performance.clearMeasures(UPDATE_MEASURE);
+    // A press without a move: the scene from outside waits for the gesture's end.
+    diagram.update(moveObject(diagram.scene(), 's', 0, 12));
+    expect(performance.getEntriesByName(UPDATE_MEASURE)).toHaveLength(0);
+    fire(diagram, 'pointerup', 560, 60);
+    expect(performance.getEntriesByName(UPDATE_MEASURE)).toHaveLength(1);
   });
 });

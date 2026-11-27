@@ -35,10 +35,23 @@ export function timed<T>(name: string, step: () => T): T {
   try {
     return step();
   } finally {
-    performance.clearMeasures(name);
-    performance.measure(name, { start, end: performance.now() });
+    measuredSince(name, start);
   }
 }
+
+/** Times what ran from `start` until now as `name`, keeping only the latest timing of it. */
+export function measuredSince(name: string, start: number): void {
+  performance.clearMeasures(name);
+  performance.measure(name, { start, end: performance.now() });
+}
+
+/**
+ * The timings of an edit of a view in the browser's performance timeline (performance plan D6), for
+ * `pnpm measure:drag`: from its hand-over to its answer, and from its hand-over to the first read of
+ * the view shown after that answer, which holds the edit. The latest of each is kept.
+ */
+export const EDIT_ANSWER_MEASURE = 'webarchi:edit-answer';
+export const EDIT_SHOWN_MEASURE = 'webarchi:edit-shown';
 
 const NO_IMAGES: ReadonlyMap<string, SceneImage> = new Map();
 

@@ -412,6 +412,12 @@ interface Slopped {
  * timeline, which the measurement of a drag reads (`pnpm measure:drag`); the last one is kept.
  */
 export const MOVES_MEASURE = 'webarchi:moves';
+/**
+ * The name of the engine's update when it takes a scene into use, after a read or a gesture, in the
+ * browser's performance timeline (performance plan D6): the drawing of what changed, its feedback,
+ * and its selection. The last one is kept, for `pnpm measure:drag`.
+ */
+export const UPDATE_MEASURE = 'webarchi:update';
 /** How far the grid reaches, in model units: beyond any view. */
 const GRID_REACH = 100_000;
 
@@ -1170,6 +1176,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * and the owner hears of both.
    */
   const takeScene = (nextScene: Scene) => {
+    const start = performance.now();
     // Drawing a connection and moving its end go on over the new scene, from where their source
     // or their connection is now; they end, without a change, once it is gone.
     if (connect !== undefined) {
@@ -1208,6 +1215,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     render();
     showFeedback();
     changeSelection(keptSelection(scene, selected));
+    performance.clearMeasures(UPDATE_MEASURE);
+    performance.measure(UPDATE_MEASURE, { start, end: performance.now() });
     options.onSceneShown?.(scene);
   };
   /**

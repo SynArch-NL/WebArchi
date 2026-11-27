@@ -96,7 +96,12 @@ import {
 import { prepareDelete, runDelete, type DeleteQuestion } from '../editing/deletes.ts';
 import { invalidateModel, type EditingActions } from '../editing/EditingContext.tsx';
 import { OperationFailure } from '../editing/operations.ts';
-import type { ViewScene } from './viewScene.ts';
+import {
+  EDIT_ANSWER_MEASURE,
+  EDIT_SHOWN_MEASURE,
+  measuredSince,
+  type ViewScene,
+} from './viewScene.ts';
 
 /** The bounds of a diagram object relative to its container, as the model stores them. */
 function relativeTo(
@@ -427,6 +432,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       return Promise.resolve(undefined);
     }
     handOver(guard);
+    const handedOver = performance.now();
     return editing
       .run(
         label,
@@ -473,6 +479,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       )
       .then((result) => {
         endGuard(guard, result === undefined ? 'dropped' : result.changed ? 'stored' : 'unchanged');
+        if (result?.changed === true) {
+          measuredSince(EDIT_ANSWER_MEASURE, handedOver);
+          answeredEdit.current = handedOver;
+        }
         return result;
       });
   };
@@ -574,6 +584,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const readScene = useRef<Scene | undefined>(undefined);
   /** The versions of every scene read, by the scene (ADR-0014). */
   const versionsOfScene = useRef(new WeakMap<Scene, Readonly<Record<string, string>>>());
+  /** The hand-over of the last edit that was answered, until a read of the view shows it (D6). */
+  const answeredEdit = useRef<number | undefined>(undefined);
   /**
    * The read that the engine shows and its versions: what an edit of the view expects. A read
    * that came during a gesture waits for its end in the engine; until it is shown, the gesture's
@@ -1317,6 +1329,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     if (versions !== undefined) {
       shownRead.current = taken;
       shownVersions.current = versions;
+      // A read shown after an edit's answer began after it (`readArrived`), so it holds the edit.
+      if (answeredEdit.current !== undefined) {
+        measuredSince(EDIT_SHOWN_MEASURE, answeredEdit.current);
+        answeredEdit.current = undefined;
+      }
     }
     selectCreated(taken);
   };

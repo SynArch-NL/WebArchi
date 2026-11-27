@@ -14,6 +14,7 @@ import {
   viewImagesQuery,
 } from '../src/api/queries.ts';
 import { clearCopy, heldCopy } from '../src/views/clipboard.ts';
+import { EDIT_ANSWER_MEASURE, EDIT_SHOWN_MEASURE } from '../src/views/viewScene.ts';
 import { imageFileName } from '../src/views/exportView.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import { invalidateReads } from '../src/editing/EditingContext.tsx';
@@ -775,6 +776,38 @@ describe('moving and resizing in a view', { timeout: 30_000 }, () => {
     });
     // The figure stays where the drag left it until the view is read again.
     expect(heading()).toBe('Client (Business Actor)');
+  });
+
+  it('times a drag from its hand-over to its answer, and to the read of the view that shows it (D6)', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const client = componentShowing('1337');
+    operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [{ target: { kind: 'component', id: client.id }, version: 'moved' }],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: 'setBounds' },
+    }));
+    performance.clearMeasures(EDIT_ANSWER_MEASURE);
+    performance.clearMeasures(EDIT_SHOWN_MEASURE);
+    dragFigure('Client', 30, 10);
+    await waitFor(() => {
+      expect(performance.getEntriesByName(EDIT_ANSWER_MEASURE)).toHaveLength(1);
+    });
+    // The edit marks the reads stale; the view's read after the answer shows the edit.
+    await waitFor(() => {
+      expect(performance.getEntriesByName(EDIT_SHOWN_MEASURE)).toHaveLength(1);
+    });
+    const [answered] = performance.getEntriesByName(EDIT_ANSWER_MEASURE);
+    const [shown] = performance.getEntriesByName(EDIT_SHOWN_MEASURE);
+    expect(shown?.startTime).toBe(answered?.startTime);
+    expect(shown?.duration).toBeGreaterThanOrEqual(answered?.duration ?? Number.POSITIVE_INFINITY);
   });
 
   it('moves the selection with the arrow keys as one change once they rest', async () => {
