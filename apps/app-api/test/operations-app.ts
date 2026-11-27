@@ -208,6 +208,7 @@ export async function operationsApp(
           };
           const authentication = createAuthentication({
             store: accessStore,
+            writes: accessData,
             keys,
             cookie: { name: cookieName, secure: cookieSecure },
             methods,

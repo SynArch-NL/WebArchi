@@ -151,6 +151,7 @@ const signInMethods = {
 };
 const authentication = createAuthentication({
   store: accessStore,
+  writes: accessData,
   keys: sessionKeys,
   cookie: { name: config.sessionCookieName, secure: config.sessionCookieSecure },
   methods: signInMethods,
