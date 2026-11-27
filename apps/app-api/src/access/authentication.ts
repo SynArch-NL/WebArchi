@@ -18,6 +18,7 @@ import {
   type SessionClaims,
   type SessionKeys,
 } from './session-token.ts';
+import type { AccessData } from './access-data.ts';
 import type { AccessStore, User } from './store.ts';
 
 /** How long a user record serves requests before it is read again. */
@@ -45,6 +46,11 @@ declare module 'fastify' {
 
 export interface AuthenticationOptions {
   readonly store: Pick<AccessStore, 'userById' | 'credentialOf'>;
+  /**
+   * The writes of users and grants: after one that failed, which HealthyData may still commit, no
+   * user is kept until its time limit has passed (#256).
+   */
+  readonly writes: Pick<AccessData, 'onFailedWrite'>;
   readonly keys: SessionKeys;
   readonly cookie: CookieSettings;
   /**
@@ -102,6 +108,13 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
    * the lookup that is still here when it answers is kept: `forget` takes the user's out.
    */
   const underWay = new Map<string, Promise<CachedUser>>();
+  /** A lookup asked for before this second keeps nothing: a failed write may still be committed. */
+  let heldUntil = Number.NEGATIVE_INFINITY;
+  options.writes.onFailedWrite((holdMs) => {
+    cache.clear();
+    underWay.clear();
+    heldUntil = Math.max(heldUntil, now() + Math.ceil(holdMs / 1000));
+  });
 
   /** The user and its credential, read from the store; the entry is kept until `until`. */
   async function lookUp(userId: string, until: number): Promise<CachedUser> {
@@ -124,7 +137,8 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
   /**
    * The user, kept for USER_CACHE_SECONDS from when it was asked for, and looked up once for
    * requests that arrive together (performance plan F2, #246). A lookup under way when the
-   * instance's own write forgets the user keeps nothing.
+   * instance's own write forgets the user keeps nothing, nor one asked for within the time limit
+   * of a write that failed (#256).
    */
   function cachedUser(userId: string): Promise<CachedUser> {
     const at = now();
@@ -138,7 +152,7 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     }
     const lookup: Promise<CachedUser> = lookUp(userId, at + USER_CACHE_SECONDS).then((entry) => {
       // A user forgotten meanwhile may have changed after this lookup read it: nothing is kept.
-      if (underWay.get(userId) === lookup) {
+      if (underWay.get(userId) === lookup && at >= heldUntil) {
         cache.set(userId, entry);
       }
       return entry;

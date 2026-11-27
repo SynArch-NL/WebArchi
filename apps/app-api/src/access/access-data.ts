@@ -2,7 +2,8 @@
 // HealthyData, sharing one queue of transactional writes (registry.ts, #234), so that a write of
 // users and grants never meets another of the same app-api at the registry; and the roles of users
 // on models, kept for a few seconds and forgotten after every one of those writes (role-cache.ts,
-// #245). The server makes them here, and so do the tests.
+// #245). After one that failed, the authentication keeps no user for a while either (#256). The
+// server makes them here, and so do the tests.
 
 import type { HealthyDataClient } from '../healthydata/client.ts';
 import type { ModelChange, ModelChanges } from '../models/changes.ts';
@@ -56,18 +57,28 @@ export interface AccessData {
    * first (#245).
    */
   readonly changes: Pick<ModelChanges, 'publish'>;
+  /**
+   * Calls `listener` after every write of users and grants that failed, with how long HealthyData
+   * may still commit it: the authentication keeps no user for that time (#256).
+   */
+  readonly onFailedWrite: (listener: (holdMs: number) => void) => void;
 }
 
 export function createAccessData(options: AccessDataOptions): AccessData {
   const holdMs = options.unknownOutcomeHoldMs ?? UNKNOWN_OUTCOME_HOLD_MS;
   // The roles first: the queue's hook below uses them, and they ask the grants only at a request.
   const roles = createRoleCache({ lookup: (user, model) => grants.roleOf(user, model) });
-  // Every write of users and grants forgets the kept roles; one that failed may still be stored.
+  const failedWriteListeners: ((holdMs: number) => void)[] = [];
+  // Every write of users and grants forgets the kept roles; one that failed may still be stored,
+  // so its listeners keep nothing for a while either.
   const writeQueue = createWriteQueue({
     ...options.queue,
     afterEach: (failed) => {
       if (failed) {
         roles.hold(holdMs);
+        for (const listener of failedWriteListeners) {
+          listener(holdMs);
+        }
       } else {
         roles.forget();
       }
@@ -105,5 +116,8 @@ export function createAccessData(options: AccessDataOptions): AccessData {
     relatedTripleIds: (modelIri) => grants.tripleIdsOfModel(modelIri),
     whileDeleting: (work) => roles.holdWhile(work, holdMs),
     changes,
+    onFailedWrite: (listener) => {
+      failedWriteListeners.push(listener);
+    },
   };
 }
