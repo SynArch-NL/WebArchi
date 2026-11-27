@@ -8,7 +8,7 @@ The authentication keeps a signed-in user for 30 s per instance (ADR-0016). The 
 
 ## Changes
 
-- **The access data** (`apps/app-api/src/access/access-data.ts`): `onFailedWrite(listener)` calls the listener after every write of users and grants that failed, with how long HealthyData may still commit it (`unknownOutcomeHoldMs`, the server's write limit to HealthyData). The queue's hook already holds the kept roles at that moment. Every write of a user or its credential goes through that queue: the access store's `changeUser`, `createUser`, and `linkIdentity` write through `registry.change`. One shared path therefore covers every route of the issue's scope.
+- **The access data** (`apps/app-api/src/access/access-data.ts`): `onFailedWrite(listener)` calls the listener after every write of users and grants that failed, with how long HealthyData may still commit it (`unknownOutcomeHoldMs`, the server's write limit to HealthyData). The queue's hook already holds the kept roles at that moment. Every write of a user or its credential goes through that queue: the access store's `changeUser`, `createUser`, `linkIdentity`, and `unlinkIdentity` write through `registry.change`. One shared path therefore covers every route of the issue's scope.
 - **The authentication** (`apps/app-api/src/access/authentication.ts`):
   - it takes the writes as a required option (`writes`), so that no caller can leave them out;
   - after a failed write, it forgets every kept user and sets the lookups under way aside;

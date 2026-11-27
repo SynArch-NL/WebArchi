@@ -113,7 +113,9 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
   options.writes.onFailedWrite((holdMs) => {
     cache.clear();
     underWay.clear();
-    heldUntil = Math.max(heldUntil, now() + Math.ceil(holdMs / 1000));
+    // One second more: the clock counts whole seconds, rounded down, so the failure may have come
+    // up to a second after `now()`.
+    heldUntil = Math.max(heldUntil, now() + Math.ceil(holdMs / 1000) + 1);
   });
 
   /** The user and its credential, read from the store; the entry is kept until `until`. */

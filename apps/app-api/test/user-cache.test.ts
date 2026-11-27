@@ -223,14 +223,21 @@ describe('after a write of users and grants that failed (#256)', () => {
     expect(asked).toHaveLength(4);
     asked[3]?.answer(user(0));
     await again;
+    // The clock's seconds are rounded down, so the failure may have come almost a second after
+    // the second it read: 120 s after it, nothing is kept yet.
+    clock += 1;
+    const last = authentication.holds(sessionOf(0, clock));
+    expect(asked).toHaveLength(5);
+    asked[4]?.answer(user(0));
+    await last;
     // After it, a user is kept again.
     clock += 1;
     const after = authentication.holds(sessionOf(0, clock));
-    expect(asked).toHaveLength(5);
-    asked[4]?.answer(user(0));
+    expect(asked).toHaveLength(6);
+    asked[5]?.answer(user(0));
     await after;
     expect(await authentication.holds(sessionOf(0, clock))).toBe(true);
-    expect(asked).toHaveLength(5);
+    expect(asked).toHaveLength(6);
   });
 
   it('ends the sessions at once once a write that timed out is committed after all', async () => {
@@ -327,6 +334,7 @@ describe('after a write of users and grants that failed (#256)', () => {
     ['setEnabled', (data) => data.access.setEnabled(UNKNOWN_ID, false, SYSTEM)],
     ['updateUser', (data) => data.access.updateUser(UNKNOWN_ID, { displayName: 'Tom' }, SYSTEM)],
     ['deleteUser', (data) => data.access.deleteUser(UNKNOWN_ID, SYSTEM)],
+    ['unlinkIdentity', (data) => data.access.unlinkIdentity(UNKNOWN_ID, 0, SYSTEM)],
     [
       'linkIdentity',
       (data) =>
