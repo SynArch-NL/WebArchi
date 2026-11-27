@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { loadArchimateFile } from '@webarchi/archimate-io';
 
 import { MUTATION_HEADERS } from './auth.ts';
 
@@ -121,7 +122,7 @@ export function figure(page: Page, viewId: string, text: string): Locator {
     .first();
 }
 
-const ARCHISURANCE = new URL(
+export const ARCHISURANCE = new URL(
   '../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
   import.meta.url,
 );
@@ -142,8 +143,24 @@ export async function importArchisurance(request: APIRequestContext): Promise<st
 }
 
 /**
- * Exports an edited model and imports the export once more: the app-api accepts it only when
- * Archi's model checker does. The copy is deleted again.
+ * What Archi finds wrong in a .archimate file, as the app-api's import checks it before it stores
+ * (`loadArchimateFile`): a file it cannot read, or the problems of Archi's model checker. Nothing for
+ * a file that Archi opens and would save.
+ */
+export function archiProblemsOf(bytes: Uint8Array): readonly string[] {
+  try {
+    return loadArchimateFile(bytes).modelCheck.map((issue) => `${issue.code}: ${issue.message}`);
+  } catch (error: unknown) {
+    return [error instanceof Error ? error.message : String(error)];
+  }
+}
+
+/**
+ * Exports an edited model, checks the export as the app-api's import would before it stores, with
+ * Archi's model checker, in the test (#232), and then imports it once more and deletes the copy
+ * again: the app-api accepts it only when Archi's model checker and HealthyData's shapes do. The
+ * first check names Archi's problems, should there be any; the import takes the export all the way
+ * back, in every project, as the touch flows edit differently per device.
  */
 export async function exportPassesTheChecker(
   request: APIRequestContext,
@@ -151,17 +168,33 @@ export async function exportPassesTheChecker(
 ): Promise<void> {
   const exported = await request.get(`/api/models/${modelId}/export`);
   expect(exported.status()).toBe(200);
+  const bytes = await exported.body();
+  expect(archiProblemsOf(new Uint8Array(bytes))).toEqual([]);
   const imported = await request.post('/api/models/import?fileName=Edited.archimate', {
     headers: {
       'content-type': 'application/octet-stream',
       accept: 'application/json',
       ...MUTATION_HEADERS,
     },
-    data: await exported.body(),
+    data: bytes,
     timeout: 60_000,
   });
   expect(imported.status()).toBe(201);
   await deleteModel(request, ((await imported.json()) as { id: string }).id);
+}
+
+/**
+ * The IDs of the models named so: what a test compares before and after an import that must store
+ * nothing, as the other workers' imports change the whole list meanwhile (#232).
+ */
+export async function modelIdsNamed(request: APIRequestContext, name: string): Promise<string[]> {
+  const answer = await request.get('/api/models');
+  expect(answer.status()).toBe(200);
+  const { items } = (await answer.json()) as { items: { id: string; name: string }[] };
+  return items
+    .filter((item) => item.name === name)
+    .map((item) => item.id)
+    .sort();
 }
 
 /** Deletes a model that a test stored. */

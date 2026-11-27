@@ -153,7 +153,9 @@ test('adds, renames, moves, resizes, and deletes elements, with undo and redo', 
   await drag(page, from, { x: from.x + 60, y: from.y + 40 });
   await expect(broker).not.toHaveAttribute('transform', before ?? '');
   const moved = await broker.getAttribute('transform');
-  await page.getByRole('button', { name: /^Undo / }).tap();
+  // Undo once the move is on the stack: beside the parallel workers its answer comes late, and a
+  // tap before it would undo the rename (#232).
+  await page.getByRole('button', { name: 'Undo Move/Resize', exact: true }).tap();
   await expect(broker).toHaveAttribute('transform', before ?? '');
   // Redo is in the bar, and in `⋯` on a phone.
   if (testInfo.project.name === 'touch-phone') {

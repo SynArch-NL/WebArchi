@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test } from '@playwright/test';
 
-import { deleteModel } from '../support.ts';
+import { deleteModel, modelIdsNamed } from '../support.ts';
 
 const EDGE_CASES = new URL(
   '../../../packages/archimate-io/test/fixtures/archi-5.5/edge-cases.archimate',
@@ -26,8 +26,9 @@ test("shows Archi's Error in model for a refused import, and the warnings of an 
   page,
   request,
 }) => {
-  const before = ((await (await request.get('/api/models')).json()) as { items: unknown[] }).items
-    .length;
+  // No model of the refused file's name comes of its import.
+  const refused = `Probe & <1> "q" 'a' é ☕ 𝄞`;
+  const before = await modelIdsNamed(request, refused);
   await page.goto('/');
   const input = page.getByLabel('Import file…');
 
@@ -42,9 +43,7 @@ test("shows Archi's Error in model for a refused import, and the warnings of an 
   expect(await error.getByRole('listitem').count()).toBeGreaterThan(0);
   await error.getByRole('button', { name: 'OK' }).click();
   await expect(error).toBeHidden();
-  expect(
-    ((await (await request.get('/api/models')).json()) as { items: unknown[] }).items.length,
-  ).toBe(before);
+  expect(await modelIdsNamed(request, refused)).toEqual(before);
 
   await input.setInputFiles({
     name: 'later.archimate',

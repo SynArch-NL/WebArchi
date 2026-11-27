@@ -6,7 +6,7 @@
   "description": "GUI tests of the web app with Playwright, against the web of the smoke stack.",
   "scripts": {
     "typecheck": "tsc -b",
-    "test:gui": "playwright test",
+    "test:gui": "node run-suite.mjs",
     "test:gui:webkit": "playwright test -c playwright.webkit.config.ts",
     "compare:archi": "playwright test -c playwright.compare.config.ts",
     "measure:view": "playwright test -c playwright.measure.config.ts view-open",
@@ -15,6 +15,7 @@
   "devDependencies": {
     "@playwright/test": "~1.63.0",
     "@types/node": "^24.19.2",
+    "@webarchi/archimate-io": "workspace:*",
     "typescript": "~6.0.3"
   }
 }

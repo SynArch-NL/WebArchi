@@ -8,7 +8,13 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { DEMO_MODEL, deleteModel, exportPassesTheChecker, treeRow } from '../support.ts';
+import {
+  DEMO_MODEL,
+  deleteModel,
+  exportPassesTheChecker,
+  modelIdsNamed,
+  treeRow,
+} from '../support.ts';
 
 const SAMPLE = new URL(
   '../../../archi-master/tests/org.opengroup.archimate.xmlexchange.tests/testdata/Sample1.xml',
@@ -76,61 +82,64 @@ test('exports the demo model as an Open Exchange file and imports it as a new mo
   }
 });
 
-test("exports from the model tree's Export menu with the options kept for the next time", async ({
-  page,
-  request,
-}) => {
-  const stored = async () =>
-    ((await (await request.get('/api/models')).json()) as { items: { id: string }[] }).items
-      .map((item) => item.id)
-      .sort();
-  const before = await stored();
-  await page.goto(`/#/models/${DEMO_MODEL}`);
-  await expect(page.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
-  await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /^Export/ }).click();
-  await page
-    .getByRole('menu', { name: 'Export' })
-    .getByRole('menuitem', { name: 'Model To Open Exchange File...' })
-    // A click without moving the pointer, which would open the other submenu on its way.
-    .dispatchEvent('click');
+// It proves that the exports store nothing by the list of every model, which the other workers'
+// imports change: it runs alone (#232).
+test(
+  "exports from the model tree's Export menu with the options kept for the next time",
+  { tag: '@alone' },
+  async ({ page, request }) => {
+    const stored = async () =>
+      ((await (await request.get('/api/models')).json()) as { items: { id: string }[] }).items
+        .map((item) => item.id)
+        .sort();
+    const before = await stored();
+    await page.goto(`/#/models/${DEMO_MODEL}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
+    await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /^Export/ }).click();
+    await page
+      .getByRole('menu', { name: 'Export' })
+      .getByRole('menuitem', { name: 'Model To Open Exchange File...' })
+      // A click without moving the pointer, which would open the other submenu on its way.
+      .dispatchEvent('click');
 
-  const dialog = page.getByRole('dialog', { name: 'Export Model' });
-  await dialog.getByRole('checkbox', { name: 'Include Folder Organization' }).uncheck();
-  const downloading = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Save' }).click();
-  const text = readFileSync(await (await downloading).path(), 'utf8');
-  expect(text).not.toContain('<organizations>');
+    const dialog = page.getByRole('dialog', { name: 'Export Model' });
+    await dialog.getByRole('checkbox', { name: 'Include Folder Organization' }).uncheck();
+    const downloading = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    const text = readFileSync(await (await downloading).path(), 'utf8');
+    expect(text).not.toContain('<organizations>');
 
-  // The dialog opens again with the option as it was left, as Archi keeps its preferences.
-  await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /^Export/ }).click();
-  await page
-    .getByRole('menu', { name: 'Export' })
-    .getByRole('menuitem', { name: 'Model To Open Exchange File...' })
-    // A click without moving the pointer, which would open the other submenu on its way.
-    .dispatchEvent('click');
-  await expect(
-    page.getByRole('dialog', { name: 'Export Model' }).getByRole('checkbox', {
-      name: 'Include Folder Organization',
-    }),
-  ).not.toBeChecked();
-  await page
-    .getByRole('dialog', { name: 'Export Model' })
-    .getByRole('button', { name: 'Cancel' })
-    .click();
+    // The dialog opens again with the option as it was left, as Archi keeps its preferences.
+    await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /^Export/ }).click();
+    await page
+      .getByRole('menu', { name: 'Export' })
+      .getByRole('menuitem', { name: 'Model To Open Exchange File...' })
+      // A click without moving the pointer, which would open the other submenu on its way.
+      .dispatchEvent('click');
+    await expect(
+      page.getByRole('dialog', { name: 'Export Model' }).getByRole('checkbox', {
+        name: 'Include Folder Organization',
+      }),
+    ).not.toBeChecked();
+    await page
+      .getByRole('dialog', { name: 'Export Model' })
+      .getByRole('button', { name: 'Cancel' })
+      .click();
 
-  // Nothing was stored by the exports: the same models as before.
-  expect(await stored()).toEqual(before);
-  expect(before).toContain(DEMO_MODEL);
-});
+    // Nothing was stored by the exports: the same models as before.
+    expect(await stored()).toEqual(before);
+    expect(before).toContain(DEMO_MODEL);
+  },
+);
 
 test('refuses an exchange file that fails the XSDs, with its problems', async ({
   page,
   request,
 }) => {
-  const before = ((await (await request.get('/api/models')).json()) as { items: unknown[] }).items
-    .length;
+  // Sample1's model is named "Test": no model of that name comes of the refused import.
+  const before = await modelIdsNamed(request, 'Test');
   await page.goto('/');
   await page.getByLabel('Import file…').setInputFiles({
     name: 'Sample1.xml',
@@ -143,7 +152,5 @@ test('refuses an exchange file that fails the XSDs, with its problems', async ({
   await expect(status).toContainText('not valid against the XSDs of the Open Exchange format');
   await status.getByText('Problems in the file').click();
   await expect(status.getByRole('listitem').first()).toContainText('SchemaViolation');
-  const after = ((await (await request.get('/api/models')).json()) as { items: unknown[] }).items
-    .length;
-  expect(after).toBe(before);
+  expect(await modelIdsNamed(request, 'Test')).toEqual(before);
 });

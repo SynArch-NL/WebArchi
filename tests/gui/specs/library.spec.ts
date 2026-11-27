@@ -59,10 +59,13 @@ test('creates an empty model, renames it in its workbench, and deletes it from t
   request,
 }) => {
   const name = `Created by the GUI tests ${String(Date.now())}`;
+  /** The model this flow created, which a failure leaves behind. */
+  let created: string | undefined;
   try {
     await page.goto('/');
     await page.getByRole('button', { name: 'New Empty Model' }).click();
     await expect(page).toHaveURL(/#\/models\/[^/]+$/);
+    created = decodeURIComponent(page.url().split('#/models/')[1] ?? '');
     // The model is renamed in the tree at once, and its Default View opens behind the tree.
     const field = page.getByRole('textbox', { name: 'New name' });
     await expect(field).toHaveValue('(new model)');
@@ -80,10 +83,11 @@ test('creates an empty model, renames it in its workbench, and deletes it from t
     await dialog.getByRole('button', { name: 'Yes' }).click();
     await expect(page.getByRole('link', { name: `Open ${name}` })).toHaveCount(0);
   } finally {
-    // A model left behind by a failure is deleted, so that the smoke stack keeps few models.
+    // A model left behind by a failure is deleted, so that the smoke stack keeps few models: this
+    // flow's own, and not another's "(new model)", which a parallel flow may be naming (#232).
     const response = await request.get('/api/models');
     const { items } = (await response.json()) as { items: { id: string; name: string }[] };
-    for (const model of items.filter((each) => each.name === name || each.name === '(new model)')) {
+    for (const model of items.filter((each) => each.id === created || each.name === name)) {
       await request.delete(`/api/models/${model.id}`, { headers: MUTATION_HEADERS });
     }
   }
