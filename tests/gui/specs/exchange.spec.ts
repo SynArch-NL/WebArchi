@@ -82,54 +82,57 @@ test('exports the demo model as an Open Exchange file and imports it as a new mo
   }
 });
 
-test("exports from the model tree's Export menu with the options kept for the next time", async ({
-  page,
-  request,
-}) => {
-  // The demo model's last change, which an export leaves as it is. The list of all models is no
-  // measure here, as the other workers import and delete beside this flow (#232).
-  const lastChange = async () =>
-    ((await (await request.get(`/api/models/${DEMO_MODEL}`)).json()) as { lastChange?: unknown })
-      .lastChange;
-  const before = await lastChange();
-  await page.goto(`/#/models/${DEMO_MODEL}`);
-  await expect(page.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
-  await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /^Export/ }).click();
-  await page
-    .getByRole('menu', { name: 'Export' })
-    .getByRole('menuitem', { name: 'Model To Open Exchange File...' })
-    // A click without moving the pointer, which would open the other submenu on its way.
-    .dispatchEvent('click');
+// It proves that the exports store nothing by the list of every model, which the other workers'
+// imports change: it runs alone (#232).
+test(
+  "exports from the model tree's Export menu with the options kept for the next time",
+  { tag: '@alone' },
+  async ({ page, request }) => {
+    const stored = async () =>
+      ((await (await request.get('/api/models')).json()) as { items: { id: string }[] }).items
+        .map((item) => item.id)
+        .sort();
+    const before = await stored();
+    await page.goto(`/#/models/${DEMO_MODEL}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
+    await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /^Export/ }).click();
+    await page
+      .getByRole('menu', { name: 'Export' })
+      .getByRole('menuitem', { name: 'Model To Open Exchange File...' })
+      // A click without moving the pointer, which would open the other submenu on its way.
+      .dispatchEvent('click');
 
-  const dialog = page.getByRole('dialog', { name: 'Export Model' });
-  await dialog.getByRole('checkbox', { name: 'Include Folder Organization' }).uncheck();
-  const downloading = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Save' }).click();
-  const text = readFileSync(await (await downloading).path(), 'utf8');
-  expect(text).not.toContain('<organizations>');
+    const dialog = page.getByRole('dialog', { name: 'Export Model' });
+    await dialog.getByRole('checkbox', { name: 'Include Folder Organization' }).uncheck();
+    const downloading = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    const text = readFileSync(await (await downloading).path(), 'utf8');
+    expect(text).not.toContain('<organizations>');
 
-  // The dialog opens again with the option as it was left, as Archi keeps its preferences.
-  await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /^Export/ }).click();
-  await page
-    .getByRole('menu', { name: 'Export' })
-    .getByRole('menuitem', { name: 'Model To Open Exchange File...' })
-    // A click without moving the pointer, which would open the other submenu on its way.
-    .dispatchEvent('click');
-  await expect(
-    page.getByRole('dialog', { name: 'Export Model' }).getByRole('checkbox', {
-      name: 'Include Folder Organization',
-    }),
-  ).not.toBeChecked();
-  await page
-    .getByRole('dialog', { name: 'Export Model' })
-    .getByRole('button', { name: 'Cancel' })
-    .click();
+    // The dialog opens again with the option as it was left, as Archi keeps its preferences.
+    await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /^Export/ }).click();
+    await page
+      .getByRole('menu', { name: 'Export' })
+      .getByRole('menuitem', { name: 'Model To Open Exchange File...' })
+      // A click without moving the pointer, which would open the other submenu on its way.
+      .dispatchEvent('click');
+    await expect(
+      page.getByRole('dialog', { name: 'Export Model' }).getByRole('checkbox', {
+        name: 'Include Folder Organization',
+      }),
+    ).not.toBeChecked();
+    await page
+      .getByRole('dialog', { name: 'Export Model' })
+      .getByRole('button', { name: 'Cancel' })
+      .click();
 
-  // Nothing was stored by the exports: the demo model is unchanged.
-  expect(await lastChange()).toEqual(before);
-});
+    // Nothing was stored by the exports: the same models as before.
+    expect(await stored()).toEqual(before);
+    expect(before).toContain(DEMO_MODEL);
+  },
+);
 
 test('refuses an exchange file that fails the XSDs, with its problems', async ({
   page,

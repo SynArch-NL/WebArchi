@@ -49,7 +49,7 @@ With four workers alone, each test took about 2.7 times as long: the workers sha
   - **Why the user flows run alone:** every write of the access data replaces one registry, which every import's owner grant writes too. Beside the other workers' imports, a password change lost its three attempts (`CHANGE_ATTEMPTS`) and answered `ConflictingChange`.
 - **Flows that assumed the whole stack was theirs:**
   - Two flows proved that a refused import stored nothing by the length of the whole list of models, which the other workers change (`exchange.spec.ts`, `import-results.spec.ts`). They now compare the models of the refused file's name (`modelIdsNamed`).
-  - The export flow of `exchange.spec.ts` compared every model's ID before and after. It now checks that the demo model's last change stays.
+  - The export flow of `exchange.spec.ts` compared every model's ID before and after. It keeps that check and runs alone, tagged `@alone` (after the external review; see `commit-summary-gui-suite-speed-external-review-2.md`).
   - The library flow's clean-up deleted every model named "(new model)", which a parallel touch flow may be naming. It now deletes only its own.
 - **The other configurations** (`compare:archi`, `measure:*`, WebKit's) run with one worker, as before.
 - **A spec of the check** (`archi-check.spec.ts`):
@@ -63,7 +63,7 @@ With four workers alone, each test took about 2.7 times as long: the workers sha
 The agent's own review at high effort ran on the work before it was committed. Each finding was first refuted where possible:
 
 1. **The library flow's clean-up deleted every "(new model)"**, also a parallel touch flow's. **Fixed:** it deletes its own model.
-2. **The exchange export flow compared every model's ID.** **Fixed:** it checks the demo model's last change.
+2. **The exchange export flow compared every model's ID.** **Fixed:** it runs alone with that check, after the external review found that the demo model's last change, the first fix, would not see a model that an export stored.
 3. **The WebKit, compare, and measure configurations inherited the four workers.** Measurements and the WebKit account flow would run in parallel. **Fixed:** one worker each.
 4. **The export check no longer took edited exports back into HealthyData,** which AGENTS.md does not allow ("without reducing their function or coverage"). **Fixed:** the projects `desktop` and `touch-phone` keep the import, so every flow's export makes that way once in a run.
 5. **The projects that run alone depended on the parallel ones.** Playwright then ran the whole parallel suite before a single spec that runs alone, and a filter could not prevent it. **Fixed:** the two parts of `run-suite.mjs`, without dependencies.

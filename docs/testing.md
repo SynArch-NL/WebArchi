@@ -577,7 +577,7 @@ The suite runs in parallel (#232). The spec files spread over four workers, or `
 Each part keeps its results and its report of its own (`test-results/gui` and `gui-report`, and the same with `-alone`). The arguments go to both parts, and a part without a test of them passes, so `pnpm test:gui redraw` runs `redraw.spec.ts` alone, in the second part. With a `--project` of its own, a run is the one part that it names.
 
 Two kinds of spec run alone (`ALONE` and `TOUCH_ALONE` in `tests/gui/playwright.config.ts`):
-- the flows that hold the reads of a view to time what the screen shows (`quick-edits.spec.ts`, `redraw.spec.ts`), whose reads came late beside the other workers' writes, and the tests of other files that time a read so, tagged `@alone` (the project `desktop-alone-tests`), such as the resize during the read of a move in `diagram-editing.spec.ts`;
+- the flows that hold the reads of a view to time what the screen shows (`quick-edits.spec.ts`, `redraw.spec.ts`), whose reads came late beside the other workers' writes, and the tests of other files that time a read so, tagged `@alone` (the project `desktop-alone-tests`), such as the resize during the read of a move in `diagram-editing.spec.ts`, and the export of `exchange.spec.ts` that proves by the list of every model that it stores nothing;
 - the flows that write users, passwords, and grants (`session`, `admin-users`, `access`, `read-only`, `live-updates`, `sso`, and `touch-shell-account`).
 
   Every write of the access data replaces one registry, which every import's owner grant writes too. Beside the other workers' imports, a password change lost its three attempts (`CHANGE_ATTEMPTS` of the app-api) in a parallel run.
