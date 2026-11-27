@@ -11,7 +11,7 @@ The authentication keeps a signed-in user for 30 s (`USER_CACHE_SECONDS`). Once 
 - **The authentication's cache of users** (`apps/app-api/src/access/authentication.ts`):
   - requests for the same user that arrive together share the lookup under way;
   - a user is kept for `USER_CACHE_SECONDS` from when it was asked for, as before;
-  - `forget`, which the instance's own writes of a user call, sets the lookups under way aside: their answers are not kept, and a request after it asks again. This is the rule of the kept roles (F1, #245).
+  - `forget`, which the instance's own writes of a user call once they succeeded, sets the lookups under way aside: their answers are not kept, and a request after it asks again. This is the rule of the kept roles for a lookup under way (F1, #245); unlike the roles, a write that failed forgets nothing, as before.
 - **ADR-0016** says that the user record is looked up once for requests that arrive together, and that a lookup under way when the user is forgotten keeps nothing.
 - **The performance plan**, section 4.7, records how F2 was built and measured.
 

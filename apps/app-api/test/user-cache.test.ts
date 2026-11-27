@@ -14,12 +14,13 @@ import { randomSessionKeys } from '../src/access/session-token.ts';
 import type { Credential, User } from '../src/access/store.ts';
 
 const USER_ID = '0f8fad5b-d9cb-469f-a165-708677289501';
+const OTHER_ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
-const user = (credentialVersion: number): User => ({
-  id: USER_ID,
-  iri: `https://synarch.nl/id/user/${USER_ID}`,
-  displayName: 'Ann',
-  email: 'ann@example.org',
+const user = (credentialVersion: number, id = USER_ID): User => ({
+  id,
+  iri: `https://synarch.nl/id/user/${id}`,
+  displayName: id === USER_ID ? 'Ann' : 'Tom',
+  email: id === USER_ID ? 'ann@example.org' : 'tom@example.org',
   level: 'user',
   enabled: true,
   credentialVersion,
@@ -29,25 +30,29 @@ const user = (credentialVersion: number): User => ({
 
 /** A store whose answers the test gives, one by one, and which counts its lookups. */
 function controlledStore() {
-  const asked: { answer(found: User | undefined): void }[] = [];
+  const asked: {
+    readonly id: string;
+    answer(found: User | undefined): void;
+    fail(error: Error): void;
+  }[] = [];
   const store = {
-    userById: () =>
-      new Promise<User | undefined>((resolve) => {
-        asked.push({ answer: resolve });
+    userById: (id: string) =>
+      new Promise<User | undefined>((resolve, reject) => {
+        asked.push({ id, answer: resolve, fail: reject });
       }),
     credentialOf: () => Promise.resolve<Credential | undefined>(undefined),
   };
   return { asked, store };
 }
 
-function sessionOf(credentialVersion: number, now: number): Session {
+function sessionOf(credentialVersion: number, now: number, id = USER_ID): Session {
   return {
-    user: user(credentialVersion),
+    user: user(credentialVersion, id),
     mustChangePassword: false,
     hasPassword: false,
     carrier: 'bearer',
     claims: {
-      userId: USER_ID,
+      userId: id,
       credentialVersion,
       authTime: now,
       issuedAt: now,
@@ -116,5 +121,50 @@ describe("the authentication's cache of users (performance plan F2)", () => {
     // The user of before was not kept: the session of version 0 holds no longer.
     expect(await authentication.holds(sessionOf(0, 1_000))).toBe(false);
     expect(asked).toHaveLength(2);
+  });
+
+  it('keeps the lookup of a user when another user is forgotten', async () => {
+    const { asked, store } = controlledStore();
+    const authentication = createAuthentication({
+      store,
+      keys: randomSessionKeys(),
+      cookie: { name: 'test', secure: true },
+      now: () => 1_000,
+    });
+    const lookup = authentication.holds(sessionOf(0, 1_000));
+    authentication.forget(OTHER_ID);
+    asked[0]?.answer(user(0));
+    expect(await lookup).toBe(true);
+    // Kept: the next request asks nothing.
+    expect(await authentication.holds(sessionOf(0, 1_000))).toBe(true);
+    expect(asked.map((each) => each.id)).toEqual([USER_ID]);
+  });
+
+  it('keeps nothing of a lookup that failed, and the next request asks again', async () => {
+    const { asked, store } = controlledStore();
+    const authentication = createAuthentication({
+      store,
+      keys: randomSessionKeys(),
+      cookie: { name: 'test', secure: true },
+      now: () => 1_000,
+    });
+    // The requests that joined the lookup share its failure.
+    const together = [1, 2].map(async () => {
+      try {
+        return await authentication.holds(sessionOf(0, 1_000));
+      } catch (error: unknown) {
+        return error;
+      }
+    });
+    expect(asked).toHaveLength(1);
+    asked[0]?.fail(new Error('HealthyData is unavailable'));
+    expect((await Promise.all(together)).map((each) => (each as Error).message)).toEqual([
+      'HealthyData is unavailable',
+      'HealthyData is unavailable',
+    ]);
+    const again = authentication.holds(sessionOf(0, 1_000));
+    expect(asked).toHaveLength(2);
+    asked[1]?.answer(user(0));
+    expect(await again).toBe(true);
   });
 });

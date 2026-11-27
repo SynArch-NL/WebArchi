@@ -97,10 +97,11 @@ export function allowedWithPasswordChange(method: string, url: string): boolean 
 export function createAuthentication(options: AuthenticationOptions): Authentication {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
   const cache = new Map<string, CachedUser>();
-  /** The lookups under way, which requests for the same user that arrive together share (F2). */
+  /**
+   * The lookups under way, which requests for the same user that arrive together share (F2). Only
+   * the lookup that is still here when it answers is kept: `forget` takes the user's out.
+   */
   const underWay = new Map<string, Promise<CachedUser>>();
-  /** Raised by every `forget`: a lookup that began before it keeps nothing. */
-  let generation = 0;
 
   /** The user and its credential, read from the store; the entry is kept until `until`. */
   async function lookUp(userId: string, until: number): Promise<CachedUser> {
@@ -135,9 +136,9 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     if (pending !== undefined) {
       return pending;
     }
-    const began = generation;
-    const lookup = lookUp(userId, at + USER_CACHE_SECONDS).then((entry) => {
-      if (generation === began) {
+    const lookup: Promise<CachedUser> = lookUp(userId, at + USER_CACHE_SECONDS).then((entry) => {
+      // A user forgotten meanwhile may have changed after this lookup read it: nothing is kept.
+      if (underWay.get(userId) === lookup) {
         cache.set(userId, entry);
       }
       return entry;
@@ -282,8 +283,8 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     },
 
     forget(userId) {
-      generation += 1;
       cache.delete(userId);
+      // Sets the lookup under way aside: its answer is not kept, and a request after it asks again.
       underWay.delete(userId);
     },
 
