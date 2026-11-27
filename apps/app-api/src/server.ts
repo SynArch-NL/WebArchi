@@ -114,7 +114,8 @@ const editor = createModelEditor({
   rules: async () => (await metamodel.get()).matrix,
   viewpoints: async () => (await metamodel.get()).viewpoints.map((viewpoint) => viewpoint.id),
   relatedTripleIds: (modelIri) => grants.tripleIdsOfModel(modelIri),
-  changes,
+  // A deleted model's announcement forgets the kept roles too (#245).
+  changes: accessData.changes,
 });
 const templates = createTemplateService({
   client: healthyData,
@@ -124,7 +125,7 @@ const templates = createTemplateService({
   newTemplateId: randomUUID,
   extraTriples: ownerGrant,
   relatedTripleIds: (templateIri) => grants.tripleIdsOfModel(templateIri),
-  changes,
+  changes: accessData.changes,
 });
 // The end users (ADR-0016): the store over HealthyData, the keys that sign the session tokens, the
 // authentication of every request, and the limits on failed logins.
@@ -158,8 +159,13 @@ const oidcClient =
         config: config.oidc,
         readSecret: () => readSecretFile(config.oidc?.clientSecretFile),
       });
+// A user's role on a model is looked up once for requests that arrive together and kept for a few
+// seconds, forgotten at every write of users and grants (performance plan F1, #245).
 const authorization = createAuthorization({
-  grants,
+  grants: {
+    roleOf: (user, model) => accessData.roles.roleOf(user, model),
+    modelExists: (model) => grants.modelExists(model),
+  },
   client: healthyData,
   baseIri: config.semanticBaseIri,
 });

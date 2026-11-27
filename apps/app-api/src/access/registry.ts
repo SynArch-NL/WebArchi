@@ -44,7 +44,16 @@ export interface WriteQueue {
 }
 
 /** One queue per app-api, shared by its access store and its grant store (`createAccessData`). */
-export function createWriteQueue(options: { readonly maxWaitMs?: number } = {}): WriteQueue {
+export interface WriteQueueOptions {
+  readonly maxWaitMs?: number;
+  /**
+   * Called after every write that ran, whether it succeeded or failed, as one whose outcome is not
+   * known may be stored: the kept roles are forgotten there (role-cache.ts, #245).
+   */
+  readonly afterEach?: () => void;
+}
+
+export function createWriteQueue(options: WriteQueueOptions = {}): WriteQueue {
   const maxWaitMs = options.maxWaitMs ?? WRITE_QUEUE_MAX_WAIT_MS;
   const turn = new AsyncLocalStorage<true>();
   let last: Promise<void> = Promise.resolve();
@@ -76,8 +85,11 @@ export function createWriteQueue(options: { readonly maxWaitMs?: number } = {}):
           }
           state = 'running';
           try {
-            resolve(await turn.run(true, work));
+            const value = await turn.run(true, work);
+            options.afterEach?.();
+            resolve(value);
           } catch (error: unknown) {
+            options.afterEach?.();
             reject(error instanceof Error ? error : new Error(String(error)));
           }
         });
