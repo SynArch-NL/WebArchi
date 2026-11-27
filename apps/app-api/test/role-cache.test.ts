@@ -126,6 +126,47 @@ describe('the kept roles (performance plan F1)', () => {
     expect(asked).toHaveLength(3);
   });
 
+  it('keeps nothing while a deletion runs, nothing asked before its end, and after a failure for a while', async () => {
+    const { asked, lookup } = controlledLookup();
+    let clock = 0;
+    const roles = createRoleCache({ lookup, now: () => clock });
+    let finish: (failed: boolean) => void = () => undefined;
+    const deletion = roles.holdWhile(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          finish = (failed) => {
+            if (failed) {
+              reject(new Error('no answer'));
+            } else {
+              resolve();
+            }
+          };
+        }),
+      1_000,
+    );
+    // Asked while the deletion runs, answered after it ended: kept nowhere.
+    const during = roles.roleOf(USER, M1);
+    clock = 10_000;
+    finish(false);
+    await deletion;
+    asked[0]?.answer('owner');
+    expect(await during).toBe('owner');
+    const after = roles.roleOf(USER, M1);
+    expect(asked).toHaveLength(2);
+    asked[1]?.answer(undefined);
+    expect(await after).toBeUndefined();
+    expect(await roles.roleOf(USER, M1)).toBeUndefined();
+    expect(asked).toHaveLength(2);
+    // A deletion that fails holds for its time after it.
+    const failing = roles.holdWhile(() => Promise.reject(new Error('no answer')), 1_000);
+    await expect(failing).rejects.toThrow('no answer');
+    const held = roles.roleOf(USER, M1);
+    asked[2]?.answer(undefined);
+    await held;
+    void roles.roleOf(USER, M1);
+    expect(asked).toHaveLength(4);
+  });
+
   it('keeps no failed lookup', async () => {
     let calls = 0;
     const roles = createRoleCache({
@@ -215,12 +256,12 @@ describe('what the access data forgets the kept roles at (#245)', () => {
     expect(forget.mock.calls.length).toBe(forgotten);
   });
 
-  it("holds when a model's grants are read for its deletion, and forgets at its announcement", async () => {
+  it("holds while a model's deletion runs, and forgets at its announcement", async () => {
     const data = accessWithRoles();
     const forget = vi.spyOn(data.roles, 'forget');
-    const hold = vi.spyOn(data.roles, 'hold');
-    await data.relatedTripleIds(M1);
-    expect(hold).toHaveBeenCalledTimes(1);
+    const holdWhile = vi.spyOn(data.roles, 'holdWhile');
+    expect(await data.whileDeleting(() => Promise.resolve('deleted'))).toBe('deleted');
+    expect(holdWhile).toHaveBeenCalledTimes(1);
     data.changes.publish({ kind: 'deleted', model: M1 });
     expect(forget).toHaveBeenCalled();
   });

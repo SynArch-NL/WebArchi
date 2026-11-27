@@ -4,8 +4,9 @@
 // instance's own writes of users and grants forget every kept role (`forget`, after each write of
 // the access data's queue, registry.ts), and a lookup under way at that moment is set aside: its
 // answer is not kept, and a request after it asks again, so a withdrawn grant never comes back. A
-// write whose outcome is not known, and a model's deletion, whose grants go with it, may still be
-// committed later: for a while after them nothing is kept (`hold`). A grant withdrawn through
+// write whose outcome is not known may still be committed later: for a while after it nothing is
+// kept (`hold`). While a model's deletion, whose grants go with it, is under way nothing is kept,
+// nor after it fails (`holdWhile`). A grant withdrawn through
 // another instance of the app-api holds for at most the kept time (ADR-0016); one instance runs.
 
 import type { Role } from '@webarchi/core';
@@ -26,6 +27,11 @@ export interface RoleCache {
    * of grants whose outcome is not known may be committed until then.
    */
   hold(ms: number): void;
+  /**
+   * Runs `work`, a write of grants outside the queue of writes, such as a model's deletion: no role
+   * is kept while it runs, none asked for before it ended, and after it failed none for `failedMs`.
+   */
+  holdWhile<T>(work: () => Promise<T>, failedMs: number): Promise<T>;
 }
 
 export function createRoleCache(options: {
@@ -42,6 +48,8 @@ export function createRoleCache(options: {
   let generation = 0;
   /** A lookup asked for before this moment keeps nothing (`hold`). */
   let heldUntil = Number.NEGATIVE_INFINITY;
+  /** The writes under way that `holdWhile` runs: while there is one, nothing is kept. */
+  let holding = 0;
   const forget = () => {
     generation += 1;
     kept.clear();
@@ -65,7 +73,7 @@ export function createRoleCache(options: {
       const began = generation;
       const asked = now();
       const lookup = options.lookup(userIri, modelIri).then((role) => {
-        if (generation === began && asked >= heldUntil) {
+        if (generation === began && holding === 0 && asked >= heldUntil) {
           // The oldest go first: a Map keeps the order in which its keys came.
           while (kept.size >= ROLES_KEPT) {
             const oldest = kept.keys().next();
@@ -92,6 +100,20 @@ export function createRoleCache(options: {
     hold(ms) {
       forget();
       heldUntil = Math.max(heldUntil, now() + ms);
+    },
+    async holdWhile(work, failedMs) {
+      forget();
+      holding += 1;
+      let failed = true;
+      try {
+        const value = await work();
+        failed = false;
+        return value;
+      } finally {
+        holding -= 1;
+        heldUntil = Math.max(heldUntil, now() + (failed ? failedMs : 0));
+        forget();
+      }
     },
   };
 }

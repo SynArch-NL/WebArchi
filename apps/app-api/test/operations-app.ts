@@ -216,6 +216,7 @@ export async function operationsApp(
             grants,
             changes: accessData.changes,
             relatedTripleIds: accessData.relatedTripleIds,
+            whileDeleting: accessData.whileDeleting,
             keys,
             authentication,
             authorization: createAuthorization({
@@ -341,7 +342,9 @@ export async function operationsApp(
       viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
       changes: access?.changes ?? changes,
       ...(now === undefined ? {} : { now }),
-      ...(access === undefined ? {} : { relatedTripleIds: access.relatedTripleIds }),
+      ...(access === undefined
+        ? {}
+        : { relatedTripleIds: access.relatedTripleIds, whileDeleting: access.whileDeleting }),
     }),
     templates: createTemplateService({
       client,
@@ -352,7 +355,9 @@ export async function operationsApp(
       changes: access?.changes ?? changes,
       ...(now === undefined ? {} : { now }),
       ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
-      ...(access === undefined ? {} : { relatedTripleIds: access.relatedTripleIds }),
+      ...(access === undefined
+        ? {}
+        : { relatedTripleIds: access.relatedTripleIds, whileDeleting: access.whileDeleting }),
     }),
   });
   return {

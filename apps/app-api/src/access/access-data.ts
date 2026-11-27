@@ -42,11 +42,14 @@ export interface AccessData {
   readonly roles: RoleCache;
   /** What the authorization asks: the kept roles, and whether a model exists. */
   readonly authority: Pick<GrantStore, 'roleOf' | 'modelExists'>;
-  /**
-   * The triples of a model's grants, for its deletion, which takes them along outside the queue of
-   * writes: from now until the write's time limit has passed, no role is kept.
-   */
+  /** The triples of a model's grants, which its deletion takes along. */
   readonly relatedTripleIds: (modelIri: string) => Promise<string[]>;
+  /**
+   * Runs a model's or a template's deletion, which takes its grants along outside the queue of
+   * writes: no role is kept while it runs, and none until the write's time limit has passed after
+   * it failed, as HealthyData may still commit it.
+   */
+  readonly whileDeleting: <T>(work: () => Promise<T>) => Promise<T>;
   /**
    * The changes of the models, for the editor and the templates to announce: a deleted model's
    * grants went with it, outside the queue of writes, so its announcement forgets the kept roles
@@ -99,10 +102,8 @@ export function createAccessData(options: AccessDataOptions): AccessData {
       roleOf: (user, model) => roles.roleOf(user, model),
       modelExists: (model) => grants.modelExists(model),
     },
-    relatedTripleIds: (modelIri) => {
-      roles.hold(holdMs);
-      return grants.tripleIdsOfModel(modelIri);
-    },
+    relatedTripleIds: (modelIri) => grants.tripleIdsOfModel(modelIri),
+    whileDeleting: (work) => roles.holdWhile(work, holdMs),
     changes,
   };
 }

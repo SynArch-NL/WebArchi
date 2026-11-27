@@ -204,6 +204,11 @@ export interface TemplateServiceOptions {
   readonly extraTriples?: (templateIri: string, at: string) => readonly RdfTriple[];
   /** The IDs of the triples outside the template's scope that go with it when it is deleted (its grants). */
   readonly relatedTripleIds?: (templateIri: string) => Promise<readonly string[]>;
+  /**
+   * Runs the template's deletion, which takes those triples along (#245: the kept roles hold while
+   * it runs, and after it fails).
+   */
+  readonly whileDeleting?: <T>(work: () => Promise<T>) => Promise<T>;
   /** Hears the deletion of a template's model (ADR-0019), for its open streams. */
   readonly changes?: Pick<ModelChanges, 'publish'>;
 }
@@ -646,24 +651,27 @@ export function createTemplateService(options: TemplateServiceOptions): Template
 
     async delete(id) {
       const subject = templateIri(id);
+      const deleting = options.whileDeleting ?? ((work) => work());
       await guarded(() =>
-        options.store.change(async () => {
-          const [own, graphs, related] = await Promise.all([
-            options.client.triplesOfSubject(subject),
-            options.client.subjectGraphsWith(RDF_TERMS.model, subject),
-            options.relatedTripleIds?.(subject) ?? Promise.resolve([]),
-          ]);
-          if (templateMarkOf(own) === undefined) {
-            throw new TemplateError('TemplateNotFound', `No template ${id} is stored`);
-          }
-          return {
-            deleteTripleIds: [
-              ...[...own, ...graphs.flatMap((graph) => graph.triples)].map((triple) => triple.id),
-              ...related,
-            ],
-            insert: [],
-          };
-        }),
+        deleting(() =>
+          options.store.change(async () => {
+            const [own, graphs, related] = await Promise.all([
+              options.client.triplesOfSubject(subject),
+              options.client.subjectGraphsWith(RDF_TERMS.model, subject),
+              options.relatedTripleIds?.(subject) ?? Promise.resolve([]),
+            ]);
+            if (templateMarkOf(own) === undefined) {
+              throw new TemplateError('TemplateNotFound', `No template ${id} is stored`);
+            }
+            return {
+              deleteTripleIds: [
+                ...[...own, ...graphs.flatMap((graph) => graph.triples)].map((triple) => triple.id),
+                ...related,
+              ],
+              insert: [],
+            };
+          }),
+        ),
       );
       options.changes?.publish({ kind: 'deleted', model: subject });
     },

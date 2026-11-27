@@ -308,6 +308,11 @@ export interface ModelEditorOptions {
    */
   readonly relatedTripleIds?: (modelIri: string) => Promise<readonly string[]>;
   /**
+   * Runs the model's deletion, which takes those triples along (#245: the kept roles hold while it
+   * runs, and after it fails).
+   */
+  readonly whileDeleting?: <T>(work: () => Promise<T>) => Promise<T>;
+  /**
    * Hears every committed change and deletion (ADR-0019), for the event streams of the open
    * models; a dry run and an operation that changes nothing are no change.
    */
@@ -5793,25 +5798,28 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
       const model = modelIri(options.baseIri, modelId);
+      const deleting = options.whileDeleting ?? ((work) => work());
       try {
         // Every resource of a model names it with mdl:model (ADR-0007), the model itself aside.
-        await store.change(async () => {
-          const [own, graphs, related] = await Promise.all([
-            base.read(() => options.client.triplesOfSubject(model)),
-            base.read(() => options.client.subjectGraphsWith(RDF_TERMS.model, model)),
-            options.relatedTripleIds?.(model) ?? Promise.resolve([]),
-          ]);
-          if (!base.classesOf(own).some((mapping) => mapping.iriKind === 'model')) {
-            throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
-          }
-          return {
-            deleteTripleIds: [
-              ...[...own, ...graphs.flatMap((graph) => graph.triples)].map((triple) => triple.id),
-              ...related,
-            ],
-            insert: [],
-          };
-        });
+        await deleting(() =>
+          store.change(async () => {
+            const [own, graphs, related] = await Promise.all([
+              base.read(() => options.client.triplesOfSubject(model)),
+              base.read(() => options.client.subjectGraphsWith(RDF_TERMS.model, model)),
+              options.relatedTripleIds?.(model) ?? Promise.resolve([]),
+            ]);
+            if (!base.classesOf(own).some((mapping) => mapping.iriKind === 'model')) {
+              throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+            }
+            return {
+              deleteTripleIds: [
+                ...[...own, ...graphs.flatMap((graph) => graph.triples)].map((triple) => triple.id),
+                ...related,
+              ],
+              insert: [],
+            };
+          }),
+        );
       } catch (error: unknown) {
         throw storeFailure(error);
       }

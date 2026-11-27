@@ -115,9 +115,10 @@ const editor = createModelEditor({
   baseIri: config.semanticBaseIri,
   rules: async () => (await metamodel.get()).matrix,
   viewpoints: async () => (await metamodel.get()).viewpoints.map((viewpoint) => viewpoint.id),
-  // A deleted model's grants go with it: its deletion holds, and its announcement forgets, the
-  // kept roles (#245).
+  // A deleted model's grants go with it: the kept roles hold while it is deleted, and its
+  // announcement forgets them (#245).
   relatedTripleIds: accessData.relatedTripleIds,
+  whileDeleting: accessData.whileDeleting,
   changes: accessData.changes,
 });
 const templates = createTemplateService({
@@ -128,6 +129,7 @@ const templates = createTemplateService({
   newTemplateId: randomUUID,
   extraTriples: ownerGrant,
   relatedTripleIds: accessData.relatedTripleIds,
+  whileDeleting: accessData.whileDeleting,
   changes: accessData.changes,
 });
 // The end users (ADR-0016): the store over HealthyData, the keys that sign the session tokens, the
