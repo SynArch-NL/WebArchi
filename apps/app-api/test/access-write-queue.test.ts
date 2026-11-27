@@ -135,6 +135,19 @@ describe('the write queue of the access data (#234)', () => {
     expect(ranLate).toBe(false);
   });
 
+  it('calls its hook after every write with whether it failed, whose own failure changes nothing', async () => {
+    const heard: boolean[] = [];
+    const queue = createWriteQueue({
+      afterEach: (failed) => {
+        heard.push(failed);
+        throw new Error('the hook failed');
+      },
+    });
+    await expect(queue.run(() => Promise.resolve('stored'))).resolves.toBe('stored');
+    await expect(queue.run(() => Promise.reject(new Error('refused')))).rejects.toThrow('refused');
+    expect(heard).toEqual([false, true]);
+  });
+
   it('refuses a write that another starts inside its turn, at once, and goes on', async () => {
     const queue = createWriteQueue();
     const outer = queue.run(() => queue.run(() => Promise.resolve('inner')));

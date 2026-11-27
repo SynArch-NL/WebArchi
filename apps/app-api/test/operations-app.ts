@@ -29,7 +29,8 @@ import { createModelReader } from '../src/models/reader.ts';
 import { createTemplateService } from '../src/models/templates.ts';
 import { createAuthentication, type Authentication } from '../src/access/authentication.ts';
 import { createAuthorization } from '../src/access/authorization.ts';
-import { createGrantStore, type GrantStore } from '../src/access/grants.ts';
+import type { GrantStore } from '../src/access/grants.ts';
+import { createAccessData } from '../src/access/access-data.ts';
 import {
   createCodeRequestLimits,
   createLoginLimiter,
@@ -42,7 +43,7 @@ import type { OidcProvision } from '../src/config.ts';
 import { STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS } from '../src/routes/oidc.ts';
 import { NO_MAILER, recordingMailer, type MailMessage } from '../src/mail/mailer.ts';
 import { randomSessionKeys, type SessionKeys } from '../src/access/session-token.ts';
-import { createAccessStore, type AccessStore } from '../src/access/store.ts';
+import type { AccessStore } from '../src/access/store.ts';
 import {
   memoryCertificate,
   memoryHealthyData,
@@ -185,19 +186,15 @@ export async function operationsApp(
     accessOption === undefined
       ? undefined
       : (() => {
-          const accessStore = createAccessStore({
-            client,
-            store,
-            baseIri: BASE_IRI,
-            ...(now === undefined ? {} : { now }),
-          });
-          const grants = createGrantStore({
+          // As the server makes them: one queue of writes, and the roles kept beside it.
+          const accessData = createAccessData({
             client,
             store,
             baseIri: BASE_IRI,
             changes,
             ...(now === undefined ? {} : { now }),
           });
+          const { access: accessStore, grants } = accessData;
           const keys = randomSessionKeys();
           const cookieName = 'webarchi_session_test';
           const cookieSecure = accessOption.cookieSecure ?? true;
@@ -219,9 +216,16 @@ export async function operationsApp(
           return {
             store: accessStore,
             grants,
+            changes: accessData.changes,
+            relatedTripleIds: accessData.relatedTripleIds,
+            whileDeleting: accessData.whileDeleting,
             keys,
             authentication,
-            authorization: createAuthorization({ grants, client, baseIri: BASE_IRI }),
+            authorization: createAuthorization({
+              grants: accessData.authority,
+              client,
+              baseIri: BASE_IRI,
+            }),
             cookieName,
             cookieSecure,
             nowSeconds: accessOption.nowSeconds,
@@ -338,11 +342,11 @@ export async function operationsApp(
       baseIri: BASE_IRI,
       rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
       viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
-      changes,
+      changes: access?.changes ?? changes,
       ...(now === undefined ? {} : { now }),
       ...(access === undefined
         ? {}
-        : { relatedTripleIds: (modelIri: string) => access.grants.tripleIdsOfModel(modelIri) }),
+        : { relatedTripleIds: access.relatedTripleIds, whileDeleting: access.whileDeleting }),
     }),
     templates: createTemplateService({
       client,
@@ -350,14 +354,12 @@ export async function operationsApp(
       catalog,
       baseIri: BASE_IRI,
       newTemplateId: () => `template-${String(++created)}`,
-      changes,
+      changes: access?.changes ?? changes,
       ...(now === undefined ? {} : { now }),
       ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
       ...(access === undefined
         ? {}
-        : {
-            relatedTripleIds: (templateIri: string) => access.grants.tripleIdsOfModel(templateIri),
-          }),
+        : { relatedTripleIds: access.relatedTripleIds, whileDeleting: access.whileDeleting }),
     }),
   });
   return {

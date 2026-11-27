@@ -269,6 +269,8 @@ Acceptance: the work that the pointer moves of S5 cause, wherever it runs, withi
 
 ### 4.7 Phase F: the app-api and the transport
 
+Split into one issue per pull request (#75): F1 #245, F2 #246, F3 #247, F4, F5, and F8 #248, and F7 #249; F6 is #72, F9 #77, and F10 #76. F1 was built with issue #245 (2026-11-27): a user's role on a model is kept for 5 s from when it was asked, and forgotten after every write of users and grants and at a model's deletion; none is kept while a model's deletion runs, and after a write or a deletion that failed none until the write's time limit has passed. In S1 of `pnpm measure:drag`, the read of the view after a drag makes 10 HealthyData calls instead of 11, and the write 5 instead of 6 when the role was looked up within the 5 s before.
+
 | # | Workset | Saves | Touches |
 | --- | --- | --- | --- |
 | F1 | The role of a user on a model is looked up once for requests that arrive together, and kept for 5 to 10 s (decision 4); the instance's own grant writes clear it, as its user writes clear the user, and a clearing also sets aside the lookups under way, whose answers are not kept: a lookup that began before a grant was withdrawn must not bring the old role back for another lifetime (a test withdraws a grant while a lookup is under way) | one call and one round trip per request; 7 calls per burst of reads now | ADR-0016: a grant withdrawn through another instance holds for at most that time, in which every route of the model still answers by the old role. One instance runs today, and its own grant writes clear the role at once. Before a second instance runs, the kept role gets a clearing that the instances share, or F1 falls back to the shared lookup alone |

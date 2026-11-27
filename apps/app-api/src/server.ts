@@ -88,6 +88,8 @@ const accessData = createAccessData({
   store,
   baseIri: config.semanticBaseIri,
   changes,
+  // A write to HealthyData that timed out may be committed until its limit has passed (#245).
+  unknownOutcomeHoldMs: config.healthyDataWriteTimeoutMs,
 });
 const { grants } = accessData;
 function ownerGrant(modelIri: string, at: string): RdfTriple[] {
@@ -113,8 +115,11 @@ const editor = createModelEditor({
   baseIri: config.semanticBaseIri,
   rules: async () => (await metamodel.get()).matrix,
   viewpoints: async () => (await metamodel.get()).viewpoints.map((viewpoint) => viewpoint.id),
-  relatedTripleIds: (modelIri) => grants.tripleIdsOfModel(modelIri),
-  changes,
+  // A deleted model's grants go with it: the kept roles hold while it is deleted, and its
+  // announcement forgets them (#245).
+  relatedTripleIds: accessData.relatedTripleIds,
+  whileDeleting: accessData.whileDeleting,
+  changes: accessData.changes,
 });
 const templates = createTemplateService({
   client: healthyData,
@@ -123,8 +128,9 @@ const templates = createTemplateService({
   baseIri: config.semanticBaseIri,
   newTemplateId: randomUUID,
   extraTriples: ownerGrant,
-  relatedTripleIds: (templateIri) => grants.tripleIdsOfModel(templateIri),
-  changes,
+  relatedTripleIds: accessData.relatedTripleIds,
+  whileDeleting: accessData.whileDeleting,
+  changes: accessData.changes,
 });
 // The end users (ADR-0016): the store over HealthyData, the keys that sign the session tokens, the
 // authentication of every request, and the limits on failed logins.
@@ -158,8 +164,10 @@ const oidcClient =
         config: config.oidc,
         readSecret: () => readSecretFile(config.oidc?.clientSecretFile),
       });
+// A user's role on a model is looked up once for requests that arrive together and kept for a few
+// seconds, forgotten at every write of users and grants (performance plan F1, #245).
 const authorization = createAuthorization({
-  grants,
+  grants: accessData.authority,
   client: healthyData,
   baseIri: config.semanticBaseIri,
 });
