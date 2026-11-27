@@ -88,6 +88,8 @@ const accessData = createAccessData({
   store,
   baseIri: config.semanticBaseIri,
   changes,
+  // A write to HealthyData that timed out may be committed until its limit has passed (#245).
+  unknownOutcomeHoldMs: config.healthyDataWriteTimeoutMs,
 });
 const { grants } = accessData;
 function ownerGrant(modelIri: string, at: string): RdfTriple[] {
@@ -113,8 +115,9 @@ const editor = createModelEditor({
   baseIri: config.semanticBaseIri,
   rules: async () => (await metamodel.get()).matrix,
   viewpoints: async () => (await metamodel.get()).viewpoints.map((viewpoint) => viewpoint.id),
-  relatedTripleIds: (modelIri) => grants.tripleIdsOfModel(modelIri),
-  // A deleted model's announcement forgets the kept roles too (#245).
+  // A deleted model's grants go with it: its deletion holds, and its announcement forgets, the
+  // kept roles (#245).
+  relatedTripleIds: accessData.relatedTripleIds,
   changes: accessData.changes,
 });
 const templates = createTemplateService({
@@ -124,7 +127,7 @@ const templates = createTemplateService({
   baseIri: config.semanticBaseIri,
   newTemplateId: randomUUID,
   extraTriples: ownerGrant,
-  relatedTripleIds: (templateIri) => grants.tripleIdsOfModel(templateIri),
+  relatedTripleIds: accessData.relatedTripleIds,
   changes: accessData.changes,
 });
 // The end users (ADR-0016): the store over HealthyData, the keys that sign the session tokens, the
@@ -162,10 +165,7 @@ const oidcClient =
 // A user's role on a model is looked up once for requests that arrive together and kept for a few
 // seconds, forgotten at every write of users and grants (performance plan F1, #245).
 const authorization = createAuthorization({
-  grants: {
-    roleOf: (user, model) => accessData.roles.roleOf(user, model),
-    modelExists: (model) => grants.modelExists(model),
-  },
+  grants: accessData.authority,
   client: healthyData,
   baseIri: config.semanticBaseIri,
 });

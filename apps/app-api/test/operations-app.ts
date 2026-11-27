@@ -215,13 +215,11 @@ export async function operationsApp(
             store: accessStore,
             grants,
             changes: accessData.changes,
+            relatedTripleIds: accessData.relatedTripleIds,
             keys,
             authentication,
             authorization: createAuthorization({
-              grants: {
-                roleOf: (user, model) => accessData.roles.roleOf(user, model),
-                modelExists: (model) => grants.modelExists(model),
-              },
+              grants: accessData.authority,
               client,
               baseIri: BASE_IRI,
             }),
@@ -343,9 +341,7 @@ export async function operationsApp(
       viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
       changes: access?.changes ?? changes,
       ...(now === undefined ? {} : { now }),
-      ...(access === undefined
-        ? {}
-        : { relatedTripleIds: (modelIri: string) => access.grants.tripleIdsOfModel(modelIri) }),
+      ...(access === undefined ? {} : { relatedTripleIds: access.relatedTripleIds }),
     }),
     templates: createTemplateService({
       client,
@@ -356,11 +352,7 @@ export async function operationsApp(
       changes: access?.changes ?? changes,
       ...(now === undefined ? {} : { now }),
       ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
-      ...(access === undefined
-        ? {}
-        : {
-            relatedTripleIds: (templateIri: string) => access.grants.tripleIdsOfModel(templateIri),
-          }),
+      ...(access === undefined ? {} : { relatedTripleIds: access.relatedTripleIds }),
     }),
   });
   return {

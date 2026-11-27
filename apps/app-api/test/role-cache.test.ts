@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import type { Role } from '@webarchi/core';
 import { loadArchimateFile } from '@webarchi/archimate-io';
 import { modelIri, modelToTriples } from '@webarchi/model-rdf';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createAccessData } from '../src/access/access-data.ts';
 import { createRoleCache, ROLE_KEPT_MS, ROLES_KEPT } from '../src/access/role-cache.ts';
@@ -83,6 +83,49 @@ describe('the kept roles (performance plan F1)', () => {
     expect(asked).toHaveLength(2);
   });
 
+  it('keeps a role from when it was asked, not from when its answer came', async () => {
+    const { asked, lookup } = controlledLookup();
+    let clock = 0;
+    const roles = createRoleCache({ lookup, now: () => clock });
+    const slow = roles.roleOf(USER, M1);
+    clock = 3_000;
+    asked[0]?.answer('reader');
+    expect(await slow).toBe('reader');
+    clock = ROLE_KEPT_MS - 1;
+    expect(await roles.roleOf(USER, M1)).toBe('reader');
+    clock = ROLE_KEPT_MS;
+    void roles.roleOf(USER, M1);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('forgets what it kept when it holds, keeps no role asked for meanwhile, and keeps them after', async () => {
+    const { asked, lookup } = controlledLookup();
+    let clock = 0;
+    const roles = createRoleCache({ lookup, now: () => clock });
+    const kept = roles.roleOf(USER, `${M1}-kept`);
+    asked[0]?.answer('owner');
+    await kept;
+    roles.hold(1_000);
+    void roles.roleOf(USER, `${M1}-kept`);
+    expect(asked).toHaveLength(2);
+    asked.splice(0, 2);
+    clock = 500;
+    const during = roles.roleOf(USER, M1);
+    asked[0]?.answer('editor');
+    expect(await during).toBe('editor');
+    // Not kept: a write whose outcome is not known may still be committed.
+    const again = roles.roleOf(USER, M1);
+    expect(asked).toHaveLength(2);
+    asked[1]?.answer('editor');
+    await again;
+    clock = 1_000;
+    const after = roles.roleOf(USER, M1);
+    asked[2]?.answer('reader');
+    expect(await after).toBe('reader');
+    expect(await roles.roleOf(USER, M1)).toBe('reader');
+    expect(asked).toHaveLength(3);
+  });
+
   it('keeps no failed lookup', async () => {
     let calls = 0;
     const roles = createRoleCache({
@@ -153,6 +196,46 @@ const user = (name: string, level: 'user' | 'admin' = 'user') =>
     passwordHash: 'scrypt$131072$8$1$c2FsdA$aGFzaA',
     mustChangePassword: false,
   }) as const;
+
+describe('what the access data forgets the kept roles at (#245)', () => {
+  it('forgets after a write that succeeded, and holds after one that failed', async () => {
+    const data = accessWithRoles();
+    const forget = vi.spyOn(data.roles, 'forget');
+    const hold = vi.spyOn(data.roles, 'hold');
+    await data.access.ensureRegistry(SYSTEM);
+    const jip = await data.access.createUser(user('jip'), SYSTEM);
+    await data.grants.setGrant({ model: M1, user: jip.iri, role: 'owner' }, SYSTEM);
+    expect(hold).not.toHaveBeenCalled();
+    const forgotten = forget.mock.calls.length;
+    // The last owner stays: a refused write, which holds, as a failed one may still be stored.
+    await expect(
+      data.grants.setGrant({ model: M1, user: jip.iri, role: 'reader' }, SYSTEM),
+    ).rejects.toMatchObject({ code: 'LastOwner' });
+    expect(hold).toHaveBeenCalledTimes(1);
+    expect(forget.mock.calls.length).toBe(forgotten);
+  });
+
+  it("holds when a model's grants are read for its deletion, and forgets at its announcement", async () => {
+    const data = accessWithRoles();
+    const forget = vi.spyOn(data.roles, 'forget');
+    const hold = vi.spyOn(data.roles, 'hold');
+    await data.relatedTripleIds(M1);
+    expect(hold).toHaveBeenCalledTimes(1);
+    data.changes.publish({ kind: 'deleted', model: M1 });
+    expect(forget).toHaveBeenCalled();
+  });
+
+  it('answers the authorization with the kept roles', async () => {
+    const data = accessWithRoles();
+    await data.access.ensureRegistry(SYSTEM);
+    const jip = await data.access.createUser(user('jip'), SYSTEM);
+    await data.grants.setGrant({ model: M1, user: jip.iri, role: 'editor' }, SYSTEM);
+    const lookups = vi.spyOn(data.grants, 'roleOf');
+    expect(await data.authority.roleOf(jip.iri, M1)).toBe('editor');
+    expect(await data.authority.roleOf(jip.iri, M1)).toBe('editor');
+    expect(lookups).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('every write of grants forgets the kept roles (#245)', () => {
   it('when a grant is given, changed, and taken', async () => {

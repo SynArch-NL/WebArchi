@@ -22,15 +22,31 @@ export interface AccessDataOptions {
   readonly newId?: () => string;
   /** The queue's options, for tests. */
   readonly queue?: { readonly maxWaitMs?: number };
+  /**
+   * How long no role is kept after a write of users and grants that failed, and from the start of
+   * a model's deletion: HealthyData may commit such a write until its time limit has passed. The
+   * server gives its write limit to HealthyData; `UNKNOWN_OUTCOME_HOLD_MS` by default.
+   */
+  readonly unknownOutcomeHoldMs?: number;
 }
+
+/** The time limit of a write to HealthyData by default (`HEALTHYDATA_WRITE_TIMEOUT_MS`). */
+export const UNKNOWN_OUTCOME_HOLD_MS = 120_000;
 
 export interface AccessData {
   readonly access: AccessStore;
   readonly grants: GrantStore;
   /** The queue that the two share. */
   readonly writeQueue: WriteQueue;
-  /** The users' roles on models, which the authorization asks. */
+  /** The users' roles on models. */
   readonly roles: RoleCache;
+  /** What the authorization asks: the kept roles, and whether a model exists. */
+  readonly authority: Pick<GrantStore, 'roleOf' | 'modelExists'>;
+  /**
+   * The triples of a model's grants, for its deletion, which takes them along outside the queue of
+   * writes: from now until the write's time limit has passed, no role is kept.
+   */
+  readonly relatedTripleIds: (modelIri: string) => Promise<string[]>;
   /**
    * The changes of the models, for the editor and the templates to announce: a deleted model's
    * grants went with it, outside the queue of writes, so its announcement forgets the kept roles
@@ -40,11 +56,18 @@ export interface AccessData {
 }
 
 export function createAccessData(options: AccessDataOptions): AccessData {
-  // Every write of users and grants, whether it succeeded or failed, forgets the kept roles.
+  const holdMs = options.unknownOutcomeHoldMs ?? UNKNOWN_OUTCOME_HOLD_MS;
+  // The roles first: the queue's hook below uses them, and they ask the grants only at a request.
+  const roles = createRoleCache({ lookup: (user, model) => grants.roleOf(user, model) });
+  // Every write of users and grants forgets the kept roles; one that failed may still be stored.
   const writeQueue = createWriteQueue({
     ...options.queue,
-    afterEach: () => {
-      roles.forget();
+    afterEach: (failed) => {
+      if (failed) {
+        roles.hold(holdMs);
+      } else {
+        roles.forget();
+      }
     },
   });
   const shared = {
@@ -59,7 +82,6 @@ export function createAccessData(options: AccessDataOptions): AccessData {
     ...shared,
     ...(options.changes === undefined ? {} : { changes: options.changes }),
   });
-  const roles = createRoleCache({ lookup: (user, model) => grants.roleOf(user, model) });
   const changes = {
     publish(change: ModelChange) {
       if (change.kind === 'deleted') {
@@ -68,5 +90,19 @@ export function createAccessData(options: AccessDataOptions): AccessData {
       options.changes?.publish(change);
     },
   };
-  return { access: createAccessStore(shared), grants, writeQueue, roles, changes };
+  return {
+    access: createAccessStore(shared),
+    grants,
+    writeQueue,
+    roles,
+    authority: {
+      roleOf: (user, model) => roles.roleOf(user, model),
+      modelExists: (model) => grants.modelExists(model),
+    },
+    relatedTripleIds: (modelIri) => {
+      roles.hold(holdMs);
+      return grants.tripleIdsOfModel(modelIri);
+    },
+    changes,
+  };
 }

@@ -1,9 +1,11 @@
 // A user's role on a model, kept for a few seconds per instance (performance plan F1, #245;
 // decision 4): requests that arrive together, such as a write and the reads after it, share one
-// lookup in HealthyData, and the answer is kept for `ROLE_KEPT_MS`. The instance's own writes of
-// users and grants forget every kept role (`forget`, after each write of the access data's queue,
-// registry.ts), and a lookup under way at that moment is set aside: its answer is not kept, and a
-// request after it asks again, so a withdrawn grant never comes back. A grant withdrawn through
+// lookup in HealthyData, and the answer is kept for `ROLE_KEPT_MS` from when it was asked. The
+// instance's own writes of users and grants forget every kept role (`forget`, after each write of
+// the access data's queue, registry.ts), and a lookup under way at that moment is set aside: its
+// answer is not kept, and a request after it asks again, so a withdrawn grant never comes back. A
+// write whose outcome is not known, and a model's deletion, whose grants go with it, may still be
+// committed later: for a while after them nothing is kept (`hold`). A grant withdrawn through
 // another instance of the app-api holds for at most the kept time (ADR-0016); one instance runs.
 
 import type { Role } from '@webarchi/core';
@@ -19,6 +21,11 @@ export interface RoleCache {
   roleOf(userIri: string, modelIri: string): Promise<Role | undefined>;
   /** Forgets every kept role and sets the lookups under way aside, after a write of grants. */
   forget(): void;
+  /**
+   * Forgets as `forget` does, and keeps no role that was asked for within `ms` from now: a write
+   * of grants whose outcome is not known may be committed until then.
+   */
+  hold(ms: number): void;
 }
 
 export function createRoleCache(options: {
@@ -33,6 +40,13 @@ export function createRoleCache(options: {
   const underWay = new Map<string, Promise<Role | undefined>>();
   /** Raised by every `forget`: a lookup that began before it keeps nothing. */
   let generation = 0;
+  /** A lookup asked for before this moment keeps nothing (`hold`). */
+  let heldUntil = Number.NEGATIVE_INFINITY;
+  const forget = () => {
+    generation += 1;
+    kept.clear();
+    underWay.clear();
+  };
 
   return {
     roleOf(userIri, modelIri) {
@@ -49,8 +63,9 @@ export function createRoleCache(options: {
         return pending;
       }
       const began = generation;
+      const asked = now();
       const lookup = options.lookup(userIri, modelIri).then((role) => {
-        if (generation === began) {
+        if (generation === began && asked >= heldUntil) {
           // The oldest go first: a Map keeps the order in which its keys came.
           while (kept.size >= ROLES_KEPT) {
             const oldest = kept.keys().next();
@@ -59,7 +74,8 @@ export function createRoleCache(options: {
             }
             kept.delete(oldest.value);
           }
-          kept.set(key, { role, until: now() + keptMs });
+          // From when it was asked: the answer may have been read before it arrived.
+          kept.set(key, { role, until: asked + keptMs });
         }
         return role;
       });
@@ -72,10 +88,10 @@ export function createRoleCache(options: {
       lookup.then(settled, settled);
       return lookup;
     },
-    forget() {
-      generation += 1;
-      kept.clear();
-      underWay.clear();
+    forget,
+    hold(ms) {
+      forget();
+      heldUntil = Math.max(heldUntil, now() + ms);
     },
   };
 }

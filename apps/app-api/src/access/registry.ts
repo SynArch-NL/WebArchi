@@ -47,10 +47,11 @@ export interface WriteQueue {
 export interface WriteQueueOptions {
   readonly maxWaitMs?: number;
   /**
-   * Called after every write that ran, whether it succeeded or failed, as one whose outcome is not
-   * known may be stored: the kept roles are forgotten there (role-cache.ts, #245).
+   * Called after every write that ran, with whether it failed: a failed write's outcome may not be
+   * known, and it may be stored later. The kept roles are forgotten there (role-cache.ts, #245). A
+   * failure of the hook itself changes nothing of the write's own outcome.
    */
-  readonly afterEach?: () => void;
+  readonly afterEach?: (failed: boolean) => void;
 }
 
 export function createWriteQueue(options: WriteQueueOptions = {}): WriteQueue {
@@ -84,13 +85,22 @@ export function createWriteQueue(options: WriteQueueOptions = {}): WriteQueue {
             return;
           }
           state = 'running';
+          let outcome: { readonly value: T } | { readonly error: unknown };
           try {
-            const value = await turn.run(true, work);
-            options.afterEach?.();
-            resolve(value);
+            outcome = { value: await turn.run(true, work) };
           } catch (error: unknown) {
-            options.afterEach?.();
+            outcome = { error };
+          }
+          try {
+            options.afterEach?.('error' in outcome);
+          } catch {
+            // The hook's failure is its own; the write ended as it did.
+          }
+          if ('error' in outcome) {
+            const { error } = outcome;
             reject(error instanceof Error ? error : new Error(String(error)));
+          } else {
+            resolve(outcome.value);
           }
         });
       });

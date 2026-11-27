@@ -269,7 +269,7 @@ Acceptance: the work that the pointer moves of S5 cause, wherever it runs, withi
 
 ### 4.7 Phase F: the app-api and the transport
 
-Split into one issue per pull request (#75): F1 #245, F2 #246, F3 #247, F4, F5, and F8 #248, and F7 #249; F6 is #72, F9 #77, and F10 #76. F1 was built with issue #245 (2026-11-27): a user's role on a model is kept for 5 s, and forgotten after every write of users and grants and at a model's deletion. In S1 of `pnpm measure:drag`, the read of the view after a drag makes 10 HealthyData calls instead of 11, and the write 5 instead of 6 when the role was looked up within the 5 s before.
+Split into one issue per pull request (#75): F1 #245, F2 #246, F3 #247, F4, F5, and F8 #248, and F7 #249; F6 is #72, F9 #77, and F10 #76. F1 was built with issue #245 (2026-11-27): a user's role on a model is kept for 5 s from when it was asked, and forgotten after every write of users and grants and at a model's deletion; after a write that failed, and during a deletion, none is kept until the write's time limit has passed. In S1 of `pnpm measure:drag`, the read of the view after a drag makes 10 HealthyData calls instead of 11, and the write 5 instead of 6 when the role was looked up within the 5 s before.
 
 | # | Workset | Saves | Touches |
 | --- | --- | --- | --- |
