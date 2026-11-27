@@ -294,23 +294,55 @@ function archiLineMetrics(font: Font): LineMetrics | undefined {
   return ARCHI_LINE_METRICS.get(`${font.family}|${String(font.size)}`);
 }
 
-/** A measure with a canvas: the browser's own font metrics, or Archi's where they are known. */
+/**
+ * How many widths a canvas measure keeps before it forgets them all and starts again: the texts of
+ * many large views, and the pieces that wrapping tries, without growing for as long as a tab is open.
+ */
+export const KEPT_TEXT_WIDTHS = 20_000;
+
+/**
+ * A measure with a canvas: the browser's own font metrics, or Archi's where they are known. A text
+ * measured once with a font is not measured again (performance plan D5, #213): the scene of a view
+ * is built again after every read, and wrapping measures the same labels and their pieces each time.
+ * The fonts are the system's, which do not change while the page is open.
+ */
 export function canvasMeasure(context: TextContext): TextMeasure {
+  const widths = new Map<string, number>();
+  const lineMetrics = new Map<string, LineMetrics>();
   const metrics = (font: Font): LineMetrics => {
     const archi = archiLineMetrics(font);
     if (archi !== undefined) {
       return archi;
     }
-    context.font = cssFont(font);
+    const css = cssFont(font);
+    const kept = lineMetrics.get(css);
+    if (kept !== undefined) {
+      return kept;
+    }
+    context.font = css;
     const sample = context.measureText('Mg');
     const ascent = sample.fontBoundingBoxAscent ?? fontPixels(font) * 0.9;
     const descent = sample.fontBoundingBoxDescent ?? fontPixels(font) * 0.25;
-    return { ascent: Math.round(ascent), height: Math.ceil(ascent + descent) };
+    const measured = { ascent: Math.round(ascent), height: Math.ceil(ascent + descent) };
+    lineMetrics.set(css, measured);
+    return measured;
   };
   return {
     width(text, font) {
-      context.font = cssFont(font);
-      return context.measureText(text).width;
+      const css = cssFont(font);
+      // A character that no font and no text holds separates the two.
+      const key = `${css}\u0000${text}`;
+      const kept = widths.get(key);
+      if (kept !== undefined) {
+        return kept;
+      }
+      context.font = css;
+      const width = context.measureText(text).width;
+      if (widths.size >= KEPT_TEXT_WIDTHS) {
+        widths.clear();
+      }
+      widths.set(key, width);
+      return width;
     },
     lineHeight: (font) => metrics(font).height,
     ascent: (font) => metrics(font).ascent,
