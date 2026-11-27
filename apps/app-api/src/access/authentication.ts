@@ -105,8 +105,9 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
 
   /** The user and its credential, read from the store; the entry is kept until `until`. */
   async function lookUp(userId: string, until: number): Promise<CachedUser> {
-    // One after the other on purpose: read at once, the second read opens a connection of its own
-    // when only one is open, which costs more than the round trip it saves (#246).
+    // One after the other on purpose: read at once, they saved about 1.5 ms of a round trip, and
+    // cost about 17 ms whenever HealthyData had to open a second connection to PostgreSQL (#246,
+    // #249).
     const user = await options.store.userById(userId);
     const credential = user === undefined ? undefined : await options.store.credentialOf(user);
     return {

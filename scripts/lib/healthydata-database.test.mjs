@@ -345,6 +345,19 @@ describe("PostgreSQL's init scripts (W5, W6)", () => {
   });
 });
 
+describe("HealthyData's pool of connections to PostgreSQL (performance plan F7, #249)", () => {
+  it.each([
+    ...Object.entries(STACK_FILES),
+    ['production', 'infra/docker/docker-compose.production.yml'],
+  ])('keeps an idle connection for 10 minutes in the %s stack', (_stack, file) => {
+    const healthyData = composeService(
+      readFileSync(join(REPO_ROOT, file), 'utf8'),
+      'healthydata-api',
+    );
+    expect(unquote(composeValue(healthyData ?? '', 'DB_IDLE_TIMEOUT_MS'))).toBe('600000');
+  });
+});
+
 describe("PostgreSQL's pg_hba.conf (W5, W6)", () => {
   const read = (file) => readFileSync(join(REPO_ROOT, file), 'utf8');
   const shell = spawnSync('sh', ['-c', 'true']).status === 0;
