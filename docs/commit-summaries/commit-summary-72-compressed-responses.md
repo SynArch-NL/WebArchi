@@ -10,7 +10,7 @@ nginx served everything as it was: a view of 500 objects as 540 kB of JSON, and 
 
 - **`apps/web/nginx.conf`:**
   - `gzip` for `application/json`, `application/javascript`, `text/javascript`, and `text/css`, beside nginx's own `text/html`;
-  - the app-api's answers through the proxy as well (`gzip_proxied any`);
+  - a request that came through a proxy, which nginx knows by its `Via` header, as well (`gzip_proxied any`). (Corrected after the agent's review: this line first said that `gzip_proxied` makes nginx compress the app-api's answers, which nginx gzips either way.)
   - `Vary: Accept-Encoding` (`gzip_vary`), level 5, and nothing below 1 kB.
 - **What stays as it is, on purpose:**
   - a model's event stream (`text/event-stream`, ADR-0019): its events must reach the browser as they are written, and a gzipped stream is held back;
@@ -22,7 +22,7 @@ nginx served everything as it was: a view of 500 objects as 540 kB of JSON, and 
 - **Documents:**
   - `docs/testing.md`: the smoke table;
   - `infra/docker/README.md`: "The web";
-  - the plan's row of F6, with the sizes.
+  - the plan's section 4.7, with the sizes.
 - The same configuration serves the smoke stack, the preview, and the production stack. The production stack gets it at its next update.
 
 No Archi source is involved.
@@ -50,4 +50,4 @@ The analysis of 2026-11-06 counted one main script of 599 kB; the web has split 
 
 ## Known limitations
 
-- nginx compresses on every request. Compressing the built files once, beforehand, would spare that work, but it costs nothing that shows here.
+- The Open Exchange export (`application/xml`) stays uncompressed: #242.

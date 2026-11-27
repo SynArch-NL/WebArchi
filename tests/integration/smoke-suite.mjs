@@ -1472,6 +1472,16 @@ await step('web serves scripts, styles, and JSON gzipped when the client accepts
     );
     served.push(`${path} ${asItIs.byteLength} bytes`);
   }
+  // A request through a proxy, which nginx knows by its Via header, as behind the reverse proxy of
+  // the preview or production, is answered gzipped too (gzip_proxied).
+  const proxied = await fetch(`${WEB_URL}/api/metamodel`, {
+    headers: { accept: 'application/json', 'accept-encoding': 'gzip', via: '1.1 proxy' },
+    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  });
+  assert(proxied.ok, `/api/metamodel through a proxy answered HTTP ${proxied.status}`);
+  const proxiedEncoding = proxied.headers.get('content-encoding');
+  await proxied.arrayBuffer();
+  assert(proxiedEncoding === 'gzip', '/api/metamodel through a proxy is not gzipped');
   const stream = await fetch(`${WEB_URL}/api/models/${DEMO_MODEL_ID}/events`, {
     headers: { accept: 'text/event-stream', 'accept-encoding': 'gzip' },
     signal: AbortSignal.timeout(READ_BUDGET_MS),
@@ -1647,12 +1657,20 @@ await step('web proxies an image of a model with its type and headers', async ()
   const [path, bytes] = [
     ...loadArchimateFile(readFileSync(MODEL_FILES.kitchenSink.path)).images,
   ][0];
+  // Asked as a browser asks, ready for gzip: an image is never encoded, so its ETag stays strong
+  // and answers its conditional read (#72).
   const response = await fetch(
     `${WEB_URL}/api/models/${model.id}/image?path=${encodeURIComponent(path)}`,
-    { signal: AbortSignal.timeout(READ_BUDGET_MS) },
+    { headers: { 'accept-encoding': 'gzip' }, signal: AbortSignal.timeout(READ_BUDGET_MS) },
   );
   assert(response.ok, `${path} answered HTTP ${response.status}`);
   assert(response.headers.get('content-type') === 'image/png', `${path} is not served as PNG`);
+  assert(
+    response.headers.get('content-encoding') === null,
+    `${path} is encoded as ${String(response.headers.get('content-encoding'))}`,
+  );
+  const etag = response.headers.get('etag') ?? '';
+  assert(etag.startsWith('"'), `${path} has the ETag ${etag}, not a strong one`);
   assert(
     (response.headers.get('content-security-policy') ?? '').includes('sandbox'),
     `${path} is served without its sandbox`,

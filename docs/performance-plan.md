@@ -276,13 +276,15 @@ Acceptance: the work that the pointer moves of S5 cause, wherever it runs, withi
 | F3 | A request that the client closed ends its HealthyData calls, for reads | the cancelled reads of quick edits | reads only |
 | F4 | A move into another container reads the two chains and the places at once, and the view once | one call and about three round trips | the order of its errors |
 | F5 | The view's references are read beside the descent | one round trip per view read | the call bounds of the read smoke |
-| F6 | gzip in nginx for JSON, scripts, and styles (built with #72, 2026-11-27: the view of 500 objects from 539,662 to 51,063 bytes on the wire; the main script from 289,708 to 89,451 bytes and the workbench's from 547,985 to 135,933, the scripts having been split since the analysis) | 540 kB to 49 kB for the view of 500 objects; the index script from 599 kB to 157 kB, the other script and the styles estimated alike | none |
+| F6 | gzip in nginx for JSON, scripts, and styles | 540 kB to 49 kB for the view of 500 objects; the index script from 599 kB to 157 kB, the other script and the styles estimated alike | none |
 | F7 | Connections kept open from nginx to the app-api, and the settings of the agent to HealthyData, after measuring | to be measured | none |
 | F8 | The list of models reads the models and the grants at once | one round trip | none |
 | F9 | Conditional reads, for the reads after the freshness and on a return to the window. The token is made of the model's own triples and, for every answer that carries `access`, of that `access` as answered: it follows from the role and from the user's level (`apps/app-api/src/access/authorization.ts:73-76`), so a changed level changes the token as a changed grant does. The app-api's revision is in the token too, so that an answer in a new form is never taken for an unchanged one after a release | the body and most calls of an unchanged read | the same blind spot as the present check (ADR-0011); ADR-0016: an answer never keeps an `access` that no longer holds |
 | F10 | The first edit after an import: its cause found (0.75 s against 0.12 s), and removed where WebArchi causes it | about 0.6 s on that edit | to be found |
 
 The write itself gains little here: its four reads take a few milliseconds of its 120. What these worksets lower is the cost of every read, which phase C has made few.
+
+F6 was built with issue #72 (2026-11-27): the view of 500 objects travels as 51,063 bytes instead of 539,662, the main script as 89,451 instead of 289,708, and the workbench's script as 135,933 instead of 547,985 (the web has split its scripts since the analysis). The Open Exchange export follows with #242.
 
 ### 4.8 Phase G: requests to HealthyData
 
