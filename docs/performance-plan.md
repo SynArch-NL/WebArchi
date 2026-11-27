@@ -21,7 +21,7 @@ The plan, in the order of section 5: measure and guard (A); the screen keeps the
 ## 2. How it was measured
 
 - **The stack:** `webarchi-smoke`, rebuilt from clean, with HealthyData `main` `67ffd6f` and the app-api and web of `907f408` (the content of `main` at `f132170`). Taken down afterwards.
-- **The machine:** the development server (8 cores, 16 threads), not the preview's host. Two measurements exist on this server and on the development machine of the earlier reports, which ran the preview beside its measurements then ([measurements/iteration14-mutations.md](measurements/iteration14-mutations.md)):
+- **The machine:** one machine for all these measurements, not the preview's host. Two measurements exist on this machine and on the machine of the earlier reports, which ran the preview beside its measurements then ([measurements/iteration14-mutations.md](measurements/iteration14-mutations.md)):
   - `pnpm measure:view`, the view of 500 objects: a median of 0.52 s here (read 0.34 s, scene 41 ms, drawing 20 ms), 1.45 to 2.07 s there ([measurements/iteration09-mutations.md](measurements/iteration09-mutations.md));
   - a `setBounds` of one object: 0.12 s here with 6 HealthyData calls, 0.23 to 0.29 s there with 5.
 
