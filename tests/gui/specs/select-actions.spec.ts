@@ -55,7 +55,8 @@ test('selects the objects of the same type, and every object with Ctrl+A', async
 
   await page.keyboard.press('Control+a');
   const objects = await viewCanvas(page, LAYERED).locator(':scope > g > g:first-child > g').count();
-  expect(await handles(page).count()).toBeGreaterThanOrEqual(objects * 9);
+  // Waits for the selection to show: beside the parallel workers it may take a moment (#232).
+  await expect.poll(() => handles(page).count()).toBeGreaterThanOrEqual(objects * 9);
 });
 
 test('copies the whole view as a PNG image to the clipboard, as the export at 100% makes it', async ({

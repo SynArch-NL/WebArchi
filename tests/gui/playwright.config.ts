@@ -77,7 +77,9 @@ export default defineConfig({
   // A test beside three other workers takes about twice as long as alone, as they share the smoke
   // stack: its longest flows took up to 56 s in parallel (#232). The limit catches a hang.
   timeout: 90_000,
-  expect: { timeout: 10_000 },
+  // A wait for what a write shows: beside the other workers a chain of writes queues behind their
+  // validations, and in CI three edits of a property showed "Saving…" for more than 10 s (#232).
+  expect: { timeout: 20_000 },
   reporter: [
     ['list'],
     ['html', { outputFolder: `../../test-results/gui-report${PART}`, open: 'never' }],

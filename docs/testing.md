@@ -588,7 +588,7 @@ Measured on the development machine, the suite took:
 - 28.5 minutes with one worker;
 - 18.8 to 22.6 minutes as built, in three runs in a row: 16 to 19 for the parallel part and about 3 for the part that runs alone.
 
-The parallel workers share the smoke stack, whose HealthyData validates the whole graph at every write, so each test takes longer beside the others: about twice as long. The test limit is therefore 90 s, as the longest flows took up to 56 s beside three other workers.
+The parallel workers share the smoke stack, whose HealthyData validates the whole graph at every write, so each test takes longer beside the others: about twice as long. The test limit is therefore 90 s, as the longest flows took up to 56 s beside three other workers, and an assertion waits up to 20 s instead of 10: in CI, three edits of a property in a row showed "Saving…" for more than 10 s.
 
 The flows that edit check that their model's export passes Archi's model checker (`exportPassesTheChecker` in `tests/gui/support.ts`). The check first reads the export in the test itself, as the app-api's import does before it stores (`loadArchimateFile` of `@webarchi/archimate-io`), which names Archi's problems, should there be any. It then imports the export into HealthyData once more and deletes the copy again, in every project, as the touch flows edit differently per device. `archi-check.spec.ts` shows that the check passes Archisurance, that Archi's model checker finds a relationship in the wrong folder, and that the reading refuses an unresolved reference and a file that is no model.
 
