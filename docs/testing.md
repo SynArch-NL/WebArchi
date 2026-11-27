@@ -696,6 +696,17 @@ pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up
 
 It runs in a real browser on the development machine, not in CI. Keep the result in [measurements/performance-drag.md](measurements/performance-drag.md); the numbers of the analysis of 2026-11-06 are in [performance-plan.md](performance-plan.md), sections 2 and 3.
 
+## A running stack's log
+
+The web's nginx logs every request with its time (`request_time`), the app-api's time (`upstream_time`), and the app-api's `Server-Timing` (`server_timing`: the HealthyData calls, their time, and the request's total in the app-api), after nginx's own fields (`apps/web/nginx.conf`, `log_format webarchi`; #113). The baseline of a running stack's edits and reads can therefore be read from that one log, as `docs/measurements/performance-preview-baseline.md` read it from three:
+
+```bash
+docker logs webarchi-preview-web-1 2>/dev/null | grep '"POST /api/models/[^/]*/operations '
+docker logs webarchi-preview-web-1 2>/dev/null | grep '"GET /api/models/[^/]*/views/'
+```
+
+A write's line ends with, for example, `request_time=0.107 upstream_time=0.107 server_timing="healthydata;dur=105.5;desc=\x225 calls\x22, total;dur=106.5"`: nginx writes a quotation mark inside a field as `\x22`. The files that nginx serves itself have `-` in the upstream's fields.
+
 ## CI
 
 `.github/workflows/ci.yml` runs on a pull request when it is opened, reopened, or marked ready for review, daily at 05:00 UTC, and manually; not on pushes (since iteration 11, see the assessment below), and since 2026-11-20 also not on a push to a pull request branch (the user's decision, #154). A pull request goes back to draft before a push and is marked ready after its last commit (`AGENTS.md`), so every head that can merge gets one run. A push to a ready pull request gets none: the required check is missing for the new head, and the pull request cannot merge until it is marked ready again. Before, a push while a pull request was a draft and its marking as ready a moment later ran the same head twice, and GitHub could count the red run of the draft (pull request #153). A pull request opened or reopened as a draft runs nothing but `ci-result`, which is red for it:
