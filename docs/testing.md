@@ -414,6 +414,7 @@ Every route of the app-api but `GET /api/health`, the sign-in routes (`POST /api
 | user management | the admin disables the user (its login `401 InvalidCredentials`), enables it again, sets a generated password (the login then answers `mustChangePassword`, and a read `403 PasswordChangeRequired`), deletes the user (`204`: its login `401`; the tombstone with `deletedAt` for admins, hidden from the directory unless `includeDeleted`), and is refused to delete their own account (`400 OwnAccount`) |
 | web | the application shell is served |
 | web workbench | the main script names the chunk of the workbench, and it is served |
+| web compression | the main script, its style, and the metamodel's JSON are gzipped (`Content-Encoding: gzip`, `Vary: Accept-Encoding`) when the client accepts it, and served as they are, with the same bytes, when it does not; a model's event stream is never encoded (performance plan F6, #72) |
 | web icons | Archi's icons of the model tree are served as PNG, with their @2x images |
 | proxy | `GET /api/health` through the web container reaches the app-api |
 | trusted proxy | with a forged `X-Forwarded-For` from the host, whose connections come from `net-web`'s gateway, the app-api's log shows another address than the forged one; from inside the web container, the smoke stack's trusted proxy (`WEBARCHI_WEB_TRUSTED_PROXY=127.0.0.1`), with `198.51.100.7, 203.0.113.10` it shows `203.0.113.10`, the rightmost untrusted (nginx's `real_ip`; the preview trusts its gateway, behind Caddy; `infra/docker/README.md`, "The web") |

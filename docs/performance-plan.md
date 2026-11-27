@@ -284,6 +284,8 @@ Acceptance: the work that the pointer moves of S5 cause, wherever it runs, withi
 
 The write itself gains little here: its four reads take a few milliseconds of its 120. What these worksets lower is the cost of every read, which phase C has made few.
 
+F6 was built with issue #72 (2026-11-27): the view of 500 objects travels as 51,063 bytes instead of 539,662, the main script as 89,451 instead of 289,708, and the workbench's script as 135,933 instead of 547,985 (the web has split its scripts since the analysis). The Open Exchange export follows with #242.
+
 ### 4.8 Phase G: requests to HealthyData
 
 Each is a generic change in another repository with other consumers. It is asked as a request to HealthyData, as `AGENTS.md` says under "Changes to HealthyData": only with the user's approval for each, and after phases B to F are measured (decision 7).
