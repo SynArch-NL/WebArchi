@@ -282,6 +282,8 @@ Acceptance: the work that the pointer moves of S5 cause, wherever it runs, withi
 | F9 | Conditional reads, for the reads after the freshness and on a return to the window. The token is made of the model's own triples and, for every answer that carries `access`, of that `access` as answered: it follows from the role and from the user's level (`apps/app-api/src/access/authorization.ts:73-76`), so a changed level changes the token as a changed grant does. The app-api's revision is in the token too, so that an answer in a new form is never taken for an unchanged one after a release | the body and most calls of an unchanged read | the same blind spot as the present check (ADR-0011); ADR-0016: an answer never keeps an `access` that no longer holds |
 | F10 | The first edit after an import: its cause found (0.75 s against 0.12 s), and removed where WebArchi causes it | about 0.6 s on that edit | to be found |
 
+F10 was built with issue #76, together with #112 (2026-11-27): the slow edit was the first that the app-api answered since it started, whatever was imported or signed in before, as the serializer of the operation's answer compiled the validators of its union of operations at their first use. The two routes that answer with an operation's result now write it with `JSON.stringify`, and the first edit takes 202 ms instead of 768 ([measurements/performance-first-edit.md](measurements/performance-first-edit.md)).
+
 The write itself gains little here: its four reads take a few milliseconds of its 120. What these worksets lower is the cost of every read, which phase C has made few.
 
 ### 4.8 Phase G: requests to HealthyData

@@ -2,7 +2,8 @@
 // union, applied as one transaction or validated in a dry run. The route reports its HealthyData
 // calls through `Server-Timing` (app.ts).
 
-import { Type } from 'typebox';
+import type { FastifyReply } from 'fastify';
+import { Type, type Static } from 'typebox';
 
 import type { AppInstance } from '../app-instance.ts';
 import { errorBody } from '../errors.ts';
@@ -29,6 +30,22 @@ export const ModelIntoImportQuery = Type.Object({
     Type.Boolean({ default: false, description: 'Give the status log without writing.' }),
   ),
 });
+
+/**
+ * Sends the result of an applied operation as JSON that `JSON.stringify` writes, past the
+ * serializer of the response schema (#76, #112). That serializer, fast-json-stringify, picks the
+ * branch of the inverse operation's union, and of the unions inside it, by validating the value with
+ * ajv, which compiles each of those validators at its first use: about half a second of the first
+ * edit after the app-api started, and a validation of every inverse after it, whatever its size.
+ * The result is the editor's own value of the contract's type, which the tests hold to the schema;
+ * the schema still describes the answer.
+ */
+function sendResult(reply: FastifyReply, result: Static<typeof OperationResult>): FastifyReply {
+  return reply
+    .type('application/json; charset=utf-8')
+    .serializer((payload) => JSON.stringify(payload))
+    .send(result);
+}
 
 export interface OperationRouteDependencies {
   readonly editor: ModelEditor;
@@ -175,8 +192,9 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
           .send(errorBody(request, 400, 'The request holds no file', 'InvalidFile'));
       }
       const updateAll = request.query.updateAll ?? false;
+      let result: Static<typeof OperationResult>;
       try {
-        const result = await deps.editor.apply(request.params.modelId, {
+        result = await deps.editor.apply(request.params.modelId, {
           operation: {
             type: 'importModel',
             file: Buffer.from(body).toString('base64'),
@@ -185,11 +203,6 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
           },
           dryRun: request.query.dryRun ?? false,
         });
-        request.log.info(
-          { modelId: request.params.modelId, changed: result.changed, dryRun: result.dryRun },
-          'model imported into a model',
-        );
-        return result;
       } catch (error: unknown) {
         if (!(error instanceof OperationError)) {
           throw error;
@@ -202,6 +215,11 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
           ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
         });
       }
+      request.log.info(
+        { modelId: request.params.modelId, changed: result.changed, dryRun: result.dryRun },
+        'model imported into a model',
+      );
+      return sendResult(reply, result);
     },
   );
 
@@ -234,8 +252,9 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
       },
     },
     async (request, reply) => {
+      let result: Static<typeof OperationResult>;
       try {
-        return await deps.editor.apply(request.params.modelId, request.body);
+        result = await deps.editor.apply(request.params.modelId, request.body);
       } catch (error: unknown) {
         if (!(error instanceof OperationError)) {
           throw error;
@@ -248,6 +267,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
           ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
         });
       }
+      return sendResult(reply, result);
     },
   );
 }

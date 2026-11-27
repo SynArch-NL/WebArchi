@@ -119,6 +119,8 @@ describe('POST /api/models/:modelId/import', { timeout: 60_000 }, () => {
       '?dryRun=true',
     );
     expect(response.statusCode).toBe(200);
+    // Written with JSON.stringify, past the schema's serializer, as the operations route's (#76).
+    expect(response.headers['content-type']).toBe('application/json; charset=utf-8');
     const answer = response.json<Answer>();
     expect(answer).toMatchObject({ dryRun: true, changed: true });
     expect(answer.importLog).toHaveLength(7);
