@@ -580,17 +580,17 @@ Two kinds of spec run alone (`ALONE` and `TOUCH_ALONE` in `tests/gui/playwright.
 - the flows that hold the reads of a view to time what the screen shows (`quick-edits.spec.ts`, `redraw.spec.ts`), whose reads came late beside the other workers' writes, and the tests of other files that time a read so, tagged `@alone` (the project `desktop-alone-tests`), such as the resize during the read of a move in `diagram-editing.spec.ts`, and the export of `exchange.spec.ts` that proves by the list of every model that it stores nothing;
 - the flows that write users, passwords, and grants (`session`, `admin-users`, `access`, `read-only`, `live-updates`, `sso`, and `touch-shell-account`).
 
-  Every write of the access data replaces one registry, which every import's owner grant writes too. Beside the other workers' imports, a password change lost its three attempts (`CHANGE_ATTEMPTS` of the app-api) in a parallel run.
+  Every write of users and grants replaces one registry of the app-api (`apps/app-api/src/access/registry.ts`), so two of them at once meet. Beside the other specs that write users and grants, a password change lost its three attempts (`CHANGE_ATTEMPTS` of the app-api) in a parallel run.
 
 The other configurations (`compare:archi`, `measure:*`, and WebKit's) run one test at a time, as before.
 
 Measured on the development machine, the suite took:
 - 28.5 minutes with one worker;
-- 16.8 to 17.8 minutes as built, in three runs in a row: about 14 for the parallel part and 3 for the part that runs alone.
+- 18.8 to 22.6 minutes as built, in three runs in a row: 16 to 19 for the parallel part and about 3 for the part that runs alone.
 
-The parallel workers share the smoke stack, whose HealthyData validates the whole graph at every write, so each test takes longer beside the others: about twice as long. The test limit is therefore 90 s, as the longest flows took up to 56 s beside three other workers. Much of the gain is the cheaper check of the exports below.
+The parallel workers share the smoke stack, whose HealthyData validates the whole graph at every write, so each test takes longer beside the others: about twice as long. The test limit is therefore 90 s, as the longest flows took up to 56 s beside three other workers.
 
-The flows that edit check that their model's export passes Archi's model checker (`exportPassesTheChecker` in `tests/gui/support.ts`). The check reads the export in the test itself, as the app-api's import does before it stores (`loadArchimateFile` of `@webarchi/archimate-io`). Only in the projects `desktop` and `touch-phone` is the export also imported into HealthyData once more and deleted again, so that every flow's export makes that way once in a run. Until #232 every project did, which took about 2.4 s a flow. `archi-check.spec.ts` shows that the check passes Archisurance, that Archi's model checker finds a relationship in the wrong folder, and that the reading refuses an unresolved reference and a file that is no model.
+The flows that edit check that their model's export passes Archi's model checker (`exportPassesTheChecker` in `tests/gui/support.ts`). The check first reads the export in the test itself, as the app-api's import does before it stores (`loadArchimateFile` of `@webarchi/archimate-io`), which names Archi's problems, should there be any. It then imports the export into HealthyData once more and deletes the copy again, in every project, as the touch flows edit differently per device. `archi-check.spec.ts` shows that the check passes Archisurance, that Archi's model checker finds a relationship in the wrong folder, and that the reading refuses an unresolved reference and a file that is no model.
 
 The flows:
 

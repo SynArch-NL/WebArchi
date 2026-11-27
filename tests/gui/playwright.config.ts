@@ -19,9 +19,9 @@
 // (`ALONE`, `TOUCH_ALONE`):
 // - those that hold the reads of a view to time what the screen shows, which beside the others'
 //   writes come late, and the tests of other files that time a read so, tagged `@alone`;
-// - those that write users, passwords, and grants. Every write of the access data replaces one
-//   registry, which every import's owner grant writes too, so beside the other workers' imports a
-//   user's write can lose its three attempts (`CHANGE_ATTEMPTS` of the app-api).
+// - those that write users, passwords, and grants. Every such write replaces one registry of the
+//   app-api, so two of them at once meet, and beside the others a user's write can lose its three
+//   attempts (`CHANGE_ATTEMPTS` of the app-api).
 // `pnpm test:gui` runs the two parts in turn (`run-suite.mjs`), the second also when the first
 // failed; each part keeps its own results and report (WEBARCHI_GUI_PART).
 

@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { loadArchimateFile } from '@webarchi/archimate-io';
 
 import { MUTATION_HEADERS } from './auth.ts';
@@ -156,17 +156,11 @@ export function archiProblemsOf(bytes: Uint8Array): readonly string[] {
 }
 
 /**
- * The projects whose flows also take their export back into HealthyData, by an import that is
- * deleted again: the classic shell's, and the touch shell's on a phone. The touch flows on a tablet
- * and a PC make the same edits again, and their exports are checked in the test alone (#232).
- */
-const ROUND_TRIP = /^(desktop|touch-phone)(-alone)?$/;
-
-/**
- * Exports an edited model and checks the export as the app-api's import would before it stores,
- * with Archi's model checker, in the test (#232). In the projects of `ROUND_TRIP` the export is also
- * imported once more and deleted again, so that every flow's export goes back into HealthyData,
- * shapes and all, once in a run.
+ * Exports an edited model, checks the export as the app-api's import would before it stores, with
+ * Archi's model checker, in the test (#232), and then imports it once more and deletes the copy
+ * again: the app-api accepts it only when Archi's model checker and HealthyData's shapes do. The
+ * first check names Archi's problems, should there be any; the import takes the export all the way
+ * back, in every project, as the touch flows edit differently per device.
  */
 export async function exportPassesTheChecker(
   request: APIRequestContext,
@@ -176,9 +170,6 @@ export async function exportPassesTheChecker(
   expect(exported.status()).toBe(200);
   const bytes = await exported.body();
   expect(archiProblemsOf(new Uint8Array(bytes))).toEqual([]);
-  if (!ROUND_TRIP.test(test.info().project.name)) {
-    return;
-  }
   const imported = await request.post('/api/models/import?fileName=Edited.archimate', {
     headers: {
       'content-type': 'application/octet-stream',
