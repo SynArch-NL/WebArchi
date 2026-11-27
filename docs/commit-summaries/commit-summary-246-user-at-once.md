@@ -19,7 +19,7 @@ No Archi source is involved.
 
 ### Deviation from the issue
 
-The issue and the plan's row of F2 expected the user and the credential to be read at once, one round trip per miss. They are still read one after the other: the measurement below shows that reading them at once made a miss slower. Read at once, the second read opened a connection of its own to HealthyData while only one was open, and that costs more than the round trip it saves. The acceptance criterion "a miss costs one round trip" is therefore not met, on purpose; the rest of the issue is.
+The issue and the plan's row of F2 expected the user and the credential to be read at once, one round trip per miss. They are still read one after the other: the measurement below shows that reading them at once made a miss slower. Read at once, the second read needed a second connection of HealthyData to PostgreSQL, and that costs more than the round trip it saves. (Corrected with #249: this summary first named a connection of the app-api to HealthyData as the cause. #249 measured that the app-api keeps its connections open for about 70 s, while HealthyData's pool closes an idle connection to PostgreSQL after 10 s.) The acceptance criterion "a miss costs one round trip" is therefore not met, on purpose; the rest of the issue is.
 
 ## Measurement
 

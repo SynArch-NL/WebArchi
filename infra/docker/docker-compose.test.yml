@@ -326,6 +326,9 @@ services:
       <<: *healthydata-db-env
       HOST: 0.0.0.0
       PORT: 3000
+      # An idle connection to PostgreSQL stays in HealthyData's pool for 10 minutes, not its 10 s:
+      # a new one cost the first read after a pause about 35 ms (performance plan F7, #249).
+      DB_IDLE_TIMEOUT_MS: 600000
       # The largest request body HealthyData allows, so that one model is one write (ADR-0007).
       HTTP_BODY_LIMIT_BYTES: 67108864
       # Validate a write against what it can affect, not the whole dataset (HealthyData
