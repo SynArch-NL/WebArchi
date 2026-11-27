@@ -22,6 +22,7 @@ import {
 } from './access/session-token.ts';
 import { createAttemptStore } from './access/attempts.ts';
 import { createOidcClient } from './access/oidc-client.ts';
+import { createWriteQueue } from './access/registry.ts';
 import { createAccessStore } from './access/store.ts';
 import { buildApp } from './app.ts';
 import { STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS } from './routes/oidc.ts';
@@ -83,11 +84,14 @@ const changes = createModelChanges({
     app.log.error({ err: error }, 'an event stream failed on a change');
   },
 });
+// The transactional writes of users and grants wait for each other within this app-api (#234).
+const accessWrites = createWriteQueue();
 const grants = createGrantStore({
   client: healthyData,
   store,
   baseIri: config.semanticBaseIri,
   changes,
+  writeQueue: accessWrites,
 });
 function ownerGrant(modelIri: string, at: string): RdfTriple[] {
   const actor = currentActor(config.systemActor);
@@ -131,6 +135,7 @@ const accessStore = createAccessStore({
   client: healthyData,
   store,
   baseIri: config.semanticBaseIri,
+  writeQueue: accessWrites,
 });
 const sessionKeys = loadSessionKeys();
 // Mail (ADR-0017): SMTP when configured; without it, whatever needs mail answers 503 MailUnavailable.

@@ -4,20 +4,49 @@
 // in between has replaced them, HealthyData answers 409, and the write is built again from a new
 // read, which then sees the competitor's result. That is what keeps an e-mail address and a grant
 // per user and model unique, which no shape can. Created at start, so no write ever meets it empty.
+//
+// Within one app-api, the writes under the registry also wait for each other (#234): one at a time,
+// in the order they came in (`createWriteQueue`). Without that, writes that came in at once met each
+// other at the registry, and a write could lose all its attempts (`CHANGE_ATTEMPTS`) to the others.
+// Queued, a write meets only the writes of another instance, which the 409 above keeps detecting.
 
 import { ACC_TERMS, RDF_TERMS, registryIri } from '@webarchi/core';
 import { XSD_DATE_TIME, iri, literal, type RdfTriple } from '@webarchi/model-rdf';
 
 import type { HealthyDataClient, TripleChange } from '../healthydata/client.ts';
-import { toTripleInput, type ModelStore } from '../models/model-store.ts';
+import { toTripleInput, type ChangeResult, type ModelStore } from '../models/model-store.ts';
 import { AccessError } from './access-error.ts';
+
+/** The transactional writes of users and grants of one app-api, one at a time, in order. */
+export interface WriteQueue {
+  /** Runs `work` once every write queued before it has ended, whether it succeeded or failed. */
+  run<T>(work: () => Promise<T>): Promise<T>;
+}
+
+/** One queue per app-api, shared by its access store and its grant store. */
+export function createWriteQueue(): WriteQueue {
+  let last: Promise<unknown> = Promise.resolve();
+  return {
+    run(work) {
+      const result = last.then(work);
+      last = result.catch(() => undefined);
+      return result;
+    },
+  };
+}
 
 export interface Registry {
   readonly iri: string;
   /** The change that replaces the registry's stored triples: the lock of a transactional write. */
   lock(actor: string): Promise<TripleChange>;
+  /**
+   * Writes a transactional change whose `build` takes the lock: queued behind this app-api's
+   * earlier writes of users and grants, then through the store's attempts ({@link ModelStore}).
+   * Every write that takes the lock goes through here.
+   */
+  change(build: (attempt: number) => Promise<TripleChange | undefined>): Promise<ChangeResult>;
   /** Creates the registry when it is missing. */
-  ensure(store: Pick<ModelStore, 'change'>, actor: string): Promise<void>;
+  ensure(actor: string): Promise<void>;
 }
 
 export function registryTriples(registry: string, actor: string, at: string): RdfTriple[] {
@@ -30,10 +59,15 @@ export function registryTriples(registry: string, actor: string, at: string): Rd
 
 export function createRegistry(options: {
   readonly client: Pick<HealthyDataClient, 'triplesOfSubject'>;
+  readonly store: Pick<ModelStore, 'change'>;
   readonly baseIri: string;
   readonly now: () => Date;
+  /** The app-api's queue; a queue of its own when none is given, as in tests of one store. */
+  readonly queue?: WriteQueue;
 }): Registry {
   const registry = registryIri(options.baseIri);
+  const queue = options.queue ?? createWriteQueue();
+  const change: Registry['change'] = (build) => queue.run(() => options.store.change(build));
   return {
     iri: registry,
     async lock(actor) {
@@ -49,8 +83,9 @@ export function createRegistry(options: {
         insert: registryTriples(registry, actor, options.now().toISOString()).map(toTripleInput),
       };
     },
-    async ensure(store, actor) {
-      await store.change(async () => {
+    change,
+    async ensure(actor) {
+      await change(async () => {
         const stored = await options.client.triplesOfSubject(registry);
         if (stored.length > 0) {
           return undefined;

@@ -57,6 +57,14 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+/**
+ * A part of a name that no other run of these tests shares: the three touch projects run them at
+ * the same time (#234), and an address is unique among the users.
+ */
+function unique(): string {
+  return `${Date.now().toString(36)}-${test.info().project.name}`;
+}
+
 test.describe('without a session', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -69,7 +77,7 @@ test.describe('without a session', () => {
       storageState: ADMIN_STORAGE_STATE,
       ignoreHTTPSErrors: true,
     });
-    const email = `gui-touch-${Date.now().toString(36)}@${GUI_MAIL_DOMAIN}`;
+    const email = `gui-touch-${unique()}@${GUI_MAIL_DOMAIN}`;
     const userId = await createUser(admin, {
       email,
       displayName: 'Touch user',
@@ -122,7 +130,7 @@ test.describe('without a session', () => {
 });
 
 test('shares a model from its `⋯` in the library', async ({ page, request }) => {
-  const handle = `gui-share-${Date.now().toString(36)}`;
+  const handle = `gui-share-${unique()}`;
   const userId = await createUser(request, {
     email: `${handle}@${GUI_MAIL_DOMAIN}`,
     displayName: `GUI ${handle}`,
@@ -162,7 +170,7 @@ test('shares a model from its `⋯` in the library', async ({ page, request }) =
 });
 
 test('creates a user and changes its level in the administration', async ({ page, request }) => {
-  const handle = `gui-touch-admin-${Date.now().toString(36)}`;
+  const handle = `gui-touch-admin-${unique()}`;
   const email = `${handle}@${GUI_MAIL_DOMAIN}`;
   const name = `GUI ${handle}`;
   try {

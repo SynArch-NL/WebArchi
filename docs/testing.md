@@ -576,11 +576,11 @@ The suite runs in parallel (#232). The spec files spread over four workers, or `
 
 Each part keeps its results and its report of its own (`test-results/gui` and `gui-report`, and the same with `-alone`). The arguments go to both parts, and a part without a test of them passes, so `pnpm test:gui redraw` runs `redraw.spec.ts` alone, in the second part. With a `--project` of its own, a run is the one part that it names.
 
-Two kinds of spec run alone (`ALONE` and `TOUCH_ALONE` in `tests/gui/playwright.config.ts`):
-- the flows that hold the reads of a view to time what the screen shows (`quick-edits.spec.ts`, `redraw.spec.ts`), whose reads came late beside the other workers' writes, and the tests of other files that time a read so, tagged `@alone` (the project `desktop-alone-tests`), such as the resize during the read of a move in `diagram-editing.spec.ts`, and the export of `exchange.spec.ts` that proves by the list of every model that it stores nothing;
-- the flows that write users, passwords, and grants (`session`, `admin-users`, `access`, `read-only`, `live-updates`, `sso`, and `touch-shell-account`).
+The specs that time what the screen shows run alone (`ALONE` in `tests/gui/playwright.config.ts`), as beside the other workers' writes their reads and events come late:
+- the flows that hold the reads of a view to time what the screen shows (`quick-edits.spec.ts`, `redraw.spec.ts`), and the tests of other files that time a read so, tagged `@alone` (the project `desktop-alone-tests`), such as the resize during the read of a move in `diagram-editing.spec.ts`; the export of `exchange.spec.ts`, which proves by the list of every model that it stores nothing, is tagged so too;
+- the live updates (`live-updates.spec.ts`), which show another user's changes in the open view within 2 s.
 
-  Every write of users and grants replaces one registry of the app-api (`apps/app-api/src/access/registry.ts`), so two of them at once meet. Beside the other specs that write users and grants, a password change lost its three attempts (`CHANGE_ATTEMPTS` of the app-api) in a parallel run.
+The flows that write users, passwords, and grants (`session`, `admin-users`, `access`, `read-only`, `sso`, and `touch-shell-account`) run in parallel. Those writes wait for each other in the app-api (#234; `createWriteQueue` in `apps/app-api/src/access/registry.ts`); before, two of them at once met at the registry, and a password change lost its three attempts in a parallel run. The touch shell's account flows run in the three touch projects at the same time, so their addresses carry the project's name.
 
 The other configurations (`compare:archi`, `measure:*`, and WebKit's) run one test at a time, as before.
 

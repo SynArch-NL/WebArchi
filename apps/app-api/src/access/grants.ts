@@ -17,7 +17,7 @@ import type { ModelChanges } from '../models/changes.ts';
 import { toTripleInput, type ModelStore } from '../models/model-store.ts';
 import { AccessError, accessFailureOf } from './access-error.ts';
 import { grantFrom, grantTriples, newGrant, type Grant } from './grant-triples.ts';
-import { createRegistry, mergeChanges } from './registry.ts';
+import { createRegistry, mergeChanges, type WriteQueue } from './registry.ts';
 
 export interface GrantStoreOptions {
   readonly client: HealthyDataClient;
@@ -28,6 +28,11 @@ export interface GrantStoreOptions {
   readonly newId?: () => string;
   /** Hears every grant given, changed, or taken away (ADR-0019), for the open models' streams. */
   readonly changes?: Pick<ModelChanges, 'publish'>;
+  /**
+   * The app-api's queue of transactional writes of users and grants (registry.ts), shared with the
+   * access store; a queue of its own when none is given.
+   */
+  readonly writeQueue?: WriteQueue;
 }
 
 /** A stored grant with the IDs of its triples, for a write that replaces or deletes it. */
@@ -81,7 +86,13 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
   const { client, store, baseIri } = options;
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? randomUUID;
-  const registry = createRegistry({ client, baseIri, now });
+  const registry = createRegistry({
+    client,
+    store,
+    baseIri,
+    now,
+    ...(options.writeQueue === undefined ? {} : { queue: options.writeQueue }),
+  });
 
   function storedGrantsOf(graphs: readonly SubjectGraph[]): StoredGrant[] {
     return graphs.flatMap((graph) => {
@@ -191,7 +202,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
     async setGrant(input, actor) {
       let result: Grant | undefined;
       try {
-        await store.change(async () => {
+        await registry.change(async () => {
           // The registry before the grants it protects: a competitor who commits after this read
           // is met by the dry run's 409, and the grants are read again.
           const lock = await registry.lock(actor);
@@ -223,7 +234,11 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
           });
         });
       } catch (error: unknown) {
-        throw accessFailureOf(error, `the grant of ${input.user} on ${input.model}`);
+        throw accessFailureOf(
+          error,
+          `the grant of ${input.user} on ${input.model}`,
+          'the access to the model',
+        );
       }
       if (result === undefined) {
         throw new AccessError('StorageUnavailable', 'The grant was not written');
@@ -235,7 +250,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
     async removeGrant(modelIri, userIri, actor) {
       let removed = false;
       try {
-        await store.change(async () => {
+        await registry.change(async () => {
           const lock = await registry.lock(actor);
           const grants = await readGrantsOfModel(modelIri);
           const existing = grants.find(({ grant }) => grant.user === userIri);
@@ -255,7 +270,11 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
           });
         });
       } catch (error: unknown) {
-        throw accessFailureOf(error, `the grant of ${userIri} on ${modelIri}`);
+        throw accessFailureOf(
+          error,
+          `the grant of ${userIri} on ${modelIri}`,
+          'the access to the model',
+        );
       }
       // Set in the transaction, which the linter does not follow.
       const changed = removed as boolean;
@@ -290,7 +309,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
     async cleanupOrphans(actor) {
       let removed = 0;
       try {
-        await store.change(async () => {
+        await registry.change(async () => {
           const lock = await registry.lock(actor);
           const [grants, models, users] = await Promise.all([
             readAllGrants(),
@@ -310,7 +329,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
           });
         });
       } catch (error: unknown) {
-        throw accessFailureOf(error, 'the orphan grants');
+        throw accessFailureOf(error, 'the orphan grants', 'the access to the models');
       }
       return removed;
     },
@@ -318,7 +337,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
     async adoptOwnerless(ownerIri, actor) {
       let adopted = 0;
       try {
-        await store.change(async () => {
+        await registry.change(async () => {
           const lock = await registry.lock(actor);
           const [grants, models] = await Promise.all([readAllGrants(), modelIris()]);
           const owned = new Set(
@@ -354,7 +373,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
           });
         });
       } catch (error: unknown) {
-        throw accessFailureOf(error, 'the models without an owner');
+        throw accessFailureOf(error, 'the models without an owner', 'the access to the models');
       }
       return adopted;
     },

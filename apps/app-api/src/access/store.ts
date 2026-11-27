@@ -33,7 +33,7 @@ import { toTripleInput, type ModelStore } from '../models/model-store.ts';
 import { AccessError, accessFailureOf } from './access-error.ts';
 import { DISPLAY_NAME_PROBLEM, oneLineName } from './display-name.ts';
 import { grantFrom, grantTriples, newGrant } from './grant-triples.ts';
-import { createRegistry, mergeChanges } from './registry.ts';
+import { createRegistry, mergeChanges, type WriteQueue } from './registry.ts';
 
 export { AccessError, type AccessErrorCode } from './access-error.ts';
 
@@ -138,6 +138,11 @@ export interface AccessStoreOptions {
   readonly baseIri: string;
   readonly now?: () => Date;
   readonly newId?: () => string;
+  /**
+   * The app-api's queue of transactional writes of users and grants (registry.ts), shared with the
+   * grant store; a queue of its own when none is given.
+   */
+  readonly writeQueue?: WriteQueue;
 }
 
 export interface AccessStore {
@@ -235,7 +240,13 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
   const { client, store, baseIri } = options;
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? randomUUID;
-  const registry = createRegistry({ client, baseIri, now });
+  const registry = createRegistry({
+    client,
+    store,
+    baseIri,
+    now,
+    ...(options.writeQueue === undefined ? {} : { queue: options.writeQueue }),
+  });
 
   function userFrom(subject: string, triples: readonly StoredTriple[]): User {
     const id = userIdOf(baseIri, subject);
@@ -628,7 +639,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
   ): Promise<User> {
     const subject = userIri(baseIri, userId);
     let result: User | undefined;
-    return store
+    return registry
       .change(async () => {
         // The registry before the user and the guard's reads (the last admin), so that a
         // competitor who commits meanwhile is met by the dry run's 409 and the reads are repeated.
@@ -670,7 +681,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         return result;
       })
       .catch((error: unknown) => {
-        throw accessFailureOf(error, what);
+        throw accessFailureOf(error, what, 'the user');
       });
   }
 
@@ -759,7 +770,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
 
     async ensureRegistry(actor) {
       try {
-        await registry.ensure(store, actor);
+        await registry.ensure(actor);
       } catch (error: unknown) {
         throw accessFailureOf(error, 'the access registry');
       }
@@ -772,7 +783,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       const subject = userIri(baseIri, id);
       let created: User | undefined;
       try {
-        await store.change(async () => {
+        await registry.change(async () => {
           // The registry first: a competitor that commits after this read replaces the registry,
           // so the dry run meets a 409 and the change is built again, and the uniqueness read
           // then sees what the competitor stored. Read after the lock, nothing is missed.
@@ -827,7 +838,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           return mergeChanges(lock, { deleteTripleIds: [], insert: inserts.map(toTripleInput) });
         });
       } catch (error: unknown) {
-        throw accessFailureOf(error, `the user of ${email}`);
+        throw accessFailureOf(error, `the user of ${email}`, 'the users');
       }
       if (created === undefined) {
         throw new AccessError('StorageUnavailable', `the user of ${email} was not written`);
@@ -991,7 +1002,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       const subjectIri = userIri(baseIri, userId);
       let linked: ExternalIdentity | undefined;
       try {
-        await store.change(async () => {
+        await registry.change(async () => {
           // The registry first, as for an address: a competitor's commit meets the dry run's
           // 409 and the reads are repeated, so the identity stays unique.
           const lock = await registry.lock(actor);
@@ -1026,7 +1037,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           });
         });
       } catch (error: unknown) {
-        throw accessFailureOf(error, `the identity of ${userId}`);
+        throw accessFailureOf(error, `the identity of ${userId}`, 'the user');
       }
       if (linked === undefined) {
         throw new AccessError('StorageUnavailable', `the identity of ${userId} was not written`);
@@ -1037,7 +1048,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     async unlinkIdentity(userId, index, actor) {
       const subjectIri = userIri(baseIri, userId);
       try {
-        await store.change(async () => {
+        await registry.change(async () => {
           const lock = await registry.lock(actor);
           const stored = await readUser(subjectIri);
           if (stored === undefined) {
@@ -1058,7 +1069,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           });
         });
       } catch (error: unknown) {
-        throw accessFailureOf(error, `the identity ${String(index)} of ${userId}`);
+        throw accessFailureOf(error, `the identity ${String(index)} of ${userId}`, 'the user');
       }
     },
   };
