@@ -97,16 +97,18 @@ export function allowedWithPasswordChange(method: string, url: string): boolean 
 export function createAuthentication(options: AuthenticationOptions): Authentication {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
   const cache = new Map<string, CachedUser>();
+  /** The lookups under way, which requests for the same user that arrive together share (F2). */
+  const underWay = new Map<string, Promise<CachedUser>>();
+  /** Raised by every `forget`: a lookup that began before it keeps nothing. */
+  let generation = 0;
 
-  async function cachedUser(userId: string): Promise<CachedUser> {
-    const at = now();
-    const cached = cache.get(userId);
-    if (cached !== undefined && cached.until > at) {
-      return cached;
-    }
+  /** The user and its credential, read from the store; the entry is kept until `until`. */
+  async function lookUp(userId: string, until: number): Promise<CachedUser> {
+    // One after the other on purpose: read at once, the second read opens a connection of its own
+    // when only one is open, which costs more than the round trip it saves (#246).
     const user = await options.store.userById(userId);
     const credential = user === undefined ? undefined : await options.store.credentialOf(user);
-    const entry: CachedUser = {
+    return {
       user,
       mustChangePassword:
         (credential?.mustChangePassword ?? false) &&
@@ -114,10 +116,40 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
           user === undefined ||
           localLoginOf(options.methods, user)),
       hasPassword: credential !== undefined,
-      until: at + USER_CACHE_SECONDS,
+      until,
     };
-    cache.set(userId, entry);
-    return entry;
+  }
+
+  /**
+   * The user, kept for USER_CACHE_SECONDS from when it was asked for, and looked up once for
+   * requests that arrive together (performance plan F2, #246). A lookup under way when the
+   * instance's own write forgets the user keeps nothing.
+   */
+  function cachedUser(userId: string): Promise<CachedUser> {
+    const at = now();
+    const cached = cache.get(userId);
+    if (cached !== undefined && cached.until > at) {
+      return Promise.resolve(cached);
+    }
+    const pending = underWay.get(userId);
+    if (pending !== undefined) {
+      return pending;
+    }
+    const began = generation;
+    const lookup = lookUp(userId, at + USER_CACHE_SECONDS).then((entry) => {
+      if (generation === began) {
+        cache.set(userId, entry);
+      }
+      return entry;
+    });
+    underWay.set(userId, lookup);
+    const settled = () => {
+      if (underWay.get(userId) === lookup) {
+        underWay.delete(userId);
+      }
+    };
+    lookup.then(settled, settled);
+    return lookup;
   }
 
   function tokenOf(
@@ -250,7 +282,9 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     },
 
     forget(userId) {
+      generation += 1;
       cache.delete(userId);
+      underWay.delete(userId);
     },
 
     async holds(session) {
