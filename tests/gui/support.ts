@@ -156,11 +156,11 @@ export function archiProblemsOf(bytes: Uint8Array): readonly string[] {
 }
 
 /**
- * Exports an edited model, checks the export as the app-api's import would before it stores, with
- * Archi's model checker, in the test (#232), and then imports it once more and deletes the copy
- * again: the app-api accepts it only when Archi's model checker and HealthyData's shapes do. The
- * first check names Archi's problems, should there be any; the import takes the export all the way
- * back, in every project, as the touch flows edit differently per device.
+ * Exports an edited model and checks the export in the test with the first step of the app-api's
+ * import, the reading and Archi's model checker (#232), naming Archi's problems, should there be any.
+ * It does not import the export, so the mapping and HealthyData's shapes are not checked here
+ * (#235): the operations smoke takes edited models' exports back into HealthyData
+ * (`docs/testing.md`, "GUI tests").
  */
 export async function exportPassesTheChecker(
   request: APIRequestContext,
@@ -170,17 +170,6 @@ export async function exportPassesTheChecker(
   expect(exported.status()).toBe(200);
   const bytes = await exported.body();
   expect(archiProblemsOf(new Uint8Array(bytes))).toEqual([]);
-  const imported = await request.post('/api/models/import?fileName=Edited.archimate', {
-    headers: {
-      'content-type': 'application/octet-stream',
-      accept: 'application/json',
-      ...MUTATION_HEADERS,
-    },
-    data: bytes,
-    timeout: 60_000,
-  });
-  expect(imported.status()).toBe(201);
-  await deleteModel(request, ((await imported.json()) as { id: string }).id);
 }
 
 /**
