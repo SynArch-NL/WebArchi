@@ -97,6 +97,26 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
     expect(run({ WEBARCHI_WEB_HSTS_MAX_AGE: 'a day' }).status).toBe(2);
   });
 
+  it("logs a request's path without its query, its time, the app-api's time, and its Server-Timing (#113)", () => {
+    const conf = read('apps/web/nginx.conf');
+    const format = /log_format webarchi ([^;]+);/.exec(conf)?.[1] ?? '';
+    for (const field of [
+      '"$request_method $uri $server_protocol"',
+      '"$http_x_forwarded_for"',
+      'request_time=$request_time',
+      'upstream_time=$upstream_response_time',
+      'server_timing="$upstream_http_server_timing"',
+    ]) {
+      expect(format).toContain(field);
+    }
+    // The query may hold a sign-in's code or a search's text.
+    expect(format).not.toContain('$request ');
+    expect(format).not.toContain('$args');
+    expect(conf).toContain('access_log /var/log/nginx/access.log webarchi;');
+    // The health check's server, called every 5 s, logs nothing.
+    expect(/listen 127\.0\.0\.1:80;[^}]*access_log off;/.exec(conf)).not.toBeNull();
+  });
+
   it("is what both stacks' webs run at start, with the smoke stack's loopback and the preview's own setting", () => {
     expect(read('apps/web/Dockerfile')).toContain(
       'COPY infra/docker/web-config.sh /pki/web-config.sh',
