@@ -49,7 +49,7 @@ const TOUCH_DEVICES = {
 } as const;
 /**
  * How many workers run the parallel specs, as Playwright takes them: a number, or a share of the
- * processors such as `50%`. The machine's smoke stack is shared by all of them.
+ * processors such as `50%`. The smoke stack is shared by all of them.
  */
 function workersOf(value: string | undefined): number | string {
   if (value === undefined || value === '') {
