@@ -9,7 +9,7 @@ This commit fixes the findings of the agent's own review of 8e065a5 and fc62563 
 Six candidate findings. Each was first refuted where possible; three held.
 
 1. **The comment on the expect limit scoped it to writes.** It said "a wait for what a write shows", while `expect.timeout` applies to every assertion. **Fixed:** the comment says it is every assertion's wait, reads included, and that it is no budget.
-2. **A detail of the review tooling in a project text.** The fourth external review's summary said that it was that reviewer's last review of the pull request. **Fixed:** the sentence is gone.
+2. **A detail of the review tooling in a project text.** A sentence of the fourth external review's summary described how the review tooling works. **Fixed:** the sentence is gone.
 3. **The CI time was said to be measured, but no document recorded it.** **Fixed:** `commit-summary-gui-suite-speed-ci-waits.md` holds the step "Run GUI tests" of the CI runs before and on this pull request, and the build's summary points to it.
 
 Not fixed, refuted:
