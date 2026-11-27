@@ -11,6 +11,8 @@ import {
   type RelationshipsMatrix,
 } from '@webarchi/core';
 import { modelToTriples } from '@webarchi/model-rdf';
+import { Compile } from 'typebox/compile';
+import { expect } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
 import { buildApp } from '../src/app.ts';
@@ -20,7 +22,7 @@ import { createModelCatalog } from '../src/models/catalog.ts';
 import { createModelChanges, type ModelChanges } from '../src/models/changes.ts';
 import { createModelImporter } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
-import type { Operation, Target } from '../src/models/operations-contract.ts';
+import { OperationResult, type Operation, type Target } from '../src/models/operations-contract.ts';
 import { createModelEditor } from '../src/models/operations.ts';
 import { requestActor } from '../src/models/actor.ts';
 import { createModelReader } from '../src/models/reader.ts';
@@ -378,13 +380,52 @@ export async function operationsApp(
   };
 }
 
-/** Sends one operation to the model, `m1` by default. */
-export function operate(
+/** A schema, and those inside it, with no property beyond the ones that it names. */
+function strictly(schema: unknown): unknown {
+  if (Array.isArray(schema)) {
+    return schema.map(strictly);
+  }
+  if (schema === null || typeof schema !== 'object') {
+    return schema;
+  }
+  const strict: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    strict[key] = strictly(value);
+  }
+  if (
+    strict.type === 'object' &&
+    strict.properties !== undefined &&
+    strict.additionalProperties === undefined
+  ) {
+    strict.additionalProperties = false;
+  }
+  return strict;
+}
+
+/**
+ * The result of an operation with no property beyond the contract's. The routes write it with
+ * JSON.stringify, past the schema's serializer, which used to leave out what the schema does not
+ * name (#76, #112): every answer of the tests is held to this.
+ */
+const exactResult = Compile(strictly(OperationResult) as typeof OperationResult);
+
+/** Expects a `200` answer of an operation to hold no property beyond the contract's. */
+export function expectExactResult(response: { readonly statusCode: number; json(): unknown }) {
+  if (response.statusCode === 200) {
+    const answer = response.json();
+    expect(exactResult.Check(answer), JSON.stringify([...exactResult.Errors(answer)][0])).toBe(
+      true,
+    );
+  }
+}
+
+/** Sends one operation to the model, `m1` by default, and holds its answer to the contract. */
+export async function operate(
   app: AppInstance,
   operation: Operation,
   options: { readonly dryRun?: boolean; readonly modelId?: string } = {},
 ) {
-  return app.inject({
+  const response = await app.inject({
     method: 'POST',
     url: `/api/models/${options.modelId ?? 'm1'}/operations`,
     payload: {
@@ -392,6 +433,8 @@ export function operate(
       ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }),
     },
   });
+  expectExactResult(response);
+  return response;
 }
 
 /** The read route that gives an object's details with its version. */

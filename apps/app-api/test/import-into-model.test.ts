@@ -7,10 +7,10 @@ import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
 import { ARCHI_MODEL_VERSION, compareModels, type ArchimateModel } from '@webarchi/core';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { Operation } from '../src/models/operations-contract.ts';
-import { operate, operationsApp, type OperationsApp } from './operations-app.ts';
+import { expectExactResult, operate, operationsApp, type OperationsApp } from './operations-app.ts';
 
 const ARCHI_TESTS = new URL('../../../archi-master/tests/', import.meta.url);
 const ARCHISURANCE = new URL(
@@ -50,18 +50,20 @@ afterAll(async () => {
   await context?.app.close();
 });
 
-function importInto(
+async function importInto(
   modelId: string,
   file: Uint8Array,
   query = '',
   contentType = 'application/octet-stream',
 ) {
-  return app().inject({
+  const response = await app().inject({
     method: 'POST',
     url: `/api/models/${modelId}/import${query}`,
     headers: { 'content-type': contentType },
     payload: Buffer.from(file),
   });
+  expectExactResult(response);
+  return response;
 }
 
 async function exported(modelId: string): Promise<ArchimateModel> {
@@ -113,12 +115,20 @@ describe('POST /api/models/:modelId/import', { timeout: 60_000 }, () => {
 
   it('gives the status log without writing in a dry run', async () => {
     const before = await exported('m2');
+    const written = vi.spyOn(JSON, 'stringify');
     const response = await importInto(
       'm2',
       new Uint8Array(readFileSync(IMPORTER_TEST)),
       '?dryRun=true',
     );
     expect(response.statusCode).toBe(200);
+    // Written with JSON.stringify, past the schema's serializer, as the operations route's (#76).
+    const answers = written.mock.calls.filter(
+      ([value]) => typeof value === 'object' && value !== null && 'importLog' in value,
+    );
+    written.mockRestore();
+    expect(answers).toHaveLength(1);
+    expect(response.headers['content-type']).toBe('application/json; charset=utf-8');
     const answer = response.json<Answer>();
     expect(answer).toMatchObject({ dryRun: true, changed: true });
     expect(answer.importLog).toHaveLength(7);

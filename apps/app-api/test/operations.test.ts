@@ -15,7 +15,8 @@ import {
 } from '@webarchi/core';
 import type { ClientCertificate } from '@webarchi/healthydata-client';
 import { modelIri, modelToTriples } from '@webarchi/model-rdf';
-import { describe, expect, it } from 'vitest';
+import { Value } from 'typebox/value';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
 import { buildApp } from '../src/app.ts';
@@ -23,11 +24,11 @@ import { createHealthyDataClient } from '../src/healthydata/client.ts';
 import { createMetamodelService } from '../src/metamodel/service.ts';
 import { createModelCatalog } from '../src/models/catalog.ts';
 import { createModelStore } from '../src/models/model-store.ts';
-import type {
-  Operation,
-  OperationErrorResponse,
+import {
   OperationResult,
-  Target,
+  type Operation,
+  type OperationErrorResponse,
+  type Target,
 } from '../src/models/operations-contract.ts';
 import { createModelEditor } from '../src/models/operations.ts';
 import type { ConceptDetails, ModelDetails } from '../src/models/read-contract.ts';
@@ -179,6 +180,42 @@ describe('the operations route', { timeout: 20_000 }, () => {
     expect((await concept(app, idOf(actor))).name).toBe('Insurant');
     const details = (await app.inject({ url: '/api/models/m1' })).json<ModelDetails>();
     expect(details.lastChange).toEqual(result.lastChange);
+  });
+
+  it('answers an applied operation as JSON that conforms to the contract, compound and inverse included (#76)', async () => {
+    // The route writes the result with JSON.stringify, past the schema's serializer, whose union
+    // of operations cost about half a second at its first use.
+    const { app } = await setUp();
+    const roleTarget: Target = { kind: 'concept', id: idOf(role) };
+    const written = vi.spyOn(JSON, 'stringify');
+    const response = await operate(app, {
+      type: 'compound',
+      operations: [
+        {
+          type: 'rename',
+          target: actorTarget,
+          name: 'Insurant',
+          expected: await versionOf(app, actorTarget),
+        },
+        {
+          type: 'rename',
+          target: roleTarget,
+          name: 'Insured',
+          expected: await versionOf(app, roleTarget),
+        },
+      ],
+    });
+    expect(response.statusCode).toBe(200);
+    // The serializer of the schema would have written it without JSON.stringify.
+    const answers = written.mock.calls.filter(
+      ([value]) => typeof value === 'object' && value !== null && 'inverse' in value,
+    );
+    written.mockRestore();
+    expect(answers).toHaveLength(1);
+    expect(response.headers['content-type']).toBe('application/json; charset=utf-8');
+    const result: unknown = response.json();
+    expect(Value.Check(OperationResult, result)).toBe(true);
+    expect(result).toMatchObject({ changed: true, inverse: { type: 'compound' } });
   });
 
   it("replaces the model's Archi ID, not its class, at the first edit of a model", async () => {
