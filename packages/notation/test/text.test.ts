@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_FONT,
   ESTIMATED_MEASURE,
+  KEPT_FONT_METRICS,
   KEPT_TEXT_LENGTH,
   KEPT_TEXT_WIDTHS,
   canvasMeasure,
@@ -276,6 +277,20 @@ describe('measuring with a canvas', () => {
       }
       measure.width('text 5', arial);
       expect(measured).toHaveLength(2 * KEPT_TEXT_WIDTHS + 1);
+    });
+
+    it(`keeps the line metrics of at most ${String(KEPT_FONT_METRICS)} fonts`, () => {
+      const { context, measured } = countingContext();
+      const measure = canvasMeasure(context);
+      const sized = (size: number) => ({ ...arial, size });
+      for (let size = 1; size <= KEPT_FONT_METRICS; size += 1) {
+        measure.lineHeight(sized(size));
+      }
+      measure.lineHeight(sized(1));
+      expect(measured).toHaveLength(KEPT_FONT_METRICS);
+      measure.lineHeight(sized(KEPT_FONT_METRICS + 1));
+      measure.lineHeight(sized(1));
+      expect(measured).toHaveLength(KEPT_FONT_METRICS + 2);
     });
 
     it(`does not keep a text longer than ${String(KEPT_TEXT_LENGTH)} characters`, () => {

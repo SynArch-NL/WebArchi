@@ -92,7 +92,13 @@ export function Outline({ diagrams }: { readonly diagrams: DiagramHub }) {
     [viewId, scene, idPrefix, ofThisView],
   );
   useEffect(() => {
-    if (viewId === undefined || scene === undefined || ofThisView?.scene === scene) {
+    if (viewId === undefined || scene === undefined) {
+      // Without an active view the thumbnail goes, so that a view made active again is drawn as it
+      // is then, also when nothing was active in between.
+      setThumbnail(undefined);
+      return undefined;
+    }
+    if (ofThisView?.scene === scene) {
       return undefined;
     }
     if (immediate !== undefined) {

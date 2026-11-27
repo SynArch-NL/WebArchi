@@ -309,6 +309,12 @@ export const KEPT_TEXT_WIDTHS = 20_000;
 export const KEPT_TEXT_LENGTH = 200;
 
 /**
+ * How many fonts' line metrics a canvas measure keeps before it forgets them and starts again. The
+ * fonts come from the models, and a model may give every object a font of its own.
+ */
+export const KEPT_FONT_METRICS = 1_000;
+
+/**
  * A measure with a canvas: the browser's own font metrics, or Archi's where they are known. A text
  * measured once with a font is not measured again (performance plan D5, #213): the scene of a view
  * is built again after every read, and wrapping measures the same labels and their pieces each time.
@@ -340,6 +346,9 @@ export function canvasMeasure(context: TextContext): TextMeasure {
     const ascent = sample.fontBoundingBoxAscent ?? fontPixels(font) * 0.9;
     const descent = sample.fontBoundingBoxDescent ?? fontPixels(font) * 0.25;
     const measured = { ascent: Math.round(ascent), height: Math.ceil(ascent + descent) };
+    if (lineMetrics.size >= KEPT_FONT_METRICS) {
+      lineMetrics.clear();
+    }
     lineMetrics.set(css, measured);
     return measured;
   };

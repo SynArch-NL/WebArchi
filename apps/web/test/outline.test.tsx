@@ -150,4 +150,21 @@ describe('the outline (performance plan D4)', () => {
     });
     expect(shownMarkup()).toBe(drawnMarkup(v.current));
   });
+
+  it('draws a view made active again after none was active, with its scene of now', () => {
+    const hub = createDiagramHub();
+    const v = { current: sceneAt(20) };
+    hub.setActive(diagramOf('v', v));
+    render(<Outline diagrams={hub} />);
+    expect(shownMarkup()).toBe(drawnMarkup(v.current));
+    // Hidden behind a tab that is no view, the view changes, and shows as it is now again.
+    act(() => {
+      hub.setActive(undefined);
+    });
+    v.current = sceneAt(150);
+    act(() => {
+      hub.setActive(diagramOf('v', v));
+    });
+    expect(shownMarkup()).toBe(drawnMarkup(v.current));
+  });
 });
