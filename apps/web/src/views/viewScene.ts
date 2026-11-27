@@ -22,6 +22,7 @@ import { useMemo, useState } from 'react';
 import { modelQuery, viewImagesQuery, viewQuery } from '../api/queries.ts';
 import { sceneKeeper } from './keepScene.ts';
 import { textMeasure } from './textMeasure.ts';
+import { measuredSince } from './timeline.ts';
 
 /** A concept that a view shows, as its read model gives it. */
 export type ViewConcept = ViewContent['concepts'][number];
@@ -35,8 +36,7 @@ export function timed<T>(name: string, step: () => T): T {
   try {
     return step();
   } finally {
-    performance.clearMeasures(name);
-    performance.measure(name, { start, end: performance.now() });
+    measuredSince(name, start);
   }
 }
 

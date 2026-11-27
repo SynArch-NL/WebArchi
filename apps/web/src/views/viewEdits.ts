@@ -90,12 +90,14 @@ import {
   queryKeys,
   readAgain,
   relationsQuery,
+  nextEventSequence,
   uncancelled,
   viewReadStartOf,
 } from '../api/queries.ts';
 import { prepareDelete, runDelete, type DeleteQuestion } from '../editing/deletes.ts';
 import { invalidateModel, type EditingActions } from '../editing/EditingContext.tsx';
 import { OperationFailure } from '../editing/operations.ts';
+import { EDIT_ANSWER_MEASURE, EDIT_SHOWN_MEASURE, measuredSince } from './timeline.ts';
 import type { ViewScene } from './viewScene.ts';
 
 /** The bounds of a diagram object relative to its container, as the model stores them. */
@@ -125,6 +127,8 @@ type CommandHooksOf = NonNullable<Parameters<EditingActions['run']>[2]>;
  */
 export interface Guard {
   readonly generation: number;
+  /** When the edit began: the gesture's release, or the moment it was asked for (D6). */
+  readonly startedAt: number;
   handedOver: boolean;
   ended: boolean;
   /** Releases the hold on the reads after the edits that the guard keeps (phase C). */
@@ -473,6 +477,13 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       )
       .then((result) => {
         endGuard(guard, result === undefined ? 'dropped' : result.changed ? 'stored' : 'unchanged');
+        if (result?.changed === true) {
+          measuredSince(EDIT_ANSWER_MEASURE, guard.startedAt);
+          answeredEdit.current = {
+            startedAt: guard.startedAt,
+            answered: editing.lastAnswerAt(editGroup) ?? nextEventSequence(),
+          };
+        }
         return result;
       });
   };
@@ -481,7 +492,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * handed its edit over (`send`). Nothing starts while the view takes no change; a preparation
    * that a refusal before it dropped, or that hands nothing over, ends its guard.
    */
-  const guardedInOrder = (prepare: (guard: Guard) => Promise<void>, skipped?: () => void): void => {
+  const guardedInOrder = (
+    prepare: (guard: Guard) => Promise<void>,
+    skipped?: () => void,
+    endedAt?: number,
+  ): void => {
     if (reads.current.isBlocked()) {
       editing.notice(t('editing.viewFrozen'));
       skipped?.();
@@ -495,6 +510,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     guardHolds.current.add(release);
     const guard: Guard = {
       generation: generation.current,
+      // A release's time stamp where the gesture gave one; one from another clock is never later.
+      startedAt: Math.min(endedAt ?? Number.POSITIVE_INFINITY, performance.now()),
       handedOver: false,
       ended: false,
       release,
@@ -574,6 +591,13 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const readScene = useRef<Scene | undefined>(undefined);
   /** The versions of every scene read, by the scene (ADR-0014). */
   const versionsOfScene = useRef(new WeakMap<Scene, Readonly<Record<string, string>>>());
+  /** When each read's scene began, in the order of events, to tell a read after an edit's answer. */
+  const readStartOfScene = useRef(new WeakMap<Scene, number>());
+  /**
+   * The last edit that was answered, with its start and its answer in the order of events, until a
+   * read of the view that holds it is shown (D6).
+   */
+  const answeredEdit = useRef<{ readonly startedAt: number; readonly answered: number }>(undefined);
   /**
    * The read that the engine shows and its versions: what an edit of the view expects. A read
    * that came during a gesture waits for its end in the engine; until it is shown, the gesture's
@@ -702,7 +726,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
    * SetConstraintObjectCommand, "Move/Resize"), as a compound when both. The engine keeps the
    * changed scene until the view is read again.
    */
-  const applyEdit = (changed: Scene, before: Scene) => {
+  const applyEdit = (changed: Scene, before: Scene, endedAt?: number) => {
     shown.current = changed;
     const previous = new Map(before.objects.map((object) => [object.id, object]));
     const storedOf = (id: string): { width?: unknown; height?: unknown } => {
@@ -806,30 +830,34 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       }
       return;
     }
-    guardedInOrder(async (guard) => {
-      // ARM for what the move nested in an element's object, in the same edit. A preparation that
-      // fails makes no edit: the gesture goes back to where it started, and the failure shows.
-      let all: Operation[];
-      try {
-        all = [...operations, ...(await armOfMoves(changed, moves))];
-      } catch (error: unknown) {
-        editing.report(label, error);
-        if (shown.current === changed) {
-          diagram.current?.update(before);
-          shown.current = before;
+    guardedInOrder(
+      async (guard) => {
+        // ARM for what the move nested in an element's object, in the same edit. A preparation that
+        // fails makes no edit: the gesture goes back to where it started, and the failure shows.
+        let all: Operation[];
+        try {
+          all = [...operations, ...(await armOfMoves(changed, moves))];
+        } catch (error: unknown) {
+          editing.report(label, error);
+          if (shown.current === changed) {
+            diagram.current?.update(before);
+            shown.current = before;
+          }
+          return;
         }
-        return;
-      }
-      const operation: Operation =
-        all.length === 1
-          ? single
-          : {
-              type: 'compound',
-              operations: all as Extract<Operation, { type: 'compound' }>['operations'],
-            };
-      // A refusal takes the gesture back to the scene it started from (`send`).
-      void send(guard, label, operation, undefined, { before });
-    });
+        const operation: Operation =
+          all.length === 1
+            ? single
+            : {
+                type: 'compound',
+                operations: all as Extract<Operation, { type: 'compound' }>['operations'],
+              };
+        // A refusal takes the gesture back to the scene it started from (`send`).
+        void send(guard, label, operation, undefined, { before });
+      },
+      undefined,
+      endedAt,
+    );
   };
   const edit = useRef(applyEdit);
   edit.current = applyEdit;
@@ -1317,6 +1345,15 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     if (versions !== undefined) {
       shownRead.current = taken;
       shownVersions.current = versions;
+      // The first read that began after the edit's answer holds it, in the order of events that
+      // reads and answers share (`nextEventSequence`). An older read shown again, as after a
+      // gesture that changed nothing, does not.
+      const answered = answeredEdit.current;
+      const began = readStartOfScene.current.get(taken);
+      if (answered !== undefined && began !== undefined && began > answered.answered) {
+        measuredSince(EDIT_SHOWN_MEASURE, answered.startedAt);
+        answeredEdit.current = undefined;
+      }
     }
     selectCreated(taken);
   };
@@ -1377,6 +1414,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         ...content.data.versions,
         [viewId]: content.data.version,
       });
+      const began = viewReadStartOf(modelId, viewId, content.dataUpdatedAt);
+      if (began !== undefined) {
+        readStartOfScene.current.set(scene, began);
+      }
     }
     const current = diagram.current;
     // The read is shown only when no edit of the view is under way and it began after the last
@@ -1406,8 +1447,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       return;
     }
     diagram.current = mount(element, scene, {
-      onChange: (changed, before) => {
-        edit.current(changed, before);
+      onChange: (changed, before, endedAt) => {
+        edit.current(changed, before, endedAt);
       },
       onSceneShown: (taken) => {
         sceneShown.current(taken);

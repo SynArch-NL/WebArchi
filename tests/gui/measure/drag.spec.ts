@@ -18,7 +18,10 @@
 // - S4: 240 synthetic pointer moves over a pressed object, each with its frame: the engine takes
 //   the moves of a frame together (performance plan, E1), so a move's work is the engine's in the
 //   frame (`webarchi:moves` in the performance timeline) and the style and layout after it;
-// - S5: one drag in the view of 500 objects, and S4 on it.
+// - S5: one drag in the view of 500 objects, and S4 on it. Each run also takes the app's own
+//   timings of the edit from the performance timeline (performance plan D6): the engine's update
+//   of the last scene it took (`webarchi:update`), and the edit from its hand-over to its answer
+//   (`webarchi:edit-answer`) and to the read of the view that shows it (`webarchi:edit-shown`).
 // Options: MEASURE_EXTRA_COPIES imports that many more copies of Archisurance first, to bring the
 // dataset near the size of an installation; MEASURE_DELAY_MS holds every call of the app-api that
 // long before it is sent, as a stand-in for a slower server and a network; MEASURE_LABEL names the
@@ -255,8 +258,9 @@ async function dragBy(
   await page.mouse.up();
 }
 
+/** The median of the values that are numbers; a run without a value leaves it out. */
 const median = (values: readonly number[]) => {
-  const sorted = [...values].sort((a, b) => a - b);
+  const sorted = values.filter((value) => Number.isFinite(value)).sort((a, b) => a - b);
   return sorted[Math.floor(sorted.length / 2)] ?? Number.NaN;
 };
 const round = (value: number) => Math.round(value);
@@ -630,12 +634,18 @@ test('S5: the view of 500 objects: one drag, and the cost of a pointer move', as
     const up = data.pointer.findLast(([kind]) => kind === 'up')?.[1] ?? Number.NaN;
     const write = data.resources.find(isOperation);
     const view = data.resources.filter(isViewRead).at(-1);
-    const sceneMs = await page.evaluate(() => {
-      const total = performance
-        .getEntriesByName('webarchi:scene')
-        .reduce((sum, entry) => sum + entry.duration, 0);
+    const { sceneMs, updateMs, editAnswerMs, editShownMs } = await page.evaluate(() => {
+      const latest = (name: string) => performance.getEntriesByName(name).at(-1)?.duration;
+      const timings = {
+        sceneMs: performance
+          .getEntriesByName('webarchi:scene')
+          .reduce((sum, entry) => sum + entry.duration, 0),
+        updateMs: latest('webarchi:update'),
+        editAnswerMs: latest('webarchi:edit-answer'),
+        editShownMs: latest('webarchi:edit-shown'),
+      };
       performance.clearMeasures();
-      return total;
+      return timings;
     });
     runs.push({
       writeMs: write === undefined ? undefined : round(write.duration),
@@ -652,6 +662,11 @@ test('S5: the view of 500 objects: one drag, and the cost of a pointer move', as
       drawnAfterReadMs: drawnAfter(data, view),
       settledAfterUp: round(Math.max(...data.resources.map((each) => each.end)) - up),
       sceneMs: round(sceneMs),
+      // The app's own timings (D6): the engine's update of the read, and the edit.
+      // Since D1 and D2 the update after a read touches the moved object alone: below a millisecond.
+      updateMs: updateMs === undefined ? undefined : Math.round(updateMs * 10) / 10,
+      editAnswerMs: editAnswerMs === undefined ? undefined : round(editAnswerMs),
+      editShownMs: editShownMs === undefined ? undefined : round(editShownMs),
     });
   }
   // The first run may be the first edit of the model, which is slower.
@@ -664,6 +679,9 @@ test('S5: the view of 500 objects: one drag, and the cost of a pointer move', as
       viewShownAfterUp: median(later.map((run) => run.viewShownAfterUp ?? Number.NaN)),
       drawnAfterReadMs: median(later.map((run) => run.drawnAfterReadMs ?? Number.NaN)),
       sceneMs: median(later.map((run) => run.sceneMs)),
+      updateMs: median(later.map((run) => run.updateMs ?? Number.NaN)),
+      editAnswerMs: median(later.map((run) => run.editAnswerMs ?? Number.NaN)),
+      editShownMs: median(later.map((run) => run.editShownMs ?? Number.NaN)),
       settledAfterUp: median(later.map((run) => run.settledAfterUp)),
     },
     runs,

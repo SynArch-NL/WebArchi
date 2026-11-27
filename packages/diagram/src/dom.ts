@@ -286,9 +286,11 @@ export interface DiagramOptions {
   }) => void;
   /**
    * Called with the scene after a gesture changed it, and the scene the gesture started on.
-   * Without it, nothing moves.
+   * Without it, nothing moves. `endedAt` is when a pointer's gesture ended, as its release's
+   * `timeStamp` in the time of `performance.now()`, for the timings of an edit (performance plan
+   * D6); moves by the keys give none.
    */
-  readonly onChange?: (scene: Scene, before: Scene) => void;
+  readonly onChange?: (scene: Scene, before: Scene, endedAt?: number) => void;
   /**
    * Called when a scene of `update` is taken into use: at once, or, when it came during a drag, a
    * resize, or moves by the keys, once that gesture ended without a change.
@@ -412,6 +414,20 @@ interface Slopped {
  * timeline, which the measurement of a drag reads (`pnpm measure:drag`); the last one is kept.
  */
 export const MOVES_MEASURE = 'webarchi:moves';
+/**
+ * The name of the engine's update when it takes a scene into use in the browser's performance
+ * timeline (performance plan D6): the drawing of what changed, its feedback, and its selection, with
+ * the callbacks that it makes on the way, such as a changed selection. A scene is taken after a read,
+ * at the end of a gesture that held one, and when a refused edit goes back to the scene before it.
+ * The last one is kept, for `pnpm measure:drag`.
+ */
+export const UPDATE_MEASURE = 'webarchi:update';
+
+/** Times the engine's work from `start` until now as `name`, keeping only the latest timing of it. */
+function measuredSince(name: string, start: number): void {
+  performance.clearMeasures(name);
+  performance.measure(name, { start, end: performance.now() });
+}
 /** How far the grid reaches, in model units: beyond any view. */
 const GRID_REACH = 100_000;
 
@@ -1170,6 +1186,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * and the owner hears of both.
    */
   const takeScene = (nextScene: Scene) => {
+    const start = performance.now();
     // Drawing a connection and moving its end go on over the new scene, from where their source
     // or their connection is now; they end, without a change, once it is gone.
     if (connect !== undefined) {
@@ -1208,6 +1225,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     render();
     showFeedback();
     changeSelection(keptSelection(scene, selected));
+    measuredSince(UPDATE_MEASURE, start);
     options.onSceneShown?.(scene);
   };
   /**
@@ -1992,8 +2010,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if (drag !== undefined) {
       drag.wentBefore = drag.went === true;
     }
-    performance.clearMeasures(MOVES_MEASURE);
-    performance.measure(MOVES_MEASURE, { start, end: performance.now() });
+    measuredSince(MOVES_MEASURE, start);
   };
   const onPointerMove = (event: PointerEvent) => {
     // What a gesture takes from the way that a pointer went, rather than from where it is when the
@@ -2273,7 +2290,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       showFeedback();
       if (moved) {
-        options.onChange?.(scene, base);
+        options.onChange?.(scene, base, event.timeStamp);
       }
       endGesture(moved);
     } else if (reconnect !== undefined) {
@@ -2292,14 +2309,14 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       const { moved, base } = bend;
       bend = undefined;
       if (moved) {
-        options.onChange?.(scene, base);
+        options.onChange?.(scene, base, event.timeStamp);
       }
       endGesture(moved);
     } else if (resize !== undefined) {
       const { changed, base } = resize;
       resize = undefined;
       if (changed) {
-        options.onChange?.(scene, base);
+        options.onChange?.(scene, base, event.timeStamp);
       }
       endGesture(changed);
     } else if (connect !== undefined && !connect.released) {
