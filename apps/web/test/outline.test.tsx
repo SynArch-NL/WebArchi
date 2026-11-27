@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 
-// The Outline draws its thumbnail after the frame that shows a scene (performance plan D4, #213):
-// the render that follows a new scene keeps the thumbnail before, the next frame shows the new one
-// as the notation draws it, scenes shown before a frame are drawn once as the last, and a view just
-// made active never shows another view's thumbnail.
+// The Outline draws a new scene of the active view after the frame that shows it (performance plan
+// D4, #213): the render that follows a new scene keeps the thumbnail before, the next frame shows
+// the new one as the notation draws it, and scenes shown before a frame are drawn once, as the last.
+// A view shown for the first time or made active is drawn in the render, as it is now.
 
 import { IDENTITY, type Viewport } from '@webarchi/diagram';
 import {
@@ -93,28 +93,23 @@ function drawnMarkup(scene: Scene): string {
 }
 
 describe('the outline (performance plan D4)', () => {
-  it('keeps the thumbnail before in the render of a new scene, and draws the new one after the frame', async () => {
+  it('draws a view shown for the first time in the render, and a new scene of it after the frame', () => {
     const hub = createDiagramHub();
     const scene = { current: sceneAt(20) };
     hub.setActive(diagramOf('v', scene));
     render(<Outline diagrams={hub} />);
-    // The first frame draws the first scene.
-    await waitFor(() => {
-      expect(shownMarkup()).toContain('Customer');
-    });
-    const before = shownMarkup();
-    expect(before).toBe(drawnMarkup(scene.current));
+    const first = shownMarkup();
+    expect(first).toBe(drawnMarkup(scene.current));
 
     scene.current = sceneAt(300);
     act(() => {
       hub.changed();
     });
     // The render that follows the change still shows the thumbnail before.
-    expect(shownMarkup()).toBe(before);
-    await waitFor(() => {
-      expect(shownMarkup()).not.toBe(before);
+    expect(shownMarkup()).toBe(first);
+    return waitFor(() => {
+      expect(shownMarkup()).toBe(drawnMarkup(scene.current));
     });
-    expect(shownMarkup()).toBe(drawnMarkup(scene.current));
   });
 
   it('draws only the last of the scenes shown before a frame', async () => {
@@ -122,9 +117,6 @@ describe('the outline (performance plan D4)', () => {
     const scene = { current: sceneAt(20) };
     hub.setActive(diagramOf('v', scene));
     render(<Outline diagrams={hub} />);
-    await waitFor(() => {
-      expect(shownMarkup()).toContain('Customer');
-    });
     const before = shownMarkup();
     const drawnBefore = drawn.count;
     for (const x of [100, 200, 300]) {
@@ -140,19 +132,22 @@ describe('the outline (performance plan D4)', () => {
     expect(shownMarkup()).toBe(drawnMarkup(scene.current));
   });
 
-  it('shows no thumbnail of another view while a view just made active is drawn', async () => {
+  it('draws a view made active in the render, with its scene of now when it is made active again', () => {
     const hub = createDiagramHub();
-    hub.setActive(diagramOf('v', { current: sceneAt(20) }));
+    const v = { current: sceneAt(20) };
+    const w = { current: sceneAt(300) };
+    hub.setActive(diagramOf('v', v));
     render(<Outline diagrams={hub} />);
-    await waitFor(() => {
-      expect(shownMarkup()).toContain('Customer');
-    });
+    expect(shownMarkup()).toBe(drawnMarkup(v.current));
     act(() => {
-      hub.setActive(diagramOf('w', { current: sceneAt(300) }));
+      hub.setActive(diagramOf('w', w));
     });
-    expect(shownMarkup()).toBe('');
-    await waitFor(() => {
-      expect(shownMarkup()).toContain('Customer');
+    expect(shownMarkup()).toBe(drawnMarkup(w.current));
+    // The view changes while another is active, and shows as it is now when it is active again.
+    v.current = sceneAt(150);
+    act(() => {
+      hub.setActive(diagramOf('v', v));
     });
+    expect(shownMarkup()).toBe(drawnMarkup(v.current));
   });
 });

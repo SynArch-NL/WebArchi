@@ -295,19 +295,35 @@ function archiLineMetrics(font: Font): LineMetrics | undefined {
 }
 
 /**
- * How many widths a canvas measure keeps before it forgets them all and starts again: the texts of
- * many large views, and the pieces that wrapping tries, without growing for as long as a tab is open.
+ * How many widths a canvas measure keeps at most: the texts of many large views, without growing for
+ * as long as a tab is open. It keeps them in two halves: when the newer half is full, the older is
+ * forgotten and the newer becomes the older, and a width found in the older moves to the newer.
  */
 export const KEPT_TEXT_WIDTHS = 20_000;
+
+/**
+ * The longest text whose width a canvas measure keeps. A label's lines and the candidates of its
+ * wrapping are shorter; a word wider than its line is broken by trying ever shorter pieces of it,
+ * and a long one, such as a pasted address, would fill the cache with long keys.
+ */
+export const KEPT_TEXT_LENGTH = 200;
 
 /**
  * A measure with a canvas: the browser's own font metrics, or Archi's where they are known. A text
  * measured once with a font is not measured again (performance plan D5, #213): the scene of a view
  * is built again after every read, and wrapping measures the same labels and their pieces each time.
- * The fonts are the system's, which do not change while the page is open.
+ * A font that changes while the page is open changes the widths: make a new measure then.
  */
 export function canvasMeasure(context: TextContext): TextMeasure {
-  const widths = new Map<string, number>();
+  let newer = new Map<string, number>();
+  let older = new Map<string, number>();
+  const keep = (key: string, width: number) => {
+    if (newer.size >= KEPT_TEXT_WIDTHS / 2) {
+      older = newer;
+      newer = new Map();
+    }
+    newer.set(key, width);
+  };
   const lineMetrics = new Map<string, LineMetrics>();
   const metrics = (font: Font): LineMetrics => {
     const archi = archiLineMetrics(font);
@@ -330,18 +346,24 @@ export function canvasMeasure(context: TextContext): TextMeasure {
   return {
     width(text, font) {
       const css = cssFont(font);
-      // A character that no font and no text holds separates the two.
+      if (text.length > KEPT_TEXT_LENGTH) {
+        context.font = css;
+        return context.measureText(text).width;
+      }
+      // A character that no font holds, and that XML allows in no text, separates the two.
       const key = `${css}\u0000${text}`;
-      const kept = widths.get(key);
-      if (kept !== undefined) {
-        return kept;
+      const recent = newer.get(key);
+      if (recent !== undefined) {
+        return recent;
+      }
+      const earlier = older.get(key);
+      if (earlier !== undefined) {
+        keep(key, earlier);
+        return earlier;
       }
       context.font = css;
       const width = context.measureText(text).width;
-      if (widths.size >= KEPT_TEXT_WIDTHS) {
-        widths.clear();
-      }
-      widths.set(key, width);
+      keep(key, width);
       return width;
     },
     lineHeight: (font) => metrics(font).height,

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_FONT,
   ESTIMATED_MEASURE,
+  KEPT_TEXT_LENGTH,
   KEPT_TEXT_WIDTHS,
   canvasMeasure,
   cssFont,
@@ -261,17 +262,31 @@ describe('measuring with a canvas', () => {
       expect(measured).toHaveLength(count);
     });
 
-    it(`forgets what it kept after ${String(KEPT_TEXT_WIDTHS)} texts, and measures them again`, () => {
+    it(`keeps the last ${String(KEPT_TEXT_WIDTHS)} texts, and measures older ones again`, () => {
       const { context, measured } = countingContext();
       const measure = canvasMeasure(context);
       for (let index = 0; index < KEPT_TEXT_WIDTHS; index += 1) {
         measure.width(`text ${String(index)}`, arial);
       }
+      measure.width(`text ${String(KEPT_TEXT_WIDTHS - 1)}`, arial);
       measure.width('text 0', arial);
       expect(measured).toHaveLength(KEPT_TEXT_WIDTHS);
-      measure.width('one more', arial);
-      measure.width('text 1', arial);
-      expect(measured).toHaveLength(KEPT_TEXT_WIDTHS + 2);
+      for (let index = 0; index < KEPT_TEXT_WIDTHS; index += 1) {
+        measure.width(`other ${String(index)}`, arial);
+      }
+      measure.width('text 5', arial);
+      expect(measured).toHaveLength(2 * KEPT_TEXT_WIDTHS + 1);
+    });
+
+    it(`does not keep a text longer than ${String(KEPT_TEXT_LENGTH)} characters`, () => {
+      const { context, measured } = countingContext();
+      const measure = canvasMeasure(context);
+      const long = 'x'.repeat(KEPT_TEXT_LENGTH + 1);
+      const longest = 'y'.repeat(KEPT_TEXT_LENGTH);
+      expect(measure.width(long, arial)).toBe(measure.width(long, arial));
+      measure.width(longest, arial);
+      measure.width(longest, arial);
+      expect(measured).toHaveLength(3);
     });
   });
 });
