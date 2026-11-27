@@ -70,6 +70,20 @@ export async function operationsSmoke({
   const [actor] = find('BusinessActor');
   const actorTarget = { kind: 'concept', id: actor.id };
 
+  /**
+   * The export of an edited model imports again (#235): the app-api reads and maps it, and
+   * HealthyData's shapes accept it. This is where the tests take an edited model's export back; the
+   * GUI flows check theirs with Archi's checker only. The suite deletes the copy with its other
+   * models.
+   */
+  async function importsAgain(exported, what) {
+    const again = await importModel(new Uint8Array(exported), 'Edited.archimate');
+    assert(
+      again.response.status === 201,
+      `the export ${what} imports again with HTTP ${again.response.status}: ${again.json.code ?? ''}`,
+    );
+  }
+
   async function readJson(url) {
     const response = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
     assert(response.ok, `GET ${url} answered HTTP ${response.status}`);
@@ -229,6 +243,7 @@ export async function operationsSmoke({
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(exported.ok, `the export after the delete answered HTTP ${exported.status}`);
+      await importsAgain(await exported.arrayBuffer(), 'after the delete');
       const restored = await operate(deleted.json.inverse);
       assert(
         restored.response.status === 200,
@@ -1628,7 +1643,9 @@ export async function operationsSmoke({
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(exported.ok, `the export answered HTTP ${exported.status}`);
-      load(new Uint8Array(await exported.arrayBuffer()));
+      const withFormats = await exported.arrayBuffer();
+      load(new Uint8Array(withFormats));
+      await importsAgain(withFormats, 'with the formats');
 
       for (const inverse of inverses) {
         const { response, json } = await operate(inverse);
@@ -1882,13 +1899,15 @@ export async function operationsSmoke({
       const exported = await fetch(`${base}/export`, {
         signal: AbortSignal.timeout(writeBudgetMs),
       });
-      const file = loadFile(new Uint8Array(await exported.arrayBuffer()));
+      const archive = await exported.arrayBuffer();
+      const file = loadFile(new Uint8Array(archive));
       assert(
         file.modelCheck.length === 0 &&
           [...file.images.keys()].join() === svgPath &&
           Buffer.compare(Buffer.from(file.images.get(svgPath)), Buffer.from(SVG)) === 0,
         `the export does not hold the image in use alone: ${[...file.images.keys()].join(', ')}`,
       );
+      await importsAgain(archive, 'with the image');
       // The inverse of the compound takes the image away again; the inverse of addImage deletes
       // the other one, and the undo of that delete puts it back as it was (restore).
       await ok(shown.inverse);
@@ -1966,8 +1985,10 @@ export async function operationsSmoke({
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(exported.ok, `the export answered HTTP ${exported.status}`);
-      const checked = loadFile(new Uint8Array(await exported.arrayBuffer()));
+      const merged = await exported.arrayBuffer();
+      const checked = loadFile(new Uint8Array(merged));
       assert(checked.modelCheck.length === 0, "the export has problems of Archi's checker");
+      await importsAgain(merged, 'with the imported model');
       const { response: undo } = await operate(json.inverse);
       assert(undo.status === 200, `the undo answered HTTP ${undo.status}`);
       const after = load(
@@ -2127,12 +2148,14 @@ export async function operationsSmoke({
         expected: (await concept()).version,
       });
 
-      // The model with every edit exports as a file that Archi's checker accepts.
+      // The model with every edit exports as a file that Archi's checker accepts, and imports again.
       const exported = await fetch(`${base}/export`, {
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(exported.ok, `the export answered HTTP ${exported.status}`);
-      const file = load(new Uint8Array(await exported.arrayBuffer()));
+      const edited = await exported.arrayBuffer();
+      const file = load(new Uint8Array(edited));
+      await importsAgain(edited, 'with the other types');
       const names = [];
       const visit = (object) => {
         if (typeof object?.name === 'string') {

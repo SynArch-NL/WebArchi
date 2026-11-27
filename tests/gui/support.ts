@@ -156,10 +156,11 @@ export function archiProblemsOf(bytes: Uint8Array): readonly string[] {
 }
 
 /**
- * Exports an edited model and checks the export in the test as the app-api's import would before it
- * stores, with Archi's model checker (#232), naming Archi's problems, should there be any. It does
- * not import the export into HealthyData again (#235): the API's tests take exports back, and so do
- * the flows that import an export through the interface (`docs/testing.md`, "GUI tests").
+ * Exports an edited model and checks the export in the test with the first step of the app-api's
+ * import, the reading and Archi's model checker (#232), naming Archi's problems, should there be any.
+ * It does not import the export, so the mapping and HealthyData's shapes are not checked here
+ * (#235): the operations smoke takes edited models' exports back into HealthyData
+ * (`docs/testing.md`, "GUI tests").
  */
 export async function exportPassesTheChecker(
   request: APIRequestContext,
