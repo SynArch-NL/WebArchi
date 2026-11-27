@@ -22,6 +22,7 @@ import { useMemo, useState } from 'react';
 import { modelQuery, viewImagesQuery, viewQuery } from '../api/queries.ts';
 import { sceneKeeper } from './keepScene.ts';
 import { textMeasure } from './textMeasure.ts';
+import { measuredSince } from './timeline.ts';
 
 /** A concept that a view shows, as its read model gives it. */
 export type ViewConcept = ViewContent['concepts'][number];
@@ -38,20 +39,6 @@ export function timed<T>(name: string, step: () => T): T {
     measuredSince(name, start);
   }
 }
-
-/** Times what ran from `start` until now as `name`, keeping only the latest timing of it. */
-export function measuredSince(name: string, start: number): void {
-  performance.clearMeasures(name);
-  performance.measure(name, { start, end: performance.now() });
-}
-
-/**
- * The timings of an edit of a view in the browser's performance timeline (performance plan D6), for
- * `pnpm measure:drag`: from its hand-over to its answer, and from its hand-over to the first read of
- * the view shown after that answer, which holds the edit. The latest of each is kept.
- */
-export const EDIT_ANSWER_MEASURE = 'webarchi:edit-answer';
-export const EDIT_SHOWN_MEASURE = 'webarchi:edit-shown';
 
 const NO_IMAGES: ReadonlyMap<string, SceneImage> = new Map();
 

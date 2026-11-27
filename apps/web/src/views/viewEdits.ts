@@ -96,12 +96,8 @@ import {
 import { prepareDelete, runDelete, type DeleteQuestion } from '../editing/deletes.ts';
 import { invalidateModel, type EditingActions } from '../editing/EditingContext.tsx';
 import { OperationFailure } from '../editing/operations.ts';
-import {
-  EDIT_ANSWER_MEASURE,
-  EDIT_SHOWN_MEASURE,
-  measuredSince,
-  type ViewScene,
-} from './viewScene.ts';
+import { EDIT_ANSWER_MEASURE, EDIT_SHOWN_MEASURE, measuredSince } from './timeline.ts';
+import type { ViewScene } from './viewScene.ts';
 
 /** The bounds of a diagram object relative to its container, as the model stores them. */
 function relativeTo(
@@ -130,6 +126,8 @@ type CommandHooksOf = NonNullable<Parameters<EditingActions['run']>[2]>;
  */
 export interface Guard {
   readonly generation: number;
+  /** When the edit began: the gesture's release, or the moment it was asked for (D6). */
+  readonly startedAt: number;
   handedOver: boolean;
   ended: boolean;
   /** Releases the hold on the reads after the edits that the guard keeps (phase C). */
@@ -432,7 +430,6 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       return Promise.resolve(undefined);
     }
     handOver(guard);
-    const handedOver = performance.now();
     return editing
       .run(
         label,
@@ -480,8 +477,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       .then((result) => {
         endGuard(guard, result === undefined ? 'dropped' : result.changed ? 'stored' : 'unchanged');
         if (result?.changed === true) {
-          measuredSince(EDIT_ANSWER_MEASURE, handedOver);
-          answeredEdit.current = handedOver;
+          measuredSince(EDIT_ANSWER_MEASURE, guard.startedAt);
+          answeredEdit.current = { startedAt: guard.startedAt, answeredAt: Date.now() };
         }
         return result;
       });
@@ -505,6 +502,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     guardHolds.current.add(release);
     const guard: Guard = {
       generation: generation.current,
+      startedAt: performance.now(),
       handedOver: false,
       ended: false,
       release,
@@ -584,8 +582,12 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const readScene = useRef<Scene | undefined>(undefined);
   /** The versions of every scene read, by the scene (ADR-0014). */
   const versionsOfScene = useRef(new WeakMap<Scene, Readonly<Record<string, string>>>());
-  /** The hand-over of the last edit that was answered, until a read of the view shows it (D6). */
-  const answeredEdit = useRef<number | undefined>(undefined);
+  /** When each read's scene arrived (`dataUpdatedAt`), to tell a read after an edit's answer. */
+  const arrivalOfScene = useRef(new WeakMap<Scene, number>());
+  /** The last edit that was answered, until a read of the view that holds it is shown (D6). */
+  const answeredEdit = useRef<{ readonly startedAt: number; readonly answeredAt: number }>(
+    undefined,
+  );
   /**
    * The read that the engine shows and its versions: what an edit of the view expects. A read
    * that came during a gesture waits for its end in the engine; until it is shown, the gesture's
@@ -1329,9 +1331,15 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     if (versions !== undefined) {
       shownRead.current = taken;
       shownVersions.current = versions;
-      // A read shown after an edit's answer began after it (`readArrived`), so it holds the edit.
-      if (answeredEdit.current !== undefined) {
-        measuredSince(EDIT_SHOWN_MEASURE, answeredEdit.current);
+      // The first read that arrived after the edit's answer holds it: one that began before the
+      // answer is dropped when it arrives (`readArrived`). An older read shown again, as after a
+      // gesture that changed nothing, does not.
+      const answered = answeredEdit.current;
+      if (
+        answered !== undefined &&
+        (arrivalOfScene.current.get(taken) ?? 0) >= answered.answeredAt
+      ) {
+        measuredSince(EDIT_SHOWN_MEASURE, answered.startedAt);
         answeredEdit.current = undefined;
       }
     }
@@ -1394,6 +1402,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         ...content.data.versions,
         [viewId]: content.data.version,
       });
+      arrivalOfScene.current.set(scene, content.dataUpdatedAt);
     }
     const current = diagram.current;
     // The read is shown only when no edit of the view is under way and it began after the last

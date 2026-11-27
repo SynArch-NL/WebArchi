@@ -413,11 +413,19 @@ interface Slopped {
  */
 export const MOVES_MEASURE = 'webarchi:moves';
 /**
- * The name of the engine's update when it takes a scene into use, after a read or a gesture, in the
- * browser's performance timeline (performance plan D6): the drawing of what changed, its feedback,
- * and its selection. The last one is kept, for `pnpm measure:drag`.
+ * The name of the engine's update when it takes a scene into use in the browser's performance
+ * timeline (performance plan D6): the drawing of what changed, its feedback, and its selection, with
+ * the callbacks that it makes on the way, such as a changed selection. A scene is taken after a read,
+ * at the end of a gesture that held one, and when a refused edit goes back to the scene before it.
+ * The last one is kept, for `pnpm measure:drag`.
  */
 export const UPDATE_MEASURE = 'webarchi:update';
+
+/** Times the engine's work from `start` until now as `name`, keeping only the latest timing of it. */
+function measuredSince(name: string, start: number): void {
+  performance.clearMeasures(name);
+  performance.measure(name, { start, end: performance.now() });
+}
 /** How far the grid reaches, in model units: beyond any view. */
 const GRID_REACH = 100_000;
 
@@ -1215,8 +1223,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     render();
     showFeedback();
     changeSelection(keptSelection(scene, selected));
-    performance.clearMeasures(UPDATE_MEASURE);
-    performance.measure(UPDATE_MEASURE, { start, end: performance.now() });
+    measuredSince(UPDATE_MEASURE, start);
     options.onSceneShown?.(scene);
   };
   /**
@@ -2001,8 +2008,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if (drag !== undefined) {
       drag.wentBefore = drag.went === true;
     }
-    performance.clearMeasures(MOVES_MEASURE);
-    performance.measure(MOVES_MEASURE, { start, end: performance.now() });
+    measuredSince(MOVES_MEASURE, start);
   };
   const onPointerMove = (event: PointerEvent) => {
     // What a gesture takes from the way that a pointer went, rather than from where it is when the

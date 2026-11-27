@@ -14,7 +14,7 @@ import {
   viewImagesQuery,
 } from '../src/api/queries.ts';
 import { clearCopy, heldCopy } from '../src/views/clipboard.ts';
-import { EDIT_ANSWER_MEASURE, EDIT_SHOWN_MEASURE } from '../src/views/viewScene.ts';
+import { EDIT_ANSWER_MEASURE, EDIT_SHOWN_MEASURE } from '../src/views/timeline.ts';
 import { imageFileName } from '../src/views/exportView.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import { invalidateReads } from '../src/editing/EditingContext.tsx';
@@ -778,7 +778,7 @@ describe('moving and resizing in a view', { timeout: 30_000 }, () => {
     expect(heading()).toBe('Client (Business Actor)');
   });
 
-  it('times a drag from its hand-over to its answer, and to the read of the view that shows it (D6)', async () => {
+  it('times a drag from its release to its answer, and to the read of the view that shows it (D6)', async () => {
     window.localStorage.setItem(
       GRID_KEY,
       JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
@@ -808,6 +808,57 @@ describe('moving and resizing in a view', { timeout: 30_000 }, () => {
     const [shown] = performance.getEntriesByName(EDIT_SHOWN_MEASURE);
     expect(shown?.startTime).toBe(answered?.startTime);
     expect(shown?.duration).toBeGreaterThanOrEqual(answered?.duration ?? Number.POSITIVE_INFINITY);
+  });
+
+  it('times no drag that changed nothing, and none that was refused (D6)', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    const queries = await openLayeredView();
+    const sent: OperationRequest[] = [];
+    let refuse = false;
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        if (refuse) {
+          return HttpResponse.json(
+            { code: 'ConflictingChange', message: 'changed since it was read' },
+            { status: 409 },
+          );
+        }
+        return HttpResponse.json({
+          dryRun: false,
+          changed: false,
+          valid: true,
+          violations: [],
+          versions: [],
+          inverse: body.operation,
+          lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: 'setBounds' },
+        } satisfies OperationResult);
+      }),
+    );
+    performance.clearMeasures(EDIT_ANSWER_MEASURE);
+    performance.clearMeasures(EDIT_SHOWN_MEASURE);
+    dragFigure('Client', 30, 10);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(queries.isFetching()).toBe(0);
+    });
+    refuse = true;
+    dragFigure('Client', 30, 10);
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    // The refusal reads the model again; nothing of either edit is timed.
+    await waitFor(() => {
+      expect(queries.isFetching()).toBe(0);
+    });
+    expect(performance.getEntriesByName(EDIT_ANSWER_MEASURE)).toHaveLength(0);
+    expect(performance.getEntriesByName(EDIT_SHOWN_MEASURE)).toHaveLength(0);
   });
 
   it('moves the selection with the arrow keys as one change once they rest', async () => {

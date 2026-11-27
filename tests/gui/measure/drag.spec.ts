@@ -258,8 +258,9 @@ async function dragBy(
   await page.mouse.up();
 }
 
+/** The median of the values that are numbers; a run without a value leaves it out. */
 const median = (values: readonly number[]) => {
-  const sorted = [...values].sort((a, b) => a - b);
+  const sorted = values.filter((value) => Number.isFinite(value)).sort((a, b) => a - b);
   return sorted[Math.floor(sorted.length / 2)] ?? Number.NaN;
 };
 const round = (value: number) => Math.round(value);
