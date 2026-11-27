@@ -286,9 +286,11 @@ export interface DiagramOptions {
   }) => void;
   /**
    * Called with the scene after a gesture changed it, and the scene the gesture started on.
-   * Without it, nothing moves.
+   * Without it, nothing moves. `endedAt` is when a pointer's gesture ended, as its release's
+   * `timeStamp` in the time of `performance.now()`, for the timings of an edit (performance plan
+   * D6); moves by the keys give none.
    */
-  readonly onChange?: (scene: Scene, before: Scene) => void;
+  readonly onChange?: (scene: Scene, before: Scene, endedAt?: number) => void;
   /**
    * Called when a scene of `update` is taken into use: at once, or, when it came during a drag, a
    * resize, or moves by the keys, once that gesture ended without a change.
@@ -2288,7 +2290,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       showFeedback();
       if (moved) {
-        options.onChange?.(scene, base);
+        options.onChange?.(scene, base, event.timeStamp);
       }
       endGesture(moved);
     } else if (reconnect !== undefined) {
@@ -2307,14 +2309,14 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       const { moved, base } = bend;
       bend = undefined;
       if (moved) {
-        options.onChange?.(scene, base);
+        options.onChange?.(scene, base, event.timeStamp);
       }
       endGesture(moved);
     } else if (resize !== undefined) {
       const { changed, base } = resize;
       resize = undefined;
       if (changed) {
-        options.onChange?.(scene, base);
+        options.onChange?.(scene, base, event.timeStamp);
       }
       endGesture(changed);
     } else if (connect !== undefined && !connect.released) {

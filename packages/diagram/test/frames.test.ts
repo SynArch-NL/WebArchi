@@ -423,6 +423,28 @@ describe('the handles of the selection (E5)', () => {
 });
 
 describe('the update of a scene (performance plan D6)', () => {
+  it('reports a drag with the time stamp of its release', () => {
+    const ended: (number | undefined)[] = [];
+    const host = document.createElement('div');
+    document.body.append(host);
+    mounted = mountDiagram(host, scene, {
+      onChange: (_changed, _before, endedAt) => ended.push(endedAt),
+      grid: { ...DEFAULT_GRID, snap: false, visible: false, guides: false },
+    });
+    const diagram = mounted;
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 590, 80);
+    frame();
+    let released: number | undefined;
+    diagram.svg.addEventListener('pointerup', (event) => {
+      released = event.timeStamp;
+    });
+    fire(diagram, 'pointerup', 590, 80);
+    expect(ended).toHaveLength(1);
+    expect(ended[0]).toBe(released);
+  });
+
   it('times the update of a scene taken into use, keeping the latest', () => {
     const { diagram } = mount();
     performance.clearMeasures(UPDATE_MEASURE);
