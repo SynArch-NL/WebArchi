@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 const cli = createRequire(import.meta.url).resolve('@playwright/test/cli');
 const args = process.argv.slice(2);
 const PARALLEL = ['desktop', 'touch-phone', 'touch-tablet', 'touch-pc'];
+const ALONE = ['desktop-alone', 'desktop-alone-tests'];
 
 /** Runs Playwright with these arguments in a part of the suite; answers its exit status. */
 function playwright(part, extra) {
@@ -26,10 +27,5 @@ if (args.some((arg) => arg === '--project' || arg.startsWith('--project='))) {
   process.exit(playwright('parallel', []));
 }
 const parallel = playwright('parallel', [...projects(PARALLEL), '--pass-with-no-tests']);
-const alone = playwright('alone', [
-  ...projects([...PARALLEL.map((name) => `${name}-alone`), 'desktop-alone-tests']),
-  '--workers',
-  '1',
-  '--pass-with-no-tests',
-]);
+const alone = playwright('alone', [...projects(ALONE), '--workers', '1', '--pass-with-no-tests']);
 process.exit(parallel === 0 ? alone : parallel);

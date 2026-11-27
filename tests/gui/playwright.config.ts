@@ -15,13 +15,14 @@
 //
 // The specs run in parallel (#232), the files spread over WEBARCHI_GUI_WORKERS workers (4), and
 // the tests of one file in order in one worker. Every flow edits a copy of its own, so the flows do
-// not meet. Two kinds run after the rest, one at a time, in the projects that end in `-alone`
-// (`ALONE`, `TOUCH_ALONE`):
-// - those that hold the reads of a view to time what the screen shows, which beside the others'
-//   writes come late, and the tests of other files that time a read so, tagged `@alone`;
-// - those that write users, passwords, and grants. Every such write replaces one registry of the
-//   app-api, so two of them at once meet, and beside the others a user's write can lose its three
-//   attempts (`CHANGE_ATTEMPTS` of the app-api).
+// not meet. The specs that time what the screen shows run after the rest, one at a time, in the
+// projects that end in `-alone` (`ALONE`), as beside the others' writes their reads and events come
+// late:
+// - those that hold the reads of a view to time the screen, and the tests of other files that time
+//   a read so, tagged `@alone`;
+// - the live updates, which show another user's changes within 2 s.
+// The specs that write users, passwords, and grants run in parallel: the app-api lets those writes
+// wait for each other (#234).
 // `pnpm test:gui` runs the two parts in turn (`run-suite.mjs`), the second also when the first
 // failed; each part keeps its own results and report (WEBARCHI_GUI_PART).
 
@@ -33,10 +34,7 @@ const executablePath = process.env.WEBARCHI_CHROMIUM;
 /** The touch shell's specs, which the touch projects run and the desktop leaves out. */
 const TOUCH_SHELL = /touch-shell[^/\\]*\.spec\.ts$/;
 /** The classic shell's specs that run alone, after the parallel ones; a path of any system. */
-const ALONE =
-  /[\\/](quick-edits|redraw|session|admin-users|access|read-only|live-updates|sso)\.spec\.ts$/;
-/** The touch shell's specs that run alone: its account, users, and access. */
-const TOUCH_ALONE = /[\\/]touch-shell-account\.spec\.ts$/;
+const ALONE = /[\\/](quick-edits|redraw|live-updates)\.spec\.ts$/;
 /** The devices of the touch shell's projects. */
 const TOUCH_DEVICES = {
   'touch-phone': devices['Pixel 7'],
@@ -103,7 +101,6 @@ export default defineConfig({
     ...Object.entries(TOUCH_DEVICES).map(([name, device]) => ({
       name,
       testMatch: TOUCH_SHELL,
-      testIgnore: TOUCH_ALONE,
       use: device,
     })),
     // Alone: the second part of the suite, which `run-suite.mjs` runs with one worker.
@@ -115,11 +112,5 @@ export default defineConfig({
       grep: /@alone/,
       workers: 1,
     },
-    ...Object.entries(TOUCH_DEVICES).map(([name, device]) => ({
-      name: `${name}-alone`,
-      testMatch: TOUCH_ALONE,
-      workers: 1,
-      use: device,
-    })),
   ],
 });

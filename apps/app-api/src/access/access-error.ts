@@ -43,8 +43,16 @@ export class AccessError extends Error {
   }
 }
 
-/** The failure of a read or a write of the access data, in the access stores' words. */
-export function accessFailureOf(error: unknown, what: string): AccessError {
+/**
+ * The failure of a read or a write of the access data, in the access stores' words. `topic` names
+ * what a write changes in the user's terms, for the conflict that the user reads and can retry: it
+ * holds no IRI or ID, unlike `what` (#234).
+ */
+export function accessFailureOf(
+  error: unknown,
+  what: string,
+  topic = 'the users or their access',
+): AccessError {
   if (error instanceof ModelStoreError) {
     switch (error.code) {
       case 'ValidationFailed':
@@ -54,9 +62,11 @@ export function accessFailureOf(error: unknown, what: string): AccessError {
           { cause: error },
         );
       case 'ConflictingChange':
-        return new AccessError('ConflictingChange', `Another change of ${what} came in between`, {
-          cause: error,
-        });
+        return new AccessError(
+          'ConflictingChange',
+          `Another change of ${topic} came in between; try again`,
+          { cause: error },
+        );
       case 'WritesDisabled':
         return new AccessError('WritesDisabled', error.message, { cause: error });
       default:
