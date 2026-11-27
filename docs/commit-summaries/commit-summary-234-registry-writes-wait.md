@@ -38,6 +38,6 @@ Every transactional write of users and grants replaces the access registry's tri
 
 ## Known limitations
 
-- A slow write holds the writes of users and grants behind it until it ends, at most the store's write limit. Reads do not wait: a sign-in waits only when it writes, as the first code that verifies an address does.
+- A slow write holds the writes of users and grants behind it until it ends. That can take the store's write limit per attempt, times the attempts, for every write ahead in the queue. (Corrected after the agent's review: this line first said "at most the store's write limit". The review fixes bound the wait for a turn, `commit-summary-234-registry-writes-wait-review-fixes.md`.) Reads do not wait: a sign-in waits only when it writes, as the first code that verifies an address does.
 - Writes of two app-api instances can still meet, and one can still lose its attempts. The installations run one app-api.
-- `docs/end-user-authentication-plan.md` counts `deleteModel` among the writes under the registry. The code deletes a model's grants with the model, without the registry's lock. This commit leaves that as it is, and the issue's text no longer counts it.
+- `docs/end-user-authentication-plan.md` counts `deleteModel` among the writes under the registry. The code deletes a model's grants with the model, without the registry's lock. This commit leaves that as it is, and the issue's text no longer counts it. (The review fixes correct the plan.)

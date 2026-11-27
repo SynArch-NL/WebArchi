@@ -30,9 +30,9 @@ export interface GrantStoreOptions {
   readonly changes?: Pick<ModelChanges, 'publish'>;
   /**
    * The app-api's queue of transactional writes of users and grants (registry.ts), shared with the
-   * access store; a queue of its own when none is given.
+   * access store (`createAccessData`); a queue of its own when none is given, as in tests of one store.
    */
-  readonly writeQueue?: WriteQueue;
+  readonly writeQueue?: WriteQueue | undefined;
 }
 
 /** A stored grant with the IDs of its triples, for a write that replaces or deletes it. */
@@ -86,13 +86,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
   const { client, store, baseIri } = options;
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? randomUUID;
-  const registry = createRegistry({
-    client,
-    store,
-    baseIri,
-    now,
-    ...(options.writeQueue === undefined ? {} : { queue: options.writeQueue }),
-  });
+  const registry = createRegistry({ client, store, baseIri, now, queue: options.writeQueue });
 
   function storedGrantsOf(graphs: readonly SubjectGraph[]): StoredGrant[] {
     return graphs.flatMap((graph) => {

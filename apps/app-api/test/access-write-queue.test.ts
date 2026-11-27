@@ -1,7 +1,8 @@
 // The transactional writes of users and grants of one app-api wait for each other (#234): the
-// queue runs them one at a time and in order, writes that come in at once all succeed, and a write
-// that still loses every attempt to another instance answers a conflict the user can read, without
-// an IRI or ID. Over HealthyData in memory.
+// queue runs them one at a time and in order, refuses a write whose turn does not come in time and
+// a write inside another's turn, writes that come in at once all succeed through the stores as the
+// server makes them (`createAccessData`), and a write that still loses every attempt to another
+// instance answers a conflict the user can read, without an IRI or ID. Over HealthyData in memory.
 
 import { readFileSync } from 'node:fs';
 
@@ -9,9 +10,10 @@ import { loadArchimateFile } from '@webarchi/archimate-io';
 import { modelIri, modelToTriples } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
-import { createGrantStore, type GrantStore } from '../src/access/grants.ts';
+import { createAccessData } from '../src/access/access-data.ts';
+import type { GrantStore } from '../src/access/grants.ts';
 import { createWriteQueue } from '../src/access/registry.ts';
-import { createAccessStore, type AccessStore } from '../src/access/store.ts';
+import type { AccessStore } from '../src/access/store.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
 import { createModelStore } from '../src/models/model-store.ts';
 import {
@@ -30,10 +32,11 @@ const SYSTEM = `${BASE_IRI}actor/system`;
 const NOW = new Date('2026-11-27T12:00:00.000Z');
 const M1 = modelIri(BASE_IRI, 'm1');
 
-/** An app-api's access and grant stores over one HealthyData, sharing one queue as the server's do. */
+/** An app-api's access and grant stores over one HealthyData, made as the server makes them. */
 function appApiOver(
   healthyData: MemoryHealthyData,
   idPrefix: string,
+  maxWaitMs?: number,
 ): { access: AccessStore; grants: GrantStore } {
   const client = createHealthyDataClient({
     baseUrl: new URL('http://healthydata.test'),
@@ -49,9 +52,14 @@ function appApiOver(
   });
   let ids = 0;
   const newId = () => `${idPrefix}-d9cb-469f-a165-7086772895${String(++ids).padStart(2, '0')}`;
-  const writeQueue = createWriteQueue();
-  const options = { client, store, baseIri: BASE_IRI, now: () => NOW, newId, writeQueue };
-  return { access: createAccessStore(options), grants: createGrantStore(options) };
+  return createAccessData({
+    client,
+    store,
+    baseIri: BASE_IRI,
+    now: () => NOW,
+    newId,
+    ...(maxWaitMs === undefined ? {} : { queue: { maxWaitMs } }),
+  });
 }
 
 function healthyDataWithModel(options: MemoryHealthyDataOptions = {}): MemoryHealthyData {
@@ -110,6 +118,32 @@ describe('the write queue of the access data (#234)', () => {
     ]);
   });
 
+  it('refuses a write whose turn does not come in time, and never runs it', async () => {
+    const queue = createWriteQueue({ maxWaitMs: 20 });
+    let ranLate = false;
+    const slow = queue.run(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      return 'slow';
+    });
+    const late = queue.run(() => {
+      ranLate = true;
+      return Promise.resolve('late');
+    });
+    await expect(late).rejects.toMatchObject({ code: 'ConflictingChange' });
+    await expect(slow).resolves.toBe('slow');
+    await expect(queue.run(() => Promise.resolve('next'))).resolves.toBe('next');
+    expect(ranLate).toBe(false);
+  });
+
+  it('refuses a write that another starts inside its turn, at once, and goes on', async () => {
+    const queue = createWriteQueue();
+    const outer = queue.run(() => queue.run(() => Promise.resolve('inner')));
+    await expect(outer).rejects.toThrow(
+      'A write of users and grants started another inside its turn',
+    );
+    await expect(queue.run(() => Promise.resolve('next'))).resolves.toBe('next');
+  });
+
   it('lets ten writes of users and grants that come in at once all succeed', async () => {
     const healthyData = healthyDataWithModel();
     const { access, grants } = appApiOver(healthyData, '0f8fad5b');
@@ -132,6 +166,35 @@ describe('the write queue of the access data (#234)', () => {
     expect(results.filter((result) => result.status === 'rejected')).toEqual([]);
     expect(await access.listUsers()).toHaveLength(7);
     expect(await grants.grantsOfModel(M1)).toHaveLength(4);
+  });
+});
+
+describe('the conflict of a write that waits too long for its turn (#234)', () => {
+  it('answers the conflict in the user’s terms without running the write', async () => {
+    const slow = { on: false };
+    const healthyData = healthyDataWithModel({
+      beforeDryRun: async () => {
+        if (slow.on) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      },
+    });
+    const { access } = appApiOver(healthyData, '0f8fad5b', 30);
+    await access.ensureRegistry(SYSTEM);
+    const ann = await access.createUser(user('ann'), SYSTEM);
+    slow.on = true;
+    const first = access.updateUser(ann.id, { displayName: 'Ann' }, SYSTEM);
+    const second = await access.updateUser(ann.id, { displayName: 'Anne' }, SYSTEM).then(
+      () => new Error('the change went through'),
+      (error: unknown) => error as Error,
+    );
+    expect(second).toMatchObject({
+      code: 'ConflictingChange',
+      message: 'Another change of the user came in between; try again',
+    });
+    await expect(first).resolves.toMatchObject({ displayName: 'Ann' });
+    slow.on = false;
+    expect((await access.userById(ann.id))?.displayName).toBe('Ann');
   });
 });
 

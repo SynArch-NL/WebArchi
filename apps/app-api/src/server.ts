@@ -6,7 +6,7 @@ import type { RdfTriple } from '@webarchi/model-rdf';
 import { currentActor } from './access/actor-context.ts';
 import { createAuthentication } from './access/authentication.ts';
 import { createAuthorization } from './access/authorization.ts';
-import { createGrantStore } from './access/grants.ts';
+import { createAccessData } from './access/access-data.ts';
 import { bootstrapAccess, shouldRetryBootstrap } from './access/bootstrap.ts';
 import {
   createCodeRequestLimits,
@@ -22,8 +22,6 @@ import {
 } from './access/session-token.ts';
 import { createAttemptStore } from './access/attempts.ts';
 import { createOidcClient } from './access/oidc-client.ts';
-import { createWriteQueue } from './access/registry.ts';
-import { createAccessStore } from './access/store.ts';
 import { buildApp } from './app.ts';
 import { STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS } from './routes/oidc.ts';
 import { createGraphMailer } from './mail/graph.ts';
@@ -84,15 +82,14 @@ const changes = createModelChanges({
     app.log.error({ err: error }, 'an event stream failed on a change');
   },
 });
-// The transactional writes of users and grants wait for each other within this app-api (#234).
-const accessWrites = createWriteQueue();
-const grants = createGrantStore({
+// The access store and the grant store, whose transactional writes wait for each other (#234).
+const accessData = createAccessData({
   client: healthyData,
   store,
   baseIri: config.semanticBaseIri,
   changes,
-  writeQueue: accessWrites,
 });
+const { grants } = accessData;
 function ownerGrant(modelIri: string, at: string): RdfTriple[] {
   const actor = currentActor(config.systemActor);
   return actor === config.systemActor ? [] : grants.ownerGrantTriples(modelIri, actor, at);
@@ -131,12 +128,7 @@ const templates = createTemplateService({
 });
 // The end users (ADR-0016): the store over HealthyData, the keys that sign the session tokens, the
 // authentication of every request, and the limits on failed logins.
-const accessStore = createAccessStore({
-  client: healthyData,
-  store,
-  baseIri: config.semanticBaseIri,
-  writeQueue: accessWrites,
-});
+const accessStore = accessData.access;
 const sessionKeys = loadSessionKeys();
 // Mail (ADR-0017): SMTP when configured; without it, whatever needs mail answers 503 MailUnavailable.
 const mailer =
