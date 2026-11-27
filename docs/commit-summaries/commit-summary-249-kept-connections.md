@@ -41,7 +41,7 @@ This also explains the finding of #246 (F2). There, reading a user and its crede
 
 ## Changes
 
-- **The three stacks** (`infra/docker/docker-compose.test.yml`, `docker-compose.preview.yml`, `docker-compose.production.yml`) give HealthyData `DB_IDLE_TIMEOUT_MS: 600000`, 10 minutes. HealthyData's pool holds at most `DB_POOL_MAX` connections, 10 by default, so at most that many sessions of PostgreSQL stay open while nobody reads. HealthyData's pool already makes new connections when its TLS files are renewed, so a kept connection does not outlive its certificate.
+- **The three stacks** (`infra/docker/docker-compose.test.yml`, `docker-compose.preview.yml`, `docker-compose.production.yml`) give HealthyData `DB_IDLE_TIMEOUT_MS: 600000`, 10 minutes. HealthyData's pools hold at most `DB_POOL_MAX` connections, 10 by default, and one for its health check, so at most 11 sessions of PostgreSQL stay open while nobody reads. While HealthyData's own TLS files are renewed, the retiring pools stay open beside the new ones until their work is done, so the count can be twice that.
 - **A test** (`scripts/lib/healthydata-database.test.mjs`) checks the setting in each of the three stacks.
 - **The performance plan**, section 4.7: how F7 was measured and built; its row; and the cause in the sentence on F2, which named a connection of the app-api.
 - **The commit summary of #246** gets the same correction: it named a connection of the app-api to HealthyData as the cost of reading at once. The comment in `apps/app-api/src/access/authentication.ts` says so too.

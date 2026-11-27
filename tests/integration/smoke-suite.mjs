@@ -378,7 +378,7 @@ await step('HealthyData verifies PostgreSQL and presents its client certificate'
 
 await step("PostgreSQL sees HealthyData's connections over TLS only", async () => {
   // A read that needs the database, so that HealthyData's pool holds a connection (it closes idle
-  // ones after ten seconds).
+  // ones after DB_IDLE_TIMEOUT_MS, 10 minutes in the stacks).
   await getHealthyData('/triples?limit=1');
   return checkDatabaseConnections({
     connections: readDatabaseConnections('test'),
