@@ -17,6 +17,8 @@ Running `visual.spec.ts` alone was considered and dropped: it would have cured o
 
 The specs were searched for other counts asserted right after an action without waiting. The two that remain (`import-results.spec.ts`, the problems listed in the error dialog; `diagram-editing.spec.ts`, the clip paths of a drawn view) follow a state that is already visible and rendered in the same update, so they need no wait.
 
+Two waits keep an explicit limit of 10 s, below the new default: the resize after a move in `diagram-editing.spec.ts` and the move in `quick-edits.spec.ts`. Both run with one worker (the first is tagged `@alone`, and `quick-edits` runs alone), so they do not meet the parallel queue.
+
 ## Changes
 
 - `tests/gui/specs/select-actions.spec.ts`: the count after Ctrl+A is polled.
@@ -28,3 +30,16 @@ The specs were searched for other counts asserted right after an action without 
 - `prettier --check`, `eslint`, and `tsc --noEmit` of the GUI tests.
 - `pnpm test:gui --trace off select-actions visual editing` on a fresh smoke stack, HealthyData at `origin/main` `f6071c6`: 25 passed with four workers, and 1 in the part that runs alone. A local run does not reproduce the load of CI, so it shows that the waits pass, not that they are long enough there.
 - The full suite runs in the pull request's CI.
+
+## The suite's time in CI
+
+The step "Run GUI tests" of the pull request's CI, before and with the parallel suite:
+
+| Run | The step |
+| --- | --- |
+| Before, one worker (the last runs of #226 and #227) | 29.1 to 29.8 min |
+| bf631ad, the first build | 18.2 min |
+| 6b1cde3, the re-import in `desktop` and `touch-phone` | 18.3 min |
+| 653c345, the re-import in every project | 21.6 min |
+
+The run on 653c345 holds the two failures above, which each waited out their 10 s.

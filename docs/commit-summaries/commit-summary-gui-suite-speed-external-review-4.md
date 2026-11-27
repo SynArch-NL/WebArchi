@@ -2,7 +2,7 @@
 
 ## Scope
 
-This commit fixes the one finding of the external review of 653c345 (`commit-summary-gui-suite-speed-external-review-3.md`). It was that reviewer's last review of the pull request.
+This commit fixes the one finding of the external review of 653c345 (`commit-summary-gui-suite-speed-external-review-3.md`).
 
 ## The finding
 

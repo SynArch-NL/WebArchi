@@ -87,5 +87,5 @@ The agent's own review at high effort ran on the work before it was committed. E
 ## Known limitations and follow-up work
 
 - **The access registry's contention is the app's own.** Under concurrent writes of users and grants, a write can lose its three attempts and answer "Another change … came in between". It was reported to the user, and may become an issue.
-- The suite's time in CI is measured on this pull request's runs.
+- The suite's time in CI is measured on this pull request's runs (`commit-summary-gui-suite-speed-ci-waits.md`).
 - A further cut: the export's way back into HealthyData in `desktop` alone, about 3 minutes. Every touch flow would then be checked in the test alone. That is the user's choice, as it gives up coverage.
