@@ -36,9 +36,9 @@ Making the serializer try every branch at start does not cover the unions inside
 
 ## The change
 
-The two routes that answer with an operation's result, `POST /api/models/:modelId/operations` and `POST /api/models/:modelId/import`, write it with `JSON.stringify`, past the schema's serializer. The schema still describes the answer, for the OpenAPI document and the generated client. The tests hold the answer to it:
-- the rename's answer is compared field by field;
-- a compound's answer passes TypeBox's `Value.Check` of `OperationResult`.
+The two routes that answer with an operation's result, `POST /api/models/:modelId/operations` and `POST /api/models/:modelId/import`, write it with `JSON.stringify`, past the schema's serializer. The schema still describes the answer, for the OpenAPI document and the generated client. The schema's serializer also left out what the schema does not name, so the tests hold every answer of an operation to the contract with no property beyond it: a compiled check of `OperationResult` whose objects allow no other property (`expectExactResult`), at every operation of the app-api's tests. A property that a client adds to its own operation may come back to that client in the inverse.
+
+The first refusal of a conflict (`409`) still goes through the schema's serializer, whose union of targets costs 19 ms at its first use and nothing after it.
 
 ## After the change
 

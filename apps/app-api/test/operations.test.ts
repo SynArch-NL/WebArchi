@@ -16,7 +16,7 @@ import {
 import type { ClientCertificate } from '@webarchi/healthydata-client';
 import { modelIri, modelToTriples } from '@webarchi/model-rdf';
 import { Value } from 'typebox/value';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
 import { buildApp } from '../src/app.ts';
@@ -187,6 +187,7 @@ describe('the operations route', { timeout: 20_000 }, () => {
     // of operations cost about half a second at its first use.
     const { app } = await setUp();
     const roleTarget: Target = { kind: 'concept', id: idOf(role) };
+    const written = vi.spyOn(JSON, 'stringify');
     const response = await operate(app, {
       type: 'compound',
       operations: [
@@ -205,6 +206,12 @@ describe('the operations route', { timeout: 20_000 }, () => {
       ],
     });
     expect(response.statusCode).toBe(200);
+    // The serializer of the schema would have written it without JSON.stringify.
+    const answers = written.mock.calls.filter(
+      ([value]) => typeof value === 'object' && value !== null && 'inverse' in value,
+    );
+    written.mockRestore();
+    expect(answers).toHaveLength(1);
     expect(response.headers['content-type']).toBe('application/json; charset=utf-8');
     const result: unknown = response.json();
     expect(Value.Check(OperationResult, result)).toBe(true);

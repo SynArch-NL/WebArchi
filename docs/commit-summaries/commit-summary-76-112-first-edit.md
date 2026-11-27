@@ -17,7 +17,7 @@ The answer of an operation carries its inverse, typed as the union of every oper
   - their refusals keep Fastify's serializer;
   - the schema still describes the answer, for the OpenAPI document and the generated client.
 - **Tests:**
-  - `apps/app-api/test/operations.test.ts`: a compound's answer, inverse included, passes TypeBox's `Value.Check` of `OperationResult` and is `application/json`. The rename's answer was compared field by field already, so an answer with a field beyond the contract fails;
+  - `apps/app-api/test/operations.test.ts`: a compound's answer, inverse included, passes TypeBox's `Value.Check` of `OperationResult` and is `application/json`. The rename's answer was compared field by field already. (Corrected after the agent's review: this line first said that an answer with a field beyond the contract fails, which held for a rename only; the review fixes hold every answer to it.)
   - `apps/app-api/test/import-into-model.test.ts`: the import's answer is `application/json`.
 - **Documents:**
   - `docs/measurements/performance-first-edit.md`, the report;

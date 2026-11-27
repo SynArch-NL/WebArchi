@@ -37,8 +37,10 @@ export const ModelIntoImportQuery = Type.Object({
  * branch of the inverse operation's union, and of the unions inside it, by validating the value with
  * ajv, which compiles each of those validators at its first use: about half a second of the first
  * edit after the app-api started, and a validation of every inverse after it, whatever its size.
- * The result is the editor's own value of the contract's type, which the tests hold to the schema;
- * the schema still describes the answer.
+ * The result is the editor's own value of the contract's type. The tests hold every answer to the
+ * contract with no property beyond it (`expectExactResult`), as the schema's serializer left out
+ * what the schema does not name; a property that a client adds to its own operation may come back
+ * to that client in the inverse. The schema still describes the answer.
  */
 function sendResult(reply: FastifyReply, result: Static<typeof OperationResult>): FastifyReply {
   return reply
