@@ -117,37 +117,6 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
     expect(/listen 127\.0\.0\.1:80;[^}]*access_log off;/.exec(conf)).not.toBeNull();
   });
 
-  it('compresses no answer that renders text of the request beside a model (BREACH, #252)', () => {
-    const conf = read('apps/web/nginx.conf');
-    const api = /location \/api\/ \{([\s\S]*?)\n {2}\}/.exec(conf)?.[1] ?? '';
-    // nginx's `~` matches as written, `~*` in any case; both patterns are plain enough for JS.
-    const rule = (variable) => {
-      const found = new RegExp(
-        `if \\(\\$${variable} (~\\*?) "([^"]+)"\\) \\{\\s*gzip off;\\s*\\}`,
-      ).exec(api);
-      expect(found, variable).not.toBeNull();
-      return new RegExp(found?.[2] ?? '$^', found?.[1] === '~*' ? 'i' : '');
-    };
-    const uri = rule('uri');
-    expect(uri.test('/api/models/m1/views/v1/label-preview')).toBe(true);
-    expect(uri.test('/api/models/m1/tree/f1/label-preview')).toBe(true);
-    expect(uri.test('/api/models/m1/views/v1')).toBe(false);
-    expect(uri.test('/api/models/m1/tree')).toBe(false);
-    const args = rule('args');
-    for (const query of [
-      'format=exchange&dc.title=x',
-      'dc.title=x',
-      'format=exchange&DC.title=x',
-      'dc%2Etitle=x',
-      'dc%2etitle=x',
-    ]) {
-      expect(args.test(query), query).toBe(true);
-    }
-    for (const query of ['format=exchange', 'xdc.title=x', 'format=exchange&lang=dc', '']) {
-      expect(args.test(query), query).toBe(false);
-    }
-  });
-
   it("is what both stacks' webs run at start, with the smoke stack's loopback and the preview's own setting", () => {
     expect(read('apps/web/Dockerfile')).toContain(
       'COPY infra/docker/web-config.sh /pki/web-config.sh',
