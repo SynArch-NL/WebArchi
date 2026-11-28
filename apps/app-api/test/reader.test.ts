@@ -8,6 +8,7 @@ import { loadArchimateFile } from '@webarchi/archimate-io';
 import { buildLargeModel } from '@webarchi/core/testing';
 import {
   ACCESS_TYPES,
+  RDF_FEATURES,
   RDF_TERMS,
   createModel,
   createObject,
@@ -475,6 +476,53 @@ describe('the read models over Archisurance', () => {
     }
   }
 
+  /**
+   * The searches of what a view refers to (performance plan F5, #248): one beside the search of
+   * each level after a level that refers to a concept or view not met above it.
+   */
+  function referenceSearches(model: string, viewId: string): number {
+    const contents = new Map<string, string[]>();
+    const refers = new Map<string, string[]>();
+    const predicates = new Set(
+      [
+        'DiagramModelArchimateObject.archimateElement',
+        'DiagramModelArchimateConnection.archimateRelationship',
+        'DiagramModelReference.referencedModel',
+      ].map((feature) => {
+        const mapping = RDF_FEATURES[feature];
+        return mapping !== undefined && 'predicate' in mapping ? mapping.predicate : feature;
+      }),
+    );
+    for (const triple of triples) {
+      if (triple.object.termType !== 'iri') {
+        continue;
+      }
+      if (triple.predicate === RDF_TERMS.container) {
+        contents.set(triple.object.value, [
+          ...(contents.get(triple.object.value) ?? []),
+          triple.subject,
+        ]);
+      } else if (predicates.has(triple.predicate)) {
+        refers.set(triple.subject, [...(refers.get(triple.subject) ?? []), triple.object.value]);
+      }
+    }
+    const met = new Set<string>();
+    let level = contents.get(resourceIri(model, 'view', viewId)) ?? [];
+    let searches = 0;
+    while (level.length > 0) {
+      const found = level
+        .flatMap((subject) => refers.get(subject) ?? [])
+        .map((target) => archiIdOf(model, target))
+        .filter((id): id is string => id !== undefined && !met.has(id));
+      found.forEach((id) => met.add(id));
+      searches += found.length > 0 ? 1 : 0;
+      level = level
+        .filter((subject) => archiIdOf(model, subject) !== undefined)
+        .flatMap((container) => contents.get(container) ?? []);
+    }
+    return searches;
+  }
+
   it('reads every view whole, with the concepts and views it refers to', async () => {
     for (const view of views) {
       const id = str(view, 'id');
@@ -496,11 +544,11 @@ describe('the read models over Archisurance', () => {
         id,
       ).toEqual([...referenced].sort());
       // The view, its first level, and the profiles; one search per further level that holds
-      // resources with an Archi ID; and one for what it refers to.
+      // resources with an Archi ID; and one beside it for what each level newly refers to.
       expect(calls, id).toBe(
         3 +
           furtherLevels(modelIri(BASE_IRI, 'm1'), id) +
-          (referenced.size > 0 ? 1 : 0) +
+          referenceSearches(modelIri(BASE_IRI, 'm1'), id) +
           READ_CHECK_CALLS,
       );
     }

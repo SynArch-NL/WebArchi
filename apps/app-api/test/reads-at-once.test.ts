@@ -1,0 +1,176 @@
+// The reads that ask HealthyData at once for what they need of it together (performance plan F4,
+// F5, and F8; #248). HealthyData in memory holds every call LATENCY_MS before it answers, so the
+// calls of one round trip start together and the next round trip at least LATENCY_MS later: a
+// round trip begins wherever more than half of LATENCY_MS lies between two calls' starts.
+
+import { readFileSync } from 'node:fs';
+
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import { loadArchimateFile } from '@webarchi/archimate-io';
+import Fastify from 'fastify';
+import { describe, expect, it } from 'vitest';
+
+import type { Session } from '../src/access/authentication.ts';
+import type { Grant } from '../src/access/grant-triples.ts';
+import { ModelCatalogError, type ModelCatalog } from '../src/models/catalog.ts';
+import type { ModelImporter } from '../src/models/import.ts';
+import { registerModelRoutes } from '../src/routes/models.ts';
+import { BASE_IRI, operationsApp, versionOf } from './operations-app.ts';
+
+const ARCHISURANCE = new URL(
+  '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
+  import.meta.url,
+);
+const archisurance = () => loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
+const LATENCY_MS = 200;
+const LAYERED_VIEW = '4056';
+// The "Goal and Principle View": three groups with three goals each.
+const GOALS_VIEW = '16fe3cf9';
+const GOAL = '859942c2';
+const SECOND_GOAL = 'da42643d';
+const SECOND_GROUP = '9c7d3573';
+
+/** The app over Archisurance, whose HealthyData counts the calls and round trips of a run. */
+async function appCountingRoundTrips() {
+  const starts: number[] = [];
+  const built = await operationsApp([['m1', archisurance()]], {
+    latencyMs: LATENCY_MS,
+    beforeCall: () => {
+      starts.push(performance.now());
+      return Promise.resolve();
+    },
+  });
+  const roundTripsOf = async (run: () => Promise<void>) => {
+    starts.length = 0;
+    await run();
+    const sorted = [...starts].sort((a, b) => a - b);
+    const roundTrips = sorted.filter(
+      (at, index) => index === 0 || at - (sorted[index - 1] ?? at) > LATENCY_MS / 2,
+    ).length;
+    return { calls: starts.length, roundTrips };
+  };
+  return { ...built, roundTripsOf };
+}
+
+describe('the reads that ask HealthyData at once (#248)', { timeout: 60_000 }, () => {
+  it('reads a view with what it refers to beside its descent (F5)', async () => {
+    const { app, roundTripsOf } = await appCountingRoundTrips();
+    const read = (view: string) =>
+      roundTripsOf(async () => {
+        expect((await app.inject({ url: `/api/models/m1/views/${view}` })).statusCode).toBe(200);
+      });
+    // Once first, so that the model's first read is not counted.
+    await read(LAYERED_VIEW);
+    // Before F5: 10 calls in 8 round trips, and 8 in 6. What a level refers to is now read
+    // beside the next level's search, one search per level that refers to something new.
+    expect({ layered: await read(LAYERED_VIEW), goals: await read(GOALS_VIEW) }).toEqual({
+      layered: { calls: 12, roundTrips: 7 },
+      goals: { calls: 8, roundTrips: 5 },
+    });
+  });
+
+  it('moves an object into another group, and into the figure of an element (F4)', async () => {
+    const { app, roundTripsOf } = await appCountingRoundTrips();
+    const move = async (container: string) => {
+      const expected = await versionOf(app, { kind: 'component', id: GOAL });
+      return roundTripsOf(async () => {
+        const response = await app.inject({
+          method: 'POST',
+          url: '/api/models/m1/operations',
+          payload: {
+            operation: {
+              type: 'reparentComponents',
+              moves: [
+                {
+                  target: { kind: 'component', id: GOAL },
+                  expected,
+                  container: { kind: 'component', id: container },
+                  bounds: { x: 10, y: 10, width: 120, height: 55 },
+                },
+              ],
+            },
+          },
+        });
+        expect(response.statusCode, response.body).toBe(200);
+      });
+    };
+    // Before F4: 10 calls in 8 round trips, and 12 in 10. The destination's chain, the places
+    // taken in it, and the element it shows are read beside the object, and the view once.
+    expect({ intoGroup: await move(SECOND_GROUP), intoElement: await move(SECOND_GOAL) }).toEqual({
+      intoGroup: { calls: 9, roundTrips: 4 },
+      intoElement: { calls: 11, roundTrips: 5 },
+    });
+  });
+
+  /** The route of the list of models, over a catalog and grants that the test gives. */
+  function modelList(list: () => Promise<unknown[]>, grantsOfUser: () => Promise<Grant[]>) {
+    const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
+    app.decorateRequest('session', undefined);
+    app.addHook('onRequest', (request, _reply, done) => {
+      request.session = { user: { iri: `${BASE_IRI}user/u`, level: 'user' } } as unknown as Session;
+      done();
+    });
+    registerModelRoutes(app, {
+      catalog: { list } as unknown as ModelCatalog,
+      access: { grants: { grantsOfUser } },
+      importer: {} as ModelImporter,
+      templates: { newModel: () => Promise.reject(new Error('not used')) },
+      importMaxBytes: 1,
+    });
+    return app;
+  }
+
+  it('reads the models and the grants at once (F8)', async () => {
+    // Each answers once both are asked; asked one after the other, the first would wait for a
+    // second that never comes.
+    let asked = 0;
+    let bothAsked: () => void = () => undefined;
+    const both = new Promise<void>((resolve) => {
+      bothAsked = resolve;
+    });
+    const ask = async () => {
+      asked += 1;
+      if (asked === 2) {
+        bothAsked();
+      }
+      await Promise.race([both, new Promise((resolve) => setTimeout(resolve, 2_000))]);
+    };
+    const app = modelList(
+      async () => {
+        await ask();
+        return [];
+      },
+      async () => {
+        await ask();
+        return [];
+      },
+    );
+    const started = performance.now();
+    const response = await app.inject({ url: '/api/models' });
+    expect(response.statusCode).toBe(200);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it('reports a failure of the models at once, without waiting for the grants (F8)', async () => {
+    // The grants never answer: the failure of the models does not wait for them.
+    const app = modelList(
+      () => Promise.reject(new ModelCatalogError('StorageUnavailable', 'The models are not read')),
+      () => new Promise<Grant[]>(() => undefined),
+    );
+    const started = performance.now();
+    const response = await app.inject({ url: '/api/models' });
+    expect(response.statusCode).toBe(503);
+    expect(response.json<{ code: string }>().code).toBe('StorageUnavailable');
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it('reports a failure of the models before one of the grants (F8)', async () => {
+    const app = modelList(
+      () => Promise.reject(new ModelCatalogError('StorageUnavailable', 'The models are not read')),
+      () => Promise.reject(new Error('The grants are not read')),
+    );
+    const response = await app.inject({ url: '/api/models' });
+    expect(response.statusCode).toBe(503);
+    expect(response.json<{ code: string }>().code).toBe('StorageUnavailable');
+  });
+});
