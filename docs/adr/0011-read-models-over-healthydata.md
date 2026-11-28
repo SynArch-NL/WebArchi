@@ -93,10 +93,11 @@ A read that takes several calls is not a snapshot: a write between two of its ca
 Since the performance plan's F9 (#77), those reads are conditional, except the view's image as a download and the snapshot of a copy. Each answers an `ETag` and `Cache-Control: private, no-cache`. The `ETag` is a SHA-256 of three parts:
 
 - the app-api's release: its revision, and a value of its start;
-- the model's own triples as the read began from them;
+- the address of the read, its path and query;
+- the model's own triples that the answer is of;
 - the `access` answered to the caller.
 
-A request that names that `ETag` in `If-None-Match` (compared weakly, as nginx makes the `ETag` of an answer it compresses weak) is answered `304` after one call, the read of the model's own triples. The read itself begins from those triples, so an answer in full costs no call more. When a write came in between and the read was repeated, the answer is newer than its `ETag`: the next conditional read then finds other triples and answers in full. A changed grant or level changes the `access`, and so the `ETag` (ADR-0016). A release or a restart of the app-api changes it too, so an answer in another form is never taken for an unchanged one. The browser asks again with the `ETag` by itself, after the freshness of a read and on a return to the window.
+A request that names that `ETag` in `If-None-Match` (compared weakly, as nginx makes the `ETag` of an answer it compresses weak) is answered `304` after one call: the check of consistency's first read of the model's own triples. An answer in full therefore costs no call more. When a write came in between and the read was repeated, the `ETag` is of the state that the repeated read settled on, and none is answered when it settled on none. `If-None-Match: *` names no answer, since whether there is one is known only once the read has looked, and an error answers no `ETag`. A changed grant or level changes the `access`, and so the `ETag` (ADR-0016). A release or a restart of the app-api changes it too, so an answer in another form is never taken for an unchanged one. The browser asks again with the `ETag` by itself, after the freshness of a read and on a return to the window.
 
 ### Labels and order of the model tree, as Archi has them
 

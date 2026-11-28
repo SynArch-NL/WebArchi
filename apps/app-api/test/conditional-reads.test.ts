@@ -18,6 +18,31 @@ const ARCHISURANCE = new URL(
 );
 const archisurance = () => loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
 const LAYERED_VIEW = '4056';
+const BUSINESS_FOLDER = '8c90fdfa';
+const CUSTOMER = '521';
+const FIGURE = '4103';
+const NAME = encodeURIComponent('${name}');
+/** Every conditional read route, at an address of Archisurance. */
+const ALL_READS = [
+  '/api/models/m1',
+  '/api/models/m1/tree',
+  `/api/models/m1/tree/${BUSINESS_FOLDER}`,
+  `/api/models/m1/concepts/${CUSTOMER}`,
+  `/api/models/m1/concepts/${CUSTOMER}/relations`,
+  `/api/models/m1/concepts/${CUSTOMER}/views`,
+  `/api/models/m1/views/${LAYERED_VIEW}`,
+  `/api/models/m1/views/${LAYERED_VIEW}/label-preview?component=${FIGURE}&expression=${NAME}`,
+  `/api/models/m1/tree/${BUSINESS_FOLDER}/label-preview?expression=${NAME}`,
+  '/api/models/m1/images',
+  '/api/models/m1/profiles',
+  '/api/models/m1/search?text=customer',
+  '/api/models/m1/find?text=customer',
+  `/api/models/m1/tree-path/${CUSTOMER}`,
+  '/api/models/m1/property-keys',
+  '/api/models/m1/property-key-usage',
+  '/api/models/m1/property-values?key=Owner',
+  `/api/models/m1/versions?ids=${CUSTOMER}`,
+] as const;
 const READS = [
   '/api/models/m1',
   '/api/models/m1/tree',
@@ -48,7 +73,8 @@ async function appCountingOwnReads() {
 describe('conditional reads (performance plan F9, #77)', () => {
   it('answers 304 to the ETag of an unchanged read, after reading only the model itself', async () => {
     const { app, healthyData } = await appCountingOwnReads();
-    for (const url of READS) {
+    expect(ALL_READS).toHaveLength(18);
+    for (const url of ALL_READS) {
       const first = await app.inject({ url });
       expect(first.statusCode, url).toBe(200);
       const etag = first.headers.etag;
@@ -86,6 +112,60 @@ describe('conditional reads (performance plan F9, #77)', () => {
     expect(after.headers.etag).not.toBe(first.headers.etag);
   });
 
+  it('answers no ETag and no 304 for what is not there, nor for an ETag of another address', async () => {
+    const { app } = await appCountingOwnReads();
+    const modelEtag = String((await app.inject({ url: '/api/models/m1' })).headers.etag);
+    for (const ifNoneMatch of [undefined, '*', modelEtag]) {
+      const missing = await app.inject({
+        url: '/api/models/m1/views/no-such-view',
+        headers: ifNoneMatch === undefined ? {} : { 'if-none-match': ifNoneMatch },
+      });
+      expect(missing.statusCode, ifNoneMatch).toBe(404);
+      expect(missing.headers.etag, ifNoneMatch).toBeUndefined();
+    }
+    const tree = await app.inject({
+      url: '/api/models/m1/tree',
+      headers: { 'if-none-match': modelEtag },
+    });
+    expect(tree.statusCode).toBe(200);
+    expect(tree.headers.etag).not.toBe(modelEtag);
+  });
+
+  it('answers the ETag of the state that a read repeated after a write settles on', async () => {
+    // A rename of the model lands while the view is read, after its first read of the model's
+    // own triples: the read is repeated, and its answer is of the state after the rename.
+    const model = encodeURIComponent(modelIri(BASE_IRI, 'm1'));
+    const pending: { write: (() => Promise<void>) | undefined } = { write: undefined };
+    const { app } = await operationsApp([['m1', archisurance()]], {
+      beforeCall: async (request) => {
+        const write = pending.write;
+        if (write !== undefined && !request.url.includes(`subjectValue=${model}&`)) {
+          pending.write = undefined;
+          await write();
+        }
+      },
+    });
+    const url = `/api/models/m1/views/${LAYERED_VIEW}`;
+    const version = await versionOf(app, { kind: 'model' });
+    pending.write = async () => {
+      const renamed = await operate(app, {
+        type: 'rename',
+        target: { kind: 'model' },
+        name: 'Renamed while read',
+        expected: version,
+      });
+      expect(renamed.statusCode).toBe(200);
+    };
+    const repeated = await app.inject({ url });
+    expect(repeated.statusCode).toBe(200);
+    expect(pending.write).toBeUndefined();
+    const again = await app.inject({
+      url,
+      headers: { 'if-none-match': String(repeated.headers.etag) },
+    });
+    expect(again.statusCode).toBe(304);
+  });
+
   it('reads the model itself no more often for a read answered in full', async () => {
     const { app, ownReadsOf } = await appCountingOwnReads();
     const counted: Record<string, number> = {};
@@ -106,16 +186,23 @@ describe('conditional reads (performance plan F9, #77)', () => {
   });
 
   it('makes the token of the release, the model, and the access, and compares it weakly', () => {
-    const parts = { release: 'abc start-1', fingerprint: 't1 t2', access: { role: 'reader' } };
+    const parts = {
+      release: 'abc start-1',
+      url: '/api/models/m1/tree',
+      fingerprint: 't1 t2',
+      access: { role: 'reader' },
+    };
     const token = readToken(parts);
     expect(readToken({ ...parts })).toBe(token);
     expect(readToken({ ...parts, release: 'abc start-2' })).not.toBe(token);
+    expect(readToken({ ...parts, url: '/api/models/m1' })).not.toBe(token);
     expect(readToken({ ...parts, fingerprint: 't1 t3' })).not.toBe(token);
     expect(readToken({ ...parts, access: { role: 'editor' } })).not.toBe(token);
     expect(namesToken(token, token)).toBe(true);
     expect(namesToken(`W/${token}`, token)).toBe(true);
     expect(namesToken(`"other", ${token}`, token)).toBe(true);
-    expect(namesToken('*', token)).toBe(true);
+    // Whether there is an answer is known only once the read has looked.
+    expect(namesToken('*', token)).toBe(false);
     expect(namesToken('"other"', token)).toBe(false);
     expect(namesToken(undefined, token)).toBe(false);
   });

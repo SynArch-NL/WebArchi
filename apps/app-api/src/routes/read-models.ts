@@ -50,10 +50,10 @@ import {
 import {
   ModelReadError,
   type ModelReadErrorCode,
+  ReadUnchanged,
   type ModelReader,
   type SearchCriteria,
 } from '../models/reader.ts';
-import { ReadUnchanged } from '../models/reader.ts';
 import { viewSvg } from '../models/view-image.ts';
 import { attachment } from './attachment.ts';
 import { namesToken, readToken } from './read-token.ts';
@@ -136,23 +136,29 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     read: () => Promise<T>,
   ): Promise<T | undefined> {
     const { modelId } = request.params as { readonly modelId: string };
-    let token: string | undefined;
-    const unchanged = (fingerprint: string) => {
-      token = readToken({
+    const tokenOf = (fingerprint: string) =>
+      readToken({
         release: deps.release,
+        url: request.url,
         fingerprint,
         access: accessResponse(request.modelAccess),
       });
-      return namesToken(request.headers['if-none-match'], token);
+    let token: string | undefined;
+    const question = {
+      unchanged: (fingerprint: string) => {
+        token = tokenOf(fingerprint);
+        return namesToken(request.headers['if-none-match'], token);
+      },
+      settled: (fingerprint: string | undefined) => {
+        token = fingerprint === undefined ? undefined : tokenOf(fingerprint);
+      },
     };
     const kept = (to: FastifyReply) =>
       token === undefined
         ? to
         : to.header('etag', token).header('cache-control', 'private, no-cache');
     try {
-      const value = await answer(request, reply, () =>
-        reader.conditional(modelId, unchanged, read),
-      );
+      const value = await answer(request, reply, () => reader.conditional(modelId, question, read));
       if (value !== undefined) {
         kept(reply);
       }
@@ -513,7 +519,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       }
       const etag = `"${createHash('sha256').update(image.bytes).digest('base64url')}"`;
       reply.header('etag', etag).header('cache-control', 'private, no-cache');
-      if (request.headers['if-none-match'] === etag) {
+      if (namesToken(request.headers['if-none-match'], etag)) {
         return reply.code(304).send(undefined);
       }
       return (
