@@ -1346,8 +1346,36 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
     }
     // Down through the contained resources, one search per level. Resources without an Archi
-    // ID (bendpoints, properties, features) contain nothing, so they end the descent.
+    // ID (bendpoints, properties, features) contain nothing, so they end the descent. What a
+    // level references (concepts and views) is read beside the next level's search (performance
+    // plan F5, #248), each once.
     const graphs = [...first];
+    const referenced = new Set<string>();
+    const referenceReads: Promise<SubjectGraph[]>[] = [];
+    const readReferences = (level: readonly SubjectGraph[]) => {
+      const found: string[] = [];
+      for (const graph of level) {
+        const targets = [
+          valueOf(graph, PREDICATES.element),
+          valueOf(graph, PREDICATES.relationship),
+          valueOf(graph, predicateOf('DiagramModelReference.referencedModel')),
+        ];
+        for (const target of targets) {
+          const id = target === undefined ? undefined : archiIdOf(model, target);
+          if (id !== undefined && !referenced.has(id)) {
+            referenced.add(id);
+            found.push(id);
+          }
+        }
+      }
+      if (found.length > 0) {
+        const reading = resourcesById(model, found);
+        // Handled here as well, so that a failure of the descent leaves no read unhandled.
+        reading.catch(() => undefined);
+        referenceReads.push(reading);
+      }
+    };
+    readReferences(first);
     let level = first;
     for (;;) {
       const containers = level
@@ -1358,27 +1386,13 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       }
       level = await contentsOf(containers);
       graphs.push(...level);
+      readReferences(level);
     }
     const object = triplesToObjects(toRdf([...own, ...triplesOf(graphs)]), model, [view]).get(view);
     if (object === undefined) {
       throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
     }
-    const referenced = new Set<string>();
-    for (const graph of graphs) {
-      for (const predicate of [PREDICATES.element, PREDICATES.relationship]) {
-        const target = valueOf(graph, predicate);
-        const id = target === undefined ? undefined : archiIdOf(model, target);
-        if (id !== undefined) {
-          referenced.add(id);
-        }
-      }
-      const viewTarget = valueOf(graph, predicateOf('DiagramModelReference.referencedModel'));
-      const id = viewTarget === undefined ? undefined : archiIdOf(model, viewTarget);
-      if (id !== undefined) {
-        referenced.add(id);
-      }
-    }
-    const referenceGraphs = await resourcesById(model, referenced);
+    const referenceGraphs = (await Promise.all(referenceReads)).flat();
     return { view, own, first, graphs, object, referenceGraphs, profiles };
   }
 

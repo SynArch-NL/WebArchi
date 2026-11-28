@@ -127,20 +127,30 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     },
     async (request, reply) => {
       try {
-        const items = await deps.catalog.list();
         const session = request.session;
-        if (deps.access === undefined || session === undefined) {
+        const access = deps.access;
+        // The models and the caller's grants at once (performance plan F8, #248). A failure of the
+        // models is reported before one of the grants, as when they were read one after the other.
+        const [listed, granted] = await Promise.allSettled([
+          deps.catalog.list(),
+          access === undefined || session === undefined
+            ? Promise.resolve([])
+            : access.grants.grantsOfUser(session.user.iri),
+        ]);
+        if (listed.status === 'rejected') {
+          throw listed.reason;
+        }
+        const items = listed.value;
+        if (access === undefined || session === undefined) {
           const response: ModelListResponse = {
             items: items.map((item) => toSummaryResponse(item, accessResponse(FULL_ACCESS))),
           };
           return response;
         }
-        const roles = new Map(
-          (await deps.access.grants.grantsOfUser(session.user.iri)).map((grant) => [
-            grant.model,
-            grant.role,
-          ]),
-        );
+        if (granted.status === 'rejected') {
+          throw granted.reason;
+        }
+        const roles = new Map(granted.value.map((grant) => [grant.model, grant.role]));
         const administrator = isGrantAdministrator(session.user.level);
         const response: ModelListResponse = {
           items: items.flatMap((item) => {

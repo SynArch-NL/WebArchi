@@ -615,11 +615,12 @@ export async function readSmoke({
           same(json.labels, expected),
           `view ${view.name} renders other labels than its file: ${JSON.stringify(json.labels)}`,
         );
-        // Four, plus one per further level: two levels per nesting of diagram objects at most;
-        // label expressions may reach eight more.
+        // Three, plus one per further level: two levels per nesting of diagram objects at most;
+        // one beside each level's search for what it newly refers to (performance plan F5); label
+        // expressions may reach eight more.
         const bound =
           4 +
-          2 * (index.depthOf.get(view.id) ?? 0) +
+          4 * (index.depthOf.get(view.id) ?? 0) +
           (Object.keys(expected).length > 0 ? 8 : 0) +
           OVERHEAD_CALLS;
         assert(calls <= bound, `view ${view.name} took ${calls} calls, more than ${bound}`);

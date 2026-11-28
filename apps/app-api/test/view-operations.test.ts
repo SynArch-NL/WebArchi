@@ -519,6 +519,47 @@ describe('reparentComponents', { timeout: 30_000 }, () => {
     expect(out.versions[0]?.target).toEqual(component(GOAL));
   });
 
+  it('refuses a move into the figure of a junction, whose class is read beside the object (F4)', async () => {
+    const JUNCTION = 'junction-figure';
+    const JUNCTION_ELEMENT = 'junction-element';
+    const withJunction = structuredClone(model);
+    const other = withJunction.folders.find((folder) => folder.type === 'other');
+    (other?.elements as ModelObject[] | undefined)?.push(
+      createObject('Junction', { id: JUNCTION_ELEMENT }),
+    );
+    const { app } = await operationsApp([
+      [
+        'm1',
+        withChildOfView(
+          withJunction,
+          VIEW,
+          createObject('DiagramModelArchimateObject', {
+            id: JUNCTION,
+            archimateElement: JUNCTION_ELEMENT,
+            bounds: createObject('Bounds', { x: 700, y: 300, width: 15, height: 15 }),
+          }),
+        ),
+      ],
+    ]);
+    const [goalVersion] = await expectedOf(app, [component(GOAL)]);
+    await refused(
+      app,
+      {
+        type: 'reparentComponents',
+        moves: [
+          {
+            target: component(GOAL),
+            expected: goalVersion ?? '',
+            container: inside(JUNCTION),
+            bounds: bounds(0, 0),
+          },
+        ],
+      },
+      'WrongContainer',
+    );
+    expect((await readView(app)).versions[GOAL]).toBe(goalVersion);
+  });
+
   it('refuses a move into itself or below it, into a note, into another view, and an outdated version', async () => {
     const { app } = await operationsApp([['m1', model]]);
     const [groupVersion, goalVersion] = await expectedOf(app, [component(GROUP), component(GOAL)]);
