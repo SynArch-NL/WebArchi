@@ -3460,6 +3460,47 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       return chain;
     }
 
+    /**
+     * What a move into containers reads of its destinations (performance plan F4, #248), all at
+     * once and through the edit's shared reads: each destination's chain up to its view, the places
+     * taken in it, and the class of the element it shows, which decides whether it can hold
+     * objects. No move reads nothing.
+     */
+    async function readDestinations(
+      model: string,
+      moves: readonly Pick<ReparentComponentsOperation['moves'][number], 'container'>[],
+      readOnce: (subject: string) => Promise<readonly StoredTriple[]>,
+    ): Promise<{
+      readonly chains: Map<string, Awaited<ReturnType<typeof ancestry>>>;
+      readonly taken: Map<string, Set<number>>;
+      readonly shown: Map<string, string | undefined>;
+    }> {
+      const iris = [
+        ...new Set(moves.map((move) => resourceIri(model, move.container.kind, move.container.id))),
+      ];
+      const [chains, taken, shown] = await Promise.all([
+        Promise.all(iris.map((iri) => ancestry(iri, undefined, readOnce))),
+        takenPositions(iris),
+        Promise.all(
+          iris.map(async (iri) => {
+            const triples = await readOnce(iri);
+            const element =
+              classOf(triples)?.[0] === 'DiagramModelArchimateObject'
+                ? valueIn(triples, COMPONENT_PREDICATES.element)
+                : undefined;
+            return element === undefined
+              ? undefined
+              : (classOf(await readOnce(element))?.[0] ?? 'element');
+          }),
+        ),
+      ]);
+      return {
+        chains: new Map(iris.map((iri, index) => [iri, chains[index] ?? []])),
+        taken,
+        shown: new Map(iris.map((iri, index) => [iri, shown[index]])),
+      };
+    }
+
     /** The reads of one build, shared: each subject is read once (performance plan F4, #248). */
     function sharedReads(): (subject: string) => Promise<readonly StoredTriple[]> {
       const reads = new Map<string, Promise<readonly StoredTriple[]>>();
@@ -4548,40 +4589,16 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         }
         named.add(target.id);
       }
-      // A move into other containers reads what it needs of the destinations beside the objects:
-      // their chains, the places taken in them, and the element each shows (F4, #248).
+      // A move into other containers reads what it needs of the destinations beside the objects
+      // (F4, #248); another edit names none, and reads nothing for them.
       const readOnce = sharedReads();
-      const destinationIris =
-        operation.type === 'reparentComponents'
-          ? [
-              ...new Set(
-                operation.moves.map((move) =>
-                  resourceIri(model, move.container.kind, move.container.id),
-                ),
-              ),
-            ]
-          : [];
-      const destinationReads =
-        operation.type === 'reparentComponents'
-          ? Promise.all([
-              Promise.all(destinationIris.map((iri) => ancestry(iri, undefined, readOnce))),
-              takenPositions(destinationIris),
-              Promise.all(
-                destinationIris.map(async (iri) => {
-                  const triples = await readOnce(iri);
-                  const element =
-                    classOf(triples)?.[0] === 'DiagramModelArchimateObject'
-                      ? valueIn(triples, COMPONENT_PREDICATES.element)
-                      : undefined;
-                  return element === undefined
-                    ? undefined
-                    : (classOf(await readOnce(element))?.[0] ?? 'element');
-                }),
-              ),
-            ])
-          : undefined;
+      const destinationReads = readDestinations(
+        model,
+        operation.type === 'reparentComponents' ? operation.moves : [],
+        readOnce,
+      );
       // Handled here as well: a failed snapshot or a conflict leaves these reads unawaited.
-      destinationReads?.catch(() => undefined);
+      destinationReads.catch(() => undefined);
       const reads = await Promise.all(items.map((item) => snapshot(model, modelId, item.target)));
       const conflicts: Conflict[] = items.flatMap((item, index) => {
         const version = reads[index]?.version ?? '';
@@ -4671,14 +4688,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         case 'reparentComponents': {
           // Each object's own chain, for its view and for the moves into an object's own subtree,
           // up through the containers that the destinations' chains have read already.
-          const [[destinationChains, taken, shown], chains] = await Promise.all([
-            destinationReads ?? Promise.reject(new Error('A move into containers read none')),
+          const [{ chains: destinations, taken, shown: shownClass }, chains] = await Promise.all([
+            destinationReads,
             Promise.all(reads.map((read) => ancestry(read.subject, read.own, readOnce))),
           ]);
-          const destinations = new Map(
-            destinationIris.map((iri, index) => [iri, destinationChains[index] ?? []]),
-          );
-          const shownClass = new Map(destinationIris.map((iri, index) => [iri, shown[index]]));
           const above = new Map<string, string>();
           for (const chain of [...chains, ...destinations.values()]) {
             chain.forEach((item, index) => {

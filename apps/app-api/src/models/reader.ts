@@ -1375,18 +1375,20 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         referenceReads.push(reading);
       }
     };
-    readReferences(first);
     let level = first;
     for (;;) {
       const containers = level
         .map((graph) => graph.subject)
         .filter((subject) => archiIdOf(model, subject) !== undefined);
-      if (containers.length === 0) {
+      // The next level's search first, so that the references do not hold the read's permits
+      // before it.
+      const next = containers.length === 0 ? undefined : contentsOf(containers);
+      readReferences(level);
+      if (next === undefined) {
         break;
       }
-      level = await contentsOf(containers);
+      level = await next;
       graphs.push(...level);
-      readReferences(level);
     }
     const object = triplesToObjects(toRdf([...own, ...triplesOf(graphs)]), model, [view]).get(view);
     if (object === undefined) {
