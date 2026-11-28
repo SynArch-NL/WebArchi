@@ -505,6 +505,12 @@ export const ImageNotModified = Type.Unsafe<undefined>({
   description: 'No body: the image has the bytes of the ETag that the request named.',
 });
 
+/** The answer of a conditional read whose ETag the request named (performance plan F9, #77). */
+export const ReadNotModified = Type.Unsafe<undefined>({
+  description:
+    'No body: the answer would be the one of the ETag that the request named in If-None-Match.',
+});
+
 export const ViewImageQuery = Type.Object({
   format: Type.Optional(
     Type.Literal('svg', {

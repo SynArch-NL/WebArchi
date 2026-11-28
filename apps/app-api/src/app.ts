@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
@@ -217,7 +219,11 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     bodyLimit: deps.config.importMaxBytes,
     ...grants,
   });
-  registerReadModelRoutes(app, { reader: deps.reader });
+  // A conditional read's token names this app-api: its revision and its start (F9, #77).
+  registerReadModelRoutes(app, {
+    reader: deps.reader,
+    release: `${deps.config.revision} ${randomUUID()}`,
+  });
   if (deps.events !== undefined) {
     const access = deps.access;
     registerModelEventRoutes(app, {
