@@ -151,6 +151,19 @@ describe('the reads that ask HealthyData at once (#248)', { timeout: 60_000 }, (
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 
+  it('reports a failure of the models at once, without waiting for the grants (F8)', async () => {
+    // The grants never answer: the failure of the models does not wait for them.
+    const app = modelList(
+      () => Promise.reject(new ModelCatalogError('StorageUnavailable', 'The models are not read')),
+      () => new Promise<Grant[]>(() => undefined),
+    );
+    const started = performance.now();
+    const response = await app.inject({ url: '/api/models' });
+    expect(response.statusCode).toBe(503);
+    expect(response.json<{ code: string }>().code).toBe('StorageUnavailable');
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   it('reports a failure of the models before one of the grants (F8)', async () => {
     const app = modelList(
       () => Promise.reject(new ModelCatalogError('StorageUnavailable', 'The models are not read')),

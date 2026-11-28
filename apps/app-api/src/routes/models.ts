@@ -129,28 +129,23 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
       try {
         const session = request.session;
         const access = deps.access;
-        // The models and the caller's grants at once (performance plan F8, #248). A failure of the
-        // models is reported before one of the grants, as when they were read one after the other.
-        const [listed, granted] = await Promise.allSettled([
-          deps.catalog.list(),
+        // The models and the caller's grants at once (performance plan F8, #248). The models are
+        // awaited first: their failure is reported at once, as when they were read one after the
+        // other, without waiting for the grants.
+        const granted =
           access === undefined || session === undefined
-            ? Promise.resolve([])
-            : access.grants.grantsOfUser(session.user.iri),
-        ]);
-        if (listed.status === 'rejected') {
-          throw listed.reason;
-        }
-        const items = listed.value;
-        if (access === undefined || session === undefined) {
+            ? undefined
+            : access.grants.grantsOfUser(session.user.iri);
+        // Handled here as well: a failure of the models leaves the grants unawaited.
+        granted?.catch(() => undefined);
+        const items = await deps.catalog.list();
+        if (granted === undefined || session === undefined) {
           const response: ModelListResponse = {
             items: items.map((item) => toSummaryResponse(item, accessResponse(FULL_ACCESS))),
           };
           return response;
         }
-        if (granted.status === 'rejected') {
-          throw granted.reason;
-        }
-        const roles = new Map(granted.value.map((grant) => [grant.model, grant.role]));
+        const roles = new Map((await granted).map((grant) => [grant.model, grant.role]));
         const administrator = isGrantAdministrator(session.user.level);
         const response: ModelListResponse = {
           items: items.flatMap((item) => {
