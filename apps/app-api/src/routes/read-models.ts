@@ -55,6 +55,7 @@ import {
   type SearchCriteria,
 } from '../models/reader.ts';
 import { viewSvg } from '../models/view-image.ts';
+import { asItIs } from './as-it-is.ts';
 import { attachment } from './attachment.ts';
 import { namesAny, namesToken, readToken } from './read-token.ts';
 
@@ -423,15 +424,21 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         response: { 200: LabelPreviewResponse, 400: ErrorResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
-    (request, reply) =>
-      answerConditionally(request, reply, () =>
+    async (request, reply) => {
+      const preview = await answerConditionally(request, reply, () =>
         reader.labelPreview(
           request.params.modelId,
           request.params.viewId,
           request.query.component,
           request.query.expression,
         ),
-      ),
+      );
+      // It renders the query's expression beside the model's text (BREACH, #252).
+      if (preview !== undefined) {
+        asItIs(reply);
+      }
+      return preview;
+    },
   );
 
   app.get(
@@ -450,14 +457,20 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         response: { 200: LabelPreviewResponse, 400: ErrorResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
-    (request, reply) =>
-      answerConditionally(request, reply, () =>
+    async (request, reply) => {
+      const preview = await answerConditionally(request, reply, () =>
         reader.folderLabelPreview(
           request.params.modelId,
           request.params.folderId,
           request.query.expression,
         ),
-      ),
+      );
+      // It renders the query's expression beside the model's text (BREACH, #252).
+      if (preview !== undefined) {
+        asItIs(reply);
+      }
+      return preview;
+    },
   );
 
   app.get(

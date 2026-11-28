@@ -29,6 +29,7 @@ import {
 } from '../models/import.ts';
 import { ModelParams, ValidationQuery, ValidationResponse } from '../models/read-contract.ts';
 import { TemplateError, type TemplateService } from '../models/templates.ts';
+import { asItIs } from './as-it-is.ts';
 import { attachment } from './attachment.ts';
 import { TEMPLATE_ERROR_STATUS } from './templates.ts';
 
@@ -247,6 +248,14 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
             : {}),
         };
         return reply.code(statusCode).send(body);
+      }
+      // The Open Exchange file holds the query's Dublin Core metadata and language beside the
+      // model's content (BREACH, #252).
+      if (
+        query.format === 'exchange' &&
+        (Object.keys(exportMetadata(query)).length > 0 || query.language !== undefined)
+      ) {
+        asItIs(reply);
       }
       return reply
         .code(200)
