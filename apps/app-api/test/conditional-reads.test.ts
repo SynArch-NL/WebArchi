@@ -9,7 +9,7 @@ import { loadArchimateFile } from '@webarchi/archimate-io';
 import { modelIri } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
-import { namesToken, readToken } from '../src/routes/read-token.ts';
+import { namesAny, namesToken, readToken } from '../src/routes/read-token.ts';
 import { BASE_IRI, operate, operationsApp, versionOf } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
@@ -112,9 +112,16 @@ describe('conditional reads (performance plan F9, #77)', () => {
     expect(after.headers.etag).not.toBe(first.headers.etag);
   });
 
-  it('answers no ETag and no 304 for what is not there, nor for an ETag of another address', async () => {
+  it('answers 304 to * for what is there, and no ETag or 304 for what is not or another address', async () => {
     const { app } = await appCountingOwnReads();
     const modelEtag = String((await app.inject({ url: '/api/models/m1' })).headers.etag);
+    // `*` names any answer there is: the tree has one, the missing view none.
+    const anyTree = await app.inject({
+      url: '/api/models/m1/tree',
+      headers: { 'if-none-match': '*' },
+    });
+    expect(anyTree.statusCode).toBe(304);
+    expect(anyTree.headers.etag).toMatch(/^"[\w-]+"$/);
     for (const ifNoneMatch of [undefined, '*', modelEtag]) {
       const missing = await app.inject({
         url: '/api/models/m1/views/no-such-view',
@@ -205,5 +212,9 @@ describe('conditional reads (performance plan F9, #77)', () => {
     expect(namesToken('*', token)).toBe(false);
     expect(namesToken('"other"', token)).toBe(false);
     expect(namesToken(undefined, token)).toBe(false);
+    expect(namesAny('*')).toBe(true);
+    expect(namesAny(`${token}, *`)).toBe(true);
+    expect(namesAny(token)).toBe(false);
+    expect(namesAny(undefined)).toBe(false);
   });
 });

@@ -56,7 +56,7 @@ import {
 } from '../models/reader.ts';
 import { viewSvg } from '../models/view-image.ts';
 import { attachment } from './attachment.ts';
-import { namesToken, readToken } from './read-token.ts';
+import { namesAny, namesToken, readToken } from './read-token.ts';
 
 export interface ReadModelRouteDependencies {
   readonly reader: ModelReader;
@@ -159,9 +159,15 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         : to.header('etag', token).header('cache-control', 'private, no-cache');
     try {
       const value = await answer(request, reply, () => reader.conditional(modelId, question, read));
-      if (value !== undefined) {
-        kept(reply);
+      if (value === undefined) {
+        return value;
       }
+      // `*` names any answer, which the read has now found (RFC 9110, 13.2.2).
+      if (namesAny(request.headers['if-none-match'])) {
+        await kept(reply).code(304).send(undefined);
+        return undefined;
+      }
+      kept(reply);
       return value;
     } catch (error: unknown) {
       if (!(error instanceof ReadUnchanged)) {

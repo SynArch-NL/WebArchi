@@ -23,8 +23,8 @@ export function readToken(parts: {
 
 /**
  * Whether `If-None-Match` names the token, compared weakly as a read asks (RFC 9110, 13.1.2):
- * nginx makes the ETag of an answer it compresses weak. `*` names none: whether there is an
- * answer is known only once the read has looked, which a conditional read does not wait for.
+ * nginx makes the ETag of an answer it compresses weak. `*` is not a token: whether there is an
+ * answer, which it names, is known only once the read has looked (`namesAny`).
  */
 export function namesToken(ifNoneMatch: string | undefined, token: string): boolean {
   if (ifNoneMatch === undefined) {
@@ -34,4 +34,12 @@ export function namesToken(ifNoneMatch: string | undefined, token: string): bool
     .split(',')
     .map((each) => each.trim().replace(/^W\//, ''))
     .some((each) => each === token);
+}
+
+/**
+ * Whether `If-None-Match` is `*`, which names any current answer (RFC 9110, 13.1.2): a read that
+ * finds one answers `304`, and one that finds none answers as it would without it.
+ */
+export function namesAny(ifNoneMatch: string | undefined): boolean {
+  return ifNoneMatch?.split(',').some((each) => each.trim() === '*') ?? false;
 }
