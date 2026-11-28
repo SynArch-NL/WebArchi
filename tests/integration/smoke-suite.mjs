@@ -1493,6 +1493,30 @@ await step('web serves scripts, styles, and JSON gzipped when the client accepts
   return served.join(', ');
 });
 
+// Conditional reads (performance plan F9, #77): a read through the web answers its ETag, which
+// nginx makes weak as it compresses the answer, and the same read with that ETag answers 304.
+await step('web answers 304 to the ETag of an unchanged read', async () => {
+  const path = `/api/models/${DEMO_MODEL_ID}/tree`;
+  const read = (headers) =>
+    fetch(`${WEB_URL}${path}`, {
+      headers: { accept: 'application/json', 'accept-encoding': 'gzip', ...headers },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+  const first = await read({});
+  assert(first.ok, `${path} answered HTTP ${first.status}`);
+  await first.arrayBuffer();
+  const etag = first.headers.get('etag') ?? '';
+  assert(etag.startsWith('W/"'), `${path} answered the ETag ${etag || 'none'}, not a weak one`);
+  assert(
+    first.headers.get('cache-control') === 'private, no-cache',
+    `${path} answered Cache-Control ${first.headers.get('cache-control')}`,
+  );
+  const again = await read({ 'if-none-match': etag });
+  await again.arrayBuffer();
+  assert(again.status === 304, `${path} answered HTTP ${again.status} to its own ETag`);
+  return `${path}: ${etag}, then 304`;
+});
+
 // The icons that the model tree shows, copied from Archi (scripts/generate-icons.mjs), with the
 // @2x image for dense screens.
 await step("web serves Archi's icons of the model tree", async () => {

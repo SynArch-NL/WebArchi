@@ -182,6 +182,18 @@ export interface SearchCriteria {
 
 export interface ModelReader {
   /** The model with its purpose, properties, metadata, and specializations. */
+  /**
+   * Runs `read` as a conditional read (performance plan F9, #77): its first read of the model is
+   * given the fingerprint of the model's own triples that it begins from, and when `unchanged`
+   * answers that the caller holds that answer already, the read ends with `ReadUnchanged` before
+   * any other call. A read that is refused before it reads the model, such as a search without
+   * criteria, asks nothing.
+   */
+  conditional<T>(
+    modelId: string,
+    unchanged: (fingerprint: string) => boolean,
+    read: () => Promise<T>,
+  ): Promise<T>;
   /** The model's details; the route adds the caller's `access` (ADR-0016). */
   model(modelId: string): Promise<Omit<ModelDetails, 'access'>>;
   /**
@@ -297,6 +309,20 @@ class Permits {
 
 /** The permits of the read that is running; every read gets its own (`guarded`). */
 const readPermits = new AsyncLocalStorage<Permits>();
+
+/** The question of a conditional read that runs (performance plan F9): asked once, of its model. */
+const conditionalRead = new AsyncLocalStorage<{
+  readonly model: string;
+  unchanged: ((fingerprint: string) => boolean) | undefined;
+}>();
+
+/** A conditional read whose caller holds its answer already: it ended before its other calls. */
+export class ReadUnchanged extends Error {
+  constructor() {
+    super('The caller holds the answer of the read already');
+    this.name = 'ReadUnchanged';
+  }
+}
 
 /** Runs one HealthyData call within the permits of the running read. */
 function limited<T>(task: () => Promise<T>): Promise<T> {
@@ -546,14 +572,27 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
    * installation replaces a demo model, and a delete removes a model: equal triples, by their
    * IDs, before and after mean that no write came in between, so the read saw one state.
    */
+  /** The IDs of a model's own triples, which every write of the model changes (ADR-0011). */
+  async function fingerprintOf(model: string): Promise<string> {
+    return (await subjectTriples(model))
+      .map((triple) => triple.id)
+      .sort()
+      .join(' ');
+  }
+
   async function consistent<T>(modelId: string, run: () => Promise<T>): Promise<T> {
     const model = modelIriOf(modelId);
-    const fingerprint = async () =>
-      (await subjectTriples(model))
-        .map((triple) => triple.id)
-        .sort()
-        .join(' ');
+    const fingerprint = () => fingerprintOf(model);
     let before = await fingerprint();
+    // A conditional read asks, once, whether its caller holds the answer of this state (F9).
+    const asked = conditionalRead.getStore();
+    const unchanged = asked?.model === model ? asked.unchanged : undefined;
+    if (asked !== undefined && unchanged !== undefined) {
+      asked.unchanged = undefined;
+      if (unchanged(before)) {
+        throw new ReadUnchanged();
+      }
+    }
     for (let attempt = 1; ; attempt++) {
       // A write may make an intermediate reconstruction fail (for example, it removes a
       // relationship endpoint between two calls). Check the fingerprint even on that failure.
@@ -1383,6 +1422,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
   }
 
   return {
+    conditional: (modelId, unchanged, read) =>
+      conditionalRead.run({ model: modelIriOf(modelId), unchanged }, read),
+
     lastChange: (modelId) =>
       guarded(async () => {
         const own = await subjectTriples(modelIriOf(modelId));

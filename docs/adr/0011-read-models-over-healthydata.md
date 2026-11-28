@@ -90,6 +90,14 @@ The app-api keeps **no cache** of models:
 
 A read that takes several calls is not a snapshot: a write between two of its calls can mix two states. Since iteration 9 (workset 15), every read route of a model's content but the image reads the model's own triples before and after its calls. Every edit replaces the model's last change (ADR-0009, ADR-0014), the semantic installation replaces a demo model, and a delete removes a model, so equal triples, by their IDs, mean that no write came in between. When they differ, the read is repeated once, and the second answer stands. The export reads a model the same way: its own triples before and after the pages of its other resources.
 
+Since the performance plan's F9 (#77), those reads are conditional, except the view's image as a download and the snapshot of a copy. Each answers an `ETag` and `Cache-Control: private, no-cache`. The `ETag` is a SHA-256 of three parts:
+
+- the app-api's release: its revision, and a value of its start;
+- the model's own triples as the read began from them;
+- the `access` answered to the caller.
+
+A request that names that `ETag` in `If-None-Match` (compared weakly, as nginx makes the `ETag` of an answer it compresses weak) is answered `304` after one call, the read of the model's own triples. The read itself begins from those triples, so an answer in full costs no call more. When a write came in between and the read was repeated, the answer is newer than its `ETag`: the next conditional read then finds other triples and answers in full. A changed grant or level changes the `access`, and so the `ETag` (ADR-0016). A release or a restart of the app-api changes it too, so an answer in another form is never taken for an unchanged one. The browser asks again with the `ETag` by itself, after the freshness of a read and on a return to the window.
+
 ### Labels and order of the model tree, as Archi has them
 
 This follows Archi's `TreeModelViewer` and `ArchiLabelProvider`. The app-api returns the nodes ordered and labelled, so that every client shows the same tree.

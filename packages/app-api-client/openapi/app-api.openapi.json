@@ -2720,6 +2720,16 @@
             },
             "description": "A stored model with its properties."
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3524,6 +3534,16 @@
             },
             "description": "A concept with its properties."
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3751,6 +3771,16 @@
             },
             "description": "Default Response"
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3889,6 +3919,16 @@
               }
             },
             "description": "Default Response"
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "404": {
             "content": {
@@ -5013,6 +5053,16 @@
             },
             "description": "Default Response"
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "400": {
             "content": {
               "application/json": {
@@ -5383,6 +5433,16 @@
               }
             },
             "description": "The images that a model holds, used or not, for the image gallery."
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "404": {
             "content": {
@@ -23125,6 +23185,16 @@
             },
             "description": "The specializations of a model with their usage and versions, for Archi's Specializations Manager (ProfilesManagerDialog)."
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -23258,6 +23328,16 @@
             },
             "description": "The keys of the model's user properties with their usage, as Archi's Properties Manager lists them (UserPropertiesManagerDialog); the model's metadata entries are none."
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -23375,6 +23455,16 @@
               }
             },
             "description": "Default Response"
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "404": {
             "content": {
@@ -23500,6 +23590,16 @@
               }
             },
             "description": "Default Response"
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "404": {
             "content": {
@@ -23855,6 +23955,16 @@
             },
             "description": "Default Response"
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "400": {
             "content": {
               "application/json": {
@@ -24065,6 +24175,16 @@
             },
             "description": "Default Response"
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -24200,6 +24320,16 @@
               }
             },
             "description": "Where an object is in the model tree."
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "404": {
             "content": {
@@ -24481,6 +24611,16 @@
             },
             "description": "Default Response"
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -24626,6 +24766,16 @@
               }
             },
             "description": "The label of a component or of the first item of a folder with a label expression, for the Label tab."
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "400": {
             "content": {
@@ -25218,6 +25368,16 @@
             },
             "description": "Default Response"
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -25427,6 +25587,16 @@
               }
             },
             "description": "The whole content of a view, ready to render."
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "404": {
             "content": {
@@ -25732,6 +25902,16 @@
               }
             },
             "description": "The label of a component or of the first item of a folder with a label expression, for the Label tab."
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "400": {
             "content": {
