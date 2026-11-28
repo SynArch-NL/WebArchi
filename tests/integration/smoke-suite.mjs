@@ -1493,6 +1493,43 @@ await step('web serves scripts, styles, and JSON gzipped when the client accepts
   return served.join(', ');
 });
 
+// BREACH (#252, the user's choice of 2026-11-28): the answers that render text of the request
+// beside a model's content travel uncompressed, also above nginx's 1 kB: the label previews, and
+// the export when its query holds Dublin Core metadata (`dc.`, also with its dot as `%2E`). The
+// view itself, beside them, is still compressed.
+await step('web sends the answers that render text of the request uncompressed', async () => {
+  // Text of the request, rendered back with the object's name: well above 1 kB.
+  const expression = encodeURIComponent(`${'request text '.repeat(100)}\${name}`);
+  const read = async (path) => {
+    const response = await fetch(`${WEB_URL}${path}`, {
+      headers: { 'accept-encoding': 'gzip' },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    const body = await response.arrayBuffer();
+    assert(response.ok, `${path.split('?')[0]} answered HTTP ${response.status}`);
+    return { encoding: response.headers.get('content-encoding'), bytes: body.byteLength };
+  };
+  const model = `/api/models/${DEMO_MODEL_ID}`;
+  const view = await read(`${model}/views/4056`);
+  assert(view.encoding === 'gzip', `the view itself is not compressed (${view.encoding})`);
+  const plain = [
+    `${model}/views/4056/label-preview?component=4103&expression=${expression}`,
+    // The folder of the business actors, which holds them itself.
+    `${model}/tree/fa63373b/label-preview?expression=${expression}`,
+    `${model}/export?format=exchange&dc.title=Archisurance`,
+    `${model}/export?format=exchange&dc%2Etitle=Archisurance`,
+  ];
+  const sizes = [];
+  for (const path of plain) {
+    const answer = await read(path);
+    const route = path.split('?')[0];
+    assert(answer.encoding === null, `${route} is ${answer.encoding}`);
+    assert(answer.bytes > 1024, `${route} is ${answer.bytes} bytes, below gzip's 1 kB`);
+    sizes.push(answer.bytes);
+  }
+  return `the view compressed; ${sizes.join(', ')} bytes uncompressed`;
+});
+
 // Conditional reads (performance plan F9, #77): a read through the web answers its ETag, which
 // nginx makes weak as it compresses the answer, and the same read with that ETag answers 304.
 await step('web answers 304 to the ETag of an unchanged read', async () => {
