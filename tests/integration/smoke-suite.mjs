@@ -1428,76 +1428,100 @@ await step('web serves the script of the workbench', async () => {
   return `/${workbench}, ${(await chunk.arrayBuffer()).byteLength} bytes`;
 });
 
-// Compression (performance plan F6, #72): the scripts, the styles, and the app-api's JSON travel
-// gzipped when the client accepts it, and as they are when it does not, with the same content; the
-// event stream of a model is never gzipped, or nginx would hold its events back.
-await step('web serves scripts, styles, and JSON gzipped when the client accepts it', async () => {
-  const { body } = await get(`${WEB_URL}/`, { accept: 'text/html' });
-  const script = /<script type="module" crossorigin src="(\/assets\/[^"]+\.js)"/.exec(body)?.[1];
-  const style = /<link rel="stylesheet" crossorigin href="(\/assets\/index-[^"]+\.css)"/.exec(
-    body,
-  )?.[1];
-  assert(script !== undefined, 'index.html loads no script');
-  assert(style !== undefined, 'index.html loads no style');
-  const served = [];
-  for (const [path, accept] of [
-    [script, '*/*'],
-    [style, 'text/css'],
-    // The relationship rules and viewpoints of the installed metamodel: well above 1 kB.
-    ['/api/metamodel', 'application/json'],
-  ]) {
-    const read = (encoding) =>
-      fetch(`${WEB_URL}${path}`, {
-        headers: { accept, 'accept-encoding': encoding },
+// Compression (performance plan F6, #72): the scripts, the styles, the app-api's JSON, and the
+// Open Exchange export (#242) travel gzipped when the client accepts it, and as they are when it
+// does not, with the same content; the event stream of a model is never gzipped, or nginx would
+// hold its events back.
+await step(
+  'web serves scripts, styles, JSON, and XML gzipped when the client accepts it',
+  async () => {
+    const { body } = await get(`${WEB_URL}/`, { accept: 'text/html' });
+    const script = /<script type="module" crossorigin src="(\/assets\/[^"]+\.js)"/.exec(body)?.[1];
+    const style = /<link rel="stylesheet" crossorigin href="(\/assets\/index-[^"]+\.css)"/.exec(
+      body,
+    )?.[1];
+    assert(script !== undefined, 'index.html loads no script');
+    assert(style !== undefined, 'index.html loads no style');
+    const served = [];
+    for (const [path, accept] of [
+      [script, '*/*'],
+      [style, 'text/css'],
+      // The relationship rules and viewpoints of the installed metamodel: well above 1 kB.
+      ['/api/metamodel', 'application/json'],
+      // Without a language: one of the query would mark the file as it is (#252).
+      [`/api/models/${DEMO_MODEL_ID}/export?format=exchange`, 'application/xml'],
+    ]) {
+      // Each read within its own budget, its body read before the next one starts.
+      const read = async (encoding) => {
+        const response = await fetch(`${WEB_URL}${path}`, {
+          headers: { accept, 'accept-encoding': encoding },
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        });
+        return { response, body: await response.arrayBuffer() };
+      };
+      const gzipped = await read('gzip');
+      assert(gzipped.response.ok, `${path} answered HTTP ${gzipped.response.status}`);
+      assert(gzipped.response.headers.get('content-encoding') === 'gzip', `${path} is not gzipped`);
+      assert(
+        (gzipped.response.headers.get('vary') ?? '').toLowerCase().includes('accept-encoding'),
+        `${path} does not vary by Accept-Encoding`,
+      );
+      const plain = await read('identity');
+      assert(plain.response.ok, `${path} answered HTTP ${plain.response.status} without gzip`);
+      assert(
+        plain.response.headers.get('content-encoding') === null,
+        `${path} is encoded for a client that accepts no gzip`,
+      );
+      // fetch decodes the gzipped answer: it holds the same bytes as the plain one. The export
+      // writes nothing of the time, and nothing changes the demo model between the two reads.
+      assert(
+        Buffer.compare(Buffer.from(gzipped.body), Buffer.from(plain.body)) === 0,
+        `${path} differs between its gzipped and its plain answer`,
+      );
+      served.push(`${path} ${plain.body.byteLength} bytes`);
+    }
+    // The exports of other types stay as they are: the .archimate file (application/octet-stream,
+    // an archive when the model has images) and the CSV zip.
+    for (const path of [
+      `/api/models/${DEMO_MODEL_ID}/export`,
+      `/api/models/${DEMO_MODEL_ID}/export?format=csv`,
+    ]) {
+      const response = await fetch(`${WEB_URL}${path}`, {
+        headers: { 'accept-encoding': 'gzip' },
         signal: AbortSignal.timeout(READ_BUDGET_MS),
       });
-    const gzipped = await read('gzip');
-    assert(gzipped.ok, `${path} answered HTTP ${gzipped.status}`);
-    assert(gzipped.headers.get('content-encoding') === 'gzip', `${path} is not gzipped`);
-    assert(
-      (gzipped.headers.get('vary') ?? '').toLowerCase().includes('accept-encoding'),
-      `${path} does not vary by Accept-Encoding`,
-    );
-    const plain = await read('identity');
-    assert(plain.ok, `${path} answered HTTP ${plain.status} without gzip`);
-    assert(
-      plain.headers.get('content-encoding') === null,
-      `${path} is encoded for a client that accepts no gzip`,
-    );
-    // fetch decodes the gzipped answer: it holds the same bytes as the plain one.
-    const [unpacked, asItIs] = await Promise.all([gzipped.arrayBuffer(), plain.arrayBuffer()]);
-    assert(
-      Buffer.compare(Buffer.from(unpacked), Buffer.from(asItIs)) === 0,
-      `${path} differs between its gzipped and its plain answer`,
-    );
-    served.push(`${path} ${asItIs.byteLength} bytes`);
-  }
-  // A request through a proxy, which nginx knows by its Via header, as behind the reverse proxy of
-  // the preview or production, is answered gzipped too (gzip_proxied).
-  const proxied = await fetch(`${WEB_URL}/api/metamodel`, {
-    headers: { accept: 'application/json', 'accept-encoding': 'gzip', via: '1.1 proxy' },
-    signal: AbortSignal.timeout(READ_BUDGET_MS),
-  });
-  assert(proxied.ok, `/api/metamodel through a proxy answered HTTP ${proxied.status}`);
-  const proxiedEncoding = proxied.headers.get('content-encoding');
-  await proxied.arrayBuffer();
-  assert(proxiedEncoding === 'gzip', '/api/metamodel through a proxy is not gzipped');
-  const stream = await fetch(`${WEB_URL}/api/models/${DEMO_MODEL_ID}/events`, {
-    headers: { accept: 'text/event-stream', 'accept-encoding': 'gzip' },
-    signal: AbortSignal.timeout(READ_BUDGET_MS),
-  });
-  assert(stream.ok, `the event stream answered HTTP ${stream.status}`);
-  const encoding = stream.headers.get('content-encoding');
-  await stream.body?.cancel();
-  assert(encoding === null, `the event stream is encoded as ${encoding}`);
-  return served.join(', ');
-});
+      const encoding = response.headers.get('content-encoding');
+      await response.arrayBuffer();
+      assert(response.ok, `${path} answered HTTP ${response.status}`);
+      assert(encoding === null, `${path} is encoded as ${encoding}`);
+    }
+    // A request through a proxy, which nginx knows by its Via header, as behind the reverse proxy of
+    // the preview or production, is answered gzipped too (gzip_proxied).
+    const proxied = await fetch(`${WEB_URL}/api/metamodel`, {
+      headers: { accept: 'application/json', 'accept-encoding': 'gzip', via: '1.1 proxy' },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(proxied.ok, `/api/metamodel through a proxy answered HTTP ${proxied.status}`);
+    const proxiedEncoding = proxied.headers.get('content-encoding');
+    await proxied.arrayBuffer();
+    assert(proxiedEncoding === 'gzip', '/api/metamodel through a proxy is not gzipped');
+    const stream = await fetch(`${WEB_URL}/api/models/${DEMO_MODEL_ID}/events`, {
+      headers: { accept: 'text/event-stream', 'accept-encoding': 'gzip' },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(stream.ok, `the event stream answered HTTP ${stream.status}`);
+    const encoding = stream.headers.get('content-encoding');
+    await stream.body?.cancel();
+    assert(encoding === null, `the event stream is encoded as ${encoding}`);
+    return served.join(', ');
+  },
+);
 
 // BREACH (#252, the user's choice of 2026-11-28): the answers that render text of the request
 // beside a model's content name the coding `identity`, which nginx's gzip leaves as it is, and the
 // client gets them so: the label previews, and the Open Exchange export with the query's metadata
 // or language, also when the query encodes their names. The view itself is still compressed, and
-// the export without metadata names no coding.
+// so is the export without metadata (#242).
 await step('web sends the answers that render text of the request uncompressed', async () => {
   // Text of the request, rendered back with the object's name: well above 1 kB.
   const expression = encodeURIComponent(`${'request text '.repeat(100)}\${name}`);
@@ -1513,10 +1537,11 @@ await step('web sends the answers that render text of the request uncompressed',
   const model = `/api/models/${DEMO_MODEL_ID}`;
   const view = await read(`${model}/views/4056`);
   assert(view.encoding === 'gzip', `the view itself is not compressed (${view.encoding})`);
+  // Without metadata or a language, the Open Exchange export is compressed (#242).
   const plainExport = await read(`${model}/export?format=exchange`);
   assert(
-    plainExport.encoding !== 'identity',
-    'the export without metadata names the coding identity',
+    plainExport.encoding === 'gzip',
+    `the export without metadata is not compressed (${plainExport.encoding})`,
   );
   const marked = [
     `${model}/views/4056/label-preview?component=4103&expression=${expression}`,
