@@ -237,10 +237,22 @@ async function perform(
       cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touchPoints(step) }),
     );
   }
-  // The gesture ends once the page has taken its last move: no frame after it counts.
+  // The gesture ends once the page has taken its last move and the frame that handles it has come:
+  // the engine takes a move in the next animation frame, which it asked for before this one, so
+  // the mark falls within that frame and no frame after it counts. When the page had handled the
+  // last move already, the one frame that counts after it renders nothing new.
   await Promise.all(sent);
   const tookMs = Date.now() - begun;
-  await page.evaluate((mark) => performance.mark(mark), END);
+  await page.evaluate(
+    (mark) =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          performance.mark(mark);
+          resolve();
+        });
+      }),
+    END,
+  );
   await frames(page);
   const done = await page.evaluate(
     (took) => ({
