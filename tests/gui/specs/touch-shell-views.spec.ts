@@ -6,9 +6,10 @@
 // - a view's sheet in the view picker renames the view and deletes it.
 // After every flow the export passes Archi's checker.
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 
 import { boxOf, deleteModel, exportPassesTheChecker, importArchisurance } from '../support.ts';
+import { recordSheetAndHistory } from '../sheet-record.ts';
 import { doubleTap, longPress, tap, type ScreenPoint } from '../touch.ts';
 
 /** The Layered View of Archisurance, and a view of it to rename and delete. */
@@ -51,7 +52,19 @@ async function openModel(page: Page, view?: string) {
   );
 }
 
-test.afterEach(async ({ request }) => {
+/** What attaches the record of the details sheet and the history to a failed flow (#262). */
+let attachRecord: ((testInfo: TestInfo) => Promise<void>) | undefined;
+
+test.beforeEach(async ({ page }) => {
+  attachRecord = await recordSheetAndHistory(page);
+});
+
+test.afterEach(async ({ request }, testInfo) => {
+  try {
+    await attachRecord?.(testInfo);
+  } finally {
+    attachRecord = undefined;
+  }
   if (modelId === '') {
     return;
   }
