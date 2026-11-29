@@ -1428,12 +1428,13 @@ await step('web serves the script of the workbench', async () => {
   return `/${workbench}, ${(await chunk.arrayBuffer()).byteLength} bytes`;
 });
 
-// Compression (performance plan F6, #72): the scripts, the styles, the app-api's JSON, and the
-// Open Exchange export (#242) travel gzipped when the client accepts it, and as they are when it
-// does not, with the same content; the event stream of a model is never gzipped, or nginx would
-// hold its events back.
+// Compression (performance plan F6, #72): the scripts, the styles, the app-api's JSON, the Open
+// Exchange export (#242), and the .archimate export of a model without images (#264) travel
+// gzipped when the client accepts it, and as they are when it does not, with the same content.
+// The archives are not gzipped; the event stream of a model is never gzipped, or nginx would hold
+// its events back.
 await step(
-  'web serves scripts, styles, JSON, and XML gzipped when the client accepts it',
+  'web serves scripts, styles, JSON, XML, and the .archimate export gzipped when the client accepts it',
   async () => {
     const { body } = await get(`${WEB_URL}/`, { accept: 'text/html' });
     const script = /<script type="module" crossorigin src="(\/assets\/[^"]+\.js)"/.exec(body)?.[1];
@@ -1483,13 +1484,14 @@ await step(
       );
       served.push(`${path} ${plain.body.byteLength} bytes`);
     }
-    // The archives, compressed already, name the coding identity and stay as they are: the
-    // .archimate file of a model with images (application/octet-stream) and the CSV zip (#264).
+    // The archives stay as they are (#264): the .archimate file of a model with images, a stream
+    // of bytes as the one without, names the coding identity; the CSV zip, of a type nginx does not
+    // compress, names none.
     const withImages = imported.get('kitchenSink');
     assert(withImages !== undefined, 'the kitchen sink was not imported');
-    for (const path of [
-      `/api/models/${withImages.id}/export`,
-      `/api/models/${DEMO_MODEL_ID}/export?format=csv`,
+    for (const [path, coding] of [
+      [`/api/models/${withImages.id}/export`, 'identity'],
+      [`/api/models/${DEMO_MODEL_ID}/export?format=csv`, null],
     ]) {
       const response = await fetch(`${WEB_URL}${path}`, {
         headers: { 'accept-encoding': 'gzip' },
@@ -1498,7 +1500,7 @@ await step(
       const encoding = response.headers.get('content-encoding');
       await response.arrayBuffer();
       assert(response.ok, `${path} answered HTTP ${response.status}`);
-      assert(encoding === 'identity', `${path} is encoded as ${encoding}`);
+      assert(encoding === coding, `${path} is encoded as ${encoding}`);
     }
     // A request through a proxy, which nginx knows by its Via header, as behind the reverse proxy of
     // the preview or production, is answered gzipped too (gzip_proxied).

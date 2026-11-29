@@ -39,7 +39,7 @@ On the smoke stack, the demo model's `.archimate` export read through the web wi
 - On a fresh smoke stack, HealthyData at `origin/main` `f6071c6`:
   - `pnpm smoke:integration`: 154 of 154 steps passed, the compression step with the `.archimate` exports among them;
   - `pnpm test:gui --trace off library`: 12 passed. These are the flows that download the `.archimate` file and import it again: on the desktop with its name `.archimate`, and from the touch shell's `⋯` on the phone, the tablet, and the PC.
-- Not tested: the download in Safari or Firefox, which this machine does not run. The media type, which decides their name of the file, is the same as before.
+- Not tested: the download in Safari or Firefox. The media type, which decides their name of the file, is the same as before. The codings are new on this download: `gzip`, a transport coding that browsers decode for a download (Firefox keeps it only for extensions such as `.gz` or `.zip`), and `identity`, which the Open Exchange export with metadata has carried since #252.
 
 ## Known limitations
 

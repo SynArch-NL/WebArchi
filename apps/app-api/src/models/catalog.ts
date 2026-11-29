@@ -122,10 +122,7 @@ export interface ModelFile {
   readonly bytes: Uint8Array;
   /** The media type of the file. */
   readonly contentType: string;
-  /**
-   * Whether the bytes are compressed already: the CSV zip, and an .archimate file with images, an
-   * archive. The web compresses the export's other answers (#264), not these.
-   */
+  /** Whether the bytes are compressed already: the CSV zip, and an .archimate file with images. */
   readonly compressed: boolean;
 }
 
