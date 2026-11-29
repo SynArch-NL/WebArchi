@@ -8,11 +8,12 @@
 // - the pointer on the sheet's head (`pointerdown`, `pointerup`, `click`), so that a tap or a swipe
 //   is told from a fold by the app;
 // - the action bar of the selection, by its label;
-// - the app-api's requests and their answers, timed by the browser.
+// - the app-api's requests: each from when the page made it, with its answer or its failure, and
+//   one still without an answer marked so. An answered request carries the browser's own times.
 // A flow that fails attaches the record to its result and prints it, so that the next failure on
 // CI says which of the ways that fold the sheet did.
 
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page, Request, TestInfo } from '@playwright/test';
 
 declare global {
   interface Window {
@@ -28,18 +29,42 @@ export async function recordSheetAndHistory(
   page: Page,
 ): Promise<(testInfo: TestInfo) => Promise<void>> {
   const beside: string[] = [];
+  // Every request from when the page makes it, so that one that never ends is in the record too.
+  const requests = new Map<Request, { sent: number; line: string; ended: boolean }>();
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/api/')) {
+      // The test's clock until the browser's own time is known; both read the machine's clock.
+      requests.set(request, {
+        sent: Date.now(),
+        line: `request ${request.method()} ${pathname}`,
+        ended: false,
+      });
+    }
+  });
   page.on('requestfinished', (request) => {
-    const url = new URL(request.url());
-    if (!url.pathname.startsWith('/api/')) {
+    const made = requests.get(request);
+    if (made === undefined) {
       return;
     }
+    made.ended = true;
     // The browser's own times: when it sent the request, and when its answer ended.
     const timing = request.timing();
-    const sent = Math.round(timing.startTime);
-    beside.push(`${String(sent)} request ${request.method()} ${url.pathname}`);
-    if (timing.responseEnd >= 0) {
-      beside.push(`${String(Math.round(sent + timing.responseEnd))} answer ${url.pathname}`);
+    if (timing.startTime > 0) {
+      made.sent = Math.round(timing.startTime);
     }
+    const ended = timing.responseEnd >= 0 ? Math.round(made.sent + timing.responseEnd) : Date.now();
+    beside.push(`${String(ended)} answer ${new URL(request.url()).pathname}`);
+  });
+  page.on('requestfailed', (request) => {
+    const made = requests.get(request);
+    if (made === undefined) {
+      return;
+    }
+    made.ended = true;
+    beside.push(
+      `${String(Date.now())} failed ${new URL(request.url()).pathname} ${request.failure()?.errorText ?? ''}`,
+    );
   });
   await page.addInitScript(() => {
     const record: string[] = [];
@@ -91,19 +116,23 @@ export async function recordSheetAndHistory(
     let lastBar = 'none';
     let lastHead: Element | null = null;
     new MutationObserver((records) => {
-      for (const each of records) {
-        const target = each.target as Element;
-        if (
+      const expanded = records.filter(
+        (each) =>
           each.type === 'attributes' &&
           each.attributeName === 'aria-expanded' &&
-          (target.getAttribute('aria-label') ?? '').endsWith('the details')
-        ) {
-          note(
-            () =>
-              `sheet expanded ${String(each.oldValue)} -> ${target.getAttribute('aria-expanded') ?? ''}`,
-          );
-        }
-      }
+          ((each.target as Element).getAttribute('aria-label') ?? '').endsWith('the details'),
+      );
+      expanded.forEach((each, index) => {
+        // The value after this change is the one before the next change of the same head in the
+        // batch, so that a fold and a re-expansion before the callback both show; the last change's
+        // is the head's value now.
+        const next = expanded.slice(index + 1).find((later) => later.target === each.target);
+        const after =
+          next === undefined
+            ? ((each.target as Element).getAttribute('aria-expanded') ?? '')
+            : String(next.oldValue);
+        note(() => `sheet expanded ${String(each.oldValue)} -> ${after}`);
+      });
       // Once per callback: a head that came or went, and the bar's label.
       const head = headOf();
       if (head !== lastHead) {
@@ -142,7 +171,10 @@ export async function recordSheetAndHistory(
         }, RECORD_WAIT_MS);
       }),
     ]);
-    const lines = [...inPage, ...beside].sort(
+    const made = [...requests.values()].map(
+      ({ sent, line, ended }) => `${String(sent)} ${line}${ended ? '' : ', not answered'}`,
+    );
+    const lines = [...inPage, ...made, ...beside].sort(
       (a, b) => Number(a.split(' ')[0]) - Number(b.split(' ')[0]),
     );
     const body = lines.join('\n');
