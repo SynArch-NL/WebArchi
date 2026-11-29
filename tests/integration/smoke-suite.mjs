@@ -1451,31 +1451,49 @@ await step(
       // Without a language: one of the query would mark the file as it is (#252).
       [`/api/models/${DEMO_MODEL_ID}/export?format=exchange`, 'application/xml'],
     ]) {
-      const read = (encoding) =>
-        fetch(`${WEB_URL}${path}`, {
+      // Each read within its own budget, its body read before the next one starts.
+      const read = async (encoding) => {
+        const response = await fetch(`${WEB_URL}${path}`, {
           headers: { accept, 'accept-encoding': encoding },
           signal: AbortSignal.timeout(READ_BUDGET_MS),
         });
+        return { response, body: await response.arrayBuffer() };
+      };
       const gzipped = await read('gzip');
-      assert(gzipped.ok, `${path} answered HTTP ${gzipped.status}`);
-      assert(gzipped.headers.get('content-encoding') === 'gzip', `${path} is not gzipped`);
+      assert(gzipped.response.ok, `${path} answered HTTP ${gzipped.response.status}`);
+      assert(gzipped.response.headers.get('content-encoding') === 'gzip', `${path} is not gzipped`);
       assert(
-        (gzipped.headers.get('vary') ?? '').toLowerCase().includes('accept-encoding'),
+        (gzipped.response.headers.get('vary') ?? '').toLowerCase().includes('accept-encoding'),
         `${path} does not vary by Accept-Encoding`,
       );
       const plain = await read('identity');
-      assert(plain.ok, `${path} answered HTTP ${plain.status} without gzip`);
+      assert(plain.response.ok, `${path} answered HTTP ${plain.response.status} without gzip`);
       assert(
-        plain.headers.get('content-encoding') === null,
+        plain.response.headers.get('content-encoding') === null,
         `${path} is encoded for a client that accepts no gzip`,
       );
-      // fetch decodes the gzipped answer: it holds the same bytes as the plain one.
-      const [unpacked, asItIs] = await Promise.all([gzipped.arrayBuffer(), plain.arrayBuffer()]);
+      // fetch decodes the gzipped answer: it holds the same bytes as the plain one. The export
+      // writes nothing of the time, and nothing changes the demo model between the two reads.
       assert(
-        Buffer.compare(Buffer.from(unpacked), Buffer.from(asItIs)) === 0,
+        Buffer.compare(Buffer.from(gzipped.body), Buffer.from(plain.body)) === 0,
         `${path} differs between its gzipped and its plain answer`,
       );
-      served.push(`${path} ${asItIs.byteLength} bytes`);
+      served.push(`${path} ${plain.body.byteLength} bytes`);
+    }
+    // The exports of other types stay as they are: the .archimate file (application/octet-stream,
+    // an archive when the model has images) and the CSV zip.
+    for (const path of [
+      `/api/models/${DEMO_MODEL_ID}/export`,
+      `/api/models/${DEMO_MODEL_ID}/export?format=csv`,
+    ]) {
+      const response = await fetch(`${WEB_URL}${path}`, {
+        headers: { 'accept-encoding': 'gzip' },
+        signal: AbortSignal.timeout(READ_BUDGET_MS),
+      });
+      const encoding = response.headers.get('content-encoding');
+      await response.arrayBuffer();
+      assert(response.ok, `${path} answered HTTP ${response.status}`);
+      assert(encoding === null, `${path} is encoded as ${encoding}`);
     }
     // A request through a proxy, which nginx knows by its Via header, as behind the reverse proxy of
     // the preview or production, is answered gzipped too (gzip_proxied).
