@@ -3442,10 +3442,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     async function ancestry(
       subject: string,
       own?: readonly StoredTriple[],
+      readSubject: (subject: string) => Promise<readonly StoredTriple[]> = (each) =>
+        read(() => client.triplesOfSubject(each)),
     ): Promise<{ readonly subject: string; readonly triples: readonly StoredTriple[] }[]> {
       const chain: { subject: string; triples: readonly StoredTriple[] }[] = [];
       let current = subject;
-      let triples = own ?? (await read(() => client.triplesOfSubject(subject)));
+      let triples = own ?? (await readSubject(subject));
       for (let depth = 0; depth < 100; depth++) {
         chain.push({ subject: current, triples });
         const container = valueIn(triples, RDF_TERMS.container);
@@ -3453,9 +3455,63 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           break;
         }
         current = container;
-        triples = await read(() => client.triplesOfSubject(container));
+        triples = await readSubject(container);
       }
       return chain;
+    }
+
+    /**
+     * What a move into containers reads of its destinations (performance plan F4, #248), all at
+     * once and through the edit's shared reads: each destination's chain up to its view, the places
+     * taken in it, and the class of the element it shows, which decides whether it can hold
+     * objects. No move reads nothing.
+     */
+    async function readDestinations(
+      model: string,
+      moves: readonly Pick<ReparentComponentsOperation['moves'][number], 'container'>[],
+      readOnce: (subject: string) => Promise<readonly StoredTriple[]>,
+    ): Promise<{
+      readonly chains: Map<string, Awaited<ReturnType<typeof ancestry>>>;
+      readonly taken: Map<string, Set<number>>;
+      readonly shown: Map<string, string | undefined>;
+    }> {
+      const iris = [
+        ...new Set(moves.map((move) => resourceIri(model, move.container.kind, move.container.id))),
+      ];
+      const [chains, taken, shown] = await Promise.all([
+        Promise.all(iris.map((iri) => ancestry(iri, undefined, readOnce))),
+        takenPositions(iris),
+        Promise.all(
+          iris.map(async (iri) => {
+            const triples = await readOnce(iri);
+            const element =
+              classOf(triples)?.[0] === 'DiagramModelArchimateObject'
+                ? valueIn(triples, COMPONENT_PREDICATES.element)
+                : undefined;
+            return element === undefined
+              ? undefined
+              : (classOf(await readOnce(element))?.[0] ?? 'element');
+          }),
+        ),
+      ]);
+      return {
+        chains: new Map(iris.map((iri, index) => [iri, chains[index] ?? []])),
+        taken,
+        shown: new Map(iris.map((iri, index) => [iri, shown[index]])),
+      };
+    }
+
+    /** The reads of one build, shared: each subject is read once (performance plan F4, #248). */
+    function sharedReads(): (subject: string) => Promise<readonly StoredTriple[]> {
+      const reads = new Map<string, Promise<readonly StoredTriple[]>>();
+      return (subject) => {
+        let reading = reads.get(subject);
+        if (reading === undefined) {
+          reading = read(() => client.triplesOfSubject(subject));
+          reads.set(subject, reading);
+        }
+        return reading;
+      };
     }
 
     const viewOfChain = (chain: readonly { subject: string; triples: readonly StoredTriple[] }[]) =>
@@ -4533,6 +4589,16 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         }
         named.add(target.id);
       }
+      // A move into other containers reads what it needs of the destinations beside the objects
+      // (F4, #248); another edit names none, and reads nothing for them.
+      const readOnce = sharedReads();
+      const destinationReads = readDestinations(
+        model,
+        operation.type === 'reparentComponents' ? operation.moves : [],
+        readOnce,
+      );
+      // Handled here as well: a failed snapshot or a conflict leaves these reads unawaited.
+      destinationReads.catch(() => undefined);
       const reads = await Promise.all(items.map((item) => snapshot(model, modelId, item.target)));
       const conflicts: Conflict[] = items.flatMap((item, index) => {
         const version = reads[index]?.version ?? '';
@@ -4620,15 +4686,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           break;
         }
         case 'reparentComponents': {
-          const destinations = new Map<string, Awaited<ReturnType<typeof ancestry>>>();
-          for (const move of operation.moves) {
-            const iri = resourceIri(model, move.container.kind, move.container.id);
-            if (!destinations.has(iri)) {
-              destinations.set(iri, await ancestry(iri));
-            }
-          }
-          // Each object's own chain, for its view and for the moves into an object's own subtree.
-          const chains = await Promise.all(reads.map((read) => ancestry(read.subject, read.own)));
+          // Each object's own chain, for its view and for the moves into an object's own subtree,
+          // up through the containers that the destinations' chains have read already.
+          const [{ chains: destinations, taken, shown: shownClass }, chains] = await Promise.all([
+            destinationReads,
+            Promise.all(reads.map((read) => ancestry(read.subject, read.own, readOnce))),
+          ]);
           const above = new Map<string, string>();
           for (const chain of [...chains, ...destinations.values()]) {
             chain.forEach((item, index) => {
@@ -4638,7 +4701,6 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               }
             });
           }
-          const taken = await takenPositions([...destinations.keys()]);
           const back: ReparentComponentsOperation['moves'][number][] = [];
           for (const [index, move] of operation.moves.entries()) {
             const read = reads[index];
@@ -4681,6 +4743,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               found[0],
               found[1].iriKind,
               self === undefined ? undefined : valueIn(self.triples, COMPONENT_PREDICATES.element),
+              shownClass.get(destinationIri),
             );
             checkBounds(what, move.bounds, move.container.kind === 'component');
             above.set(read.subject, destinationIri);

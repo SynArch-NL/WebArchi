@@ -29,6 +29,7 @@ import {
 } from '../models/import.ts';
 import { ModelParams, ValidationQuery, ValidationResponse } from '../models/read-contract.ts';
 import { TemplateError, type TemplateService } from '../models/templates.ts';
+import { asItIs } from './as-it-is.ts';
 import { attachment } from './attachment.ts';
 import { TEMPLATE_ERROR_STATUS } from './templates.ts';
 
@@ -127,20 +128,25 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     },
     async (request, reply) => {
       try {
-        const items = await deps.catalog.list();
         const session = request.session;
-        if (deps.access === undefined || session === undefined) {
+        const access = deps.access;
+        // The models and the caller's grants at once (performance plan F8, #248). The models are
+        // awaited first: their failure is reported at once, as when they were read one after the
+        // other, without waiting for the grants.
+        const granted =
+          access === undefined || session === undefined
+            ? undefined
+            : access.grants.grantsOfUser(session.user.iri);
+        // Handled here as well: a failure of the models leaves the grants unawaited.
+        granted?.catch(() => undefined);
+        const items = await deps.catalog.list();
+        if (granted === undefined || session === undefined) {
           const response: ModelListResponse = {
             items: items.map((item) => toSummaryResponse(item, accessResponse(FULL_ACCESS))),
           };
           return response;
         }
-        const roles = new Map(
-          (await deps.access.grants.grantsOfUser(session.user.iri)).map((grant) => [
-            grant.model,
-            grant.role,
-          ]),
-        );
+        const roles = new Map((await granted).map((grant) => [grant.model, grant.role]));
         const administrator = isGrantAdministrator(session.user.level);
         const response: ModelListResponse = {
           items: items.flatMap((item) => {
@@ -242,6 +248,14 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
             : {}),
         };
         return reply.code(statusCode).send(body);
+      }
+      // The Open Exchange file holds the query's Dublin Core metadata and language beside the
+      // model's content (BREACH, #252).
+      if (
+        query.format === 'exchange' &&
+        (Object.keys(exportMetadata(query)).length > 0 || query.language !== undefined)
+      ) {
+        asItIs(reply);
       }
       return reply
         .code(200)

@@ -265,6 +265,18 @@ describe('the matrix on a model', () => {
     });
   }, 60_000);
 
+  it('gives each role its own token of a conditional read (F9)', async () => {
+    // The access answered is part of the token (performance plan F9, #77): an answer never keeps
+    // an access that no longer holds (ADR-0016).
+    const owner = await call('owner', 'GET', '/api/models/m1');
+    const reader = await call('reader', 'GET', '/api/models/m1');
+    expect(owner.statusCode).toBe(200);
+    expect(reader.statusCode).toBe(200);
+    expect(owner.headers.etag).not.toBe(reader.headers.etag);
+    const again = await call('reader', 'GET', '/api/models/m1');
+    expect(again.headers.etag).toBe(reader.headers.etag);
+  });
+
   it('lets a grant administrator see every model and its grants, not its content, and gives 404 for a missing one', async () => {
     const list = await call('modeladmin', 'GET', '/api/models');
     expect(list.json()).toMatchObject({
