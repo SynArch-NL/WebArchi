@@ -26,57 +26,57 @@ The touch shell's plan asks for a measurement of a pinch, a move of the view, an
 
 | Device | Gesture | Frames | Median | 95th percentile | Largest | Frames above 16 ms |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Tablet | Pinch | 145 | 61.4 | 80.6 | 98.5 | 84 (58 %) |
-| Tablet | Move of the view | 369 | 13.0 | 17.0 | 56.6 | 36 (10 %) |
-| Tablet | Drag | 364 | 14.1 | 25.2 | 55.9 | 124 (34 %) |
-| Phone | Pinch | 123 | 67.9 | 88.0 | 105.8 | 86 (70 %) |
-| Phone | Move of the view | 370 | 12.3 | 15.5 | 62.0 | 15 (4 %) |
-| Phone | Drag | 360 | 12.8 | 20.1 | 54.9 | 91 (25 %) |
+| Tablet | Pinch | 144 | 63.6 | 82.4 | 100.6 | 85 (59 %) |
+| Tablet | Move of the view | 369 | 12.9 | 18.5 | 57.6 | 35 (9 %) |
+| Tablet | Drag | 362 | 13.9 | 25.5 | 55.6 | 109 (30 %) |
+| Phone | Pinch | 145 | 62.8 | 87.6 | 124.1 | 82 (57 %) |
+| Phone | Move of the view | 368 | 12.2 | 15.8 | 58.1 | 17 (5 %) |
+| Phone | Drag | 364 | 12.9 | 20.3 | 53.6 | 89 (24 %) |
 
 A move of the view and a drag get a frame for nearly every move, about 120 per run. A pinch gets 40 to 55 per run: its frames take so long that Chromium takes two or three moves together, and the screen shows 20 to 27 frames per second.
 
-The run before this one, of the same measurement but for where its end mark falls, agreed within 2 ms at the 95th percentile of the move of the view and the drag, and within 5 ms at the median of the pinch.
+Three runs on the same day, while the measurement's review changed where it ends, agreed within 2 ms at the 95th percentile of the move of the view and the drag, and within 6 ms at the median of the pinch. The move of the view on the tablet took 16.8 to 18.5 ms at the 95th percentile.
 
 **Without the slowdown:**
 
 | Device | Gesture | Median | 95th percentile | Largest | Frames above 16 ms |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Tablet | Pinch | 14.7 | 22.8 | 30.6 | 121 of 363 (33 %) |
-| Tablet | Move of the view | 4.2 | 5.5 | 14.1 | 0 |
-| Tablet | Drag | 4.1 | 6.5 | 15.0 | 0 |
-| Phone | Pinch | 14.8 | 22.1 | 34.1 | 134 of 364 (37 %) |
-| Phone | Move of the view | 3.9 | 4.9 | 13.4 | 0 |
-| Phone | Drag | 3.7 | 5.5 | 15.0 | 0 |
+| Tablet | Pinch | 14.5 | 23.7 | 31.5 | 103 of 363 (28 %) |
+| Tablet | Move of the view | 4.2 | 5.3 | 14.4 | 0 |
+| Tablet | Drag | 4.2 | 6.4 | 14.5 | 0 |
+| Phone | Pinch | 14.7 | 22.9 | 38.4 | 113 of 361 (31 %) |
+| Phone | Move of the view | 3.9 | 4.9 | 13.0 | 0 |
+| Phone | Drag | 3.8 | 5.7 | 14.7 | 0 |
 
 **Where the time of a frame went,** on the tablet with the slowdown, medians in milliseconds (the phone's are within 2 ms of them for each phase):
 
 | Gesture | The frame's task | The engine | Style and layout | Paint |
 | --- | ---: | ---: | ---: | ---: |
-| Pinch | 56.9 | 16.8 | 16.7 | 14.7 |
-| Move of the view | 12.8 | 0.0 | 0.0 | 10.6 |
-| Drag | 13.9 | 0.1 (4.6 at the 95th percentile) | 0.0 | 11.9 |
+| Pinch | 58.9 | 17.6 | 16.6 | 15.4 |
+| Move of the view | 12.6 | 0.0 | 0.0 | 10.4 |
+| Drag | 13.6 | 0.1 (4.7 at the 95th percentile) | 0.0 | 11.6 |
 
 The rest of a frame's task is mostly the commit to the compositor. The tasks between frames add 4 to 5 ms to a pinch's frame at the median and less than 0.5 ms to the others'.
 
 ## What the numbers show
 
 - **A pinch** costs four times the budget at the median.
-  - **The engine can set the view twice per frame.** Two fingers report two moves, and the engine handles each on its own. Without the slowdown, a pinch's 121 frames per run changed the view 162 to 172 times.
-  - **Each finger's move reads the canvas's place** (`getBoundingClientRect`, `packages/diagram/src/dom.ts`, the pinch in `handleMove`). After the first finger's change of the view, that read forces a layout of the whole view: the engine's 17 ms.
+  - **The engine can set the view twice per frame.** Two fingers report two moves, and the engine handles each on its own. Without the slowdown, a pinch's 120 or 121 frames per run changed the view 160 to 177 times.
+  - **Each finger's move reads the canvas's place** (`getBoundingClientRect`, `packages/diagram/src/dom.ts`, the pinch in `handleMove`). After the first finger's change of the view, that read forces a layout of the whole view: the engine's 18 ms.
   - **A change of scale makes the browser lay out the view again** (17 ms), where a move of the view does not. Most likely this is the text of the objects' labels, which the browser sets anew at each scale.
-  - **The paint** is a little more than that of a move of the view (14.7 ms against 10.6).
+  - **The paint** is a little more than that of a move of the view (15.4 ms against 10.4).
 
-  Without the slowdown a pinch still takes 22 to 23 ms at the 95th percentile.
-- **A move of the view** is at the edge of the budget at the 95th percentile. On the tablet it is just above it (17.0 ms), on the phone within it (15.5 ms). Its time is the paint: every frame paints the whole view again, at its new place.
-- **A drag** takes 20 to 25 ms at the 95th percentile, and a quarter to a third of its frames are above the budget. Its time is the paint, 11.9 ms at the median, as for a move of the view, although at the model's own size only a few objects are on the screen: each frame paints the whole view again. That paint also comes in the frames in which the object keeps its snapped place, which are most of them. The engine's own work stays small: 4.6 ms at the 95th percentile, in the frames that build a new scene.
+  Without the slowdown a pinch still takes 23 to 24 ms at the 95th percentile.
+- **A move of the view** is at the edge of the budget at the 95th percentile. On the tablet it is above it (18.5 ms, and 16.8 to 18.5 in three runs), on the phone within it (15.8 ms). Its time is the paint: every frame paints the whole view again, at its new place.
+- **A drag** takes 20 to 26 ms at the 95th percentile, and a quarter to a third of its frames are above the budget. Its time is the paint, 11.6 ms at the median, as for a move of the view, although at the model's own size only a few objects are on the screen: each frame paints the whole view again. That paint also comes in the frames in which the object keeps its snapped place, which are most of them. The engine's own work stays small: 4.7 ms at the 95th percentile, in the frames that build a new scene.
 
 ## Against the budget
 
 **A gesture within a frame (16 ms) with the CPU slowed down four times** (touch shell plan, section 2.13):
 
-- **The move of the view:** at the edge. Not met on the tablet, 17.0 ms at the 95th percentile; met on the phone, 15.5 ms.
-- **The drag:** not met at the 95th percentile, 25.2 and 20.1 ms. Its median, 14.1 and 12.8 ms, is within the budget.
-- **The pinch:** not met, 61.4 and 67.9 ms at the median.
+- **The move of the view:** at the edge. Not met on the tablet, 18.5 ms at the 95th percentile (16.8 to 18.5 in three runs); met on the phone, 15.8 ms.
+- **The drag:** not met at the 95th percentile, 25.5 and 20.3 ms. Its median, 13.9 and 12.9 ms, is within the budget.
+- **The pinch:** not met, 63.6 and 62.8 ms at the median.
 
 As #255 asks, a gesture that misses the budget has an issue of its own; the user may accept what the measurement shows instead.
 

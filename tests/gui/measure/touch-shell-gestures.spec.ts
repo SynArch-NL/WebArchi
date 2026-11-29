@@ -319,8 +319,9 @@ function framesOf(buffer: Buffer): Frames {
       begun = undefined;
     }
   }
-  const phase = (name: string) =>
-    events.filter((event) => onMain(event) && event.name === name && within(event));
+  // The phases, as the tasks and the measures, go to the frame within whose bounds they begin: the
+  // last frame's style, layout, and paint begin after the end mark, which its animation frame made.
+  const phase = (name: string) => events.filter((event) => onMain(event) && event.name === name);
   const styleAndLayoutPhases = phase(STYLE_AND_LAYOUT);
   const paintPhases = phase(PAINT);
   const frames: Frames = { work: [], render: [], engine: [], styleAndLayout: [], paint: [] };
