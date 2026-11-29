@@ -60,7 +60,8 @@
     "make:formatting-model": "node tests/integration/make-formatting-model.mjs",
     "measure:restore": "node tests/integration/measure-restore.mjs",
     "measure:view": "pnpm --filter @webarchi/gui-tests measure:view",
-    "measure:drag": "pnpm --filter @webarchi/gui-tests measure:drag"
+    "measure:drag": "pnpm --filter @webarchi/gui-tests measure:drag",
+    "measure:touch": "pnpm --filter @webarchi/gui-tests measure:touch"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
