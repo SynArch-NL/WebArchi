@@ -4,7 +4,7 @@
  * one model with the checks of Archi's Validator (iteration 16). All only read.
  */
 
-import { ArchimateWriteError, writeArchimateFile } from '@webarchi/archimate-io';
+import { ArchimateWriteError, isZip, writeArchimateFile } from '@webarchi/archimate-io';
 import {
   validateExchangeXml,
   writeCsv,
@@ -122,6 +122,11 @@ export interface ModelFile {
   readonly bytes: Uint8Array;
   /** The media type of the file. */
   readonly contentType: string;
+  /**
+   * Whether the bytes are compressed already: the CSV zip, and an .archimate file with images, an
+   * archive. The web compresses the export's other answers (#264), not these.
+   */
+  readonly compressed: boolean;
 }
 
 export interface ModelValidation {
@@ -291,6 +296,7 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
           fileName: `${safeFileName(stored.model.name, 'model')}.zip`,
           bytes: zipCsv(files),
           contentType: 'application/zip',
+          compressed: true,
         };
       }
       if (exportOptions.format === 'exchange') {
@@ -314,6 +320,7 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
           fileName: `${safeFileName(stored.model.name, 'exported')}.xml`,
           bytes: new TextEncoder().encode(xml),
           contentType: 'application/xml',
+          compressed: false,
         };
       }
       let bytes: Uint8Array;
@@ -340,7 +347,11 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
       return {
         fileName: /\.archimate$/i.test(fileName) ? fileName : `${fileName}.archimate`,
         bytes,
+        // A stream of bytes, as Archi's file has no media type of its own, also when it is plain
+        // XML because the model uses no images: a browser could give a file of an XML type the
+        // extension `.xml`.
         contentType: 'application/octet-stream',
+        compressed: isZip(bytes),
       };
     },
 

@@ -374,7 +374,9 @@ describe('stored models', () => {
     const response = await get(`/api/models/${id}/export`);
 
     expect(response.statusCode).toBe(200);
+    // Plain XML as a stream of bytes, which the web's nginx compresses on this route (#264).
     expect(response.headers['content-type']).toBe('application/octet-stream');
+    expect(response.headers['content-encoding']).toBeUndefined();
     expect(response.headers['content-disposition']).toBe(
       `attachment; filename="Archisurance.archimate"; filename*=UTF-8''Archisurance.archimate`,
     );
@@ -394,6 +396,9 @@ describe('stored models', () => {
     const response = await get(`/api/models/${id}/export`);
 
     expect(response.statusCode).toBe(200);
+    // An archive, compressed already, names the coding identity, which nginx leaves as it is.
+    expect(response.headers['content-type']).toBe('application/octet-stream');
+    expect(response.headers['content-encoding']).toBe('identity');
     const exported = new Uint8Array(response.rawPayload);
     expect(isZip(exported)).toBe(true);
     const original = loadArchimateFile(new Uint8Array(readFileSync(ZIPPED)));

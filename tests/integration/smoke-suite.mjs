@@ -1450,6 +1450,9 @@ await step(
       ['/api/metamodel', 'application/json'],
       // Without a language: one of the query would mark the file as it is (#252).
       [`/api/models/${DEMO_MODEL_ID}/export?format=exchange`, 'application/xml'],
+      // The .archimate file of a model without images: plain XML as a stream of bytes, which the
+      // web gzips on the export's route alone (#264).
+      [`/api/models/${DEMO_MODEL_ID}/export`, 'application/octet-stream'],
     ]) {
       // Each read within its own budget, its body read before the next one starts.
       const read = async (encoding) => {
@@ -1480,10 +1483,12 @@ await step(
       );
       served.push(`${path} ${plain.body.byteLength} bytes`);
     }
-    // The exports of other types stay as they are: the .archimate file (application/octet-stream,
-    // an archive when the model has images) and the CSV zip.
+    // The archives, compressed already, name the coding identity and stay as they are: the
+    // .archimate file of a model with images (application/octet-stream) and the CSV zip (#264).
+    const withImages = imported.get('kitchenSink');
+    assert(withImages !== undefined, 'the kitchen sink was not imported');
     for (const path of [
-      `/api/models/${DEMO_MODEL_ID}/export`,
+      `/api/models/${withImages.id}/export`,
       `/api/models/${DEMO_MODEL_ID}/export?format=csv`,
     ]) {
       const response = await fetch(`${WEB_URL}${path}`, {
@@ -1493,7 +1498,7 @@ await step(
       const encoding = response.headers.get('content-encoding');
       await response.arrayBuffer();
       assert(response.ok, `${path} answered HTTP ${response.status}`);
-      assert(encoding === null, `${path} is encoded as ${encoding}`);
+      assert(encoding === 'identity', `${path} is encoded as ${encoding}`);
     }
     // A request through a proxy, which nginx knows by its Via header, as behind the reverse proxy of
     // the preview or production, is answered gzipped too (gzip_proxied).

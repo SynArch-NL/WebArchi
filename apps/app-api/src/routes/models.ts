@@ -257,6 +257,11 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
       ) {
         asItIs(reply);
       }
+      // An archive, compressed already: the web's nginx gzips the streams of bytes of this route,
+      // the .archimate file of a model without images (#264), and leaves this one as it is.
+      if (file.compressed) {
+        asItIs(reply);
+      }
       return reply
         .code(200)
         .header('content-type', file.contentType)
