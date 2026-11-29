@@ -29,7 +29,7 @@ import {
 } from '../models/import.ts';
 import { ModelParams, ValidationQuery, ValidationResponse } from '../models/read-contract.ts';
 import { TemplateError, type TemplateService } from '../models/templates.ts';
-import { asItIs } from './as-it-is.ts';
+import { alreadyCompressed, asItIs } from './as-it-is.ts';
 import { attachment } from './attachment.ts';
 import { TEMPLATE_ERROR_STATUS } from './templates.ts';
 
@@ -256,6 +256,12 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
         (Object.keys(exportMetadata(query)).length > 0 || query.language !== undefined)
       ) {
         asItIs(reply);
+      }
+      // The web's nginx gzips this route's streams of bytes, the .archimate file of a model without
+      // images (#264); one with images is an archive of the same type, compressed already. The CSV
+      // zip needs no mark: nginx compresses no zip.
+      if (file.compressed && file.contentType === 'application/octet-stream') {
+        alreadyCompressed(reply);
       }
       return reply
         .code(200)

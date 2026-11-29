@@ -1,7 +1,8 @@
 // The answers that render text of the request beside a model's content name the coding
 // `identity`, so that nginx and a reverse proxy leave them uncompressed (BREACH, #252): the label
 // previews, and the Open Exchange export with the query's metadata or language, however the query
-// encodes them. Every other answer names none.
+// encodes them. Every other answer names none, but an .archimate export with images, an archive
+// compressed already (#264, `models.test.ts`).
 
 import { readFileSync } from 'node:fs';
 
@@ -49,6 +50,8 @@ describe('the answers that render text of the request (BREACH, #252)', { timeout
       '/api/models/m1/tree',
       '/api/models/m1/export?format=exchange',
       '/api/models/m1/export',
+      // A zip, which nginx does not compress (#264).
+      '/api/models/m1/export?format=csv',
     ]) {
       expect(await codingOf(url), url).toBeUndefined();
     }
