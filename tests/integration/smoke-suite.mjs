@@ -1448,7 +1448,8 @@ await step(
       [style, 'text/css'],
       // The relationship rules and viewpoints of the installed metamodel: well above 1 kB.
       ['/api/metamodel', 'application/json'],
-      [`/api/models/${DEMO_MODEL_ID}/export?format=exchange&language=en`, 'application/xml'],
+      // Without a language: one of the query would mark the file as it is (#252).
+      [`/api/models/${DEMO_MODEL_ID}/export?format=exchange`, 'application/xml'],
     ]) {
       const read = (encoding) =>
         fetch(`${WEB_URL}${path}`, {
@@ -1502,7 +1503,7 @@ await step(
 // beside a model's content name the coding `identity`, which nginx's gzip leaves as it is, and the
 // client gets them so: the label previews, and the Open Exchange export with the query's metadata
 // or language, also when the query encodes their names. The view itself is still compressed, and
-// the export without metadata names no coding.
+// so is the export without metadata (#242).
 await step('web sends the answers that render text of the request uncompressed', async () => {
   // Text of the request, rendered back with the object's name: well above 1 kB.
   const expression = encodeURIComponent(`${'request text '.repeat(100)}\${name}`);
@@ -1518,10 +1519,11 @@ await step('web sends the answers that render text of the request uncompressed',
   const model = `/api/models/${DEMO_MODEL_ID}`;
   const view = await read(`${model}/views/4056`);
   assert(view.encoding === 'gzip', `the view itself is not compressed (${view.encoding})`);
+  // Without metadata or a language, the Open Exchange export is compressed (#242).
   const plainExport = await read(`${model}/export?format=exchange`);
   assert(
-    plainExport.encoding !== 'identity',
-    'the export without metadata names the coding identity',
+    plainExport.encoding === 'gzip',
+    `the export without metadata is not compressed (${plainExport.encoding})`,
   );
   const marked = [
     `${model}/views/4056/label-preview?component=4103&expression=${expression}`,
