@@ -60,8 +60,11 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.afterEach(async ({ request }, testInfo) => {
-  await attachRecord?.(testInfo);
-  attachRecord = undefined;
+  try {
+    await attachRecord?.(testInfo);
+  } finally {
+    attachRecord = undefined;
+  }
   if (modelId === '') {
     return;
   }
