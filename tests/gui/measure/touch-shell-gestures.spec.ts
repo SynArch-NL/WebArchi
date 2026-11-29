@@ -6,14 +6,18 @@
 // It runs in the touch projects of a tablet and a phone (`playwright.config.ts`). Each gesture runs
 // on the generated view of 500 objects (`view-of-500.ts`), opened in Modern UI and fitted to the
 // screen, so that all of its objects are drawn:
-// - a pinch: two fingers spread from 80 to 320 px apart and come back;
-// - a move of the view: one finger, not on a selected object, goes 120 px to each side, twice;
+// - a pinch: two fingers in the middle spread from 80 to 320 px apart and come back;
+// - a move of the view: one finger in the middle, not on a selected object, goes 120 px to each side
+//   and back, twice;
 // - a drag: one finger on a selected business process in the middle of the view goes 40 px to each
-//   side, twice, and is cancelled, so that nothing is stored. The view is zoomed in first, as a
-//   user would to take an object of 120 by 55: at the fitted scale it is a few pixels wide, and a
-//   tap takes a connection beside it, whose touch target is wider.
+//   side and back, twice, and is cancelled, so that nothing is stored. The view is zoomed in first
+//   to the model's own size (scale 1) on every device, as a user would to take an object of 120 by
+//   55: at the fitted scale it is a few pixels wide, and a tap takes a connection beside it, whose
+//   touch target is wider.
 // A gesture is 120 moves of Chromium's touch input, one every 1/60 s, as a finger on a screen of
-// 60 Hz. Only the moves are measured: the press before them and the lift after them are not.
+// 60 Hz: each is sent at its time, without waiting for the page to take the one before, so that
+// Chromium takes the moves that wait together, as it does a finger's. Only the moves are measured:
+// the press before them and the lift after them are not.
 //
 // The CPU is slowed down four times (`Emulation.setCPUThrottlingRate`) while the gestures run, not
 // while the view opens. Chromium's trace of the page's main thread gives every frame of a gesture
@@ -35,26 +39,24 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
 
 import { boxOf, viewCanvas } from '../support.ts';
-import { touch } from '../touch.ts';
+import { REST_MS, touch } from '../touch.ts';
 import { VIEW_OF_500, viewOf500ModelId } from './view-of-500.ts';
 
 const OUT = '../../test-results/measurements';
 const LABEL = process.env.MEASURE_LABEL;
-const SLOWDOWN = Number(process.env.MEASURE_CPU_SLOWDOWN ?? '4');
+const SLOWDOWN = slowdownOf(process.env.MEASURE_CPU_SLOWDOWN);
 /** The moves of a gesture, and how many times each gesture runs, each in a page of its own. */
 const STEPS = 120;
 const RUNS = 3;
 /** A finger's moves on a screen of 60 Hz. */
 const MOVE_EVERY_MS = 1000 / 60;
-/** How long the fingers rest before they lift, so that Chromium starts no fling (`touch.ts`). */
-const REST_MS = 120;
 /** The budget of a frame (touch shell plan, section 2.13). */
 const BUDGET_MS = 16;
 /** A business process in the middle of the view, and its name in the action bar. */
 const OBJECT = 'e-7-1-2';
 const OBJECT_NAME = 'Business Process 712';
-/** The scale at which the drag takes its object: 72 by 33 px or more. */
-const DRAG_SCALE = 0.6;
+/** The scale at which the drag takes its object, on every device: the model's own size. */
+const DRAG_SCALE = 1;
 /** MOVES_MEASURE of @webarchi/diagram, which this package does not depend on. */
 const MOVES = 'webarchi:moves';
 const START = 'webarchi:gesture-start';
@@ -67,6 +69,18 @@ const CATEGORIES = ['toplevel', 'cc', 'benchmark', 'blink.user_timing'];
 /** The phases of a frame's rendering in Chromium's trace. */
 const STYLE_AND_LAYOUT = 'LocalFrameView::RunStyleAndLayoutLifecyclePhases';
 const PAINT = 'LocalFrameView::RunPaintLifecyclePhase';
+
+/** How many times the CPU is slowed down: a number of 1 or more, 4 when none is given. */
+function slowdownOf(value: string | undefined): number {
+  if (value === undefined || value === '') {
+    return 4;
+  }
+  const rate = Number(value);
+  if (!Number.isFinite(rate) || rate < 1) {
+    throw new Error(`MEASURE_CPU_SLOWDOWN is a number of 1 or more, not "${value}"`);
+  }
+  return rate;
+}
 
 /** The time on the main thread per frame, and where it went. */
 interface Frames {
@@ -98,11 +112,10 @@ interface Point {
 
 type Gesture = 'pinch' | 'move' | 'drag';
 
-/** The value of a triangle wave at a share of the gesture, for that many cycles: 0, 1, 0, … */
-const wave = (share: number, cycles: number) => {
-  const phase = (share * cycles) % 1;
-  return phase < 0.5 ? phase * 2 : 2 - phase * 2;
-};
+/** A swing to each side and back at a share of the gesture, for that many cycles: 0, 1, 0, -1, 0. */
+const swing = (share: number, cycles: number) => Math.sin(2 * Math.PI * cycles * share);
+/** A spread and back at a share of the gesture: 0, 1, 0. */
+const spread = (share: number) => (1 - Math.cos(2 * Math.PI * share)) / 2;
 
 const quantiles = (values: readonly number[]) => {
   const sorted = [...values].sort((a, b) => a - b);
@@ -164,6 +177,8 @@ async function openView(page: Page, modelId: string): Promise<void> {
 interface Done {
   readonly viewport: number;
   readonly object: number;
+  /** From the first move until the page had taken the last. */
+  readonly tookMs: number;
 }
 
 declare global {
@@ -188,8 +203,7 @@ async function perform(
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touchPoints(0) });
   await frames(page);
   await page.evaluate(
-    ({ start, moves, view, object }) => {
-      performance.clearMeasures(moves);
+    ({ start, view, object }) => {
       const svg = document.querySelector(`[data-view="${view}"] > svg`);
       const root = svg?.querySelector(':scope > g');
       const node = svg?.querySelector(`g[data-id="${object}"]`);
@@ -209,27 +223,33 @@ async function perform(
       }).observe(svg, { subtree: true, attributes: true, attributeFilter: ['transform'] });
       performance.mark(start);
     },
-    { start: START, moves: MOVES, view: VIEW_OF_500, object: OBJECT },
+    { start: START, view: VIEW_OF_500, object: OBJECT },
   );
   const begun = Date.now();
+  const sent: Promise<unknown>[] = [];
   for (let step = 1; step <= STEPS; step += 1) {
     const wait = begun + step * MOVE_EVERY_MS - Date.now();
     if (wait > 0) {
       await sleep(wait);
     }
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: touchPoints(step),
-    });
+    // At its time, whether the page has taken the move before or not, as a finger moves on.
+    sent.push(
+      cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touchPoints(step) }),
+    );
   }
+  // The gesture ends once the page has taken its last move: no frame after it counts.
+  await Promise.all(sent);
+  const tookMs = Date.now() - begun;
+  await page.evaluate((mark) => performance.mark(mark), END);
   await frames(page);
-  const done = await page.evaluate((mark) => {
-    performance.mark(mark);
-    return {
+  const done = await page.evaluate(
+    (took) => ({
       viewport: window.webarchiGesture?.viewport ?? 0,
       object: window.webarchiGesture?.object ?? 0,
-    };
-  }, END);
+      tookMs: took,
+    }),
+    tookMs,
+  );
   await sleep(REST_MS);
   await cdp.send(
     'Input.dispatchTouchEvent',
@@ -322,61 +342,74 @@ test('the gestures of Modern UI on the view of 500 objects', async ({
     const all: Frames = { work: [], render: [], engine: [], styleAndLayout: [], paint: [] };
     const runs: unknown[] = [];
     for (let run = 0; run < RUNS; run++) {
-      const tab = run === 0 && gesture === 'pinch' ? page : await page.context().newPage();
+      // A page of its own for every run, so that no earlier view stays open beside it.
+      const tab = await page.context().newPage();
       await openView(tab, modelId);
       const canvas = await boxOf(viewCanvas(tab, VIEW_OF_500));
       const centre = { x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height / 2 };
       let fingersAt: (step: number) => readonly Point[];
       if (gesture === 'pinch') {
         fingersAt = (step) => {
-          const half = 40 + 120 * wave(step / STEPS, 1);
+          const half = 40 + 120 * spread(step / STEPS);
           return [
             { x: centre.x - half, y: centre.y },
             { x: centre.x + half, y: centre.y },
           ];
         };
       } else if (gesture === 'move') {
-        fingersAt = (step) => [{ x: centre.x - 120 + 240 * wave(step / STEPS, 2), y: centre.y }];
+        fingersAt = (step) => [{ x: centre.x + 120 * swing(step / STEPS, 2), y: centre.y }];
       } else {
-        // Zoomed in around the object, at the CPU's own speed, until a finger takes it.
-        for (let pinch = 0; pinch < 4 && (await scaleOf(tab)) < DRAG_SCALE; pinch++) {
+        // Zoomed in around the object to the model's own size, at the CPU's own speed: a pinch
+        // multiplies the scale by the ratio of its fingers' distances, at most four times each.
+        for (let pinch = 0; pinch < 4; pinch++) {
+          const ratio = Math.min(4, DRAG_SCALE / (await scaleOf(tab)));
+          if (Math.abs(ratio - 1) < 0.01) {
+            break;
+          }
           const at = await middleOfObject(tab);
           await touch(tab, [
-            { from: { x: at.x - 30, y: at.y }, to: { x: at.x - 120, y: at.y } },
-            { from: { x: at.x + 30, y: at.y }, to: { x: at.x + 120, y: at.y } },
+            { from: { x: at.x - 30, y: at.y }, to: { x: at.x - 30 * ratio, y: at.y } },
+            { from: { x: at.x + 30, y: at.y }, to: { x: at.x + 30 * ratio, y: at.y } },
           ]);
           await frames(tab);
         }
-        expect(await scaleOf(tab)).toBeGreaterThanOrEqual(DRAG_SCALE);
+        expect(await scaleOf(tab)).toBeCloseTo(DRAG_SCALE, 1);
         await viewCanvas(tab, VIEW_OF_500).locator(`g[data-id="${OBJECT}"]`).tap();
         await expect(tab.getByRole('toolbar', { name: `Actions of ${OBJECT_NAME}` })).toBeVisible();
         await frames(tab);
         const from = await middleOfObject(tab);
-        fingersAt = (step) => [{ x: from.x + 40 * wave(step / STEPS, 2), y: from.y }];
+        fingersAt = (step) => [{ x: from.x + 40 * swing(step / STEPS, 2), y: from.y }];
       }
       const scale = await scaleOf(tab);
       const cdp = await tab.context().newCDPSession(tab);
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: SLOWDOWN });
       await browser.startTracing(tab, { categories: CATEGORIES });
       let done: Done | undefined;
+      let traced: Frames | undefined;
       try {
         done = await perform(tab, cdp, fingersAt, gesture === 'drag' ? 'cancel' : 'lift');
       } finally {
         const trace = await browser.stopTracing();
         await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
         if (done !== undefined) {
-          const traced = framesOf(trace);
+          traced = framesOf(trace);
           for (const key of Object.keys(all) as (keyof Frames)[]) {
             all[key].push(...traced[key]);
           }
           runs.push({
             scale: Math.round(scale * 1000) / 1000,
+            tookMs: done.tookMs,
             frames: traced.work.length,
             changes: gesture === 'drag' ? done.object : done.viewport,
             workMs: quantiles(traced.work),
           });
         }
       }
+      // Every run has frames of its own.
+      expect(
+        traced?.work.length ?? 0,
+        `no frames in run ${String(run)} of the ${gesture}`,
+      ).toBeGreaterThan(0);
       // The gesture did what it should: a drag moved its object, the others the view.
       expect(
         gesture === 'drag' ? done.object : done.viewport,
@@ -386,9 +419,7 @@ test('the gestures of Modern UI on the view of 500 objects', async ({
         expect(done.viewport, 'the drag moved the view').toBe(0);
       }
       await cdp.detach();
-      if (tab !== page) {
-        await tab.close();
-      }
+      await tab.close();
     }
     expect(all.work.length, `no frames of the ${gesture}`).toBeGreaterThan(0);
     results[gesture] = {

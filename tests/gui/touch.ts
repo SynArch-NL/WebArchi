@@ -10,7 +10,7 @@ import type { Page } from '@playwright/test';
  * fling, which can last more than a second after a long, fast drag, only stops it and gets no
  * click, as for a person. Resting first, as a person placing something does, starts none.
  */
-const REST_MS = 120;
+export const REST_MS = 120;
 
 export interface ScreenPoint {
   readonly x: number;

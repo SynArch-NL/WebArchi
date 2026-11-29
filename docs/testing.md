@@ -700,10 +700,10 @@ It runs in a real browser on the development machine, not in CI. Keep the result
 
 `pnpm measure:touch` (`tests/gui/measure/touch-shell-gestures.spec.ts`, #255) measures a pinch, a move of the view, and a drag in Modern UI on the view of 500 objects (`view-of-500.ts`), with the CPU slowed down four times, against the budget of a frame (16 ms, touch shell plan section 2.13). It runs in the GUI tests' touch projects of the tablet and the phone.
 
-- Each gesture is 120 moves of Chromium's touch input at 60 Hz, three times, each in a page of its own. The pinch and the move of the view run at the fitted scale; the drag zooms in first, takes a selected business process in the middle of the view, and is cancelled, so that nothing is stored.
+- Each gesture is 120 moves of Chromium's touch input at 60 Hz, each sent at its time without waiting for the page, three times, each in a page of its own. The pinch and the move of the view run at the fitted scale; the drag zooms in first to the model's own size (scale 1), takes a selected business process in the middle of the view, and is cancelled, so that nothing is stored.
 - The CPU is slowed down by `Emulation.setCPUThrottlingRate` while the gestures run, not while the view opens.
 - Chromium's trace of the page's main thread gives every frame and task of a gesture. A frame's work is its own task and the tasks before it since the frame before, the time that the budget holds; beside it come the frame's own task, and within it the engine's work (`webarchi:moves`), the style and layout, and the paint.
-- It fails only when a gesture did not do what it should: the view did not move or zoom, the object did not move, or a drag moved the view. It reports the budget and does not fail on it.
+- It fails only when a gesture did not do what it should: the view did not move or zoom, the object did not move, a drag moved the view, or a run had no frames. It reports the budget and does not fail on it. `MEASURE_CPU_SLOWDOWN` must be a number of 1 or more.
 
 Options: `MEASURE_CPU_SLOWDOWN` sets the slowdown (4 by default, 1 for none); `MEASURE_LABEL` names the run. Each project writes `test-results/measurements/touch-gestures-<project>[-<label>].json`.
 
