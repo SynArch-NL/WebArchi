@@ -696,6 +696,23 @@ pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up
 
 It runs in a real browser on the development machine, not in CI. Keep the result in [measurements/performance-drag.md](measurements/performance-drag.md); the numbers of the analysis of 2026-11-06 are in [performance-plan.md](performance-plan.md), sections 2 and 3.
 
+## Modern UI's gestures
+
+`pnpm measure:touch` (`tests/gui/measure/touch-shell-gestures.spec.ts`, #255) measures a pinch, a move of the view, and a drag in Modern UI on the view of 500 objects (`view-of-500.ts`), with the CPU slowed down four times, against the budget of a frame (16 ms, touch shell plan section 2.13). It runs in the GUI tests' touch projects of the tablet and the phone.
+
+- Each gesture is 120 moves of Chromium's touch input at 60 Hz, each sent at its time without waiting for the page, three times, each in a page of its own. The pinch and the move of the view run at the fitted scale; the drag zooms in first to the model's own size (scale 1), takes a selected business process in the middle of the view, and is cancelled, so that nothing is stored.
+- The CPU is slowed down by `Emulation.setCPUThrottlingRate` while the gestures run, not while the view opens.
+- Chromium's trace of the page's main thread gives every frame and task of a gesture. A frame's work is its own task and the tasks before it since the frame before, the time that the budget holds; beside it come the frame's own task, and within it the engine's work (`webarchi:moves`), the style and layout, and the paint.
+- It fails only when a gesture did not do what it should: the view did not move or zoom, the object did not move, a drag moved the view, or a run had no frames. It reports the budget and does not fail on it. `MEASURE_CPU_SLOWDOWN` must be a number of 1 or more.
+
+Options: `MEASURE_CPU_SLOWDOWN` sets the slowdown (4 by default, 1 for none); `MEASURE_LABEL` names the run. Each project writes `test-results/measurements/touch-gestures-<project>[-<label>].json`.
+
+```bash
+pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm measure:touch'
+```
+
+It runs in a real browser on the development machine, not in CI. Keep the result in [measurements/iteration23-touch-gestures.md](measurements/iteration23-touch-gestures.md).
+
 ## A running stack's log
 
 The web's nginx logs every request by its path, without the query, which may hold a sign-in's code or a search's text, and with its time (`request_time`), the app-api's time (`upstream_time`), and the app-api's `Server-Timing` (`server_timing`: the HealthyData calls, their time, and the request's total in the app-api), after the fields of the image's own format (`apps/web/nginx.conf`, `log_format webarchi`; #113). The health check's own server logs nothing. The baseline of a running stack's edits and reads can therefore be read from that one log, as `docs/measurements/performance-preview-baseline.md` read it from three:

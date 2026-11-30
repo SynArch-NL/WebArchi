@@ -1,7 +1,8 @@
 // The measurements with the settings of the GUI tests, against the web of the smoke stack: opening
-// a view of 500 objects (measure/view-open.spec.ts, `pnpm measure:view`) and a drag in a view
-// (measure/drag.spec.ts, `pnpm measure:drag`). Each command names its own file, so that neither
-// runs the other's scenarios:
+// a view of 500 objects (measure/view-open.spec.ts, `pnpm measure:view`), a drag in a view
+// (measure/drag.spec.ts, `pnpm measure:drag`), and Modern UI's gestures in the touch projects
+// (measure/touch-shell-gestures.spec.ts, `pnpm measure:touch`). Each command names its own file, so
+// that none runs another's scenarios:
 //
 //   pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm measure:view'
 //

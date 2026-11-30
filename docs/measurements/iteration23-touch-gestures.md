@@ -1,0 +1,94 @@
+# Modern UI's gestures on the view of 500 objects
+
+The touch shell's plan asks for a measurement of a pinch, a move of the view, and a drag on the view of 500 objects, with the CPU slowed down four times, against the budget of a frame (16 ms) ([touch-shell-plan.md](../touch-shell-plan.md), section 2.13; issue #255). This report holds the numbers of `pnpm measure:touch` (`tests/gui/measure/touch-shell-gestures.spec.ts`), measured on 2026-11-29.
+
+## Setup
+
+- **The stack:** `webarchi-smoke`, rebuilt from clean in one stack session, with WebArchi `main` at `9081f8c` plus the measurement, and HealthyData `main` `f6071c6`.
+- **The browser:** Playwright 1.63's headless Chromium 153, on the development machine, in the GUI tests' touch projects of a tablet (Galaxy Tab S4, 712 by 1138 CSS px) and a phone (Pixel 7, 412 by 839).
+- **The view:** the generated view of 500 objects and 599 connections (`tests/gui/measure/view-of-500.ts`), opened in Modern UI and fitted to the screen, so that all of its objects are drawn.
+- **The gestures:** 120 moves of Chromium's touch input each, one every 1/60 s, as a finger on a screen of 60 Hz. Each move is sent at its time, without waiting for the page to take the one before, so that Chromium takes the moves that wait together, as it does a finger's. Each gesture took 2.0 to 2.1 s, and ran three times, each time in a page of its own.
+  - **A pinch:** two fingers in the middle spread from 80 to 320 px apart and come back, at the fitted scale (0.151 on the tablet, 0.1 on the phone).
+  - **A move of the view:** one finger in the middle, not on a selected object, goes 120 px to each side and back, twice, at the fitted scale.
+  - **A drag:** one finger on a selected business process in the middle of the view goes 40 px to each side and back, twice, and is cancelled, so that nothing is stored.
+    - The view is zoomed in first, to the model's own size (scale 1) on both devices. At the fitted scale the object is a few pixels wide, and a tap takes a connection beside it, whose touch target is wider.
+    - The grid's snapping of 12 moves the object 28 times in the 120 moves.
+- **The slowdown:** `Emulation.setCPUThrottlingRate` at 4 while the gestures run, not while the view opens. A second run without it (`MEASURE_CPU_SLOWDOWN=1`) is given beside it.
+- **The timing.** Chromium's trace of the page's main thread gives every frame of a gesture (`ProxyMain::BeginMainFrame`) and every task (`ThreadControllerImpl::RunTask`), from the first move until the page has taken the last.
+  - A frame's work is its own task and the tasks before it since the frame before: the time on the main thread per frame, which the budget holds.
+  - The frame's own task holds the moves that Chromium hands to the page with the frame, the animation frame, style, layout, and paint.
+  - Within it, the trace gives the engine's work (`webarchi:moves`, with the layouts that it forces) and the phases of the rendering (`LocalFrameView::RunStyleAndLayoutLifecyclePhases`, `LocalFrameView::RunPaintLifecyclePhase`).
+  - Rasterizing the paint happens off the main thread and is not measured.
+
+## Results
+
+**The time on the main thread per frame, CPU slowed down four times,** in milliseconds, over the frames of three runs:
+
+| Device | Gesture | Frames | Median | 95th percentile | Largest | Frames above 16 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Tablet | Pinch | 144 | 63.6 | 82.4 | 100.6 | 85 (59 %) |
+| Tablet | Move of the view | 369 | 12.9 | 18.5 | 57.6 | 35 (9 %) |
+| Tablet | Drag | 362 | 13.9 | 25.5 | 55.6 | 109 (30 %) |
+| Phone | Pinch | 145 | 62.8 | 87.6 | 124.1 | 82 (57 %) |
+| Phone | Move of the view | 368 | 12.2 | 15.8 | 58.1 | 17 (5 %) |
+| Phone | Drag | 364 | 12.9 | 20.3 | 53.6 | 89 (24 %) |
+
+A move of the view and a drag get a frame for nearly every move, about 120 per run. A pinch gets 40 to 55 per run: its frames take so long that Chromium takes two or three moves together, and the screen shows 20 to 27 frames per second.
+
+Three runs on the same day, while the measurement's review changed where it ends, agreed within 2 ms at the 95th percentile of the move of the view and the drag, and within 6 ms at the median of the pinch. The move of the view on the tablet took 16.8 to 18.5 ms at the 95th percentile.
+
+**Without the slowdown:**
+
+| Device | Gesture | Median | 95th percentile | Largest | Frames above 16 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Tablet | Pinch | 14.5 | 23.7 | 31.5 | 103 of 363 (28 %) |
+| Tablet | Move of the view | 4.2 | 5.3 | 14.4 | 0 |
+| Tablet | Drag | 4.2 | 6.4 | 14.5 | 0 |
+| Phone | Pinch | 14.7 | 22.9 | 38.4 | 113 of 361 (31 %) |
+| Phone | Move of the view | 3.9 | 4.9 | 13.0 | 0 |
+| Phone | Drag | 3.8 | 5.7 | 14.7 | 0 |
+
+**Where the time of a frame went,** on the tablet with the slowdown, medians in milliseconds (the phone's are within 2 ms of them for each phase):
+
+| Gesture | The frame's task | The engine | Style and layout | Paint |
+| --- | ---: | ---: | ---: | ---: |
+| Pinch | 58.9 | 17.6 | 16.6 | 15.4 |
+| Move of the view | 12.6 | 0.0 | 0.0 | 10.4 |
+| Drag | 13.6 | 0.1 (4.7 at the 95th percentile) | 0.0 | 11.6 |
+
+The rest of a frame's task is mostly the commit to the compositor. The tasks between frames add 4 to 5 ms to a pinch's frame at the median and less than 0.5 ms to the others'.
+
+## What the numbers show
+
+- **A pinch** costs four times the budget at the median.
+  - **The engine can set the view twice per frame.** Two fingers report two moves, and the engine handles each on its own. Without the slowdown, a pinch's 120 or 121 frames per run changed the view 160 to 177 times.
+  - **Each finger's move reads the canvas's place** (`getBoundingClientRect`, `packages/diagram/src/dom.ts`, the pinch in `handleMove`). After the first finger's change of the view, that read forces a layout of the whole view: the engine's 18 ms.
+  - **A change of scale makes the browser lay out the view again** (17 ms), where a move of the view does not. Most likely this is the text of the objects' labels, which the browser sets anew at each scale.
+  - **The paint** is a little more than that of a move of the view (15.4 ms against 10.4).
+
+  Without the slowdown a pinch still takes 23 to 24 ms at the 95th percentile.
+- **A move of the view** is at the edge of the budget at the 95th percentile. On the tablet it is above it (18.5 ms, and 16.8 to 18.5 in three runs), on the phone within it (15.8 ms). Its time is the paint: every frame paints the whole view again, at its new place.
+- **A drag** takes 20 to 26 ms at the 95th percentile, and a quarter to a third of its frames are above the budget. Its time is the paint, 11.6 ms at the median, as for a move of the view, although at the model's own size only a few objects are on the screen: each frame paints the whole view again. That paint also comes in the frames in which the object keeps its snapped place, which are most of them. The engine's own work stays small: 4.7 ms at the 95th percentile, in the frames that build a new scene.
+
+## Against the budget
+
+**A gesture within a frame (16 ms) with the CPU slowed down four times** (touch shell plan, section 2.13):
+
+- **The move of the view:** at the edge. Not met on the tablet, 18.5 ms at the 95th percentile (16.8 to 18.5 in three runs); met on the phone, 15.8 ms.
+- **The drag:** not met at the 95th percentile, 25.5 and 20.3 ms. Its median, 13.9 and 12.9 ms, is within the budget.
+- **The pinch:** not met, 63.6 and 62.8 ms at the median.
+
+As #255 asks, a gesture that misses the budget has an issue of its own, unless the user accepts what the measurement shows.
+
+- **The drag and the move of the view:** accepted as measured (the user, 2026-11-30). Their time is the paint of the whole view in every frame; issue #268, which would have taken them up, is closed. The decision is in the index of decisions ([docs/adr/README.md](../adr/README.md)).
+- **The pinch:** issue #267 takes it up, with the causes above.
+
+`measure:touch` reports and does not fail on the budget. It fails only when a gesture did not do what it should: the view did not move or zoom, the object did not move, a drag moved the view, or a run had no frames.
+
+## Running it again
+
+```bash
+pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm measure:touch && MEASURE_CPU_SLOWDOWN=1 MEASURE_LABEL=unthrottled pnpm measure:touch'
+```
+
+Each project writes `test-results/measurements/touch-gestures-<project>[-<label>].json`. It holds, for each gesture, the quantiles, the frames above the budget, the breakdown, and the numbers of each run: its scale, its time, its frames, and its changes of the view or the object. The command runs the touch projects of the tablet and the phone; `docs/testing.md` ("Modern UI's gestures") describes it.

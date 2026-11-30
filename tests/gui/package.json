@@ -10,7 +10,8 @@
     "test:gui:webkit": "playwright test -c playwright.webkit.config.ts",
     "compare:archi": "playwright test -c playwright.compare.config.ts",
     "measure:view": "playwright test -c playwright.measure.config.ts view-open",
-    "measure:drag": "playwright test -c playwright.measure.config.ts drag"
+    "measure:drag": "playwright test -c playwright.measure.config.ts drag",
+    "measure:touch": "playwright test -c playwright.measure.config.ts touch-shell-gestures --project touch-tablet --project touch-phone"
   },
   "devDependencies": {
     "@playwright/test": "~1.63.0",
