@@ -78,10 +78,10 @@ The rest of a frame's task is mostly the commit to the compositor. The tasks bet
 - **The drag:** not met at the 95th percentile, 25.5 and 20.3 ms. Its median, 13.9 and 12.9 ms, is within the budget.
 - **The pinch:** not met, 63.6 and 62.8 ms at the median.
 
-As #255 asks, a gesture that misses the budget has an issue of its own; the user may accept what the measurement shows instead.
+As #255 asks, a gesture that misses the budget has an issue of its own, unless the user accepts what the measurement shows.
 
-- Issue #267 takes up the pinch, with the causes above.
-- Issue #268 takes up the drag and the move of the view, whose time is the paint of the whole view in every frame.
+- **The drag and the move of the view:** accepted as measured (the user, 2026-11-30). Their time is the paint of the whole view in every frame; issue #268, which would have taken them up, is closed. The decision is in the index of decisions ([docs/adr/README.md](../adr/README.md)).
+- **The pinch:** issue #267 takes it up, with the causes above.
 
 `measure:touch` reports and does not fail on the budget. It fails only when a gesture did not do what it should: the view did not move or zoom, the object did not move, a drag moved the view, or a run had no frames.
 
