@@ -680,8 +680,6 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         readonly overflow: string;
         /** The margin that `drawBeyond` made, none when the host had no size. */
         readonly margin: Point;
-        /** The share of the scale that the margin covers when the pinch zooms out. */
-        readonly covers: number;
       }
     | undefined;
   /** The margin of the SVG element beyond the host: the layer's, or none. */
@@ -1496,11 +1494,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       // A larger drawing stays within the diagram's place, over nothing beside it.
       host.style.overflow = 'hidden';
       const margin = drawBeyond(width, height);
-      layer = {
-        overflow,
-        margin,
-        covers: Math.max(width / (width + 2 * margin.x), height / (height + 2 * margin.y)),
-      };
+      layer = { overflow, margin };
       showGrid();
       stage.style.willChange = 'transform';
       stage.style.transformOrigin = '0 0';
@@ -1962,6 +1956,28 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     const given = touchOptions.pinchTransformFrom;
     return given !== undefined && given >= 0 ? given : PINCH_TRANSFORM_FROM;
   };
+  /**
+   * Whether the drawing with its margin covers the whole area under the view that a pinch would
+   * show by the transform: its scale and its move together, as the fingers both spread and move
+   * (#276). The margin is the layer's, or the one it would make.
+   */
+  const covers = (next: Viewport, area: DOMRect) => {
+    const width = Math.round(area.width);
+    const height = Math.round(area.height);
+    const margin = layer?.margin ?? {
+      x: Math.round(width * PINCH_MARGIN),
+      y: Math.round(height * PINCH_MARGIN),
+    };
+    const scale = next.k / viewport.k;
+    const x = next.x - scale * viewport.x;
+    const y = next.y - scale * viewport.y;
+    return (
+      x - scale * margin.x <= 0 &&
+      y - scale * margin.y <= 0 &&
+      x + scale * (width + margin.x) >= width &&
+      y + scale * (height + margin.y) >= height
+    );
+  };
   /** Where a finger on the diagram went. */
   const noteTouch = (event: PointerEvent) => {
     if (event.pointerType === 'touch' && touches.has(event.pointerId)) {
@@ -1994,11 +2010,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         // no wait to start again (#274).
       } else if (
         (shown !== undefined && performance.now() - shownSince >= PINCH_REFRESH_MS) ||
-        next.k / viewport.k < (layer?.covers ?? 1 / (1 + 2 * PINCH_MARGIN))
+        !covers(next, gesture.place)
       ) {
-        // A pinch that goes on catches up, or that zooms out beyond what the drawing's margin
-        // covers (#276): its view is set in this frame, and shown by the transform again from the
-        // next (#274).
+        // A pinch that goes on catches up, and so does one whose view the drawing with its margin
+        // no longer covers, as it zooms out or moves (#276): its view is set in this frame, and
+        // shown by the transform again from the next (#274).
         setViewport(next);
       } else {
         showViewport(next, between, gesture.place);

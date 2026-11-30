@@ -340,7 +340,9 @@ describe('the moves of a pinch (#267)', () => {
     let half = 100;
     for (let elapsed = 0; elapsed < PINCH_REFRESH_MS; elapsed += 50) {
       spread(diagram, half);
-      half += 5;
+      // Two pixels a step: past the rest's limit, within the margin around fingers right of the
+      // host (#276).
+      half += 2;
       set.push(root?.getAttribute('transform'));
       vi.advanceTimersByTime(50);
     }
@@ -355,11 +357,11 @@ describe('the moves of a pinch (#267)', () => {
     expect(stage.style.willChange).toBe('transform');
     // The next frame shows the view by the transform again, from the view that is set.
     vi.advanceTimersByTime(16);
-    spread(diagram, half + 5);
+    spread(diagram, half + 2);
     expect(root?.getAttribute('transform')).toBe(caughtUp);
     expect(stage.style.transform).not.toBe('');
-    fire(diagram, 'pointercancel', 750 - half - 5, 500, 'touch', 1);
-    fire(diagram, 'pointercancel', 750 + half + 5, 500, 'touch', 2);
+    fire(diagram, 'pointercancel', 750 - half - 2, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 750 + half + 2, 500, 'touch', 2);
   });
 
   it('count the catch-up from the first frame shown, not from the view set before a hold', () => {
@@ -399,21 +401,54 @@ describe('the moves of a pinch (#267)', () => {
     fire(diagram, 'pointercancel', 850, 500, 'touch', 2);
   });
 
-  it('set the view at once when a pinch zooms out beyond what the margin covers (#276)', () => {
-    const { diagram, root, stage, before } = pinchStarted();
-    // To half the fingers' distance: the margin of half the host covers it.
-    spread(diagram, 25);
+  it('set the view at once when the drawing with its margin no longer covers it (#276)', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const { diagram } = mount({}, { touch: { pinch: true, pinchTransformFrom: 1 } });
+    const stage = diagram.svg.parentElement;
+    const root = diagram.svg.firstElementChild;
+    // Fingers around the middle of a host of 400 by 300, at (150, 150) and (250, 150).
+    const area = vi
+      .spyOn(diagram.svg, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 400, 300));
+    fire(diagram, 'pointerdown', 150, 150, 'touch', 1);
+    fire(diagram, 'pointerdown', 250, 150, 'touch', 2);
+    area.mockRestore();
+    const before = root?.getAttribute('transform');
+    const fingers = (centre: number, half: number) => {
+      fire(diagram, 'pointermove', centre - half, 150, 'touch', 1);
+      fire(diagram, 'pointermove', centre + half, 150, 'touch', 2);
+      frame();
+    };
+    // To half the fingers' distance, around the middle: the margin of half the host covers it.
+    fingers(200, 25);
     expect(root?.getAttribute('transform')).toBe(before);
-    expect(stage.style.transform).toMatch(/scale\(0\.5\)$/);
-    // Beyond it, to two fifths: the view is set in this frame, and the margin covers from there.
-    spread(diagram, 20);
-    expect(root?.getAttribute('transform')).toBe('translate(450,300) scale(0.4)');
-    expect(stage.style.transform).toBe('');
-    expect(stage.style.willChange).toBe('transform');
-    spread(diagram, 18);
-    expect(Number(/scale\(([^)]+)\)$/.exec(stage.style.transform)?.[1])).toBeCloseTo(0.9, 6);
-    fire(diagram, 'pointercancel', 732, 500, 'touch', 1);
-    fire(diagram, 'pointercancel', 768, 500, 'touch', 2);
+    expect(stage?.style.transform).toMatch(/scale\(0\.5\)$/);
+    // To two fifths: no longer covered, so the view is set in this frame.
+    fingers(200, 20);
+    expect(root?.getAttribute('transform')).toBe('translate(120,90) scale(0.4)');
+    expect(stage?.style.transform).toBe('');
+    fire(diagram, 'pointercancel', 180, 150, 'touch', 1);
+    fire(diagram, 'pointercancel', 220, 150, 'touch', 2);
+    diagram.destroy();
+    mounted = undefined;
+
+    // A zoom out to six tenths that also moves 80 px to the right: its scale alone is covered,
+    // but the drawing's left edge would come into the host, so the view is set.
+    const second = mount({}, { touch: { pinch: true, pinchTransformFrom: 1 } });
+    const secondRoot = second.diagram.svg.firstElementChild;
+    const secondArea = vi
+      .spyOn(second.diagram.svg, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 400, 300));
+    fire(second.diagram, 'pointerdown', 150, 150, 'touch', 1);
+    fire(second.diagram, 'pointerdown', 250, 150, 'touch', 2);
+    secondArea.mockRestore();
+    fire(second.diagram, 'pointermove', 250, 150, 'touch', 1);
+    fire(second.diagram, 'pointermove', 310, 150, 'touch', 2);
+    frame();
+    expect(secondRoot?.getAttribute('transform')).toBe('translate(160,60) scale(0.6)');
+    expect(second.diagram.svg.parentElement?.style.transform).toBe('');
+    fire(second.diagram, 'pointercancel', 250, 150, 'touch', 1);
+    fire(second.diagram, 'pointercancel', 310, 150, 'touch', 2);
   });
 
   it('keep the grid on the drawing while the SVG element reaches beyond the host (#276)', () => {
