@@ -217,7 +217,7 @@ describe('the touch shell', () => {
     const picker = await screen.findByRole('dialog', { name: 'Views' });
     expect(
       await within(picker).findByText(
-        'The first 1 of 6,001 views are shown; type a name to find the others.',
+        'The first 1 of 6,001 views are shown; type a name, or read more at the end.',
       ),
     ).toBeTruthy();
     expect(asked[0]).toBe('views=true&limit=5000');
@@ -226,6 +226,113 @@ describe('the touch shell', () => {
     });
     expect(await within(picker).findByRole('button', { name: 'Far Away View' })).toBeTruthy();
     expect(asked).toContain('text=far&views=true&limit=5000');
+    // The name's search answered all its views: nothing more to read.
+    expect(within(picker).queryByRole('button', { name: /^More views/ })).toBeNull();
+  });
+
+  it('reads the next views at the end of the list until it holds them all (#183)', async () => {
+    const answer = fixtures.searches['views=true'];
+    const [first, other] = answer?.matches ?? [];
+    if (answer === undefined || first === undefined || other === undefined) {
+      throw new Error('No recorded views');
+    }
+    // Three views, one answer each: the one of the first answer, and two after it.
+    const pages = [
+      [first],
+      [{ ...other, id: 'id-second', label: 'Second View' }],
+      [{ ...other, id: 'id-last', label: 'Last View' }],
+    ];
+    const asked: string[] = [];
+    server.use(
+      http.get('*/api/models/:modelId/search', async ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        asked.push(query.toString());
+        const offset = Number(query.get('offset') ?? 0);
+        // The next views take a while, so that the button is seen waiting.
+        if (offset > 0) {
+          await delay(50);
+        }
+        return HttpResponse.json({ ...answer, matches: pages[offset] ?? [], total: 3 });
+      }),
+    );
+    showTouch(`#/models/${MODEL}`);
+    const picker = await screen.findByRole('dialog', { name: 'Views' });
+    expect(
+      await within(picker).findByText(
+        'The first 1 of 3 views are shown; type a name, or read more at the end.',
+      ),
+    ).toBeTruthy();
+    fireEvent.click(within(picker).getByRole('button', { name: 'More views (2)' }));
+    const waiting = await within(picker).findByRole('button', { name: 'Reading more views…' });
+    expect((waiting as HTMLButtonElement).disabled).toBe(true);
+    expect(await within(picker).findByRole('button', { name: 'Second View' })).toBeTruthy();
+    expect(asked).toContain('views=true&limit=5000&offset=1');
+    expect(
+      within(picker).getByText(
+        'The first 2 of 3 views are shown; type a name, or read more at the end.',
+      ),
+    ).toBeTruthy();
+    fireEvent.click(within(picker).getByRole('button', { name: 'More views (1)' }));
+    fireEvent.click(await within(picker).findByRole('button', { name: 'Last View' }));
+    expect(asked).toContain('views=true&limit=5000&offset=2');
+    await waitFor(() => {
+      expect(window.location.hash).toBe(`#/models/${MODEL}/views/id-last`);
+    });
+  });
+
+  it('reads the next views of a name typed, and keeps the list when a read of them fails (#183)', async () => {
+    const answer = fixtures.searches['views=true'];
+    const [first, other] = answer?.matches ?? [];
+    if (answer === undefined || first === undefined || other === undefined) {
+      throw new Error('No recorded views');
+    }
+    const asked: string[] = [];
+    let failing = true;
+    server.use(
+      http.get('*/api/models/:modelId/search', ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        asked.push(query.toString());
+        if (!query.has('text')) {
+          return HttpResponse.json({ ...answer, matches: [first], total: 6001 });
+        }
+        if (query.get('offset') === '1') {
+          if (failing) {
+            failing = false;
+            return HttpResponse.json(
+              { statusCode: 503, code: 'Unavailable', error: 'Unavailable', message: 'Not now' },
+              { status: 503 },
+            );
+          }
+          return HttpResponse.json({
+            ...answer,
+            matches: [{ ...other, id: 'id-map', label: 'Map' }],
+            total: 2,
+          });
+        }
+        return HttpResponse.json({
+          ...answer,
+          matches: [{ ...other, label: 'Capability map 1' }],
+          total: 2,
+        });
+      }),
+    );
+    showTouch(`#/models/${MODEL}`);
+    const picker = await screen.findByRole('dialog', { name: 'Views' });
+    fireEvent.change(within(picker).getByRole('searchbox', { name: 'Search the views' }), {
+      target: { value: 'map' },
+    });
+    expect(await within(picker).findByRole('button', { name: 'Capability map 1' })).toBeTruthy();
+    fireEvent.click(within(picker).getByRole('button', { name: 'More views (1)' }));
+    expect(await within(picker).findByRole('alert')).toBeTruthy();
+    expect(within(picker).getByRole('alert').textContent).toMatch(/^More views could not be read/);
+    // The views read stay, and the button asks again.
+    expect(within(picker).getByRole('button', { name: 'Capability map 1' })).toBeTruthy();
+    fireEvent.click(within(picker).getByRole('button', { name: 'More views (1)' }));
+    expect(await within(picker).findByRole('button', { name: 'Map' })).toBeTruthy();
+    expect(within(picker).queryByRole('alert')).toBeNull();
+    expect(
+      asked.filter((query) => query === 'text=map&views=true&limit=5000&offset=1'),
+    ).toHaveLength(2);
   });
 
   it('opens the chosen view on the stage, with the view in the details sheet', async () => {

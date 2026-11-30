@@ -240,6 +240,63 @@ describe("the touch shell's edits", () => {
     });
   });
 
+  it("reads the next matches of the model's search at the end of them (#183)", async () => {
+    withRole('editor');
+    const answer = fixtures.searches['types=BusinessActor'];
+    const [first, second] = answer?.matches ?? [];
+    if (answer === undefined || first === undefined || second === undefined) {
+      throw new Error('No recorded business actors');
+    }
+    const asked: string[] = [];
+    server.use(
+      http.get('*/api/models/:modelId/search', ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        asked.push(query.toString());
+        // More elements than one answer holds; a name typed finds eleven in two answers: the
+        // first holds only a folder, which the picker leaves out, and the second ten actors,
+        // more than the picker shows at first.
+        if (!query.has('text')) {
+          return HttpResponse.json({ ...answer, matches: [first], total: 6001 });
+        }
+        if (query.get('offset') !== '1') {
+          return HttpResponse.json({
+            ...answer,
+            matches: [{ ...first, id: 'id-far-folder', kind: 'folder', label: 'Far Folder' }],
+            total: 11,
+          });
+        }
+        return HttpResponse.json({
+          ...answer,
+          matches: Array.from({ length: 10 }, (_, index) => ({
+            ...(index % 2 === 0 ? first : second),
+            id: `id-far-${String(index)}`,
+            label: `Far ${String(index)}`,
+          })),
+          total: 11,
+        });
+      }),
+    );
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add to View' });
+    fireEvent.change(within(picker).getByRole('searchbox'), { target: { value: 'far' } });
+    expect(
+      await within(picker).findByText(
+        'The first 1 of 11 elements are shown; type a name, or read more at the end.',
+      ),
+    ).toBeTruthy();
+    // No match of those read is an element, but more can be read: no "No element matches."
+    expect(within(picker).queryByText('No element matches.')).toBeNull();
+    fireEvent.click(within(picker).getByRole('button', { name: 'More matches (10)' }));
+    // All ten, not the first eight behind "Show all".
+    expect(await within(picker).findByRole('button', { name: /^Far 9, / })).toBeTruthy();
+    expect(within(picker).getAllByRole('button', { name: /^Far \d, / })).toHaveLength(10);
+    expect(within(picker).queryByRole('button', { name: /^Show all/ })).toBeNull();
+    expect(asked.some((query) => /^text=far&.*&offset=1$/.test(query))).toBe(true);
+    expect(within(picker).queryByRole('button', { name: /^More matches/ })).toBeNull();
+  });
+
   it('names a new element without what a name cannot hold, and remembers its type', async () => {
     withRole('editor');
     const sent: OperationRequest[] = [];

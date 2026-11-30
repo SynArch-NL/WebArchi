@@ -119,6 +119,7 @@ export function searchCriteria(query: SearchQuery): SearchCriteria {
     regex: query.regex === 'true',
     allFolders: query.allFolders === 'true',
     ...(query.limit === undefined ? {} : { limit: query.limit }),
+    ...(query.offset === undefined ? {} : { offset: query.offset }),
   };
 }
 

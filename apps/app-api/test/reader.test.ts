@@ -659,6 +659,34 @@ describe('the read models over Archisurance', () => {
     expect(limited.folders.map((folder) => folder.id).sort()).toEqual([...shown].sort());
   });
 
+  it('answers the matches after an offset, page by page, each with the folders above them', async () => {
+    const all = await reader.search('m1', { text: 'a' });
+    expect(all.total).toBeGreaterThan(5);
+    const pages = [];
+    for (let offset = 0; offset < all.total; offset += 3) {
+      pages.push(await reader.search('m1', { text: 'a', limit: 3, offset }));
+    }
+    expect(pages.flatMap((page) => page.matches)).toEqual(all.matches);
+    for (const page of pages) {
+      expect(page.total).toBe(all.total);
+      const shown = new Set([
+        ...page.matches.filter((match) => match.kind === 'folder').map((match) => match.id),
+        ...page.matches.flatMap((match) => match.path),
+      ]);
+      // In the order of the tree, as the folders of the whole answer have them.
+      expect(page.folders.map((folder) => folder.id)).toEqual(
+        all.folders.map((folder) => folder.id).filter((id) => shown.has(id)),
+      );
+    }
+    // Past the last match, none, with the count of all of them.
+    const past = await reader.search('m1', { text: 'a', offset: all.total });
+    expect(past).toEqual({ matches: [], total: all.total, folders: [] });
+    // Every folder is answered with allFolders, whatever the page.
+    const every = await reader.search('m1', { text: 'a', allFolders: true });
+    const page = await reader.search('m1', { text: 'a', allFolders: true, limit: 2, offset: 2 });
+    expect(page.folders).toEqual(every.folders);
+  });
+
   it('gives a relationship in the tree the classes of its ends', async () => {
     const { matches } = await reader.search('m1', { types: ['AssignmentRelationship'] });
     expect(matches.length).toBeGreaterThan(0);

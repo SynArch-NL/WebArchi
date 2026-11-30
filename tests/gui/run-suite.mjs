@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 const cli = createRequire(import.meta.url).resolve('@playwright/test/cli');
 const args = process.argv.slice(2);
 const PARALLEL = ['desktop', 'touch-phone', 'touch-tablet', 'touch-pc'];
-const ALONE = ['desktop-alone', 'desktop-alone-tests'];
+const ALONE = ['desktop-alone', 'desktop-alone-tests', 'touch-phone-alone'];
 
 /** Runs Playwright with these arguments in a part of the suite; answers its exit status. */
 function playwright(part, extra) {

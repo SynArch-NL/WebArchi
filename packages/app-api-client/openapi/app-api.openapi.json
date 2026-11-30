@@ -23774,11 +23774,18 @@
             }
           },
           {
-            "description": "At most this many matches, the first in the order of the answer (default 1000).",
+            "description": "At most this many matches, the first in the order of the answer after the offset (default 1000).",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": { "maximum": 5000, "minimum": 1, "type": "integer" }
+          },
+          {
+            "description": "Skip this many matches first, in the order of the answer (default 0): the next page of a search asks for the matches after those it answered, the total counting all of them. A page is of the model as it is when it is read.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": { "maximum": 1000000, "minimum": 0, "type": "integer" }
           },
           {
             "description": "The ID of a stored model, as the import answered it.",
@@ -23869,7 +23876,7 @@
                       "type": "array"
                     },
                     "matches": {
-                      "description": "The nodes that match, at most the limit, in the order of the filtered model tree: each folder's contents in Archi's order, depth first.",
+                      "description": "The nodes that match, at most the limit after the offset, in the order of the filtered model tree: each folder's contents in Archi's order, depth first.",
                       "items": {
                         "properties": {
                           "folderType": {
@@ -23943,7 +23950,7 @@
                       "type": "array"
                     },
                     "total": {
-                      "description": "How many nodes match in all; more than the matches when the limit cut them off.",
+                      "description": "How many nodes match in all; more than the offset and the matches together when the limit cut them off.",
                       "minimum": 0,
                       "type": "integer"
                     }

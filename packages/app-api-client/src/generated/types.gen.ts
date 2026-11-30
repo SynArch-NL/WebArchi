@@ -14406,9 +14406,13 @@ export type GetApiModelsByModelIdSearchData = {
      */
     allFolders?: 'true' | 'false';
     /**
-     * At most this many matches, the first in the order of the answer (default 1000).
+     * At most this many matches, the first in the order of the answer after the offset (default 1000).
      */
     limit?: number;
+    /**
+     * Skip this many matches first, in the order of the answer (default 0): the next page of a search asks for the matches after those it answered, the total counting all of them. A page is of the model as it is when it is read.
+     */
+    offset?: number;
   };
   url: '/api/models/{modelId}/search';
 };
@@ -14570,7 +14574,7 @@ export type GetApiModelsByModelIdSearchResponses = {
       viewpoint?: string;
     }>;
     /**
-     * The nodes that match, at most the limit, in the order of the filtered model tree: each folder's contents in Archi's order, depth first.
+     * The nodes that match, at most the limit after the offset, in the order of the filtered model tree: each folder's contents in Archi's order, depth first.
      */
     matches: Array<{
       /**
@@ -14631,7 +14635,7 @@ export type GetApiModelsByModelIdSearchResponses = {
       viewpoint?: string;
     }>;
     /**
-     * How many nodes match in all; more than the matches when the limit cut them off.
+     * How many nodes match in all; more than the offset and the matches together when the limit cut them off.
      */
     total: number;
   };

@@ -844,7 +844,37 @@ export async function readSmoke({
         'the regular expression found other nodes',
       );
       assert(same(ids(regex.json.folders), ids(folderOrder)), 'not every folder was answered');
-      return `${actual.length} matches in ${calls} calls, ${regex.json.matches.length} by regular expression`;
+
+      // Page by page (#183): the matches after an offset, each page with the folders above its
+      // own matches, together the matches of one answer, and none past the last.
+      const size = Math.max(1, Math.ceil(json.total / 4));
+      const pages = [];
+      for (let offset = 0; offset < json.total; offset += size) {
+        pages.push(
+          (await read(`/api/models/${id}/search?text=a&limit=${size}&offset=${offset}`)).json,
+        );
+      }
+      assert(
+        same(ids(pages.flatMap((page) => page.matches)), ids(json.matches)),
+        'the pages hold other matches than the whole answer',
+      );
+      for (const page of pages) {
+        assert(page.total === json.total, `a page counted ${page.total}, not ${json.total}`);
+        const above = new Set([
+          ...ids(page.matches.filter((match) => match.kind === 'folder')),
+          ...page.matches.flatMap((match) => match.path),
+        ]);
+        assert(
+          same(ids(page.folders), ids(folderOrder.filter((node) => above.has(node.id)))),
+          'the folders of a page differ',
+        );
+      }
+      const past = await read(`/api/models/${id}/search?text=a&offset=${json.total}`);
+      assert(
+        past.json.matches.length === 0 && past.json.total === json.total,
+        'a page past the last match answered matches',
+      );
+      return `${actual.length} matches in ${calls} calls, in ${pages.length} pages, ${regex.json.matches.length} by regular expression`;
     });
 
     await step(`the find of ${label} answers its matches in the order of the tree`, async () => {

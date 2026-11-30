@@ -33,6 +33,7 @@ import {
 } from '@webarchi/app-api-client';
 import {
   CancelledError,
+  infiniteQueryOptions,
   queryOptions,
   useMutation,
   useQuery,
@@ -80,14 +81,22 @@ export async function uncancelled<T>(read: () => Promise<T>): Promise<T> {
  * A read under way began before the write and answers the state before it; TanStack Query hands
  * that answer to every read of the same query meanwhile and keeps it as fresh, so a folder of the
  * model tree read again after an edit could show the model as it was before. Such a read is
- * cancelled and started again, and whoever waits for it gets the answer after the write.
+ * cancelled and started again, and whoever waits for it gets the answer after the write. A read
+ * of the next page of pages, such as a picker's next matches (#183), is started again after the
+ * pages read again, so that it is not lost.
  */
 export function readAgain(client: QueryClient, filters: QueryFilters): Promise<void> {
   const restarted = new Set<Query>();
   for (const query of client.getQueryCache().findAll({ ...filters, fetchStatus: 'fetching' })) {
     restarted.add(query);
+    const more = query.state.fetchMeta?.fetchMore;
     void query.cancel({ silent: true });
-    query.fetch().catch(() => undefined);
+    query
+      .fetch()
+      .then(() =>
+        more === undefined ? undefined : query.fetch(undefined, { meta: { fetchMore: more } }),
+      )
+      .catch(() => undefined);
   }
   return client.invalidateQueries({
     ...filters,
@@ -241,6 +250,34 @@ export const searchQuery = (modelId: string, query: string) =>
           signal,
         }),
       ),
+  });
+
+/**
+ * The pages of a search of the model tree (#183): the first answer of the query, and on request
+ * the matches after those answered, as far as the search counts them. The key lies under the
+ * search's own, so that what changes the search reads the pages again: as many as were read, each
+ * after the matches of the page read again before it.
+ */
+export const searchPagesQuery = (modelId: string, query: string) =>
+  infiniteQueryOptions({
+    queryKey: [...queryKeys.search(modelId, query), 'pages'] as const,
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      expectData(
+        getApiModelsByModelIdSearch({
+          client: api,
+          path: { modelId },
+          query: {},
+          // The first page is the search itself, so that its address is the same.
+          querySerializer: () => (pageParam === 0 ? query : `${query}&offset=${String(pageParam)}`),
+          signal,
+        }),
+      ),
+    getNextPageParam: (last, _pages, offset) => {
+      const next = offset + last.matches.length;
+      // A page without matches ends the pages, also when the model shrank under them.
+      return last.matches.length === 0 || next >= last.total ? undefined : next;
+    },
   });
 
 /** The keys of the user properties in a model, to filter the search on. */
