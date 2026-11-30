@@ -244,10 +244,14 @@ describe('the touch shell', () => {
     ];
     const asked: string[] = [];
     server.use(
-      http.get('*/api/models/:modelId/search', ({ request }) => {
+      http.get('*/api/models/:modelId/search', async ({ request }) => {
         const query = new URL(request.url).searchParams;
         asked.push(query.toString());
         const offset = Number(query.get('offset') ?? 0);
+        // The next views take a while, so that the button is seen waiting.
+        if (offset > 0) {
+          await delay(50);
+        }
         return HttpResponse.json({ ...answer, matches: pages[offset] ?? [], total: 3 });
       }),
     );
@@ -259,6 +263,8 @@ describe('the touch shell', () => {
       ),
     ).toBeTruthy();
     fireEvent.click(within(picker).getByRole('button', { name: 'More views (2)' }));
+    const waiting = await within(picker).findByRole('button', { name: 'Reading more views…' });
+    expect((waiting as HTMLButtonElement).disabled).toBe(true);
     expect(await within(picker).findByRole('button', { name: 'Second View' })).toBeTruthy();
     expect(asked).toContain('views=true&limit=5000&offset=1');
     expect(

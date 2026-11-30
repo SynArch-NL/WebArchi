@@ -254,13 +254,14 @@ function PickerContent({
     ? RELATIONSHIP_TYPES
     : (LAYERS.find((each) => each.id === layer)?.types ?? ELEMENT_TYPES);
   const base = useMemo(() => (views ? VIEW_BASE : { types: [...types] }), [types, views]);
-  const { search, shown, limited, more, next, readingMore, moreFailed, wanted } = useModelSearch(
-    modelId,
-    base,
-    views ? VIEW_KINDS : relations ? RELATIONSHIP_KINDS : ELEMENT_KINDS,
-    text,
-    open,
-  );
+  const { search, shown, limited, more, next, readingMore, busy, moreFailed, wanted } =
+    useModelSearch(
+      modelId,
+      base,
+      views ? VIEW_KINDS : relations ? RELATIONSHIP_KINDS : ELEMENT_KINDS,
+      text,
+      open,
+    );
   const typed = text.trim();
   // The recent types are read once per opening.
   const [recent] = useState(recentTypes);
@@ -320,7 +321,10 @@ function PickerContent({
             },
           ]),
       ...(matches.length === 0
-        ? [{ kind: 'note' as const, key: 'n:none', text: t('touch.add.none') }]
+        ? // While more can be read, the note above says so instead.
+          more === undefined
+          ? [{ kind: 'note' as const, key: 'n:none', text: t('touch.add.none') }]
+          : []
         : matches
             .slice(0, limit)
             .map((match): Row => ({ kind: 'existing', key: `e:${match.id}`, match }))),
@@ -355,8 +359,12 @@ function PickerContent({
               text: readingMore
                 ? t('touch.add.readingMore')
                 : t('touch.add.more', { number: next.toLocaleString('en') }),
-              open: more,
-              busy: readingMore,
+              // The next matches join those shown, all of them, as they are ranked together.
+              open: () => {
+                setAllMatches(true);
+                more();
+              },
+              busy,
             },
           ]),
     ];

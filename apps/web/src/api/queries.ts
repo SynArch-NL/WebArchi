@@ -81,14 +81,22 @@ export async function uncancelled<T>(read: () => Promise<T>): Promise<T> {
  * A read under way began before the write and answers the state before it; TanStack Query hands
  * that answer to every read of the same query meanwhile and keeps it as fresh, so a folder of the
  * model tree read again after an edit could show the model as it was before. Such a read is
- * cancelled and started again, and whoever waits for it gets the answer after the write.
+ * cancelled and started again, and whoever waits for it gets the answer after the write. A read
+ * of the next page of pages, such as a picker's next matches (#183), is started again after the
+ * pages read again, so that it is not lost.
  */
 export function readAgain(client: QueryClient, filters: QueryFilters): Promise<void> {
   const restarted = new Set<Query>();
   for (const query of client.getQueryCache().findAll({ ...filters, fetchStatus: 'fetching' })) {
     restarted.add(query);
+    const more = query.state.fetchMeta?.fetchMore;
     void query.cancel({ silent: true });
-    query.fetch().catch(() => undefined);
+    query
+      .fetch()
+      .then(() =>
+        more === undefined ? undefined : query.fetch(undefined, { meta: { fetchMore: more } }),
+      )
+      .catch(() => undefined);
   }
   return client.invalidateQueries({
     ...filters,

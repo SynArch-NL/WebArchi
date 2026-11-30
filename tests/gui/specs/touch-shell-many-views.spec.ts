@@ -5,7 +5,9 @@
 //   others, and the last view of the one name opens;
 // - "map" typed, which every view's name holds, asks the app-api, which answers 5,000 of 5,002;
 //   "More views" reads the last two, and "Map" opens.
-// The search reads a page the same way in every project, so the tablet and the PC leave it out.
+// The search reads a page the same way in every project, so it runs on the phone alone, and after
+// the parallel flows (`touch-phone-alone` in `playwright.config.ts`), as its import of 5,002 views
+// and their reads would load the stack under them.
 
 import { expect, test } from '@playwright/test';
 
@@ -54,8 +56,7 @@ test.afterEach(async ({ request }) => {
 test('reaches every view of a model with more views than one answer holds (#183)', async ({
   page,
   request,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== 'touch-phone', 'The pages are read alike in every project.');
+}) => {
   // The import of 5,002 views and their reads take longer than a flow of Archisurance.
   test.setTimeout(240_000);
   const imported = await request.post('/api/models/import?fileName=many-views.archimate', {

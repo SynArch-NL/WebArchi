@@ -20,7 +20,9 @@
 // late:
 // - those that hold the reads of a view to time the screen, and the tests of other files that time
 //   a read so, tagged `@alone`;
-// - the live updates, which show another user's changes within 2 s.
+// - the live updates, which show another user's changes within 2 s;
+// - the touch shell's view picker past one answer of the search (#183), on the phone alone, whose
+//   import of 5,002 views and their reads would load the stack under the others' flows.
 // The specs that write users, passwords, and grants run in parallel: the app-api lets those writes
 // wait for each other (#234).
 // `pnpm test:gui` runs the two parts in turn (`run-suite.mjs`), the second also when the first
@@ -35,6 +37,8 @@ const executablePath = process.env.WEBARCHI_CHROMIUM;
 const TOUCH_SHELL = /touch-shell[^/\\]*\.spec\.ts$/;
 /** The classic shell's specs that run alone, after the parallel ones; a path of any system. */
 const ALONE = /[\\/](quick-edits|redraw|live-updates)\.spec\.ts$/;
+/** The touch shell's spec that runs alone, on the phone, after the parallel ones. */
+const TOUCH_ALONE = /[\\/]touch-shell-many-views\.spec\.ts$/;
 /** The devices of the touch shell's projects. */
 const TOUCH_DEVICES = {
   'touch-phone': devices['Pixel 7'],
@@ -101,6 +105,7 @@ export default defineConfig({
     ...Object.entries(TOUCH_DEVICES).map(([name, device]) => ({
       name,
       testMatch: TOUCH_SHELL,
+      testIgnore: TOUCH_ALONE,
       use: device,
     })),
     // Alone: the second part of the suite, which `run-suite.mjs` runs with one worker.
@@ -110,6 +115,12 @@ export default defineConfig({
       name: 'desktop-alone-tests',
       testIgnore: [TOUCH_SHELL, ALONE],
       grep: /@alone/,
+      workers: 1,
+    },
+    {
+      name: 'touch-phone-alone',
+      testMatch: TOUCH_ALONE,
+      use: TOUCH_DEVICES['touch-phone'],
       workers: 1,
     },
   ],

@@ -4,8 +4,8 @@
 // edit (iteration 10, workset 6). A read under way when the model is written is started again, so
 // that no read keeps the state before the write (iteration 10, workset 12).
 
-import { CancelledError, QueryClient } from '@tanstack/react-query';
-import { describe, expect, it } from 'vitest';
+import { CancelledError, InfiniteQueryObserver, QueryClient } from '@tanstack/react-query';
+import { describe, expect, it, vi } from 'vitest';
 
 import { READ_KINDS } from '@webarchi/editing';
 
@@ -114,6 +114,35 @@ describe('reading again after a write', () => {
     const second = uncancelled(() => client.query(reading(model)));
     await expect(refetch).resolves.toBe('after');
     await expect(second).resolves.toBe('after');
+    client.clear();
+  });
+
+  it('reads a next page under way again after the pages it follows (#183)', async () => {
+    const client = new QueryClient();
+    const model = { state: 'before' };
+    const key = ['models', 'm', 'search', 'q', 'pages'];
+    const options = {
+      queryKey: key,
+      initialPageParam: 0,
+      queryFn: async ({ pageParam }: { pageParam: number }) => {
+        const state = model.state;
+        await pause(10);
+        return `${state} ${String(pageParam)}`;
+      },
+      getNextPageParam: (_last: string, pages: readonly string[]) =>
+        pages.length < 3 ? pages.length : undefined,
+    };
+    await client.infiniteQuery(options);
+    const observer = new InfiniteQueryObserver(client, options);
+    const more = observer.fetchNextPage();
+    await pause(5);
+    model.state = 'after';
+    void readAgain(client, { queryKey: ['models', 'm'] });
+    await more;
+    // The page read again, and then the next one, both after the edit.
+    await vi.waitFor(() => {
+      expect(client.getQueryData<{ pages: string[] }>(key)?.pages).toEqual(['after 0', 'after 1']);
+    });
     client.clear();
   });
 

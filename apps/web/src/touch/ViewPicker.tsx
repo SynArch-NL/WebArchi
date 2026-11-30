@@ -54,7 +54,7 @@ export function ViewPicker({
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
-  const { search, all, shown, limited, more, next, readingMore, moreFailed, wanted } =
+  const { search, all, shown, limited, more, next, readingMore, busy, moreFailed, wanted } =
     useModelSearch(modelId, VIEWS, VIEW_KINDS, text, open);
   const views = useMemo<readonly ViewItem[]>(
     () => all.map((match) => ({ id: match.id, label: match.label, type: match.type })),
@@ -166,7 +166,10 @@ export function ViewPicker({
                         </p>
                       )}
                       {shown.length === 0 ? (
-                        <p className={cls('muted')}>{t('touch.views.none')}</p>
+                        // While more can be read, the note above says so instead.
+                        more === undefined ? (
+                          <p className={cls('muted')}>{t('touch.views.none')}</p>
+                        ) : null
                       ) : (
                         <ul className={cls('rows')} aria-label={t('touch.views.all')}>
                           {shown.map(row)}
@@ -182,7 +185,7 @@ export function ViewPicker({
                           <button
                             type="button"
                             className={cls('action', 'segmentAside')}
-                            disabled={readingMore}
+                            disabled={busy}
                             onClick={more}
                           >
                             {readingMore

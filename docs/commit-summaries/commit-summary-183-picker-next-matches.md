@@ -60,6 +60,6 @@ No Archi source is involved: Archi's model tree holds every node, and the touch 
 
 ## Known limitations
 
-- The view picker lists its rows without a virtual list, as before. A model of tens of thousands of views shows that many rows once they are all read; the add picker's list is virtual.
+- The view picker lists its rows without a virtual list, as before. A model of tens of thousands of views shows that many rows once they are all read; the add picker's list is virtual ([#280](https://github.com/SynArch-NL/WebArchi/issues/280)).
 - A page is of the model as it is when it is read. Between two reads, a view added or deleted before the offset can shift a match out of the next page until the event stream reads the pages again; a match shifted into it is kept once.
 - The classic shell's tree search keeps its limit, as the issue leaves it out: its tree reaches every view.

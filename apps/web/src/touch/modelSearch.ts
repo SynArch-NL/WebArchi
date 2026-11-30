@@ -44,6 +44,11 @@ export interface ModelSearch {
   readonly next: number;
   /** Whether the next matches are being read. */
   readonly readingMore: boolean;
+  /**
+   * Whether the search is being read, its next matches or its pages again after an edit, so that
+   * `more` waits: a read of the next matches would cancel the pages read again.
+   */
+  readonly busy: boolean;
   /** Why the last read of the next matches failed, until it is asked again. */
   readonly moreFailed: Error | undefined;
   /** The text typed, trimmed and folded as the app-api folds it; empty without one. */
@@ -115,13 +120,14 @@ export function useModelSearch(
     limited,
     more: search.hasNextPage
       ? () => {
-          if (!search.isFetchingNextPage) {
-            void search.fetchNextPage();
+          if (!search.isFetching) {
+            void search.fetchNextPage({ cancelRefetch: false });
           }
         }
       : undefined,
     next: search.hasNextPage ? Math.min(MOST_MATCHES, total - read) : 0,
     readingMore: search.isFetchingNextPage,
+    busy: search.isFetching,
     moreFailed: search.isFetchNextPageError ? search.error : undefined,
     wanted,
   };
