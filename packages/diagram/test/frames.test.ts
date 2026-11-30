@@ -4,7 +4,8 @@
 // handled once per frame, the last one before a release (E1); no new scene for the same snapped
 // place, with the container under the pointer worked out for every move (E2); and the handles of
 // the selection kept while their object moves (E5). A pinch shows its view once per frame by a
-// transform of the drawing, and sets it when the fingers rest or lift (#267).
+// transform of the drawing, and sets it when the fingers rest or lift (#267), in a view of
+// `PINCH_TRANSFORM_FROM` objects or more; a smaller view is set in every frame (#271).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +22,7 @@ import {
   LONG_PRESS_MS,
   MOVES_MEASURE,
   PINCH_SETTLE_MS,
+  PINCH_TRANSFORM_FROM,
   UPDATE_MEASURE,
   mountDiagram,
   type ConnectionDrawn,
@@ -171,10 +173,21 @@ const boundsOf = (diagram: Diagram, id: string) =>
   diagram.scene().objects.find((object) => object.id === id)?.bounds;
 
 describe('the moves of a pinch (#267)', () => {
-  /** Two fingers pressed at (700, 500) and (800, 500), with what the view does from then on. */
-  const pinchStarted = (hostOverflow = '') => {
+  /**
+   * Two fingers pressed at (700, 500) and (800, 500), with what the view does from then on. The
+   * test's view has four objects; a pinch shows its view by the transform from one object on here,
+   * as it does from `PINCH_TRANSFORM_FROM` on (#271).
+   */
+  const pinchStarted = (hostOverflow = '', pinchTransformFrom: number | 'default' = 1) => {
     const viewports: Viewport[] = [];
-    const { diagram } = mount({}, { touch: { pinch: true }, viewports });
+    const { diagram } = mount(
+      {},
+      {
+        touch:
+          pinchTransformFrom === 'default' ? { pinch: true } : { pinch: true, pinchTransformFrom },
+        viewports,
+      },
+    );
     const stage = diagram.svg.parentElement;
     const host = stage?.parentElement;
     if (!stage || !host) {
@@ -196,6 +209,26 @@ describe('the moves of a pinch (#267)', () => {
   };
   /** Twice as far apart, centred at (750, 500), where the model point (750, 500) stays. */
   const twice = { x: 750 - 750 * 2, y: 500 - 500 * 2, k: 2 };
+
+  it('set the view in every frame in a view below PINCH_TRANSFORM_FROM objects (#271)', () => {
+    const { diagram, viewports, root, stage, host } = pinchStarted('', 'default');
+    expect(diagram.scene().objects.length).toBeLessThan(PINCH_TRANSFORM_FROM);
+    const place = vi.spyOn(diagram.svg, 'getBoundingClientRect');
+    spread(diagram, 100);
+    // Set at once, once per frame for both fingers, as sharp as the drawing: no transform, no
+    // layer, and no read of the diagram's place.
+    expect(viewports).toEqual([twice]);
+    expect(root?.getAttribute('transform')).toBe('translate(-750,-500) scale(2)');
+    expect(stage.style.transform).toBe('');
+    expect(stage.style.willChange).toBe('');
+    expect(host.style.overflow).toBe('');
+    expect(place).not.toHaveBeenCalled();
+    spread(diagram, 50);
+    expect(viewports).toEqual([twice, { x: 0, y: 0, k: 1 }]);
+    fire(diagram, 'pointerup', 700, 500, 'touch', 1);
+    expect(viewports).toEqual([twice, { x: 0, y: 0, k: 1 }]);
+    fire(diagram, 'pointerup', 800, 500, 'touch', 2);
+  });
 
   it('show the view once per frame, from both fingers, by a transform of the drawing', () => {
     const { diagram, viewports, root, stage, host, before } = pinchStarted();

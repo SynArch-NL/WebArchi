@@ -90,7 +90,7 @@ As #255 asks, a gesture that misses the budget has an issue of its own, unless t
 Issue #267 changed the engine's pinch, on 2026-11-30, with the user's choice of the way:
 
 - **One change per frame.** The engine takes both fingers' moves of a frame together and changes the view once from them. It no longer reads the diagram's place in the frame: it keeps the place of the pinch's start.
-- **A transform of the drawing until the view is set.** While the fingers move, the engine shows the view by a CSS transform of its own element around the SVG element.
+- **A transform of the drawing until the view is set.** While the fingers move, the engine shows the view by a CSS transform of its own element around the SVG element. Since #271 it does so only in a view of 110 objects or more (below).
   - That element is a layer of its own meanwhile (`will-change: transform`), which the browser moves and scales as painted, without laying the drawing out again or painting it.
   - The engine sets the view once the fingers rest for 200 ms (`PINCH_SETTLE_MS`), or when the pinch ends; the fingers rest while the point between them moves by a pixel at most and the scale by a hundredth (`PINCH_REST`). Only then is the drawing laid out again, once, and the layer stays until the pinch ends.
   - The same transform of the SVG element itself would lay the drawing out again in every frame. A page of 500 labelled objects took 27 to 29 ms per frame for it with the CPU slowed down four times, against about 1 ms for the element around it.
@@ -113,6 +113,33 @@ The same measurement, on the same day, with WebArchi at the branch of #267 and H
 The move of the view and the drag are as before: 16.5 and 23.6 ms at the 95th percentile on the tablet, 16.5 and 22.7 ms on the phone.
 
 **Against the budget:** the pinch is within a frame at the 95th percentile with the CPU slowed down four times, on both devices.
+
+## The threshold of the pinch's transform (#271)
+
+The transform's cost, slightly blurred labels while zooming in and an empty margin while zooming out until the view is set, came with every pinch after #267, also in views that stayed within a frame when the view was set in every frame. The user chose to keep it to the views where it buys a frame (2026-11-30).
+
+Since #271 the engine shows a pinch's view by the transform only in a view of `PINCH_TRANSFORM_FROM` objects or more, 110 (`packages/diagram/src/touch.ts`). A smaller view is set in every frame, sharp and without a margin. It keeps #267's one change per frame from both fingers, and no read of the diagram's place.
+
+**The number is measured.** The pinch ran with the view set in every frame, the engine's threshold set above every size, on generated views of 4 to 20 groups (`MEASURE_GROUPS`), with the CPU slowed down four times. The 95th percentile per frame, in milliseconds, with the runs separated by commas:
+
+| Objects | 100 | 125 | 150 | 200 | 250 | 300 | 500 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tablet | 15.2, 15.6 | 18.6, 16.9 | 19.8 | 24.6 | 32.4 | 35.5 | 64.5 |
+| Phone | 15.6, 14.6 | 16.9, 16.8 | 18.5 | 24.8 | 31.4 | 35.7 | 62.7 |
+
+With 100 objects a pinch stays within the frame's 16 ms, with 125 it does not; between them, the 95th percentile reaches 16 ms near 110.
+
+**With the threshold,** the same day, a pinch with the CPU slowed down four times, tablet and phone:
+
+| Objects | The view | Median | 95th percentile | Frames above 16 ms |
+| --- | --- | ---: | ---: | ---: |
+| 100 | set in every frame | 11.0 / 11.1 | 15.0 / 15.2 | 11 and 13 of about 366 |
+| 125 | shown by the transform | 2.8 / 2.9 | 4.2 / 4.0 | 3 and 3 |
+| 500 | shown by the transform | 6.9 / 8.1 | 9.9 / 10.7 | 9 and 9 |
+
+Without the slowdown, a pinch on 100 objects takes 4.1 and 3.7 ms at the 95th percentile.
+
+**What it rests on.** The views are generated: 24 business processes per group, each with its label, and about 30 connections per group. A real view with more text or more connections per object costs more per object; one with less costs less. The threshold is measured on a slowed-down desktop browser, not on a device.
 
 ## Running it again
 
