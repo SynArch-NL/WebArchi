@@ -198,6 +198,9 @@ describe('the moves of a pinch (#267)', () => {
       throw new Error('no element around the SVG element');
     }
     host.style.overflow = hostOverflow;
+    // happy-dom lays nothing out: the host of 400 by 300 that a browser would give (#276).
+    Object.defineProperty(host, 'clientWidth', { configurable: true, get: () => 400 });
+    Object.defineProperty(host, 'clientHeight', { configurable: true, get: () => 300 });
     fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
     fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
     frame();
@@ -254,6 +257,13 @@ describe('the moves of a pinch (#267)', () => {
     expect(stage.style.transformOrigin).toBe('0 0');
     expect(stage.style.willChange).toBe('transform');
     expect(host.style.overflow).toBe('hidden');
+    // The SVG element reaches half the host beyond it on each side, its viewBox keeping the
+    // drawing in place, for a pinch that zooms out (#276).
+    expect(diagram.svg.getAttribute('viewBox')).toBe('-200 -150 800 600');
+    expect(diagram.svg.style.left).toBe('-200px');
+    expect(diagram.svg.style.top).toBe('-150px');
+    expect(diagram.svg.style.width).toBe('800px');
+    expect(diagram.svg.style.height).toBe('600px');
     expect(place).not.toHaveBeenCalled();
     // The next frame takes the next moves, again once.
     spread(diagram, 50);
@@ -269,15 +279,17 @@ describe('the moves of a pinch (#267)', () => {
     expect(stage.style.transformOrigin).toBe('');
     expect(stage.style.willChange).toBe('');
     expect(host.style.overflow).toBe('');
+    expect(diagram.svg.getAttribute('viewBox')).toBeNull();
     fire(diagram, 'pointerup', 850, 500, 'touch', 2);
   });
 
   it('find the model point under a finger from the view that the pinch shows', () => {
     const { diagram } = pinchStarted();
     spread(diagram, 100);
-    // As the browser gives it: the SVG element where the transform takes it, twice its size.
+    // As the browser gives it: the SVG element, half the host beyond it on each side (#276), where
+    // the transform takes it, twice its size.
     vi.spyOn(diagram.svg, 'getBoundingClientRect').mockReturnValue(
-      new DOMRect(-750, -500, 2 * 1000, 2 * 800),
+      new DOMRect(-750 - 2 * 200, -500 - 2 * 150, 2 * 800, 2 * 600),
     );
     expect(diagram.pointAt({ x: 750, y: 500 })).toEqual({ x: 750, y: 500 });
     expect(diagram.pointAt({ x: 850, y: 600 })).toEqual({ x: 800, y: 550 });
@@ -297,8 +309,9 @@ describe('the moves of a pinch (#267)', () => {
     vi.advanceTimersByTime(1);
     expect(root?.getAttribute('transform')).not.toBe(before);
     expect(stage.style.transform).toBe('');
-    // The layer stays while the pinch lasts.
+    // The layer stays while the pinch lasts, and the drawing beyond the box with it.
     expect(stage.style.willChange).toBe('transform');
+    expect(diagram.svg.getAttribute('viewBox')).toBe('-200 -150 800 600');
     // The pinch goes on from the view that is set: three times the fingers' first distance.
     spread(diagram, 150);
     expect(diagram.viewport().k).toBeCloseTo(3);
@@ -384,10 +397,10 @@ describe('the moves of a pinch (#267)', () => {
   it('set the shown view before the host zooms from it, or a wheel does', () => {
     const { diagram, root, stage, host } = pinchStarted();
     spread(diagram, 100);
-    // happy-dom's area has no size: its centre is the top left, the model point (375, 250) of the
-    // view that the pinch shows, about which the view takes the new scale.
+    // The host of 400 by 300: its centre is the model point (475, 325) of the view that the pinch
+    // shows, about which the view takes the new scale.
     diagram.zoomTo(1.5);
-    expect(diagram.viewport()).toEqual({ x: -375 * 1.5, y: -250 * 1.5, k: 1.5 });
+    expect(diagram.viewport()).toEqual({ x: 200 - 475 * 1.5, y: 150 - 325 * 1.5, k: 1.5 });
     expect(stage.style.transform).toBe('');
     spread(diagram, 100);
     expect(stage.style.transform).not.toBe('');
@@ -408,16 +421,19 @@ describe('the moves of a pinch (#267)', () => {
     expect(first.stage.style.transform).toBe('');
     expect(first.stage.style.willChange).toBe('');
     expect(first.host.style.overflow).toBe('auto');
+    expect(first.diagram.svg.getAttribute('viewBox')).toBeNull();
     first.diagram.destroy();
     mounted = undefined;
 
     const second = pinchStarted();
     spread(second.diagram, 100);
+    expect(second.diagram.svg.getAttribute('viewBox')).toBe('-200 -150 800 600');
     second.diagram.setMode('select');
     expect(second.root?.getAttribute('transform')).toBe('translate(-750,-500) scale(2)');
     expect(second.stage.style.transform).toBe('');
     expect(second.stage.style.willChange).toBe('');
     expect(second.host.style.overflow).toBe('');
+    expect(second.diagram.svg.getAttribute('viewBox')).toBeNull();
   });
 
   it('take a number of objects that is no number of 0 or more as none (#271)', () => {
@@ -442,6 +458,7 @@ describe('the moves of a pinch (#267)', () => {
     const first = pinchStarted('auto');
     spread(first.diagram, 100);
     first.diagram.setTouch({});
+    expect(first.diagram.svg.getAttribute('viewBox')).toBeNull();
     expect(first.diagram.viewport()).toEqual(twice);
     expect(first.root?.getAttribute('transform')).toBe('translate(-750,-500) scale(2)');
     expect(first.stage.style.transform).toBe('');
@@ -452,9 +469,11 @@ describe('the moves of a pinch (#267)', () => {
 
     const second = pinchStarted('scroll');
     spread(second.diagram, 100);
+    expect(second.diagram.svg.getAttribute('viewBox')).toBe('-200 -150 800 600');
     second.diagram.destroy();
     mounted = undefined;
     expect(second.host.style.overflow).toBe('scroll');
+    expect(second.diagram.svg.getAttribute('viewBox')).toBeNull();
     expect(second.host.children).toHaveLength(0);
     // No wait is left to set a view on the diagram that went.
     expect(vi.getTimerCount()).toBe(0);

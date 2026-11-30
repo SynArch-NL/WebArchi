@@ -668,9 +668,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   /**
    * The layer of `stage` while a pinch lasts, from its first shown view to its end, with the
    * host's own overflow to give back: a rest or a catch-up within the pinch sets the view and keeps
-   * the layer (#274).
+   * the layer (#274). Meanwhile the SVG element reaches `margin` beyond the host on each side, half
+   * the host, so that a pinch that zooms out shows the drawing there instead of an empty margin;
+   * its `viewBox` keeps the drawing where it was (#276).
    */
-  let layer: { readonly overflow: string } | undefined;
+  let layer: { readonly overflow: string; readonly margin: Point } | undefined;
   /**
    * When the drawing began to show a pinch's view by the transform, since the view was last set:
    * from then on, `PINCH_REFRESH_MS` later, the pinch catches up (#274).
@@ -702,6 +704,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       stage.style.transformOrigin = '';
       host.style.overflow = layer.overflow;
       layer = undefined;
+      drawWithin();
     }
   };
   /** Whether fingers of a pinch are still down: they start nothing until all are lifted. */
@@ -832,9 +835,43 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       'linear-gradient(to right, #d0d0d0 1px, transparent 1px), ' +
       'linear-gradient(to bottom, #d0d0d0 1px, transparent 1px)';
     svg.style.backgroundSize = `${String(size)}px ${String(size)}px`;
-    svg.style.backgroundPosition = `${String(viewport.x)}px ${String(viewport.y)}px`;
+    // The SVG element's own box, which reaches the layer's margin beyond the host during a pinch.
+    const margin = layer?.margin ?? { x: 0, y: 0 };
+    svg.style.backgroundPosition = `${String(viewport.x + margin.x)}px ${String(viewport.y + margin.y)}px`;
     svg.setAttribute('data-grid', String(gridSettings.size));
   };
+  /**
+   * The SVG element reaches `margin` beyond the host on each side, with a `viewBox` that keeps the
+   * drawing where it was, so that a pinch that zooms out shows the drawing there (#276). A box
+   * that is drawn whole and clipped, unlike an overflow left visible, gives the browser a fixed
+   * area to keep, rather than one it paints again as the view moves.
+   */
+  function drawBeyond(margin: Point, width: number, height: number) {
+    if (width <= 0 || height <= 0) {
+      return;
+    }
+    const outer = { width: width + 2 * margin.x, height: height + 2 * margin.y };
+    svg.style.position = 'relative';
+    svg.style.left = `${String(-margin.x)}px`;
+    svg.style.top = `${String(-margin.y)}px`;
+    svg.style.width = `${String(outer.width)}px`;
+    svg.style.height = `${String(outer.height)}px`;
+    svg.setAttribute(
+      'viewBox',
+      `${String(-margin.x)} ${String(-margin.y)} ${String(outer.width)} ${String(outer.height)}`,
+    );
+    showGrid();
+  }
+  /** The SVG element within the host again, as without a pinch. */
+  function drawWithin() {
+    svg.style.position = '';
+    svg.style.left = '';
+    svg.style.top = '';
+    svg.style.width = '';
+    svg.style.height = '';
+    svg.removeAttribute('viewBox');
+    showGrid();
+  }
 
   /** The selection: a border with handles at the corners and sides of an object, as GEF draws
    * it, and a handle at each point of a connection; the primary selection has dark handles, the
@@ -1236,7 +1273,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   const localOf = (client: Point): Point => {
     const { x, y } = offsetIn(client, svg.getBoundingClientRect());
     const scale = shown === undefined ? 1 : shown.k / viewport.k;
-    return { x: x / scale, y: y / scale };
+    // During a pinch the SVG element reaches the layer's margin beyond the host (#276).
+    const margin = layer?.margin ?? { x: 0, y: 0 };
+    return { x: x / scale - margin.x, y: y / scale - margin.y };
   };
   const modelPoint = (client: Point): Point => toModel(viewport, localOf(client));
   /** Whether a pointer is a finger or a pen, which the touch gestures are for. */
@@ -1436,9 +1475,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     shown = next;
     const scale = next.k / viewport.k;
     if (layer === undefined) {
-      layer = { overflow: host.style.overflow };
+      const width = host.clientWidth;
+      const height = host.clientHeight;
+      layer = {
+        overflow: host.style.overflow,
+        margin: { x: Math.round(width / 2), y: Math.round(height / 2) },
+      };
       // A larger drawing stays within the diagram's place, over nothing beside it.
       host.style.overflow = 'hidden';
+      drawBeyond(layer.margin, width, height);
       stage.style.willChange = 'transform';
       stage.style.transformOrigin = '0 0';
     }
