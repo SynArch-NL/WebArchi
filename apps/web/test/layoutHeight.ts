@@ -13,6 +13,10 @@ import { afterAll, beforeAll } from 'vitest';
 /** The height of a row of the touch shell's virtual lists on a phone. */
 const TOUCH_ROW = 48;
 
+/** Whether an element has a class of a CSS module by its local name (`_name_hash` in the tests). */
+const hasClass = (element: HTMLElement, name: string) =>
+  [...element.classList].some((each) => each === name || each.startsWith(`_${name}_`));
+
 const descriptorOf = (property: string) =>
   Object.getOwnPropertyDescriptor(HTMLElement.prototype, property) ??
   Object.getOwnPropertyDescriptor(Element.prototype, property);
@@ -26,16 +30,13 @@ export function useLayoutHeight(height: number): void {
     Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
       configurable: true,
       get(this: HTMLElement): number {
-        return this.className.includes('virtualRow') ? TOUCH_ROW : height;
+        return hasClass(this, 'virtualRow') ? TOUCH_ROW : height;
       },
     });
     Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
       configurable: true,
       get(this: HTMLElement): number {
-        if (
-          this.querySelector(':scope > [role="tree"]') !== null ||
-          this.className.includes('pickerBody')
-        ) {
+        if (this.querySelector(':scope > [role="tree"]') !== null || hasClass(this, 'pickerBody')) {
           return height;
         }
         return (inherited?.get?.call(this) as number | undefined) ?? 0;
