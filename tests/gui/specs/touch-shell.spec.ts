@@ -2,7 +2,8 @@
 // touch: a model and a view opened from the picker, the view moved by a finger and pinched by two,
 // an element selected by a tap and read in the details sheet; a browser that remembers no shell
 // starting in it, named Modern UI (#179); a pinch on a view of 110 objects or more, shown by a
-// transform of the drawing until the fingers rest and lift (#267, #271); and, on the PC, the switch
+// transform of the drawing until the fingers rest and lift, with the drawing beyond the screen
+// (#267, #271, #276); and, on the PC, the switch
 // between the shells that keeps the view, its selection, and the command stack of the open model.
 
 import { expect, test, type Page } from '@playwright/test';
@@ -141,6 +142,7 @@ test.describe('a pinch on a view of 110 objects or more (#267, #271)', () => {
     });
     const style = (locator: typeof stage, name: 'transform' | 'willChange' | 'overflow') =>
       locator.evaluate((element, key) => (element as HTMLElement).style[key], name);
+    const canvas = viewCanvas(page, VIEW_OF_500);
     const box = await boxOf(viewCanvas(page, VIEW_OF_500));
     const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     const fingers = (half: number) => [
@@ -164,11 +166,33 @@ test.describe('a pinch on a view of 110 objects or more (#267, #271)', () => {
     await expect.poll(() => style(stage, 'transform')).toBe('');
     expect(await style(stage, 'willChange')).toBe('transform');
     expect(await style(host, 'overflow')).toBe('hidden');
+    // The SVG element reaches half the host beyond it on each side, with a viewBox that keeps the
+    // drawing in place, for a pinch that zooms out (#276).
+    const drawn = await canvas.evaluate((element) => {
+      const svg = element as SVGSVGElement;
+      return {
+        viewBox: svg.getAttribute('viewBox'),
+        own: [svg.style.left, svg.style.top, svg.style.width, svg.style.height].map((value) =>
+          Number.parseFloat(value),
+        ),
+        host: [
+          svg.parentElement?.parentElement?.clientWidth ?? 0,
+          svg.parentElement?.parentElement?.clientHeight ?? 0,
+        ],
+      };
+    });
+    const [left, top, width, height] = drawn.own;
+    // The viewBox starts where the element begins, and spans it.
+    expect(drawn.viewBox).toBe([left, top, width, height].join(' '));
+    // Half the host on each side, within a pixel of the host's size.
+    expect(Math.abs((width ?? 0) - 2 * (drawn.host[0] ?? 0))).toBeLessThanOrEqual(2);
+    expect(Math.abs((height ?? 0) - 2 * (drawn.host[1] ?? 0))).toBeLessThanOrEqual(2);
     // The fingers lift: the element and the host are as they were, at twice the scale.
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await cdp.detach();
     await expect.poll(() => style(stage, 'willChange')).toBe('');
     expect(await style(host, 'overflow')).toBe('');
+    expect(await canvas.getAttribute('viewBox')).toBeNull();
     const scaleOf = (transform: string) => Number(/scale\(([^)]+)\)/.exec(transform)?.[1] ?? '1');
     expect(scaleOf((await root.getAttribute('transform')) ?? '')).toBeCloseTo(
       scaleOf(before) * 2,

@@ -164,6 +164,29 @@ Without the slowdown, a pinch on the view of 500 objects takes 1.9 ms at the med
 
 Whether the drawing that catches up along the way feels better than the one that catches up at the rest is the user's to judge on a tablet.
 
+## Drawing beyond the screen during a pinch (#276)
+
+Until #276, a pinch that zoomed out showed an empty margin until the view was set: the part of the drawing outside the screen was not drawn. The user chose to draw beyond the screen (2026-11-30). Since #276, while a pinch's layer lasts, the SVG element reaches half the host beyond it on each side. Its `viewBox` keeps the drawing where it was, and the host clips it. A pinch that zooms out to half the scale thus shows the drawing up to the screen's edges. A screenshot in the middle of such a pinch, in the tablet's project, showed the drawing in the margin left, right, and below the screen's own part, with only the last strip beyond half a screen white.
+
+**A first way was measured and dropped:** the SVG element's `overflow: visible`. Chromium then painted the drawing again in every frame of a pinch on the view of 500 objects, with the CPU slowed down four times:
+
+- 17.9 and 11.5 ms per frame at the median, and 65.0 and 64.2 ms at the 95th percentile;
+- about half the frames above 16 ms;
+- the drawing drawn only near the screen.
+
+The margin, a box that is drawn whole and clipped, gives the browser a fixed area to keep instead.
+
+**With the margin,** measured as above with the CPU slowed down four times, tablet and phone:
+
+| Objects | Views set per run | Median | 95th percentile | Frames above 16 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 500 | 6 | 6.4 / 6.8 | 51.3 / 55.0 | 24 and 24 of 333 (7 %) |
+| 125 | 5 to 6 | 2.8 / 2.7 | 13.8 / 14.6 | 18 and 17 of 364 (5 %) |
+
+Without the slowdown, the pinch on the view of 500 objects takes 2.0 and 1.9 ms at the median and 12.9 and 11.4 ms at the 95th percentile. These are the numbers of #274, within the spread of a run.
+
+The margin covers a pinch that zooms out to half the scale. A pinch that zooms out beyond it sets the view at once in that frame, as the catch-up of #274 does, so that no empty margin shows (`PINCH_MARGIN`, `packages/diagram/src/touch.ts`).
+
 ## Running it again
 
 ```bash
