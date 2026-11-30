@@ -286,7 +286,6 @@ describe('the moves of a pinch (#267)', () => {
   });
 
   it('set the view once the fingers rest, keep the layer, and go on from it', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { diagram, root, stage, before } = pinchStarted();
     spread(diagram, 100);
     // A finger's jitter, and a frame of it, is no change: the wait goes on.
@@ -343,6 +342,43 @@ describe('the moves of a pinch (#267)', () => {
     expect(stage.style.transform).not.toBe('');
     fire(diagram, 'pointercancel', 750 - half - 5, 500, 'touch', 1);
     fire(diagram, 'pointercancel', 750 + half + 5, 500, 'touch', 2);
+  });
+
+  it('count the catch-up from the first frame shown, not from the view set before a hold', () => {
+    const { diagram, root, stage } = pinchStarted();
+    spread(diagram, 100);
+    // The fingers rest: the view is set.
+    vi.advanceTimersByTime(PINCH_SETTLE_MS);
+    const rested = root?.getAttribute('transform');
+    expect(stage.style.transform).toBe('');
+    // Held still for longer than PINCH_REFRESH_MS, the fingers move on: the first frame shows the
+    // view by the transform, and does not lay the drawing out at once.
+    vi.advanceTimersByTime(PINCH_REFRESH_MS * 2);
+    spread(diagram, 130);
+    expect(root?.getAttribute('transform')).toBe(rested);
+    expect(stage.style.transform).not.toBe('');
+    fire(diagram, 'pointercancel', 620, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 880, 500, 'touch', 2);
+  });
+
+  it('show nothing and set nothing again for the jitter of fingers at rest (#274)', () => {
+    const { diagram, viewports, root, stage } = pinchStarted();
+    spread(diagram, 100);
+    vi.advanceTimersByTime(PINCH_SETTLE_MS);
+    const rested = root?.getAttribute('transform');
+    const heard = viewports.length;
+    // Half a second of a finger's jitter of a third of a pixel, a frame every 50 ms.
+    for (let jitter = 0; jitter < 10; jitter++) {
+      fire(diagram, 'pointermove', 650 + (jitter % 2) * 0.3, 500, 'touch', 1);
+      frame();
+      vi.advanceTimersByTime(50);
+    }
+    expect(root?.getAttribute('transform')).toBe(rested);
+    expect(stage.style.transform).toBe('');
+    expect(viewports).toHaveLength(heard);
+    expect(vi.getTimerCount()).toBe(0);
+    fire(diagram, 'pointercancel', 650, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 850, 500, 'touch', 2);
   });
 
   it('set the shown view before the host zooms from it, or a wheel does', () => {
@@ -403,7 +439,6 @@ describe('the moves of a pinch (#267)', () => {
   });
 
   it('end with the host as it was when the touch options drop the pinch or the diagram goes', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const first = pinchStarted('auto');
     spread(first.diagram, 100);
     first.diagram.setTouch({});
