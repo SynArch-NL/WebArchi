@@ -7,7 +7,7 @@ The user's decision of 2026-11-30 on the measurement of Modern UI's gestures (pu
 ## Changes
 
 - `docs/adr/README.md`: a row in the table of other decisions, with the numbers of the three runs. With the CPU slowed down four times:
-  - a drag takes 13 to 14 ms per frame at the median, and 20 to 26 ms at the 95th percentile;
+  - a drag takes 12.8 to 14.1 ms per frame at the median, and 20 to 26 ms at the 95th percentile;
   - a move of the view takes 15.5 to 18.5 ms at the 95th percentile.
 
   Both lose their time to the paint of the whole view in every frame, and neither is changed for it.
