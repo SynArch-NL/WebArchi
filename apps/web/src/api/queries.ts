@@ -33,6 +33,7 @@ import {
 } from '@webarchi/app-api-client';
 import {
   CancelledError,
+  infiniteQueryOptions,
   queryOptions,
   useMutation,
   useQuery,
@@ -241,6 +242,34 @@ export const searchQuery = (modelId: string, query: string) =>
           signal,
         }),
       ),
+  });
+
+/**
+ * The pages of a search of the model tree (#183): the first answer of the query, and on request
+ * the matches after those answered, as far as the search counts them. The key lies under the
+ * search's own, so that what changes the search reads the pages again: as many as were read, each
+ * after the matches of the page read again before it.
+ */
+export const searchPagesQuery = (modelId: string, query: string) =>
+  infiniteQueryOptions({
+    queryKey: [...queryKeys.search(modelId, query), 'pages'] as const,
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      expectData(
+        getApiModelsByModelIdSearch({
+          client: api,
+          path: { modelId },
+          query: {},
+          // The first page is the search itself, so that its address is the same.
+          querySerializer: () => (pageParam === 0 ? query : `${query}&offset=${String(pageParam)}`),
+          signal,
+        }),
+      ),
+    getNextPageParam: (last, _pages, offset) => {
+      const next = offset + last.matches.length;
+      // A page without matches ends the pages, also when the model shrank under them.
+      return last.matches.length === 0 || next >= last.total ? undefined : next;
+    },
   });
 
 /** The keys of the user properties in a model, to filter the search on. */

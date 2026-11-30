@@ -1,9 +1,9 @@
 // The view picker of the touch shell (touch-shell-plan §2.2): the views of the model, found by the
 // search of the model tree with only views (the `search` route), as many as the route answers at
 // most, with a field that finds them by name as one types, and the views opened last in this
-// browser first. When the model has more views than that, the list says so, and the field asks
-// the app-api for the views with the name typed, as many again at most: a view is found by a name
-// that narrows the views before it to that many. A way past them is #183. `New View` creates a view
+// browser first. When the model has more views than that, the list says so, the field asks the
+// app-api for the views with the name typed, as many again at most, and a button at the end of
+// the list reads the next views of either, as many again each time (#183). `New View` creates a view
 // (`NewView.tsx`), and a view's `⋯` shows its sheet, which renames, duplicates, deletes, and edits
 // its properties (`ObjectSheet.tsx`, #174). On a phone it covers the screen; on a wide screen it
 // is a panel.
@@ -54,13 +54,8 @@ export function ViewPicker({
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
-  const { search, all, shown, limited, wanted } = useModelSearch(
-    modelId,
-    VIEWS,
-    VIEW_KINDS,
-    text,
-    open,
-  );
+  const { search, all, shown, limited, more, next, readingMore, moreFailed, wanted } =
+    useModelSearch(modelId, VIEWS, VIEW_KINDS, text, open);
   const views = useMemo<readonly ViewItem[]>(
     () => all.map((match) => ({ id: match.id, label: match.label, type: match.type })),
     [all],
@@ -146,7 +141,7 @@ export function ViewPicker({
                   <p role="status" className={cls('muted')}>
                     {t('touch.views.loading')}
                   </p>
-                ) : search.isError ? (
+                ) : search.isError && moreFailed === undefined ? (
                   <p role="alert" className={cls('error')}>
                     {t('touch.views.failed', { message: search.error.message })}
                   </p>
@@ -176,6 +171,25 @@ export function ViewPicker({
                         <ul className={cls('rows')} aria-label={t('touch.views.all')}>
                           {shown.map(row)}
                         </ul>
+                      )}
+                      {moreFailed === undefined ? null : (
+                        <p role="alert" className={cls('error')}>
+                          {t('touch.views.moreFailed', { message: moreFailed.message })}
+                        </p>
+                      )}
+                      {more === undefined ? null : (
+                        <div className={cls('objectActions')}>
+                          <button
+                            type="button"
+                            className={cls('action', 'segmentAside')}
+                            disabled={readingMore}
+                            onClick={more}
+                          >
+                            {readingMore
+                              ? t('touch.views.readingMore')
+                              : t('touch.views.more', { number: next.toLocaleString('en') })}
+                          </button>
+                        </div>
                       )}
                     </section>
                   </>

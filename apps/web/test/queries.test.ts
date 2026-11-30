@@ -14,6 +14,7 @@ import {
   queryKeys,
   readAgain,
   readKindOf,
+  searchPagesQuery,
   uncancelled,
   viewOfKey,
   viewQuery,
@@ -201,6 +202,10 @@ describe('the kind of a read, for what an edit can have changed', () => {
         expect(READ_KINDS).toContain(kind);
       }
     }
+  });
+
+  it("gives the pages of a search the search's kind, so that an edit reads them again (#183)", () => {
+    expect(readKindOf(searchPagesQuery('m', 'q').queryKey)).toBe('search');
   });
 
   it('names the grants, and any other key under the model as other, so that nothing stays stale', () => {

@@ -18,7 +18,8 @@
 // - From `New Element` of the search over the model (#173), it finds or creates an element without
 //   a view: choosing one of the model shows its sheet, and a new one is created in its folder.
 // With an empty field, "New" comes first; with a text, the matches in the model do, with a few
-// types to create below them and the rest a tap away. The lists are virtual, so that a model of
+// types to create below them and the rest a tap away. Beyond the matches of one answer of the
+// search, a row at their end reads the next ones (#183). The lists are virtual, so that a model of
 // thousands of elements scrolls on a phone. On a phone the picker covers the screen; on a wide
 // screen it is a panel at the point where it was opened.
 
@@ -103,6 +104,8 @@ type Row =
       readonly key: string;
       readonly text: string;
       readonly open: () => void;
+      /** Whether what it opens is being read, so that it waits. */
+      readonly busy?: boolean;
     };
 
 /** The picker of `⊕`: the targets that the rules allow from its source. */
@@ -251,7 +254,7 @@ function PickerContent({
     ? RELATIONSHIP_TYPES
     : (LAYERS.find((each) => each.id === layer)?.types ?? ELEMENT_TYPES);
   const base = useMemo(() => (views ? VIEW_BASE : { types: [...types] }), [types, views]);
-  const { search, shown, limited, wanted } = useModelSearch(
+  const { search, shown, limited, more, next, readingMore, moreFailed, wanted } = useModelSearch(
     modelId,
     base,
     views ? VIEW_KINDS : relations ? RELATIONSHIP_KINDS : ELEMENT_KINDS,
@@ -291,7 +294,7 @@ function PickerContent({
     if (search.isPending) {
       return [heading, { kind: 'note', key: 'n:loading', text: t('touch.add.loading') }];
     }
-    if (search.isError) {
+    if (search.isError && moreFailed === undefined) {
       return [
         heading,
         {
@@ -333,6 +336,29 @@ function PickerContent({
             },
           ]
         : []),
+      // The next matches of the search, once those read are all shown (#183).
+      ...(moreFailed === undefined || matches.length > limit
+        ? []
+        : [
+            {
+              kind: 'note' as const,
+              key: 'n:moreFailed',
+              text: t('touch.add.moreFailed', { message: moreFailed.message }),
+            },
+          ]),
+      ...(more === undefined || matches.length > limit
+        ? []
+        : [
+            {
+              kind: 'more' as const,
+              key: 'm:next',
+              text: readingMore
+                ? t('touch.add.readingMore')
+                : t('touch.add.more', { number: next.toLocaleString('en') }),
+              open: more,
+              busy: readingMore,
+            },
+          ]),
     ];
   };
   const newRows = (): Row[] => {
@@ -421,7 +447,12 @@ function PickerContent({
         return <p className={cls('muted', 'pickerNote')}>{row.text}</p>;
       case 'more':
         return (
-          <button type="button" className={cls('row', 'moreRow')} onClick={row.open}>
+          <button
+            type="button"
+            className={cls('row', 'moreRow')}
+            disabled={row.busy === true}
+            onClick={row.open}
+          >
             <span className={cls('rowText')}>{row.text}</span>
             <span aria-hidden="true">⌄</span>
           </button>

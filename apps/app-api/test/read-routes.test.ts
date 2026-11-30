@@ -178,6 +178,22 @@ describe('the read routes', () => {
     }
   });
 
+  it('answers the matches after an offset, and refuses an offset that is no count', async () => {
+    const all = (await get('/api/models/m1/search?text=a')).response.json<SearchResponse>();
+    const next = await get('/api/models/m1/search?text=a&limit=2&offset=2');
+    expect(next.response.statusCode).toBe(200);
+    const body = next.response.json<SearchResponse>();
+    expect(body.matches).toEqual(all.matches.slice(2, 4));
+    expect(body.total).toBe(all.total);
+    for (const offset of ['-1', '1000001', '1.5', 'two']) {
+      const refused = await get(`/api/models/m1/search?text=a&offset=${offset}`);
+      expect(refused.response.json(), offset).toMatchObject({
+        statusCode: 400,
+        code: 'InvalidRequest',
+      });
+    }
+  });
+
   it('searches with a regular expression and every folder, and refuses an invalid one', async () => {
     const regex = await get('/api/models/m1/search?text=%5Ecust.*er%24&regex=true&allFolders=true');
     expect(regex.response.statusCode).toBe(200);

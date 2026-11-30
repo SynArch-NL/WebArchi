@@ -178,6 +178,8 @@ export interface SearchCriteria {
   readonly allFolders?: boolean;
   /** At most this many matches (default `DEFAULT_SEARCH_LIMIT`). */
   readonly limit?: number;
+  /** The matches skipped before those answered, in the order of the answer (default 0). */
+  readonly offset?: number;
 }
 
 /** What a conditional read asks of its route (performance plan F9, #77). */
@@ -2271,9 +2273,11 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           const order = treeOrder(nodes, folderOf);
 
           const ordered = order.filter((iri) => matchedIris.has(iri));
-          // At most the limit, the first in this order. The folders of the tree that shows them:
-          // those above the matches answered and those among them, or every folder.
-          const answered = ordered.slice(0, criteria.limit ?? DEFAULT_SEARCH_LIMIT);
+          // At most the limit, the first in this order after the offset. The folders of the tree
+          // that shows them: those above the matches answered and those among them, or every
+          // folder.
+          const offset = criteria.offset ?? 0;
+          const answered = ordered.slice(offset, offset + (criteria.limit ?? DEFAULT_SEARCH_LIMIT));
           const shown = new Set([...answered, ...answered.flatMap((iri) => pathOf(iri))]);
           const withPath = (iri: string) => ({
             ...nodeOf(iri).node,

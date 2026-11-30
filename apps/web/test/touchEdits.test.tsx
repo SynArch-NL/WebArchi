@@ -240,6 +240,47 @@ describe("the touch shell's edits", () => {
     });
   });
 
+  it("reads the next matches of the model's search at the end of them (#183)", async () => {
+    withRole('editor');
+    const answer = fixtures.searches['types=BusinessActor'];
+    const [first, second] = answer?.matches ?? [];
+    if (answer === undefined || first === undefined || second === undefined) {
+      throw new Error('No recorded business actors');
+    }
+    const asked: string[] = [];
+    server.use(
+      http.get('*/api/models/:modelId/search', ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        asked.push(query.toString());
+        // More elements than one answer holds; a name typed finds two, one answer each.
+        if (!query.has('text')) {
+          return HttpResponse.json({ ...answer, matches: [first], total: 6001 });
+        }
+        const match = query.get('offset') === '1' ? second : first;
+        return HttpResponse.json({
+          ...answer,
+          matches: [{ ...match, label: query.get('offset') === '1' ? 'Far Two' : 'Far One' }],
+          total: 2,
+        });
+      }),
+    );
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add to View' });
+    fireEvent.change(within(picker).getByRole('searchbox'), { target: { value: 'far' } });
+    expect(await within(picker).findByRole('button', { name: /^Far One, / })).toBeTruthy();
+    expect(
+      within(picker).getByText(
+        'The first 1 of 2 elements are shown; type a name, or read more at the end.',
+      ),
+    ).toBeTruthy();
+    fireEvent.click(within(picker).getByRole('button', { name: 'More matches (1)' }));
+    expect(await within(picker).findByRole('button', { name: /^Far Two, / })).toBeTruthy();
+    expect(asked.some((query) => /^text=far&.*&offset=1$/.test(query))).toBe(true);
+    expect(within(picker).queryByRole('button', { name: /^More matches/ })).toBeNull();
+  });
+
   it('names a new element without what a name cannot hold, and remembers its type', async () => {
     withRole('editor');
     const sent: OperationRequest[] = [];
