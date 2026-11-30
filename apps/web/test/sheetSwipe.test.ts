@@ -1,5 +1,5 @@
 // The details sheet's swipe on a phone (#226): what is a swipe, the finger's speed at its release,
-// and where the sheet settles.
+// and where the sheet settles among its heights, folded, expanded, and full (#229).
 
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
@@ -12,9 +12,9 @@ import {
   expandedHeight,
   FLICK_SPEED,
   FOLDED_HEIGHT,
+  heightsOf,
   isSwipe,
-  openHeightOf,
-  settlesOpen,
+  settles,
   speedOf,
   SWIPE_SLOP,
 } from '../src/touch/sheetSwipe.ts';
@@ -52,37 +52,79 @@ describe("the details sheet's swipe", () => {
     ).toBe(0);
   });
 
-  it('settles on the nearer height, unless a flick decides', () => {
-    const expanded = 460;
-    const middle = (FOLDED_HEIGHT + expanded) / 2;
-    expect(settlesOpen(middle + 1, expanded, 0)).toBe(true);
-    expect(settlesOpen(middle - 1, expanded, 0)).toBe(false);
-    // A flick up from just above folded expands; one down from just below expanded folds.
-    expect(settlesOpen(FOLDED_HEIGHT + 10, expanded, -FLICK_SPEED)).toBe(true);
-    expect(settlesOpen(expanded - 10, expanded, FLICK_SPEED)).toBe(false);
-    // Slower than a flick, the nearer height decides.
-    expect(settlesOpen(FOLDED_HEIGHT + 10, expanded, -FLICK_SPEED / 2)).toBe(false);
+  it('settles on the nearest height, unless a flick decides', () => {
+    const heights = { folded: FOLDED_HEIGHT, expanded: 460, full: 780 };
+    const lower = (FOLDED_HEIGHT + 460) / 2;
+    const upper = (460 + 780) / 2;
+    expect(settles(lower + 1, heights, 0)).toBe('expanded');
+    expect(settles(lower - 1, heights, 0)).toBe('folded');
+    expect(settles(upper + 1, heights, 0)).toBe('full');
+    expect(settles(upper - 1, heights, 0)).toBe('expanded');
+    // A flick goes to the next height above or below the one the finger dragged the sheet to: up
+    // from just above folded expands, as #226 did, and up from just above expanded fills (#229).
+    expect(settles(FOLDED_HEIGHT + 10, heights, -FLICK_SPEED)).toBe('expanded');
+    expect(settles(460 + 10, heights, -FLICK_SPEED)).toBe('full');
+    // Down from just below full goes back to expanded, and from just below expanded folds.
+    expect(settles(780 - 10, heights, FLICK_SPEED)).toBe('expanded');
+    expect(settles(460 - 10, heights, FLICK_SPEED)).toBe('folded');
+    // Beyond the last height, a flick stays there.
+    expect(settles(780, heights, -FLICK_SPEED)).toBe('full');
+    expect(settles(FOLDED_HEIGHT, heights, FLICK_SPEED)).toBe('folded');
+    // Slower than a flick, the nearest height decides.
+    expect(settles(FOLDED_HEIGHT + 10, heights, -FLICK_SPEED / 2)).toBe('folded');
   });
 
-  it('compares with the height the sheet had, or reached, as expanded', () => {
+  it('compares with the height the sheet had, or reached', () => {
     // Expanded with a short body: its own height, so that a short swipe keeps it expanded.
-    const open = openHeightOf({
-      startedOpen: true,
+    const shortBody = heightsOf({
+      began: 'expanded',
       from: 200,
       rendered: 200,
       dragged: 300,
       expanded: 468,
+      full: 780,
     });
-    expect(open).toBe(200);
-    expect(settlesOpen(200, open, 0)).toBe(true);
+    expect(shortBody.expanded).toBe(200);
+    // Full is the container's, whatever the body (#229).
+    expect(shortBody.full).toBe(780);
+    // Dragged to 300, nearer expanded: it stays expanded.
+    expect(settles(300, shortBody, 0)).toBe('expanded');
+    // Dragged on to 600, beyond the body, nearer full: it fills the screen.
+    expect(settles(600, shortBody, 0)).toBe('full');
     // From folded, a short body stops the sheet below the height dragged to: that is its expanded.
     expect(
-      openHeightOf({ startedOpen: false, from: 56, rendered: 180, dragged: 260, expanded: 468 }),
+      heightsOf({
+        began: 'folded',
+        from: 56,
+        rendered: 180,
+        dragged: 260,
+        expanded: 468,
+        full: 780,
+      }).expanded,
     ).toBe(180);
-    // A body taller than the most follows the finger: the most is the expanded height.
+    // A body taller than the most follows the finger: the most is the expanded height, and the
+    // container's the full one.
     expect(
-      openHeightOf({ startedOpen: false, from: 56, rendered: 260, dragged: 260, expanded: 468 }),
-    ).toBe(468);
+      heightsOf({
+        began: 'folded',
+        from: 56,
+        rendered: 260,
+        dragged: 260,
+        expanded: 468,
+        full: 780,
+      }),
+    ).toEqual({ folded: FOLDED_HEIGHT, expanded: 468, full: 780 });
+    // From full, its own height.
+    expect(
+      heightsOf({
+        began: 'full',
+        from: 780,
+        rendered: 600,
+        dragged: 600,
+        expanded: 468,
+        full: 780,
+      }),
+    ).toEqual({ folded: FOLDED_HEIGHT, expanded: 468, full: 780 });
   });
 
   it("holds the heights of the sheet's styles", () => {
@@ -94,5 +136,8 @@ describe("the details sheet's swipe", () => {
     expect(rule('sheetOpen')).toBe(
       `min(${String(EXPANDED_SHARE * 100)}%, ${String(EXPANDED_MOST)}px)`,
     );
+    // The full sheet: its container, the screen under the bar, whatever its body (#229).
+    expect(rule('sheetFull')).toBe('100%');
+    expect(/\.sheetFull \{[^}]*\bheight: ([^;]+);/.exec(css)?.[1]).toBe('100%');
   });
 });
