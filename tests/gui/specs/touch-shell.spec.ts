@@ -168,14 +168,25 @@ test.describe('a pinch on a view of 110 objects or more (#267, #271)', () => {
     expect(await style(host, 'overflow')).toBe('hidden');
     // The SVG element reaches half the host beyond it on each side, with a viewBox that keeps the
     // drawing in place, for a pinch that zooms out (#276).
-    const [width, height] = await host.evaluate((element) => [
-      element.clientWidth,
-      element.clientHeight,
-    ]);
-    const [marginX, marginY] = [Math.round(width / 2), Math.round(height / 2)];
-    expect(await canvas.getAttribute('viewBox')).toBe(
-      [-marginX, -marginY, width + 2 * marginX, height + 2 * marginY].join(' '),
-    );
+    const drawn = await canvas.evaluate((element) => {
+      const svg = element as SVGSVGElement;
+      return {
+        viewBox: svg.getAttribute('viewBox'),
+        own: [svg.style.left, svg.style.top, svg.style.width, svg.style.height].map((value) =>
+          Number.parseFloat(value),
+        ),
+        host: [
+          svg.parentElement?.parentElement?.clientWidth ?? 0,
+          svg.parentElement?.parentElement?.clientHeight ?? 0,
+        ],
+      };
+    });
+    const [left, top, width, height] = drawn.own;
+    // The viewBox starts where the element begins, and spans it.
+    expect(drawn.viewBox).toBe([left, top, width, height].join(' '));
+    // Half the host on each side, within a pixel of the host's size.
+    expect(Math.abs((width ?? 0) - 2 * (drawn.host[0] ?? 0))).toBeLessThanOrEqual(2);
+    expect(Math.abs((height ?? 0) - 2 * (drawn.host[1] ?? 0))).toBeLessThanOrEqual(2);
     // The fingers lift: the element and the host are as they were, at twice the scale.
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await cdp.detach();

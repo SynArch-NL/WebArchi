@@ -140,6 +140,7 @@ import {
   beyond,
   connectHandlePosition,
   isDoubleTap,
+  PINCH_MARGIN,
   PINCH_REFRESH_MS,
   PINCH_SETTLE_MS,
   PINCH_TRANSFORM_FROM,
@@ -427,6 +428,8 @@ interface Slopped {
  * timeline, which the measurement of a drag reads (`pnpm measure:drag`); the last one is kept.
  */
 export const MOVES_MEASURE = 'webarchi:moves';
+/** No margin of the SVG element beyond the host. */
+const NO_MARGIN: Point = { x: 0, y: 0 };
 /**
  * The name of the engine's update when it takes a scene into use in the browser's performance
  * timeline (performance plan D6): the drawing of what changed, its feedback, and its selection, with
@@ -672,7 +675,17 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * the host, so that a pinch that zooms out shows the drawing there instead of an empty margin;
    * its `viewBox` keeps the drawing where it was (#276).
    */
-  let layer: { readonly overflow: string; readonly margin: Point } | undefined;
+  let layer:
+    | {
+        readonly overflow: string;
+        /** The margin that `drawBeyond` made, none when the host had no size. */
+        readonly margin: Point;
+        /** The share of the scale that the margin covers when the pinch zooms out. */
+        readonly covers: number;
+      }
+    | undefined;
+  /** The margin of the SVG element beyond the host: the layer's, or none. */
+  const marginNow = (): Point => layer?.margin ?? NO_MARGIN;
   /**
    * When the drawing began to show a pinch's view by the transform, since the view was last set:
    * from then on, `PINCH_REFRESH_MS` later, the pinch catches up (#274).
@@ -836,7 +849,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       'linear-gradient(to bottom, #d0d0d0 1px, transparent 1px)';
     svg.style.backgroundSize = `${String(size)}px ${String(size)}px`;
     // The SVG element's own box, which reaches the layer's margin beyond the host during a pinch.
-    const margin = layer?.margin ?? { x: 0, y: 0 };
+    const margin = marginNow();
     svg.style.backgroundPosition = `${String(viewport.x + margin.x)}px ${String(viewport.y + margin.y)}px`;
     svg.setAttribute('data-grid', String(gridSettings.size));
   };
@@ -846,10 +859,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * that is drawn whole and clipped, unlike an overflow left visible, gives the browser a fixed
    * area to keep, rather than one it paints again as the view moves.
    */
-  function drawBeyond(margin: Point, width: number, height: number) {
+  function drawBeyond(width: number, height: number): Point {
     if (width <= 0 || height <= 0) {
-      return;
+      return NO_MARGIN;
     }
+    const margin = { x: Math.round(width * PINCH_MARGIN), y: Math.round(height * PINCH_MARGIN) };
     const outer = { width: width + 2 * margin.x, height: height + 2 * margin.y };
     svg.style.position = 'relative';
     svg.style.left = `${String(-margin.x)}px`;
@@ -860,7 +874,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       'viewBox',
       `${String(-margin.x)} ${String(-margin.y)} ${String(outer.width)} ${String(outer.height)}`,
     );
-    showGrid();
+    return margin;
   }
   /** The SVG element within the host again, as without a pinch. */
   function drawWithin() {
@@ -1274,7 +1288,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     const { x, y } = offsetIn(client, svg.getBoundingClientRect());
     const scale = shown === undefined ? 1 : shown.k / viewport.k;
     // During a pinch the SVG element reaches the layer's margin beyond the host (#276).
-    const margin = layer?.margin ?? { x: 0, y: 0 };
+    const margin = marginNow();
     return { x: x / scale - margin.x, y: y / scale - margin.y };
   };
   const modelPoint = (client: Point): Point => toModel(viewport, localOf(client));
@@ -1468,22 +1482,26 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * it again. The host follows the view (`viewport()`, `onViewport`); the view is set once the
    * fingers rest, when the pinch catches up while they move (`pinchTo`, #274), or when it ends.
    */
-  const showViewport = (next: Viewport, between: Point) => {
+  const showViewport = (next: Viewport, between: Point, area: DOMRect) => {
     if (shown === undefined) {
       shownSince = performance.now();
     }
     shown = next;
     const scale = next.k / viewport.k;
     if (layer === undefined) {
-      const width = host.clientWidth;
-      const height = host.clientHeight;
-      layer = {
-        overflow: host.style.overflow,
-        margin: { x: Math.round(width / 2), y: Math.round(height / 2) },
-      };
+      // The area's size from the pinch's start: a read of the host here would lay it out.
+      const width = Math.round(area.width);
+      const height = Math.round(area.height);
+      const overflow = host.style.overflow;
       // A larger drawing stays within the diagram's place, over nothing beside it.
       host.style.overflow = 'hidden';
-      drawBeyond(layer.margin, width, height);
+      const margin = drawBeyond(width, height);
+      layer = {
+        overflow,
+        margin,
+        covers: Math.max(width / (width + 2 * margin.x), height / (height + 2 * margin.y)),
+      };
+      showGrid();
       stage.style.willChange = 'transform';
       stage.style.transformOrigin = '0 0';
     }
@@ -1974,12 +1992,16 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       } else if (shown === undefined && !beyondRest(viewport, next, between)) {
         // Fingers at rest after the view was set, whose jitter moves nothing: nothing to show, and
         // no wait to start again (#274).
-      } else if (shown !== undefined && performance.now() - shownSince >= PINCH_REFRESH_MS) {
-        // A pinch that goes on catches up: its view is set in this frame, and shown by the
-        // transform again from the next (#274).
+      } else if (
+        (shown !== undefined && performance.now() - shownSince >= PINCH_REFRESH_MS) ||
+        next.k / viewport.k < (layer?.covers ?? 1 / (1 + 2 * PINCH_MARGIN))
+      ) {
+        // A pinch that goes on catches up, or that zooms out beyond what the drawing's margin
+        // covers (#276): its view is set in this frame, and shown by the transform again from the
+        // next (#274).
         setViewport(next);
       } else {
-        showViewport(next, between);
+        showViewport(next, between, gesture.place);
       }
     }
   };

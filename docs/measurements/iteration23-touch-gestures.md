@@ -180,10 +180,12 @@ The margin, a box that is drawn whole and clipped, gives the browser a fixed are
 
 | Objects | Views set per run | Median | 95th percentile | Frames above 16 ms |
 | --- | ---: | ---: | ---: | ---: |
-| 500 | 6 | 6.7 / 6.8 | 54.4 / 53.5 | 24 and 25 of 337 (7 %) |
-| 125 | 6 | 2.8 / 2.7 | 14.3 / 14.3 | 18 and 16 of 363 (5 %) |
+| 500 | 6 | 6.4 / 6.8 | 51.3 / 55.0 | 24 and 24 of 333 (7 %) |
+| 125 | 5 to 6 | 2.8 / 2.7 | 13.8 / 14.6 | 18 and 17 of 364 (5 %) |
 
-Without the slowdown, the pinch on the view of 500 objects takes 1.9 ms at the median and 12.9 and 11.8 ms at the 95th percentile. These are the numbers of #274, within the spread of a run.
+Without the slowdown, the pinch on the view of 500 objects takes 2.0 and 1.9 ms at the median and 12.9 and 11.4 ms at the 95th percentile. These are the numbers of #274, within the spread of a run.
+
+The margin covers a pinch that zooms out to half the scale. A pinch that zooms out beyond it sets the view at once in that frame, as the catch-up of #274 does, so that no empty margin shows (`PINCH_MARGIN`, `packages/diagram/src/touch.ts`).
 
 ## Running it again
 

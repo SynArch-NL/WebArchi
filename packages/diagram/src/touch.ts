@@ -44,6 +44,12 @@ export const PINCH_REFRESH_MS = 300;
  */
 export const PINCH_TRANSFORM_FROM = 110;
 /**
+ * How far the drawing reaches beyond the screen on each side while a pinch shows its view by a
+ * transform, as a share of the screen, so that a pinch that zooms out shows it there (#276). A
+ * margin of half covers a zoom out to half the scale.
+ */
+export const PINCH_MARGIN = 0.5;
+/**
  * How far a pinch's view may change and still count as the fingers' rest (#267): the point between
  * the fingers moves on the screen by a pixel at most, and the scale by a hundredth. A finger held
  * still reports small moves.

@@ -201,8 +201,13 @@ describe('the moves of a pinch (#267)', () => {
     // happy-dom lays nothing out: the host of 400 by 300 that a browser would give (#276).
     Object.defineProperty(host, 'clientWidth', { configurable: true, get: () => 400 });
     Object.defineProperty(host, 'clientHeight', { configurable: true, get: () => 300 });
+    // The diagram's place at the pinch's start, as a browser gives it: the host's area.
+    const area = vi
+      .spyOn(diagram.svg, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 400, 300));
     fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
     fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
+    area.mockRestore();
     frame();
     viewports.length = 0;
     const root = diagram.svg.firstElementChild;
@@ -392,6 +397,45 @@ describe('the moves of a pinch (#267)', () => {
     expect(vi.getTimerCount()).toBe(0);
     fire(diagram, 'pointercancel', 650, 500, 'touch', 1);
     fire(diagram, 'pointercancel', 850, 500, 'touch', 2);
+  });
+
+  it('set the view at once when a pinch zooms out beyond what the margin covers (#276)', () => {
+    const { diagram, root, stage, before } = pinchStarted();
+    // To half the fingers' distance: the margin of half the host covers it.
+    spread(diagram, 25);
+    expect(root?.getAttribute('transform')).toBe(before);
+    expect(stage.style.transform).toMatch(/scale\(0\.5\)$/);
+    // Beyond it, to two fifths: the view is set in this frame, and the margin covers from there.
+    spread(diagram, 20);
+    expect(root?.getAttribute('transform')).toBe('translate(450,300) scale(0.4)');
+    expect(stage.style.transform).toBe('');
+    expect(stage.style.willChange).toBe('transform');
+    spread(diagram, 18);
+    expect(Number(/scale\(([^)]+)\)$/.exec(stage.style.transform)?.[1])).toBeCloseTo(0.9, 6);
+    fire(diagram, 'pointercancel', 732, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 768, 500, 'touch', 2);
+  });
+
+  it('keep the grid on the drawing while the SVG element reaches beyond the host (#276)', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const viewports: Viewport[] = [];
+    const { diagram } = mount(
+      { visible: true },
+      { touch: { pinch: true, pinchTransformFrom: 1 }, viewports },
+    );
+    const area = vi
+      .spyOn(diagram.svg, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 400, 300));
+    fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
+    fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
+    area.mockRestore();
+    expect(diagram.svg.style.backgroundPosition).toBe('0px 0px');
+    spread(diagram, 100);
+    // The SVG element begins 200 and 150 before the host: its background moves with it.
+    expect(diagram.svg.style.backgroundPosition).toBe('200px 150px');
+    fire(diagram, 'pointerup', 650, 500, 'touch', 1);
+    expect(diagram.svg.style.backgroundPosition).toBe('-750px -500px');
+    fire(diagram, 'pointerup', 850, 500, 'touch', 2);
   });
 
   it('set the shown view before the host zooms from it, or a wheel does', () => {
