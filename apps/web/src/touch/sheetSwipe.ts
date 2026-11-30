@@ -64,21 +64,21 @@ export function speedOf(places: readonly FingerAt[]): number {
 }
 
 /**
- * Where the sheet settles at this height and speed: a flick goes to the next height above or below
- * the one the finger dragged it to, and a release without one to the nearest height; on a tie, the
- * lower one. With two heights, folded and expanded, it is the rule of #226.
+ * Where the sheet settles at the height that the finger dragged it to, and its speed: a flick goes
+ * to the next height above or below the one the swipe began at, and a release without one to the
+ * nearest height; on a tie, the lower one. With two heights, folded and expanded, it is the rule of
+ * #226.
  */
 export function settles(
   height: number,
   heights: Readonly<Record<SheetHeight, number>>,
   speed: number,
+  began: SheetHeight,
 ): SheetHeight {
   const order: readonly SheetHeight[] = ['folded', 'expanded', 'full'];
   if (Math.abs(speed) >= FLICK_SPEED) {
-    if (speed < 0) {
-      return order.find((each) => heights[each] > height) ?? 'full';
-    }
-    return [...order].reverse().find((each) => heights[each] < height) ?? 'folded';
+    const next = order.indexOf(began) + (speed < 0 ? 1 : -1);
+    return order[Math.min(Math.max(next, 0), order.length - 1)] ?? began;
   }
   return order.reduce((nearest, each) =>
     Math.abs(heights[each] - height) < Math.abs(heights[nearest] - height) ? each : nearest,
@@ -86,39 +86,17 @@ export function settles(
 }
 
 /**
- * The heights that a release compares with the height the finger dragged the sheet to. The height
- * the swipe began at is the sheet's own height then. Expanded, when the swipe did not begin there,
- * is its most, unless the sheet stopped growing below the height dragged to, as its body is
- * shorter: then the body's height, at most. Full is the container's, whatever the body (#229).
+ * The expanded sheet's height: its body's, at most `most`. The sheet is laid out so once, at the
+ * release, before the frame shows it, as its body, which the swipe shows, may be shorter than the
+ * most; from full, whose height is its container's, the body's height is not seen otherwise.
  */
-export function heightsOf({
-  began,
-  from,
-  rendered,
-  dragged,
-  expanded,
-  full,
-}: {
-  /** The height the swipe began at. */
-  began: SheetHeight;
-  /** The sheet's height when the swipe began. */
-  from: number;
-  /** The sheet's height as drawn at the release. */
-  rendered: number;
-  /** The height that the finger dragged the sheet to. */
-  dragged: number;
-  /** The expanded sheet's most height. */
-  expanded: number;
-  /** The full sheet's most height: its container's. */
-  full: number;
-}): Record<SheetHeight, number> {
-  // A body shorter than the height dragged to ends the expanded sheet there.
-  const body = rendered < dragged - 1 ? rendered : Number.POSITIVE_INFINITY;
-  return {
-    folded: FOLDED_HEIGHT,
-    expanded: began === 'expanded' ? from : Math.min(expanded, body),
-    full: began === 'full' ? from : Math.max(full, expanded),
-  };
+function expandedOf(element: HTMLElement | null, most: number): number {
+  if (element === null) {
+    return most;
+  }
+  element.style.setProperty('height', 'auto');
+  element.style.setProperty('max-height', `${String(most)}px`);
+  return Math.min(element.getBoundingClientRect().height, most);
 }
 
 /** The sheet's swipe: the handlers of its head, and whether a finger swipes it now. */
@@ -172,6 +150,7 @@ export function useSheetSwipe({
   const end = () => {
     finger.current = undefined;
     sheet.current?.style.removeProperty('max-height');
+    sheet.current?.style.removeProperty('height');
     setSwiping(false);
   };
   return {
@@ -191,6 +170,7 @@ export function useSheetSwipe({
         began: open ? (full ? 'full' : 'expanded') : 'folded',
         from,
         expanded,
+        // The full sheet's height, at least the expanded one's.
         full: Math.max(container, expanded),
         swiping: false,
         places: [{ y: event.clientY, at: event.timeStamp }],
@@ -232,7 +212,9 @@ export function useSheetSwipe({
         { y: event.clientY, at },
       ];
       now.height = Math.min(Math.max(now.from - dy, FOLDED_HEIGHT), now.full);
+      // The sheet's height is the finger's, also beyond a short body, as the release settles on it.
       sheet.current?.style.setProperty('max-height', `${String(now.height)}px`);
+      sheet.current?.style.setProperty('height', `${String(now.height)}px`);
     },
     onPointerUp: (event) => {
       const now = finger.current;
@@ -243,17 +225,12 @@ export function useSheetSwipe({
         // No click toggles the button after a swipe: a finger that moved sends none, and the click
         // of a mouse goes to the head, which captured it.
         const speed = speedOf([...now.places, { y: event.clientY, at: event.timeStamp }]);
-        const rendered = sheet.current?.getBoundingClientRect().height ?? now.height;
-        const heights = heightsOf({
-          began: now.began,
-          from: now.from,
-          rendered,
-          dragged: now.height,
-          expanded: now.expanded,
+        const heights = {
+          folded: FOLDED_HEIGHT,
+          expanded: now.began === 'expanded' ? now.from : expandedOf(sheet.current, now.expanded),
           full: now.full,
-        });
-        // Where the finger took the sheet, which a short body may have stopped below it.
-        const height = settles(now.height, heights, speed);
+        };
+        const height = settles(now.height, heights, speed, now.began);
         onOpenChange(height !== 'folded');
         onFullChange(height === 'full');
       }

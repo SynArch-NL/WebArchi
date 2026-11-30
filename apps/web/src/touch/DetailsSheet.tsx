@@ -14,7 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { ViewContent } from '@webarchi/app-api-client';
 import { defaultName } from '@webarchi/core';
 import type { Scene } from '@webarchi/notation';
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { conceptQuery } from '../api/queries.ts';
@@ -79,12 +79,12 @@ export function DetailsSheet({
   // ends, by the button, back, or anything else that closes it, and which a panel beside the view
   // does not have.
   const [fullAsked, setFull] = useState(false);
+  // Folded, or a panel beside the view, the sheet forgets full, so that it does not come back
+  // unasked when it opens again or the screen narrows (React's reset of a state while rendering).
+  if (fullAsked && (!open || expanded)) {
+    setFull(false);
+  }
   const full = open && fullAsked && !expanded;
-  useEffect(() => {
-    if (!open) {
-      setFull(false);
-    }
-  }, [open]);
   const swipe = useSheetSwipe({
     enabled: !expanded,
     open,
