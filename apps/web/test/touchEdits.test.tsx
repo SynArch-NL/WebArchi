@@ -6,7 +6,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import { delay, http, HttpResponse } from 'msw';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
 import { recentTypes } from '../src/touch/newEntries.ts';
@@ -22,28 +22,6 @@ const MODEL = fixtures.MODEL_ID;
 
 useLayoutHeight(2000);
 useFixtureServer();
-
-// The picker's list is virtual too: its scroll element gets the height of the tree's.
-const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
-beforeAll(() => {
-  const layout = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
-    configurable: true,
-    get(this: HTMLElement): number {
-      if (this.className.includes('pickerBody')) {
-        return 2000;
-      }
-      return (layout?.get?.call(this) as number | undefined) ?? 0;
-    },
-  });
-});
-afterAll(() => {
-  if (clientHeight === undefined) {
-    Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
-  } else {
-    Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
-  }
-});
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -292,7 +270,7 @@ describe("the touch shell's edits", () => {
     // All ten, not the first eight behind "Show all".
     expect(await within(picker).findByRole('button', { name: /^Far 9, / })).toBeTruthy();
     expect(within(picker).getAllByRole('button', { name: /^Far \d, / })).toHaveLength(10);
-    expect(within(picker).queryByRole('button', { name: /^Show all/ })).toBeNull();
+    expect(within(picker).queryByRole('button', { name: /^Show all \d+ matches/ })).toBeNull();
     expect(asked.some((query) => /^text=far&.*&offset=1$/.test(query))).toBe(true);
     expect(within(picker).queryByRole('button', { name: /^More matches/ })).toBeNull();
   });

@@ -6,9 +6,11 @@
 // the list reads the next views of either, as many again each time (#183). `New View` creates a view
 // (`NewView.tsx`), and a view's `⋯` shows its sheet, which renames, duplicates, deletes, and edits
 // its properties (`ObjectSheet.tsx`, #174). On a phone it covers the screen; on a wide screen it
-// is a panel.
+// is a panel. The list of all views is virtual (#280): only the rows in sight, and a few beside
+// them, are in the page, so that thousands of views scroll and filter on a phone.
 
-import { useMemo, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dialog, Heading, Input, Modal, ModalOverlay, SearchField } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
@@ -26,6 +28,91 @@ interface ViewItem {
 
 const VIEWS = { views: true };
 const VIEW_KINDS = ['view'] as const;
+/** The height of a row before it is measured: a target of 44 px and its border. */
+const ROW_HEIGHT = 48;
+
+/**
+ * The rows of all views, as a list of which only the rows in sight of `scroller` and a few beside
+ * them are in the page (#280). The list lies below other content of the scroller, the recent views
+ * and the notes, whose height the virtualiser takes as its margin: it is measured whenever the
+ * scroller or what lies above the list changes size, and `above` names what lies there, so that
+ * an element that comes or goes is measured too.
+ */
+function AllViewRows({
+  views,
+  scroller,
+  above,
+  label,
+  rowOf,
+}: {
+  views: readonly ViewItem[];
+  scroller: HTMLElement | null;
+  above: string;
+  label: string;
+  rowOf: (view: ViewItem) => ReactNode;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const [margin, setMargin] = useState(0);
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (scroller === null || element === null || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+    const observer = new ResizeObserver(() => {
+      const top =
+        element.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top +
+        scroller.scrollTop;
+      setMargin((current) => (Math.abs(current - top) < 1 ? current : top));
+    });
+    // A new observation reports the size at once, so the margin is measured now too.
+    observer.observe(scroller);
+    for (let node: Element | null = element; node !== null && node !== scroller;) {
+      for (let before = node.previousElementSibling; before !== null;) {
+        observer.observe(before);
+        before = before.previousElementSibling;
+      }
+      node = node.parentElement;
+    }
+    return () => {
+      observer.disconnect();
+    };
+  }, [scroller, above]);
+  const virtual = useVirtualizer({
+    count: views.length,
+    getScrollElement: () => scroller,
+    estimateSize: () => ROW_HEIGHT,
+    getItemKey: (index) => views[index]?.id ?? index,
+    overscan: 10,
+    scrollMargin: margin,
+  });
+  return (
+    <ul
+      ref={list}
+      className={cls('rows', 'virtualRows')}
+      aria-label={label}
+      style={{ height: virtual.getTotalSize() }}
+    >
+      {virtual.getVirtualItems().map((item) => {
+        const view = views[item.index];
+        return view === undefined ? null : (
+          <li
+            key={item.key}
+            data-index={item.index}
+            ref={virtual.measureElement}
+            className={cls('pickRow', 'virtualRow')}
+            // The list's size and the row's place in it, as most of its rows are not in the page.
+            aria-setsize={views.length}
+            aria-posinset={item.index + 1}
+            style={{ transform: `translateY(${String(item.start - margin)}px)` }}
+          >
+            {rowOf(view)}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 export function ViewPicker({
   modelId,
@@ -65,8 +152,11 @@ export function ViewPicker({
       ? recentViews(modelId).flatMap((id) => views.filter((view) => view.id === id))
       : [];
 
-  const row = (view: ViewItem) => (
-    <li key={view.id} className={cls('pickRow')}>
+  // The element whose scrolling shows the rows, once it is in the page.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+
+  const rowOf = (view: ViewItem) => (
+    <>
       <button
         type="button"
         className={cls('row')}
@@ -88,7 +178,7 @@ export function ViewPicker({
       >
         <span aria-hidden="true">⋯</span>
       </button>
-    </li>
+    </>
   );
 
   return (
@@ -136,7 +226,7 @@ export function ViewPicker({
                   </button>
                 </div>
               ) : null}
-              <div className={cls('pickerBody')}>
+              <div ref={setScroller} className={cls('pickerBody')}>
                 {search.isPending ? (
                   <p role="status" className={cls('muted')}>
                     {t('touch.views.loading')}
@@ -151,7 +241,11 @@ export function ViewPicker({
                       <section>
                         <h3 className={cls('sectionHeading')}>{t('touch.views.recent')}</h3>
                         <ul className={cls('rows')} aria-label={t('touch.views.recent')}>
-                          {recent.map(row)}
+                          {recent.map((view) => (
+                            <li key={view.id} className={cls('pickRow')}>
+                              {rowOf(view)}
+                            </li>
+                          ))}
                         </ul>
                       </section>
                     )}
@@ -171,9 +265,13 @@ export function ViewPicker({
                           <p className={cls('muted')}>{t('touch.views.none')}</p>
                         ) : null
                       ) : (
-                        <ul className={cls('rows')} aria-label={t('touch.views.all')}>
-                          {shown.map(row)}
-                        </ul>
+                        <AllViewRows
+                          views={shown}
+                          scroller={scroller}
+                          above={`${String(recent.length)} ${limited === undefined ? '' : 'limited'}`}
+                          label={t('touch.views.all')}
+                          rowOf={rowOf}
+                        />
                       )}
                       {moreFailed === undefined ? null : (
                         <p role="alert" className={cls('error')}>

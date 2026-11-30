@@ -54,7 +54,7 @@ Written on 2026-11-22, on `main` at `479a452`, for issue [#83](https://github.co
 
 - **The bar:**
   - `☰` opens the library: the models, with new, import, and from a template.
-  - The model's and the view's names open the view picker: a search over the views, the recent views, and `New view`; a view's own menu renames, duplicates, or deletes it, or shows its properties. As built, the picker reads the first 5,000 views, as many as one answer of the app-api's search holds, and a button at the end of the list reads the next 5,000, of all views or of a name typed, so that every view of a model is reached (#183, decision 19).
+  - The model's and the view's names open the view picker: a search over the views, the recent views, and `New view`; a view's own menu renames, duplicates, or deletes it, or shows its properties. As built, the picker reads the first 5,000 views, as many as one answer of the app-api's search holds, and a button at the end of the list reads the next 5,000, of all views or of a name typed, so that every view of a model is reached (#183, decision 19). The list of all views is virtual: only the rows in sight, and a few beside them, are in the page, so that thousands of views scroll and filter on a phone (#280).
   - `↶` undoes. Redo is next to it on wider screens and in `⋯` on a phone; after each edit a short message offers "Undo". A small indicator shows that an edit is being saved, and short messages tell of a refused or conflicting edit, as the classic shell's messages do.
   - `🔍` opens the search over the whole model (section 2.6).
   - `+` creates an element without a view, and the folder button opens the folder view (section 2.6; #191).

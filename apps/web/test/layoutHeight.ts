@@ -2,10 +2,16 @@
 // of its rows (`offsetHeight`) and of its scroll element (`clientHeight` since
 // @tanstack/virtual-core 3.19, `offsetHeight` before), and renders no row in a scroll element of
 // 0 px. This gives every element the `offsetHeight` given, and the tree's scroll element, the
-// element with a child of the role `tree`, the same `clientHeight`. Other elements keep a
-// `clientHeight` of 0, as the view's zoom and fit centre on it.
+// element with a child of the role `tree`, the same `clientHeight`. The touch shell's pickers and
+// lists are virtual too: their scroll element (`pickerBody`) gets that `clientHeight`, and their
+// rows (`virtualRow`) the height of a row on a phone, 48 px, so that a list of a few dozen rows is
+// in the page whole, as on a screen. Other elements keep a `clientHeight` of 0, as the view's zoom
+// and fit centre on it.
 
 import { afterAll, beforeAll } from 'vitest';
+
+/** The height of a row of the touch shell's virtual lists on a phone. */
+const TOUCH_ROW = 48;
 
 const descriptorOf = (property: string) =>
   Object.getOwnPropertyDescriptor(HTMLElement.prototype, property) ??
@@ -19,12 +25,17 @@ export function useLayoutHeight(height: number): void {
     const inherited = descriptorOf('clientHeight');
     Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
       configurable: true,
-      get: () => height,
+      get(this: HTMLElement): number {
+        return this.className.includes('virtualRow') ? TOUCH_ROW : height;
+      },
     });
     Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
       configurable: true,
       get(this: HTMLElement): number {
-        if (this.querySelector(':scope > [role="tree"]') !== null) {
+        if (
+          this.querySelector(':scope > [role="tree"]') !== null ||
+          this.className.includes('pickerBody')
+        ) {
           return height;
         }
         return (inherited?.get?.call(this) as number | undefined) ?? 0;

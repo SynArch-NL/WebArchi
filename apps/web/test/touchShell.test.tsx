@@ -280,6 +280,60 @@ describe('the touch shell', () => {
     });
   });
 
+  it('keeps only the rows in sight of 10,000 views in the page, also as a name is typed (#280)', async () => {
+    const answer = fixtures.searches['views=true'];
+    const [first] = answer?.matches ?? [];
+    if (answer === undefined || first === undefined) {
+      throw new Error('No recorded views');
+    }
+    const viewsOf = (from: number) =>
+      Array.from({ length: 5000 }, (_, index) => ({
+        ...first,
+        id: `id-view-${String(from + index)}`,
+        label: `${from + index === 9999 ? 'Last' : 'Capability'} map ${String(from + index)}`,
+      }));
+    server.use(
+      http.get('*/api/models/:modelId/search', ({ request }) => {
+        const offset = Number(new URL(request.url).searchParams.get('offset') ?? 0);
+        return HttpResponse.json({ ...answer, matches: viewsOf(offset), total: 10000 });
+      }),
+    );
+    showTouch(`#/models/${MODEL}`);
+    const picker = await screen.findByRole('dialog', { name: 'Views' });
+    fireEvent.click(await within(picker).findByRole('button', { name: 'More views (5,000)' }));
+    const list = await within(picker).findByRole('list', { name: 'All views' });
+    await waitFor(() => {
+      expect(list.querySelector('li')?.getAttribute('aria-setsize')).toBe('10000');
+    });
+    const inPage = () => list.querySelectorAll(':scope > li');
+    expect(inPage().length).toBeGreaterThan(0);
+    expect(inPage().length).toBeLessThan(200);
+    // Scrolled to the end, the last views are in the page, and still only those in sight.
+    const scroller = list.closest('[class*="pickerBody"]');
+    if (!(scroller instanceof HTMLElement)) {
+      throw new Error('No scroll element of the picker');
+    }
+    act(() => {
+      scroller.scrollTop = 48 * 10000;
+      fireEvent.scroll(scroller);
+    });
+    expect(await within(list).findByRole('button', { name: 'Last map 9999' })).toBeTruthy();
+    expect(inPage().length).toBeLessThan(200);
+    // A name typed filters the views read, in the browser, and keeps the rows in sight alone.
+    act(() => {
+      scroller.scrollTop = 0;
+      fireEvent.scroll(scroller);
+    });
+    fireEvent.change(within(picker).getByRole('searchbox', { name: 'Search the views' }), {
+      target: { value: 'map 1' },
+    });
+    await waitFor(() => {
+      expect(list.querySelector('li')?.getAttribute('aria-setsize')).toBe('1111');
+    });
+    expect(inPage().length).toBeLessThan(200);
+    expect(within(list).getByRole('button', { name: 'Capability map 1' })).toBeTruthy();
+  });
+
   it('reads the next views of a name typed, and keeps the list when a read of them fails (#183)', async () => {
     const answer = fixtures.searches['views=true'];
     const [first, other] = answer?.matches ?? [];
