@@ -111,7 +111,7 @@ export async function selectClient(page: Page): Promise<void> {
 
 /** The SVG of an open view. */
 export function viewCanvas(page: Page, viewId: string): Locator {
-  return page.locator(`[data-view="${viewId}"] > svg`);
+  return page.locator(`[data-view="${viewId}"] > div > svg`);
 }
 
 /** A figure of an open view, by its text. */

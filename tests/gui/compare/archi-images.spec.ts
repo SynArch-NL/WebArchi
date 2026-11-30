@@ -96,7 +96,7 @@ async function storedId(page: Page, file: URL, fileName: string): Promise<string
 /** Opens a view by its link and exports it as PNG at 100%. */
 async function exportedImage(page: Page, modelId: string, viewId: string) {
   await page.goto(`/#/models/${modelId}/views/${encodeURIComponent(viewId)}`);
-  const canvas = page.locator(`[data-view="${viewId}"] > svg`);
+  const canvas = page.locator(`[data-view="${viewId}"] > div > svg`);
   await expect(canvas).toBeVisible();
   // The tab's title is the view's name once the view is read.
   await expect(page.getByRole('img', { name: 'Reading the view…' })).toHaveCount(0);

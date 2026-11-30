@@ -36,7 +36,9 @@ test.afterEach(async ({ request }) => {
 
 /** The boxes of the figures of a view, on the screen. */
 async function boxes(page: Page, viewId: string) {
-  const figures = await page.locator(`[data-view="${viewId}"] > svg > g > g:first-child > g`).all();
+  const figures = await page
+    .locator(`[data-view="${viewId}"] > div > svg > g > g:first-child > g`)
+    .all();
   const result: Box[] = [];
   for (const each of figures) {
     result.push(await boxOf(each));

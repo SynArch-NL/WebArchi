@@ -179,7 +179,7 @@ test('exports a model in each format, imports the files, and imports into the op
 
   // Another model into the open model, with the Status Log.
   await page.goto(`/#/models/${encodeURIComponent(modelId)}/views/${LAYERED}`);
-  await expect(page.locator(`[data-view="${LAYERED}"] > svg`)).toBeVisible();
+  await expect(page.locator(`[data-view="${LAYERED}"] > div > svg`)).toBeVisible();
   await more(page, 'Import Another Model…');
   const another = page.getByRole('dialog', { name: 'Import Model' });
   await another.locator('input[type="file"]').setInputFiles({
@@ -215,7 +215,7 @@ test('saves a model as a template, and creates a model from it', async ({ page, 
   made.push(modelId);
   try {
     await page.goto(`/#/models/${encodeURIComponent(modelId)}/views/${LAYERED}`);
-    await expect(page.locator(`[data-view="${LAYERED}"] > svg`)).toBeVisible();
+    await expect(page.locator(`[data-view="${LAYERED}"] > div > svg`)).toBeVisible();
     await more(page, 'Save As Template…');
     const save = page.getByRole('dialog', { name: 'Save Model As Template' });
     await save.getByRole('textbox', { name: 'Name:' }).fill(prefix);

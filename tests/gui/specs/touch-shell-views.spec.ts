@@ -30,7 +30,7 @@ async function childrenOf(
 
 /** A point of the open view's canvas, from its top left corner. */
 async function onCanvas(page: Page, x: number, y: number): Promise<ScreenPoint> {
-  const box = await boxOf(page.locator('[data-view] > svg'));
+  const box = await boxOf(page.locator('[data-view] > div > svg'));
   return { x: box.x + x, y: box.y + y };
 }
 
@@ -89,7 +89,7 @@ test('creates a view with its viewpoint and builds it with the view objects, a r
   await sheet.getByRole('button', { name: 'Create' }).tap();
   await expect(page).toHaveURL(/\/views\//);
   const viewId = decodeURIComponent(page.url().split('/views/')[1] ?? '');
-  await expect(page.locator(`[data-view="${viewId}"] > svg`)).toBeVisible();
+  await expect(page.locator(`[data-view="${viewId}"] > div > svg`)).toBeVisible();
   await expect
     .poll(async () => {
       const answer = await request.get(`/api/models/${modelId}/views/${viewId}`);
@@ -159,12 +159,12 @@ test('creates a view with its viewpoint and builds it with the view objects, a r
 
   // A double tap on the reference opens the Layered View.
   const reference = page
-    .locator(`[data-view="${viewId}"] > svg`)
+    .locator(`[data-view="${viewId}"] > div > svg`)
     .getByText('Layered View', { exact: true });
   const box = await boxOf(reference);
   await doubleTap(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
   await expect(page).toHaveURL(new RegExp(`/views/${LAYERED}$`));
-  await expect(page.locator(`[data-view="${LAYERED}"] > svg`)).toBeVisible();
+  await expect(page.locator(`[data-view="${LAYERED}"] > div > svg`)).toBeVisible();
 
   // Export View As Image from the menu of the empty canvas.
   await longPress(page, await onCanvas(page, 4, 4));

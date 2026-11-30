@@ -158,7 +158,7 @@ async function instrument(page: Page, viewId: string, ids: readonly string[]): P
       performance.setResourceTimingBufferSize(5000);
       performance.clearResourceTimings();
       const state = window.__measure;
-      const svg = document.querySelector(`[data-view="${view}"] > svg`);
+      const svg = document.querySelector(`[data-view="${view}"] > div > svg`);
       if (state === undefined || svg === null) {
         throw new Error(`the page was not prepared, or there is no view ${view}`);
       }
@@ -352,7 +352,7 @@ function record(scenario: string, result: unknown): void {
 async function moveCost(page: Page, viewId: string, id: string) {
   return page.evaluate(
     async ({ view, object, measure }) => {
-      const svg = document.querySelector(`[data-view="${view}"] > svg`);
+      const svg = document.querySelector(`[data-view="${view}"] > div > svg`);
       const node = svg?.querySelector(`g[data-id="${object}"]`);
       if (!(svg instanceof SVGSVGElement) || !(node instanceof SVGGraphicsElement)) {
         throw new Error(`no object ${object} in view ${view}`);

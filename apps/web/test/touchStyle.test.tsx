@@ -103,7 +103,7 @@ async function showLayered() {
   renderWithProviders(<App />);
   let svg: SVGSVGElement | null = null;
   await waitFor(() => {
-    svg = document.querySelector<SVGSVGElement>(`[data-view="${LAYERED}"] > svg`);
+    svg = document.querySelector<SVGSVGElement>(`[data-view="${LAYERED}"] > div > svg`);
     expect(svg).not.toBeNull();
   });
   return svg as unknown as SVGSVGElement;

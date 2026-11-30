@@ -50,7 +50,7 @@ test('shows a reader the model without the palette and the edits, and sends them
     // The first sign-in verifies the address with the mailed code (ADR-0017).
     await firstSignIn(theirs, email, PASSWORD);
     await expect(theirs.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
-    await expect(theirs.locator(`[data-view="${LAYERED}"] > svg`)).toBeVisible();
+    await expect(theirs.locator(`[data-view="${LAYERED}"] > div > svg`)).toBeVisible();
     await expect(theirs.getByRole('complementary', { name: 'Palette' })).toHaveCount(0);
 
     await treeRow(theirs, 'Views', 2).click({ button: 'right' });

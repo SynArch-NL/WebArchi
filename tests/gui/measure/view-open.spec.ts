@@ -57,7 +57,8 @@ test('a view of 500 objects opens within its budget', async ({ browser, request 
         const start = performance.now();
         window.location.hash = path;
         const drawn = () =>
-          document.querySelectorAll(`[data-view="${view}"] > svg > g > g:first-child > g`).length;
+          document.querySelectorAll(`[data-view="${view}"] > div > svg > g > g:first-child > g`)
+            .length;
         await new Promise<void>((resolve, reject) => {
           const timeout = window.setTimeout(() => {
             reject(new Error(`only ${String(drawn())} objects drawn`));
@@ -88,7 +89,7 @@ test('a view of 500 objects opens within its budget', async ({ browser, request 
           draw: timing('webarchi:draw'),
           objects: drawn(),
           connections: document.querySelectorAll(
-            `[data-view="${view}"] > svg > g > g:nth-child(2) > *`,
+            `[data-view="${view}"] > div > svg > g > g:nth-child(2) > *`,
           ).length,
         };
       },

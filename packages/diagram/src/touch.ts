@@ -22,6 +22,24 @@ import { MAX_SCALE, MIN_SCALE, toModel, type Viewport } from './viewport.ts';
 export const LONG_PRESS_MS = 500;
 /** How far, in pixels, a finger or pen may move and still tap or press long. */
 export const TAP_TOLERANCE = 10;
+/**
+ * How long, in milliseconds, the fingers of a pinch rest before the engine sets the view that the
+ * pinch shows by a transform of the drawing (#267): the drawing is laid out again for it then.
+ */
+export const PINCH_SETTLE_MS = 200;
+/**
+ * How far a pinch's view may change and still count as the fingers' rest (#267): the point between
+ * the fingers moves on the screen by a pixel at most, and the scale by a hundredth. A finger held
+ * still reports small moves.
+ */
+export const PINCH_REST = { pixels: 1, scale: 0.01 } as const;
+
+/** Whether a pinch's view changed beyond the fingers' rest (`PINCH_REST`), at a point between them. */
+export function beyondRest(from: Viewport, to: Viewport, at: Point): boolean {
+  const held = toModel(from, at);
+  const moved = Math.hypot(to.x + to.k * held.x - at.x, to.y + to.k * held.y - at.y);
+  return moved > PINCH_REST.pixels || Math.abs(to.k / from.k - 1) > PINCH_REST.scale;
+}
 /** How soon, in milliseconds, a second tap follows the first for a double tap. */
 export const DOUBLE_TAP_MS = 300;
 /** How far apart, in pixels, the two taps of a double tap may be. */

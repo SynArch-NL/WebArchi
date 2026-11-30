@@ -140,6 +140,8 @@ import {
   beyond,
   connectHandlePosition,
   isDoubleTap,
+  PINCH_SETTLE_MS,
+  beyondRest,
   pinchViewport,
   showsHandle,
   withinTap,
@@ -319,7 +321,10 @@ export interface DiagramOptions {
   readonly onOpen?: (target: DiagramTarget) => void;
   /** Called on a double click of the mouse on the background, in the select mode. */
   readonly onOpenBackground?: (press: DiagramPress) => void;
-  /** Called whenever the viewport changes: by panning, zooming, or fitting. */
+  /**
+   * Called whenever the viewport changes: by panning, zooming, or fitting, and with each view that
+   * a pinch shows before it sets it (#267).
+   */
   readonly onViewport?: (viewport: Viewport) => void;
   /** The grid and snapping to begin with; Archi's defaults without it. */
   readonly grid?: GridSettings;
@@ -330,6 +335,7 @@ export interface DiagramOptions {
 export interface Diagram {
   readonly svg: SVGSVGElement;
   scene(): Scene;
+  /** The view on the screen: during a pinch, the one that it shows by a transform (#267). */
   viewport(): Viewport;
   /** The size of the diagram's area on screen, in pixels. */
   size(): { readonly width: number; readonly height: number };
@@ -535,7 +541,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   feedbackLayer.setAttribute('pointer-events', 'none');
   root.append(objectLayer, connectionLayer, feedbackLayer, selectionLayer);
   svg.append(root);
-  host.append(svg);
+  // The diagram's own element in the host, which holds the SVG element. A pinch shows its view by
+  // a transform of it, which the browser applies to the drawing as painted; the same transform of
+  // the SVG element would lay the whole drawing out again, its labels with it, in every frame
+  // (#267).
+  const stage = document.createElement('div');
+  stage.style.width = '100%';
+  stage.style.height = '100%';
+  stage.append(svg);
+  host.append(stage);
 
   let scene = initial;
   let viewport: Viewport = IDENTITY;
@@ -623,8 +637,60 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let touchOptions: TouchOptions = options.touch ?? {};
   /** The fingers on the diagram, by pointer, where they are in the window. */
   const touches = new Map<number, Point>();
-  /** A pinch of two fingers: their pointers and where it began. */
-  let pinch: { readonly a: number; readonly b: number; readonly start: PinchStart } | undefined;
+  /** A pinch of two fingers: their pointers, where it began, and the diagram's place then. */
+  let pinch:
+    | {
+        readonly a: number;
+        readonly b: number;
+        readonly start: PinchStart;
+        readonly place: DOMRect;
+      }
+    | undefined;
+  /**
+   * The view that a pinch shows by a transform of the diagram's own element (`stage`) until it sets
+   * it (#267). A change of the drawing's scale lays the whole drawing out again, its labels with
+   * it, in every frame; a transform of the element moves and scales the drawing as it was painted.
+   */
+  let shown: Viewport | undefined;
+  /**
+   * The view at which the wait for the fingers' rest began, and the wait, after which the view that
+   * a pinch shows is set. A change of the view beyond `PINCH_REST`, at the point between the
+   * fingers, starts the wait again; a finger's jitter, or a move of another pointer, does not.
+   */
+  let rest: { readonly from: Viewport; readonly timer: ReturnType<typeof setTimeout> } | undefined;
+  /**
+   * The layer of `stage` while a pinch lasts, from its first shown view to its end, with the
+   * host's own overflow to give back: a rest within the pinch sets the view and keeps the layer.
+   */
+  let layer: { readonly overflow: string } | undefined;
+  /** The view that the host heard of last, so that it hears each view once. */
+  let reported: Viewport | undefined;
+  const report = (next: Viewport) => {
+    if (reported?.x === next.x && reported.y === next.y && reported.k === next.k) {
+      return;
+    }
+    reported = next;
+    options.onViewport?.(next);
+  };
+  /** Ends the transform of a shown view: the drawing shows the view that is set. */
+  const unshow = () => {
+    shown = undefined;
+    if (rest !== undefined) {
+      clearTimeout(rest.timer);
+      rest = undefined;
+    }
+    stage.style.transform = '';
+  };
+  /** Ends a pinch's layer: the diagram's element and its host as they were. */
+  const unlayer = () => {
+    unshow();
+    if (layer !== undefined) {
+      stage.style.willChange = '';
+      stage.style.transformOrigin = '';
+      host.style.overflow = layer.overflow;
+      layer = undefined;
+    }
+  };
   /** Whether fingers of a pinch are still down: they start nothing until all are lifted. */
   let touchSpent = false;
   /**
@@ -1144,11 +1210,21 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   /** Where a press on the background began, read-only, until it ends. */
   let backgroundPress: { x: number; y: number } | undefined;
 
-  /** A point of the window in the coordinates of the area, which the viewport transforms. */
-  const localOf = (client: Point, rect = svg.getBoundingClientRect()): Point => ({
+  /** A point of the window from the top left of a rectangle on the screen. */
+  const offsetIn = (client: Point, rect: DOMRect): Point => ({
     x: client.x - rect.left,
     y: client.y - rect.top,
   });
+  /**
+   * A point of the window in the coordinates of the area, which the view that is set transforms.
+   * While a pinch shows its view, `stage` scales the SVG element on the screen, whose own units
+   * stay those of the view that is set (#267).
+   */
+  const localOf = (client: Point): Point => {
+    const { x, y } = offsetIn(client, svg.getBoundingClientRect());
+    const scale = shown === undefined ? 1 : shown.k / viewport.k;
+    return { x: x / scale, y: y / scale };
+  };
   const modelPoint = (client: Point): Point => toModel(viewport, localOf(client));
   /** Whether a pointer is a finger or a pen, which the touch gestures are for. */
   const coarseOf = (event: PointerEvent) =>
@@ -1308,6 +1384,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return targetAt({ x: event.clientX, y: event.clientY }) === undefined;
     })
     .on('zoom', (event: D3ZoomEvent<SVGSVGElement, unknown>) => {
+      // A view that is set ends the transform by which a pinch showed one; the layer stays while
+      // the pinch lasts (#267).
+      if (shown !== undefined) {
+        unshow();
+      }
       const scaled = event.transform.k !== viewport.k;
       viewport = { x: event.transform.x, y: event.transform.y, k: event.transform.k };
       root.setAttribute('transform', event.transform.toString());
@@ -1315,12 +1396,56 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         showSelection();
       }
       showGrid();
-      options.onViewport?.(viewport);
+      report(viewport);
     });
   const selection = select(svg);
   selection.call(zoomBehaviour);
   const setViewport = (next: Viewport) => {
     zoomBehaviour.transform(selection, zoomIdentity.translate(next.x, next.y).scale(next.k));
+  };
+  /** Sets the view that a pinch shows, once: the drawing is laid out again for it (#267). */
+  const settleShown = () => {
+    if (shown !== undefined) {
+      setViewport(shown);
+    }
+  };
+  /**
+   * Shows a pinch's view by a transform of the diagram's element from the view that is set, so
+   * that the browser moves and scales the drawing as it was painted, without laying it out again
+   * (#267). The element is a layer of its own meanwhile, which the browser moves without painting
+   * it again. The host follows the view (`viewport()`, `onViewport`); the view is set once the
+   * fingers rest, or when the pinch ends.
+   */
+  const showViewport = (next: Viewport, between: Point) => {
+    shown = next;
+    const scale = next.k / viewport.k;
+    if (layer === undefined) {
+      layer = { overflow: host.style.overflow };
+      // A larger drawing stays within the diagram's place, over nothing beside it.
+      host.style.overflow = 'hidden';
+      stage.style.willChange = 'transform';
+      stage.style.transformOrigin = '0 0';
+    }
+    stage.style.transform = `translate(${String(next.x - scale * viewport.x)}px, ${String(next.y - scale * viewport.y)}px) scale(${String(scale)})`;
+    if (rest === undefined || beyondRest(rest.from, next, between)) {
+      if (rest !== undefined) {
+        clearTimeout(rest.timer);
+      }
+      rest = {
+        from: next,
+        timer: setTimeout(() => {
+          rest = undefined;
+          settleShown();
+        }, PINCH_SETTLE_MS),
+      };
+    }
+    report(next);
+  };
+  /** Ends a pinch: the view that it showed is set, and the layer ends. */
+  const endPinch = () => {
+    pinch = undefined;
+    settleShown();
+    unlayer();
   };
 
   const capture = (event: PointerEvent) => {
@@ -1479,12 +1604,14 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
           undoFirstTouch();
           longPressed = undefined;
           const [first, second] = [...touches.entries()];
+          // The diagram's place for the whole pinch: its element is transformed while it lasts.
           const rect = svg.getBoundingClientRect();
           if (first !== undefined && second !== undefined) {
             pinch = {
               a: first[0],
               b: second[0],
-              start: { viewport, a: localOf(first[1], rect), b: localOf(second[1], rect) },
+              start: { viewport, a: offsetIn(first[1], rect), b: offsetIn(second[1], rect) },
+              place: rect,
             };
           }
         }
@@ -1747,21 +1874,36 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
     return { dx, dy, guides: shownGuides, target, leaving };
   };
-  /** One pointer move, as the frame that takes the moves handles it. */
+  /**
+   * The moves of a pinch's frame together (#267): the fingers go where they went, and the view
+   * that the pinch shows changes once, from both. The diagram's place is the one of the pinch's
+   * start: a read of it in the frame would lay out the drawing, and the transform moves it.
+   */
+  /** Where a finger on the diagram went. */
+  const noteTouch = (event: PointerEvent) => {
+    if (event.pointerType === 'touch' && touches.has(event.pointerId)) {
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    }
+  };
+  const pinchTo = (moves: readonly PointerEvent[], gesture: NonNullable<typeof pinch>) => {
+    for (const move of moves) {
+      noteTouch(move);
+    }
+    const a = touches.get(gesture.a);
+    const b = touches.get(gesture.b);
+    if (a !== undefined && b !== undefined) {
+      const localA = offsetIn(a, gesture.place);
+      const localB = offsetIn(b, gesture.place);
+      showViewport(pinchViewport(gesture.start, localA, localB), {
+        x: (localA.x + localB.x) / 2,
+        y: (localA.y + localB.y) / 2,
+      });
+    }
+  };
+  /** One pointer move, as the frame that takes the moves handles it; a pinch's take `pinchTo`. */
   const handleMove = (event: PointerEvent) => {
     const client = { x: event.clientX, y: event.clientY };
-    if (event.pointerType === 'touch' && touches.has(event.pointerId)) {
-      touches.set(event.pointerId, client);
-    }
-    if (pinch !== undefined) {
-      const a = touches.get(pinch.a);
-      const b = touches.get(pinch.b);
-      if (a !== undefined && b !== undefined) {
-        const rect = svg.getBoundingClientRect();
-        setViewport(pinchViewport(pinch.start, localOf(a, rect), localOf(b, rect)));
-      }
-      return;
-    }
+    noteTouch(event);
     if ((touchSpent && event.pointerType === 'touch') || longPressed === event.pointerId) {
       return;
     }
@@ -2002,10 +2144,17 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         weighPassed(gesture, passed);
       });
     }
-    for (const move of moves) {
+    const pinched = pinch;
+    if (pinched !== undefined) {
       guarded(() => {
-        handleMove(move);
+        pinchTo(moves, pinched);
       });
+    } else {
+      for (const move of moves) {
+        guarded(() => {
+          handleMove(move);
+        });
+      }
     }
     if (drag !== undefined) {
       drag.wentBefore = drag.went === true;
@@ -2073,7 +2222,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     pan = undefined;
     if (pinch !== undefined) {
       // The view stays where the pinch took it; the fingers start nothing until they are lifted.
-      pinch = undefined;
+      endPinch();
       touchSpent = touches.size > 0;
     }
     if (plus !== undefined) {
@@ -2132,7 +2281,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       touches.delete(event.pointerId);
     }
     if (pinch !== undefined && (event.pointerId === pinch.a || event.pointerId === pinch.b)) {
-      pinch = undefined;
+      endPinch();
     }
     if (touches.size === 0) {
       firstTouch = undefined;
@@ -2381,7 +2530,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return;
     }
     if (pinch !== undefined && (event.pointerId === pinch.a || event.pointerId === pinch.b)) {
-      pinch = undefined;
+      endPinch();
     }
     touchSpent = touchSpent && touches.size > 0;
     if (longPressed === event.pointerId) {
@@ -2395,7 +2544,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     handleMoves();
     touches.delete(event.pointerId);
     if (pinch !== undefined && (event.pointerId === pinch.a || event.pointerId === pinch.b)) {
-      pinch = undefined;
+      endPinch();
     }
     touchSpent = touchSpent && touches.size > 0;
     if (longPressed === event.pointerId) {
@@ -2413,7 +2562,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   host.addEventListener('keyup', onKeyUp);
   // A wheel zooms or pans at once (d3's zoom, on the SVG element): the moves before it are
   // handled first, at the view they were made in. Taken on the way down, before d3 takes it.
-  host.addEventListener('wheel', handleMoves, { capture: true, passive: true });
+  // A pinch's shown view is set first, from which d3 zooms (#267).
+  const beforeWheel = () => {
+    handleMoves();
+    settleShown();
+  };
+  host.addEventListener('wheel', beforeWheel, { capture: true, passive: true });
 
   const fit = () => {
     setViewport(fitViewport(sceneExtent(scene), host.clientWidth, host.clientHeight));
@@ -2449,7 +2603,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   return {
     svg,
     scene: () => scene,
-    viewport: () => viewport,
+    // The view on the screen: during a pinch, the one it shows (#267).
+    viewport: () => shown ?? viewport,
     size: () => ({ width: host.clientWidth, height: host.clientHeight }),
     select(ids, primary) {
       handleMoves();
@@ -2511,6 +2666,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     },
     reveal(id) {
       handleMoves();
+      // From the view on the screen, which a pinch may show without having set it (#267).
+      settleShown();
       const bounds = boundsOf(id);
       if (bounds === undefined) {
         return;
@@ -2528,10 +2685,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     },
     zoomTo(scale) {
       handleMoves();
+      settleShown();
       panTo(centreOfView(), Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale)));
     },
     panTo(centre) {
       handleMoves();
+      settleShown();
       panTo(centre);
     },
     update(nextScene) {
@@ -2565,7 +2724,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       // a pinch that they no longer allow; its fingers start nothing until they are lifted.
       clearLongPress();
       if (pinch !== undefined && touch.pinch !== true) {
-        pinch = undefined;
+        endPinch();
         touchSpent = touches.size > 0;
       }
       showSelection();
@@ -2588,6 +2747,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       heldScene = undefined;
       gestureOver();
       clearLongPress();
+      unlayer();
       selection.on('.zoom', null);
       svg.removeEventListener('pointerdown', onPointerDown);
       svg.removeEventListener('pointermove', onPointerMove);
@@ -2597,8 +2757,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       svg.removeEventListener('lostpointercapture', onLostCapture);
       host.removeEventListener('keydown', onKeyDown);
       host.removeEventListener('keyup', onKeyUp);
-      host.removeEventListener('wheel', handleMoves, { capture: true });
+      host.removeEventListener('wheel', beforeWheel, { capture: true });
       svg.remove();
+      stage.remove();
     },
   };
 }

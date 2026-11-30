@@ -107,7 +107,7 @@ async function openSearch(): Promise<HTMLElement> {
   switchShell('touch');
   renderWithProviders(<App />);
   await waitFor(() => {
-    expect(document.querySelector(`[data-view="${LAYERED}"] > svg`)).not.toBeNull();
+    expect(document.querySelector(`[data-view="${LAYERED}"] > div > svg`)).not.toBeNull();
   });
   fireEvent.click(screen.getByRole('button', { name: 'Search the Model' }));
   return screen.findByRole('dialog', { name: 'Search the Model' });
@@ -119,7 +119,7 @@ async function openFolders(): Promise<HTMLElement> {
   switchShell('touch');
   renderWithProviders(<App />);
   await waitFor(() => {
-    expect(document.querySelector(`[data-view="${LAYERED}"] > svg`)).not.toBeNull();
+    expect(document.querySelector(`[data-view="${LAYERED}"] > div > svg`)).not.toBeNull();
   });
   fireEvent.click(screen.getByRole('button', { name: 'Folders' }));
   return screen.findByRole('dialog', { name: 'Folders' });

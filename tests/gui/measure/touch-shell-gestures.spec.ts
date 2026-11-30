@@ -6,7 +6,9 @@
 // It runs in the touch projects of a tablet and a phone (`playwright.config.ts`). Each gesture runs
 // on the generated view of 500 objects (`view-of-500.ts`), opened in Modern UI and fitted to the
 // screen, so that all of its objects are drawn:
-// - a pinch: two fingers in the middle spread from 80 to 320 px apart and come back;
+// - a pinch: two fingers in the middle spread from 80 to 320 px apart and come back; since #267 the
+//   engine shows its view by a CSS transform of its element around the drawing, which counts as a
+//   change;
 // - a move of the view: one finger in the middle, not on a selected object, goes 120 px to each side
 //   and back, twice;
 // - a drag: one finger on a selected business process in the middle of the view goes 40 px to each
@@ -204,7 +206,7 @@ async function perform(
   await frames(page);
   await page.evaluate(
     ({ start, view, object }) => {
-      const svg = document.querySelector(`[data-view="${view}"] > svg`);
+      const svg = document.querySelector(`[data-view="${view}"] > div > svg`);
       const root = svg?.querySelector(':scope > g');
       const node = svg?.querySelector(`g[data-id="${object}"]`);
       if (!svg || !root || !node) {
@@ -212,6 +214,13 @@ async function perform(
       }
       const seen = { viewport: 0, object: 0 };
       window.webarchiGesture = seen;
+      // The view changes by the drawing's own transform, or, during a pinch, by the CSS transform
+      // of the diagram's own element around the SVG element until the engine sets it (#267).
+      const stage = svg.parentElement;
+      if (stage === null) {
+        throw new Error(`no element around the view ${view}`);
+      }
+      let shown = stage.style.transform;
       new MutationObserver((records) => {
         for (const record of records) {
           if (record.target === root) {
@@ -221,6 +230,15 @@ async function perform(
           }
         }
       }).observe(svg, { subtree: true, attributes: true, attributeFilter: ['transform'] });
+      new MutationObserver(() => {
+        // A view shown, not the transform's end when the engine sets the view.
+        if (stage.style.transform !== shown) {
+          shown = stage.style.transform;
+          if (shown !== '') {
+            seen.viewport += 1;
+          }
+        }
+      }).observe(stage, { attributes: true, attributeFilter: ['style'] });
       performance.mark(start);
     },
     { start: START, view: VIEW_OF_500, object: OBJECT },

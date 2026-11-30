@@ -61,7 +61,7 @@ async function openView(page: Page) {
     window.localStorage.setItem('webarchi.shell', 'touch');
   });
   await page.goto(`/#/models/${encodeURIComponent(modelId)}/views/${VIEW}`);
-  await expect(page.locator(`[data-view="${VIEW}"] > svg`)).toBeVisible();
+  await expect(page.locator(`[data-view="${VIEW}"] > div > svg`)).toBeVisible();
 }
 
 /** The items of a folder as stored. */
@@ -128,7 +128,9 @@ test('finds an element by its documentation, edits its properties, and generates
   await generate.getByRole('button', { name: 'OK' }).tap();
   await expect(page.getByRole('button', { name: /Generated View for CIS/ })).toBeVisible();
   await expect(search).toBeHidden();
-  await expect(page.locator('[data-view] > svg').getByText('CIS', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('[data-view] > div > svg').getByText('CIS', { exact: true }),
+  ).toBeVisible();
 });
 
 test('creates a folder and an element without a view, moves the element, and adds it to the view', async ({
@@ -292,7 +294,7 @@ test('drags an element out of the folder view onto the view, or into a view gene
   await openView(page);
 
   // Insurant in the view first, through the picker.
-  const canvas = await boxOf(page.locator(`[data-view="${VIEW}"] > svg`));
+  const canvas = await boxOf(page.locator(`[data-view="${VIEW}"] > div > svg`));
   await doubleTap(page, { x: canvas.x + 60, y: canvas.y + 60 });
   const picker = page.getByRole('dialog', { name: 'Add to View' });
   await picker.getByRole('searchbox').fill('Insurant');
@@ -344,5 +346,5 @@ test('drags an element out of the folder view onto the view, or into a view gene
   await (await generate()).getByRole('button', { name: 'OK' }).tap();
   await expect(page).toHaveURL(/\/views\//);
   await expect.poll(views).toBe(before + 1);
-  await expect(page.locator('[data-view] > svg')).toBeVisible();
+  await expect(page.locator('[data-view] > div > svg')).toBeVisible();
 });

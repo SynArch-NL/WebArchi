@@ -565,9 +565,11 @@ describe('the DOM of the own engine', () => {
     expect(changes).toHaveLength(0);
   });
 
-  it('removes its SVG element when destroyed', () => {
+  it('removes its elements when destroyed', () => {
     const { diagram } = mount(scene);
-    const host = diagram.svg.parentElement;
+    // The host holds the diagram's own element, which holds the SVG element (#267).
+    const host = diagram.svg.parentElement?.parentElement;
+    expect(host?.children).toHaveLength(1);
     diagram.destroy();
     mounted = undefined;
     expect(host?.children).toHaveLength(0);
