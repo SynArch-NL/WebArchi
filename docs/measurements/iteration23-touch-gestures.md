@@ -92,7 +92,7 @@ Issue #267 changed the engine's pinch, on 2026-11-30, with the user's choice of 
 - **One change per frame.** The engine takes both fingers' moves of a frame together and changes the view once from them. It no longer reads the diagram's place in the frame: it keeps the place of the pinch's start.
 - **A transform of the drawing until the view is set.** While the fingers move, the engine shows the view by a CSS transform of its own element around the SVG element.
   - That element is a layer of its own meanwhile (`will-change: transform`), which the browser moves and scales as painted, without laying the drawing out again or painting it.
-  - The engine sets the view once the fingers rest for 200 ms (`PINCH_SETTLE_MS`), or when the pinch ends. Only then is the drawing laid out again, once.
+  - The engine sets the view once the fingers rest for 200 ms (`PINCH_SETTLE_MS`), or when the pinch ends; the fingers rest while the point between them moves by a pixel at most and the scale by a hundredth (`PINCH_REST`). Only then is the drawing laid out again, once, and the layer stays until the pinch ends.
   - The same transform of the SVG element itself would lay the drawing out again in every frame. A page of 500 labelled objects took 27 to 29 ms per frame for it with the CPU slowed down four times, against about 1 ms for the element around it.
 - **What it costs:** while zooming in, the labels show slightly blurred until the view is set. While zooming out, a margin outside the part that was drawn shows empty until then. The user accepted both (the index of decisions, [docs/adr/README.md](../adr/README.md)).
 
@@ -100,17 +100,17 @@ The same measurement, on the same day, with WebArchi at the branch of #267 and H
 
 | Device | Slowdown | Frames | Median | 95th percentile | Largest | Frames above 16 ms |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Tablet | 4 times | 365 | 6.9 | 9.4 | 50.9 | 9 (2 %) |
-| Phone | 4 times | 366 | 8.2 | 10.0 | 58.0 | 9 (2 %) |
-| Tablet | none | 363 | 2.0 | 2.7 | 16.9 | 3 |
-| Phone | none | 363 | 2.4 | 3.3 | 17.3 | 1 |
+| Tablet | 4 times | 365 | 6.9 | 9.6 | 55.6 | 9 (2 %) |
+| Phone | 4 times | 367 | 8.1 | 10.9 | 63.0 | 10 (3 %) |
+| Tablet | none | 363 | 2.0 | 2.8 | 18.1 | 3 |
+| Phone | none | 363 | 2.4 | 3.2 | 15.6 | 0 |
 
 - **Frames:** a pinch now gets a frame for every move, about 120 per run, as a move of the view does.
-- **The engine:** its work in a frame is 0.5 ms at the 95th percentile.
+- **The engine:** its work in a frame is 0.6 ms at the 95th percentile.
 - **The rest:** the frame's own style and layout are nothing, and its paint is 5.7 ms at the median on the tablet.
 - **The largest frame,** one per run, is where the drawing becomes a layer of its own and is painted into it once. The view that is set at the end costs one frame more, after the gesture.
 
-The move of the view and the drag are as before: 16.0 and 22.3 ms at the 95th percentile on the tablet, 16.3 and 22.2 ms on the phone.
+The move of the view and the drag are as before: 16.5 and 23.6 ms at the 95th percentile on the tablet, 16.5 and 22.7 ms on the phone.
 
 **Against the budget:** the pinch is within a frame at the 95th percentile with the CPU slowed down four times, on both devices.
 

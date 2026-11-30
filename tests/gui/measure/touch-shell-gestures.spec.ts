@@ -231,9 +231,12 @@ async function perform(
         }
       }).observe(svg, { subtree: true, attributes: true, attributeFilter: ['transform'] });
       new MutationObserver(() => {
+        // A view shown, not the transform's end when the engine sets the view.
         if (stage.style.transform !== shown) {
           shown = stage.style.transform;
-          seen.viewport += 1;
+          if (shown !== '') {
+            seen.viewport += 1;
+          }
         }
       }).observe(stage, { attributes: true, attributeFilter: ['style'] });
       performance.mark(start);

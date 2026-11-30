@@ -23,6 +23,7 @@ import {
   LONG_PRESS_MS,
   MAX_SCALE,
   MIN_SCALE,
+  beyondRest,
   bendpointHandleAt,
   bendpointHandles,
   connectHandlePosition,
@@ -180,6 +181,21 @@ const transformOf = (objects: Element | undefined, index: number) =>
   objects?.children[index]?.getAttribute('transform');
 
 describe('the pure parts of touch', () => {
+  it('tells a pinch that moves on from fingers at rest (#267)', () => {
+    const view = { x: -750, y: -500, k: 2 };
+    const between = { x: 750, y: 500 };
+    // A finger's jitter of a third of a pixel: the point between them moves by a sixth, and the scale
+    // by a little, though the view's own place moves by more than a pixel for it.
+    const jitter = { x: 750 - 750 * 2 * 0.9985 + 0.15, y: 500 - 500 * 2 * 0.9985, k: 2 * 0.9985 };
+    expect(Math.abs(jitter.x - view.x)).toBeGreaterThan(1);
+    expect(beyondRest(view, jitter, between)).toBe(false);
+    // Two pixels of the place, or two hundredths of the scale, are a move on.
+    expect(beyondRest(view, { ...view, x: view.x + 2 }, between)).toBe(true);
+    expect(beyondRest(view, { x: 750 - 750 * 2.04, y: 500 - 500 * 2.04, k: 2.04 }, between)).toBe(
+      true,
+    );
+  });
+
   it('pinches around the centre of the fingers, within the limits of the scale', () => {
     const start = {
       viewport: { x: 10, y: 20, k: 1 },
