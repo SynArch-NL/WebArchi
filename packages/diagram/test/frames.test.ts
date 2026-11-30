@@ -4,8 +4,9 @@
 // handled once per frame, the last one before a release (E1); no new scene for the same snapped
 // place, with the container under the pointer worked out for every move (E2); and the handles of
 // the selection kept while their object moves (E5). A pinch shows its view once per frame by a
-// transform of the drawing, and sets it when the fingers rest or lift (#267), in a view of
-// `PINCH_TRANSFORM_FROM` objects or more; a smaller view is set in every frame (#271).
+// transform of the drawing, and sets it when the fingers rest or lift (#267), and every
+// `PINCH_REFRESH_MS` while they move (#274), in a view of `PINCH_TRANSFORM_FROM` objects or more;
+// a smaller view is set in every frame (#271).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +22,7 @@ import {
   DEFAULT_GRID,
   LONG_PRESS_MS,
   MOVES_MEASURE,
+  PINCH_REFRESH_MS,
   PINCH_SETTLE_MS,
   PINCH_TRANSFORM_FROM,
   UPDATE_MEASURE,
@@ -179,6 +181,8 @@ describe('the moves of a pinch (#267)', () => {
    * as it does from `PINCH_TRANSFORM_FROM` on (#271).
    */
   const pinchStarted = (hostOverflow = '', pinchTransformFrom: number | 'default' = 1) => {
+    // The test's clock: a pinch catches up after PINCH_REFRESH_MS of it (#274), and only then.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const viewports: Viewport[] = [];
     const { diagram } = mount(
       {},
@@ -282,7 +286,6 @@ describe('the moves of a pinch (#267)', () => {
   });
 
   it('set the view once the fingers rest, keep the layer, and go on from it', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { diagram, root, stage, before } = pinchStarted();
     spread(diagram, 100);
     // A finger's jitter, and a frame of it, is no change: the wait goes on.
@@ -310,6 +313,72 @@ describe('the moves of a pinch (#267)', () => {
     fire(diagram, 'pointercancel', 630, 500, 'touch', 1);
     expect(stage.style.willChange).toBe('');
     fire(diagram, 'pointercancel', 870, 500, 'touch', 2);
+  });
+
+  it('catch up while the fingers move, once PINCH_REFRESH_MS have passed (#274)', () => {
+    const { diagram, root, stage, before } = pinchStarted();
+    // Moves that change the view every 50 ms: no rest, so only the catch-up sets the view.
+    const set: (string | null | undefined)[] = [];
+    let half = 100;
+    for (let elapsed = 0; elapsed < PINCH_REFRESH_MS; elapsed += 50) {
+      spread(diagram, half);
+      half += 5;
+      set.push(root?.getAttribute('transform'));
+      vi.advanceTimersByTime(50);
+    }
+    // Shown by the transform until then: the drawing kept its view.
+    expect(new Set(set)).toEqual(new Set([before]));
+    expect(stage.style.transform).not.toBe('');
+    // The frame after PINCH_REFRESH_MS sets the view, and the layer stays.
+    spread(diagram, half);
+    const caughtUp = root?.getAttribute('transform');
+    expect(caughtUp).not.toBe(before);
+    expect(stage.style.transform).toBe('');
+    expect(stage.style.willChange).toBe('transform');
+    // The next frame shows the view by the transform again, from the view that is set.
+    vi.advanceTimersByTime(16);
+    spread(diagram, half + 5);
+    expect(root?.getAttribute('transform')).toBe(caughtUp);
+    expect(stage.style.transform).not.toBe('');
+    fire(diagram, 'pointercancel', 750 - half - 5, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 750 + half + 5, 500, 'touch', 2);
+  });
+
+  it('count the catch-up from the first frame shown, not from the view set before a hold', () => {
+    const { diagram, root, stage } = pinchStarted();
+    spread(diagram, 100);
+    // The fingers rest: the view is set.
+    vi.advanceTimersByTime(PINCH_SETTLE_MS);
+    const rested = root?.getAttribute('transform');
+    expect(stage.style.transform).toBe('');
+    // Held still for longer than PINCH_REFRESH_MS, the fingers move on: the first frame shows the
+    // view by the transform, and does not lay the drawing out at once.
+    vi.advanceTimersByTime(PINCH_REFRESH_MS * 2);
+    spread(diagram, 130);
+    expect(root?.getAttribute('transform')).toBe(rested);
+    expect(stage.style.transform).not.toBe('');
+    fire(diagram, 'pointercancel', 620, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 880, 500, 'touch', 2);
+  });
+
+  it('show nothing and set nothing again for the jitter of fingers at rest (#274)', () => {
+    const { diagram, viewports, root, stage } = pinchStarted();
+    spread(diagram, 100);
+    vi.advanceTimersByTime(PINCH_SETTLE_MS);
+    const rested = root?.getAttribute('transform');
+    const heard = viewports.length;
+    // Half a second of a finger's jitter of a third of a pixel, a frame every 50 ms.
+    for (let jitter = 0; jitter < 10; jitter++) {
+      fire(diagram, 'pointermove', 650 + (jitter % 2) * 0.3, 500, 'touch', 1);
+      frame();
+      vi.advanceTimersByTime(50);
+    }
+    expect(root?.getAttribute('transform')).toBe(rested);
+    expect(stage.style.transform).toBe('');
+    expect(viewports).toHaveLength(heard);
+    expect(vi.getTimerCount()).toBe(0);
+    fire(diagram, 'pointercancel', 650, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 850, 500, 'touch', 2);
   });
 
   it('set the shown view before the host zooms from it, or a wheel does', () => {
@@ -370,7 +439,6 @@ describe('the moves of a pinch (#267)', () => {
   });
 
   it('end with the host as it was when the touch options drop the pinch or the diagram goes', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const first = pinchStarted('auto');
     spread(first.diagram, 100);
     first.diagram.setTouch({});

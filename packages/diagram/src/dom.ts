@@ -140,6 +140,7 @@ import {
   beyond,
   connectHandlePosition,
   isDoubleTap,
+  PINCH_REFRESH_MS,
   PINCH_SETTLE_MS,
   PINCH_TRANSFORM_FROM,
   beyondRest,
@@ -666,9 +667,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let rest: { readonly from: Viewport; readonly timer: ReturnType<typeof setTimeout> } | undefined;
   /**
    * The layer of `stage` while a pinch lasts, from its first shown view to its end, with the
-   * host's own overflow to give back: a rest within the pinch sets the view and keeps the layer.
+   * host's own overflow to give back: a rest or a catch-up within the pinch sets the view and keeps
+   * the layer (#274).
    */
   let layer: { readonly overflow: string } | undefined;
+  /**
+   * When the drawing began to show a pinch's view by the transform, since the view was last set:
+   * from then on, `PINCH_REFRESH_MS` later, the pinch catches up (#274).
+   */
+  let shownSince = 0;
   /** The view that the host heard of last, so that it hears each view once. */
   let reported: Viewport | undefined;
   const report = (next: Viewport) => {
@@ -1420,9 +1427,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * that the browser moves and scales the drawing as it was painted, without laying it out again
    * (#267). The element is a layer of its own meanwhile, which the browser moves without painting
    * it again. The host follows the view (`viewport()`, `onViewport`); the view is set once the
-   * fingers rest, or when the pinch ends.
+   * fingers rest, when the pinch catches up while they move (`pinchTo`, #274), or when it ends.
    */
   const showViewport = (next: Viewport, between: Point) => {
+    if (shown === undefined) {
+      shownSince = performance.now();
+    }
     shown = next;
     const scale = next.k / viewport.k;
     if (layer === undefined) {
@@ -1898,7 +1908,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   /**
    * The moves of a pinch's frame together (#267): the fingers go where they went, and the view
    * changes once, from both. A large view shows it by a transform until the fingers rest or lift,
-   * a smaller one is set at once (#271). The diagram's place is the one of the pinch's start: a
+   * or until `PINCH_REFRESH_MS` have passed since it was last set (#274); a smaller one is set at
+   * once (#271). The diagram's place is the one of the pinch's start: a
    * read of it in the frame would lay out the drawing, and the transform moves it.
    */
   const pinchTo = (moves: readonly PointerEvent[], gesture: NonNullable<typeof pinch>) => {
@@ -1911,11 +1922,19 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       const localA = offsetIn(a, gesture.place);
       const localB = offsetIn(b, gesture.place);
       const next = pinchViewport(gesture.start, localA, localB);
-      if (scene.objects.length >= transformFrom()) {
-        showViewport(next, { x: (localA.x + localB.x) / 2, y: (localA.y + localB.y) / 2 });
-      } else {
+      const between = { x: (localA.x + localB.x) / 2, y: (localA.y + localB.y) / 2 };
+      if (scene.objects.length < transformFrom()) {
         // A smaller view is set in every frame, as sharp as the drawing, within a frame (#271).
         setViewport(next);
+      } else if (shown === undefined && !beyondRest(viewport, next, between)) {
+        // Fingers at rest after the view was set, whose jitter moves nothing: nothing to show, and
+        // no wait to start again (#274).
+      } else if (shown !== undefined && performance.now() - shownSince >= PINCH_REFRESH_MS) {
+        // A pinch that goes on catches up: its view is set in this frame, and shown by the
+        // transform again from the next (#274).
+        setViewport(next);
+      } else {
+        showViewport(next, between);
       }
     }
   };

@@ -24,9 +24,16 @@ export const LONG_PRESS_MS = 500;
 export const TAP_TOLERANCE = 10;
 /**
  * How long, in milliseconds, the fingers of a pinch rest before the engine sets the view that the
- * pinch shows by a transform of the drawing (#267): the drawing is laid out again for it then.
+ * pinch shows by a transform of the drawing (#267): the drawing is laid out again for it then. A
+ * rest of 200 ms let the drawing catch up late on a tablet (the user, 2026-11-30; #274).
  */
-export const PINCH_SETTLE_MS = 200;
+export const PINCH_SETTLE_MS = 100;
+/**
+ * How long, in milliseconds, a pinch that goes on shows its view by the transform before the
+ * engine sets the view in a frame of its own, so that the margin and the labels catch up while the
+ * fingers move (#274). That frame lays the drawing out again.
+ */
+export const PINCH_REFRESH_MS = 300;
 /**
  * The number of objects in a view from which a pinch shows its view by a transform of the
  * drawing until the fingers rest or lift (#267); in a smaller view, it sets the view in every

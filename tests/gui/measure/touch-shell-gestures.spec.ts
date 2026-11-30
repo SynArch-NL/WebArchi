@@ -215,6 +215,8 @@ async function openView(page: Page, modelId: string): Promise<void> {
 /** What a gesture did: the changes of the view's place or scale and of the object's place. */
 interface Done {
   readonly viewport: number;
+  /** Of those, the views that were set, as the drawing's own transform (#274). */
+  readonly sets: number;
   readonly object: number;
   /** From the first move until the page had taken the last. */
   readonly tookMs: number;
@@ -222,7 +224,7 @@ interface Done {
 
 declare global {
   interface Window {
-    webarchiGesture?: { viewport: number; object: number };
+    webarchiGesture?: { viewport: number; sets: number; object: number };
   }
 }
 
@@ -249,7 +251,7 @@ async function perform(
       if (!svg || !root || !node) {
         throw new Error(`no view ${view} with object ${object}`);
       }
-      const seen = { viewport: 0, object: 0 };
+      const seen = { viewport: 0, sets: 0, object: 0 };
       window.webarchiGesture = seen;
       // The view changes by the drawing's own transform, or, during a pinch, by the CSS transform
       // of the diagram's own element around the SVG element until the engine sets it (#267).
@@ -262,6 +264,7 @@ async function perform(
         for (const record of records) {
           if (record.target === root) {
             seen.viewport += 1;
+            seen.sets += 1;
           } else if (record.target === node) {
             seen.object += 1;
           }
@@ -312,6 +315,7 @@ async function perform(
   const done = await page.evaluate(
     (took) => ({
       viewport: window.webarchiGesture?.viewport ?? 0,
+      sets: window.webarchiGesture?.sets ?? 0,
       object: window.webarchiGesture?.object ?? 0,
       tookMs: took,
     }),
@@ -469,6 +473,8 @@ test('the gestures of Modern UI on a generated view', async ({
             tookMs: done.tookMs,
             frames: traced.work.length,
             changes: gesture === 'drag' ? done.object : done.viewport,
+            // The views set during the gesture: a pinch shown by the transform catches up so.
+            sets: done.sets,
             workMs: quantiles(traced.work),
           });
         }
