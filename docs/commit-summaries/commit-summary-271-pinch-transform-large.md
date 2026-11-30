@@ -56,5 +56,5 @@ Near 110 the 95th percentile reaches the frame's 16 ms.
 
 ## Known limitations
 
-- The number rests on generated views: 24 business processes with their labels per group, and about 30 connections. A real view with more text or connections per object costs more per object, and one with less costs less. It is measured on a slowed-down desktop browser, not on a device.
+- The number rests on generated views: 24 business processes with their labels per group, and about 30 connections. A real view with more text or connections per object costs more per object, and one with less costs less. It is measured on a slowed-down desktop browser, not on a device. Issue #273 takes up a way chosen from the cost of the frames instead.
 - A view that crosses the number during a pinch, as a live update adds objects, changes its way at the next frame. The layer of a transform stays until the pinch ends.

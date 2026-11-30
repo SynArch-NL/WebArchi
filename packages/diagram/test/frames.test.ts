@@ -331,6 +331,44 @@ describe('the moves of a pinch (#267)', () => {
     expect(host.style.overflow).toBe('');
   });
 
+  it('end by cancel() and setMode() with the view shown set, and the host as it was', () => {
+    const first = pinchStarted('auto');
+    spread(first.diagram, 100);
+    first.diagram.cancel();
+    expect(first.root?.getAttribute('transform')).toBe('translate(-750,-500) scale(2)');
+    expect(first.stage.style.transform).toBe('');
+    expect(first.stage.style.willChange).toBe('');
+    expect(first.host.style.overflow).toBe('auto');
+    first.diagram.destroy();
+    mounted = undefined;
+
+    const second = pinchStarted();
+    spread(second.diagram, 100);
+    second.diagram.setMode('select');
+    expect(second.root?.getAttribute('transform')).toBe('translate(-750,-500) scale(2)');
+    expect(second.stage.style.transform).toBe('');
+    expect(second.stage.style.willChange).toBe('');
+    expect(second.host.style.overflow).toBe('');
+  });
+
+  it('take a number of objects that is no number of 0 or more as none (#271)', () => {
+    // NaN, as of a missing setting, keeps the engine's own number: the four objects are set.
+    const viewports: Viewport[] = [];
+    const { diagram } = mount(
+      {},
+      { touch: { pinch: true, pinchTransformFrom: Number.NaN }, viewports },
+    );
+    fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
+    fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
+    spread(diagram, 100);
+    expect(diagram.svg.parentElement?.style.transform).toBe('');
+    expect(diagram.svg.firstElementChild?.getAttribute('transform')).toBe(
+      'translate(-750,-500) scale(2)',
+    );
+    fire(diagram, 'pointerup', 650, 500, 'touch', 1);
+    fire(diagram, 'pointerup', 850, 500, 'touch', 2);
+  });
+
   it('end with the host as it was when the touch options drop the pinch or the diagram goes', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const first = pinchStarted('auto');

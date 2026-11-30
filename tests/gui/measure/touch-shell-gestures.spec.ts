@@ -115,7 +115,7 @@ function gesturesOf(value: string | undefined): readonly Gesture[] {
   }
   const asked = value.split(',').map((each) => each.trim());
   const unknown = asked.filter((each) => !all.includes(each as Gesture));
-  if (unknown.length > 0 || asked.length === 0) {
+  if (unknown.length > 0) {
     throw new Error(`MEASURE_GESTURES names pinch, move, or drag, not "${value}"`);
   }
   return all.filter((each) => asked.includes(each));
@@ -205,7 +205,7 @@ async function openView(page: Page, modelId: string): Promise<void> {
     window.localStorage.setItem('webarchi.shell', 'touch');
   });
   await page.goto(`/#/models/${encodeURIComponent(modelId)}/views/${VIEW_OF_500}`);
-  // The 20 groups and their 480 business processes.
+  // The groups and their business processes: 20 and 480 in the view of 500 objects.
   const objects = viewCanvas(page, VIEW_OF_500).locator(':scope > g > g:first-child > g');
   await expect.poll(() => objects.count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(OBJECTS);
   await page.waitForLoadState('networkidle');
@@ -398,7 +398,7 @@ function framesOf(buffer: Buffer): Frames {
   return frames;
 }
 
-test('the gestures of Modern UI on the view of 500 objects', async ({
+test('the gestures of Modern UI on a generated view', async ({
   browser,
   page,
   request,

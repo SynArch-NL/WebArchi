@@ -19,7 +19,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 
 import { expect, test } from '@playwright/test';
 
-import { VIEW_OF_500 as VIEW, viewOf500ModelId } from './view-of-500.ts';
+import { VIEW_OF_500 as VIEW, generatedViewModelId } from './view-of-500.ts';
 
 const RUNS = 5;
 /** The budget of opening a view of 500 objects in the workbench (development agreements §9). */
@@ -41,7 +41,7 @@ const median = (values: readonly number[]) => {
 
 test('a view of 500 objects opens within its budget', async ({ browser, request }) => {
   test.setTimeout(300_000);
-  const id = await viewOf500ModelId(request);
+  const id = await generatedViewModelId(request);
   const runs: Run[] = [];
   for (let run = 0; run < RUNS; run++) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

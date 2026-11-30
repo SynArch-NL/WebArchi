@@ -1880,6 +1880,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
     return { dx, dy, guides: shownGuides, target, leaving };
   };
+  /**
+   * The number of objects from which a pinch shows its view by the transform: the host's, when it
+   * is a number of 0 or more, and `PINCH_TRANSFORM_FROM` otherwise, so that a `NaN` of a missing
+   * setting changes nothing (#271).
+   */
+  const transformFrom = () => {
+    const given = touchOptions.pinchTransformFrom;
+    return given !== undefined && given >= 0 ? given : PINCH_TRANSFORM_FROM;
+  };
   /** Where a finger on the diagram went. */
   const noteTouch = (event: PointerEvent) => {
     if (event.pointerType === 'touch' && touches.has(event.pointerId)) {
@@ -1902,7 +1911,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       const localA = offsetIn(a, gesture.place);
       const localB = offsetIn(b, gesture.place);
       const next = pinchViewport(gesture.start, localA, localB);
-      if (scene.objects.length >= (touchOptions.pinchTransformFrom ?? PINCH_TRANSFORM_FROM)) {
+      if (scene.objects.length >= transformFrom()) {
         showViewport(next, { x: (localA.x + localB.x) / 2, y: (localA.y + localB.y) / 2 });
       } else {
         // A smaller view is set in every frame, as sharp as the drawing, within a frame (#271).

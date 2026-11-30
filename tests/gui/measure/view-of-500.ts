@@ -113,11 +113,6 @@ export function generatedModel(groups = 20, rows = 4, columns = 6): string {
   ].join('\n');
 }
 
-/** The ID of the stored model, imported first when the smoke stack has none. */
-export function viewOf500ModelId(request: APIRequestContext): Promise<string> {
-  return generatedViewModelId(request);
-}
-
 /** The ID of the stored model of a view of that many groups, imported first when it is missing. */
 export async function generatedViewModelId(
   request: APIRequestContext,
