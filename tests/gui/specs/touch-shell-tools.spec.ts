@@ -42,7 +42,7 @@ async function openModel(page: Page, viewId?: string) {
     `/#/models/${encodeURIComponent(modelId)}${viewId === undefined ? '' : `/views/${viewId}`}`,
   );
   if (viewId !== undefined) {
-    await expect(page.locator(`[data-view="${viewId}"] > svg`)).toBeVisible();
+    await expect(page.locator(`[data-view="${viewId}"] > div > svg`)).toBeVisible();
   }
 }
 

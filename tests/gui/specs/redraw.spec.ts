@@ -21,7 +21,7 @@ const LAYERED = '4056';
 /** The nodes of the view's objects and connections, by their IDs, kept in the page. */
 async function keepNodes(page: Page): Promise<void> {
   await page.evaluate((viewId) => {
-    const layers = document.querySelectorAll(`[data-view="${viewId}"] > svg > g > g`);
+    const layers = document.querySelectorAll(`[data-view="${viewId}"] > div > svg > g > g`);
     const byId = (layer: Element | undefined) =>
       new Map(
         [...(layer?.querySelectorAll(':scope > [data-id]') ?? [])].map((node) => [
@@ -39,7 +39,7 @@ async function keepNodes(page: Page): Promise<void> {
 /** The drawings of the view's connections, by their IDs, kept in the page. */
 async function keepDrawings(page: Page): Promise<void> {
   await page.evaluate((viewId) => {
-    const layer = document.querySelectorAll(`[data-view="${viewId}"] > svg > g > g`)[1];
+    const layer = document.querySelectorAll(`[data-view="${viewId}"] > div > svg > g > g`)[1];
     (window as unknown as { drawings: unknown }).drawings = new Map(
       [...(layer?.querySelectorAll(':scope > [data-id]') ?? [])].map((node) => [
         node.getAttribute('data-id') ?? '',
@@ -53,7 +53,7 @@ async function keepDrawings(page: Page): Promise<void> {
 async function redrawn(page: Page): Promise<string[]> {
   return page.evaluate((viewId) => {
     const { drawings } = window as unknown as { drawings: Map<string, string> };
-    const layer = document.querySelectorAll(`[data-view="${viewId}"] > svg > g > g`)[1];
+    const layer = document.querySelectorAll(`[data-view="${viewId}"] > div > svg > g > g`)[1];
     return [...drawings]
       .filter(([id, drawing]) => {
         const node = layer?.querySelector(`:scope > [data-id="${CSS.escape(id)}"]`);

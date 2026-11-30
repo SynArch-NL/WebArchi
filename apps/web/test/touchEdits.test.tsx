@@ -72,7 +72,7 @@ async function showLayered() {
   renderWithProviders(<App />);
   let svg: SVGSVGElement | null = null;
   await waitFor(() => {
-    svg = document.querySelector<SVGSVGElement>(`[data-view="${LAYERED}"] > svg`);
+    svg = document.querySelector<SVGSVGElement>(`[data-view="${LAYERED}"] > div > svg`);
     expect(svg).not.toBeNull();
   });
   return svg as unknown as SVGSVGElement;
@@ -379,8 +379,9 @@ describe("the touch shell's edits", () => {
     const bar = await screen.findByRole('toolbar', { name: 'Actions of Client' });
     // happy-dom lays nothing out: a stage of no width keeps the bar's middle at 0.
     expect(bar.style.left).toBe('0px');
-    const host = svg.parentElement;
-    if (host === null) {
+    // The view's host holds the diagram's own element, which holds the SVG element (#267).
+    const host = svg.parentElement?.parentElement;
+    if (host === null || host === undefined) {
       throw new Error('No host of the view');
     }
     Object.defineProperty(host, 'clientWidth', { configurable: true, get: () => 800 });

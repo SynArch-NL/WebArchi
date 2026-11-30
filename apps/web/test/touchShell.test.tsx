@@ -236,7 +236,7 @@ describe('the touch shell', () => {
       expect(window.location.hash).toBe(`#/models/${MODEL}/views/${LAYERED}`);
     });
     await waitFor(() => {
-      expect(document.querySelector(`[data-view="${LAYERED}"] > svg`)).not.toBeNull();
+      expect(document.querySelector(`[data-view="${LAYERED}"] > div > svg`)).not.toBeNull();
     });
     const sheet = await screen.findByRole('complementary', { name: 'Details' });
     expect(within(sheet).getByRole('heading', { level: 2 }).textContent).toBe('Layered View');
@@ -286,7 +286,7 @@ describe('the touch shell', () => {
   it('leaves a view that another user deleted, with a message and the picker', async () => {
     const { client } = showTouch(`#/models/${MODEL}/views/${LAYERED}`);
     await waitFor(() => {
-      expect(document.querySelector(`[data-view="${LAYERED}"] > svg`)).not.toBeNull();
+      expect(document.querySelector(`[data-view="${LAYERED}"] > div > svg`)).not.toBeNull();
     });
     server.use(
       http.get('*/api/models/:modelId/views/:viewId', () =>
@@ -323,10 +323,10 @@ describe('the touch shell', () => {
   it('shows the selection of a tap where it is, and brings a handed-over one in view', async () => {
     showTouch(`#/models/${MODEL}/views/${LAYERED}`, [CLIENT_FIGURE]);
     await waitFor(() => {
-      expect(document.querySelector(`[data-view="${LAYERED}"] > svg`)).not.toBeNull();
+      expect(document.querySelector(`[data-view="${LAYERED}"] > div > svg`)).not.toBeNull();
     });
     const root = () =>
-      document.querySelector(`[data-view="${LAYERED}"] > svg > g`)?.getAttribute('transform');
+      document.querySelector(`[data-view="${LAYERED}"] > div > svg > g`)?.getAttribute('transform');
     const sheet = await screen.findByRole('complementary', { name: 'Details' });
     await waitFor(() => {
       expect(within(sheet).getByRole('heading', { level: 2 }).textContent).toBe(
@@ -335,7 +335,7 @@ describe('the touch shell', () => {
     });
     // A tap on another figure selects it, and leaves the view where it is.
     const before = root();
-    const svg = document.querySelector(`[data-view="${LAYERED}"] > svg`);
+    const svg = document.querySelector(`[data-view="${LAYERED}"] > div > svg`);
     const handle = [...(svg?.querySelectorAll(':scope > g > g:first-child > g') ?? [])].find(
       (node) => node.textContent === 'Handle Claim',
     );

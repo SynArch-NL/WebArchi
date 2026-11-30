@@ -95,7 +95,7 @@ async function showLayered() {
   switchShell('touch');
   renderWithProviders(<App />);
   await waitFor(() => {
-    expect(document.querySelector(`[data-view="${LAYERED}"] > svg`)).not.toBeNull();
+    expect(document.querySelector(`[data-view="${LAYERED}"] > div > svg`)).not.toBeNull();
   });
 }
 

@@ -32,7 +32,7 @@ const by = (from: ScreenPoint, dy: number): ScreenPoint => ({ x: from.x, y: from
 
 /** The transform of the view's drawing, which a pan or zoom changes. */
 const viewport = (page: Page) =>
-  page.locator(`[data-view="${LAYERED}"] > svg > g`).first().getAttribute('transform');
+  page.locator(`[data-view="${LAYERED}"] > div > svg > g`).first().getAttribute('transform');
 
 test.beforeEach(async ({ page, request }) => {
   modelId = await importArchisurance(request);

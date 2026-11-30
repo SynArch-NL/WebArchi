@@ -3,7 +3,8 @@
 // The engine during a drag (performance plan, phase E; #74): the pointer moves taken together and
 // handled once per frame, the last one before a release (E1); no new scene for the same snapped
 // place, with the container under the pointer worked out for every move (E2); and the handles of
-// the selection kept while their object moves (E5).
+// the selection kept while their object moves (E5). A pinch shows its view once per frame by a
+// transform of the drawing, and sets it when the fingers rest or lift (#267).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,12 +20,15 @@ import {
   DEFAULT_GRID,
   LONG_PRESS_MS,
   MOVES_MEASURE,
+  PINCH_SETTLE_MS,
   UPDATE_MEASURE,
   mountDiagram,
   type ConnectionDrawn,
   type ConnectRules,
   type Diagram,
   type DiagramPress,
+  type TouchOptions,
+  type Viewport,
 } from '../src/index.ts';
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
@@ -107,12 +111,14 @@ function mount(
     readonly connectRules?: ConnectRules;
     readonly longPresses?: DiagramPress[];
     readonly connected?: (ConnectionDrawn | undefined)[];
+    readonly touch?: TouchOptions;
+    readonly viewports?: Viewport[];
   } = {},
 ) {
   const host = document.createElement('div');
   document.body.append(host);
   const changes: Scene[] = [];
-  const { longPresses, connected } = extra;
+  const { longPresses, connected, viewports } = extra;
   mounted = mountDiagram(host, scene, {
     onChange: (changed) => changes.push(changed),
     grid: { ...DEFAULT_GRID, snap: false, visible: false, guides: false, ...grid },
@@ -120,20 +126,38 @@ function mount(
     ...(connected === undefined
       ? {}
       : { onConnect: (drawn: ConnectionDrawn | undefined) => connected.push(drawn) }),
-    ...(longPresses === undefined
+    ...(longPresses === undefined && extra.touch === undefined
       ? {}
-      : { touch: { onLongPress: (press: DiagramPress) => longPresses.push(press) } }),
+      : {
+          touch: {
+            ...extra.touch,
+            ...(longPresses === undefined
+              ? {}
+              : { onLongPress: (press: DiagramPress) => longPresses.push(press) }),
+          },
+        }),
+    ...(viewports === undefined
+      ? {}
+      : { onViewport: (viewport: Viewport) => viewports.push(viewport) }),
   });
   const [, , feedback, selection] = [...(mounted.svg.firstElementChild?.children ?? [])];
   return { diagram: mounted, changes, feedback, selection };
 }
 
-function fire(diagram: Diagram, type: string, x: number, y: number, pointerType = 'mouse') {
+function fire(
+  diagram: Diagram,
+  type: string,
+  x: number,
+  y: number,
+  pointerType = 'mouse',
+  pointerId = 1,
+) {
   diagram.svg.dispatchEvent(
     new PointerEvent(type, {
       bubbles: true,
       cancelable: true,
-      pointerId: 1,
+      pointerId,
+      isPrimary: pointerId === 1,
       pointerType,
       button: 0,
       buttons: type === 'pointerup' ? 0 : 1,
@@ -145,6 +169,100 @@ function fire(diagram: Diagram, type: string, x: number, y: number, pointerType 
 
 const boundsOf = (diagram: Diagram, id: string) =>
   diagram.scene().objects.find((object) => object.id === id)?.bounds;
+
+describe('the moves of a pinch (#267)', () => {
+  /** Two fingers pressed at (700, 500) and (800, 500), with what the view does from then on. */
+  const pinchStarted = () => {
+    const viewports: Viewport[] = [];
+    const { diagram } = mount({}, { touch: { pinch: true }, viewports });
+    fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
+    fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
+    frame();
+    viewports.length = 0;
+    const root = diagram.svg.firstElementChild;
+    return { diagram, viewports, root, before: root?.getAttribute('transform') };
+  };
+  /** Twice as far apart, centred at (750, 500), where the model point (750, 500) stays. */
+  const twice = { x: 750 - 750 * 2, y: 500 - 500 * 2, k: 2 };
+
+  it('show the view once per frame, from both fingers, by a transform of the drawing', () => {
+    const { diagram, viewports, root, before } = pinchStarted();
+    const place = vi.spyOn(diagram.svg, 'getBoundingClientRect');
+    fire(diagram, 'pointermove', 650, 500, 'touch', 1);
+    fire(diagram, 'pointermove', 850, 500, 'touch', 2);
+    // One frame is asked for, and the view waits for it.
+    expect(frames).toHaveLength(1);
+    expect(viewports).toHaveLength(0);
+    frame();
+    // One view for both fingers, which the host follows.
+    expect(viewports).toEqual([twice]);
+    expect(diagram.viewport()).toEqual(twice);
+    // The drawing keeps its own view and is laid out as it was: the diagram's own element, which
+    // holds the SVG element, is transformed from the view that is set to the one that the pinch
+    // shows, the host holds it within, and the diagram's place is not read.
+    expect(root?.getAttribute('transform')).toBe(before);
+    expect(diagram.svg.parentElement?.style.transform).toBe('translate(-750px, -500px) scale(2)');
+    expect(diagram.svg.parentElement?.style.transformOrigin).toBe('0 0');
+    expect(diagram.svg.parentElement?.style.willChange).toBe('transform');
+    expect(diagram.svg.parentElement?.parentElement?.style.overflow).toBe('hidden');
+    expect(place).not.toHaveBeenCalled();
+    // The next frame takes the next moves, again once.
+    fire(diagram, 'pointermove', 700, 500, 'touch', 1);
+    fire(diagram, 'pointermove', 800, 500, 'touch', 2);
+    frame();
+    expect(viewports).toEqual([twice, { x: 0, y: 0, k: 1 }]);
+    // The pinch ends when a finger lifts: its view is set, and the element is as it was.
+    fire(diagram, 'pointermove', 650, 500, 'touch', 1);
+    fire(diagram, 'pointermove', 850, 500, 'touch', 2);
+    frame();
+    fire(diagram, 'pointerup', 650, 500, 'touch', 1);
+    expect(diagram.viewport()).toEqual(twice);
+    expect(root?.getAttribute('transform')).toBe('translate(-750,-500) scale(2)');
+    expect(diagram.svg.parentElement?.style.transform).toBe('');
+    expect(diagram.svg.parentElement?.style.transformOrigin).toBe('');
+    expect(diagram.svg.parentElement?.style.willChange).toBe('');
+    expect(diagram.svg.parentElement?.parentElement?.style.overflow).toBe('');
+    expect(viewports.at(-1)).toEqual(twice);
+    fire(diagram, 'pointerup', 850, 500, 'touch', 2);
+  });
+
+  it('set the view that a pinch shows once the fingers rest, and go on from it', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { diagram, root, before } = pinchStarted();
+    fire(diagram, 'pointermove', 650, 500, 'touch', 1);
+    fire(diagram, 'pointermove', 850, 500, 'touch', 2);
+    frame();
+    // Moves within the rest keep showing the view by the transform.
+    vi.advanceTimersByTime(PINCH_SETTLE_MS - 1);
+    expect(root?.getAttribute('transform')).toBe(before);
+    vi.advanceTimersByTime(1);
+    expect(root?.getAttribute('transform')).toBe('translate(-750,-500) scale(2)');
+    expect(diagram.svg.parentElement?.style.transform).toBe('');
+    // The pinch goes on from the view that is set: three times the fingers' first distance.
+    fire(diagram, 'pointermove', 600, 500, 'touch', 1);
+    fire(diagram, 'pointermove', 900, 500, 'touch', 2);
+    frame();
+    expect(diagram.viewport()).toEqual({ x: 750 - 750 * 3, y: 500 - 500 * 3, k: 3 });
+    expect(diagram.svg.parentElement?.style.transform).toBe('translate(-375px, -250px) scale(1.5)');
+    fire(diagram, 'pointercancel', 600, 500, 'touch', 1);
+    expect(root?.getAttribute('transform')).toBe('translate(-1500,-1000) scale(3)');
+    expect(diagram.svg.parentElement?.style.transform).toBe('');
+    fire(diagram, 'pointercancel', 900, 500, 'touch', 2);
+  });
+
+  it('give way to a view that the host sets during a pinch', () => {
+    const { diagram } = pinchStarted();
+    fire(diagram, 'pointermove', 650, 500, 'touch', 1);
+    fire(diagram, 'pointermove', 850, 500, 'touch', 2);
+    frame();
+    diagram.zoomTo(1.5);
+    expect(diagram.viewport().k).toBe(1.5);
+    expect(diagram.svg.parentElement?.style.transform).toBe('');
+    expect(diagram.svg.parentElement?.parentElement?.style.overflow).toBe('');
+    fire(diagram, 'pointercancel', 650, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 850, 500, 'touch', 2);
+  });
+});
 
 describe('the pointer moves of a drag (E1)', () => {
   it('handles the moves of a frame together, at the last one, and times them', () => {

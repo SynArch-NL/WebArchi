@@ -81,9 +81,38 @@ The rest of a frame's task is mostly the commit to the compositor. The tasks bet
 As #255 asks, a gesture that misses the budget has an issue of its own, unless the user accepts what the measurement shows.
 
 - **The drag and the move of the view:** accepted as measured (the user, 2026-11-30). Their time is the paint of the whole view in every frame; issue #268, which would have taken them up, is closed. The decision is in the index of decisions ([docs/adr/README.md](../adr/README.md)).
-- **The pinch:** issue #267 takes it up, with the causes above.
+- **The pinch:** issue #267 took it up, with the causes above: since then it is within the budget (below).
 
 `measure:touch` reports and does not fail on the budget. It fails only when a gesture did not do what it should: the view did not move or zoom, the object did not move, a drag moved the view, or a run had no frames.
+
+## The pinch after #267
+
+Issue #267 changed the engine's pinch, on 2026-11-30, with the user's choice of the way:
+
+- **One change per frame.** The engine takes both fingers' moves of a frame together and changes the view once from them. It no longer reads the diagram's place in the frame: it keeps the place of the pinch's start.
+- **A transform of the drawing until the view is set.** While the fingers move, the engine shows the view by a CSS transform of its own element around the SVG element.
+  - That element is a layer of its own meanwhile (`will-change: transform`), which the browser moves and scales as painted, without laying the drawing out again or painting it.
+  - The engine sets the view once the fingers rest for 200 ms (`PINCH_SETTLE_MS`), or when the pinch ends. Only then is the drawing laid out again, once.
+  - The same transform of the SVG element itself would lay the drawing out again in every frame. A page of 500 labelled objects took 27 to 29 ms per frame for it with the CPU slowed down four times, against about 1 ms for the element around it.
+- **What it costs:** while zooming in, the labels show slightly blurred until the view is set. While zooming out, a margin outside the part that was drawn shows empty until then. The user accepted both (the index of decisions, [docs/adr/README.md](../adr/README.md)).
+
+The same measurement, on the same day, with WebArchi at the branch of #267 and HealthyData `f6071c6`. The time on the main thread per frame of a pinch, in milliseconds:
+
+| Device | Slowdown | Frames | Median | 95th percentile | Largest | Frames above 16 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Tablet | 4 times | 365 | 6.9 | 9.4 | 50.9 | 9 (2 %) |
+| Phone | 4 times | 366 | 8.2 | 10.0 | 58.0 | 9 (2 %) |
+| Tablet | none | 363 | 2.0 | 2.7 | 16.9 | 3 |
+| Phone | none | 363 | 2.4 | 3.3 | 17.3 | 1 |
+
+- **Frames:** a pinch now gets a frame for every move, about 120 per run, as a move of the view does.
+- **The engine:** its work in a frame is 0.5 ms at the 95th percentile.
+- **The rest:** the frame's own style and layout are nothing, and its paint is 5.7 ms at the median on the tablet.
+- **The largest frame,** one per run, is where the drawing becomes a layer of its own and is painted into it once. The view that is set at the end costs one frame more, after the gesture.
+
+The move of the view and the drag are as before: 16.0 and 22.3 ms at the 95th percentile on the tablet, 16.3 and 22.2 ms on the phone.
+
+**Against the budget:** the pinch is within a frame at the 95th percentile with the CPU slowed down four times, on both devices.
 
 ## Running it again
 
