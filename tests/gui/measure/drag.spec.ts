@@ -41,7 +41,7 @@ import {
   treeRow,
   viewCanvas,
 } from '../support.ts';
-import { VIEW_OF_500, viewOf500ModelId } from './view-of-500.ts';
+import { VIEW_OF_500, generatedViewModelId } from './view-of-500.ts';
 
 const LAYERED = '4056';
 const OUT = '../../test-results/measurements';
@@ -612,7 +612,7 @@ test('S5: the view of 500 objects: one drag, and the cost of a pointer move', as
   request,
 }) => {
   test.setTimeout(300_000);
-  const modelId = await viewOf500ModelId(request);
+  const modelId = await generatedViewModelId(request);
   const object = 'e-0-0-0';
   await prepare(page);
   await page.goto(`/#/models/${modelId}/views/${VIEW_OF_500}`);

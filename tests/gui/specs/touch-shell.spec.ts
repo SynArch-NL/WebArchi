@@ -1,14 +1,18 @@
 // The touch shell (ADR-0020, issue #170), in the projects of a phone, a tablet, and a PC with
 // touch: a model and a view opened from the picker, the view moved by a finger and pinched by two,
 // an element selected by a tap and read in the details sheet; a browser that remembers no shell
-// starting in it, named Modern UI (#179); and, on the PC, the switch between the shells that keeps
-// the view, its selection, and the command stack of the open model.
+// starting in it, named Modern UI (#179); a pinch on a view of 110 objects or more, shown by a
+// transform of the drawing until the fingers rest and lift (#267, #271); and, on the PC, the switch
+// between the shells that keeps the view, its selection, and the command stack of the open model.
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { MUTATION_HEADERS } from '../auth.ts';
+import { generatedModel, VIEW_OF_500 } from '../measure/view-of-500.ts';
 import {
   boxOf,
   DEMO_MODEL,
+  deleteModel,
   figure,
   openWorkbench,
   treeRow,
@@ -91,6 +95,85 @@ test.describe('in the touch shell', () => {
       await sheet.getByRole('button', { name: 'Hide the details' }).tap();
       await expect(actions).toBeVisible();
     }
+  });
+});
+
+test.describe('a pinch on a view of 110 objects or more (#267, #271)', () => {
+  let modelId = '';
+
+  test.afterEach(async ({ request }) => {
+    if (modelId !== '') {
+      await deleteModel(request, modelId);
+      modelId = '';
+    }
+  });
+
+  test('shows the view by a transform of the drawing until the fingers rest and lift', async ({
+    page,
+    request,
+  }) => {
+    // A generated view of 125 objects, five groups of 24 business processes, above the engine's
+    // PINCH_TRANSFORM_FROM of 110 (`measure/view-of-500.ts`).
+    const response = await request.post('/api/models/import?fileName=pinch-125-objects.archimate', {
+      headers: { ...MUTATION_HEADERS, 'content-type': 'application/octet-stream' },
+      data: Buffer.from(generatedModel(5), 'utf8'),
+      timeout: 60_000,
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    modelId = ((await response.json()) as { id: string }).id;
+    await page.addInitScript(() => {
+      window.localStorage.setItem('webarchi.shell', 'touch');
+    });
+    await page.goto(`/#/models/${encodeURIComponent(modelId)}/views/${VIEW_OF_500}`);
+    const objects = viewCanvas(page, VIEW_OF_500).locator(':scope > g > g:first-child > g');
+    await expect.poll(() => objects.count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(125);
+    const host = page.locator(`[data-view="${VIEW_OF_500}"]`);
+    const stage = host.locator(':scope > div');
+    const root = viewRoot(page, VIEW_OF_500);
+    const before = (await root.getAttribute('transform')) ?? '';
+    // Every transform that the engine's element takes, as the browser applies it.
+    await stage.evaluate((element) => {
+      const shown: string[] = [];
+      (window as unknown as { webarchiShown: string[] }).webarchiShown = shown;
+      new MutationObserver(() => {
+        shown.push((element as HTMLElement).style.transform);
+      }).observe(element, { attributes: true, attributeFilter: ['style'] });
+    });
+    const style = (locator: typeof stage, name: 'transform' | 'willChange' | 'overflow') =>
+      locator.evaluate((element, key) => (element as HTMLElement).style[key], name);
+    const box = await boxOf(viewCanvas(page, VIEW_OF_500));
+    const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const fingers = (half: number) => [
+      { id: 1, x: centre.x - half, y: centre.y },
+      { id: 2, x: centre.x + half, y: centre.y },
+    ];
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(40) });
+    for (const half of [50, 60, 70, 80]) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(half) });
+    }
+    // Twice the fingers' distance: the element showed the view scaled twice, as a layer within the
+    // host, while the drawing kept its own view.
+    await expect
+      .poll(() =>
+        page.evaluate(() => (window as unknown as { webarchiShown: string[] }).webarchiShown),
+      )
+      .toContainEqual(expect.stringMatching(/scale\(2\)$/));
+    // The fingers rest: the view is set, and the layer stays while they are down.
+    await expect.poll(() => root.getAttribute('transform')).not.toBe(before);
+    await expect.poll(() => style(stage, 'transform')).toBe('');
+    expect(await style(stage, 'willChange')).toBe('transform');
+    expect(await style(host, 'overflow')).toBe('hidden');
+    // The fingers lift: the element and the host are as they were, at twice the scale.
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+    await expect.poll(() => style(stage, 'willChange')).toBe('');
+    expect(await style(host, 'overflow')).toBe('');
+    const scaleOf = (transform: string) => Number(/scale\(([^)]+)\)/.exec(transform)?.[1] ?? '1');
+    expect(scaleOf((await root.getAttribute('transform')) ?? '')).toBeCloseTo(
+      scaleOf(before) * 2,
+      2,
+    );
   });
 });
 

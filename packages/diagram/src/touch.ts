@@ -28,6 +28,15 @@ export const TAP_TOLERANCE = 10;
  */
 export const PINCH_SETTLE_MS = 200;
 /**
+ * The number of objects in a view from which a pinch shows its view by a transform of the
+ * drawing until the fingers rest or lift (#267); in a smaller view, it sets the view in every
+ * frame, as sharp as the drawing (#271). Measured on generated views with the view set in every
+ * frame and the CPU slowed down four times: a pinch took 14.6 to 15.6 ms at the 95th percentile
+ * with 100 objects, within a frame, and 16.8 to 18.6 ms with 125; the frame's 16 ms lie near 110
+ * (`docs/measurements/iteration23-touch-gestures.md`).
+ */
+export const PINCH_TRANSFORM_FROM = 110;
+/**
  * How far a pinch's view may change and still count as the fingers' rest (#267): the point between
  * the fingers moves on the screen by a pixel at most, and the scale by a hundredth. A finger held
  * still reports small moves.

@@ -705,7 +705,7 @@ It runs in a real browser on the development machine, not in CI. Keep the result
 - Chromium's trace of the page's main thread gives every frame and task of a gesture. A frame's work is its own task and the tasks before it since the frame before, the time that the budget holds; beside it come the frame's own task, and within it the engine's work (`webarchi:moves`), the style and layout, and the paint.
 - It fails only when a gesture did not do what it should: the view did not move or zoom, the object did not move, a drag moved the view, or a run had no frames. It reports the budget and does not fail on it. `MEASURE_CPU_SLOWDOWN` must be a number of 1 or more.
 
-Options: `MEASURE_CPU_SLOWDOWN` sets the slowdown (4 by default, 1 for none); `MEASURE_LABEL` names the run. Each project writes `test-results/measurements/touch-gestures-<project>[-<label>].json`.
+Options: `MEASURE_CPU_SLOWDOWN` sets the slowdown (4 by default, 1 for none); `MEASURE_GROUPS` the generated view's groups, of 25 objects each (20, the view of 500 objects, by default; #271); `MEASURE_GESTURES` the gestures, separated by commas (`pinch`, `move`, `drag`; all by default); `MEASURE_LABEL` names the run. Each project writes `test-results/measurements/touch-gestures-<project>[-<objects>-objects][-<label>].json`. A view of another size is imported once, as `view-of-<objects>-objects.archimate`. The threshold of the pinch's transform (#271) was measured with, for example, `MEASURE_GROUPS=5 MEASURE_GESTURES=pinch`, with the engine's `PINCH_TRANSFORM_FROM` set above the view's size, so that the view is set in every frame.
 
 ```bash
 pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm measure:touch'

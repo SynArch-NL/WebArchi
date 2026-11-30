@@ -30,11 +30,13 @@
 // task, and within it the engine's work (`webarchi:moves`, the forced layouts in it included), the
 // style and layout, and the paint.
 //
-// Options: MEASURE_CPU_SLOWDOWN sets the slowdown (4 by default, 1 for none); MEASURE_LABEL names
-// the run. Each project writes its results to
-// test-results/measurements/touch-gestures-<project>[-<label>].json. The measurement reports and
-// fails only when a gesture did not do what it should; the budget is weighed in
-// docs/measurements/.
+// Options: MEASURE_CPU_SLOWDOWN sets the slowdown (4 by default, 1 for none); MEASURE_GROUPS the
+// generated view's groups, of 25 objects each (20, the view of 500 objects, by default; #271);
+// MEASURE_GESTURES the gestures, separated by commas (pinch, move, drag; all by default);
+// MEASURE_LABEL names the run. Each project writes its results to
+// test-results/measurements/touch-gestures-<project>[-<objects>-objects][-<label>].json. The
+// measurement reports and fails only when a gesture did not do what it should; the budget is
+// weighed in docs/measurements/.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 
@@ -42,11 +44,16 @@ import { expect, test, type CDPSession, type Page } from '@playwright/test';
 
 import { boxOf, viewCanvas } from '../support.ts';
 import { REST_MS, touch } from '../touch.ts';
-import { VIEW_OF_500, viewOf500ModelId } from './view-of-500.ts';
+import { VIEW_OF_500, generatedViewModelId, objectsOf } from './view-of-500.ts';
 
 const OUT = '../../test-results/measurements';
 const LABEL = process.env.MEASURE_LABEL;
 const SLOWDOWN = slowdownOf(process.env.MEASURE_CPU_SLOWDOWN);
+/** The groups of the generated view, of 25 objects each: 20, the view of 500 objects, by default. */
+const GROUPS = groupsOf(process.env.MEASURE_GROUPS);
+const OBJECTS = objectsOf(GROUPS);
+/** The gestures to measure, all three by default. */
+const GESTURES = gesturesOf(process.env.MEASURE_GESTURES);
 /** The moves of a gesture, and how many times each gesture runs, each in a page of its own. */
 const STEPS = 120;
 const RUNS = 3;
@@ -54,9 +61,13 @@ const RUNS = 3;
 const MOVE_EVERY_MS = 1000 / 60;
 /** The budget of a frame (touch shell plan, section 2.13). */
 const BUDGET_MS = 16;
-/** A business process in the middle of the view, and its name in the action bar. */
-const OBJECT = 'e-7-1-2';
-const OBJECT_NAME = 'Business Process 712';
+/**
+ * A business process in the middle of the view, and its name in the action bar: the second row's
+ * third, in the group of the middle row of groups (five to a row), the third of its row.
+ */
+const MIDDLE_GROUP = Math.min(GROUPS - 1, Math.floor((Math.ceil(GROUPS / 5) - 1) / 2) * 5 + 2);
+const OBJECT = `e-${String(MIDDLE_GROUP)}-1-2`;
+const OBJECT_NAME = `Business Process ${String(MIDDLE_GROUP * 100 + 12)}`;
 /** The scale at which the drag takes its object, on every device: the model's own size. */
 const DRAG_SCALE = 1;
 /** MOVES_MEASURE of @webarchi/diagram, which this package does not depend on. */
@@ -82,6 +93,32 @@ function slowdownOf(value: string | undefined): number {
     throw new Error(`MEASURE_CPU_SLOWDOWN is a number of 1 or more, not "${value}"`);
   }
   return rate;
+}
+
+/** The groups of the generated view: a whole number of 1 or more, 20 when none is given. */
+function groupsOf(value: string | undefined): number {
+  if (value === undefined || value === '') {
+    return 20;
+  }
+  const groups = Number(value);
+  if (!Number.isInteger(groups) || groups < 1) {
+    throw new Error(`MEASURE_GROUPS is a whole number of 1 or more, not "${value}"`);
+  }
+  return groups;
+}
+
+/** The gestures to measure, separated by commas: `pinch`, `move`, and `drag`. */
+function gesturesOf(value: string | undefined): readonly Gesture[] {
+  const all: readonly Gesture[] = ['pinch', 'move', 'drag'];
+  if (value === undefined || value === '') {
+    return all;
+  }
+  const asked = value.split(',').map((each) => each.trim());
+  const unknown = asked.filter((each) => !all.includes(each as Gesture));
+  if (unknown.length > 0) {
+    throw new Error(`MEASURE_GESTURES names pinch, move, or drag, not "${value}"`);
+  }
+  return all.filter((each) => asked.includes(each));
 }
 
 /** The time on the main thread per frame, and where it went. */
@@ -168,9 +205,9 @@ async function openView(page: Page, modelId: string): Promise<void> {
     window.localStorage.setItem('webarchi.shell', 'touch');
   });
   await page.goto(`/#/models/${encodeURIComponent(modelId)}/views/${VIEW_OF_500}`);
-  // The 20 groups and their 480 business processes.
+  // The groups and their business processes: 20 and 480 in the view of 500 objects.
   const objects = viewCanvas(page, VIEW_OF_500).locator(':scope > g > g:first-child > g');
-  await expect.poll(() => objects.count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(500);
+  await expect.poll(() => objects.count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(OBJECTS);
   await page.waitForLoadState('networkidle');
   await frames(page);
 }
@@ -361,15 +398,15 @@ function framesOf(buffer: Buffer): Frames {
   return frames;
 }
 
-test('the gestures of Modern UI on the view of 500 objects', async ({
+test('the gestures of Modern UI on a generated view', async ({
   browser,
   page,
   request,
 }, testInfo) => {
   test.setTimeout(600_000);
-  const modelId = await viewOf500ModelId(request);
+  const modelId = await generatedViewModelId(request, GROUPS);
   const results: Record<string, unknown> = {};
-  for (const gesture of ['pinch', 'move', 'drag'] as const satisfies readonly Gesture[]) {
+  for (const gesture of GESTURES) {
     const all: Frames = { work: [], render: [], engine: [], styleAndLayout: [], paint: [] };
     const runs: unknown[] = [];
     for (let run = 0; run < RUNS; run++) {
@@ -471,6 +508,7 @@ test('the gestures of Modern UI on the view of 500 objects', async ({
   const summary = {
     project: testInfo.project.name,
     viewport: page.viewportSize(),
+    objects: OBJECTS,
     cpuSlowdown: SLOWDOWN,
     movesPerGesture: STEPS,
     runsPerGesture: RUNS,
@@ -478,7 +516,8 @@ test('the gestures of Modern UI on the view of 500 objects', async ({
     ...results,
   };
   mkdirSync(OUT, { recursive: true });
-  const name = `touch-gestures-${testInfo.project.name}${LABEL === undefined ? '' : `-${LABEL}`}`;
+  const size = GROUPS === 20 ? '' : `-${String(OBJECTS)}-objects`;
+  const name = `touch-gestures-${testInfo.project.name}${size}${LABEL === undefined ? '' : `-${LABEL}`}`;
   writeFileSync(`${OUT}/${name}.json`, `${JSON.stringify(summary, null, 2)}\n`);
   console.log(name, JSON.stringify(summary));
 });

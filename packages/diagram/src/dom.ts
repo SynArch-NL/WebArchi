@@ -141,6 +141,7 @@ import {
   connectHandlePosition,
   isDoubleTap,
   PINCH_SETTLE_MS,
+  PINCH_TRANSFORM_FROM,
   beyondRest,
   pinchViewport,
   showsHandle,
@@ -235,6 +236,11 @@ export type ConnectHandleGesture =
 export interface TouchOptions {
   /** Two fingers zoom around their centre and move the view. */
   readonly pinch?: boolean;
+  /**
+   * The number of objects in a view from which a pinch shows its view by a transform until the
+   * fingers rest or lift, `PINCH_TRANSFORM_FROM` when not given (#271).
+   */
+  readonly pinchTransformFrom?: number;
   /**
    * Handles drawn larger, and the corners only on figures too small on the screen for eight,
    * whatever the pointer; on touch and pen, handles and hit areas of at least 44 pixels (inside an
@@ -1875,16 +1881,26 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     return { dx, dy, guides: shownGuides, target, leaving };
   };
   /**
-   * The moves of a pinch's frame together (#267): the fingers go where they went, and the view
-   * that the pinch shows changes once, from both. The diagram's place is the one of the pinch's
-   * start: a read of it in the frame would lay out the drawing, and the transform moves it.
+   * The number of objects from which a pinch shows its view by the transform: the host's, when it
+   * is a number of 0 or more, and `PINCH_TRANSFORM_FROM` otherwise, so that a `NaN` of a missing
+   * setting changes nothing (#271).
    */
+  const transformFrom = () => {
+    const given = touchOptions.pinchTransformFrom;
+    return given !== undefined && given >= 0 ? given : PINCH_TRANSFORM_FROM;
+  };
   /** Where a finger on the diagram went. */
   const noteTouch = (event: PointerEvent) => {
     if (event.pointerType === 'touch' && touches.has(event.pointerId)) {
       touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
     }
   };
+  /**
+   * The moves of a pinch's frame together (#267): the fingers go where they went, and the view
+   * changes once, from both. A large view shows it by a transform until the fingers rest or lift,
+   * a smaller one is set at once (#271). The diagram's place is the one of the pinch's start: a
+   * read of it in the frame would lay out the drawing, and the transform moves it.
+   */
   const pinchTo = (moves: readonly PointerEvent[], gesture: NonNullable<typeof pinch>) => {
     for (const move of moves) {
       noteTouch(move);
@@ -1894,10 +1910,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if (a !== undefined && b !== undefined) {
       const localA = offsetIn(a, gesture.place);
       const localB = offsetIn(b, gesture.place);
-      showViewport(pinchViewport(gesture.start, localA, localB), {
-        x: (localA.x + localB.x) / 2,
-        y: (localA.y + localB.y) / 2,
-      });
+      const next = pinchViewport(gesture.start, localA, localB);
+      if (scene.objects.length >= transformFrom()) {
+        showViewport(next, { x: (localA.x + localB.x) / 2, y: (localA.y + localB.y) / 2 });
+      } else {
+        // A smaller view is set in every frame, as sharp as the drawing, within a frame (#271).
+        setViewport(next);
+      }
     }
   };
   /** One pointer move, as the frame that takes the moves handles it; a pinch's take `pinchTo`. */
