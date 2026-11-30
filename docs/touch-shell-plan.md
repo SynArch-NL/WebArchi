@@ -61,7 +61,7 @@ Written on 2026-11-22, on `main` at `479a452`, for issue [#83](https://github.co
   - `⋯` holds the rest: redo, Find/Replace, the Validator, the model's properties and managers, images, import and export, templates, access, the switch to the classic shell, the account, and the administration.
 - **The canvas** fills the rest of the screen, under the safe areas of the device.
 - **The action bar** shows three or four actions of the selection and `⋯`. On a phone it is docked at the bottom edge, in reach of the thumb; on wider screens it floats next to the selection and stays on the screen.
-- **The details sheet** shows what is selected: its properties, documentation, relations, and the views it is in. On a phone it comes up from the bottom in three heights (the name and type, half, full); on a wide screen it is a panel on the right that collapses. As built, the sheet has two heights, folded and expanded. Below 1024 px a swipe on its head drags it between them, settling on the nearer one or in a flick's direction (#226); the head's button does the same.
+- **The details sheet** shows what is selected: its properties, documentation, relations, and the views it is in. On a phone it comes up from the bottom in three heights (the name and type, half, full); on a wide screen it is a panel on the right that collapses. As built, the sheet has those three heights below 1024 px: folded, its head alone; expanded, at most 60 % of the screen or 520 px; and full, all of the screen under the bar (#229). A swipe on its head drags it between them, settling on the nearest one or on the next one in a flick's direction (#226, #229). The head's button folds the sheet from either height and expands a folded one to expanded (decision 18).
 - **Widths:** compact below 600 px (a phone upright), medium from 600 px (a phone on its side, a tablet), and expanded from 1024 px (a tablet on its side, a PC). Only the places of the action bar, the details sheet, and the picker change with the width; the functions do not.
 - **Back** (decision 17, #220): a phone's back button or gesture, and a browser's back, first cancel what is under way on the screen, one thing per press, the topmost first, and only then leave the screen. What is under way is:
   - a dialog, a sheet, a picker, or a menu, which back closes as Escape or a tap outside it does;
@@ -371,6 +371,7 @@ Results:
 | 15 | The touch shell is named "Modern UI" in the interface, also in the classic shell's switch to it; the code and the documents keep calling it the touch shell | the user, 2026-11-25 |
 | 16 | Modern UI is the first shell of every browser that remembers none, whatever its pointer; it replaces the first choice by a coarse pointer (section 2.8) | the user, 2026-11-25 |
 | 17 | Back stays back, also for what is under way: it first cancels a dialog, a sheet, a picker, a menu, a name being edited, or a text being typed, one per press, and only then leaves the screen (section 2.2) | the user, 2026-11-26 |
+| 18 | The details sheet's button folds the sheet from expanded or full, and expands a folded sheet to expanded: full, the screen under the bar, is reached by a swipe up from expanded, as on a phone's bottom sheets, so that the button keeps its one meaning of showing and hiding the details (section 2.2, issue #229) | the agent, 2026-11-30 |
 
 ## 6. Risks
 

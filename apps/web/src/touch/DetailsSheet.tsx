@@ -6,13 +6,15 @@
 // the view's properties (`ViewDetails.tsx`, #174). For an editor, its `Style` tab shows the style
 // of every selected component (`StyleFields.tsx`, #175). Folded, the sheet shows the title only, so
 // that the view keeps the screen; on a wide screen it is a panel at the side. Below 1024 px a swipe
-// on its head drags it between folded and expanded (`sheetSwipe.ts`, #226).
+// on its head drags it between folded, expanded, and full, the screen under the bar (`sheetSwipe.ts`,
+// #226, #229). The head's button folds the sheet from either height and expands it to expanded: full
+// is reached by a swipe, as on a phone's bottom sheets (#229).
 
 import { useQuery } from '@tanstack/react-query';
 import type { ViewContent } from '@webarchi/app-api-client';
 import { defaultName } from '@webarchi/core';
 import type { Scene } from '@webarchi/notation';
-import { useId, useMemo, useRef, type ReactNode, type RefObject } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { conceptQuery } from '../api/queries.ts';
@@ -73,7 +75,24 @@ export function DetailsSheet({
   const sheet = useRef<HTMLElement>(null);
   // Below 1024 px the sheet covers the bottom, and its head swipes it; beside the view it does not.
   const expanded = useExpanded();
-  const swipe = useSheetSwipe({ enabled: !expanded, open, sheet, onOpenChange });
+  // Whether the open sheet takes the screen under the bar (#229): the sheet's own, which folding
+  // ends, by the button, back, or anything else that closes it, and which a panel beside the view
+  // does not have.
+  const [fullAsked, setFull] = useState(false);
+  // Folded, or a panel beside the view, the sheet forgets full, so that it does not come back
+  // unasked when it opens again or the screen narrows (React's reset of a state while rendering).
+  if (fullAsked && (!open || expanded)) {
+    setFull(false);
+  }
+  const full = open && fullAsked && !expanded;
+  const swipe = useSheetSwipe({
+    enabled: !expanded,
+    open,
+    full,
+    sheet,
+    onOpenChange,
+    onFullChange: setFull,
+  });
   const { view } = content;
   const first = selection[0];
   const object = scene.objects.find((each) => each.id === first);
@@ -152,9 +171,11 @@ export function DetailsSheet({
       className={cls(
         'sheet',
         open ? 'sheetOpen' : undefined,
+        full ? 'sheetFull' : undefined,
         swipe.swiping ? 'sheetSwiping' : undefined,
       )}
       aria-label={t('touch.details.label')}
+      data-height={full ? 'full' : open ? 'expanded' : 'folded'}
     >
       <div
         className={cls('sheetHead')}

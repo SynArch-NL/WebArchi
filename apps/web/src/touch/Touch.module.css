@@ -647,6 +647,15 @@
   max-height: min(60%, 520px);
 }
 
+/* The full sheet, the screen under the bar, which a swipe up from expanded reaches (#229): all of
+   it, also with a short body, as a phone's bottom sheets take the screen, and over the view's own
+   banners, such as that of selecting several, as a swiping sheet is. */
+.sheetFull {
+  z-index: 7;
+  height: 100%;
+  max-height: 100%;
+}
+
 .sheetHead {
   position: relative;
   display: flex;

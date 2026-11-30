@@ -3,7 +3,9 @@
 // - below 1024 pixels, a swipe up on the sheet's head expands it and a swipe down folds it, a short
 //   swipe returns to the height it began at, folded or expanded, and a flick goes its way; the view
 //   under the head neither pans nor loses Client's selection; the head's button still toggles,
-//   and back folds a sheet that a swipe expanded;
+//   and back folds a sheet that a swipe expanded; a swipe up from expanded fills the screen under
+//   the bar, which the action bar gives way to, a swipe down returns to expanded, and back folds
+//   it from full (#229);
 // - from 1024 pixels, the panel beside the view does not follow a swipe.
 // The export passes Archi's checker after every flow.
 
@@ -97,6 +99,36 @@ test('follows a swipe on its head below 1024 pixels, and not beside the view', a
 
   // A short swipe, rested before the release, returns to the height it began at.
   await drag(page, await onTitle(details), by(await onTitle(details), -80));
+  await expect(show).toBeVisible();
+
+  // From expanded, a swipe up fills the screen under the bar (#229), and the action bar gives way.
+  await drag(page, await onTitle(details), by(await onTitle(details), -300));
+  await expect(details).toHaveAttribute('data-height', 'expanded');
+  await drag(page, await onTitle(details), by(await onTitle(details), -340));
+  await expect(details).toHaveAttribute('data-height', 'full');
+  await expect(hide).toBeVisible();
+  const bar = await boxOf(page.getByRole('banner'));
+  // Its top is the bar's bottom: the screen under the bar, which it does not cover.
+  await expect
+    .poll(async () => Math.abs((await boxOf(details)).y - (bar.y + bar.height)))
+    .toBeLessThanOrEqual(1);
+  await expect(page.getByRole('toolbar', { name: 'Actions of Client' })).toBeHidden();
+  // A swipe down returns to expanded, and another folds.
+  await drag(page, await onTitle(details), by(await onTitle(details), 400));
+  await expect(details).toHaveAttribute('data-height', 'expanded');
+  await drag(page, await onTitle(details), by(await onTitle(details), 300));
+  await expect(details).toHaveAttribute('data-height', 'folded');
+  await expect(page.getByRole('toolbar', { name: 'Actions of Client' })).toBeVisible();
+  // Back folds the sheet from full, as from expanded, and the button expands it to expanded.
+  await drag(page, await onTitle(details), by(await onTitle(details), -300));
+  await drag(page, await onTitle(details), by(await onTitle(details), -340));
+  await expect(details).toHaveAttribute('data-height', 'full');
+  await page.goBack();
+  await expect(details).toHaveAttribute('data-height', 'folded');
+  await expect(page).toHaveURL(new RegExp(`/views/${LAYERED}$`));
+  await show.tap();
+  await expect(details).toHaveAttribute('data-height', 'expanded');
+  await hide.tap();
   await expect(show).toBeVisible();
 
   // Back folds a sheet that a swipe expanded, and keeps the view.
