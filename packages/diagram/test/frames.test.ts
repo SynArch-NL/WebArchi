@@ -4,8 +4,9 @@
 // handled once per frame, the last one before a release (E1); no new scene for the same snapped
 // place, with the container under the pointer worked out for every move (E2); and the handles of
 // the selection kept while their object moves (E5). A pinch shows its view once per frame by a
-// transform of the drawing, and sets it when the fingers rest or lift (#267), in a view of
-// `PINCH_TRANSFORM_FROM` objects or more; a smaller view is set in every frame (#271).
+// transform of the drawing, and sets it when the fingers rest or lift (#267), and every
+// `PINCH_REFRESH_MS` while they move (#274), in a view of `PINCH_TRANSFORM_FROM` objects or more;
+// a smaller view is set in every frame (#271).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +22,7 @@ import {
   DEFAULT_GRID,
   LONG_PRESS_MS,
   MOVES_MEASURE,
+  PINCH_REFRESH_MS,
   PINCH_SETTLE_MS,
   PINCH_TRANSFORM_FROM,
   UPDATE_MEASURE,
@@ -179,6 +181,8 @@ describe('the moves of a pinch (#267)', () => {
    * as it does from `PINCH_TRANSFORM_FROM` on (#271).
    */
   const pinchStarted = (hostOverflow = '', pinchTransformFrom: number | 'default' = 1) => {
+    // The test's clock: a pinch catches up after PINCH_REFRESH_MS of it (#274), and only then.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const viewports: Viewport[] = [];
     const { diagram } = mount(
       {},
@@ -310,6 +314,35 @@ describe('the moves of a pinch (#267)', () => {
     fire(diagram, 'pointercancel', 630, 500, 'touch', 1);
     expect(stage.style.willChange).toBe('');
     fire(diagram, 'pointercancel', 870, 500, 'touch', 2);
+  });
+
+  it('catch up while the fingers move, once PINCH_REFRESH_MS have passed (#274)', () => {
+    const { diagram, root, stage, before } = pinchStarted();
+    // Moves that change the view every 50 ms: no rest, so only the catch-up sets the view.
+    const set: (string | null | undefined)[] = [];
+    let half = 100;
+    for (let elapsed = 0; elapsed < PINCH_REFRESH_MS; elapsed += 50) {
+      spread(diagram, half);
+      half += 5;
+      set.push(root?.getAttribute('transform'));
+      vi.advanceTimersByTime(50);
+    }
+    // Shown by the transform until then: the drawing kept its view.
+    expect(new Set(set)).toEqual(new Set([before]));
+    expect(stage.style.transform).not.toBe('');
+    // The frame after PINCH_REFRESH_MS sets the view, and the layer stays.
+    spread(diagram, half);
+    const caughtUp = root?.getAttribute('transform');
+    expect(caughtUp).not.toBe(before);
+    expect(stage.style.transform).toBe('');
+    expect(stage.style.willChange).toBe('transform');
+    // The next frame shows the view by the transform again, from the view that is set.
+    vi.advanceTimersByTime(16);
+    spread(diagram, half + 5);
+    expect(root?.getAttribute('transform')).toBe(caughtUp);
+    expect(stage.style.transform).not.toBe('');
+    fire(diagram, 'pointercancel', 750 - half - 5, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 750 + half + 5, 500, 'touch', 2);
   });
 
   it('set the shown view before the host zooms from it, or a wheel does', () => {

@@ -141,10 +141,33 @@ Without the slowdown, a pinch on 100 objects takes 4.1 and 3.7 ms at the 95th pe
 
 **What it rests on.** The views are generated: 24 business processes per group, each with its label, and about 30 connections per group. A real view with more text or more connections per object costs more per object; one with less costs less. The threshold is measured on a slowed-down desktop browser, not on a device.
 
+## Catching up during a pinch (#274)
+
+After #271 the drawing of a large view caught up only after a rest of 200 ms or at the lift. On a tablet that catch-up also felt like a delay or a jolt (the user, 2026-11-30). Since #274, in a view of 110 objects or more:
+
+- the fingers rest for 100 ms before the engine sets the view (`PINCH_SETTLE_MS`);
+- while they move on, the engine sets the view in a frame of its own once 300 ms have passed since it was last set (`PINCH_REFRESH_MS`), and shows it by the transform again from the next frame. The margin and the labels thus catch up along the way.
+
+Each catch-up lays the drawing out, as a frame of a view set in every frame does. Measured as above, with the CPU slowed down four times, tablet and phone:
+
+| Objects | Views set per run | Median | 95th percentile | Largest | Frames above 16 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 500 | 8 | 6.5 / 6.6 | 56.6 / 55.5 | 68.0 / 64.4 | 35 and 36 of about 330 (11 %) |
+| 125 | 7 | 2.8 / 2.7 | 16.5 / 16.1 | 25.6 / 27.6 | 20 and 19 of 364 (5 %) |
+
+Without the slowdown, a pinch on the view of 500 objects takes 2.0 and 1.9 ms at the median and 13.4 and 12.7 ms at the 95th percentile. Its largest frame is 24.2 and 23.3 ms, and 8 and 4 frames are above 16 ms.
+
+**What it shows.** The pinch stays smooth between the catch-ups: its median is a fraction of a frame. About every 300 ms comes one frame as heavy as a frame of a view set in every frame.
+
+- With the CPU slowed down four times, on the view of 500 objects, that frame is the 95th percentile: 56 ms, where it was 10 ms after #271, and 64 ms when the view was set in every frame (#255).
+- Without the slowdown, the 95th percentile is 13 ms, within a frame.
+
+Whether the drawing that catches up along the way feels better than the one that catches up at the rest is the user's to judge on a tablet.
+
 ## Running it again
 
 ```bash
 pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm measure:touch && MEASURE_CPU_SLOWDOWN=1 MEASURE_LABEL=unthrottled pnpm measure:touch'
 ```
 
-Each project writes `test-results/measurements/touch-gestures-<project>[-<label>].json`. It holds, for each gesture, the quantiles, the frames above the budget, the breakdown, and the numbers of each run: its scale, its time, its frames, and its changes of the view or the object. The command runs the touch projects of the tablet and the phone; `docs/testing.md` ("Modern UI's gestures") describes it.
+Each project writes `test-results/measurements/touch-gestures-<project>[-<label>].json`. It holds, for each gesture, the quantiles, the frames above the budget, the breakdown, and the numbers of each run: its scale, its time, its frames, its changes of the view or the object, and the views set during it (#274). The command runs the touch projects of the tablet and the phone; `docs/testing.md` ("Modern UI's gestures") describes it.
