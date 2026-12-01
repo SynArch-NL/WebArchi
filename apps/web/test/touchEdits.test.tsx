@@ -501,6 +501,49 @@ describe("the touch shell's edits", () => {
     }
   });
 
+  it("leaves the focus in a field that took it before the sheet's head could (#262)", async () => {
+    withRole('editor');
+    const happy = (
+      window as unknown as {
+        happyDOM: { setViewport: (viewport: { width: number; height: number }) => void };
+      }
+    ).happyDOM;
+    happy.setViewport({ width: 500, height: 900 });
+    const frames: FrameRequestCallback[] = [];
+    try {
+      const svg = await showLayered();
+      rightClick(svg, onFigure(svg, 'Client'));
+      fireEvent.keyDown(await screen.findByRole('menu', { name: 'Client' }), { key: 'Escape' });
+      const bar = await screen.findByRole('toolbar', { name: 'Actions of Client' });
+      const sheet = screen.getByRole('complementary', { name: 'Details' });
+      // The folded sheet holds its read details, hidden.
+      const name = await within(sheet).findByRole('textbox', { name: 'Name', hidden: true });
+      // The frame after `Details` waits here, while a field takes the focus, as a quick typist or
+      // a test does before it.
+      const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        frames.push(callback);
+        return frames.length;
+      });
+      try {
+        fireEvent.click(within(bar).getByRole('button', { name: 'Details' }));
+        act(() => {
+          name.focus();
+        });
+      } finally {
+        frame.mockRestore();
+      }
+      act(() => {
+        for (const callback of frames.splice(0)) {
+          callback(performance.now());
+        }
+      });
+      expect(document.activeElement).toBe(name);
+      expect(within(sheet).getByRole('button', { name: 'Hide the details' })).toBeTruthy();
+    } finally {
+      happy.setViewport({ width: 1024, height: 768 });
+    }
+  });
+
   it('holds the message after an edit under the covering sheet, and shows it when it folds', async () => {
     withRole('editor');
     server.use(

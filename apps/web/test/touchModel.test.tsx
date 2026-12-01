@@ -200,6 +200,65 @@ describe('the search over the model in the touch shell', () => {
     expect(sent[4]?.operation).toMatchObject({ type: 'addProperty', key: '', value: '' });
   });
 
+  it('names a new property in its row, unless a field took the focus while it was written (#262)', async () => {
+    const client = fixtures.concepts['1337'];
+    let properties = [{ key: 'Owner', value: 'Sales' }];
+    server.use(
+      http.get('*/api/models/:modelId/concepts/1337', () =>
+        HttpResponse.json({ ...client, properties }),
+      ),
+    );
+    const sent = recordOperations();
+    // Each New is answered when the test lets it, with its row in the details read after it.
+    const held: (() => void)[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        await new Promise<void>((resolve) => {
+          held.push(resolve);
+        });
+        properties = [...properties, { key: '', value: '' }];
+        return HttpResponse.json({
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [],
+          inverse: { type: 'delete', targets: [] },
+        });
+      }),
+    );
+    const sheet = await clientSheet();
+    const documentation = await within(sheet).findByRole('textbox', { name: 'Documentation' });
+
+    // The name of the new row takes the focus once the row is there.
+    fireEvent.click(within(sheet).getByRole('button', { name: 'New' }));
+    await waitFor(() => {
+      expect(held).toHaveLength(1);
+    });
+    held[0]?.();
+    const second = await within(sheet).findByRole('combobox', { name: 'Name of property 2' });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(second);
+    });
+
+    // A field that takes the focus while the write waits keeps it when the row comes.
+    fireEvent.click(within(sheet).getByRole('button', { name: 'New' }));
+    await waitFor(() => {
+      expect(held).toHaveLength(2);
+    });
+    act(() => {
+      documentation.focus();
+    });
+    held[1]?.();
+    expect(await within(sheet).findByRole('combobox', { name: 'Name of property 3' })).toBeTruthy();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(document.activeElement).toBe(documentation);
+    expect(sent.map((each) => each.operation.type)).toEqual(['addProperty', 'addProperty']);
+  });
+
   it("shows a reader the fields to read, without the model's actions", async () => {
     server.use(
       http.get('*/api/models/:modelId', () =>

@@ -92,6 +92,7 @@ import type { GenerateElement } from '../views/generateView.tsx';
 import { generateElementsOf, inModelOf } from '../views/viewSelection.ts';
 import { zoomStep } from '../views/zoom.ts';
 import { timed, useViewScene } from '../views/viewScene.ts';
+import { focusIsFree, focusNow } from './focusMoves.ts';
 import { ActionBar, type ScreenBounds } from './ActionBar.tsx';
 import { AddPicker } from './AddPicker.tsx';
 import { useConnectQuestions } from './connectQuestions.tsx';
@@ -983,11 +984,17 @@ export function TouchView({
           )
           .map(({ id, label }) => ({ id, label }));
 
-  /** Expands the details sheet; the bar that held the focus may give way to it, so it takes it. */
+  /**
+   * Expands the details sheet; the bar that held the focus may give way to it, so it takes it, a
+   * frame later, unless a field took the focus meanwhile (#262).
+   */
   const openSheet = () => {
+    const from = focusNow();
     setDetailsOpen(true);
     window.requestAnimationFrame(() => {
-      sheetToggle.current?.focus();
+      if (focusIsFree(from)) {
+        sheetToggle.current?.focus();
+      }
     });
   };
   const act = (id: string, client?: { x: number; y: number }) => {

@@ -48,6 +48,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon, IMAGE_ICON, MenuIcon } from '../icons.tsx';
+import { focusIsFree, focusNow } from './focusMoves.ts';
 import { BackLayer } from './BackLayer.tsx';
 import { useModelSearch } from './modelSearch.ts';
 import {
@@ -600,8 +601,12 @@ function PickerContent({
             // type: on the choice, they would choose another layer by its first letters. A choice by
             // a finger or a pen keeps the list in view, without the screen's keyboard over it.
             if (lastInput.current !== 'touch') {
+              const from = focusNow();
               window.setTimeout(() => {
-                searchField.current?.focus();
+                // Unless a field took the focus meanwhile (#262).
+                if (focusIsFree(from)) {
+                  searchField.current?.focus();
+                }
               }, 0);
             }
           }}

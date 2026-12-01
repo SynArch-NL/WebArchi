@@ -132,13 +132,36 @@ test('creates a view with its viewpoint and builds it with the view objects, a r
   // The legend's settings in the details sheet: its rows per column, kept within their limit.
   // The legend lies where the picker was opened, its top left corner at the double tap.
   await tap(page, await onCanvas(page, 50, 400));
-  await page.getByRole('button', { name: 'Details', exact: true }).tap();
   const rows = page
     .getByRole('complementary', { name: 'Details' })
-    .getByRole('spinbutton', { name: 'Rows per Column' });
+    .getByRole('spinbutton', { name: 'Rows per Column', includeHidden: true });
+  // `Details` of the action bar, and the field focused before the frame in which the sheet's head
+  // takes the focus from the bar that gives way: the field keeps it, and Enter applies its typing
+  // with the sheet open (#262). The folded sheet holds the field, hidden; React shows it a
+  // microtask after the click, still before that frame.
+  await expect(rows).toBeAttached();
+  const details = await page.getByRole('button', { name: 'Details', exact: true }).elementHandle();
+  const field = await rows.elementHandle();
+  await page.evaluate(
+    async ([button, input]) => {
+      if (!(button instanceof HTMLElement) || !(input instanceof HTMLElement)) {
+        throw new Error('No button or field');
+      }
+      button.click();
+      for (let turn = 0; turn < 50 && input.closest('[hidden]') !== null; turn++) {
+        await Promise.resolve();
+      }
+      input.focus();
+    },
+    [details, field] as const,
+  );
+  await expect(rows).toBeFocused();
   await rows.fill('999');
   await rows.press('Enter');
   await expect(rows).toHaveValue('100');
+  // The sheet stays open: the field shows, with the focus.
+  await expect(rows).toBeVisible();
+  await expect(rows).toBeFocused();
   await detailsRead(page.getByRole('complementary', { name: 'Details' }));
   await page.getByRole('button', { name: 'Hide the details' }).tap();
   // A tap on an empty spot selects nothing, and the action bar beside the legend goes.
