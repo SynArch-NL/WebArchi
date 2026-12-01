@@ -6,7 +6,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
@@ -22,28 +22,6 @@ const MODEL = fixtures.MODEL_ID;
 
 useLayoutHeight(2000);
 useFixtureServer();
-
-// The lists of the search are virtual too: their scroll element gets the height of the tree's.
-const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
-beforeAll(() => {
-  const layout = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
-    configurable: true,
-    get(this: HTMLElement): number {
-      if (this.className.includes('pickerBody')) {
-        return 2000;
-      }
-      return (layout?.get?.call(this) as number | undefined) ?? 0;
-    },
-  });
-});
-afterAll(() => {
-  if (clientHeight === undefined) {
-    Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
-  } else {
-    Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
-  }
-});
 
 beforeEach(() => {
   window.localStorage.clear();

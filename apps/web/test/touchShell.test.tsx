@@ -280,6 +280,162 @@ describe('the touch shell', () => {
     });
   });
 
+  /** Answers the views' search with these many views, `View 0` first. */
+  const answerViews = (count: number) => {
+    const answer = fixtures.searches['views=true'];
+    const [first] = answer?.matches ?? [];
+    if (answer === undefined || first === undefined) {
+      throw new Error('No recorded views');
+    }
+    const matches = Array.from({ length: count }, (_, index) => ({
+      ...first,
+      id: `id-view-${String(index)}`,
+      label: `View ${String(index)}`,
+    }));
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json({ ...answer, matches, total: count }),
+      ),
+    );
+  };
+
+  /** The list of all views and its scroll element, once the picker shows it. */
+  async function allViews() {
+    const picker = await screen.findByRole('dialog', { name: 'Views' });
+    const list = await within(picker).findByRole('list', { name: 'All views' });
+    const scroller = list.closest('[class*="pickerBody"]');
+    if (!(scroller instanceof HTMLElement)) {
+      throw new Error('No scroll element of the picker');
+    }
+    return { list, scroller, rows: () => list.querySelectorAll(':scope > li') };
+  }
+
+  it('places the list of all views below what lies above it in its scroll element (#280)', async () => {
+    // What lies above the list takes 1,000 px of the scroll element's 2,000: the rows in sight
+    // are those in the 1,000 px below it, and not those of the whole scroll element.
+    vi.stubGlobal(
+      'ResizeObserver',
+      // An observer of the test, which reports once at each observation, as a browser's does.
+      class implements ResizeObserver {
+        readonly report: ResizeObserverCallback;
+        constructor(report: ResizeObserverCallback) {
+          this.report = report;
+        }
+        observe() {
+          queueMicrotask(() => {
+            this.report([], this);
+          });
+        }
+        unobserve() {
+          // Nothing is kept per element.
+        }
+        disconnect() {
+          // Nothing is kept per element.
+        }
+      },
+    );
+    const box = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const top = this.getAttribute('aria-label') === 'All views' ? 1000 : 0;
+        return DOMRect.fromRect({ x: 0, y: top, width: 400, height: 0 });
+      });
+    try {
+      answerViews(100);
+      showTouch(`#/models/${MODEL}`);
+      const { rows } = await allViews();
+      // 21 rows of 48 px in the 1,000 px in sight, and the 10 beside them.
+      await waitFor(() => {
+        expect(rows().length).toBe(31);
+      });
+    } finally {
+      box.mockRestore();
+    }
+  });
+
+  it('keeps a row that holds the focus in the page while it scrolls out of sight (#280)', async () => {
+    answerViews(100);
+    showTouch(`#/models/${MODEL}`);
+    const { list, scroller } = await allViews();
+    const button = await within(list).findByRole('button', { name: 'View 0' });
+    act(() => {
+      button.focus();
+    });
+    act(() => {
+      scroller.scrollTop = 48 * 90;
+      fireEvent.scroll(scroller);
+    });
+    expect(await within(list).findByRole('button', { name: 'View 99' })).toBeTruthy();
+    expect(button.isConnected).toBe(true);
+    expect(document.activeElement).toBe(button);
+    // Once the focus leaves the list, the row leaves the page with the others out of sight.
+    act(() => {
+      within(screen.getByRole('dialog', { name: 'Views' }))
+        .getByRole('searchbox', { name: 'Search the views' })
+        .focus();
+    });
+    act(() => {
+      fireEvent.scroll(scroller);
+    });
+    await waitFor(() => {
+      expect(button.isConnected).toBe(false);
+    });
+  });
+
+  it('keeps only the rows in sight of 10,000 views in the page, also as a name is typed (#280)', async () => {
+    const answer = fixtures.searches['views=true'];
+    const [first] = answer?.matches ?? [];
+    if (answer === undefined || first === undefined) {
+      throw new Error('No recorded views');
+    }
+    const viewsOf = (from: number) =>
+      Array.from({ length: 5000 }, (_, index) => ({
+        ...first,
+        id: `id-view-${String(from + index)}`,
+        label: `${from + index === 9999 ? 'Last' : 'Capability'} map ${String(from + index)}`,
+      }));
+    server.use(
+      http.get('*/api/models/:modelId/search', ({ request }) => {
+        const offset = Number(new URL(request.url).searchParams.get('offset') ?? 0);
+        return HttpResponse.json({ ...answer, matches: viewsOf(offset), total: 10000 });
+      }),
+    );
+    showTouch(`#/models/${MODEL}`);
+    const picker = await screen.findByRole('dialog', { name: 'Views' });
+    fireEvent.click(await within(picker).findByRole('button', { name: 'More views (5,000)' }));
+    const list = await within(picker).findByRole('list', { name: 'All views' });
+    await waitFor(() => {
+      expect(list.querySelector('li')?.getAttribute('aria-setsize')).toBe('10000');
+    });
+    const inPage = () => list.querySelectorAll(':scope > li');
+    expect(inPage().length).toBeGreaterThan(0);
+    expect(inPage().length).toBeLessThan(200);
+    // Scrolled to the end, the last views are in the page, and still only those in sight.
+    const scroller = list.closest('[class*="pickerBody"]');
+    if (!(scroller instanceof HTMLElement)) {
+      throw new Error('No scroll element of the picker');
+    }
+    act(() => {
+      scroller.scrollTop = 48 * 10000;
+      fireEvent.scroll(scroller);
+    });
+    expect(await within(list).findByRole('button', { name: 'Last map 9999' })).toBeTruthy();
+    expect(inPage().length).toBeLessThan(200);
+    // A name typed filters the views read, in the browser, and keeps the rows in sight alone.
+    act(() => {
+      scroller.scrollTop = 0;
+      fireEvent.scroll(scroller);
+    });
+    fireEvent.change(within(picker).getByRole('searchbox', { name: 'Search the views' }), {
+      target: { value: 'map 1' },
+    });
+    await waitFor(() => {
+      expect(list.querySelector('li')?.getAttribute('aria-setsize')).toBe('1111');
+    });
+    expect(inPage().length).toBeLessThan(200);
+    expect(within(list).getByRole('button', { name: 'Capability map 1' })).toBeTruthy();
+  });
+
   it('reads the next views of a name typed, and keeps the list when a read of them fails (#183)', async () => {
     const answer = fixtures.searches['views=true'];
     const [first, other] = answer?.matches ?? [];

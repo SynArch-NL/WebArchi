@@ -6,9 +6,11 @@
 // the list reads the next views of either, as many again each time (#183). `New View` creates a view
 // (`NewView.tsx`), and a view's `⋯` shows its sheet, which renames, duplicates, deletes, and edits
 // its properties (`ObjectSheet.tsx`, #174). On a phone it covers the screen; on a wide screen it
-// is a panel.
+// is a panel. The list of all views is virtual (#280): only the rows in sight, and a few beside
+// them, are in the page, so that thousands of views scroll and filter on a phone.
 
-import { useMemo, useState } from 'react';
+import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dialog, Heading, Input, Modal, ModalOverlay, SearchField } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
@@ -26,6 +28,117 @@ interface ViewItem {
 
 const VIEWS = { views: true };
 const VIEW_KINDS = ['view'] as const;
+/** The height of a row before it is measured: a target of 44 px and its border. */
+const ROW_HEIGHT = 48;
+const estimateRow = () => ROW_HEIGHT;
+
+/**
+ * The rows of all views, as a list of which only the rows in sight of `scroller` and a few beside
+ * them are in the page (#280). The list lies below `head`, the recent views and the notes in the
+ * same scroller, whose height the virtualiser takes as its margin: it is measured whenever `head`
+ * changes size, also as an element in it comes or goes. A row that holds the focus stays in the
+ * page while it scrolls out of sight, so that the focus stays on it.
+ */
+function AllViewRows({
+  views,
+  scroller,
+  head,
+  label,
+  rowOf,
+}: {
+  views: readonly ViewItem[];
+  scroller: HTMLElement | null;
+  head: HTMLElement | null;
+  label: string;
+  rowOf: (view: ViewItem) => ReactNode;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const [margin, setMargin] = useState(0);
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (
+      scroller === null ||
+      head === null ||
+      element === null ||
+      typeof ResizeObserver === 'undefined'
+    ) {
+      return undefined;
+    }
+    const observer = new ResizeObserver(() => {
+      const top =
+        element.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top -
+        scroller.clientTop +
+        scroller.scrollTop;
+      setMargin((current) => (Math.abs(current - top) < 1 ? current : top));
+    });
+    // A new observation reports the size at once, so the margin is measured now too.
+    observer.observe(head, { box: 'border-box' });
+    return () => {
+      observer.disconnect();
+    };
+  }, [scroller, head]);
+  const places = useMemo(() => new Map(views.map((view, index) => [view.id, index])), [views]);
+  const [focused, setFocused] = useState<string | undefined>(undefined);
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      const indexes = defaultRangeExtractor(range);
+      const place = focused === undefined ? undefined : places.get(focused);
+      return place === undefined || indexes.includes(place)
+        ? indexes
+        : [...indexes, place].sort((a, b) => a - b);
+    },
+    [focused, places],
+  );
+  const getItemKey = useCallback((index: number) => views[index]?.id ?? index, [views]);
+  const virtual = useVirtualizer({
+    count: views.length,
+    getScrollElement: () => scroller,
+    estimateSize: estimateRow,
+    getItemKey,
+    rangeExtractor,
+    overscan: 10,
+    scrollMargin: margin,
+  });
+  return (
+    <ul
+      ref={list}
+      className={cls('rows', 'virtualRows')}
+      aria-label={label}
+      style={{ height: virtual.getTotalSize() }}
+      onFocus={(event) => {
+        const row = event.target.closest('li');
+        setFocused(views[Number(row?.dataset.index)]?.id);
+      }}
+      onBlur={(event) => {
+        if (
+          !(event.relatedTarget instanceof Node) ||
+          !event.currentTarget.contains(event.relatedTarget)
+        ) {
+          setFocused(undefined);
+        }
+      }}
+    >
+      {virtual.getVirtualItems().map((item) => {
+        const view = views[item.index];
+        return view === undefined ? null : (
+          <li
+            key={item.key}
+            data-index={item.index}
+            ref={virtual.measureElement}
+            className={cls('pickRow', 'virtualRow')}
+            // The list's size and the row's place in it, as most of its rows are not in the page.
+            aria-setsize={views.length}
+            aria-posinset={item.index + 1}
+            style={{ transform: `translateY(${String(item.start - margin)}px)` }}
+          >
+            {rowOf(view)}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 export function ViewPicker({
   modelId,
@@ -60,13 +173,26 @@ export function ViewPicker({
     () => all.map((match) => ({ id: match.id, label: match.label, type: match.type })),
     [all],
   );
-  const recent =
-    wanted === ''
-      ? recentViews(modelId).flatMap((id) => views.filter((view) => view.id === id))
-      : [];
+  const byId = useMemo(() => new Map(views.map((view) => [view.id, view])), [views]);
+  // The views opened last in this browser, read again at each opening of the picker.
+  const recent = useMemo(
+    () =>
+      open && wanted === ''
+        ? recentViews(modelId).flatMap((id) => {
+            const view = byId.get(id);
+            return view === undefined ? [] : [view];
+          })
+        : [],
+    [open, wanted, modelId, byId],
+  );
 
-  const row = (view: ViewItem) => (
-    <li key={view.id} className={cls('pickRow')}>
+  // The element whose scrolling shows the rows, and what lies above the list of all views in it,
+  // once they are in the page.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const [head, setHead] = useState<HTMLDivElement | null>(null);
+
+  const rowOf = (view: ViewItem) => (
+    <>
       <button
         type="button"
         className={cls('row')}
@@ -88,7 +214,7 @@ export function ViewPicker({
       >
         <span aria-hidden="true">⋯</span>
       </button>
-    </li>
+    </>
   );
 
   return (
@@ -136,7 +262,7 @@ export function ViewPicker({
                   </button>
                 </div>
               ) : null}
-              <div className={cls('pickerBody')}>
+              <div ref={setScroller} className={cls('pickerBody')}>
                 {search.isPending ? (
                   <p role="status" className={cls('muted')}>
                     {t('touch.views.loading')}
@@ -147,15 +273,20 @@ export function ViewPicker({
                   </p>
                 ) : (
                   <>
-                    {recent.length === 0 ? null : (
-                      <section>
-                        <h3 className={cls('sectionHeading')}>{t('touch.views.recent')}</h3>
-                        <ul className={cls('rows')} aria-label={t('touch.views.recent')}>
-                          {recent.map(row)}
-                        </ul>
-                      </section>
-                    )}
-                    <section>
+                    {/* What lies above the list of all views, whose height places the list. */}
+                    <div ref={setHead}>
+                      {recent.length === 0 ? null : (
+                        <section>
+                          <h3 className={cls('sectionHeading')}>{t('touch.views.recent')}</h3>
+                          <ul className={cls('rows')} aria-label={t('touch.views.recent')}>
+                            {recent.map((view) => (
+                              <li key={view.id} className={cls('pickRow')}>
+                                {rowOf(view)}
+                              </li>
+                            ))}
+                          </ul>
+                        </section>
+                      )}
                       <h3 className={cls('sectionHeading')}>{t('touch.views.all')}</h3>
                       {limited === undefined ? null : (
                         <p role="status" className={cls('muted')}>
@@ -165,36 +296,40 @@ export function ViewPicker({
                           })}
                         </p>
                       )}
-                      {shown.length === 0 ? (
-                        // While more can be read, the note above says so instead.
-                        more === undefined ? (
-                          <p className={cls('muted')}>{t('touch.views.none')}</p>
-                        ) : null
-                      ) : (
-                        <ul className={cls('rows')} aria-label={t('touch.views.all')}>
-                          {shown.map(row)}
-                        </ul>
-                      )}
-                      {moreFailed === undefined ? null : (
-                        <p role="alert" className={cls('error')}>
-                          {t('touch.views.moreFailed', { message: moreFailed.message })}
-                        </p>
-                      )}
-                      {more === undefined ? null : (
-                        <div className={cls('objectActions')}>
-                          <button
-                            type="button"
-                            className={cls('action', 'segmentAside')}
-                            disabled={busy}
-                            onClick={more}
-                          >
-                            {readingMore
-                              ? t('touch.views.readingMore')
-                              : t('touch.views.more', { number: next.toLocaleString('en') })}
-                          </button>
-                        </div>
-                      )}
-                    </section>
+                    </div>
+                    {shown.length === 0 ? (
+                      // While more can be read, the note above says so instead.
+                      more === undefined ? (
+                        <p className={cls('muted')}>{t('touch.views.none')}</p>
+                      ) : null
+                    ) : (
+                      <AllViewRows
+                        views={shown}
+                        scroller={scroller}
+                        head={head}
+                        label={t('touch.views.all')}
+                        rowOf={rowOf}
+                      />
+                    )}
+                    {moreFailed === undefined ? null : (
+                      <p role="alert" className={cls('error')}>
+                        {t('touch.views.moreFailed', { message: moreFailed.message })}
+                      </p>
+                    )}
+                    {more === undefined ? null : (
+                      <div className={cls('objectActions')}>
+                        <button
+                          type="button"
+                          className={cls('action', 'segmentAside')}
+                          disabled={busy}
+                          onClick={more}
+                        >
+                          {readingMore
+                            ? t('touch.views.readingMore')
+                            : t('touch.views.more', { number: next.toLocaleString('en') })}
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
               </div>

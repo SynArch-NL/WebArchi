@@ -2,14 +2,17 @@
 // phone, on a generated model of 5,001 views of one name, "Capability map", and a view "Map"
 // after them in the order of the model tree:
 // - without a name, the picker lists the first 5,000 views and says so; "More views" reads the
-//   others, and the last view of the one name opens;
+//   others; scrolled to the end, the list shows "Map" last and the last view of the one name
+//   before it; "capability" typed filters the views read; and the last view of the one name opens;
 // - "map" typed, which every view's name holds, asks the app-api, which answers 5,000 of 5,002;
 //   "More views" reads the last two, and "Map" opens.
+// The list is virtual (#280): it holds only the rows in sight, fewer than 200, whatever it lists,
+// and names its size and each row's place in it.
 // The search reads a page the same way in every project, so it runs on the phone alone, and after
 // the parallel flows (`touch-phone-alone` in `playwright.config.ts`), as its import of 5,002 views
 // and their reads would load the stack under them.
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 
 import { MUTATION_HEADERS } from '../auth.ts';
 import { deleteModel } from '../support.ts';
@@ -46,6 +49,27 @@ function manyViews(): string {
 
 let modelId = '';
 
+/** The most rows that the virtual list holds in the page, whatever it lists (#280). */
+const IN_PAGE = 200;
+
+/** Scrolls the picker to the end of its list, where the virtual list puts its last rows. */
+async function scrollToEnd(list: Locator): Promise<void> {
+  await list.evaluate((element) => {
+    let scroller = element.parentElement;
+    while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+      scroller = scroller.parentElement;
+    }
+    scroller?.scrollTo({ top: scroller.scrollHeight });
+  });
+}
+
+/** The row at a place of the list, counted from 1, once it is in the page. */
+const rowAt = (list: Locator, place: number) =>
+  list
+    .locator(`:scope > li[aria-posinset="${String(place)}"]`)
+    .getByRole('button')
+    .first();
+
 test.afterEach(async ({ request }) => {
   if (modelId !== '') {
     await deleteModel(request, modelId);
@@ -81,17 +105,24 @@ test('reaches every view of a model with more views than one answer holds (#183)
       'The first 5,000 of 5,002 views are shown; type a name, or read more at the end.',
     ),
   ).toBeVisible({ timeout: 60_000 });
-  await expect(rows).toHaveCount(5000);
+  await expect(rows.first()).toHaveAttribute('aria-setsize', '5000');
+  expect(await rows.count()).toBeLessThan(IN_PAGE);
   await picker.getByRole('button', { name: 'More views (2)' }).click();
-  await expect(rows).toHaveCount(5002, { timeout: 60_000 });
+  await expect(rows.first()).toHaveAttribute('aria-setsize', '5002', { timeout: 60_000 });
+  expect(await rows.count()).toBeLessThan(IN_PAGE);
   await expect(picker.getByText(/^The first .* views are shown/)).toHaveCount(0);
   await expect(picker.getByRole('button', { name: /^More views/ })).toHaveCount(0);
-  // The last view of the one name, before "Map".
-  await expect(rows.nth(SAME_NAME).getByRole('button').first()).toHaveText('Map');
-  const last = rows
-    .nth(SAME_NAME - 1)
-    .getByRole('button')
-    .first();
+  // Scrolled to the end: "Map" last, and the last view of the one name before it.
+  await scrollToEnd(list);
+  await expect(rowAt(list, SAME_NAME + 1)).toHaveText('Map');
+  await expect(rowAt(list, SAME_NAME)).toHaveText(NAME);
+  expect(await rows.count()).toBeLessThan(IN_PAGE);
+  // A name typed filters the views read, with the rows in sight alone in the page.
+  await picker.getByRole('searchbox', { name: 'Search the views' }).fill('capability');
+  await expect(rows.first()).toHaveAttribute('aria-setsize', String(SAME_NAME));
+  expect(await rows.count()).toBeLessThan(IN_PAGE);
+  await scrollToEnd(list);
+  const last = rowAt(list, SAME_NAME);
   await expect(last).toHaveText(NAME);
   await last.click();
   await expect(page).toHaveURL(new RegExp(`/views/id-cap-${String(SAME_NAME)}$`));
@@ -115,6 +146,8 @@ test('reaches every view of a model with more views than one answer holds (#183)
   ).toBeVisible();
   await expect(picker.getByRole('button', { name: 'Map', exact: true })).toHaveCount(0);
   await picker.getByRole('button', { name: 'More views (2)' }).click();
+  await expect(rows.first()).toHaveAttribute('aria-setsize', '5002', { timeout: 60_000 });
+  await scrollToEnd(list);
   await picker.getByRole('button', { name: 'Map', exact: true }).click();
   await expect(page).toHaveURL(/\/views\/id-map$/);
 });
