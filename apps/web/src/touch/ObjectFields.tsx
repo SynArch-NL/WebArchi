@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { ClassIcon } from '../icons.tsx';
 import { useDraft } from '../model/draft.ts';
 import { markdownQuery, savedPreview, savePreview } from '../model/markdownPreview.ts';
+import { isField } from '../focusMoves.ts';
 import { cls } from './classes.ts';
 
 /** A part of a sheet under its heading. */
@@ -86,6 +87,18 @@ export function TextInput<Version>({
   useEffect(() => {
     const field = input.current;
     if (!selected || field === null) {
+      return;
+    }
+    // It shows after reads, such as those of a new model: a field elsewhere that took the focus
+    // meanwhile keeps it (#262).
+    const holder = field.closest('[role="dialog"], aside');
+    const now = document.activeElement;
+    if (
+      now instanceof Element &&
+      now !== field &&
+      isField(now) &&
+      !(holder?.contains(now) ?? false)
+    ) {
       return;
     }
     field.focus();

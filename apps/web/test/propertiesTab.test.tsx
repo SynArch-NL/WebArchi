@@ -227,6 +227,45 @@ describe('the Properties tab', { timeout: 20_000 }, () => {
     expect(cell(1, 2).textContent).toBe('');
   });
 
+  it('leaves the focus where the user took it while the new property was written (#262)', async () => {
+    const current = withProperties({ ...client, properties });
+    // The write's answer waits until the test lets it, with the new row in the read after it.
+    let answer: (() => void) | undefined;
+    server.use(
+      http.post('*/api/models/:modelId/operations', async () => {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        current.set(client.id, { ...client, properties: [...properties, { key: '', value: '' }] });
+        return HttpResponse.json(recorded.renameResult);
+      }),
+    );
+    renderTab([asSelected(client)]);
+    await screen.findByRole('table', { name: 'User properties' });
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    await waitFor(() => {
+      expect(answer).toBeDefined();
+    });
+    // Another field of the workbench, such as the model tree's filter, takes the focus meanwhile.
+    const elsewhere = document.createElement('input');
+    elsewhere.setAttribute('aria-label', 'Elsewhere');
+    document.body.append(elsewhere);
+    try {
+      act(() => {
+        elsewhere.focus();
+      });
+      answer?.();
+      await waitFor(() => {
+        expect(bodyRows()).toHaveLength(properties.length + 1);
+      });
+      // The new row is selected, without its editor, which would have taken the focus.
+      expect(screen.queryByRole('combobox', { name: 'Property name' })).toBeNull();
+      expect(document.activeElement).toBe(elsewhere);
+    } finally {
+      elsewhere.remove();
+    }
+  });
+
   it('removes the selected rows, and sorts by the Name header', async () => {
     withProperties({ ...client, properties });
     const sent = editingRoutes();

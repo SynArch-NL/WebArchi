@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 
-// The rule of the touch shell's moves of the focus that wait (#262): a field that took the focus
-// meanwhile keeps it; anything else lets the move take place.
+// The rule of the web's moves of the focus that wait (#262): where the focus was, at the body, or
+// where a menu that left gave it back, the move takes place; where the user moved it, it stays.
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { focusIsFree, focusNow } from '../src/touch/focusMoves.ts';
+import { focusIsFree, focusNow, isField } from '../src/focusMoves.ts';
 
 /** An element of the page, by its markup, which can take the focus. */
 function element(markup: string): HTMLElement {
@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 describe('a move of the focus that waited', () => {
-  it('takes place when the focus is where it was, fell to the body, or went to no field', () => {
+  it('takes place where the focus was, at the body, or where a menu gave it back', () => {
     const bar = element('<button type="button">Details</button>');
     bar.focus();
     const from = focusNow();
@@ -40,20 +40,36 @@ describe('a move of the focus that waited', () => {
     expect(focusIsFree(from)).toBe(true);
   });
 
-  it('leaves the focus in a field that took it meanwhile', () => {
-    const bar = element('<button type="button">Details</button>');
-    bar.focus();
+  it('leaves the focus where the user moved it while what held it stayed', () => {
+    const button = element('<button type="button">New</button>');
+    button.focus();
     const from = focusNow();
-    for (const markup of [
-      '<input type="number" aria-label="Rows per Column">',
-      '<textarea aria-label="Documentation"></textarea>',
-      '<select aria-label="Specialization"><option>(none)</option></select>',
-      '<div contenteditable="true">A label</div>',
-    ]) {
-      const field = element(markup);
-      field.focus();
-      expect(focusIsFree(from), markup).toBe(false);
-      field.remove();
+    // A row's menu, opened meanwhile.
+    const item = element('<div role="menuitem" tabindex="-1">Move Up</div>');
+    item.focus();
+    expect(focusIsFree(from)).toBe(false);
+  });
+
+  it('leaves the focus in a field that took it, also once what held it left', () => {
+    for (const leaves of [false, true]) {
+      const bar = element('<button type="button">Details</button>');
+      bar.focus();
+      const from = focusNow();
+      if (leaves) {
+        bar.remove();
+      }
+      for (const markup of [
+        '<input type="number" aria-label="Rows per Column">',
+        '<textarea aria-label="Documentation"></textarea>',
+        '<select aria-label="Specialization"><option>(none)</option></select>',
+        '<div contenteditable="true">A label</div>',
+      ]) {
+        const field = element(markup);
+        field.focus();
+        expect(focusIsFree(from), `${markup}, the bar ${leaves ? 'gone' : 'kept'}`).toBe(false);
+        field.remove();
+      }
+      bar.remove();
     }
   });
 
@@ -61,5 +77,11 @@ describe('a move of the focus that waited', () => {
     const field = element('<input aria-label="Name">');
     field.focus();
     expect(focusIsFree(focusNow())).toBe(true);
+  });
+
+  it('tells a field from anything else', () => {
+    expect(isField(element('<input>'))).toBe(true);
+    expect(isField(element('<div contenteditable="false">Text</div>'))).toBe(false);
+    expect(isField(element('<button type="button">Go</button>'))).toBe(false);
   });
 });

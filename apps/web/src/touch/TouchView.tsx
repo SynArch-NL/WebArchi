@@ -92,7 +92,7 @@ import type { GenerateElement } from '../views/generateView.tsx';
 import { generateElementsOf, inModelOf } from '../views/viewSelection.ts';
 import { zoomStep } from '../views/zoom.ts';
 import { timed, useViewScene } from '../views/viewScene.ts';
-import { focusIsFree, focusNow } from './focusMoves.ts';
+import { focusIsFree, focusNow } from '../focusMoves.ts';
 import { ActionBar, type ScreenBounds } from './ActionBar.tsx';
 import { AddPicker } from './AddPicker.tsx';
 import { useConnectQuestions } from './connectQuestions.tsx';

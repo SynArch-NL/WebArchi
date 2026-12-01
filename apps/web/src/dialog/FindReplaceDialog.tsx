@@ -16,6 +16,7 @@ import {
   type FindParameters,
 } from '../model/findReplace.ts';
 import { useBackLayer } from '../shells/backLayers.tsx';
+import { focusIsFree, focusNow } from '../focusMoves.ts';
 import styles from './FindReplaceDialog.module.css';
 
 type Options = Omit<FindParameters, 'text' | 'replace'>;
@@ -101,6 +102,9 @@ export function FindReplaceDialog({ canEdit }: { canEdit: boolean }) {
     }
     remember(findHistory, text);
     remember(replaceHistory, replace);
+    // The find field takes the focus once the find or replacement is done, which a write may hold
+    // for seconds: unless the user moved it on meanwhile (#262).
+    const from = focusNow();
     setBusy(true);
     setFailure(undefined);
     setNote(undefined);
@@ -123,7 +127,9 @@ export function FindReplaceDialog({ canEdit }: { canEdit: boolean }) {
       setFailure(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
-      findField.current?.focus();
+      if (focusIsFree(from)) {
+        findField.current?.focus();
+      }
     }
   };
   const option = (name: keyof Options, label: string, disabled = false) => (

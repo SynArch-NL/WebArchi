@@ -275,6 +275,30 @@ describe("the touch shell's edits", () => {
     expect(within(picker).queryByRole('button', { name: /^More matches/ })).toBeNull();
   });
 
+  it('returns to the search after a choice of layer by the mouse (#227, #262)', async () => {
+    withRole('editor');
+    server.use(
+      http.get('*/api/models/:modelId/search', () =>
+        HttpResponse.json(fixtures.searches['types=BusinessActor']),
+      ),
+    );
+    const svg = await showLayered();
+    rightClick(svg, { clientX: 1, clientY: 1 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Add…' }));
+    const picker = await screen.findByRole('dialog', { name: 'Add to View' });
+    const search = within(picker).getByRole('searchbox');
+    fireEvent.click(within(picker).getByRole('button', { name: /Layers/ }));
+    act(() => {
+      fireEvent.click(screen.getByRole('option', { name: 'Business' }));
+    });
+    // The return waits a task, and leaves a field that took the focus meanwhile, which the rule's
+    // own tests prove (focusMoves.test.ts): here React Aria's list gives the focus back itself,
+    // a frame later, so a test of the picker cannot tell the two apart.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(search);
+    });
+  });
+
   it('names a new element without what a name cannot hold, and remembers its type', async () => {
     withRole('editor');
     const sent: OperationRequest[] = [];

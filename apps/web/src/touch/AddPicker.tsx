@@ -48,7 +48,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon, IMAGE_ICON, MenuIcon } from '../icons.tsx';
-import { focusIsFree, focusNow } from './focusMoves.ts';
+import { focusIsFree, focusNow } from '../focusMoves.ts';
 import { BackLayer } from './BackLayer.tsx';
 import { useModelSearch } from './modelSearch.ts';
 import {

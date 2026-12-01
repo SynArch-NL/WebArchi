@@ -5,7 +5,7 @@
 // (TreeModelViewerFindReplaceProvider): the dialog opens with Ctrl+F, a view is searched here and
 // wraps around, the model tree is searched by the app-api's find read, and Replace All is one edit.
 
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { FindResponse, OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -429,6 +429,39 @@ describe('Find/Replace in the model tree', { timeout: 30_000 }, () => {
     expect(reads[1]?.get('from')).toBe('');
     // Find All asks for the find read's maximum.
     expect(reads[1]?.get('limit')).toBe('5000');
+  });
+
+  it('leaves the focus in the field that the user took while the find was read (#262)', async () => {
+    await openWorkbench();
+    // The find's answer waits until the test lets it.
+    let answer: (() => void) | undefined;
+    findRoute();
+    server.use(
+      http.get('*/api/models/:modelId/find', async () => {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        const found: FindResponse = { matches: [client, customer], total: 2, next: client };
+        return HttpResponse.json(found);
+      }),
+    );
+    fireEvent.click(row('Layered View'));
+    fireEvent.keyDown(row('Layered View'), { key: 'f', ctrlKey: true });
+    await screen.findByRole('dialog', { name: 'Find/Replace' });
+    fill('Find:', 'c');
+    const replaceField = within(dialog()).getByRole('combobox', { name: 'Replace With:' });
+    press('Find');
+    await waitFor(() => {
+      expect(answer).toBeDefined();
+    });
+    act(() => {
+      replaceField.focus();
+    });
+    answer?.();
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+    expect(document.activeElement).toBe(replaceField);
   });
 
   it('says so when Find All selects only part of the matches', async () => {

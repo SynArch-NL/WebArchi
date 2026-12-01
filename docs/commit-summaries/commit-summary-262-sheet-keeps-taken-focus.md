@@ -20,7 +20,7 @@ The slow writes of the failures were the machine's load, which delayed the frame
   - the add picker's return to its search field after a choice of layer by a mouse or the keyboard (`AddPicker.tsx`), a task later;
   - the name of a new property, which takes the focus once its row is read after the write (`PropertyList.tsx`), which its answer may hold for seconds.
 
-  The touch shell's other moves of the focus happen at once, such as a picker's close and the label editor's start, or stop at the user's first press or key, such as the named field of a new object.
+  The touch shell's other moves of the focus happen at once, such as a picker's close and the label editor's start, or stop at the user's first press or key, such as the named field of a new object. (The review of this commit found that the named field's first focus waits for reads too, and other comparable places; see `commit-summary-262-review-fixes.md`.)
 - **Tests:**
   - `apps/web/test/focusMoves.test.ts`, the rule:
     - free where the focus was, at the body, and at a canvas;

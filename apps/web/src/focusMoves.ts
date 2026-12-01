@@ -1,0 +1,31 @@
+// The web's moves of the focus that wait (#262), in both shells: the details sheet's head after
+// `Details` (a frame later, as the bar that held the focus gives way), the add picker's search
+// field after a choice of layer, Find/Replace's find field after its find or replacement, the name
+// of a new property once its row is read after the write, and a field that takes the focus when it
+// shows after reads. Meanwhile the user, or a test, may have moved the focus on, such as into a
+// field to type in. A move that took it from there would take the typing's end with it: the field's
+// blur would apply the typing, and an Enter meant for the field would press what took the focus,
+// as the sheet's head, which then folded the sheet.
+
+/** The elements that take typing. */
+const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+
+/** Whether an element takes typing: an input, a text area, a choice, or editable content. */
+export const isField = (element: Element): boolean => element.matches(FIELD);
+
+/** What holds the focus now, to tell later whether it moved since. */
+export const focusNow = (): Element | null => document.activeElement;
+
+/**
+ * Whether a move of the focus that waited since `from` held it may take place now: when the focus
+ * is still at `from` or has fallen to the page's body, or when `from` has left the page, as a bar
+ * or a menu that gives way does, and the focus is in no field, such as on the element that a
+ * closed menu gave it back to. Any other place of the focus is the user's, who moved it on.
+ */
+export function focusIsFree(from: Element | null): boolean {
+  const now = document.activeElement;
+  if (now === null || now === document.body || now === from) {
+    return true;
+  }
+  return !(from?.isConnected ?? false) && !isField(now);
+}

@@ -139,8 +139,13 @@ test('creates a view with its viewpoint and builds it with the view objects, a r
   // takes the focus from the bar that gives way: the field keeps it, and Enter applies its typing
   // with the sheet open (#262). The folded sheet holds the field, hidden; React shows it a
   // microtask after the click, still before that frame.
+  // A tap on `Details` would reach the frame after the field, so the press comes from the page,
+  // once the button shows and takes it; `touch-shell-tools.spec.ts` taps it as a finger does.
   await expect(rows).toBeAttached();
-  const details = await page.getByRole('button', { name: 'Details', exact: true }).elementHandle();
+  const detailsButton = page.getByRole('button', { name: 'Details', exact: true });
+  await expect(detailsButton).toBeVisible();
+  await expect(detailsButton).toBeEnabled();
+  const details = await detailsButton.elementHandle();
   const field = await rows.elementHandle();
   await page.evaluate(
     async ([button, input]) => {
@@ -150,6 +155,9 @@ test('creates a view with its viewpoint and builds it with the view objects, a r
       button.click();
       for (let turn = 0; turn < 50 && input.closest('[hidden]') !== null; turn++) {
         await Promise.resolve();
+      }
+      if (input.closest('[hidden]') !== null) {
+        throw new Error('The sheet did not show the field within its microtasks');
       }
       input.focus();
     },
