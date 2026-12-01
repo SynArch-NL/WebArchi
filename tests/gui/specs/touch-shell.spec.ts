@@ -14,6 +14,7 @@ import {
   boxOf,
   DEMO_MODEL,
   deleteModel,
+  detailsRead,
   figure,
   openWorkbench,
   treeRow,
@@ -93,6 +94,7 @@ test.describe('in the touch shell', () => {
     } else {
       await expect(actions).toBeHidden();
       await expect(page.getByRole('button', { name: 'Fit' })).toBeHidden();
+      await detailsRead(sheet);
       await sheet.getByRole('button', { name: 'Hide the details' }).tap();
       await expect(actions).toBeVisible();
     }

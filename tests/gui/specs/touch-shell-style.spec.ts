@@ -12,6 +12,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import {
   boxOf,
   deleteModel,
+  detailsRead,
   exportPassesTheChecker,
   figure,
   importArchisurance,
@@ -155,6 +156,7 @@ test('colours an element, copies its style to another, aligns them, and orders t
   await expect
     .poll(async () => (await objectNamed(request, VIEW, 'Client'))?.fillColor)
     .toBe('#ff8800');
+  await detailsRead(sheet);
   await sheet.getByRole('button', { name: 'Hide the details' }).tap();
 
   // Copy Style of Client, Paste Style on Insurant.

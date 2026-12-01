@@ -14,6 +14,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   boxOf,
   deleteModel,
+  detailsRead,
   exportPassesTheChecker,
   figure,
   importArchisurance,
@@ -72,16 +73,18 @@ test('follows a swipe on its head below 1024 pixels, and not beside the view', a
     // The panel beside the view: a swipe on its head leaves it as it is.
     await show.tap();
     await expect(hide).toBeVisible();
+    await detailsRead(details);
     await drag(page, await onTitle(details), by(await onTitle(details), 240));
     await expect(hide).toBeVisible();
     expect(await viewport(page)).toBe(before);
     return;
   }
 
-  // The head's button toggles, as before.
+  // The head's button toggles, as before, once the sheet holds what it reads (#283).
   await expect(show).toBeVisible();
   await show.tap();
   await expect(hide).toBeVisible();
+  await detailsRead(details);
   await hide.tap();
   await expect(show).toBeVisible();
 
@@ -128,6 +131,7 @@ test('follows a swipe on its head below 1024 pixels, and not beside the view', a
   await expect(page).toHaveURL(new RegExp(`/views/${LAYERED}$`));
   await show.tap();
   await expect(details).toHaveAttribute('data-height', 'expanded');
+  await detailsRead(details);
   await hide.tap();
   await expect(show).toBeVisible();
 
