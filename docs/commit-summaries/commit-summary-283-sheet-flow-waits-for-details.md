@@ -15,7 +15,8 @@ The app does as it should: the sheet grows as its details arrive, and a person d
 ## Changes
 
 - **`tests/gui/support.ts`:** `detailsRead(sheet)` waits until the details sheet shows no "Reading…".
-  - Every part of the sheet that reads says so while it reads: the object's details, which show nothing else until the object, its relations, and its views are read, the properties, the view's details, and About this type.
+  - Every part of the sheet whose read adds to its height says so while it reads: the object's details, which show nothing else until the object, its relations, and its views are read, the properties, the view's details, and About this type. The properties' suggestions for keys and values read without it, as they add nothing to the sheet's height, and the Style tab reads nothing of its own.
+  - The sheet's body is in the page while it is folded too, hidden, and begins its reads at the selection, so a sheet just shown says "Reading…" from its first render until they arrive.
   - A part that begins to read once another is shown shows its "Reading…" in the same render, so no gap lets the wait end early.
 - **The flows wait with it before they touch the head of a sheet just shown,** or a control whose place the sheet's growth can move:
   - `touch-shell-sheet.spec.ts`: before `Hide the details` after `Show the details`, the failed step, and the same later in the flow; and before the swipe on the panel's head beside the view.

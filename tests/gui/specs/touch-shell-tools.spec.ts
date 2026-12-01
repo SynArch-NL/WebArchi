@@ -17,10 +17,10 @@ import {
   boxOf,
   deleteModel,
   detailsRead,
+  exportPassesTheChecker,
   figure,
   importArchisurance,
   MUTATION_HEADERS,
-  exportPassesTheChecker,
 } from '../support.ts';
 import { tap } from '../touch.ts';
 

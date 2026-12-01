@@ -15,9 +15,9 @@ import {
   boxOf,
   deleteModel,
   detailsRead,
+  exportPassesTheChecker,
   figure,
   importArchisurance,
-  exportPassesTheChecker,
 } from '../support.ts';
 import { drag, flick, tap, type ScreenPoint } from '../touch.ts';
 

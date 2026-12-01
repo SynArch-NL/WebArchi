@@ -12,8 +12,8 @@ import { MUTATION_HEADERS } from '../auth.ts';
 import { generatedModel, VIEW_OF_500 } from '../measure/view-of-500.ts';
 import {
   boxOf,
-  deleteModel,
   DEMO_MODEL,
+  deleteModel,
   detailsRead,
   figure,
   openWorkbench,

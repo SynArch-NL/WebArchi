@@ -11,12 +11,12 @@ import {
   boxOf,
   deleteModel,
   detailsRead,
+  exportPassesTheChecker,
   figure,
   importArchisurance,
   MUTATION_HEADERS,
   viewCanvas,
   viewRoot,
-  exportPassesTheChecker,
 } from '../support.ts';
 import { doubleTap, drag, longPress, tap, type ScreenPoint } from '../touch.ts';
 
