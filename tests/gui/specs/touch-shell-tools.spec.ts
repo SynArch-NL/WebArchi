@@ -16,10 +16,11 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import {
   boxOf,
   deleteModel,
-  exportPassesTheChecker,
+  detailsRead,
   figure,
   importArchisurance,
   MUTATION_HEADERS,
+  exportPassesTheChecker,
 } from '../support.ts';
 import { tap } from '../touch.ts';
 
@@ -150,8 +151,10 @@ test('reads the hint of a type, and renames a property key in the Properties Man
     .getByRole('button', { name: 'Details' })
     .tap();
   const details = page.getByRole('complementary', { name: 'Details' });
+  await detailsRead(details);
   await details.getByRole('button', { name: 'About this type' }).tap();
   await expect(details.getByRole('article', { name: 'Hint: Business Actor' })).toBeVisible();
+  await detailsRead(details);
   await details.getByRole('button', { name: 'Hide the details' }).tap();
 
   // The Properties Manager renames "Owner" to "Responsible" in every concept.

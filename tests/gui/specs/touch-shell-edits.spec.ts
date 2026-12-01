@@ -10,12 +10,13 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import {
   boxOf,
   deleteModel,
-  exportPassesTheChecker,
+  detailsRead,
   figure,
   importArchisurance,
   MUTATION_HEADERS,
   viewCanvas,
   viewRoot,
+  exportPassesTheChecker,
 } from '../support.ts';
 import { doubleTap, drag, longPress, tap, type ScreenPoint } from '../touch.ts';
 
@@ -229,6 +230,7 @@ test('nests a new element in another with ARM, and selects several', async ({ pa
   await sheet.getByRole('button', { name: 'Show the details' }).tap();
   await expect(sheet.getByRole('heading', { name: 'Model Relations' })).toBeVisible();
   await expect(sheet.getByText('Client', { exact: false }).first()).toBeVisible();
+  await detailsRead(sheet);
   await sheet.getByRole('button', { name: 'Hide the details' }).tap();
 
   // Another element beside them, then two selected by taps in `Select Several`.

@@ -195,6 +195,16 @@ export async function deleteModel(request: APIRequestContext, modelId: string): 
   expect([204, 404]).toContain(response.status());
 }
 
+/**
+ * Waits until Modern UI's details sheet holds what it reads (#283). Shown, it says "Reading…"
+ * until its reads arrive, and then grows to the height of what they hold, so that a tap or a drag
+ * on its head before then can land on whatever comes under the finger, as a tap on `Hide the
+ * details` once landed in the Documentation field.
+ */
+export async function detailsRead(sheet: Locator): Promise<void> {
+  await expect(sheet.getByText('Reading…', { exact: true })).toHaveCount(0);
+}
+
 /** Opens the workbench of a copy of Archisurance, with its Views folder open. */
 export async function openModel(page: Page, modelId: string): Promise<void> {
   await page.goto(`/#/models/${encodeURIComponent(modelId)}`);

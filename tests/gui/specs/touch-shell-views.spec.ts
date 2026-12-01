@@ -8,7 +8,13 @@
 
 import { expect, test, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 
-import { boxOf, deleteModel, exportPassesTheChecker, importArchisurance } from '../support.ts';
+import {
+  boxOf,
+  deleteModel,
+  detailsRead,
+  exportPassesTheChecker,
+  importArchisurance,
+} from '../support.ts';
 import { recordSheetAndHistory } from '../sheet-record.ts';
 import { doubleTap, longPress, tap, type ScreenPoint } from '../touch.ts';
 
@@ -133,6 +139,7 @@ test('creates a view with its viewpoint and builds it with the view objects, a r
   await rows.fill('999');
   await rows.press('Enter');
   await expect(rows).toHaveValue('100');
+  await detailsRead(page.getByRole('complementary', { name: 'Details' }));
   await page.getByRole('button', { name: 'Hide the details' }).tap();
   // A tap on an empty spot selects nothing, and the action bar beside the legend goes.
   await tap(page, await onCanvas(page, 380, 120));
