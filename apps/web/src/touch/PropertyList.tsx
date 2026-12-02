@@ -36,6 +36,7 @@ import { useDraft } from '../model/draft.ts';
 import { useOwners } from '../model/owners.ts';
 import type { SelectedObject } from '../model/selected.ts';
 import { openPropertiesManager } from '../model/managers.ts';
+import { focusIsFree, focusNow } from '../focusMoves.ts';
 import { BackLayer } from './BackLayer.tsx';
 import { cls } from './classes.ts';
 import { Check } from './ObjectFields.tsx';
@@ -96,13 +97,18 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
     { readonly at: { x: number; y: number }; readonly index: number } | undefined
   >(undefined);
   const [adding, setAdding] = useState(false);
-  // After New, the name of the new row takes the focus once the row is there.
-  const [pendingNew, setPendingNew] = useState<number | undefined>(undefined);
+  // After New, the name of the new row takes the focus once the row is there, which its write's
+  // answer may hold for seconds: unless a field took the focus meanwhile (#262).
+  const [pendingNew, setPendingNew] = useState<
+    { readonly at: number; readonly from: Element | null } | undefined
+  >(undefined);
   const names = useRef<(HTMLInputElement | null)[]>([]);
   useEffect(() => {
-    if (pendingNew !== undefined && rows.length > pendingNew) {
+    if (pendingNew !== undefined && rows.length > pendingNew.at) {
       setPendingNew(undefined);
-      names.current[pendingNew]?.focus();
+      if (focusIsFree(pendingNew.from)) {
+        names.current[pendingNew.at]?.focus();
+      }
     }
   }, [pendingNew, rows.length]);
 
@@ -117,7 +123,7 @@ function Rows({ modelId, owner, canEdit }: { modelId: string; owner: Owner; canE
     if (operation === undefined) {
       return;
     }
-    setPendingNew(rows.length);
+    setPendingNew({ at: rows.length, from: focusNow() });
     void run(t('editing.labels.addProperty'), operation).then((result) => {
       // A refused New has no row to edit.
       if (result === undefined) {

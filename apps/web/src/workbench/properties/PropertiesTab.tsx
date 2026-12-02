@@ -47,6 +47,7 @@ import { useEditingActions } from '../../editing/EditingContext.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { openPropertiesManager } from '../../model/managers.ts';
 import { useOwners } from '../../model/owners.ts';
+import { focusIsFree, focusNow } from '../../focusMoves.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
 
@@ -93,7 +94,9 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const anchor = useRef<number | undefined>(undefined);
   const [editing, setEditing] = useState<Editing | undefined>(undefined);
-  const [pendingNew, setPendingNew] = useState<{ at: number; count: number } | undefined>();
+  const [pendingNew, setPendingNew] = useState<
+    { at: number; count: number; from: Element | null } | undefined
+  >();
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | undefined>(undefined);
   const [adding, setAdding] = useState(false);
   const [dropAt, setDropAt] = useState<number | undefined>(undefined);
@@ -116,13 +119,15 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     }
   };
 
-  // After New, the name of the new row is edited once the row is there.
+  // After New, the name of the new row is edited once the row is there, which the write's answer
+  // may hold for seconds; its editor takes the focus, unless the user moved it on meanwhile
+  // (#262): then the row is selected alone.
   useEffect(() => {
     if (pendingNew !== undefined && rows.length > pendingNew.count) {
       const row = rows[pendingNew.at];
       setPendingNew(undefined);
       setSelected(new Set([pendingNew.at]));
-      if (row !== undefined) {
+      if (row !== undefined && focusIsFree(pendingNew.from)) {
         setEditing({ row: pendingNew.at, shown: row, owners, column: 'key', text: row.key });
       }
     }
@@ -176,7 +181,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
     if (operation === undefined) {
       return;
     }
-    setPendingNew({ at, count: rows.length });
+    setPendingNew({ at, count: rows.length, from: focusNow() });
     void run(t('editing.labels.addProperty'), operation).then((result) => {
       // A refused New has no row to edit; a later growth of the table is not its row.
       if (result === undefined) {
