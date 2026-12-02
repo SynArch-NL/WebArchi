@@ -1,11 +1,12 @@
 // The demo stack (issue #286): its compose file, which is production's with other names, ports,
 // subnets, profile and cookie, and nothing else, so that a change to production's comes to the
 // demo's too; its place beside the other stacks on one host; and its actions in scripts/stack.mjs,
-// as far as they refuse before anything changes: with stand-ins for `docker` and `git` that fail,
-// so that an action that would go on stops there instead of reaching the machine's Docker.
+// as far as they refuse before anything changes: with stand-ins for `docker` and `git` that fail
+// and note their calls, so that an action that would go on stops there instead of reaching the
+// machine's Docker, and the test sees it. The reset's order is in demo-reset.test.mjs.
 
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -171,13 +172,19 @@ describe('the health check of the demo', () => {
 });
 
 describe('the actions of the demo stack (scripts/stack.mjs)', () => {
-  // The only commands on the PATH: `docker` and `git` that fail and say so. Every case below must
-  // stop before either, so none of them may print the stand-in's line.
+  // The only commands on the PATH: `docker` and `git` that fail, and note every call in a file of
+  // their own, also when the caller ignores their output. Every case below must stop before
+  // either, so the file must not exist after it.
   let bin;
+  let called;
   beforeAll(() => {
     bin = mkdtempSync(join(tmpdir(), 'webarchi-demo-bin-'));
+    called = join(bin, 'called');
     for (const command of ['docker', 'git']) {
-      writeFileSync(join(bin, command), `#!/bin/sh\necho "stand-in ${command} $*" >&2\nexit 97\n`);
+      writeFileSync(
+        join(bin, command),
+        `#!/bin/sh\necho "stand-in ${command} $*" >> "${called}"\nexit 97\n`,
+      );
       chmodSync(join(bin, command), 0o755);
     }
   });
@@ -185,12 +192,13 @@ describe('the actions of the demo stack (scripts/stack.mjs)', () => {
     rmSync(bin, { recursive: true, force: true });
   });
   const run = (args, env = {}) => {
+    rmSync(called, { force: true });
     const result = spawnSync(
       process.execPath,
       [join(REPO_ROOT, 'scripts/stack.mjs'), 'demo', ...args],
       { encoding: 'utf8', env: { PATH: bin, HOME: process.env.HOME, ...env } },
     );
-    expect(result.stderr).not.toContain('stand-in');
+    expect(existsSync(called) ? readFileSync(called, 'utf8') : '').toBe('');
     return result;
   };
 

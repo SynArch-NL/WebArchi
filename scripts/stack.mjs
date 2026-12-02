@@ -54,6 +54,7 @@ import {
   bootstrapAdminPassword,
   sessionKey,
 } from './lib/app-api-secrets.mjs';
+import { resetDemo as resetDemoInOrder, volumePresence } from './lib/demo-reset.mjs';
 import { chooseProfile, keepProfile } from './lib/install-profile.mjs';
 import {
   CACHE_DIR,
@@ -327,16 +328,19 @@ function requireBuildableCheckout() {
 
 /**
  * What a start checks and fetches before it changes any container: the profile, the checkout of
- * the production stack or the demo, the database roles of an existing volume (not before a reset,
- * which removes the volume), and HealthyData at the branch the stack follows, with its role files.
- * @returns {{ profile: string, source: string, branch: string, state: object }}
+ * the production stack or the demo (whose vetted revision the start compares after its build), the
+ * database roles of an existing volume (not before a reset, which removes the volume), and
+ * HealthyData at the branch the stack follows, with its role files.
+ * @returns {{ profile: string, source: string, branch: string, state: object, revision?: string }}
  */
 function prepareStart({ checkRoles = true } = {}) {
   const { profile, source } = chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
   console.log(`${stackName}: install profile ${profile} (${source})`);
+  let revision;
   if (hosted) {
     requireBuildableCheckout();
-    console.log(`${stackName}: builds WebArchi ${webarchiRevision()} from a clean checkout`);
+    revision = webarchiRevision();
+    console.log(`${stackName}: builds WebArchi ${revision} from a clean checkout`);
   }
   const branch = healthyDataBranch(stackName);
   if (branch !== HEALTHYDATA_BRANCH) {
@@ -359,7 +363,7 @@ function prepareStart({ checkRoles = true } = {}) {
         'has been changed.',
     );
   }
-  return { profile, source, branch, state };
+  return { profile, source, branch, state, revision };
 }
 
 /** Starts or updates the stack from a {@link prepareStart}, by default a new one. */
@@ -372,7 +376,8 @@ async function up(prepared = prepareStart()) {
   }
   compose(['up', '--build', '--detach', '--wait', '--remove-orphans'], env);
   if (hosted) {
-    requireUnchangedCheckout(env.WEBARCHI_REVISION);
+    // The commit that prepareStart vetted, which a reset's earlier build also had.
+    requireUnchangedCheckout(prepared.revision ?? env.WEBARCHI_REVISION);
   }
   // The installation ran (compose fails otherwise), so a profile asked for is kept from now on.
   if (source === 'flag') {
@@ -485,45 +490,62 @@ async function upHosted(env) {
 }
 
 /**
- * The demo's reset (issue #286): its data back to a fresh installation of the profile `demo`.
- * Before anything is removed it does what a start would refuse or could fail at: the profile, the
- * checkout, HealthyData's sync and role files, the settings and the mail, and the build of every
- * image, so that a reset that could not start the stack again leaves it running with its data.
- * Then it removes the containers and OneDB's volume, with the models and the users in it, writes a
- * new first password into .cache/demo-admin-password, so that a first password known from before
- * does not come back with the reset, and starts the stack as `update` does, ending with the health
- * check: the new database gets the schema, the demo model, and the first admin with that password.
- * It keeps the CA's volume with its pinned root, which the reverse proxy trusts, and the other
- * .cache/demo-* files. No --confirm: the environment that calls it has asked already.
+ * The demo's reset (issue #286), in the order of scripts/lib/demo-reset.mjs: everything that a
+ * start would refuse or could fail at (the profile, the checkout, the settings and the mail, then
+ * HealthyData's sync and role files, and the build of every image) while the demo still runs; then
+ * the containers and OneDB's volume, with the models and the users in it; then a new first password in
+ * .cache/demo-admin-password, so that a first password known from before does not come back; then
+ * the start, as `update` does it, ending with the health check. It keeps the CA's volume with its
+ * pinned root, which the reverse proxy trusts, and the other .cache/demo-* files. No --confirm: the
+ * environment that calls it has asked already.
  */
 async function resetDemo() {
-  const prepared = prepareStart({ checkRoles: false });
-  compose(['build'], composeEnv(prepared.state, prepared.profile, { check: true }));
-  compose(['down', '--remove-orphans'], composeEnv(readSyncState()));
   const volume = postgresDataVolume(stackName);
-  const existed = spawnSync('docker', ['volume', 'inspect', volume], { stdio: 'ignore' }).status;
-  if (existed === 0) {
-    const removed = spawnSync('docker', ['volume', 'rm', volume], {
-      stdio: ['ignore', 'ignore', 'inherit'],
-    });
-    if (removed.status !== 0) {
-      throw new Error(
-        `${stackName}: docker volume rm ${volume} failed with exit code ${removed.status}; the ` +
-          'stack is down with its data. Run the reset again, or pnpm stack:demo:update to start ' +
-          'it with its data.',
+  const passwordFile = adminPasswordFile(CACHE_DIR, stackName);
+  let env;
+  await resetDemoInOrder({
+    volume,
+    check: () => {
+      chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
+      requireBuildableCheckout();
+      composeEnv(readSyncState(), undefined, { check: true });
+    },
+    prepare: () => prepareStart({ checkRoles: false }),
+    build: (prepared) => {
+      env = composeEnv(prepared.state, prepared.profile, { check: true });
+      compose(['build'], env);
+    },
+    requireVetted: (prepared) => requireUnchangedCheckout(prepared.revision),
+    down: () => compose(['down', '--remove-orphans'], env),
+    volumePresence: () =>
+      volumePresence(
+        spawnSync('docker', ['volume', 'inspect', volume], {
+          stdio: ['ignore', 'ignore', 'pipe'],
+          encoding: 'utf8',
+        }),
+      ),
+    removeVolume: () => {
+      const removed = spawnSync('docker', ['volume', 'rm', volume], {
+        stdio: ['ignore', 'ignore', 'inherit'],
+      });
+      if (removed.status !== 0) {
+        throw new Error(
+          `${stackName}: docker volume rm ${volume} failed with exit code ${removed.status}; the ` +
+            'stack is down with its data. Run the reset again, or pnpm stack:demo:update to ' +
+            'start it with its data.',
+        );
+      }
+    },
+    newFirstPassword: () => {
+      rmSync(passwordFile, { force: true });
+      bootstrapAdminPassword({ cacheDir: CACHE_DIR, stackName });
+      console.log(
+        `${stackName}: a new first password for the first admin is in ` +
+          relative(REPO_ROOT, passwordFile),
       );
-    }
-    console.log(`${stackName}: removed OneDB's volume ${volume}; the CA's volume stays`);
-  } else {
-    console.log(`${stackName}: OneDB has no volume ${volume} yet; the start creates it`);
-  }
-  rmSync(adminPasswordFile(CACHE_DIR, stackName), { force: true });
-  bootstrapAdminPassword({ cacheDir: CACHE_DIR, stackName });
-  console.log(
-    `${stackName}: a new first password for the first admin is in ` +
-      relative(REPO_ROOT, adminPasswordFile(CACHE_DIR, stackName)),
-  );
-  await up(prepared);
+    },
+    start: (prepared) => up(prepared),
+  });
 }
 
 /**
