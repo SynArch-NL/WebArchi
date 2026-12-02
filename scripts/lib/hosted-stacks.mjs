@@ -2,9 +2,11 @@
 // demo beside it (issue #286). They are built alike (the demo's compose file is production's with
 // other names, ports, subnets and profile; scripts/lib/demo-stack.test.mjs), and each has a Compose
 // project, a published port, subnets, a CA, and .cache/<stack>-* files of its own, so that both run
-// on one host. What the scripts need to tell them apart beyond their compose files is here: how the
-// messages name a stack, its section in docs/testing.md, its package scripts, and the variable of
-// its compose file that takes its public name (WEB_NAME of .cache/<stack>-settings).
+// on one host, each from a checkout of its own: neither takes a lock there, and one checkout would
+// let both sync .cache/healthydata and build from its working tree at once. What the scripts need
+// to tell them apart beyond their compose files is here: how the messages name a stack, its
+// section in docs/testing.md, its package scripts, and the variable of its compose file that takes
+// its public name (WEB_NAME of .cache/<stack>-settings).
 
 export const HOSTED_STACKS = Object.freeze({
   production: Object.freeze({

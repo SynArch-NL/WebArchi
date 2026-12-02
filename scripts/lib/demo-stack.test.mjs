@@ -1,15 +1,18 @@
 // The demo stack (issue #286): its compose file, which is production's with other names, ports,
 // subnets, profile and cookie, and nothing else, so that a change to production's comes to the
 // demo's too; its place beside the other stacks on one host; and its actions in scripts/stack.mjs,
-// as far as they refuse before anything changes.
+// as far as they refuse before anything changes: with stand-ins for `docker` and `git` that fail,
+// so that an action that would go on stops there instead of reaching the machine's Docker.
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
+import { postgresDataVolume } from './healthydata-database.mjs';
 import { REPO_ROOT, STACKS } from './healthydata.mjs';
 import { HOSTED_STACKS, hostedStack, isHostedStack } from './hosted-stacks.mjs';
 import { checkWebAnswers, hostedWeb } from './production.mjs';
@@ -93,6 +96,15 @@ describe("the demo stack's compose file (issue #286)", () => {
     expect(production.services.web.ports).not.toEqual(demo.services.web.ports);
   });
 
+  it('keeps OneDB in the volume that the reset removes, named after the project', () => {
+    expect(Object.keys(demo.volumes)).toContain('healthydata_postgres_data');
+    expect(demo.volumes.healthydata_postgres_data?.name).toBeUndefined();
+    expect(postgresDataVolume('demo')).toBe('webarchi-demo_healthydata_postgres_data');
+    expect(demo.services['healthydata-postgres'].volumes).toContain(
+      'healthydata_postgres_data:/var/lib/postgresql/data',
+    );
+  });
+
   it('installs the profile demo, fixed and not from the environment, and has a cookie of its own', () => {
     expect(demo.services['semantic-install'].environment.WEBARCHI_INSTALL_PROFILE).toBe('demo');
     expect(demo.services['app-api'].environment.WEBARCHI_SESSION_COOKIE_NAME).toBe(
@@ -159,11 +171,28 @@ describe('the health check of the demo', () => {
 });
 
 describe('the actions of the demo stack (scripts/stack.mjs)', () => {
-  const run = (args, env = {}) =>
-    spawnSync(process.execPath, [join(REPO_ROOT, 'scripts/stack.mjs'), 'demo', ...args], {
-      encoding: 'utf8',
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env },
-    });
+  // The only commands on the PATH: `docker` and `git` that fail and say so. Every case below must
+  // stop before either, so none of them may print the stand-in's line.
+  let bin;
+  beforeAll(() => {
+    bin = mkdtempSync(join(tmpdir(), 'webarchi-demo-bin-'));
+    for (const command of ['docker', 'git']) {
+      writeFileSync(join(bin, command), `#!/bin/sh\necho "stand-in ${command} $*" >&2\nexit 97\n`);
+      chmodSync(join(bin, command), 0o755);
+    }
+  });
+  afterAll(() => {
+    rmSync(bin, { recursive: true, force: true });
+  });
+  const run = (args, env = {}) => {
+    const result = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/stack.mjs'), 'demo', ...args],
+      { encoding: 'utf8', env: { PATH: bin, HOME: process.env.HOME, ...env } },
+    );
+    expect(result.stderr).not.toContain('stand-in');
+    return result;
+  };
 
   it('has the package scripts that the environment calls, and production none of its own', () => {
     const { scripts } = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));

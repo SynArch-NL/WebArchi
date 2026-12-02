@@ -3,8 +3,9 @@
 # main with synthetic data only: the profile demo, fixed below. Always start and update via
 # `pnpm stack:demo:update` (scripts/stack.mjs): it first moves HealthyData to origin/main, rebuilds
 # from the current checkout, and keeps every volume. `pnpm stack:demo:reset` returns the data to a
-# fresh installation: it removes OneDB's volume and keeps the CA's. `pnpm stack:demo:status` is the
-# health check. The demo has no backup: its data may be lost.
+# fresh installation: it removes OneDB's volume, writes a new first admin password, and keeps the
+# CA's volume. `pnpm stack:demo:status` is the health check. The demo has no backup: its data may
+# be lost.
 #
 # This file is production's with other names, ports, subnets, profile and cookie, and nothing else:
 # scripts/lib/demo-stack.test.mjs compares the two, so that a change to production's comes here

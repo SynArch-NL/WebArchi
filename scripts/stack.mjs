@@ -43,7 +43,7 @@
 // OneDB to a fresh installation (resetDemo below).
 
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { waitForMetamodel } from './lib/app-api-readiness.mjs';
@@ -74,6 +74,7 @@ import {
 import { SCRIPTS_CLIENT_ID, formerPreviewSecretsFile } from './lib/healthydata-clients.mjs';
 import {
   missingRoleFiles,
+  postgresDataVolume,
   postgresPassword,
   readMissingForRoles,
 } from './lib/healthydata-database.mjs';
@@ -324,7 +325,13 @@ function requireBuildableCheckout() {
   }
 }
 
-async function up() {
+/**
+ * What a start checks and fetches before it changes any container: the profile, the checkout of
+ * the production stack or the demo, the database roles of an existing volume (not before a reset,
+ * which removes the volume), and HealthyData at the branch the stack follows, with its role files.
+ * @returns {{ profile: string, source: string, branch: string, state: object }}
+ */
+function prepareStart({ checkRoles = true } = {}) {
   const { profile, source } = chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
   console.log(`${stackName}: install profile ${profile} (${source})`);
   if (hosted) {
@@ -338,7 +345,9 @@ async function up() {
         `${HEALTHYDATA_BRANCH}: a readiness run, whose results say nothing about WebArchi's main.`,
     );
   }
-  requireDatabaseRoles();
+  if (checkRoles) {
+    requireDatabaseRoles();
+  }
   const state = syncHealthyData({ branch });
   // PostgreSQL's init scripts run HealthyData's role files on a new volume (W6); a HealthyData
   // without its phase 2 has none, and initdb would fail with nothing but the container's log.
@@ -350,6 +359,12 @@ async function up() {
         'has been changed.',
     );
   }
+  return { profile, source, branch, state };
+}
+
+/** Starts or updates the stack from a {@link prepareStart}, by default a new one. */
+async function up(prepared = prepareStart()) {
+  const { profile, source, branch, state } = prepared;
   const env = composeEnv(state, profile, { generate: true });
   const fingerprint = startCa(env);
   if (persistent) {
@@ -470,32 +485,45 @@ async function upHosted(env) {
 }
 
 /**
- * The demo's reset (issue #286): its data back to a fresh installation of the profile `demo`. What
- * `up` would refuse (the profile, the checkout, the settings and the mail) is refused before
- * anything is removed, so that a reset that cannot start the stack again leaves its data. Then it
- * removes the containers and OneDB's volume, with the models and the users in it, and keeps the
- * CA's volume with its pinned root, which the reverse proxy trusts, and every .cache/demo-* file:
- * the start that follows initialises a new database, installs the demo model, and creates the
- * first admin from .cache/demo-admin-password again, as at the first start. It ends as an update
- * does, with the health check. No --confirm: the environment that calls it has asked already.
+ * The demo's reset (issue #286): its data back to a fresh installation of the profile `demo`.
+ * Before anything is removed it does what a start would refuse or could fail at: the profile, the
+ * checkout, HealthyData's sync and role files, the settings and the mail, and the build of every
+ * image, so that a reset that could not start the stack again leaves it running with its data.
+ * Then it removes the containers and OneDB's volume, with the models and the users in it, writes a
+ * new first password into .cache/demo-admin-password, so that a first password known from before
+ * does not come back with the reset, and starts the stack as `update` does, ending with the health
+ * check: the new database gets the schema, the demo model, and the first admin with that password.
+ * It keeps the CA's volume with its pinned root, which the reverse proxy trusts, and the other
+ * .cache/demo-* files. No --confirm: the environment that calls it has asked already.
  */
 async function resetDemo() {
-  chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
-  requireBuildableCheckout();
-  composeEnv(readSyncState(), undefined, { check: true });
+  const prepared = prepareStart({ checkRoles: false });
+  compose(['build'], composeEnv(prepared.state, prepared.profile, { check: true }));
   compose(['down', '--remove-orphans'], composeEnv(readSyncState()));
-  const volume = `${stack.project}_healthydata_postgres_data`;
-  const removed = spawnSync('docker', ['volume', 'rm', '--force', volume], {
-    stdio: ['ignore', 'inherit', 'inherit'],
-  });
-  if (removed.status !== 0) {
-    throw new Error(
-      `${stackName}: docker volume rm ${volume} failed with exit code ${removed.status}; the ` +
-        'stack is down. Run the reset again, or pnpm stack:demo:update to start it with its data.',
-    );
+  const volume = postgresDataVolume(stackName);
+  const existed = spawnSync('docker', ['volume', 'inspect', volume], { stdio: 'ignore' }).status;
+  if (existed === 0) {
+    const removed = spawnSync('docker', ['volume', 'rm', volume], {
+      stdio: ['ignore', 'ignore', 'inherit'],
+    });
+    if (removed.status !== 0) {
+      throw new Error(
+        `${stackName}: docker volume rm ${volume} failed with exit code ${removed.status}; the ` +
+          'stack is down with its data. Run the reset again, or pnpm stack:demo:update to start ' +
+          'it with its data.',
+      );
+    }
+    console.log(`${stackName}: removed OneDB's volume ${volume}; the CA's volume stays`);
+  } else {
+    console.log(`${stackName}: OneDB has no volume ${volume} yet; the start creates it`);
   }
-  console.log(`${stackName}: removed OneDB's volume ${volume}; the CA's volume stays`);
-  await up();
+  rmSync(adminPasswordFile(CACHE_DIR, stackName), { force: true });
+  bootstrapAdminPassword({ cacheDir: CACHE_DIR, stackName });
+  console.log(
+    `${stackName}: a new first password for the first admin is in ` +
+      relative(REPO_ROOT, adminPasswordFile(CACHE_DIR, stackName)),
+  );
+  await up(prepared);
 }
 
 /**

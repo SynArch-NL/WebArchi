@@ -60,7 +60,7 @@ export const SMOKE_OIDC_NAME = 'Mock provider';
 /**
  * The generated files of the preview, the production stack and the demo
  * (`.cache/<stack>-session-key` and `.cache/<stack>-admin-password`), kept with the stack's volumes
- * and never committed; the demo's reset keeps them too.
+ * and never committed; the demo's reset keeps the key and writes the password anew.
  */
 export function sessionKeyFile(cacheDir, stackName = 'preview') {
   return stackFile(cacheDir, stackName, 'session-key');
@@ -102,8 +102,8 @@ export function sessionKey({ cacheDir, stackName }) {
 /**
  * The first admin's password of a stack: fixed for the smoke stack; for the preview, the production
  * stack and the demo generated once into .cache/<stack>-admin-password, the first password only,
- * which the admin changes at the first login. The same file serves WEBARCHI_BOOTSTRAP_ADMIN_RESET,
- * and the first admin that the demo's empty OneDB gets again after a reset (issue #286).
+ * which the admin changes at the first login. The same file serves WEBARCHI_BOOTSTRAP_ADMIN_RESET;
+ * the demo's reset writes it anew for the first admin of its empty OneDB (issue #286).
  */
 export function bootstrapAdminPassword({ cacheDir, stackName }) {
   if (stackName === 'test') {

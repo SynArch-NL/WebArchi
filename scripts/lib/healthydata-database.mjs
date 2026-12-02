@@ -635,6 +635,14 @@ export function parseHbaFile(text) {
 }
 
 /**
+ * The Docker volume of a stack's OneDB: the compose files' `healthydata_postgres_data`, which Compose
+ * names after the project. The demo's reset removes it (issue #286).
+ */
+export function postgresDataVolume(stackName) {
+  return `${STACKS[stackName].project}_healthydata_postgres_data`;
+}
+
+/**
  * What the PostgreSQL volume of a stack lacks for the stack files of W6 ({@link missingForRoles}),
  * or null for a stack without one (the init scripts give a new volume everything). A running
  * PostgreSQL is asked over its local socket; of a stopped one, only the `pg_hba.conf` in its volume
@@ -648,7 +656,7 @@ export function readMissingForRoles(stackName) {
       rules: JSON.parse(queryPostgres(stackName, HBA_RULES_QUERY)),
     });
   }
-  const volume = `${STACKS[stackName].project}_healthydata_postgres_data`;
+  const volume = postgresDataVolume(stackName);
   if (spawnSync('docker', ['volume', 'inspect', volume], { stdio: 'ignore' }).status !== 0) {
     return null;
   }
