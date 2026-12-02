@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { resetDemo, volumePresence } from './demo-reset.mjs';
+import { inspectVolume, resetDemo, volumePresence } from './demo-reset.mjs';
 
 /** Stand-ins that record their calls; `fail` names a step that throws, `presence` the volume's. */
 function steps({ fail, presence = 'present' } = {}) {
@@ -103,5 +103,28 @@ describe("what docker volume inspect says of OneDB's volume", () => {
       }),
     ).toThrow('Nothing has been removed');
     expect(() => volumePresence({ status: null, stderr: null })).toThrow('exit code null');
+  });
+
+  it('names a docker that could not be started, and takes it for no absence', () => {
+    const error = Object.assign(new Error('spawnSync docker ENOENT'), { code: 'ENOENT' });
+    expect(() => volumePresence({ status: null, stderr: null, error })).toThrow(
+      'docker volume inspect failed (spawnSync docker ENOENT). Nothing has been removed.',
+    );
+  });
+
+  it("is asked with Docker's standard error read, which the answer depends on", () => {
+    const asked = [];
+    const spawn = (command, args, options) => {
+      asked.push({ command, args, options });
+      return { status: 1, stderr: 'Error response from daemon: get v: no such volume\n' };
+    };
+    expect(inspectVolume('webarchi-demo_healthydata_postgres_data', spawn)).toBe('absent');
+    expect(asked).toEqual([
+      {
+        command: 'docker',
+        args: ['volume', 'inspect', 'webarchi-demo_healthydata_postgres_data'],
+        options: { stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' },
+      },
+    ]);
   });
 });

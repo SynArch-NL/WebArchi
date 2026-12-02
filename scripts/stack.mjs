@@ -54,7 +54,7 @@ import {
   bootstrapAdminPassword,
   sessionKey,
 } from './lib/app-api-secrets.mjs';
-import { resetDemo as resetDemoInOrder, volumePresence } from './lib/demo-reset.mjs';
+import { inspectVolume, resetDemo as resetDemoInOrder } from './lib/demo-reset.mjs';
 import { chooseProfile, keepProfile } from './lib/install-profile.mjs';
 import {
   CACHE_DIR,
@@ -233,10 +233,10 @@ function composeOutput(args, env) {
  * the scripts on this machine (and the reverse proxy in front of the production stack and the
  * demo), as an operator hands a root certificate on, and returns its fingerprint.
  */
-function startCa(env) {
+function startCa(env, build = '--build') {
   // --build: the CA's image is WebArchi's own (infra/docker/ca.Dockerfile) since W5c, so that a
   // changed entrypoint takes effect here, before the sidecars, and not in the middle of the update.
-  compose(['up', '--build', '--detach', '--wait', 'ca'], env);
+  compose(['up', build, '--detach', '--wait', 'ca'], env);
   const pem = composeOutput(['exec', '-T', 'ca', 'cat', CA_ROOT_PATH], env);
   const fingerprint = rootFingerprint(pem);
   if (persistent) {
@@ -366,15 +366,29 @@ function prepareStart({ checkRoles = true } = {}) {
   return { profile, source, branch, state, revision };
 }
 
-/** Starts or updates the stack from a {@link prepareStart}, by default a new one. */
+/**
+ * Starts or updates the stack from a {@link prepareStart}, by default a new one. `built`: the images
+ * were built from the vetted checkout already (the demo's reset, before it removed anything), so the
+ * start takes them as they are (`--no-build`) instead of building the working tree again.
+ */
 async function up(prepared = prepareStart()) {
   const { profile, source, branch, state } = prepared;
   const env = composeEnv(state, profile, { generate: true });
-  const fingerprint = startCa(env);
+  // The checkout that the images are labelled and built with is still the vetted commit; a change
+  // during HealthyData's sync is refused before any container changes.
+  if (prepared.revision !== undefined && env.WEBARCHI_REVISION !== prepared.revision) {
+    throw new Error(
+      `${stackName}: the checkout changed after it was checked (${prepared.revision} then, ` +
+        `${env.WEBARCHI_REVISION} now). Restore it and run the action again. No container has ` +
+        'been changed.',
+    );
+  }
+  const build = prepared.built ? '--no-build' : '--build';
+  const fingerprint = startCa(env, build);
   if (persistent) {
     env.WEBARCHI_CA_FINGERPRINT = fingerprint;
   }
-  compose(['up', '--build', '--detach', '--wait', '--remove-orphans'], env);
+  compose(['up', build, '--detach', '--wait', '--remove-orphans'], env);
   if (hosted) {
     // The commit that prepareStart vetted, which a reset's earlier build also had.
     requireUnchangedCheckout(prepared.revision ?? env.WEBARCHI_REVISION);
@@ -516,14 +530,8 @@ async function resetDemo() {
       compose(['build'], env);
     },
     requireVetted: (prepared) => requireUnchangedCheckout(prepared.revision),
-    down: () => compose(['down', '--remove-orphans'], env),
-    volumePresence: () =>
-      volumePresence(
-        spawnSync('docker', ['volume', 'inspect', volume], {
-          stdio: ['ignore', 'ignore', 'pipe'],
-          encoding: 'utf8',
-        }),
-      ),
+    down: () => compose(['down', '--remove-orphans'], env ?? composeEnv(readSyncState())),
+    volumePresence: () => inspectVolume(volume),
     removeVolume: () => {
       const removed = spawnSync('docker', ['volume', 'rm', volume], {
         stdio: ['ignore', 'ignore', 'inherit'],
@@ -544,7 +552,8 @@ async function resetDemo() {
           relative(REPO_ROOT, passwordFile),
       );
     },
-    start: (prepared) => up(prepared),
+    // The images that the build step made from the vetted checkout, not a second build.
+    start: (prepared) => up({ ...prepared, built: true }),
   });
 }
 
