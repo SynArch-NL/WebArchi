@@ -10,11 +10,13 @@
 // https://<name> once Caddy on the host serves the name on 443 (infra/docker/README.md, "The web").
 // The production stack (issue #137) reads a file of its own in the same form,
 // .cache/production-mail-credentials, whose PUBLIC_WEB_URL defaults to https://<name>, the public
-// name that the reverse proxy on its host serves on 443. The smoke stack has its own fixed values
-// in its compose file (Mailpit) and needs no file.
+// name that the reverse proxy on its host serves on 443; the demo beside it (issue #286) likewise
+// reads .cache/demo-mail-credentials. The smoke stack has its own fixed values in its compose file
+// (Mailpit) and needs no file.
 
 import { existsSync, readFileSync } from 'node:fs';
 
+import { hostedStack, isHostedStack } from './hosted-stacks.mjs';
 import { refuseOpenSecretFile, refuseRepeatedKey, stackFile } from './secret-file.mjs';
 
 /** The variables of the compose file that the file fills. */
@@ -49,12 +51,19 @@ export function mailCredentialsFile(cacheDir, stackName = 'preview') {
   return stackFile(cacheDir, stackName, 'mail-credentials');
 }
 
-/** How the messages name a stack. */
-const STACK_LABELS = { preview: 'the preview', production: 'the production stack' };
+/** How the messages name a stack, and its section in docs/testing.md. */
+function stackDescription(stackName) {
+  return isHostedStack(stackName)
+    ? hostedStack(stackName)
+    : { label: 'the preview', section: 'Preview stack' };
+}
 
-/** The web's address that the mail names by default: the preview's port, production's proxy on 443. */
+/**
+ * The web's address that the mail names by default: the preview's port, or the reverse proxy on 443
+ * in front of the production stack and the demo.
+ */
 function defaultPublicWebUrl(stackName, webName) {
-  return stackName === 'production' ? `https://${webName}` : `https://${webName}:5273`;
+  return isHostedStack(stackName) ? `https://${webName}` : `https://${webName}:5273`;
 }
 
 /**
@@ -81,21 +90,21 @@ export function parseMailCredentials(text) {
 }
 
 /**
- * The compose variables of the mail of the preview or the production stack. `required` (an action
- * that starts the stack) refuses without the file or without ADMIN_EMAIL, and an incomplete relay;
- * otherwise the variables are empty. Nothing of the file is ever printed.
- * @param {{ cacheDir: string, webName: string, required: boolean, stackName?: 'preview' | 'production' }} options
+ * The compose variables of the mail of the preview, the production stack or the demo. `required`
+ * (an action that starts the stack) refuses without the file or without ADMIN_EMAIL, and an
+ * incomplete relay; otherwise the variables are empty. Nothing of the file is ever printed.
+ * @param {{ cacheDir: string, webName: string, required: boolean, stackName?: 'preview' | 'production' | 'demo' }} options
  * @returns {Record<string, string>}
  */
 export function previewMailEnv({ cacheDir, webName, required, stackName = 'preview' }) {
   const file = mailCredentialsFile(cacheDir, stackName);
-  const label = STACK_LABELS[stackName];
+  const { label, section } = stackDescription(stackName);
   const empty = Object.fromEntries(Object.values(PREVIEW_MAIL_VARIABLES).map((name) => [name, '']));
   if (!existsSync(file)) {
     if (required) {
       throw new Error(
         `${file} is missing. Since the e-mail address is the login (ADR-0017), ${label} needs ` +
-          `its first admin's address (docs/testing.md, "${stackName === 'production' ? 'Production' : 'Preview'} stack"): a file with the line ` +
+          `its first admin's address (docs/testing.md, "${section}"): a file with the line ` +
           'ADMIN_EMAIL=<address>, mode 0600, and, for the sign-in by code, the mail: ' +
           'GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET, and MAIL_FROM for Microsoft 365, ' +
           'or SMTP_URL=smtp://host:587 (or smtps://host:465), SMTP_USER, SMTP_PASSWORD, and ' +

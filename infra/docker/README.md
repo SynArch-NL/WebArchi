@@ -1,11 +1,12 @@
 # Docker stacks
 
-The two local stacks, `webarchi-preview` (`docker-compose.preview.yml`) and `webarchi-smoke` (`docker-compose.test.yml`), and the production stack, `webarchi-production` (`docker-compose.production.yml`, "The production stack" below), are started, updated and stopped only through `pnpm stack:*` (`scripts/stack.mjs`; `AGENTS.md`, development agreements §10). Ports, services and the smoke suite are described in [docs/testing.md](../../docs/testing.md); this file describes how the stacks are built, their PKI, and HealthyData's clients.
+The two local stacks, `webarchi-preview` (`docker-compose.preview.yml`) and `webarchi-smoke` (`docker-compose.test.yml`), the production stack, `webarchi-production` (`docker-compose.production.yml`, "The production stack" below), and the demo beside it, `webarchi-demo` (`docker-compose.demo.yml`, "The demo stack" below), are started, updated and stopped only through `pnpm stack:*` (`scripts/stack.mjs`; `AGENTS.md`, development agreements §10). Ports, services and the smoke suite are described in [docs/testing.md](../../docs/testing.md); this file describes how the stacks are built, their PKI, and HealthyData's clients.
 
 | File | Role |
 | --- | --- |
 | `docker-compose.preview.yml`, `docker-compose.test.yml` | The two stacks; they differ in names, ports, subnets, secrets and restart policies only |
 | `docker-compose.production.yml` | The production stack: the preview's layout without the test scripts' client, the published ports of the app-api and HealthyData, and the ACME sidecar |
+| `docker-compose.demo.yml` | The demo stack: production's file with other names, port, subnets, profile and cookie, and nothing else (`scripts/lib/demo-stack.test.mjs`) |
 | `healthydata.Dockerfile` | HealthyData, built from `.cache/healthydata` (`origin/main`) |
 | `healthydata.Dockerfile.dockerignore` | What HealthyData's build leaves out of the clone (`.git`, environment files and keys, built output). Docker's BuildKit, with which Compose builds, reads it instead of the clone's own `.dockerignore`, which since HealthyData's pull request #167 leaves out the whole working copy, as HealthyData's own Dockerfile copies nothing (#196). A builder without BuildKit (`DOCKER_BUILDKIT=0`) would read the clone's and fail |
 | `semantic-install.Dockerfile` | The one-shot installation of the semantic assets |
@@ -141,6 +142,7 @@ nginx serves TLS on port 443 with the files in its `web_certs` volume, `tls.crt`
 | --- | --- | --- |
 | Smoke | `127.0.0.1`, in its compose file | The web container's own loopback, which no client reaches: the smoke suite's probe sends through it with a forged header that counts, and from the host with one that nginx ignores. |
 | Production | `10.231.23.1`, `net-web`'s gateway, in its compose file | The web publishes on the loopback interface only, so every connection comes from a process on the host, which Docker brings in from the gateway: the reverse proxy, the one client. |
+| Demo | `10.231.27.1`, the gateway of its own `net-web`, in its compose file | As production, on the demo's own network. |
 | Preview | the installation's own, `WEB_TRUSTED_PROXY` of `.cache/preview-settings` (outside Git); empty without a proxy | For a proxy on the host, `net-web`'s gateway, the first address of its subnet (`10.231.18.1` with this compose file), from which the proxy arrives. A client on the LAN that reaches `:5273` directly comes in through Docker's DNAT with its own address, which is not trusted, so a forged header from the LAN counts for nothing. |
 
 Empty, nginx ignores every `X-Forwarded-For` and the client's address is the connection's. The remaining risks of trusting the gateway: every local process on the host that reaches `127.0.0.1:5273` arrives from the gateway too and could then choose the client's address, which is acceptable on a host where no untrusted local processes run; the published port on the host's IPv6 wildcard must be closed from outside by the host's firewall; a Docker network of the proxy's own would be stricter, but a proxy on the host has none. Clients on the LAN that come in through the router's hairpin NAT appear as the router's address and share one count in the login limits. A proxy that sets HSTS only when the web does not (Caddy's `?Strict-Transport-Security`) leaves the web's own header as it is.
@@ -342,19 +344,38 @@ The app-api gets two Compose secrets, `session_key` (`WEBARCHI_SESSION_KEY_FILE=
 
 `webarchi-production` (issue #137, [ADR-0018](../../docs/adr/0018-production-stack.md)) is the installation that goes public, separate from the preview: its own data, `main` only, on a host of its own behind a reverse proxy there, which serves the public name over HTTPS on 443. Its commands, the files of the installation, the backup, and a rollout are in [docs/testing.md](../../docs/testing.md), "Production stack". It keeps the preview's layout, with its CA, its certificate sidecars, its database roles and its networks per hop, and differs where a development machine's needs end:
 
-| | Preview | Production |
-| --- | --- | --- |
-| The web's certificate | Let's Encrypt for the preview's name, through `web-acme` (DNS-01) | the stack's CA through `web-cert`, for `localhost` and `web.webarchi-production.test`; the public certificate is the reverse proxy's |
-| Published | the web on every interface, the app-api and HealthyData on `127.0.0.1` | the web alone, on `127.0.0.1:5275` |
-| HealthyData's clients | the app-api, the installer, and the test scripts (`smoke-cert`) | the app-api and the installer (`PRODUCTION_CLIENT_IDS`) |
-| Install profile | `empty` or `demo`, kept | `empty`, fixed in the compose file |
-| Trusted proxy | the installation's `WEB_TRUSTED_PROXY` | `net-web`'s gateway, fixed |
-| HSTS | a day | a year, as the plan sets for production (`docs/end-user-authentication-plan.md`, section 2.7) |
-| Lock, removal | the repository's stack lock; `down`, `destroy`, `reset` | no lock on its host (the lock where `STACK_LOCK_DIR` is set); no `down`, `destroy` or `reset` |
-| Subnets | `10.231.12.0/24` to `10.231.18.0/24` | `10.231.20.0/24` to `10.231.23.0/24`, so that a test run fits beside the development stacks |
+| | Preview | Production | Demo ("The demo stack" below) |
+| --- | --- | --- | --- |
+| The web's certificate | Let's Encrypt for the preview's name, through `web-acme` (DNS-01) | the stack's CA through `web-cert`, for `localhost` and `web.webarchi-production.test`; the public certificate is the reverse proxy's | as production, for `localhost` and `web.webarchi-demo.test`, from a CA of its own |
+| Published | the web on every interface, the app-api and HealthyData on `127.0.0.1` | the web alone, on `127.0.0.1:5275` | the web alone, on `127.0.0.1:5276` |
+| HealthyData's clients | the app-api, the installer, and the test scripts (`smoke-cert`) | the app-api and the installer (`PRODUCTION_CLIENT_IDS`) | as production |
+| Install profile | `empty` or `demo`, kept | `empty`, fixed in the compose file | `demo`, fixed in the compose file |
+| Trusted proxy | the installation's `WEB_TRUSTED_PROXY` | `net-web`'s gateway, fixed | its own `net-web`'s gateway, fixed |
+| HSTS | a day | a year, as the plan sets for production (`docs/end-user-authentication-plan.md`, section 2.7) | a year, for its own public name |
+| Lock, removal | the repository's stack lock; `down`, `destroy`, `reset` | no lock on its host (the lock where `STACK_LOCK_DIR` is set); no `down`, `destroy` or `reset` | as production for the lock; `reset` without a confirmation, which removes OneDB's volume and keeps the CA's; no `down`, `destroy` or backup |
+| Subnets | `10.231.12.0/24` to `10.231.18.0/24` | `10.231.20.0/24` to `10.231.23.0/24`, so that a test run fits beside the development stacks | `10.231.24.0/24` to `10.231.27.0/24`, beside production's on its host and beside the development stacks |
+| Settings and generated files | `.cache/preview-*` | `.cache/production-*`, root in `.cache/pki/production/` | `.cache/demo-*`, root in `.cache/pki/demo/` |
 
 - **The hop from the proxy to the web.** The reverse proxy terminates TLS for the public name, as it does for the preview behind a proxy ("The web"), and opens TLS again to `https://127.0.0.1:5275`. The web's certificate comes from the stack's own CA (the plan's "or the organisation's CA" for production, section 2.7), so the stack needs no DNS credentials and no second public certificate; the proxy trusts `.cache/pki/production/root_ca.crt`, which `pnpm stack:prod:up` exports, for this hop alone, and verifies the name `localhost`. That root is pinned (`.cache/production-ca-fingerprint`) and stays while `ca_data` stays; its leaf is renewed every day by `web-cert`, and nginx reloads it itself. nginx keeps the one configuration of every stack (`apps/web/nginx.conf`): the proxy keeps the browser's `Host`, so the HSTS header names the public name and the app-api compares a cookie mutation's `Origin` with it.
 - **The event streams** (ADR-0019). `GET /api/models/:modelId/events` stays open while a model is open and sends a comment line every 25 s. The app-api answers it with `X-Accel-Buffering: no`, so the web's nginx passes it on unbuffered within its `proxy_read_timeout` of 180 s. The reverse proxy in front of a published web must pass `text/event-stream` on as it comes, uncompressed, and keep an idle connection open for longer than 25 s. A proxy that buffers it holds the changes of other users back until the stream ends.
 - **The client's address.** As the web publishes on the loopback interface only, a connection reaches nginx from `net-web`'s gateway, whoever made it on the host: the reverse proxy, or a local process. nginx trusts the gateway for `X-Forwarded-For` (above), which takes the address the proxy names, and the app-api trusts nginx's fixed address, `10.231.23.10`. Every local process on the host could therefore name a client's address, which is acceptable on a host where no untrusted local processes run, as for the preview behind a proxy. A request without the header counts as the gateway's.
 - **No test client on the host.** No script runs a suite or a measurement against production, so its HealthyData has no `webarchi-smoke` client, whose key on the host's disk would hold `shapes:write` and `validation:audit`, and the CA's policy names no such certificate. `pnpm stack:prod:status` reaches the app-api through the web; `pnpm stack:prod:backup` reads the database over PostgreSQL's local socket in its container. `pnpm healthydata:check production` reads the revision from the image's label.
 - **Nothing removes its data.** `scripts/stack.mjs` has no `down`, `destroy` or `reset` for it, and `forgetCa` refuses it; `stop` keeps every container and volume. An update keeps `ca_data` and `healthydata_postgres_data` as the preview's does: the schema service applies HealthyData's idempotent schema, and the installer replaces only the semantic assets.
+
+## The demo stack
+
+`webarchi-demo` (issue #286) is a public demo beside production, on the same host and behind the same reverse proxy, on a public name of its own, with the profile `demo` and synthetic data only. Its commands, its files, its reset, and the first admin after a reset are in [docs/testing.md](../../docs/testing.md), "Demo stack". It is the production stack's layout, built from a compose file that is production's with these differences and no other, which `scripts/lib/demo-stack.test.mjs` checks, so that a change to production's file fails that test until the demo's has it too:
+
+| | Production | Demo |
+| --- | --- | --- |
+| Compose project and the stack's domain | `webarchi-production`, `*.webarchi-production.test` | `webarchi-demo`, `*.webarchi-demo.test` |
+| The CA's name | `WebArchi production CA` | `WebArchi demo CA` |
+| Published | `127.0.0.1:5275` | `127.0.0.1:5276` |
+| `net-db`, `net-ca`, `net-api`, `net-web` | `10.231.20.0/24`, `.21`, `.22`, `.23` | `10.231.24.0/24`, `.25`, `.26`, `.27`; nginx at `10.231.27.10`, trusting the gateway `10.231.27.1` |
+| Install profile | `empty` | `demo` |
+| Session cookie | `webarchi_session_production` | `webarchi_session_demo` |
+| Its public name | `WEBARCHI_PRODUCTION_WEB_NAME`, from `.cache/production-settings` | `WEBARCHI_DEMO_WEB_NAME`, from `.cache/demo-settings` |
+
+- **The reset.** `pnpm stack:demo:reset` removes the containers and the volume `healthydata_postgres_data`, so PostgreSQL's init scripts give the new volume the schema, the database roles of W6, and their `pg_hba.conf` lines, as at the first start; the installer installs the profile `demo`, and the app-api creates the first admin again. It keeps `ca_data` and the pinned root (`forgetCa` refuses the demo, as it refuses production), so the root that the reverse proxy trusts stays the same, and the certificate volumes, whose sidecars issue new certificates at the start anyway.
+- **No backup.** The demo's data may be lost; `scripts/stack.mjs` has no `backup`, `down`, or `destroy` for it.
+- **The rest is production's** ("The production stack" above): the hop from the proxy to the web over TLS with the stack's root, the event streams, the client's address through `real_ip`, and no test client on the host.

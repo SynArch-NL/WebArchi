@@ -48,14 +48,15 @@ describe('the check', () => {
 describe('the paths with the check', () => {
   const source = (path) => readFileSync(join(REPO_ROOT, path), 'utf8');
 
-  it('stack.mjs checks up, update and reset, of the production stack where the machine has the lock', () => {
+  it('stack.mjs checks up, update and reset, of the production stack and the demo where the machine has the lock', () => {
     const text = source('scripts/stack.mjs');
     expect(text.match(/requireStackLock\(\)/g)).toHaveLength(1);
-    // The production stack runs on a host without the development stacks, where STACK_LOCK_DIR is
-    // not set; on a machine with the lock, a test run takes it too (issue #137).
-    expect(text).toMatch(/^const production = stackName === 'production';$/m);
+    // The production stack and the demo run on a host without the development stacks, where
+    // STACK_LOCK_DIR is not set; on a machine with the lock, a test run takes it too (issues #137
+    // and #286).
+    expect(text).toMatch(/^const hosted = isHostedStack\(stackName\);$/m);
     expect(text).toMatch(
-      /const needsLock = !production \|\| \(process\.env\.STACK_LOCK_DIR \?\? ''\) !== '';\s+if \(needsLock && \['up', 'update', 'reset'\]\.includes\(action\)\) \{\s+requireStackLock\(\);/,
+      /const needsLock = !hosted \|\| \(process\.env\.STACK_LOCK_DIR \?\? ''\) !== '';\s+if \(needsLock && \['up', 'update', 'reset'\]\.includes\(action\)\) \{\s+requireStackLock\(\);/,
     );
   });
 

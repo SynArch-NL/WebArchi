@@ -23,10 +23,13 @@ const previewCompose = () =>
   readFileSync(join(REPO_ROOT, 'infra/docker/docker-compose.preview.yml'), 'utf8');
 const productionCompose = () =>
   readFileSync(join(REPO_ROOT, 'infra/docker/docker-compose.production.yml'), 'utf8');
+const demoCompose = () =>
+  readFileSync(join(REPO_ROOT, 'infra/docker/docker-compose.demo.yml'), 'utf8');
 const stacks = () => [
   ['smoke', smokeCompose()],
   ['preview', previewCompose()],
   ['production', productionCompose()],
+  ['demo', demoCompose()],
 ];
 
 describe("WebArchi's clients of HealthyData (decision 6.1)", () => {
@@ -70,7 +73,9 @@ describe("WebArchi's clients of HealthyData (decision 6.1)", () => {
 describe('every stack (W5d)', () => {
   it.each(stacks())('the %s stack hands HealthyData the fixed AUTH_CLIENTS', (name, compose) => {
     expect(JSON.parse(composeValue(compose, 'AUTH_CLIENTS') ?? '')).toEqual(
-      JSON.parse(authClients(name === 'production' ? PRODUCTION_CLIENT_IDS : CLIENT_IDS)),
+      JSON.parse(
+        authClients(['production', 'demo'].includes(name) ? PRODUCTION_CLIENT_IDS : CLIENT_IDS),
+      ),
     );
     expect(compose).not.toMatch(/secretHashes/);
   });
@@ -82,6 +87,7 @@ describe('every stack (W5d)', () => {
       INSTALLER_CLIENT_ID,
     ]);
     expect(productionCompose()).not.toContain(SCRIPTS_CLIENT_ID);
+    expect(demoCompose()).not.toContain(SCRIPTS_CLIENT_ID);
   });
 
   it.each(stacks())(

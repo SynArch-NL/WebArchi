@@ -105,8 +105,8 @@ export function healthyDataAccess(
  * @returns {{ url: string, caFile: string }}
  */
 export function healthyDataEndpoint(stackName = 'test', env = process.env, cacheDir = CACHE_DIR) {
-  // The production stack publishes no HealthyData port and has no client for the scripts on its
-  // host (issue #137): no script reaches its HealthyData from outside.
+  // The production stack and the demo publish no HealthyData port and have no client for the
+  // scripts on their host (issues #137 and #286): no script reaches their HealthyData from outside.
   if (stackName !== 'preview' && stackName !== 'test') {
     throw new Error(
       `The scripts on the host do not reach HealthyData of the ${stackName} stack: it publishes ` +

@@ -1,10 +1,13 @@
-// Manages the two local Docker stacks and the production stack (docs/development-agreements.md §10).
+// Manages the two local Docker stacks, the production stack, and the demo beside it
+// (docs/development-agreements.md §10).
 //
 //   node scripts/stack.mjs preview <up|update|stop|down|destroy|reset> [--profile empty|demo] [--confirm]
 //   node scripts/stack.mjs preview certificate
 //   node scripts/stack.mjs test    <up|down|certificate>
 //   node scripts/stack.mjs production <up|update> [--allow-unmerged]
 //   node scripts/stack.mjs production <stop|status|backup>
+//   node scripts/stack.mjs demo <up|update|reset> [--allow-unmerged]
+//   node scripts/stack.mjs demo <stop|status>
 //
 // `up` and `update` first move HealthyData to origin/main and verify it afterwards.
 // `destroy` and `reset` delete preview data and require --confirm.
@@ -33,6 +36,11 @@
 // origin/main only (--allow-unmerged: a test run of the stack), and has no down, destroy or reset;
 // `status` is its health check, with an exit code, which `up` and `update` run last, and `backup`
 // writes a dump of its database. Its settings and secrets are .cache/production-* files.
+// The demo stack (issue #286) is built as production and runs beside it on its host, behind the
+// same reverse proxy, on a port, subnets and .cache/demo-* files of its own
+// (scripts/lib/hosted-stacks.mjs): with the same checkout rules, lock and health check, but always
+// with the profile `demo`, without a backup, and with a `reset` that needs no --confirm and returns
+// OneDB to a fresh installation (resetDemo below).
 
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -42,6 +50,7 @@ import { waitForMetamodel } from './lib/app-api-readiness.mjs';
 import {
   SMOKE_ADMIN_EMAIL,
   SMOKE_OIDC_CLIENT_SECRET,
+  adminPasswordFile,
   bootstrapAdminPassword,
   sessionKey,
 } from './lib/app-api-secrets.mjs';
@@ -81,13 +90,14 @@ import {
 import { previewMailEnv } from './lib/preview-mail.mjs';
 import { previewSettings } from './lib/preview-settings.mjs';
 import { previewWebEnv } from './lib/preview-web.mjs';
+import { hostedStack, isHostedStack } from './lib/hosted-stacks.mjs';
 import {
   ALLOW_UNMERGED_FLAG,
-  PRODUCTION_WEB,
   backupDirectory,
   checkoutProblem,
-  productionStatus,
-  readProductionRoot,
+  hostedStatus,
+  hostedWeb,
+  readHostedRoot,
   runningWebArchiRevision,
   webFetch,
   writeBackup,
@@ -96,11 +106,13 @@ import { productionSettings } from './lib/production-settings.mjs';
 import { requireStackLock } from './lib/stack-lock.mjs';
 import { SCRIPTS_SIDECAR, exportScriptsCertificate } from './lib/scripts-certificate.mjs';
 
-// The production stack has no down, destroy or reset: no script removes its data (issue #137).
+// The production stack has no down, destroy or reset: no script removes its data (issue #137). The
+// demo has a reset, which keeps its CA, and no backup, down or destroy (issue #286).
 const ACTIONS = {
   preview: ['up', 'update', 'stop', 'down', 'destroy', 'reset', 'certificate'],
   test: ['up', 'down', 'certificate'],
   production: ['up', 'update', 'stop', 'status', 'backup'],
+  demo: ['up', 'update', 'stop', 'status', 'reset'],
 };
 
 const [stackName, action, ...flags] = process.argv.slice(2);
@@ -113,14 +125,17 @@ if (!stackName || !(stackName in ACTIONS) || !ACTIONS[stackName].includes(action
   console.error('       node scripts/stack.mjs test <up|down|certificate>');
   console.error(`       node scripts/stack.mjs production <up|update> [${ALLOW_UNMERGED_FLAG}]`);
   console.error('       node scripts/stack.mjs production <stop|status|backup>');
+  console.error(`       node scripts/stack.mjs demo <up|update|reset> [${ALLOW_UNMERGED_FLAG}]`);
+  console.error('       node scripts/stack.mjs demo <stop|status>');
   process.exit(2);
 }
 
 const stack = STACKS[stackName];
 const confirmed = flags.includes('--confirm');
-const production = stackName === 'production';
+/** The production stack and the demo: behind the reverse proxy on their host (ADR-0018). */
+const hosted = isHostedStack(stackName);
 /** The stacks that pin their CA's root and keep their secrets in generated files. */
-const persistent = stackName === 'preview' || production;
+const persistent = stackName === 'preview' || hosted;
 
 function webarchiRevision() {
   const revision = git(['rev-parse', '--short', 'HEAD']);
@@ -137,11 +152,11 @@ function composeEnv(state, profile, { generate = false, check = false } = {}) {
   // `check`: refuse as a start would, without generating anything (before a reset deletes).
   const required = generate || check;
   // The preview's own settings (its DNS name, the proxies in front of its web), outside Git, read
-  // once per action; the production stack's (its public name) likewise.
+  // once per action; those of the production stack and the demo (their public name) likewise.
   const settings =
     stackName === 'preview' ? previewSettings({ cacheDir: CACHE_DIR, required }) : undefined;
-  const productionWeb = production
-    ? productionSettings({ cacheDir: CACHE_DIR, required })
+  const hostedSettings = hosted
+    ? productionSettings({ cacheDir: CACHE_DIR, required, stackName })
     : undefined;
   return {
     ...process.env,
@@ -159,22 +174,25 @@ function composeEnv(state, profile, { generate = false, check = false } = {}) {
     // it, fixed and documented, a Compose secret of the smoke stack's compose file alone; the
     // preview's provider comes with its credentials file (workset O5).
     ...(stackName === 'test' ? { WEBARCHI_OIDC_CLIENT_SECRET: SMOKE_OIDC_CLIENT_SECRET } : {}),
-    // The sidecars of the preview and the production stack check the CA's root against the pinned
-    // fingerprint as well as against the one ca-fingerprint hands on; the smoke stack pins none.
+    // The sidecars of the preview, the production stack and the demo check the CA's root against
+    // the pinned fingerprint as well as against the one ca-fingerprint hands on; the smoke stack
+    // pins none.
     WEBARCHI_CA_FINGERPRINT: persistent ? (readPinnedFingerprint(CACHE_DIR, stackName) ?? '') : '',
     // The preview's web: its DNS name and its ACME sidecar's credentials, required to start it.
     ...(settings === undefined
       ? {}
       : previewWebEnv({ cacheDir: CACHE_DIR, required, webName: settings.webName })),
     ...(settings === undefined ? {} : { WEBARCHI_WEB_TRUSTED_PROXY: settings.trustedProxy }),
-    // The production stack's public name, for the web's HSTS header.
-    ...(productionWeb === undefined ? {} : { WEBARCHI_PRODUCTION_WEB_NAME: productionWeb.webName }),
-    // The mail and the first admin's address (ADR-0017) of the preview or the production stack,
-    // required to start it since the e-mail address is the login; the relay is optional.
+    // The public name of the production stack or the demo, for the web's HSTS header.
+    ...(hostedSettings === undefined
+      ? {}
+      : { [hostedStack(stackName).webNameVariable]: hostedSettings.webName }),
+    // The mail and the first admin's address (ADR-0017) of the preview, the production stack or the
+    // demo, required to start it since the e-mail address is the login; the relay is optional.
     ...(persistent
       ? previewMailEnv({
           cacheDir: CACHE_DIR,
-          webName: settings?.webName ?? productionWeb?.webName ?? '',
+          webName: settings?.webName ?? hostedSettings?.webName ?? '',
           required,
           stackName,
         })
@@ -207,11 +225,11 @@ function composeOutput(args, env) {
 }
 
 /**
- * Starts the stack's CA alone and checks its root before any sidecar trusts it: the preview's and
- * the production stack's against the pinned fingerprint (pinned at the CA's first start), so that
- * a replaced CA stops the update before anything else changes. Exports the root for the scripts on
- * this machine (and production's reverse proxy), as an operator hands a root certificate on, and
- * returns its fingerprint.
+ * Starts the stack's CA alone and checks its root before any sidecar trusts it: the preview's, the
+ * production stack's and the demo's against the pinned fingerprint (pinned at the CA's first
+ * start), so that a replaced CA stops the update before anything else changes. Exports the root for
+ * the scripts on this machine (and the reverse proxy in front of the production stack and the
+ * demo), as an operator hands a root certificate on, and returns its fingerprint.
  */
 function startCa(env) {
   // --build: the CA's image is WebArchi's own (infra/docker/ca.Dockerfile) since W5c, so that a
@@ -295,14 +313,22 @@ function requireDatabaseRoles() {
   console.log(`${stackName}: PostgreSQL has the database roles of W6 and their pg_hba.conf lines`);
 }
 
+/**
+ * Refuses a checkout that the production stack or the demo may not be built from (a change that is
+ * not committed, or a commit outside origin/main without --allow-unmerged), before anything changes.
+ */
+function requireBuildableCheckout() {
+  const problem = checkoutProblem({ allowUnmerged: flags.includes(ALLOW_UNMERGED_FLAG) });
+  if (problem !== null) {
+    throw new Error(`${stackName}: ${problem}`);
+  }
+}
+
 async function up() {
   const { profile, source } = chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
   console.log(`${stackName}: install profile ${profile} (${source})`);
-  if (production) {
-    const problem = checkoutProblem({ allowUnmerged: flags.includes(ALLOW_UNMERGED_FLAG) });
-    if (problem !== null) {
-      throw new Error(`${stackName}: ${problem}`);
-    }
+  if (hosted) {
+    requireBuildableCheckout();
     console.log(`${stackName}: builds WebArchi ${webarchiRevision()} from a clean checkout`);
   }
   const branch = healthyDataBranch(stackName);
@@ -330,15 +356,15 @@ async function up() {
     env.WEBARCHI_CA_FINGERPRINT = fingerprint;
   }
   compose(['up', '--build', '--detach', '--wait', '--remove-orphans'], env);
-  if (production) {
+  if (hosted) {
     requireUnchangedCheckout(env.WEBARCHI_REVISION);
   }
   // The installation ran (compose fails otherwise), so a profile asked for is kept from now on.
   if (source === 'flag') {
     keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
   }
-  // The production stack has no client for the scripts on its host.
-  if (!production) {
+  // The production stack and the demo have no client for the scripts on their host.
+  if (!hosted) {
     exportScriptsCertificateOf(env);
   }
   noteFormerSecrets();
@@ -347,8 +373,8 @@ async function up() {
   if (!check.ok) {
     throw new Error(`HealthyData does not run origin/${branch}`);
   }
-  if (production) {
-    await upProduction(env);
+  if (hosted) {
+    await upHosted(env);
     return;
   }
   // The stack runs; report whether the app-api is ready. A metamodel problem leaves the web
@@ -392,9 +418,9 @@ async function up() {
 }
 
 /**
- * Fails a production update whose checkout changed while its images were built from the working
- * tree: the stack would run other code than the revision it reports. A rollout then restores the
- * checkout and updates again.
+ * Fails an update of the production stack or the demo whose checkout changed while its images were
+ * built from the working tree: the stack would run other code than the revision it reports. A
+ * rollout then restores the checkout and updates again.
  */
 function requireUnchangedCheckout(built) {
   const now = webarchiRevision();
@@ -409,17 +435,19 @@ function requireUnchangedCheckout(built) {
 }
 
 /**
- * The end of a production start or update: waits for the metamodel through the web, as the reverse
- * proxy reaches the app-api, and then runs the health check, whose failure fails the update, with
- * the revision the update built, so that a rollout can decide by the exit code.
+ * The end of a start, update or reset of the production stack or the demo: waits for the metamodel
+ * through the web, as the reverse proxy reaches the app-api, and then runs the health check, whose
+ * failure fails the action, with the revision the action built, so that a rollout can decide by the
+ * exit code.
  */
-async function upProduction(env) {
-  const root = readProductionRoot(CACHE_DIR);
+async function upHosted(env) {
+  const web = hostedWeb(stackName);
+  const root = readHostedRoot(CACHE_DIR, stackName);
   if (root === null) {
     throw new Error(`${stackName}: the CA's root was not exported`);
   }
-  const readiness = await waitForMetamodel(PRODUCTION_WEB.url, {
-    fetch: webFetch({ ca: root.pem }),
+  const readiness = await waitForMetamodel(web.url, {
+    fetch: webFetch({ ca: root.pem, servername: web.servername }),
   });
   console.log(
     readiness.ok
@@ -428,21 +456,54 @@ async function upProduction(env) {
           (readiness.detail ? ` (${readiness.detail})` : ''),
   );
   console.log(
-    `${stackName}: the web is at ${PRODUCTION_WEB.url} for the reverse proxy on this host, which ` +
-      `verifies it by the name ${PRODUCTION_WEB.servername} against ` +
-      `${relative(REPO_ROOT, root.file)}, and serves https://${env.WEBARCHI_PRODUCTION_WEB_NAME}`,
+    `${stackName}: the web is at ${web.url} for the reverse proxy on this host, which ` +
+      `verifies it by the name ${web.servername} against ` +
+      `${relative(REPO_ROOT, root.file)}, and serves ` +
+      `https://${env[hostedStack(stackName).webNameVariable]}`,
   );
   console.log(
     `${stackName}: the first admin's address is ${env.WEBARCHI_BOOTSTRAP_ADMIN_EMAIL} ` +
-      '(ADMIN_EMAIL); .cache/production-admin-password creates the first admin while no user ' +
-      'exists, and serves the break-glass',
+      `(ADMIN_EMAIL); ${relative(REPO_ROOT, adminPasswordFile(CACHE_DIR, stackName))} creates ` +
+      'the first admin while no user exists, and serves the break-glass',
   );
   await reportStatus(env.WEBARCHI_REVISION);
 }
 
-/** Runs the production stack's health check, prints it, and fails the action when it fails. */
+/**
+ * The demo's reset (issue #286): its data back to a fresh installation of the profile `demo`. What
+ * `up` would refuse (the profile, the checkout, the settings and the mail) is refused before
+ * anything is removed, so that a reset that cannot start the stack again leaves its data. Then it
+ * removes the containers and OneDB's volume, with the models and the users in it, and keeps the
+ * CA's volume with its pinned root, which the reverse proxy trusts, and every .cache/demo-* file:
+ * the start that follows initialises a new database, installs the demo model, and creates the
+ * first admin from .cache/demo-admin-password again, as at the first start. It ends as an update
+ * does, with the health check. No --confirm: the environment that calls it has asked already.
+ */
+async function resetDemo() {
+  chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
+  requireBuildableCheckout();
+  composeEnv(readSyncState(), undefined, { check: true });
+  compose(['down', '--remove-orphans'], composeEnv(readSyncState()));
+  const volume = `${stack.project}_healthydata_postgres_data`;
+  const removed = spawnSync('docker', ['volume', 'rm', '--force', volume], {
+    stdio: ['ignore', 'inherit', 'inherit'],
+  });
+  if (removed.status !== 0) {
+    throw new Error(
+      `${stackName}: docker volume rm ${volume} failed with exit code ${removed.status}; the ` +
+        'stack is down. Run the reset again, or pnpm stack:demo:update to start it with its data.',
+    );
+  }
+  console.log(`${stackName}: removed OneDB's volume ${volume}; the CA's volume stays`);
+  await up();
+}
+
+/**
+ * Runs the health check of the production stack or the demo, prints it, and fails the action when
+ * it fails.
+ */
 async function reportStatus(expectedRevision) {
-  const status = await productionStatus({ cacheDir: CACHE_DIR, expectedRevision });
+  const status = await hostedStatus({ cacheDir: CACHE_DIR, expectedRevision, stackName });
   for (const line of status.lines) {
     console.log(`${stackName}: ${line}`);
   }
@@ -500,14 +561,15 @@ function downWithVolumes() {
 
 try {
   // Before anything changes: the development stacks share fixed ports and the checkout of
-  // HealthyData. The production stack runs on a host without them, where STACK_LOCK_DIR is not set,
-  // and needs no lock there; on a machine that has the lock, a test run of it takes the lock as
-  // well, as its update syncs the same clone of HealthyData.
-  const needsLock = !production || (process.env.STACK_LOCK_DIR ?? '') !== '';
+  // HealthyData. The production stack and the demo run on a host without them, where
+  // STACK_LOCK_DIR is not set, and need no lock there; on a machine that has the lock, a test run
+  // of either takes the lock as well, as its update syncs the same clone of HealthyData.
+  const needsLock = !hosted || (process.env.STACK_LOCK_DIR ?? '') !== '';
   if (needsLock && ['up', 'update', 'reset'].includes(action)) {
     requireStackLock();
   }
-  // The preview and the production stack always follow main; refuse before anything changes.
+  // The preview, the production stack and the demo always follow main; refuse before anything
+  // changes.
   if (
     persistent &&
     ['up', 'update', 'reset'].includes(action) &&
@@ -538,6 +600,10 @@ try {
       downWithVolumes();
       break;
     case 'reset':
+      if (stackName === 'demo') {
+        await resetDemo();
+        break;
+      }
       requireConfirmation();
       // What a start needs, checked before anything is deleted: a reset that could not start the
       // stack again would leave it without its data and without a stack.

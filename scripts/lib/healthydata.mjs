@@ -2,8 +2,8 @@
 // (docs/development-agreements.md §10). This module manages the clone in .cache/healthydata
 // and compares the revision of running stacks with origin/main. For a readiness run against a
 // phase branch of HealthyData, the smoke stack may follow another branch instead
-// (WEBARCHI_HEALTHYDATA_REF, see healthyDataBranch); the preview and the production stack always
-// follow main.
+// (WEBARCHI_HEALTHYDATA_REF, see healthyDataBranch); the preview, the production stack and the
+// demo always follow main.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -41,6 +41,13 @@ export const STACKS = {
     appApiUrl: null,
     webUrl: 'https://127.0.0.1:5275',
   },
+  // Production's twin beside it on its host (issue #286), on a port and subnets of its own.
+  demo: {
+    project: 'webarchi-demo',
+    composeFile: join(REPO_ROOT, 'infra', 'docker', 'docker-compose.demo.yml'),
+    appApiUrl: null,
+    webUrl: 'https://127.0.0.1:5276',
+  },
 };
 
 /**
@@ -67,8 +74,8 @@ export function requestedHealthyDataBranch(env = process.env) {
 }
 
 /**
- * The HealthyData branch a stack follows: the smoke stack as asked, the preview and the production
- * stack always main.
+ * The HealthyData branch a stack follows: the smoke stack as asked, the preview, the production
+ * stack and the demo always main.
  */
 export function healthyDataBranch(stackName, env = process.env) {
   return stackName === 'test' ? requestedHealthyDataBranch(env) : HEALTHYDATA_BRANCH;

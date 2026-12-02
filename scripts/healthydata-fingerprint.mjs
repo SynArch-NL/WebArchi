@@ -11,7 +11,7 @@ import { healthyDataAccess, trustStackRoot } from './lib/healthydata-access.mjs'
 import { STACKS } from './lib/healthydata.mjs';
 
 const [stackName = 'preview', ...rest] = process.argv.slice(2).filter((arg) => arg !== '--');
-// The production stack has no client for the scripts on its host (issue #137).
+// The production stack and the demo have no client for the scripts on their host (#137, #286).
 if (!['preview', 'test'].includes(stackName) || rest.length > 0) {
   console.error('Usage: node scripts/healthydata-fingerprint.mjs [preview|test]');
   process.exit(2);

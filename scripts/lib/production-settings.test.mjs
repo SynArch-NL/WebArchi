@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   NO_PRODUCTION_WEB_NAME,
+  noWebName,
   parseProductionSettings,
   productionSettings,
   productionSettingsFile,
@@ -68,5 +69,45 @@ describe("the production stack's own settings (issue #137)", () => {
     expect(() =>
       parseProductionSettings('WEB_NAME=a.example.org\nWEB_NAME=b.example.org\n'),
     ).toThrow('gives WEB_NAME a second time');
+  });
+});
+
+describe("the demo stack's own settings (issue #286)", () => {
+  let cacheDir;
+  beforeEach(() => {
+    cacheDir = mkdtempSync(join(tmpdir(), 'webarchi-demo-settings-'));
+  });
+  afterEach(() => {
+    rmSync(cacheDir, { recursive: true, force: true });
+    vi.restoreAllMocks();
+  });
+  const settings = (required) => productionSettings({ cacheDir, required, stackName: 'demo' });
+
+  it("lives in .cache/demo-settings, and production's file does not count for it", () => {
+    expect(productionSettingsFile(cacheDir, 'demo')).toBe(join(cacheDir, 'demo-settings'));
+    writeFileSync(productionSettingsFile(cacheDir), 'WEB_NAME=webarchi.example.org\n');
+    expect(() => settings(true)).toThrow(
+      /The public name of the demo stack is missing: .*demo-settings with the line WEB_NAME=<the public name> \(docs\/testing.md, "Demo stack"\)/,
+    );
+    expect(settings(false)).toEqual({ webName: 'demo.invalid' });
+    expect(noWebName('demo')).toBe('demo.invalid');
+  });
+
+  it('takes its own public name, and names the demo in a refusal', () => {
+    writeFileSync(productionSettingsFile(cacheDir, 'demo'), 'WEB_NAME=demo.webarchi.example.org\n');
+    expect(settings(true)).toEqual({ webName: 'demo.webarchi.example.org' });
+    expect(() => parseProductionSettings('WEB_PROXY=x\n', 'demo')).toThrow(
+      'line 1 of the demo settings is no KEY=VALUE of WEB_NAME',
+    );
+    writeFileSync(productionSettingsFile(cacheDir, 'demo'), 'WEB_NAME=localhost\n');
+    expect(() => settings(true)).toThrow('The WEB_NAME of the demo stack is no DNS name');
+  });
+
+  it('refuses a stack that is not behind the reverse proxy on a host', () => {
+    for (const stackName of ['preview', 'test']) {
+      expect(() => productionSettingsFile(cacheDir, stackName)).toThrow(
+        'no stack behind the reverse proxy',
+      );
+    }
   });
 });

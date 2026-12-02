@@ -792,6 +792,9 @@ describe("the bootstrap superuser's password (W6)", () => {
       expect(postgresPasswordFile(cacheDir, 'production')).toBe(
         join(cacheDir, 'production-postgres-password'),
       );
+      // The demo's beside it (issue #286).
+      expect(postgresPassword({ cacheDir, stackName: 'demo' })).not.toBe(production);
+      expect(postgresPasswordFile(cacheDir, 'demo')).toBe(join(cacheDir, 'demo-postgres-password'));
       expect(() => postgresPassword({ cacheDir, stackName: 'staging' })).toThrow(
         'keeps no generated postgres-password',
       );

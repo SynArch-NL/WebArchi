@@ -15,8 +15,8 @@ import { CLIENT_IDS, PRODUCTION_CLIENT_IDS, SCRIPTS_CLIENT_ID } from './healthyd
 import { BOOTSTRAP_ROLE, TCP_ROLES } from './healthydata-database.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
 
-// The clients each stack issues a certificate for: the production stack has no client for test
-// scripts on its host (issue #137).
+// The clients each stack issues a certificate for: the production stack and the demo have no
+// client for test scripts on their host (issues #137 and #286).
 const STACKS = [
   { name: 'smoke', file: 'infra/docker/docker-compose.test.yml', clients: CLIENT_IDS },
   { name: 'preview', file: 'infra/docker/docker-compose.preview.yml', clients: CLIENT_IDS },
@@ -25,6 +25,7 @@ const STACKS = [
     file: 'infra/docker/docker-compose.production.yml',
     clients: PRODUCTION_CLIENT_IDS,
   },
+  { name: 'demo', file: 'infra/docker/docker-compose.demo.yml', clients: PRODUCTION_CLIENT_IDS },
 ];
 
 /** A compose file as Compose reads it, with the merge keys (`<<: *cert-sidecar`) applied. */

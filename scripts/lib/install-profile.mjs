@@ -2,7 +2,7 @@
 // (packages/semantic-install). The preview keeps the profile that was last installed on request,
 // so that a plain update does not switch it back; the smoke stack always installs `demo`, which
 // its suite relies on; the production stack always installs `empty`: it starts without demo data
-// (issue #137).
+// (issue #137); the demo beside it always installs `demo` (issue #286).
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,12 +10,18 @@ import { join } from 'node:path';
 export const INSTALL_PROFILES = ['empty', 'demo'];
 
 /** The profile of each stack when none was chosen. */
-export const DEFAULT_PROFILES = { preview: 'empty', test: 'demo', production: 'empty' };
+export const DEFAULT_PROFILES = {
+  preview: 'empty',
+  test: 'demo',
+  production: 'empty',
+  demo: 'demo',
+};
 
 /** The stacks that install one profile only, which `--profile` may name but not change. */
 const FIXED_PROFILES = {
   test: 'The smoke stack always installs the profile demo, which its suite needs',
   production: 'The production stack always installs the profile empty: it holds no demo data',
+  demo: 'The demo stack always installs the profile demo: it shows the demo model',
 };
 
 /** The file in which a stack keeps its chosen profile. */
@@ -53,10 +59,10 @@ export function profileFlag(flags) {
 
 /**
  * The profile that a stack installs: the one asked for with `--profile`, or else the one the
- * preview kept, or else its default. The smoke stack always installs `demo`, the production stack
- * always `empty`. Choosing writes nothing; `keepProfile` keeps a profile once the stack has
- * installed it.
- * @param {{ cacheDir: string, stackName: 'preview' | 'test' | 'production', flags: readonly string[] }} options
+ * preview kept, or else its default. The smoke stack and the demo always install `demo`, the
+ * production stack always `empty`. Choosing writes nothing; `keepProfile` keeps a profile once the
+ * stack has installed it.
+ * @param {{ cacheDir: string, stackName: 'preview' | 'test' | 'production' | 'demo', flags: readonly string[] }} options
  * @returns {{ profile: string, source: 'flag' | 'kept' | 'default' }}
  */
 export function chooseProfile({ cacheDir, stackName, flags }) {
@@ -84,8 +90,8 @@ export function chooseProfile({ cacheDir, stackName, flags }) {
 /**
  * Keeps the profile that the preview installed, so that a plain update installs it again. Called
  * after a successful update only: a failed one must not switch the profile of later updates. The
- * smoke stack and the production stack keep nothing.
- * @param {{ cacheDir: string, stackName: 'preview' | 'test' | 'production', profile: string }} options
+ * smoke stack, the production stack and the demo keep nothing.
+ * @param {{ cacheDir: string, stackName: 'preview' | 'test' | 'production' | 'demo', profile: string }} options
  */
 export function keepProfile({ cacheDir, stackName, profile }) {
   if (stackName !== 'preview') {

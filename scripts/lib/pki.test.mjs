@@ -205,6 +205,37 @@ describe('exportRoot and forgetCa', () => {
     expect(existsSync(join(pkiDir(cacheDir, 'production'), 'root_ca.crt'))).toBe(true);
     expect(readPinnedFingerprint(cacheDir, 'production')).toBe(ROOT_FINGERPRINT);
   });
+
+  it("never forgets the demo's CA either, which its reset keeps (issue #286)", () => {
+    pinFingerprint(cacheDir, ROOT_FINGERPRINT, 'demo');
+    exportRoot({ cacheDir, stackName: 'demo', pem: ROOT_PEM, fingerprint: ROOT_FINGERPRINT });
+
+    expect(() => forgetCa({ cacheDir, stackName: 'demo' })).toThrow(
+      'The CA of the demo stack is never forgotten',
+    );
+
+    expect(existsSync(join(pkiDir(cacheDir, 'demo'), 'root_ca.crt'))).toBe(true);
+    expect(readPinnedFingerprint(cacheDir, 'demo')).toBe(ROOT_FINGERPRINT);
+  });
+});
+
+describe('the demo stack (issue #286)', () => {
+  it("keeps its CA's files beside production's, under the prefix demo-", () => {
+    const production = caProvisionerPassword({ cacheDir, stackName: 'production' });
+    const demo = caProvisionerPassword({ cacheDir, stackName: 'demo' });
+    expect(demo).toMatch(/^[0-9a-f]{64}$/);
+    expect(demo).not.toBe(production);
+    expect(caPasswordFile(cacheDir, 'demo')).toBe(join(cacheDir, 'demo-ca-password'));
+    expect(fingerprintPinFile(cacheDir, 'demo')).toBe(join(cacheDir, 'demo-ca-fingerprint'));
+    pinFingerprint(cacheDir, ROOT_FINGERPRINT, 'demo');
+    expect(readPinnedFingerprint(cacheDir, 'production')).toBeNull();
+  });
+
+  it('exports its root to .cache/pki/demo, for the reverse proxy on its host', () => {
+    expect(
+      exportRoot({ cacheDir, stackName: 'demo', pem: ROOT_PEM, fingerprint: ROOT_FINGERPRINT }),
+    ).toBe(join(cacheDir, 'pki', 'demo', 'root_ca.crt'));
+  });
 });
 
 describe('the production stack (issue #137)', () => {

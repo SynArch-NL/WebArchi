@@ -70,6 +70,8 @@ This repository has two local Docker environments, each with its own HealthyData
 
 A third stack, `webarchi-production` (`infra/docker/docker-compose.production.yml`), is not a local environment: the public installation runs it on a host of its own, behind a reverse proxy there, from `main` only, through `pnpm stack:prod:*` (`docs/testing.md`, "Production stack"). It has no reset, destroy, or down, and needs no stack lock on its host; on a machine with the lock, it takes it. A development machine runs it only for a test run of the stack itself (`--allow-unmerged`), removed afterwards.
 
+A fourth stack, `webarchi-demo` (`infra/docker/docker-compose.demo.yml`), is a public demo beside production, on the same host and behind the same reverse proxy, built as production's stack with the profile `demo`, through `pnpm stack:demo:*` (`docs/testing.md`, "Demo stack"). Its data may be lost: it has a `reset` without a confirmation and no backup, down, or destroy. Its compose file stays production's with the differences that `scripts/lib/demo-stack.test.mjs` lists, so a change to production's compose file is made in the demo's too. A development machine runs it only for a test run (`--allow-unmerged`), removed afterwards.
+
 Do not run any additional permanent Docker or dev server environment without an explicit reason.
 
 ### The installation's own values stay out of Git
