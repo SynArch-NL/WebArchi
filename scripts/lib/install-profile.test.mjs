@@ -95,4 +95,23 @@ describe('chooseProfile and keepProfile', () => {
     keepProfile({ cacheDir, stackName: 'production', profile: 'empty' });
     expect(existsSync(profileFile(cacheDir, 'production'))).toBe(false);
   });
+
+  it('always gives the demo stack demo, refuses empty, and keeps nothing (issue #286)', () => {
+    expect(chooseProfile({ cacheDir, stackName: 'demo', flags: [] })).toEqual({
+      profile: 'demo',
+      source: 'default',
+    });
+    expect(chooseProfile({ cacheDir, stackName: 'demo', flags: ['--profile=demo'] }).profile).toBe(
+      'demo',
+    );
+    expect(() =>
+      chooseProfile({ cacheDir, stackName: 'demo', flags: ['--profile', 'empty'] }),
+    ).toThrow('The demo stack always installs the profile demo');
+    // A kept file of the demo, written by hand, counts for nothing.
+    writeFileSync(profileFile(cacheDir, 'demo'), 'empty\n');
+    expect(chooseProfile({ cacheDir, stackName: 'demo', flags: [] }).profile).toBe('demo');
+    rmSync(profileFile(cacheDir, 'demo'));
+    keepProfile({ cacheDir, stackName: 'demo', profile: 'demo' });
+    expect(existsSync(profileFile(cacheDir, 'demo'))).toBe(false);
+  });
 });

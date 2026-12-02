@@ -3,9 +3,9 @@
 // WEBARCHI_SESSION_KEY and WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD, which scripts/stack.mjs sets. Fixed and
 // documented for the disposable smoke stack (docs/testing.md), as its other non-secrets are; the
 // key carries the marker `not-secret:`, which the app-api refuses outside the smoke stack
-// (WEBARCHI_ALLOW_NOT_SECRET_KEYS). Generated once into .cache/ for the preview and the production
-// stack (issue #137), each into files of its own, mode 0600, as the CA's provisioner password and
-// PostgreSQL's bootstrap password are.
+// (WEBARCHI_ALLOW_NOT_SECRET_KEYS). Generated once into .cache/ for the preview, the production
+// stack (issue #137) and the demo (issue #286), each into files of its own, mode 0600, as the CA's
+// provisioner password and PostgreSQL's bootstrap password are.
 
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -58,8 +58,9 @@ export const SMOKE_OIDC_CLIENT_SECRET = 'webarchi-smoke-sso-not-secret';
 export const SMOKE_OIDC_NAME = 'Mock provider';
 
 /**
- * The generated files of the preview and the production stack (`.cache/<stack>-session-key` and
- * `.cache/<stack>-admin-password`), kept with the stack's volumes and never committed.
+ * The generated files of the preview, the production stack and the demo
+ * (`.cache/<stack>-session-key` and `.cache/<stack>-admin-password`), kept with the stack's volumes
+ * and never committed; the demo's reset keeps the key and writes the password anew.
  */
 export function sessionKeyFile(cacheDir, stackName = 'preview') {
   return stackFile(cacheDir, stackName, 'session-key');
@@ -84,9 +85,9 @@ function generated(file, make) {
 }
 
 /**
- * The session key of a stack: fixed for the smoke stack; for the preview and the production stack
- * generated once (32 random bytes, base64url) into .cache/<stack>-session-key and read back on
- * every later call. Replacing the file signs everyone out at the next update, which is the
+ * The session key of a stack: fixed for the smoke stack; for the preview, the production stack and
+ * the demo generated once (32 random bytes, base64url) into .cache/<stack>-session-key and read
+ * back on every later call. Replacing the file signs everyone out at the next update, which is the
  * rotation (the plan, section 2.8).
  */
 export function sessionKey({ cacheDir, stackName }) {
@@ -99,9 +100,10 @@ export function sessionKey({ cacheDir, stackName }) {
 }
 
 /**
- * The first admin's password of a stack: fixed for the smoke stack; for the preview and the
- * production stack generated once into .cache/<stack>-admin-password, the first password only,
- * which the admin changes at the first login. The same file serves WEBARCHI_BOOTSTRAP_ADMIN_RESET.
+ * The first admin's password of a stack: fixed for the smoke stack; for the preview, the production
+ * stack and the demo generated once into .cache/<stack>-admin-password, the first password only,
+ * which the admin changes at the first login. The same file serves WEBARCHI_BOOTSTRAP_ADMIN_RESET;
+ * the demo's reset writes it anew for the first admin of its empty OneDB (issue #286).
  */
 export function bootstrapAdminPassword({ cacheDir, stackName }) {
   if (stackName === 'test') {

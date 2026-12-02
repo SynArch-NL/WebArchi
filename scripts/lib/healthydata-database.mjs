@@ -77,23 +77,23 @@ const POSTGRES_IMAGE = 'postgres:16-alpine';
 export const SMOKE_POSTGRES_PASSWORD = 'webarchi-smoke-postgres-password-not-secret';
 
 /**
- * The superuser password of the preview or the production stack, generated once by
- * scripts/stack.mjs into .cache/<stack>-postgres-password (W6; issue #137).
+ * The superuser password of the preview, the production stack or the demo, generated once by
+ * scripts/stack.mjs into .cache/<stack>-postgres-password (W6; issues #137 and #286).
  */
 export function postgresPasswordFile(cacheDir, stackName = 'preview') {
   return stackFile(cacheDir, stackName, 'postgres-password');
 }
 
 /**
- * What scripts/stack.mjs passes as the password of the preview or the production stack for the
- * actions that start nothing (`stop`, `down`, `destroy`, `certificate`), for which Compose needs
- * the variable but not its value, when the stack has no generated password yet.
+ * What scripts/stack.mjs passes as the password of the preview, the production stack or the demo
+ * for the actions that start nothing (`stop`, `down`, `destroy`, `certificate`), for which Compose
+ * needs the variable but not its value, when the stack has no generated password yet.
  */
 export const POSTGRES_PASSWORD_PLACEHOLDER = 'not-used-by-this-action';
 
 /**
  * The password of PostgreSQL's bootstrap superuser (`POSTGRES_PASSWORD`, W6): fixed for the smoke
- * stack; for the preview and the production stack generated once into
+ * stack; for the preview, the production stack and the demo generated once into
  * .cache/<stack>-postgres-password and read back on every later call. Only `generate` (the actions
  * that start the stack) writes the file; the others get {@link POSTGRES_PASSWORD_PLACEHOLDER}
  * without it. On an existing volume it is not used: initdb set the password once (the preview's
@@ -635,6 +635,14 @@ export function parseHbaFile(text) {
 }
 
 /**
+ * The Docker volume of a stack's OneDB: the compose files' `healthydata_postgres_data`, which Compose
+ * names after the project. The demo's reset removes it (issue #286).
+ */
+export function postgresDataVolume(stackName) {
+  return `${STACKS[stackName].project}_healthydata_postgres_data`;
+}
+
+/**
  * What the PostgreSQL volume of a stack lacks for the stack files of W6 ({@link missingForRoles}),
  * or null for a stack without one (the init scripts give a new volume everything). A running
  * PostgreSQL is asked over its local socket; of a stopped one, only the `pg_hba.conf` in its volume
@@ -648,7 +656,7 @@ export function readMissingForRoles(stackName) {
       rules: JSON.parse(queryPostgres(stackName, HBA_RULES_QUERY)),
     });
   }
-  const volume = `${STACKS[stackName].project}_healthydata_postgres_data`;
+  const volume = postgresDataVolume(stackName);
   if (spawnSync('docker', ['volume', 'inspect', volume], { stdio: 'ignore' }).status !== 0) {
     return null;
   }

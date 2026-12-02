@@ -31,9 +31,10 @@ export function refuseRepeatedKey(values, key, line, what) {
 
 /**
  * The stacks whose secrets scripts/stack.mjs generates once into .cache/ (the preview and, from
- * issue #137, the production stack); the smoke stack's are fixed and documented instead.
+ * issue #137, the production stack, and from issue #286 the demo); the smoke stack's are fixed and
+ * documented instead.
  */
-export const GENERATED_SECRET_STACKS = Object.freeze(['preview', 'production']);
+export const GENERATED_SECRET_STACKS = Object.freeze(['preview', 'production', 'demo']);
 
 /**
  * The file of a generated secret or setting of a stack: `.cache/<stack>-<name>`. Refuses a stack

@@ -48,6 +48,53 @@ describe("the production stack's mail credentials (issue #137)", () => {
   });
 });
 
+describe("the demo stack's mail credentials (issue #286)", () => {
+  let dir;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'webarchi-mail-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const env = () =>
+    previewMailEnv({
+      cacheDir: dir,
+      webName: 'demo.webarchi.example.org',
+      required: true,
+      stackName: 'demo',
+    });
+
+  it("reads a file of its own, not production's, and names the demo when it is missing", () => {
+    expect(mailCredentialsFile(dir, 'demo')).toBe(join(dir, 'demo-mail-credentials'));
+    writeFileSync(mailCredentialsFile(dir, 'production'), 'ADMIN_EMAIL=admin@example.org\n');
+    chmodSync(mailCredentialsFile(dir, 'production'), 0o600);
+    expect(() => env()).toThrow(
+      /demo-mail-credentials is missing.*the demo stack needs .* "Demo stack"/,
+    );
+  });
+
+  it('sends through Microsoft Graph, and names its public name on 443 by default', () => {
+    writeFileSync(
+      mailCredentialsFile(dir, 'demo'),
+      [
+        'ADMIN_EMAIL=Admin@example.org',
+        'GRAPH_TENANT_ID=00000000-0000-0000-0000-000000000001',
+        'GRAPH_CLIENT_ID=00000000-0000-0000-0000-000000000002',
+        'GRAPH_CLIENT_SECRET=not-a-real-secret',
+        'MAIL_FROM=WebArchi demo <webarchi@example.org>',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(mailCredentialsFile(dir, 'demo'), 0o600);
+    expect(env()).toMatchObject({
+      WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'admin@example.org',
+      WEBARCHI_MAIL_GRAPH_TENANT_ID: '00000000-0000-0000-0000-000000000001',
+      WEBARCHI_SMTP_URL: '',
+      WEBARCHI_PUBLIC_WEB_URL: 'https://demo.webarchi.example.org',
+    });
+  });
+});
+
 describe("the preview's mail credentials (ADR-0017)", () => {
   let dir;
   beforeEach(() => {

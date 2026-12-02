@@ -63,6 +63,17 @@ describe("the app-api's secrets per stack", () => {
     expect(statSync(adminPasswordFile(cacheDir, 'production')).mode & 0o777).toBe(0o600);
   });
 
+  it("generates the demo's own key and password beside production's (issue #286)", () => {
+    const productionKey = sessionKey({ cacheDir, stackName: 'production' });
+    expect(sessionKey({ cacheDir, stackName: 'demo' })).not.toBe(productionKey);
+    expect(sessionKeyFile(cacheDir, 'demo')).toBe(join(cacheDir, 'demo-session-key'));
+    const password = bootstrapAdminPassword({ cacheDir, stackName: 'demo' });
+    expect(password).not.toBe(bootstrapAdminPassword({ cacheDir, stackName: 'production' }));
+    expect(adminPasswordFile(cacheDir, 'demo')).toBe(join(cacheDir, 'demo-admin-password'));
+    expect(readFileSync(adminPasswordFile(cacheDir, 'demo'), 'utf8')).toBe(`${password}\n`);
+    expect(statSync(adminPasswordFile(cacheDir, 'demo')).mode & 0o777).toBe(0o600);
+  });
+
   it('refuses a stack that is neither the smoke stack nor one with generated secrets', () => {
     expect(() => sessionKey({ cacheDir, stackName: 'staging' })).toThrow(
       'keeps no generated session-key',

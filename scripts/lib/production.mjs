@@ -1,15 +1,17 @@
-// The production stack (issue #137; infra/docker/README.md, "The production stack"): what
-// scripts/stack.mjs needs beyond the preview's flow. Production runs behind a reverse proxy on its
-// host, publishes its web alone on the loopback interface, and has no reset, destroy or down:
+// The production stack (issue #137; infra/docker/README.md, "The production stack") and the demo
+// built like it beside it (issue #286, "The demo stack"): what scripts/stack.mjs needs beyond the
+// preview's flow. Both run behind a reverse proxy on their host and publish their web alone on the
+// loopback interface (scripts/lib/hosted-stacks.mjs); production has no reset, destroy or down,
+// and the demo a reset but no backup:
 //
 //   - the checkout it builds from: clean, and a commit of origin/main (a rollback to an earlier one
 //     included) unless --allow-unmerged asks for a test run of the stack itself;
 //   - the health check (`status`): every service in its state, the web's answer, and the app-api's
 //     answer through the web, over TLS verified against the stack's root by the name the reverse
 //     proxy uses; non-zero when anything fails, for a rollout to decide by;
-//   - the backup (`backup`): a dump of OneDB in pg_dump's custom format, read over PostgreSQL's
-//     local socket as on the database host, which changes nothing, read back in full by pg_restore
-//     before it gets its name.
+//   - production's backup (`backup`): a dump of OneDB in pg_dump's custom format, read over
+//     PostgreSQL's local socket as on the database host, which changes nothing, read back in full
+//     by pg_restore before it gets its name.
 
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -33,15 +35,23 @@ import { pipeline } from 'node:stream/promises';
 
 import { BOOTSTRAP_ROLE } from './healthydata-database.mjs';
 import { STACKS, git, serviceContainer } from './healthydata.mjs';
+import { hostedStack } from './hosted-stacks.mjs';
 import { pkiDir } from './pki.mjs';
 
 export const PRODUCTION = 'production';
 
-/** The web as the reverse proxy reaches it: the loopback address and the certificate's name. */
-export const PRODUCTION_WEB = Object.freeze({
-  url: STACKS.production.webUrl,
-  servername: 'localhost',
-});
+/**
+ * The web of a stack behind the reverse proxy as the proxy reaches it: the loopback address and the
+ * certificate's name.
+ * @param {'production' | 'demo'} stackName
+ */
+export function hostedWeb(stackName) {
+  hostedStack(stackName);
+  return Object.freeze({ url: STACKS[stackName].webUrl, servername: 'localhost' });
+}
+
+/** The production stack's {@link hostedWeb}. */
+export const PRODUCTION_WEB = hostedWeb(PRODUCTION);
 
 /** The services that keep running, each with a health check (the compose file). */
 export const LONG_RUNNING_SERVICES = Object.freeze([
@@ -73,10 +83,10 @@ export const BACKUP_DIR_VARIABLE = 'WEBARCHI_PRODUCTION_BACKUP_DIR';
 export const ALLOW_UNMERGED_FLAG = '--allow-unmerged';
 
 /**
- * Why the checkout may not be built into the production stack, or null. Every image is built from
- * the working tree (the compose files' build contexts), so a change that is not committed, or a
- * file Git does not ignore, would ship unseen; and production takes main only, an earlier commit of
- * it included (a rollback), unless the flag asks for a test run of the stack.
+ * Why the checkout may not be built into the production stack or the demo, or null. Every image is
+ * built from the working tree (the compose files' build contexts), so a change that is not
+ * committed, or a file Git does not ignore, would ship unseen; and both take main only, an earlier
+ * commit of it included (a rollback), unless the flag asks for a test run of the stack.
  * @param {{ allowUnmerged: boolean, run?: (args: string[]) => string }} options
  */
 export function checkoutProblem({ allowUnmerged, run = git }) {
@@ -86,7 +96,7 @@ export function checkoutProblem({ allowUnmerged, run = git }) {
     return (
       `The checkout has ${count} change${count === 1 ? '' : 's'} that ${count === 1 ? 'is' : 'are'} ` +
       'not committed, or files Git does not ignore (git status): the images are built from the ' +
-      'working tree, so production builds a clean checkout only. Nothing has been changed.'
+      'working tree, so the stack builds a clean checkout only. Nothing has been changed.'
     );
   }
   if (allowUnmerged) {
@@ -97,7 +107,7 @@ export function checkoutProblem({ allowUnmerged, run = git }) {
     return null;
   } catch {
     return (
-      'HEAD is no commit of origin/main (git merge-base --is-ancestor HEAD origin/main): production ' +
+      'HEAD is no commit of origin/main (git merge-base --is-ancestor HEAD origin/main): the stack ' +
       `takes main only. Fetch and check out main, or pass ${ALLOW_UNMERGED_FLAG} for a test run of ` +
       'the stack itself. Nothing has been changed.'
     );
@@ -127,15 +137,16 @@ export function httpsGet(url, { ca, servername, headers = {}, timeoutMs = 10_000
   });
 }
 
-/** The exported root of the production stack's CA, or null before its first start. */
-export function readProductionRoot(cacheDir) {
-  const file = join(pkiDir(cacheDir, PRODUCTION), 'root_ca.crt');
+/** The exported root of the CA of the production stack or the demo, or null before its first start. */
+export function readHostedRoot(cacheDir, stackName = PRODUCTION) {
+  hostedStack(stackName);
+  const file = join(pkiDir(cacheDir, stackName), 'root_ca.crt');
   return existsSync(file) ? { file, pem: readFileSync(file, 'utf8') } : null;
 }
 
 /**
  * A `fetch` for {@link import('./app-api-readiness.mjs').waitForMetamodel} that reaches the
- * app-api through the production web, as the reverse proxy does.
+ * app-api through the web of the production stack or the demo, as the reverse proxy does.
  */
 export function webFetch({ ca, servername = PRODUCTION_WEB.servername }) {
   return async (url, init = {}) => {
@@ -149,8 +160,8 @@ export function webFetch({ ca, servername = PRODUCTION_WEB.servername }) {
 }
 
 /**
- * The containers of the production stack as `docker inspect` describes them, one-off containers of
- * `docker compose run` left out.
+ * The containers of a stack (the production stack's by default) as `docker inspect` describes them,
+ * one-off containers of `docker compose run` left out.
  * @returns {{ service: string, state: string, health: string | undefined, exitCode: number }[]}
  */
 export function readContainers(project = STACKS.production.project) {
@@ -231,23 +242,23 @@ export function checkContainers(containers) {
 /**
  * Checks the web's answers: the page at `/` with 200 and HTML, and the app-api's health through
  * the web's `/api` proxy with 200 and `ok` (HealthyData up and the metamodel loaded), and, when an
- * update asks, the revision the update built.
+ * update asks, the revision the update built. `url` is the web's (production's by default).
  * @param {{ page: { status: number, headers: Record<string, unknown> } | Error,
- *   health: { status: number, body: string } | Error, expectedRevision?: string }} answers
+ *   health: { status: number, body: string } | Error, expectedRevision?: string, url?: string }} answers
  * @returns {{ ok: boolean, lines: string[], revision?: string }}
  */
-export function checkWebAnswers({ page, health, expectedRevision }) {
+export function checkWebAnswers({ page, health, expectedRevision, url = PRODUCTION_WEB.url }) {
   const lines = [];
   let ok = true;
   if (page instanceof Error) {
     ok = false;
-    lines.push(`FAIL the web does not answer ${PRODUCTION_WEB.url}/: ${page.message}`);
+    lines.push(`FAIL the web does not answer ${url}/: ${page.message}`);
   } else {
     const html = String(page.headers['content-type'] ?? '').startsWith('text/html');
     const pageOk = page.status === 200 && html;
     ok &&= pageOk;
     lines.push(
-      `${pageOk ? 'OK  ' : 'FAIL'} the web answers ${PRODUCTION_WEB.url}/ with ${page.status}` +
+      `${pageOk ? 'OK  ' : 'FAIL'} the web answers ${url}/ with ${page.status}` +
         (html ? '' : ', not HTML'),
     );
   }
@@ -287,37 +298,39 @@ export function checkWebAnswers({ page, health, expectedRevision }) {
 }
 
 /**
- * The health check of the production stack: the containers, the web, and the app-api through the
- * web, verified against the exported root by the name localhost, as the reverse proxy reaches it.
- * @param {{ cacheDir: string, expectedRevision?: string }} options
+ * The health check of the production stack or the demo: the containers, the web, and the app-api
+ * through the web, verified against the exported root by the name localhost, as the reverse proxy
+ * reaches it.
+ * @param {{ cacheDir: string, expectedRevision?: string, stackName?: 'production' | 'demo' }} options
  * @returns {Promise<{ ok: boolean, lines: string[] }>}
  */
-export async function productionStatus({ cacheDir, expectedRevision }) {
-  const containers = checkContainers(readContainers());
-  const root = readProductionRoot(cacheDir);
+export async function hostedStatus({ cacheDir, expectedRevision, stackName = PRODUCTION }) {
+  const web = hostedWeb(stackName);
+  const containers = checkContainers(readContainers(STACKS[stackName].project));
+  const root = readHostedRoot(cacheDir, stackName);
   if (root === null) {
     return {
       ok: false,
       lines: [
         ...containers.lines,
-        `FAIL no exported root in ${join(pkiDir(cacheDir, PRODUCTION), 'root_ca.crt')}: ` +
-          'the stack has not started yet (pnpm stack:prod:up)',
+        `FAIL no exported root in ${join(pkiDir(cacheDir, stackName), 'root_ca.crt')}: ` +
+          `the stack has not started yet (pnpm ${hostedStack(stackName).script}:up)`,
       ],
     };
   }
-  const options = { ca: root.pem, servername: PRODUCTION_WEB.servername };
+  const options = { ca: root.pem, servername: web.servername };
   const settle = (promise) => promise.catch((error) => error);
   const [page, health] = await Promise.all([
-    settle(httpsGet(`${PRODUCTION_WEB.url}/`, options)),
+    settle(httpsGet(`${web.url}/`, options)),
     settle(
-      httpsGet(`${PRODUCTION_WEB.url}/api/health`, {
+      httpsGet(`${web.url}/api/health`, {
         ...options,
         headers: { accept: 'application/json' },
       }),
     ),
   ]);
-  const web = checkWebAnswers({ page, health, expectedRevision });
-  return { ok: containers.ok && web.ok, lines: [...containers.lines, ...web.lines] };
+  const answers = checkWebAnswers({ page, health, expectedRevision, url: web.url });
+  return { ok: containers.ok && answers.ok, lines: [...containers.lines, ...answers.lines] };
 }
 
 /**

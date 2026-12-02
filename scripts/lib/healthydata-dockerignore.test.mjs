@@ -16,6 +16,7 @@ const STACKS = [
   'infra/docker/docker-compose.test.yml',
   'infra/docker/docker-compose.preview.yml',
   'infra/docker/docker-compose.production.yml',
+  'infra/docker/docker-compose.demo.yml',
 ];
 
 /** The Dockerfile of a stack's HealthyData API, as a path from the repository's root. */
