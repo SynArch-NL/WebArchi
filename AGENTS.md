@@ -107,6 +107,15 @@ The commit summary contains at least:
 
 When a workset builds on an earlier commit, the existing commit summary is kept and a new summary is added for the new workset. Only change an earlier summary when it is demonstrably missing or factually incorrect.
 
+### Parallel pull requests
+
+Issues may be worked in parallel, each on its own branch from `main`. A pull request that merges after another one that changed the same lines conflicts, and resolving that after the external review costs a new head, a new run of the checks, and a new external review. So:
+
+- **Compare first.** Before issues are worked in parallel, compare what each will change: issues that change the same lines, sections, or tables of a file are worked one after another. Two branches that change one file in different places merge without a conflict.
+- **Compare again before ready.** After `git fetch origin`, compare the files and hunks that each branch changes (`git diff --name-only origin/main...<branch>`, then the hunks of the files that two branches share). A pull request that overlaps with no other is marked ready at once. Of pull requests whose hunks overlap after all, one is marked ready; the others stay drafts until it is merged, then get `main` merged in, their conflicts resolved, and their local checks run again (`pnpm check`, with the smoke run when the resolution touches code), and only then are marked ready, which starts CI. So the external reviewer reviews the head that can merge.
+- **A ready pull request that conflicts after all**, because another merged first, goes back to draft and is handled as a waiting one.
+- **Merge, never rebase.** `main` reaches a branch by a merge, never by a rebase or a force push. With `git rerere` enabled once per clone (`git config rerere.enabled true`), a conflict resolved once is resolved the same way at the next merge.
+
 ### Pull request review
 
 Every pull request gets an independent review before it is marked ready or put forward for merging, also when it is small and also when a background agent built it (adopted from HealthyData's `AGENTS.md`, its pull request #49, on 2026-10-28). Only a correction needs none: it fixes wording, such as a typo or a broken link, and changes no code, test, configuration, or meaning ("Work and decisions"). Any other documentation change, such as one that makes design decisions (security choices, configuration, API contracts, the agreements of this repository), gets the same review in its lighter form. Everything else, code or not (CI, compose files, scripts, generated assets, fixtures, dependencies), gets the full review.
