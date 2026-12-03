@@ -226,10 +226,10 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
   const localLoginTakes = (email: string): boolean => takesLocally(deps.methods, email);
   const breakGlassHolds = (found: User | undefined): boolean => breakGlassHeld(deps.methods, found);
   const localLoginOf = (user: User): boolean => localLoginOfUser(deps.methods, user);
-  // The wrong current passwords at the password change, per user apart from the login limiter
-  // (#297; ADR-0017): five in fifteen minutes, the login limiter's numbers, end every session of
-  // the user. Failures at the sign-in, which anyone may cause, end none, and one there in between
-  // does not reset this count; the changes under way count towards it.
+  // The wrong current passwords at the password change, per user and credential version apart
+  // from the login limiter (#297; ADR-0017): five in fifteen minutes, the login limiter's numbers,
+  // end every session of the user. Failures at the sign-in, which anyone may cause, end none, and
+  // one there in between does not reset this count; the changes under way count towards it.
   const wrongCurrentPasswords = createFailureCount(LOGIN_FAILURES_PER_EMAIL, LOGIN_WINDOW_SECONDS);
   // The codes that password sign-ins mail to verify an address: the per-address limits of a code
   // request, counted apart from the code requests (#297; ADR-0017).
@@ -309,8 +309,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           '(ADR-0017). These mails take the per-address limits of POST /api/session/code in a ' +
           'count of their own, so that code requests do not refuse them: beyond three in ' +
           'fifteen minutes or ten a day no code is mailed, and the answer is 403 ' +
-          'EmailNotVerified all the same, for the code mailed before. Without mail, 503 ' +
-          'MailUnavailable. With the local login off ' +
+          'EmailNotVerified all the same, for the code step: the last code mailed signs in ' +
+          'while it is valid, else another one is asked for (POST /api/session/code). Without ' +
+          'mail, 503 MailUnavailable. With the local login off ' +
           "(WEBARCHI_LOCAL_LOGIN=false, iteration 20b) every address but the first admin's is " +
           "refused with 403 LocalLoginOff before any lookup, and the first admin's only while " +
           'an enabled admin holds it.',
@@ -404,8 +405,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         // The mail takes the per-address limits of a code request, in a count of its own (#297),
         // so that sign-ins with the right password neither mail without bound nor void the code
         // mailed before, and a stranger's code requests do not hold the sign-in up. Beyond them no
-        // code is mailed, and the answer still leads to the code step, where the code mailed
-        // before is entered, or another one asked for.
+        // code is mailed, and the answer still leads to the code step, where the last code mailed
+        // is entered while it is valid (it may have expired, or a mail that failed voided it), or
+        // another one asked for.
         if (takeAddressCode(verificationMails, email, at) > 0) {
           request.log.info({ userId: user.id }, 'no new code to verify the address: the limit');
           return reply
@@ -414,7 +416,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
               errorBody(
                 request,
                 403,
-                'The address is not verified yet; no new code is mailed now: enter the one mailed before',
+                'The address is not verified yet, and no new code is mailed now: enter the last code mailed while it is valid, or ask for another one',
                 'EmailNotVerified',
               ),
             );
@@ -665,9 +667,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           'Retry-After before the password is verified; five wrong current passwords of the ' +
           'user in fifteen minutes end every session of the user, this one included (401 ' +
           "Unauthenticated), and the user's changes under way count towards the five (429 " +
-          'while they would exceed them). Refused ' +
-          'with 403 LocalLoginOff for a user whom the password does not take: the local login ' +
-          "off and the user not the first admin's break-glass (iteration 20b).",
+          'while they would exceed them, and for the ones of the sessions that ended so). ' +
+          'Refused with 403 LocalLoginOff for a user whom the password does not take: the local ' +
+          "login off and the user not the first admin's break-glass (iteration 20b).",
         tags: ['session'],
         body: PasswordChangeRequest,
         response: {
@@ -714,8 +716,13 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
             return await tooMany(request, reply, retryAfter);
           }
           // The user's own count is begun too, so that the changes under way never take it beyond
-          // five, also after a failure at the sign-in emptied the address's count.
-          const userWait = wrongCurrentPasswords.begin(session.user.id, tried);
+          // five, also after a failure at the sign-in emptied the address's count. It is kept per
+          // credential version, the sessions' own: the fifth failure raises the version and leaves
+          // the count of the old one full, so that the changes of the ended sessions that were
+          // under way meanwhile, authenticated before it, are refused unverified, and the user's
+          // next sessions begin with an empty count.
+          const userKey = `${session.user.id} ${String(session.claims.credentialVersion)}`;
+          const userWait = wrongCurrentPasswords.begin(userKey, tried);
           if (userWait > 0) {
             deps.limiter.release(subject, client);
             return await tooMany(request, reply, userWait);
@@ -725,16 +732,17 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
             verified = await verifyPassword(currentPassword, credential.passwordHash);
           } catch (error: unknown) {
             deps.limiter.release(subject, client);
-            wrongCurrentPasswords.release(session.user.id);
+            wrongCurrentPasswords.release(userKey);
             throw error;
           }
           if (!verified) {
             deps.limiter.failed(subject, client, tried);
-            if (wrongCurrentPasswords.failed(session.user.id, tried)) {
+            if (wrongCurrentPasswords.failed(userKey, tried)) {
               // Every session of the user ends, the one that guessed included: a token is
-              // stateless, so only the credential version ends a copy of it (ADR-0017).
+              // stateless, so only the credential version ends a copy of it (ADR-0017). A write
+              // that fails answers 503 and leaves the count full, so that no further guess is
+              // verified before the write is tried again.
               await deps.store.endSessions(session.user.id, session.user.iri);
-              wrongCurrentPasswords.clear(session.user.id);
               deps.authentication.forget(session.user.id);
               deps.authentication.revoke(reply);
               request.log.warn(
@@ -756,7 +764,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
             return await wrongCurrent();
           }
           deps.limiter.succeeded(subject, client);
-          wrongCurrentPasswords.succeeded(session.user.id);
+          wrongCurrentPasswords.succeeded(userKey);
         }
         const user = await deps.store.setPassword(
           session.user.id,

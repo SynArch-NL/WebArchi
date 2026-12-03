@@ -135,10 +135,12 @@ export function createLoginLimiter(): LoginLimiter {
 
 /**
  * A count of failures per key in a window, apart from the login limiter (#297): the wrong current
- * passwords of a user at the password change, the one that reaches the limit ending every session
- * of the user. The attempts under way count towards the limit until they end, as the login
- * limiter's do, so that parallel attempts never take a key beyond it, whatever the login limiter
- * allows after its own count was emptied. Counted in memory, per instance, as the limits above.
+ * passwords of a user's credential version at the password change, the one that reaches the limit
+ * ending every session of the user. A key at its limit stays there while its failures are in the
+ * window, unless a success forgets them. The attempts under way count towards the limit until they
+ * end, as the login limiter's do, so that parallel attempts never take a key beyond it, whatever
+ * the login limiter allows after its own count was emptied. Counted in memory, per instance, as
+ * the limits above.
  */
 export interface FailureCount {
   /**
@@ -154,8 +156,6 @@ export interface FailureCount {
   succeeded(key: string): void;
   /** Ends an attempt that was neither a failure nor a success (the check could not be made). */
   release(key: string): void;
-  /** Forgets the key's failures, once the limit has done its work. */
-  clear(key: string): void;
 }
 
 export function createFailureCount(limit: number, windowSeconds: number): FailureCount {
@@ -175,13 +175,6 @@ export function createFailureCount(limit: number, windowSeconds: number): Failur
     const count = counts.get(key);
     if (count !== undefined && count.inFlight > 0) {
       count.inFlight -= 1;
-    }
-  }
-
-  function clear(key: string): void {
-    const count = counts.get(key);
-    if (count !== undefined) {
-      count.times = [];
     }
   }
 
@@ -209,17 +202,22 @@ export function createFailureCount(limit: number, windowSeconds: number): Failur
     },
     succeeded(key) {
       end(key);
-      clear(key);
+      const count = counts.get(key);
+      if (count !== undefined) {
+        count.times = [];
+      }
     },
     release: end,
-    clear,
   };
 }
 
 /**
  * The limits on code requests (ADR-0017): per client address and per address, a number of
  * requests in a window; a request beyond it waits until the oldest one leaves the window. The
- * day's limit per address bounds the guesses at an address's codes, five per code, to fifty a day.
+ * day's limit per address bounds the guesses at the codes that requests mail to an address, five
+ * per code, to fifty a day. The codes that password sign-ins mail to verify an address take the
+ * same numbers in a count of their own (`createAddressCodeLimits`, #297): for an address not
+ * verified yet, whoever also has its password gets ten more codes a day, a hundred guesses in all.
  */
 export const CODE_REQUESTS_PER_ADDRESS = 3;
 export const CODE_REQUESTS_PER_CLIENT = 20;

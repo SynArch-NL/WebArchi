@@ -82,7 +82,7 @@ describe('the attempts under way (the review of pull request B)', () => {
 });
 
 describe('a count of failures (#297)', () => {
-  it('tells when a key reaches the limit in the window, while the failures are in it unless it is cleared, and forgets older ones', () => {
+  it('tells when a key reaches the limit in the window, while the failures are in it unless a success forgets them, and forgets older ones', () => {
     const count = createFailureCount(3, LOGIN_WINDOW_SECONDS);
     expect(count.failed('user-1', NOW)).toBe(false);
     expect(count.failed('user-1', NOW + 1)).toBe(false);
@@ -91,7 +91,7 @@ describe('a count of failures (#297)', () => {
     // Still at the limit while the failures are in the window, so that a step that failed is
     // taken again at the next failure.
     expect(count.failed('user-1', NOW + 3)).toBe(true);
-    count.clear('user-1');
+    count.succeeded('user-1');
     expect(count.failed('user-1', NOW + 4)).toBe(false);
     // Failures beyond the window no longer count.
     expect(count.failed('user-2', NOW + 1 + LOGIN_WINDOW_SECONDS)).toBe(false);

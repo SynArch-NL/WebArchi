@@ -4,8 +4,9 @@
 // five of them end every session of the user; the code that a password sign-in mails to verify an
 // address takes the per-address limits of a code request.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AccessError } from '../src/access/access-error.ts';
 import { hashPassword } from '../src/access/password.ts';
 import { issueToken } from '../src/access/session-token.ts';
 import {
@@ -273,6 +274,119 @@ describe('a wrong current password at the password change (#297)', () => {
     expect(codes.filter((code) => code === 'InvalidCredentials')).toHaveLength(0);
   }, 60_000);
 
+  it('refuses unverified the changes of the ended sessions that were under way while the fifth ended them (the second review of pull request #341)', async () => {
+    const user = await userOf('late');
+    const token = await bearerToken('late');
+    const start = clock;
+    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL - 1; attempt++) {
+      expect((await change(token, WRONG)).json()).toMatchObject({ code: 'InvalidCredentials' });
+    }
+    // A failure at the sign-in empties the address's count, which would let four more through.
+    expect((await login(addr('late'), WRONG)).statusCode).toBe(401);
+    clock += LOGIN_RETRY_AFTER_SECONDS + 1;
+    const store = appOf().access.store;
+    const endSessions = store.endSessions.bind(store);
+    const credentialOf = store.credentialOf.bind(store);
+    let entered = (): void => undefined;
+    const writing = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let open = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    // The fifth's write of the credential version waits until the later changes, authenticated
+    // with the version it raises, are reading the credential; they read it once the fifth is done.
+    const ending = vi.spyOn(store, 'endSessions').mockImplementation(async (userId, actor) => {
+      entered();
+      await held;
+      return endSessions(userId, actor);
+    });
+    const later = [WRONG, WRONG, WRONG, PASSWORD];
+    let reading = 0;
+    let allReading = (): void => undefined;
+    const read = new Promise<void>((resolve) => {
+      allReading = resolve;
+    });
+    let fifthDone: Promise<unknown> | undefined;
+    const reads = vi.spyOn(store, 'credentialOf').mockImplementation(async (of) => {
+      if (fifthDone !== undefined) {
+        reading += 1;
+        if (reading === later.length) {
+          allReading();
+        }
+        await fifthDone;
+      }
+      return credentialOf(of);
+    });
+    try {
+      const fifth = change(token, WRONG);
+      await writing;
+      fifthDone = fifth;
+      const late = later.map((password) => change(token, password));
+      await read;
+      open();
+      const ended = await fifth;
+      expect(ended.json()).toMatchObject({ code: 'Unauthenticated' });
+      for (const refused of await Promise.all(late)) {
+        expect(refused.statusCode).toBe(429);
+        expect(refused.json()).toMatchObject({ code: 'TooManyAttempts' });
+        // Until the oldest failure of the ended sessions' count leaves the window.
+        expect(refused.headers['retry-after']).toBe(String(start + LOGIN_WINDOW_SECONDS - clock));
+      }
+    } finally {
+      ending.mockRestore();
+      reads.mockRestore();
+    }
+    // The right guess under way changed nothing: the version was raised once, by the fifth.
+    expect(await appOf().access.store.userById(user.id)).toMatchObject({
+      credentialVersion: user.credentialVersion + 1,
+    });
+    expect((await sessionOf(token)).statusCode).toBe(401);
+    // The password is the one before, and the refused changes left no attempt counted as under
+    // way at the address, which would refuse the sign-in.
+    const again = await bearerToken('late');
+    // The next session's count is empty: a typo is one wrong password.
+    expect((await change(again, WRONG)).json()).toMatchObject({ code: 'InvalidCredentials' });
+    expect((await sessionOf(again)).statusCode).toBe(200);
+  }, 60_000);
+
+  it('leaves the failures counted when the sessions cannot be ended: no further guess is verified (the second review of pull request #341)', async () => {
+    const user = await userOf('unwritten');
+    const token = await bearerToken('unwritten');
+    const start = clock;
+    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL - 1; attempt++) {
+      expect((await change(token, WRONG)).json()).toMatchObject({ code: 'InvalidCredentials' });
+    }
+    const store = appOf().access.store;
+    const ending = vi
+      .spyOn(store, 'endSessions')
+      .mockRejectedValue(new AccessError('StorageUnavailable', 'HealthyData is not reachable'));
+    try {
+      const failed = await change(token, WRONG);
+      expect(failed.statusCode).toBe(503);
+      expect(failed.json()).toMatchObject({ code: 'StorageUnavailable' });
+    } finally {
+      ending.mockRestore();
+    }
+    expect(await store.userById(user.id)).toMatchObject({
+      credentialVersion: user.credentialVersion,
+    });
+    expect((await sessionOf(token)).statusCode).toBe(200);
+    // Once the address is no longer refused, the user's count, full of its failures alone,
+    // refuses every change before it is verified, the right password too, until the oldest
+    // failure leaves the window; each refusal ends its attempt at the address.
+    clock += LOGIN_RETRY_AFTER_SECONDS + 1;
+    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL; attempt++) {
+      const refused = await change(token, PASSWORD);
+      expect(refused.statusCode).toBe(429);
+      expect(refused.json()).toMatchObject({ code: 'TooManyAttempts' });
+      expect(refused.headers['retry-after']).toBe(String(start + LOGIN_WINDOW_SECONDS - clock));
+    }
+    // No attempt is left counted as under way at the address: the sign-in goes through.
+    expect((await login(addr('unwritten'), PASSWORD)).statusCode).toBe(200);
+  }, 60_000);
+
   it('ends the attempt when the stored hash cannot be checked, at the change and at the sign-in (the review of pull request #341)', async () => {
     // A stored hash that scrypt refuses (N = 3 is no power of two): only corrupt data holds one.
     const user = await appOf().access.store.createUser(
@@ -343,6 +457,27 @@ describe('the code that a password sign-in mails to verify an address (#297)', (
     });
     expect(verified.statusCode).toBe(200);
     expect(verified.json()).toMatchObject({ user: { emailVerified: true } });
+  }, 60_000);
+
+  it("takes the day's limit of a code request too: beyond ten mails a day it mails none (the second review of pull request #341)", async () => {
+    await userOf('daily', false);
+    for (let attempt = 0; attempt < CODE_REQUESTS_PER_ADDRESS_PER_DAY; attempt++) {
+      if (attempt > 0 && attempt % CODE_REQUESTS_PER_ADDRESS === 0) {
+        clock += CODE_REQUEST_WINDOW_SECONDS + 1;
+      }
+      expect((await login(addr('daily'), PASSWORD)).json()).toMatchObject({
+        code: 'EmailNotVerified',
+      });
+    }
+    expect(mailsTo(addr('daily'))).toHaveLength(CODE_REQUESTS_PER_ADDRESS_PER_DAY);
+    // A new window within the day, whose own limit would let three through.
+    clock += CODE_REQUEST_WINDOW_SECONDS + 1;
+    const beyond = await login(addr('daily'), PASSWORD);
+    expect(beyond.statusCode).toBe(403);
+    const answer = beyond.json<{ code: string; message: string }>();
+    expect(answer.code).toBe('EmailNotVerified');
+    expect(answer.message).toMatch(/no new code is mailed/);
+    expect(mailsTo(addr('daily'))).toHaveLength(CODE_REQUESTS_PER_ADDRESS_PER_DAY);
   }, 60_000);
 
   it("is not refused by a stranger's code requests for the address, which have a count of their own (the review of pull request #341)", async () => {
