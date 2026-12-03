@@ -1,21 +1,28 @@
 // A request without a session is refused before its body is read (ADR-0016, issue #298): the
 // authentication needs only the headers and runs in Fastify's `onRequest` hook, so an anonymous
-// request answers 401 on every route that is not public whatever its body (malformed, over the
-// route's limit, or of a media type the route does not take), and a large body is not taken in.
-// A public route still reads and validates its body; a signed-in request behaves as before, with
-// the authentication's HealthyData calls in its Server-Timing and its user as the actor; and the
-// CORS hook still answers a preflight before the authentication. Over HealthyData in memory.
+// request answers 401 on every route that is not public, and for which no route exists, whatever
+// its body (malformed, over the route's limit, or of a media type the route does not take), and a
+// large body is not taken in: over a real connection the refusal closes it, so that Node does not
+// read and discard the rest. A public route still reads and validates its body; a signed-in
+// request behaves as before, with the authentication's HealthyData calls in its Server-Timing and
+// its user as the actor, a session that ends while its body arrives still stops it, and one that
+// nothing changed meanwhile looks its user up once; and the CORS hook still answers a preflight
+// before the authentication. Over HealthyData in memory.
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { Agent, request as httpRequest } from 'node:http';
+import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
 import type { InjectOptions, LightMyRequestResponse } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { USER_CACHE_SECONDS } from '../src/access/authentication.ts';
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
+import { SESSION_IDLE_SECONDS } from '../src/access/session-token.ts';
 import { codeFor } from './mail-codes.ts';
 import {
   IMPORT_MAX_BYTES,
@@ -45,7 +52,19 @@ const BAD_BODIES = {
   'of an unsupported type': { type: 'application/x-not-supported', payload: 'x' },
 } as const;
 
+/**
+ * Requests for which no route exists, which are not public either. What an anonymous caller gets
+ * for them is #295's to decide; whatever it is, it comes before the body.
+ */
+const UNKNOWN_ROUTES = [
+  { method: 'POST', url: '/api/no-such-route' },
+  { method: 'PUT', url: '/nothing' },
+  { method: 'POST', url: '/api/models/m1/nope' },
+] as const;
+
 let built: OperationsApp | undefined;
+/** The clock of the tokens and of the cache of users, in seconds; moved by the tests alone. */
+let clock = Math.floor(Date.now() / 1000);
 let dir: string;
 let adminToken: string;
 let adminIri: string;
@@ -137,7 +156,10 @@ const rename = (name: string, version: string) => ({
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'webarchi-auth-before-body-'));
   writeFileSync(join(dir, 'admin-password'), `${PASSWORD}\n`);
-  built = await operationsApp([['m1', archisurance()]], { access: {}, corsOrigins: [SHELL] });
+  built = await operationsApp([['m1', archisurance()]], {
+    access: { nowSeconds: () => clock },
+    corsOrigins: [SHELL],
+  });
   const { app, access } = appOf();
   await bootstrapAccess({
     store: access.store,
@@ -172,7 +194,10 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  await built?.app.close();
+  // A connection of the tests over a real socket that the server still keeps.
+  const closing = built?.app.close();
+  built?.app.server.closeAllConnections();
+  await closing;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -181,7 +206,7 @@ describe('a request without a session', () => {
     const failures: string[] = [];
     const refused = operations().filter((operation) => !operation.isPublic);
     expect(refused.length).toBeGreaterThan(50);
-    for (const { method, url } of refused) {
+    for (const { method, url } of [...refused, ...UNKNOWN_ROUTES]) {
       for (const [kind, body] of Object.entries(BAD_BODIES)) {
         const response = await send(method, url, body);
         const code =
@@ -213,11 +238,13 @@ describe('a request without a session', () => {
   });
 
   it('is answered before its body is read: nothing of a large body is taken in', async () => {
+    // Under `inject`, which has no socket; over a real connection, below.
     const size = 24 * 1024 * 1024;
     for (const [url, type] of [
       ['/api/models/m1/operations', JSON_TYPE],
       ['/api/models/import', 'application/octet-stream'],
       ['/api/templates/import', 'application/octet-stream'],
+      [UNKNOWN_ROUTES[0].url, JSON_TYPE],
     ] as const) {
       const body = countedBody(size);
       const response = await appOf().app.inject({
@@ -364,5 +391,270 @@ describe('another shell on a configured origin', () => {
     });
     expect(refused.statusCode).toBe(401);
     expect(refused.headers['access-control-allow-origin']).toBe(SHELL);
+  });
+});
+
+describe('over a real connection', () => {
+  let port = 0;
+
+  beforeAll(async () => {
+    const { app } = appOf();
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    port = (app.server.address() as AddressInfo).port;
+  });
+
+  /**
+   * Sends the headers of an anonymous POST of JSON that announces `size` bytes, by its length or
+   * chunked, and then the body for as long as the app takes it. Resolves with the answer's head,
+   * the bytes sent, and whether the app closed the connection; one still open half a second after
+   * the whole body was sent is reported open.
+   */
+  function upload(
+    url: string,
+    size: number,
+    framing: 'length' | 'chunked',
+  ): Promise<{ head: string; sent: number; closed: boolean }> {
+    return new Promise((resolve) => {
+      const socket = connect(port, '127.0.0.1');
+      const chunk = Buffer.alloc(64 * 1024, 0x20);
+      const framed =
+        framing === 'chunked'
+          ? Buffer.concat([
+              Buffer.from(`${chunk.length.toString(16)}\r\n`),
+              chunk,
+              Buffer.from('\r\n'),
+            ])
+          : chunk;
+      let head = '';
+      let sent = 0;
+      let closed = false;
+      socket.on('data', (data: Buffer) => {
+        head += data.toString('latin1');
+      });
+      // EPIPE or ECONNRESET once the app has closed the connection.
+      socket.on('error', () => undefined);
+      socket.on('close', () => {
+        closed = true;
+        resolve({ head, sent, closed });
+      });
+      socket.write(
+        [
+          `POST ${url} HTTP/1.1`,
+          'host: 127.0.0.1',
+          'content-type: application/json',
+          framing === 'chunked' ? 'transfer-encoding: chunked' : `content-length: ${String(size)}`,
+          '',
+          '',
+        ].join('\r\n'),
+      );
+      const pump = () => {
+        while (!closed && sent < size) {
+          sent += chunk.length;
+          if (!socket.write(framed)) {
+            socket.once('drain', pump);
+            return;
+          }
+        }
+        if (!closed) {
+          setTimeout(() => {
+            resolve({ head, sent, closed });
+            socket.destroy();
+          }, 500);
+        }
+      };
+      pump();
+    });
+  }
+
+  /** The status and the `Connection` header of an answer on a connection that asks to be kept. */
+  function answerOf(
+    method: string,
+    path: string,
+    headers: Record<string, string>,
+    body?: string,
+  ): Promise<{ status: number; connection: string | undefined }> {
+    const agent = new Agent({ keepAlive: true });
+    return new Promise((resolve, reject) => {
+      const request = httpRequest(
+        { host: '127.0.0.1', port, method, path, headers, agent },
+        (response) => {
+          response.resume();
+          response.on('end', () => {
+            agent.destroy();
+            resolve({ status: response.statusCode ?? 0, connection: response.headers.connection });
+          });
+        },
+      );
+      request.on('error', reject);
+      request.end(body);
+    });
+  }
+
+  it('closes the connection after refusing a request with a body, so the rest is not taken in', async () => {
+    const size = 64 * 1024 * 1024;
+    for (const framing of ['length', 'chunked'] as const) {
+      const result = await upload('/api/models/m1/operations', size, framing);
+      expect(result.head, framing).toMatch(/^HTTP\/1\.1 401 /);
+      expect(result.head.toLowerCase(), framing).toContain('\r\nconnection: close\r\n');
+      expect(result.closed, `the connection of a ${framing} body closed`).toBe(true);
+      expect(result.sent, `the bytes of a ${framing} body sent`).toBeLessThan(size);
+    }
+  }, 60_000);
+
+  it('keeps the connection of a refusal without a body and of a signed-in request with one', async () => {
+    const refused = await answerOf('GET', '/api/models', {});
+    expect(refused).toEqual({ status: 401, connection: 'keep-alive' });
+    const authorization = `Bearer ${adminToken}`;
+    const model = await appOf().app.inject({ url: '/api/models/m1', headers: { authorization } });
+    const renamed = await answerOf(
+      'POST',
+      '/api/models/m1/operations',
+      { authorization, 'content-type': JSON_TYPE },
+      JSON.stringify(
+        rename('Renamed over a connection', model.json<{ version: string }>().version),
+      ),
+    );
+    expect(renamed).toEqual({ status: 200, connection: 'keep-alive' });
+  });
+});
+
+/**
+ * Sends a rename of m1 with the admin's token whose body's second half is held back until `meanwhile`
+ * has run; the app asks for it only after the `onRequest` hooks have run. Answers the response and
+ * the model's version before the rename.
+ */
+async function renameWhileBodyArrives(
+  meanwhile: () => Promise<void>,
+): Promise<{ response: LightMyRequestResponse; version: string }> {
+  const { app } = appOf();
+  const authorization = `Bearer ${adminToken}`;
+  const version = (await app.inject({ url: '/api/models/m1', headers: { authorization } })).json<{
+    version: string;
+  }>().version;
+  const payload = JSON.stringify(rename('Renamed while the body came', version));
+  const half = Math.floor(payload.length / 2);
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let halfRead: () => void = () => undefined;
+  const waiting = new Promise<void>((resolve) => {
+    halfRead = resolve;
+  });
+  let part = 0;
+  const body = new Readable({
+    read() {
+      part += 1;
+      if (part === 1) {
+        this.push(payload.slice(0, half));
+      } else if (part === 2) {
+        halfRead();
+        void released.then(() => {
+          this.push(payload.slice(half));
+          this.push(null);
+        });
+      }
+    },
+  });
+  const pending = app.inject({
+    method: 'POST',
+    url: '/api/models/m1/operations',
+    headers: {
+      authorization,
+      'content-type': JSON_TYPE,
+      'content-length': String(Buffer.byteLength(payload)),
+    },
+    payload: body,
+  });
+  await waiting;
+  await meanwhile();
+  release();
+  return { response: await pending, version };
+}
+
+/** The version of m1, read with a new sign-in of the admin. */
+async function versionAfterSignIn(): Promise<string> {
+  adminToken = await signIn(ADMIN_EMAIL);
+  const read = await appOf().app.inject({
+    url: '/api/models/m1',
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+  return read.json<{ version: string }>().version;
+}
+
+describe('a session that ends while the body of its request arrives', () => {
+  it('stops the request, as when the authentication ran after the body alone', async () => {
+    const { app } = appOf();
+    const authorization = `Bearer ${adminToken}`;
+    const { response, version } = await renameWhileBodyArrives(async () => {
+      const endAll = await app.inject({
+        method: 'POST',
+        url: '/api/session/end-all',
+        headers: { authorization },
+      });
+      expect(endAll.statusCode).toBe(204);
+    });
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toMatchObject({
+      code: 'Unauthenticated',
+      message: 'The session has ended',
+    });
+    expect(await versionAfterSignIn()).toBe(version);
+  });
+
+  it('reads the user again once the cache would, and refuses a token that expired meanwhile', async () => {
+    const lookups = vi.spyOn(appOf().access.store, 'userById');
+    try {
+      const { response } = await renameWhileBodyArrives(() => {
+        clock += USER_CACHE_SECONDS;
+        return Promise.resolve();
+      });
+      expect(response.statusCode).toBe(200);
+      expect(lookups.mock.calls).toEqual([[adminId]]);
+    } finally {
+      lookups.mockRestore();
+    }
+    const { response, version } = await renameWhileBodyArrives(() => {
+      clock += SESSION_IDLE_SECONDS;
+      return Promise.resolve();
+    });
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toMatchObject({
+      code: 'Unauthenticated',
+      message: 'The session has expired',
+    });
+    expect(await versionAfterSignIn()).toBe(version);
+  });
+});
+
+describe('a signed-in request with a body, when nothing changed while its body came', () => {
+  it('looks its user up once, also while no user is kept after a write that failed', async () => {
+    const { app, access } = appOf();
+    const authorization = `Bearer ${adminToken}`;
+    // The admin is the model's last owner: the removal fails in the queue of writes of users and
+    // grants, after which no user is kept for the write's time limit (#256), so that every
+    // request looks its user up.
+    const refused = await app.inject({
+      method: 'DELETE',
+      url: `/api/models/m1/access/${adminId}`,
+      headers: { authorization },
+    });
+    expect(refused.json()).toMatchObject({ code: 'LastOwner' });
+    const version = (await app.inject({ url: '/api/models/m1', headers: { authorization } })).json<{
+      version: string;
+    }>().version;
+    const lookups = vi.spyOn(access.store, 'userById');
+    try {
+      const renamed = await app.inject({
+        method: 'POST',
+        url: '/api/models/m1/operations',
+        headers: { authorization },
+        payload: rename('Renamed while no user is kept', version),
+      });
+      expect(renamed.statusCode).toBe(200);
+      expect(lookups.mock.calls).toEqual([[adminId]]);
+    } finally {
+      lookups.mockRestore();
+    }
   });
 });

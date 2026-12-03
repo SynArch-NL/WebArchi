@@ -43,7 +43,7 @@ No Archi source is involved.
 ## Validation
 
 - `pnpm check` passed: the generator check, typecheck, lint, formatting, the architecture rules, 3394 unit tests with 2 skipped, and the 20 performance tests. A first run had one web test (`views.test.tsx`, a `waitFor` of 5 s in the view's menu) time out under load; it passed alone and in the next full run, and nothing of the web changed.
-- On a fresh smoke stack with HealthyData at `main` `f6071c6` (`pnpm healthydata:check` confirmed it): `pnpm smoke:integration` passed, 157 of 157 steps; the new step got its `401` in 13 ms for 24 MiB announced and 14 bytes sent. The GUI flows `session.spec.ts`, `access.spec.ts`, `editing.spec.ts` (with `diagram-editing.spec.ts`, which the same filter takes), `import-model.spec.ts`, `templates.spec.ts`, and `live-updates.spec.ts` passed (27 tests).
+- On a fresh smoke stack with HealthyData at `main` `f6071c6` (`pnpm healthydata:check` confirmed it): `pnpm smoke:integration` passed, 157 of 157 steps; the new step, its `401` for 24 MiB announced and 14 bytes sent and the sign-in after it together, took 13 ms (the step's text called this the `401`'s time, corrected in `commit-summary-298-review-fixes.md`). The GUI flows `session.spec.ts`, `access.spec.ts`, `editing.spec.ts` (with `diagram-editing.spec.ts`, which the same filter takes), `import-model.spec.ts`, `templates.spec.ts`, and `live-updates.spec.ts` passed (27 tests).
 - Not run: the other GUI flows, which CI runs on the pull request; the new smoke step against the code before the change, where the app-api would have waited for the rest of the body until the step's time limit.
 
 ## Known limitations and follow-up

@@ -4,7 +4,7 @@ import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { modelIri } from '@webarchi/model-rdf';
-import Fastify, { type FastifyError } from 'fastify';
+import Fastify, { type FastifyError, type FastifyRequest } from 'fastify';
 
 import type { Authentication } from './access/authentication.ts';
 import { withActorHolder } from './access/actor-context.ts';
@@ -77,6 +77,17 @@ export interface AppDependencies {
   };
 }
 
+/**
+ * Whether a request comes with a body, which Fastify reads after the `onRequest` hooks: a
+ * `content-length` above 0 or a `transfer-encoding` (chunked).
+ */
+function announcesBody(request: FastifyRequest): boolean {
+  const length = request.headers['content-length'];
+  return (
+    request.headers['transfer-encoding'] !== undefined || (length !== undefined && length !== '0')
+  );
+}
+
 /** Codes of Fastify's own errors, in the words of the app-api. */
 const FASTIFY_ERROR_CODES: Readonly<Record<string, string>> = {
   FST_ERR_CTP_BODY_TOO_LARGE: 'RequestBodyTooLarge',
@@ -144,19 +155,39 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     // session, or with one that no longer holds, is refused with 401 on every route that is not
     // public before anything of its body is read, parsed, or validated, whatever its size or media
     // type, and so are the authentication's other refusals (403 for a cookie mutation from another
-    // origin and for a required password change). It runs after the hook above, inside the
-    // request's call log and actor holder, which it fills in, and after the CORS hook, which
-    // answers a preflight itself and gives a refusal its headers.
+    // origin and for a required password change). A request for which no route exists is not
+    // public either. It runs after the hook above, inside the request's call log and actor
+    // holder, which it fills in, and after the CORS hook, which answers a preflight itself and
+    // gives a refusal its headers.
     app.addHook('onRequest', async (request, reply) => {
       await authentication.authenticate(request, reply);
+    });
+    // A reply that goes out before the request's body has been read to its end, as the
+    // authentication's refusals do, closes the connection, as Fastify's own refusal of a body
+    // does: Node's server would otherwise read and discard the rest of the body to keep the
+    // connection, with no limit of size or time (#298). A request whose body was read keeps it.
+    app.addHook('onSend', (request, reply, payload, done) => {
+      if (announcesBody(request) && !request.raw.readableEnded) {
+        void reply.header('connection', 'close');
+      }
+      done(null, payload);
     });
     // The authorization runs once the body is parsed, as a declaration may name the model in the
     // body (`body.modelId`), and before the body and the parameters are validated: a signed-in
     // caller without the right is refused before the schema looks at the request, so the 401/403
     // matrix of the smoke suite can call every route without a body. Such a caller's body is read
-    // and parsed first, within the route's limit; a malformed one answers 400.
+    // and parsed first, within the route's limit; a malformed one answers 400. A body may take a
+    // while to arrive, so the session is confirmed first: when its token has expired, the user read
+    // at the headers is older than the cache keeps one, or the authentication has forgotten a user
+    // (after a change such as signing out everywhere or a disabled user) or seen a write of users
+    // and grants fail meanwhile, the request is authenticated again, so that a session that ended
+    // still stops it, as when the authentication ran here alone. Otherwise no user is looked up a
+    // second time.
     app.addHook('preValidation', async (request, reply) => {
-      await authorization.authorize(request, reply);
+      await authentication.confirm(request, reply);
+      if (!reply.sent) {
+        await authorization.authorize(request, reply);
+      }
     });
     // A token in use for a day is reissued by the routes that write and by GET /api/session, never
     // by another read, so that a cached GET sets no cookie (ADR-0016). The session routes handle

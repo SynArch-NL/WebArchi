@@ -88,6 +88,14 @@ export interface Authentication {
    * reads it, from the cache of 30 s.
    */
   holds(session: Session): Promise<boolean>;
+  /**
+   * Authenticates a request again, once its body has come, when something may have changed since
+   * `authenticate` saw it at the headers (#298): its token has expired, the user it read is older
+   * than the cache keeps one, a user was forgotten, or a write of users and grants failed.
+   * Otherwise it does nothing and looks no user up: what `authenticate` would read now is what it
+   * read then.
+   */
+  confirm(request: FastifyRequest, reply: FastifyReply): Promise<void>;
 }
 
 /** The routes a user with a required password change may still call. */
@@ -110,7 +118,15 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
   const underWay = new Map<string, Promise<CachedUser>>();
   /** A lookup asked for before this second keeps nothing: a failed write may still be committed. */
   let heldUntil = Number.NEGATIVE_INFINITY;
+  /**
+   * Raised by every change that a user read earlier may not show (a user forgotten, a write that
+   * failed); a request's authentication notes it before it reads the user, and until when the
+   * user it read is kept (`confirm`).
+   */
+  let changes = 0;
+  const seen = new WeakMap<FastifyRequest, { readonly changes: number; readonly until: number }>();
   options.writes.onFailedWrite((holdMs) => {
+    changes += 1;
     cache.clear();
     underWay.clear();
     // One second more: the clock counts whole seconds, rounded down, so the failure may have come
@@ -189,7 +205,7 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
       .send(errorBody(request, 401, message, 'Unauthenticated'));
   }
 
-  return {
+  const authentication: Authentication = {
     async authenticate(request, reply) {
       request.session = undefined;
       const found = tokenOf(request);
@@ -221,7 +237,10 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
         );
         return;
       }
-      const { user, mustChangePassword, hasPassword } = await cachedUser(verified.claims.userId);
+      const changesBefore = changes;
+      const { user, mustChangePassword, hasPassword, until } = await cachedUser(
+        verified.claims.userId,
+      );
       if (
         user === undefined ||
         user.deletedAt !== undefined ||
@@ -262,6 +281,7 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
         claims: verified.claims,
         carrier: found.carrier,
       };
+      seen.set(request, { changes: changesBefore, until });
       setActor(user.iri);
       if (mustChangePassword && !allowedWithPasswordChange(request.method, request.url)) {
         await reply
@@ -300,6 +320,7 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     },
 
     forget(userId) {
+      changes += 1;
       cache.delete(userId);
       // Sets the lookup under way aside: its answer is not kept, and a request after it asks again.
       underWay.delete(userId);
@@ -318,5 +339,19 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
         !mustChangePassword
       );
     },
+
+    async confirm(request, reply) {
+      const session = request.session;
+      const noted = seen.get(request);
+      const at = now();
+      if (
+        session === undefined ||
+        (noted?.changes === changes && noted.until > at && session.claims.expiresAt > at)
+      ) {
+        return;
+      }
+      await authentication.authenticate(request, reply);
+    },
   };
+  return authentication;
 }

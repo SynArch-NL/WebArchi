@@ -210,9 +210,10 @@ async function postSession(url, body, headers = {}) {
 }
 
 /**
- * The status of the answer to a POST of JSON to the app-api, over plain HTTP as it listens, that
- * announces `length` bytes and sends 14 of them, without a credential: it rejects when no answer
- * comes within the read budget, as when the app-api waits for the rest. The rest is never sent.
+ * The status and the `Connection` header of the answer to a POST of JSON to the app-api, over plain
+ * HTTP as it listens, that announces `length` bytes and sends 14 of them, without a credential: it
+ * rejects when no answer comes within the read budget, as when the app-api waits for the rest. The
+ * rest is never sent.
  */
 function answerBeforeBody(url, length) {
   return new Promise((resolve, reject) => {
@@ -227,7 +228,7 @@ function answerBeforeBody(url, length) {
     });
     request.on('response', (response) => {
       response.resume();
-      resolve(response.statusCode);
+      resolve({ status: response.statusCode, connection: response.headers.connection });
       request.destroy();
     });
     request.on('timeout', () => {
@@ -2121,7 +2122,8 @@ await step(
 );
 
 // The authentication needs only the headers and runs before the body is read (ADR-0016, #298): a
-// request without a session answers 401 whatever its body, before the body has even arrived.
+// request without a session answers 401 whatever its body, before the body has even arrived, and
+// the app-api closes the connection rather than read and discard the rest.
 await step(
   'app-api refuses a request without a session before it reads the body, and the sign-in still validates its body',
   async () => {
@@ -2148,7 +2150,11 @@ await step(
     const announced = 24 * 1024 * 1024;
     const started = performance.now();
     const early = await answerBeforeBody(url, announced);
-    assert(early === 401, `a body that had not arrived answered HTTP ${early}`);
+    const earlyMs = Math.round(performance.now() - started);
+    assert(
+      early.status === 401 && early.connection === 'close',
+      `a body that had not arrived answered HTTP ${early.status} with connection ${early.connection}`,
+    );
     const signIn = await fetch(
       `${APP_API_URL}/api/session`,
       anonymous({
@@ -2163,7 +2169,7 @@ await step(
       signIn.status === 400 && signInJson.code === 'InvalidRequest',
       `broken JSON to the sign-in answered HTTP ${signIn.status} ${signInJson.code ?? ''}`,
     );
-    return `401 twice; 401 in ${Math.round(performance.now() - started)} ms for 24 MiB announced and 14 bytes sent; the sign-in 400`;
+    return `401 twice; 401 with connection close in ${earlyMs} ms for 24 MiB announced and 14 bytes sent; the sign-in 400`;
   },
 );
 

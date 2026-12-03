@@ -1,6 +1,6 @@
 // The authorization of every route (ADR-0016; docs/end-user-authentication-plan.md, sections 2.2
 // and 2.5): a route declares what it needs in its schema, `'x-access'`, which the OpenAPI document
-// shows, and one preHandler enforces it after the authentication. It fails closed: a route without
+// shows, and `preValidation` enforces it after the authentication. It fails closed: a route without
 // a declaration answers 500 UndeclaredRoute, and the app refuses to register one (app.ts). The
 // levels administer grants and users; a model's content is reached through a grant only, which
 // a grant administrator may give themselves (decision 5.11). A template's model under the model
@@ -47,7 +47,7 @@ export interface AuthorizationOptions {
 }
 
 export interface Authorization {
-  /** The preHandler, after the authentication. */
+  /** Fastify's `preValidation` hook, after the authentication's `onRequest` hook (app.ts). */
   authorize(request: FastifyRequest, reply: FastifyReply): Promise<void>;
   /** The caller's standing on a model, for the lists and details that carry `access`. */
   accessTo(session: Session, modelIri: string): Promise<ModelAccess>;
