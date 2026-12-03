@@ -67,6 +67,8 @@ interface CachedUser {
   readonly user: User | undefined;
   readonly mustChangePassword: boolean;
   readonly hasPassword: boolean;
+  /** When the lookup that read the user was asked for. */
+  readonly asked: number;
   readonly until: number;
 }
 
@@ -74,8 +76,9 @@ export interface Authentication {
   /**
    * Reads and verifies the request's token, sets the user and the actor; answers 401 or 403. It
    * runs at the headers (#298). While a write of users and grants that failed may still be
-   * committed (#256), a request that comes with a body has only its token checked here, and its
-   * user is read by `confirm` once the body has come.
+   * committed (#256), a request that comes with a body has only its token checked here, as has one
+   * whose user would come from a lookup asked for within that time, and its user is read by
+   * `confirm` once the body has come.
    */
   authenticate(request: FastifyRequest, reply: FastifyReply): Promise<void>;
   /** Hands a reissued token to the client when its token is due, on the routes that reissue. */
@@ -147,7 +150,9 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
    * come. Within the time limit of a write that failed, no user is kept, as HealthyData may still
    * commit the write at any moment without the instance hearing of it; a user read at the headers
    * would then miss a commit while the body arrives, so such a request reads its user after the
-   * body, as every request did before #298, and once.
+   * body, as every request did before #298, and once. So does a request with a body whose headers
+   * come after that limit but share a lookup asked for within it, which read a user that is not
+   * kept either.
    */
   const seen = new WeakMap<
     FastifyRequest,
@@ -162,8 +167,8 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     heldUntil = Math.max(heldUntil, now() + Math.ceil(holdMs / 1000) + 1);
   });
 
-  /** The user and its credential, read from the store; the entry is kept until `until`. */
-  async function lookUp(userId: string, until: number): Promise<CachedUser> {
+  /** The user and its credential, read from the store; the entry is kept for USER_CACHE_SECONDS. */
+  async function lookUp(userId: string, asked: number): Promise<CachedUser> {
     // One after the other on purpose: read at once, they saved about 1.5 ms of a round trip, and
     // cost about 17 ms whenever HealthyData had to open a second connection to PostgreSQL (#246,
     // #249).
@@ -177,7 +182,8 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
           user === undefined ||
           localLoginOf(options.methods, user)),
       hasPassword: credential !== undefined,
-      until,
+      asked,
+      until: asked + USER_CACHE_SECONDS,
     };
   }
 
@@ -197,7 +203,7 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     if (pending !== undefined) {
       return pending;
     }
-    const lookup: Promise<CachedUser> = lookUp(userId, at + USER_CACHE_SECONDS).then((entry) => {
+    const lookup: Promise<CachedUser> = lookUp(userId, at).then((entry) => {
       // A user forgotten meanwhile may have changed after this lookup read it: nothing is kept.
       if (underWay.get(userId) === lookup && at >= heldUntil) {
         cache.set(userId, entry);
@@ -274,9 +280,17 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
       return;
     }
     const changesBefore = changes;
-    const { user, mustChangePassword, hasPassword, until } = await cachedUser(
+    const { user, mustChangePassword, hasPassword, asked, until } = await cachedUser(
       verified.claims.userId,
     );
+    // A user read by a lookup asked for within that time limit is not kept (`cachedUser`), and a
+    // request with a body does not keep it either while its body arrives: one whose headers came
+    // after the limit but shared such a lookup, or one whose lookup a write that failed overtook,
+    // reads its user once its body has come too.
+    if (atHeaders && asked < heldUntil && announcesBody(request)) {
+      seen.set(request, 'afterBody');
+      return;
+    }
     if (
       user === undefined ||
       user.deletedAt !== undefined ||
