@@ -38,7 +38,7 @@ The architecture rules guard, among others, these boundaries:
 - the isomorphic packages (`core`, `archimate-io`, `model-rdf`, `notation`) use no Node built-ins, and no package imports from `scripts/`;
 - production code imports no devDependencies.
 
-`scripts/lib/architecture-rules.test.mjs` runs the rules for the HealthyData client and the shared folders on files laid out as in the repository, and the lint rule of `eslint.config.mjs` that keeps the app-api from slicing or building IRIs by hand (development agreements §6) on examples.
+`scripts/lib/architecture-rules.test.mjs` runs the rules for the HealthyData client and the shared folders on files laid out as in the repository, and the lint rule of `eslint.config.mjs` that keeps the app-api from slicing or building IRIs by hand (development agreements §6) on examples. It also checks that each is an error, as only errors fail `pnpm depcruise` and `pnpm lint`, and that the lint rule covers every file of `apps/app-api/src`.
 
 The generated metamodel in `packages/core/src/generated/` and the generated Turtle in `packages/semantic-install/assets/generated/` are committed. After changing the generator or moving the Archi submodule to another commit, run `pnpm generate:metamodel` and review the diff of the generated module like any other change. Four checks catch generated output that is not current: `pnpm generate:check`, the generator test in `scripts/lib/archi-metamodel.test.mjs`, the `packages/core` tests that compare the tables with the Archi XML files, and the `packages/semantic-install` tests that compare the Turtle with the tables.
 

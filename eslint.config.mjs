@@ -21,8 +21,11 @@ const IRI_BY_HAND = [
   // owner + '/property/', lastIndexOf('/image/').
   `Literal[value=/^\\/(${IRI_SEGMENTS})(\\/|$)/]`,
   'Literal[value=/^(model|user|actor|access)\\/$/]',
-  // iri.slice(prefix.length): what follows a prefix.
+  // iri.slice(prefix.length), iri.slice(model.length + 1), iri.replace(prefix, ''): what follows
+  // a prefix.
   'CallExpression[callee.property.name=/^(slice|substring|substr)$/][arguments.0.property.name="length"]',
+  'CallExpression[callee.property.name=/^(slice|substring|substr)$/][arguments.0.left.property.name="length"]',
+  'CallExpression[callee.property.name=/^(replace|replaceAll)$/][arguments.1.value=""]:matches([arguments.0.type="TemplateLiteral"], [arguments.0.name=/iri|prefix|base|model/i], [arguments.0.property.name=/iri|prefix|base|model/i])',
   // iri.split('/'), iri.lastIndexOf('/').
   'CallExpression[callee.property.name=/^(split|indexOf|lastIndexOf)$/][arguments.0.value=/^\\//]',
 ].map((selector) => ({ selector, message: IRI_MESSAGE }));

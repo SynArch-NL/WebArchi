@@ -19,6 +19,7 @@ const require = createRequire(import.meta.url);
 const depcruiseConfig = require(join(REPO_ROOT, '.dependency-cruiser.cjs'));
 
 describe('the rules of dependency-cruiser', () => {
+  const RULES = ['healthydata-client-server-side-only', 'shared-web-not-to-shells'];
   /** Files laid out as in the repository, each importing the files it names. */
   const files = {
     'packages/healthydata-client/src/index.ts': [],
@@ -66,11 +67,10 @@ describe('the rules of dependency-cruiser', () => {
       },
       { extensions: ['.ts', '.tsx', '.css'] },
     );
+    // Only errors fail `pnpm depcruise`: a rule set to warn or info would refuse nothing.
     violations = result.output.summary.violations
-      .filter((violation) =>
-        ['healthydata-client-server-side-only', 'shared-web-not-to-shells'].includes(
-          violation.rule.name,
-        ),
+      .filter(
+        (violation) => RULES.includes(violation.rule.name) && violation.rule.severity === 'error',
       )
       .map((violation) => `${violation.rule.name}: ${violation.from} -> ${violation.to}`)
       .sort();
@@ -78,6 +78,12 @@ describe('the rules of dependency-cruiser', () => {
 
   afterAll(() => {
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('are errors, which fail the check', () => {
+    expect(
+      RULES.map((name) => depcruiseConfig.forbidden.find((rule) => rule.name === name)?.severity),
+    ).toEqual(['error', 'error']);
   });
 
   it('keep the HealthyData client to the app-api, the installation, the scripts, and the tests', () => {
@@ -98,22 +104,43 @@ describe('the rules of dependency-cruiser', () => {
 });
 
 describe('the lint rule against IRIs by hand in the app-api', () => {
+  /** Files of the app-api at every depth of its source. */
+  const SOURCES = [
+    'apps/app-api/src/app.ts',
+    'apps/app-api/src/models/reader.ts',
+    'apps/app-api/src/access/store.ts',
+    'apps/app-api/src/routes/models.ts',
+  ];
+  let rules;
   let linter;
   let config;
 
   beforeAll(async () => {
     const eslint = new ESLint({ cwd: REPO_ROOT });
-    const forAppApi = await eslint.calculateConfigForFile(
-      join(REPO_ROOT, 'apps/app-api/src/app.ts'),
+    rules = await Promise.all(
+      SOURCES.map(
+        async (path) =>
+          (await eslint.calculateConfigForFile(join(REPO_ROOT, path))).rules[
+            'no-restricted-syntax'
+          ],
+      ),
     );
     linter = new Linter({ configType: 'flat' });
     config = [
       {
         files: ['**/*.ts'],
         languageOptions: { parser: tseslint.parser },
-        rules: { 'no-restricted-syntax': forAppApi.rules['no-restricted-syntax'] },
+        rules: { 'no-restricted-syntax': rules[0] },
       },
     ];
+  });
+
+  it('is an error in every file of the app-api, which fails the check', () => {
+    // `eslint .` fails on errors only: a rule set to warn would refuse nothing.
+    for (const [index, rule] of rules.entries()) {
+      expect(rule?.[0], SOURCES[index]).toBe(2);
+      expect(rule, SOURCES[index]).toEqual(rules[0]);
+    }
   });
 
   const refused = (code) =>
@@ -131,7 +158,12 @@ describe('the lint rule against IRIs by hand in the app-api', () => {
       "const at = subject.lastIndexOf('/image/');",
       "const owner = subject.slice(0, subject.lastIndexOf('/'));",
       "const [kind, id] = iri.slice(model.length + 1).split('/');",
+      'const rest = iri.slice(model.length + 1);',
       'const id = subject.slice(prefix.length);',
+      'const id = subject.substring(prefix.length);',
+      "const id = subject.replace(prefix, '');",
+      "const rest = iri.replaceAll(`${model}/`, '');",
+      "const id = subject.replace(options.baseIri, '');",
       "const iri = model + '/metadata';",
       "const prefix = baseIri + 'user/';",
     ]) {
@@ -147,6 +179,9 @@ describe('the lint rule against IRIs by hand in the app-api', () => {
       'const url = new URL(`users/${encodeURIComponent(sender)}/sendMail`, graph);',
       'const term = `${SKOS}inScheme`;',
       "const payload = value.slice(0, value.indexOf('.'));",
+      'const head = value.slice(0, value.length - 1);',
+      "const name = raw.replace(DIRECTION_CONTROLS, '');",
+      "const name = raw.replace(/\\s+/gu, '');",
     ]) {
       expect(refused(code), code).toBe(0);
     }

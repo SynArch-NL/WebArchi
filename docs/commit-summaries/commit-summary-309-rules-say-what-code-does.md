@@ -65,6 +65,6 @@ None ported.
 
 - The rules that the issue names now cite their checks. The other rules of the agreements were not reviewed for a check of their own; the issue asks for none.
 - The lint rule refuses the forms that the app-api used; an IRI built from a variable that holds a segment, such as `` `${owner}/${segment}` ``, passes it.
-- No tool refuses an HTTP call to HealthyData written by hand outside the app-api, as with `fetch` in the web app or the diagram engine; the client rule and the isomorphic packages' typecheck cover the rest.
+- No tool refuses an HTTP call to HealthyData written by hand outside the app-api, as with `fetch` in the web app or the diagram engine; the client rule and the isomorphic packages' typecheck cover the rest. A lint rule against `fetch(` in the web app outside one module is issue #318, among the checks of issue #332.
 - The diagram engine still reads as a spike in `technology-choices.md`, `archi-analysis.md`, and the `diagram` package's description: issue #105.
 - The owner decides the wording of the GET rule on this pull request (the issue's last acceptance criterion); another wording changes `AGENTS.md`, the agreements §1 and §2, and ADR-0011's quote of it.
