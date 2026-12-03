@@ -76,6 +76,116 @@ describe('the code spans of a text', () => {
     ]);
   });
 
+  /** The texts of the code spans of `lines`. */
+  const spansOf = (lines) => codeSpans(lines.join('\n')).map((span) => span.text);
+
+  it('closes a fenced code block only with a fence at least as long and nothing after it', () => {
+    // A shorter fence inside a longer one, as in an example of Markdown, closes nothing.
+    expect(
+      spansOf([
+        '````markdown',
+        '```bash',
+        '`docs/example-only.md`',
+        '```',
+        '````',
+        '`docs/todo.md`',
+      ]),
+    ).toEqual(['docs/todo.md']);
+    // A fence with an info string opens a block, and closes none.
+    expect(spansOf(['```bash', '```text', '`docs/in-fence.md`', '```', '`docs/after.md`'])).toEqual(
+      ['docs/after.md'],
+    );
+    // White space after the closing fence is allowed.
+    expect(spansOf(['```', '`docs/in-fence.md`', '```  ', '`docs/after.md`'])).toEqual([
+      'docs/after.md',
+    ]);
+  });
+
+  it('skips a fenced code block in a list item, indented as the text of the item', () => {
+    // The form of the numbered steps in docs/testing.md: a fence five columns in, in a list in a list.
+    expect(
+      spansOf([
+        '- **The mail:** `docs/a.md`',
+        '  1. The sender.',
+        '  2. The registration:',
+        '',
+        '     ```powershell',
+        '     cat `docs/in-fence.md`',
+        '     ```',
+        '',
+        '     The test answers `docs/b.md`.',
+        '  3. The scope `docs/c.md`.',
+      ]),
+    ).toEqual(['docs/a.md', 'docs/b.md', 'docs/c.md']);
+    // A fence four columns in, in an item whose text starts two columns in, also by a tab.
+    expect(
+      spansOf(['- Step:', '', '    ```text', '    `docs/in-fence.md`', '    ```', '`docs/x.md`']),
+    ).toEqual(['docs/x.md']);
+    expect(
+      spansOf(['- Step:', '', '\t```text', '\t`docs/in-fence.md`', '\t```', '`docs/x.md`']),
+    ).toEqual(['docs/x.md']);
+    // A fence right after the marker.
+    expect(spansOf(['1. ```bash', '   `docs/in-fence.md`', '   ```', '2. `docs/x.md`'])).toEqual([
+      'docs/x.md',
+    ]);
+    // A lazy line goes on with the item's paragraph, and so keeps the item open.
+    expect(
+      spansOf([
+        '- An item,',
+        'lazily `docs/lazy.md`.',
+        '',
+        '    ```text',
+        '    `docs/in-fence.md`',
+        '    ```',
+        '`docs/x.md`',
+      ]),
+    ).toEqual(['docs/lazy.md', 'docs/x.md']);
+  });
+
+  it("ends a list item, and the fenced code block in it, at a line left of the item's text", () => {
+    expect(spansOf(['- Step:', '', '  ```bash', '  `docs/in-fence.md`', '`docs/x.md`'])).toEqual([
+      'docs/x.md',
+    ]);
+    // An item without text, or with indented code after its marker, has its text one column after
+    // the marker.
+    expect(spansOf(['-', '  ```', '  `docs/in-fence.md`', ' `docs/x.md`'])).toEqual(['docs/x.md']);
+    expect(spansOf(['-      code', '', '  ```', '  `docs/in-fence.md`', ' `docs/x.md`'])).toEqual([
+      'docs/x.md',
+    ]);
+    // A heading or a block quote ends the item, as does a paragraph after a blank line: four
+    // columns are then indented code, and two columns a paragraph.
+    for (const block of ['# A heading', '> A quote']) {
+      expect(spansOf(['- An item', block, '', '    ```text', '  `docs/x.md`'])).toEqual([
+        'docs/x.md',
+      ]);
+    }
+    expect(
+      spansOf(['- An item', '', 'A paragraph `docs/p.md`.', '', '    ```text', '  `docs/x.md`']),
+    ).toEqual(['docs/p.md', 'docs/x.md']);
+  });
+
+  it('takes no line indented four columns past its container as a fence', () => {
+    expect(spansOf(['Text.', '', '    ```text', '', '`docs/x.md`'])).toEqual(['docs/x.md']);
+    expect(spansOf(['Text.', '', '\t```text', '', '`docs/x.md`'])).toEqual(['docs/x.md']);
+    // Nor as a closing fence.
+    expect(
+      spansOf(['```', '`docs/in-fence.md`', '    ```', '`docs/still.md`', '```', '`docs/x.md`']),
+    ).toEqual(['docs/x.md']);
+  });
+
+  it('opens no fence at a line that starts with a code span of three backticks or more', () => {
+    expect(
+      spansOf(['```` ``` ```` opens a fence; see `docs/a.md`.', '', 'And `docs/b.md`.']),
+    ).toEqual(['```', 'docs/a.md', 'docs/b.md']);
+    expect(spansOf(['```name``` and `docs/a.md`', '`docs/b.md`'])).toEqual([
+      'name',
+      'docs/a.md',
+      'docs/b.md',
+    ]);
+    // A tilde fence's info string may hold a backtick.
+    expect(spansOf(['~~~ `x`', '`docs/in-fence.md`', '~~~', '`docs/b.md`'])).toEqual(['docs/b.md']);
+  });
+
   it('marks a span in the text of a link to an address, and not one in a link in the tree', () => {
     const [far, near, plain] = codeSpans(
       'See [`docs/api/api-layer.md`](https://example.org/x/docs/api/api-layer.md), ' +
