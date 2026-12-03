@@ -209,7 +209,7 @@ class ArchimateXmlReader {
     // Every open element has its frame, so the stack is as deep as the document nests here.
     if (this.#stack.length >= MAX_XML_DEPTH) {
       this.#report(
-        'XmlError',
+        'NestingTooDeep',
         `The file nests its elements deeper than ${String(MAX_XML_DEPTH)} levels.`,
       );
       throw new StopParsing();

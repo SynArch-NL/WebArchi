@@ -209,9 +209,9 @@ describe('POST /api/models/:modelId/import', { timeout: 60_000 }, () => {
     expect(deep.statusCode).toBe(400);
     expect(deep.json()).toMatchObject({
       code: 'InvalidFile',
-      issues: [
-        { code: 'XmlError', message: 'The file nests its elements deeper than 256 levels.' },
-      ],
+      // The limit is WebArchi's own, so the answer does not say that Archi cannot open the file.
+      message: 'The file nests its elements deeper than 256 levels.',
+      issues: [{ code: 'NestingTooDeep' }],
     });
 
     const text = await importInto('m3', new TextEncoder().encode('x'), '', 'text/plain');

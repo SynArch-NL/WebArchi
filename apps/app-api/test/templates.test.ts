@@ -246,9 +246,17 @@ describe('template files', () => {
     expect(refused.statusCode).toBe(400);
     expect(refused.json()).toMatchObject({
       code: 'InvalidFile',
-      issues: [
-        { code: 'XmlError', message: 'The file nests its elements deeper than 256 levels.' },
-      ],
+      // The limit is WebArchi's own, so the answer does not say that Archi cannot open the file.
+      message: 'The file nests its elements deeper than 256 levels.',
+      issues: [{ code: 'NestingTooDeep' }],
+    });
+    // The same file opened as a model, which the import of a model takes too.
+    const asModel = await postFile('/api/models/import', deep);
+    expect(asModel.statusCode).toBe(400);
+    expect(asModel.json()).toMatchObject({
+      code: 'InvalidFile',
+      message: 'The file nests its elements deeper than 256 levels.',
+      issues: [{ code: 'NestingTooDeep' }],
     });
   });
 });

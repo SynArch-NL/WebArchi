@@ -1,3 +1,4 @@
+import { nestedFoldersXml } from '@webarchi/core/testing';
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
@@ -89,9 +90,7 @@ describe('loadArchimateFile (EditorModelManager.loadModel)', () => {
 
   it('rejects an archive whose model nests deeper than the limit, small as the archive is', () => {
     // The file of issue #290: a hundred thousand nested folders are some kilobytes as an archive.
-    const levels = 100_000;
-    const xml = `<archimate:model ${NAMESPACES} name="Deep" id="m1" version="5.0.0">${'<folder name="f" id="f" type="other">'.repeat(levels)}${'</folder>'.repeat(levels)}</archimate:model>`;
-    const archive = zipSync({ 'model.xml': strToU8(xml) }, { level: 9 });
+    const archive = zipSync({ 'model.xml': strToU8(nestedFoldersXml(100_000)) }, { level: 9 });
     expect(archive.length).toBeLessThan(20_000);
     let failure: unknown;
     try {
@@ -100,9 +99,18 @@ describe('loadArchimateFile (EditorModelManager.loadModel)', () => {
       failure = error;
     }
     expect(failure).toBeInstanceOf(ArchimateParseError);
-    expect((failure as ArchimateParseError).issues.map((issue) => issue.code)).toEqual([
-      'XmlError',
-    ]);
+    const refused = failure as ArchimateParseError;
+    expect(refused.issues.map((issue) => issue.code)).toEqual(['NestingTooDeep']);
+    // The one refusal that is WebArchi's own; a file that Archi refuses too is not.
+    expect(refused.ownLimit).toBe(true);
+    expect(refused.message).toBe('The file nests its elements deeper than 256 levels.');
+    let other: unknown;
+    try {
+      loadArchimateFile(strToU8('<not a model/>'));
+    } catch (error: unknown) {
+      other = error;
+    }
+    expect((other as ArchimateParseError).ownLimit).toBe(false);
   }, 60_000);
 
   it('keeps the images and the archive flag of the file', () => {

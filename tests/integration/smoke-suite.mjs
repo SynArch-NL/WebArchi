@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
 import { ClientCertificate } from '../../packages/healthydata-client/src/index.ts';
 import { ARCHI_MODEL_VERSION, compareModels } from '../../packages/core/src/index.ts';
+import { nestedFoldersXml } from '../../packages/core/testing/index.ts';
 import { readTemplate } from '../../packages/exchange/src/index.ts';
 import {
   REFERENCE_FILES,
@@ -912,20 +913,18 @@ await step(
   async () => {
     // The file of issue #290: a hundred thousand nested folders, which kept the app-api busy for
     // most of a minute before the readers' limit (`MAX_XML_DEPTH`).
-    const levels = 100_000;
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="Deep" id="m" version="5.0.0">${'<folder name="f" id="f" type="other">'.repeat(levels)}${'</folder>'.repeat(levels)}</archimate:model>`;
+    const file = new TextEncoder().encode(nestedFoldersXml(100_000));
     const started = Date.now();
-    const { response, json } = await importModel(new TextEncoder().encode(xml), 'Deep.archimate');
+    const { response, json } = await importModel(file, 'Deep.archimate');
     const took = Date.now() - started;
     assert(response.status === 400, `import answered HTTP ${response.status}`);
     assert(json.code === 'InvalidFile', `import answered ${json.code}`);
     assert(
-      json.issues?.[0]?.code === 'XmlError' &&
-        /deeper than \d+ levels/.test(json.issues[0].message),
-      `import reported ${JSON.stringify(json.issues?.[0])}`,
+      json.issues?.[0]?.code === 'NestingTooDeep' && json.message === json.issues[0].message,
+      `import reported ${JSON.stringify({ message: json.message, issue: json.issues?.[0] })}`,
     );
     assert(took < 5000, `the refusal took ${took} ms`);
-    return `${json.issues[0].message} (${took} ms)`;
+    return `${json.message} (${took} ms)`;
   },
 );
 

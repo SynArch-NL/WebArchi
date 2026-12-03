@@ -20,7 +20,7 @@ import {
   type ArchimateModel,
 } from '@webarchi/core';
 import { PROVENANCE, modelIri, templateToTriples, triplesToModel } from '@webarchi/model-rdf';
-import { nestedFoldersModel } from '@webarchi/core/testing';
+import { nestedFoldersModel, nestedFoldersXml } from '@webarchi/core/testing';
 import { strToU8, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -210,23 +210,26 @@ describe('refused imports', () => {
 
   it('refuses a model file that nests deeper than the readers take, also as a small archive (#290)', async () => {
     const before = healthyData.stored().length;
-    const refusal = { statusCode: 400, code: 'InvalidFile' };
-    const tooDeep = [
-      { code: 'XmlError', message: 'The file nests its elements deeper than 256 levels.' },
-    ];
+    // The limit is WebArchi's own, so the answer does not say that Archi cannot open the file.
+    const message = 'The file nests its elements deeper than 256 levels.';
+    const refusal = {
+      statusCode: 400,
+      code: 'InvalidFile',
+      message,
+      issues: [{ code: 'NestingTooDeep', message }],
+    };
     // One level beyond the limit.
     const plain = await postFile(serializeArchimateXml(nestedFoldersModel(MAX_XML_DEPTH - 1)));
     expect(plain.statusCode).toBe(400);
-    expect(errorOf(plain)).toMatchObject({ ...refusal, issues: tooDeep });
+    expect(errorOf(plain)).toMatchObject(refusal);
     // The file of the issue: a hundred thousand nested folders, some kilobytes as an archive,
     // which kept the app-api busy for most of a minute and then answered 500.
-    const levels = 100_000;
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="Deep" id="m" version="5.0.0">${'<folder name="f" id="f" type="other">'.repeat(levels)}${'</folder>'.repeat(levels)}</archimate:model>`;
+    const archive = zipSync({ 'model.xml': strToU8(nestedFoldersXml(100_000)) }, { level: 9 });
     const started = performance.now();
-    const archived = await postFile(zipSync({ 'model.xml': strToU8(xml) }, { level: 9 }));
+    const archived = await postFile(archive);
     expect(performance.now() - started).toBeLessThan(2000);
     expect(archived.statusCode).toBe(400);
-    expect(errorOf(archived)).toMatchObject({ ...refusal, issues: tooDeep });
+    expect(errorOf(archived)).toMatchObject(refusal);
     expect(healthyData.stored()).toHaveLength(before);
   }, 60_000);
 

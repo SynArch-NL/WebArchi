@@ -323,8 +323,9 @@ describe('parseExchangeXml', () => {
     );
     expect((failure as XmlReadError).line).toBe(1);
     // Without the limit the cost grows with the square of the depth.
+    const deep = nested(100_000);
     const started = performance.now();
-    expect(() => parseExchangeXml(nested(100_000))).toThrow('deeper than 256 levels');
+    expect(() => parseExchangeXml(deep)).toThrow('deeper than 256 levels');
     expect(performance.now() - started).toBeLessThan(2000);
   }, 60_000);
 
