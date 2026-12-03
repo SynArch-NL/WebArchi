@@ -6,8 +6,9 @@
 // read and discard the rest. A public route still reads and validates its body; a signed-in
 // request behaves as before, with the authentication's HealthyData calls in its Server-Timing and
 // its user as the actor, a session that ends while its body arrives still stops it, and one that
-// nothing changed meanwhile looks its user up once; and the CORS hook still answers a preflight
-// before the authentication. Over HealthyData in memory.
+// nothing changed meanwhile looks its user up once; within the time limit of a write of users and
+// grants that failed (#256), a request with a body reads its user once the body has come; and the
+// CORS hook still answers a preflight before the authentication. Over HealthyData in memory.
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { Agent, request as httpRequest } from 'node:http';
@@ -18,11 +19,12 @@ import { Readable } from 'node:stream';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
 import type { InjectOptions, LightMyRequestResponse } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest';
 
+import { UNKNOWN_OUTCOME_HOLD_MS } from '../src/access/access-data.ts';
 import { USER_CACHE_SECONDS } from '../src/access/authentication.ts';
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
-import { SESSION_IDLE_SECONDS } from '../src/access/session-token.ts';
+import type { AccessStore } from '../src/access/store.ts';
 import { codeFor } from './mail-codes.ts';
 import {
   IMPORT_MAX_BYTES,
@@ -582,6 +584,28 @@ async function versionAfterSignIn(): Promise<string> {
   return read.json<{ version: string }>().version;
 }
 
+/** When the admin's token expires, in seconds. */
+async function adminTokenExpiry(): Promise<number> {
+  const session = await appOf().app.inject({
+    url: '/api/session',
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+  return Date.parse(session.json<{ expiresAt: string }>().expiresAt) / 1000;
+}
+
+/**
+ * Removes the admin, the last owner of m1, from it: the write fails in the queue of writes of
+ * users and grants, after which no user is kept for the write's time limit (#256).
+ */
+async function failLastOwnerRemoval(): Promise<void> {
+  const refused = await appOf().app.inject({
+    method: 'DELETE',
+    url: `/api/models/m1/access/${adminId}`,
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+  expect(refused.json()).toMatchObject({ code: 'LastOwner' });
+}
+
 describe('a session that ends while the body of its request arrives', () => {
   it('stops the request, as when the authentication ran after the body alone', async () => {
     const { app } = appOf();
@@ -614,8 +638,11 @@ describe('a session that ends while the body of its request arrives', () => {
     } finally {
       lookups.mockRestore();
     }
+    // A token with 10 s left whose user was just read, and is kept for 30 s: while the body
+    // arrives, the token expires before the cache would read the user again.
+    clock = (await adminTokenExpiry()) - 10;
     const { response, version } = await renameWhileBodyArrives(() => {
-      clock += SESSION_IDLE_SECONDS;
+      clock += 15;
       return Promise.resolve();
     });
     expect(response.statusCode).toBe(401);
@@ -625,21 +652,31 @@ describe('a session that ends while the body of its request arrives', () => {
     });
     expect(await versionAfterSignIn()).toBe(version);
   });
+
+  it('reads the user again when a write of users and grants fails while the body arrives', async () => {
+    // Past the time limit of any write that failed earlier, the user read at the headers is the one
+    // the cache keeps.
+    clock += UNKNOWN_OUTCOME_HOLD_MS / 1000 + 2;
+    let lookups: MockInstance<AccessStore['userById']> | undefined;
+    try {
+      const { response } = await renameWhileBodyArrives(async () => {
+        await failLastOwnerRemoval();
+        lookups = vi.spyOn(appOf().access.store, 'userById');
+      });
+      expect(response.statusCode).toBe(200);
+      expect(lookups?.mock.calls).toEqual([[adminId]]);
+    } finally {
+      lookups?.mockRestore();
+    }
+  });
 });
 
-describe('a signed-in request with a body, when nothing changed while its body came', () => {
-  it('looks its user up once, also while no user is kept after a write that failed', async () => {
+describe('a signed-in request with a body, while a write that failed may still be committed', () => {
+  it('looks its user up once, once its body has come', async () => {
     const { app, access } = appOf();
     const authorization = `Bearer ${adminToken}`;
-    // The admin is the model's last owner: the removal fails in the queue of writes of users and
-    // grants, after which no user is kept for the write's time limit (#256), so that every
-    // request looks its user up.
-    const refused = await app.inject({
-      method: 'DELETE',
-      url: `/api/models/m1/access/${adminId}`,
-      headers: { authorization },
-    });
-    expect(refused.json()).toMatchObject({ code: 'LastOwner' });
+    // No user is kept now, so that every request looks its user up.
+    await failLastOwnerRemoval();
     const version = (await app.inject({ url: '/api/models/m1', headers: { authorization } })).json<{
       version: string;
     }>().version;
@@ -656,5 +693,24 @@ describe('a signed-in request with a body, when nothing changed while its body c
     } finally {
       lookups.mockRestore();
     }
+  });
+
+  it('reads its user once its body has come, so that a write committed meanwhile stops it', async () => {
+    const { access } = appOf();
+    await failLastOwnerRemoval();
+    // A request without a session is still refused before its body.
+    const anonymous = await send('POST', '/api/models/m1/operations', BAD_BODIES.malformed);
+    expect(anonymous.statusCode).toBe(401);
+    // HealthyData commits a write that ends the admin's sessions while the body arrives, as it may
+    // commit the write that failed: the authentication does not hear of it.
+    const { response, version } = await renameWhileBodyArrives(async () => {
+      await access.store.endSessions(adminId, SYSTEM_ACTOR);
+    });
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toMatchObject({
+      code: 'Unauthenticated',
+      message: 'The session has ended',
+    });
+    expect(await versionAfterSignIn()).toBe(version);
   });
 });

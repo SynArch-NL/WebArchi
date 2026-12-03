@@ -4,9 +4,9 @@ import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { modelIri } from '@webarchi/model-rdf';
-import Fastify, { type FastifyError, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyError } from 'fastify';
 
-import type { Authentication } from './access/authentication.ts';
+import { announcesBody, type Authentication } from './access/authentication.ts';
 import { withActorHolder } from './access/actor-context.ts';
 import type { Authorization } from './access/authorization.ts';
 import type { GrantStore } from './access/grants.ts';
@@ -77,17 +77,6 @@ export interface AppDependencies {
   };
 }
 
-/**
- * Whether a request comes with a body, which Fastify reads after the `onRequest` hooks: a
- * `content-length` above 0 or a `transfer-encoding` (chunked).
- */
-function announcesBody(request: FastifyRequest): boolean {
-  const length = request.headers['content-length'];
-  return (
-    request.headers['transfer-encoding'] !== undefined || (length !== undefined && length !== '0')
-  );
-}
-
 /** Codes of Fastify's own errors, in the words of the app-api. */
 const FASTIFY_ERROR_CODES: Readonly<Record<string, string>> = {
   FST_ERR_CTP_BODY_TOO_LARGE: 'RequestBodyTooLarge',
@@ -156,9 +145,13 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     // public before anything of its body is read, parsed, or validated, whatever its size or media
     // type, and so are the authentication's other refusals (403 for a cookie mutation from another
     // origin and for a required password change). A request for which no route exists is not
-    // public either. It runs after the hook above, inside the request's call log and actor
-    // holder, which it fills in, and after the CORS hook, which answers a preflight itself and
-    // gives a refusal its headers.
+    // public either. Only within the time limit of a write of users and grants that failed (#256)
+    // is the user of a request with a body read once the body has come, by `confirm` below, as
+    // HealthyData may still commit that write while the body arrives: its token is checked here,
+    // and a session whose user no longer holds is refused after the body. It runs after the hook
+    // above, inside the request's call log and actor holder, which it
+    // fills in, and after the CORS hook, which answers a preflight itself and gives a refusal its
+    // headers.
     app.addHook('onRequest', async (request, reply) => {
       await authentication.authenticate(request, reply);
     });
@@ -177,12 +170,13 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     // caller without the right is refused before the schema looks at the request, so the 401/403
     // matrix of the smoke suite can call every route without a body. Such a caller's body is read
     // and parsed first, within the route's limit; a malformed one answers 400. A body may take a
-    // while to arrive, so the session is confirmed first: when its token has expired, the user read
-    // at the headers is older than the cache keeps one, or the authentication has forgotten a user
-    // (after a change such as signing out everywhere or a disabled user) or seen a write of users
-    // and grants fail meanwhile, the request is authenticated again, so that a session that ended
-    // still stops it, as when the authentication ran here alone. Otherwise no user is looked up a
-    // second time.
+    // while to arrive, so the session is confirmed first. A request whose user the authentication
+    // left for after the body is authenticated now. Any other is authenticated again when its token
+    // has expired, the user read at the headers is older than the cache keeps one, or the
+    // authentication has forgotten a user (after a change such as signing out everywhere or a
+    // disabled user) or seen a write of users and grants fail meanwhile, so that a session that
+    // ended still stops it, as when the authentication ran here alone. Otherwise no user is looked
+    // up a second time.
     app.addHook('preValidation', async (request, reply) => {
       await authentication.confirm(request, reply);
       if (!reply.sent) {

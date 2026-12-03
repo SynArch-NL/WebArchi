@@ -71,7 +71,12 @@ interface CachedUser {
 }
 
 export interface Authentication {
-  /** Reads and verifies the request's token, sets the user and the actor; answers 401 or 403. */
+  /**
+   * Reads and verifies the request's token, sets the user and the actor; answers 401 or 403. It
+   * runs at the headers (#298). While a write of users and grants that failed may still be
+   * committed (#256), a request that comes with a body has only its token checked here, and its
+   * user is read by `confirm` once the body has come.
+   */
   authenticate(request: FastifyRequest, reply: FastifyReply): Promise<void>;
   /** Hands a reissued token to the client when its token is due, on the routes that reissue. */
   reissue(request: FastifyRequest, reply: FastifyReply): void;
@@ -89,13 +94,25 @@ export interface Authentication {
    */
   holds(session: Session): Promise<boolean>;
   /**
-   * Authenticates a request again, once its body has come, when something may have changed since
-   * `authenticate` saw it at the headers (#298): its token has expired, the user it read is older
-   * than the cache keeps one, a user was forgotten, or a write of users and grants failed.
-   * Otherwise it does nothing and looks no user up: what `authenticate` would read now is what it
-   * read then.
+   * Authenticates a request once its body has come (#298): in full when `authenticate` left its
+   * user for after the body, and again when something may have changed since `authenticate` read
+   * the user at the headers: its token has expired, the user it read is older than the cache keeps
+   * one, a user was forgotten, or a write of users and grants failed. Otherwise it does nothing and
+   * looks no user up: what `authenticate` would read now is what it read then, as the user it read
+   * is the one the cache still keeps, or one that a request without a body read just before.
    */
   confirm(request: FastifyRequest, reply: FastifyReply): Promise<void>;
+}
+
+/**
+ * Whether a request comes with a body, which Fastify reads after the `onRequest` hooks: a
+ * `content-length` above 0 or a `transfer-encoding` (chunked).
+ */
+export function announcesBody(request: FastifyRequest): boolean {
+  const length = request.headers['content-length'];
+  return (
+    request.headers['transfer-encoding'] !== undefined || (length !== undefined && length !== '0')
+  );
 }
 
 /** The routes a user with a required password change may still call. */
@@ -124,7 +141,18 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
    * user it read is kept (`confirm`).
    */
   let changes = 0;
-  const seen = new WeakMap<FastifyRequest, { readonly changes: number; readonly until: number }>();
+  /**
+   * Per request authenticated at its headers: the counter as it was before its user was read and
+   * until when that user is kept, or `afterBody` when its user is to be read once its body has
+   * come. Within the time limit of a write that failed, no user is kept, as HealthyData may still
+   * commit the write at any moment without the instance hearing of it; a user read at the headers
+   * would then miss a commit while the body arrives, so such a request reads its user after the
+   * body, as every request did before #298, and once.
+   */
+  const seen = new WeakMap<
+    FastifyRequest,
+    { readonly changes: number; readonly until: number } | 'afterBody'
+  >();
   options.writes.onFailedWrite((holdMs) => {
     changes += 1;
     cache.clear();
@@ -205,91 +233,104 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
       .send(errorBody(request, 401, message, 'Unauthenticated'));
   }
 
-  const authentication: Authentication = {
-    async authenticate(request, reply) {
-      request.session = undefined;
-      const found = tokenOf(request);
-      if (found === undefined) {
-        if (!isPublic(request)) {
-          await reply
-            .code(401)
-            .header('www-authenticate', 'Bearer')
-            .send(errorBody(request, 401, 'Sign in first', 'Unauthenticated'));
-        }
+  /**
+   * The authentication of a request, at its headers or (`atHeaders` false) once its body has come.
+   */
+  async function check(request: FastifyRequest, reply: FastifyReply, atHeaders: boolean) {
+    request.session = undefined;
+    const found = tokenOf(request);
+    if (found === undefined) {
+      if (!isPublic(request)) {
+        await reply
+          .code(401)
+          .header('www-authenticate', 'Bearer')
+          .send(errorBody(request, 401, 'Sign in first', 'Unauthenticated'));
+      }
+      return;
+    }
+    // A public route (the login, the health route, the OpenAPI document) takes a token it cannot
+    // use for no token: a stale cookie must not keep a user from signing in again, and a route
+    // that needs no session refuses nobody for one that ended; the next route that needs the
+    // session clears the cookie.
+    const stale = isPublic(request);
+    const verified = verifyToken(options.keys, found.token, now());
+    if ('problem' in verified) {
+      if (stale) {
         return;
       }
-      // A public route (the login, the health route, the OpenAPI document) takes a token it cannot
-      // use for no token: a stale cookie must not keep a user from signing in again, and a route
-      // that needs no session refuses nobody for one that ended; the next route that needs the
-      // session clears the cookie.
-      const stale = isPublic(request);
-      const verified = verifyToken(options.keys, found.token, now());
-      if ('problem' in verified) {
-        if (stale) {
-          return;
-        }
-        await unauthenticated(
-          request,
-          reply,
-          verified.problem === 'Expired'
-            ? 'The session has expired'
-            : 'The session token is not valid',
-        );
-        return;
-      }
-      const changesBefore = changes;
-      const { user, mustChangePassword, hasPassword, until } = await cachedUser(
-        verified.claims.userId,
+      await unauthenticated(
+        request,
+        reply,
+        verified.problem === 'Expired'
+          ? 'The session has expired'
+          : 'The session token is not valid',
       );
-      if (
-        user === undefined ||
-        user.deletedAt !== undefined ||
-        !user.enabled ||
-        user.credentialVersion !== verified.claims.credentialVersion
-      ) {
-        if (!stale) {
-          await unauthenticated(request, reply, 'The session has ended');
-        }
-        return;
+      return;
+    }
+    // While a write that failed may still be committed, the user of a request with a body is read
+    // once its body has come (`seen`); its token is checked now.
+    if (atHeaders && now() < heldUntil && announcesBody(request)) {
+      seen.set(request, 'afterBody');
+      return;
+    }
+    const changesBefore = changes;
+    const { user, mustChangePassword, hasPassword, until } = await cachedUser(
+      verified.claims.userId,
+    );
+    if (
+      user === undefined ||
+      user.deletedAt !== undefined ||
+      !user.enabled ||
+      user.credentialVersion !== verified.claims.credentialVersion
+    ) {
+      if (!stale) {
+        await unauthenticated(request, reply, 'The session has ended');
       }
-      // A cookie rides along with every same-site request, another port of this host included,
-      // so a mutation with it must come from the web's own origin (ADR-0016).
-      if (found.carrier === 'cookie' && !['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
-        const origin = request.headers.origin;
-        const own = `${request.protocol}://${request.host}`;
-        const sameOrigin =
-          origin === own ||
-          (origin === undefined && request.headers['sec-fetch-site'] === 'same-origin');
-        if (!sameOrigin) {
-          await reply
-            .code(403)
-            .send(
-              errorBody(
-                request,
-                403,
-                `A request with the session cookie must come from ${own}`,
-                'CrossOrigin',
-              ),
-            );
-          return;
-        }
-      }
-      request.session = {
-        user,
-        mustChangePassword,
-        hasPassword,
-        claims: verified.claims,
-        carrier: found.carrier,
-      };
-      seen.set(request, { changes: changesBefore, until });
-      setActor(user.iri);
-      if (mustChangePassword && !allowedWithPasswordChange(request.method, request.url)) {
+      return;
+    }
+    // A cookie rides along with every same-site request, another port of this host included,
+    // so a mutation with it must come from the web's own origin (ADR-0016).
+    if (found.carrier === 'cookie' && !['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
+      const origin = request.headers.origin;
+      const own = `${request.protocol}://${request.host}`;
+      const sameOrigin =
+        origin === own ||
+        (origin === undefined && request.headers['sec-fetch-site'] === 'same-origin');
+      if (!sameOrigin) {
         await reply
           .code(403)
           .send(
-            errorBody(request, 403, 'The password must be changed first', 'PasswordChangeRequired'),
+            errorBody(
+              request,
+              403,
+              `A request with the session cookie must come from ${own}`,
+              'CrossOrigin',
+            ),
           );
+        return;
       }
+    }
+    request.session = {
+      user,
+      mustChangePassword,
+      hasPassword,
+      claims: verified.claims,
+      carrier: found.carrier,
+    };
+    seen.set(request, { changes: changesBefore, until });
+    setActor(user.iri);
+    if (mustChangePassword && !allowedWithPasswordChange(request.method, request.url)) {
+      await reply
+        .code(403)
+        .send(
+          errorBody(request, 403, 'The password must be changed first', 'PasswordChangeRequired'),
+        );
+    }
+  }
+
+  return {
+    authenticate(request, reply) {
+      return check(request, reply, true);
     },
 
     reissue(request, reply) {
@@ -341,8 +382,12 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     },
 
     async confirm(request, reply) {
-      const session = request.session;
       const noted = seen.get(request);
+      if (noted === 'afterBody') {
+        await check(request, reply, false);
+        return;
+      }
+      const session = request.session;
       const at = now();
       if (
         session === undefined ||
@@ -350,8 +395,7 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
       ) {
         return;
       }
-      await authentication.authenticate(request, reply);
+      await check(request, reply, false);
     },
   };
-  return authentication;
 }
