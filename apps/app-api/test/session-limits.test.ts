@@ -7,11 +7,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { hashPassword } from '../src/access/password.ts';
+import { issueToken } from '../src/access/session-token.ts';
 import {
   CODE_REQUESTS_PER_ADDRESS,
+  CODE_REQUESTS_PER_ADDRESS_PER_DAY,
   CODE_REQUESTS_PER_CLIENT,
+  CODE_REQUEST_WINDOW_SECONDS,
   LOGIN_FAILURES_PER_EMAIL,
   LOGIN_RETRY_AFTER_SECONDS,
+  LOGIN_WINDOW_SECONDS,
 } from '../src/access/rate-limit.ts';
 import { codeFor, latestCode } from './mail-codes.ts';
 import { SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
@@ -78,6 +82,17 @@ const requestCode = (email: string) =>
   appOf().app.inject({ method: 'POST', url: '/api/session/code', payload: { email } });
 
 const mailsTo = (email: string) => appOf().access.mailer.sent.filter((mail) => mail.to === email);
+
+/** Waits until the address has had the number of mails (a code request mails after its answer). */
+async function mailsCome(email: string, count: number): Promise<void> {
+  const started = Date.now();
+  while (mailsTo(email).length < count) {
+    if (Date.now() - started > 5000) {
+      throw new Error(`${String(mailsTo(email).length)} of ${String(count)} mails came`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
 
 beforeAll(async () => {
   built = await operationsApp([], {
@@ -161,7 +176,30 @@ describe('a wrong current password at the password change (#297)', () => {
     // The user signs in again with the password once the address is no longer refused.
     expect((await login(addr('guessed'), PASSWORD)).statusCode).toBe(429);
     clock += LOGIN_RETRY_AFTER_SECONDS + 1;
-    expect((await login(addr('guessed'), PASSWORD)).statusCode).toBe(200);
+    const again = await bearerToken('guessed');
+    // The count began anew: a typo in the new session is one wrong password, not a sixth (the
+    // review of pull request #341).
+    const typo = await change(again, WRONG);
+    expect(typo.json()).toMatchObject({ code: 'InvalidCredentials' });
+    expect((await sessionOf(again)).statusCode).toBe(200);
+  }, 60_000);
+
+  it('count in a window of fifteen minutes (the review of pull request #341)', async () => {
+    await userOf('window-in');
+    await userOf('window-out');
+    const inside = await bearerToken('window-in');
+    const outside = await bearerToken('window-out');
+    const start = clock;
+    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL - 1; attempt++) {
+      expect((await change(inside, WRONG)).json()).toMatchObject({ code: 'InvalidCredentials' });
+      expect((await change(outside, WRONG)).json()).toMatchObject({ code: 'InvalidCredentials' });
+    }
+    clock = start + LOGIN_WINDOW_SECONDS - 1;
+    expect((await change(inside, WRONG)).json()).toMatchObject({ code: 'Unauthenticated' });
+    // The four failures of the other user are fifteen minutes old: they no longer count.
+    clock = start + LOGIN_WINDOW_SECONDS;
+    expect((await change(outside, WRONG)).json()).toMatchObject({ code: 'InvalidCredentials' });
+    expect((await sessionOf(outside)).statusCode).toBe(200);
   }, 60_000);
 
   it('clears the cookie of a session that ends so', async () => {
@@ -213,6 +251,55 @@ describe('a wrong current password at the password change (#297)', () => {
     expect(codes.filter((code) => code === 'Unauthenticated')).toHaveLength(1);
   }, 60_000);
 
+  it("counts the user's changes under way, also after a failure at the sign-in emptied the address's count (the review of pull request #341)", async () => {
+    await userOf('emptied');
+    const token = await bearerToken('emptied');
+    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL - 1; attempt++) {
+      expect((await change(token, WRONG)).json()).toMatchObject({ code: 'InvalidCredentials' });
+    }
+    // The fifth failure of the address, at the sign-in, refuses it for the minute and empties its
+    // count; the user's count still holds four.
+    expect((await login(addr('emptied'), WRONG)).statusCode).toBe(401);
+    clock += LOGIN_RETRY_AFTER_SECONDS + 1;
+    const attempts = await Promise.all(
+      Array.from({ length: LOGIN_FAILURES_PER_EMAIL }, () => change(token, WRONG)),
+    );
+    const codes = attempts.map((response) => response.json<{ code: string }>().code);
+    // One more is verified, the fifth, which ends the sessions; the others wait.
+    expect(codes.filter((code) => code === 'Unauthenticated')).toHaveLength(1);
+    expect(codes.filter((code) => code === 'TooManyAttempts')).toHaveLength(
+      LOGIN_FAILURES_PER_EMAIL - 1,
+    );
+    expect(codes.filter((code) => code === 'InvalidCredentials')).toHaveLength(0);
+  }, 60_000);
+
+  it('ends the attempt when the stored hash cannot be checked, at the change and at the sign-in (the review of pull request #341)', async () => {
+    // A stored hash that scrypt refuses (N = 3 is no power of two): only corrupt data holds one.
+    const user = await appOf().access.store.createUser(
+      {
+        email: addr('corrupt'),
+        displayName: 'corrupt',
+        level: 'user',
+        emailVerified: true,
+        passwordHash: 'scrypt$3$8$1$c2FsdA$a2V5',
+        mustChangePassword: false,
+      },
+      SYSTEM_ACTOR,
+    );
+    const { token } = issueToken(
+      appOf().access.keys,
+      { userId: user.id, credentialVersion: user.credentialVersion, byCode: false },
+      clock,
+    );
+    // Each fails alike; none is left counted as under way, which would refuse the sixth with 429.
+    for (let attempt = 0; attempt <= LOGIN_FAILURES_PER_EMAIL; attempt++) {
+      expect((await change(token, WRONG)).statusCode).toBe(500);
+    }
+    for (let attempt = 0; attempt <= LOGIN_FAILURES_PER_EMAIL; attempt++) {
+      expect((await login(addr('corrupt'), WRONG)).statusCode).toBe(500);
+    }
+  }, 60_000);
+
   it('is no failure when it is the right one: a success clears the count', async () => {
     await userOf('typo');
     const token = await bearerToken('typo');
@@ -231,7 +318,7 @@ describe('a wrong current password at the password change (#297)', () => {
 });
 
 describe('the code that a password sign-in mails to verify an address (#297)', () => {
-  it('takes the per-address limits of a code request, answers 429 beyond them, and leaves the code mailed before valid', async () => {
+  it('takes the per-address limits of a code request; beyond them it mails nothing and still leads to the code mailed before', async () => {
     await userOf('unverified', false);
     for (let attempt = 0; attempt < CODE_REQUESTS_PER_ADDRESS; attempt++) {
       const asked = await login(addr('unverified'), PASSWORD);
@@ -240,10 +327,13 @@ describe('the code that a password sign-in mails to verify an address (#297)', (
     }
     expect(mailsTo(addr('unverified'))).toHaveLength(CODE_REQUESTS_PER_ADDRESS);
     const code = await codeFor(appOf().access.mailer, addr('unverified'));
-    const refused = await login(addr('unverified'), PASSWORD);
-    expect(refused.statusCode).toBe(429);
-    expect(refused.json()).toMatchObject({ code: 'TooManyAttempts' });
-    expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
+    // The answer that leads the web to the code step, as before; no mail (the review of pull
+    // request #341: a 429 left the web no way to enter the code).
+    const beyond = await login(addr('unverified'), PASSWORD);
+    expect(beyond.statusCode).toBe(403);
+    const answer = beyond.json<{ code: string; message: string }>();
+    expect(answer.code).toBe('EmailNotVerified');
+    expect(answer.message).toMatch(/no new code is mailed/);
     expect(mailsTo(addr('unverified'))).toHaveLength(CODE_REQUESTS_PER_ADDRESS);
     // No new code voided the last one: it signs in and verifies the address.
     const verified = await appOf().app.inject({
@@ -255,15 +345,38 @@ describe('the code that a password sign-in mails to verify an address (#297)', (
     expect(verified.json()).toMatchObject({ user: { emailVerified: true } });
   }, 60_000);
 
-  it('shares the count of the address with the code requests', async () => {
+  it("is not refused by a stranger's code requests for the address, which have a count of their own (the review of pull request #341)", async () => {
     await userOf('asked', false);
-    for (let attempt = 0; attempt < CODE_REQUESTS_PER_ADDRESS; attempt++) {
+    // Ten requests in about three quarters of an hour spend the address's requests for the day.
+    for (let request = 0; request < CODE_REQUESTS_PER_ADDRESS_PER_DAY; request++) {
+      if (request > 0 && request % CODE_REQUESTS_PER_ADDRESS === 0) {
+        clock += CODE_REQUEST_WINDOW_SECONDS + 1;
+      }
       expect((await requestCode(addr('asked'))).statusCode).toBe(202);
     }
-    await codeFor(appOf().access.mailer, addr('asked'));
-    const refused = await login(addr('asked'), PASSWORD);
-    expect(refused.statusCode).toBe(429);
-    expect(refused.json()).toMatchObject({ code: 'TooManyAttempts' });
+    await mailsCome(addr('asked'), CODE_REQUESTS_PER_ADDRESS_PER_DAY);
+    clock += 3 * 60 * 60;
+    expect((await requestCode(addr('asked'))).statusCode).toBe(429);
+    // The user's sign-in with the password still mails a code, which verifies the address.
+    const asked = await login(addr('asked'), PASSWORD);
+    expect(asked.statusCode).toBe(403);
+    expect(asked.json()).toMatchObject({ code: 'EmailNotVerified' });
+    expect(mailsTo(addr('asked'))).toHaveLength(CODE_REQUESTS_PER_ADDRESS_PER_DAY + 1);
+    const verified = await appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/code/verify',
+      payload: { email: addr('asked'), code: latestCode(appOf().access.mailer, addr('asked')) },
+    });
+    expect(verified.statusCode).toBe(200);
+  }, 60_000);
+
+  it("leaves the code requests of the address alone: the user's own request after three of these mails goes (the review of pull request #341)", async () => {
+    await userOf('resend', false);
+    for (let attempt = 0; attempt < CODE_REQUESTS_PER_ADDRESS; attempt++) {
+      expect((await login(addr('resend'), PASSWORD)).statusCode).toBe(403);
+    }
+    expect((await requestCode(addr('resend'))).statusCode).toBe(202);
+    await mailsCome(addr('resend'), CODE_REQUESTS_PER_ADDRESS + 1);
   }, 60_000);
 
   it("is not refused by the client's limit of code requests, which the proven password needs not", async () => {

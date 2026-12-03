@@ -136,35 +136,83 @@ export function createLoginLimiter(): LoginLimiter {
 /**
  * A count of failures per key in a window, apart from the login limiter (#297): the wrong current
  * passwords of a user at the password change, the one that reaches the limit ending every session
- * of the user. Counted in memory, per instance, as the limits above.
+ * of the user. The attempts under way count towards the limit until they end, as the login
+ * limiter's do, so that parallel attempts never take a key beyond it, whatever the login limiter
+ * allows after its own count was emptied. Counted in memory, per instance, as the limits above.
  */
 export interface FailureCount {
-  /** Records a failure: whether the key's failures in the window have reached the limit. */
+  /**
+   * Begins an attempt: 0 when it may go ahead, counted as under way until `failed`, `succeeded`,
+   * or `release` ends it; else the seconds to wait, while the key's failures in the window and its
+   * attempts under way reach the limit (until the oldest failure leaves the window, when the
+   * failures alone reach it).
+   */
+  begin(key: string, nowSeconds: number): number;
+  /** Records a failed attempt, which ends it: whether the key's failures in the window have reached the limit. */
   failed(key: string, nowSeconds: number): boolean;
-  /** Forgets the key's failures: after a success, or once the limit has done its work. */
+  /** Ends a successful attempt and forgets the key's failures. */
+  succeeded(key: string): void;
+  /** Ends an attempt that was neither a failure nor a success (the check could not be made). */
+  release(key: string): void;
+  /** Forgets the key's failures, once the limit has done its work. */
   clear(key: string): void;
 }
 
 export function createFailureCount(limit: number, windowSeconds: number): FailureCount {
-  const failures = new Map<string, number[]>();
-  return {
-    failed(key, nowSeconds) {
-      // Forget what no longer counts, so that the map does not grow with every key ever counted.
-      for (const [other, times] of failures) {
-        const kept = times.filter((at) => at > nowSeconds - windowSeconds);
-        if (kept.length === 0) {
-          failures.delete(other);
-        } else {
-          failures.set(other, kept);
-        }
+  const counts = new Map<string, { times: number[]; inFlight: number }>();
+
+  /** Forgets what no longer counts, so that the map does not grow with every key ever counted. */
+  function prune(nowSeconds: number): void {
+    for (const [key, count] of counts) {
+      count.times = count.times.filter((at) => at > nowSeconds - windowSeconds);
+      if (count.times.length === 0 && count.inFlight === 0) {
+        counts.delete(key);
       }
-      const times = [...(failures.get(key) ?? []), nowSeconds];
-      failures.set(key, times);
-      return times.length >= limit;
+    }
+  }
+
+  function end(key: string): void {
+    const count = counts.get(key);
+    if (count !== undefined && count.inFlight > 0) {
+      count.inFlight -= 1;
+    }
+  }
+
+  function clear(key: string): void {
+    const count = counts.get(key);
+    if (count !== undefined) {
+      count.times = [];
+    }
+  }
+
+  return {
+    begin(key, nowSeconds) {
+      prune(nowSeconds);
+      const count = counts.get(key) ?? { times: [], inFlight: 0 };
+      if (count.times.length >= limit) {
+        return Math.max(1, (count.times[0] ?? nowSeconds) + windowSeconds - nowSeconds);
+      }
+      if (count.times.length + count.inFlight >= limit) {
+        return LOGIN_IN_FLIGHT_RETRY_SECONDS;
+      }
+      count.inFlight += 1;
+      counts.set(key, count);
+      return 0;
     },
-    clear(key) {
-      failures.delete(key);
+    failed(key, nowSeconds) {
+      end(key);
+      prune(nowSeconds);
+      const count = counts.get(key) ?? { times: [], inFlight: 0 };
+      count.times.push(nowSeconds);
+      counts.set(key, count);
+      return count.times.length >= limit;
     },
+    succeeded(key) {
+      end(key);
+      clear(key);
+    },
+    release: end,
+    clear,
   };
 }
 
@@ -207,21 +255,36 @@ export function createRequestLimiter(limit: number, windowSeconds: number): Requ
   };
 }
 
-/** The limiters of the code requests, per client, per address, and per address and day. */
-export interface CodeRequestLimits {
-  readonly perClient: RequestLimiter;
+/** The limiters of the codes mailed to an address: per address, and per address and day. */
+export interface AddressCodeLimits {
   readonly perAddress: RequestLimiter;
   readonly perAddressPerDay: RequestLimiter;
 }
 
-export function createCodeRequestLimits(): CodeRequestLimits {
+/** The limiters of the code requests, per client, per address, and per address and day. */
+export interface CodeRequestLimits extends AddressCodeLimits {
+  readonly perClient: RequestLimiter;
+}
+
+/**
+ * The per-address limits of a code request in a count of their own: for the code that a password
+ * sign-in mails to verify an address (#297), so that a stranger's code requests, which spend the
+ * code requests' count, do not refuse the sign-in of whoever has the password.
+ */
+export function createAddressCodeLimits(): AddressCodeLimits {
   return {
-    perClient: createRequestLimiter(CODE_REQUESTS_PER_CLIENT, CODE_REQUEST_WINDOW_SECONDS),
     perAddress: createRequestLimiter(CODE_REQUESTS_PER_ADDRESS, CODE_REQUEST_WINDOW_SECONDS),
     perAddressPerDay: createRequestLimiter(
       CODE_REQUESTS_PER_ADDRESS_PER_DAY,
       CODE_REQUEST_DAY_SECONDS,
     ),
+  };
+}
+
+export function createCodeRequestLimits(): CodeRequestLimits {
+  return {
+    perClient: createRequestLimiter(CODE_REQUESTS_PER_CLIENT, CODE_REQUEST_WINDOW_SECONDS),
+    ...createAddressCodeLimits(),
   };
 }
 
@@ -240,14 +303,14 @@ export function takeCodeRequest(
 }
 
 /**
- * Takes the limits per address alone, for the code that a password sign-in mails to verify the
- * address (#297): 0 when it may go ahead, else the seconds to wait. Its client has proven the
- * address's password, within the limits of failed sign-ins, so the client's limit, which bounds
- * the addresses that one client may have mailed, is not taken; the address's are shared with
- * `takeCodeRequest`.
+ * Takes the limits per address alone: 0 when the code may go ahead, else the seconds to wait. For
+ * the code that a password sign-in mails to verify the address (#297), in the count of
+ * `createAddressCodeLimits`: its client has proven the address's password, within the limits of
+ * failed sign-ins, so the client's limit, which bounds the addresses that one client may have
+ * mailed, is not taken.
  */
 export function takeAddressCode(
-  limits: CodeRequestLimits,
+  limits: AddressCodeLimits,
   email: string,
   nowSeconds: number,
 ): number {

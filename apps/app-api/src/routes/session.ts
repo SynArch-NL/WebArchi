@@ -28,6 +28,7 @@ import { codeMail, type CodeStore } from '../access/codes.ts';
 import {
   LOGIN_FAILURES_PER_EMAIL,
   LOGIN_WINDOW_SECONDS,
+  createAddressCodeLimits,
   createFailureCount,
   takeAddressCode,
   takeCodeRequest,
@@ -228,8 +229,11 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
   // The wrong current passwords at the password change, per user apart from the login limiter
   // (#297; ADR-0017): five in fifteen minutes, the login limiter's numbers, end every session of
   // the user. Failures at the sign-in, which anyone may cause, end none, and one there in between
-  // does not reset this count.
+  // does not reset this count; the changes under way count towards it.
   const wrongCurrentPasswords = createFailureCount(LOGIN_FAILURES_PER_EMAIL, LOGIN_WINDOW_SECONDS);
+  // The codes that password sign-ins mail to verify an address: the per-address limits of a code
+  // request, counted apart from the code requests (#297; ADR-0017).
+  const verificationMails = createAddressCodeLimits();
   const localLoginOff = (request: FastifyRequest, reply: FastifyReply) =>
     reply
       .code(403)
@@ -302,8 +306,10 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           'refuse the address for a minute (429). With the right password and an address that ' +
           'is not verified yet, a code is mailed to it and the answer is 403 EmailNotVerified: ' +
           'the code then signs in (POST /api/session/code/verify) and verifies the address ' +
-          '(ADR-0017); the mail takes the per-address limits of POST /api/session/code (429 ' +
-          'beyond them, the code mailed before still valid); without mail, 503 ' +
+          '(ADR-0017). These mails take the per-address limits of POST /api/session/code in a ' +
+          'count of their own, so that code requests do not refuse them: beyond three in ' +
+          'fifteen minutes or ten a day no code is mailed, and the answer is 403 ' +
+          'EmailNotVerified all the same, for the code mailed before. Without mail, 503 ' +
           'MailUnavailable. With the local login off ' +
           "(WEBARCHI_LOCAL_LOGIN=false, iteration 20b) every address but the first admin's is " +
           "refused with 403 LocalLoginOff before any lookup, and the first admin's only while " +
@@ -350,7 +356,15 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         return await accessFailure(request, reply, error);
       }
       // The same work for an unknown or disabled user as for a wrong password (the dummy hash).
-      const verified = await verifyPassword(password, credential?.passwordHash ?? DUMMY_HASH);
+      let verified: boolean;
+      try {
+        verified = await verifyPassword(password, credential?.passwordHash ?? DUMMY_HASH);
+      } catch (error: unknown) {
+        // A stored hash that scrypt refuses (corrupt data alone holds one) ends the attempt, as
+        // at the password change, so that it is not counted as under way for good.
+        deps.limiter.release(email, address);
+        throw error;
+      }
       if (user === undefined || !verified) {
         if (user === undefined && !(await deps.store.hasUsers())) {
           deps.limiter.release(email, address);
@@ -387,11 +401,23 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
               ),
             );
         }
-        // The mail takes the per-address limits of a code request (#297), so that sign-ins with
-        // the right password neither mail without bound nor void the code mailed before.
-        const wait = takeAddressCode(deps.codeRequests, email, at);
-        if (wait > 0) {
-          return tooMany(request, reply, wait);
+        // The mail takes the per-address limits of a code request, in a count of its own (#297),
+        // so that sign-ins with the right password neither mail without bound nor void the code
+        // mailed before, and a stranger's code requests do not hold the sign-in up. Beyond them no
+        // code is mailed, and the answer still leads to the code step, where the code mailed
+        // before is entered, or another one asked for.
+        if (takeAddressCode(verificationMails, email, at) > 0) {
+          request.log.info({ userId: user.id }, 'no new code to verify the address: the limit');
+          return reply
+            .code(403)
+            .send(
+              errorBody(
+                request,
+                403,
+                'The address is not verified yet; no new code is mailed now: enter the one mailed before',
+                'EmailNotVerified',
+              ),
+            );
         }
         try {
           await sendCode(user as User & { readonly email: string });
@@ -638,7 +664,8 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           "user's address: while the address is refused, the change answers 429 with " +
           'Retry-After before the password is verified; five wrong current passwords of the ' +
           'user in fifteen minutes end every session of the user, this one included (401 ' +
-          'Unauthenticated). Refused ' +
+          "Unauthenticated), and the user's changes under way count towards the five (429 " +
+          'while they would exceed them). Refused ' +
           'with 403 LocalLoginOff for a user whom the password does not take: the local login ' +
           "off and the user not the first admin's break-glass (iteration 20b).",
         tags: ['session'],
@@ -686,11 +713,19 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           if (retryAfter > 0) {
             return await tooMany(request, reply, retryAfter);
           }
+          // The user's own count is begun too, so that the changes under way never take it beyond
+          // five, also after a failure at the sign-in emptied the address's count.
+          const userWait = wrongCurrentPasswords.begin(session.user.id, tried);
+          if (userWait > 0) {
+            deps.limiter.release(subject, client);
+            return await tooMany(request, reply, userWait);
+          }
           let verified: boolean;
           try {
             verified = await verifyPassword(currentPassword, credential.passwordHash);
           } catch (error: unknown) {
             deps.limiter.release(subject, client);
+            wrongCurrentPasswords.release(session.user.id);
             throw error;
           }
           if (!verified) {
@@ -721,7 +756,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
             return await wrongCurrent();
           }
           deps.limiter.succeeded(subject, client);
-          wrongCurrentPasswords.clear(session.user.id);
+          wrongCurrentPasswords.succeeded(session.user.id);
         }
         const user = await deps.store.setPassword(
           session.user.id,

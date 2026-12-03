@@ -82,13 +82,14 @@ describe('the attempts under way (the review of pull request B)', () => {
 });
 
 describe('a count of failures (#297)', () => {
-  it('tells when a key reaches the limit in the window, until it is cleared, and forgets older ones', () => {
+  it('tells when a key reaches the limit in the window, while the failures are in it unless it is cleared, and forgets older ones', () => {
     const count = createFailureCount(3, LOGIN_WINDOW_SECONDS);
     expect(count.failed('user-1', NOW)).toBe(false);
     expect(count.failed('user-1', NOW + 1)).toBe(false);
     expect(count.failed('user-2', NOW + 1)).toBe(false);
     expect(count.failed('user-1', NOW + 2)).toBe(true);
-    // Still at the limit until it is cleared, so that a step that failed is taken again.
+    // Still at the limit while the failures are in the window, so that a step that failed is
+    // taken again at the next failure.
     expect(count.failed('user-1', NOW + 3)).toBe(true);
     count.clear('user-1');
     expect(count.failed('user-1', NOW + 4)).toBe(false);
@@ -96,5 +97,37 @@ describe('a count of failures (#297)', () => {
     expect(count.failed('user-2', NOW + 1 + LOGIN_WINDOW_SECONDS)).toBe(false);
     expect(count.failed('user-2', NOW + 2 + LOGIN_WINDOW_SECONDS)).toBe(false);
     expect(count.failed('user-2', NOW + 3 + LOGIN_WINDOW_SECONDS)).toBe(true);
+  });
+
+  it('no longer counts a failure exactly the window old (the review of pull request #341)', () => {
+    const count = createFailureCount(3, LOGIN_WINDOW_SECONDS);
+    expect(count.failed('edge', NOW)).toBe(false);
+    expect(count.failed('edge', NOW + 1)).toBe(false);
+    expect(count.failed('edge', NOW + LOGIN_WINDOW_SECONDS)).toBe(false);
+    expect(count.failed('edge', NOW + LOGIN_WINDOW_SECONDS)).toBe(true);
+  });
+
+  it('counts the attempts under way until they end, and refuses beyond the limit (the review of pull request #341)', () => {
+    const count = createFailureCount(3, LOGIN_WINDOW_SECONDS);
+    expect(count.failed('user', NOW)).toBe(false);
+    expect(count.begin('user', NOW + 1)).toBe(0);
+    expect(count.begin('user', NOW + 1)).toBe(0);
+    // One failure and two attempts under way fill the limit of three.
+    expect(count.begin('user', NOW + 1)).toBe(LOGIN_IN_FLIGHT_RETRY_SECONDS);
+    expect(count.begin('other', NOW + 1)).toBe(0);
+    count.release('user');
+    expect(count.begin('user', NOW + 2)).toBe(0);
+    expect(count.failed('user', NOW + 3)).toBe(false);
+    expect(count.begin('user', NOW + 3)).toBe(LOGIN_IN_FLIGHT_RETRY_SECONDS);
+    expect(count.failed('user', NOW + 4)).toBe(true);
+    // The failures alone at the limit: refused until the oldest leaves the window.
+    expect(count.begin('user', NOW + 5)).toBe(LOGIN_WINDOW_SECONDS - 5);
+    expect(count.begin('user', NOW + LOGIN_WINDOW_SECONDS)).toBe(0);
+    // A success ends its attempt and forgets the failures.
+    count.succeeded('user');
+    for (let attempt = 0; attempt < 3; attempt++) {
+      expect(count.begin('user', NOW + LOGIN_WINDOW_SECONDS)).toBe(0);
+    }
+    expect(count.begin('user', NOW + LOGIN_WINDOW_SECONDS)).toBe(LOGIN_IN_FLIGHT_RETRY_SECONDS);
   });
 });
