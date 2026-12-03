@@ -4,6 +4,29 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+// The identity of a resource is built and read in one place (development agreements §6): the IRIs
+// of a model's content in packages/model-rdf/src/iris.ts, those of users, credentials, identities,
+// grants, and actors in packages/core/src/access.ts. The app-api neither slices an IRI nor builds
+// one by hand. A slice of something else is allowed where it stands, by a disable comment that
+// gives its reason.
+const IRI_SEGMENTS =
+  'metadata|property|feature|bendpoint|entry|image|folder|concept|view|component|profile|identity|credential';
+const IRI_MESSAGE =
+  'Build and read IRIs with packages/model-rdf/src/iris.ts or packages/core/src/access.ts (development agreements §6).';
+const IRI_BY_HAND = [
+  // `${model}/metadata`, `${owner}/property/${index}`, `${model}/view/`.
+  `TemplateElement[value.raw=/^\\/(${IRI_SEGMENTS})(\\/|$)/]`,
+  // `${baseIri}model/${modelId}`, `${baseIri}access/grant/`.
+  'TemplateElement[value.raw=/^(model|user|actor|access)\\//]',
+  // owner + '/property/', lastIndexOf('/image/').
+  `Literal[value=/^\\/(${IRI_SEGMENTS})(\\/|$)/]`,
+  'Literal[value=/^(model|user|actor|access)\\/$/]',
+  // iri.slice(prefix.length): what follows a prefix.
+  'CallExpression[callee.property.name=/^(slice|substring|substr)$/][arguments.0.property.name="length"]',
+  // iri.split('/'), iri.lastIndexOf('/').
+  'CallExpression[callee.property.name=/^(split|indexOf|lastIndexOf)$/][arguments.0.value=/^\\//]',
+].map((selector) => ({ selector, message: IRI_MESSAGE }));
+
 export default defineConfig(
   {
     ignores: [
@@ -65,6 +88,12 @@ export default defineConfig(
         'confirm',
         'prompt',
       ],
+    },
+  },
+  {
+    files: ['apps/app-api/src/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ...IRI_BY_HAND],
     },
   },
   {

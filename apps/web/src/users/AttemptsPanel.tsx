@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { messageOf } from '../api/queries.ts';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
 import { useModalDialog } from '../dialog/useModalDialog.ts';
-import styles from '../library/ModelLibrary.module.css';
+import styles from '../Screen.module.css';
 import sessionStyles from '../session/Session.module.css';
 import { useAttempts, useLinkIdentity } from './usersApi.ts';
 

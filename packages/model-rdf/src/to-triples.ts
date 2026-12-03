@@ -19,7 +19,7 @@ import {
 import { ModelRdfError } from './errors.ts';
 import { toHex } from './hex.ts';
 import { svgSource } from './images.ts';
-import { imageIri, modelIri as modelIriOf, resourceIri } from './iris.ts';
+import { imageIri, modelIri as modelIriOf, ownedIri, resourceIri } from './iris.ts';
 import { featurePlan } from './plan.ts';
 import {
   XSD_BOOLEAN,
@@ -275,9 +275,7 @@ function createWriter(
             } else if (mapping.segment === undefined) {
               throw new Error(`${feature.owner}.${feature.name} holds objects without an ID`);
             } else {
-              childIri = feature.many
-                ? `${subject}/${mapping.segment}/${String(index)}`
-                : `${subject}/${mapping.segment}`;
+              childIri = ownedIri(subject, mapping.segment, feature.many ? index : undefined);
             }
             write(child, childIri, {
               iri: subject,

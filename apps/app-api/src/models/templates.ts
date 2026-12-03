@@ -52,6 +52,7 @@ import {
   literal,
   modelIdOf,
   modelIri,
+  modelOfImage,
   templateMarkOf,
   templateToTriples,
   triplesToModel,
@@ -320,11 +321,10 @@ export function createTemplateService(options: TemplateServiceOptions): Template
     const found = new Map<string, number[]>();
     for (const triple of paths) {
       const number = thumbnailNumberOf(triple.object);
-      const at = triple.subject.lastIndexOf('/image/');
-      if (number === undefined || at < 0) {
+      const owner = modelOfImage(triple.subject);
+      if (number === undefined || owner === undefined) {
         continue;
       }
-      const owner = triple.subject.slice(0, at);
       found.set(owner, [...(found.get(owner) ?? []), number]);
     }
     for (const numbers of found.values()) {

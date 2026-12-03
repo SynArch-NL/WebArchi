@@ -70,6 +70,7 @@ export function parseSessionKeys(text: string): SessionKeys {
     throw new Error('the session key file must hold one key, or two during a rotation');
   }
   const keys = lines.map((line) => {
+    // eslint-disable-next-line no-restricted-syntax -- a line of the key file, not an IRI.
     const value = line.startsWith('not-secret:') ? line.slice('not-secret:'.length) : line;
     const key = Buffer.from(value, /^[0-9a-f]+$/i.test(value) ? 'hex' : 'base64url');
     if (key.length < SESSION_KEY_MIN_BYTES) {

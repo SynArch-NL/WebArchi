@@ -132,9 +132,9 @@ function toTermInput(object: RdfObject): TermInput {
   if (object.termType === 'iri') {
     return object;
   }
-  const datatype = object.datatype.startsWith(XSD)
-    ? `xsd:${object.datatype.slice(XSD.length)}`
-    : `<${object.datatype}>`;
+  // eslint-disable-next-line no-restricted-syntax -- a datatype: a term of a vocabulary.
+  const local = object.datatype.startsWith(XSD) ? object.datatype.slice(XSD.length) : undefined;
+  const datatype = local === undefined ? `<${object.datatype}>` : `xsd:${local}`;
   return { termType: 'literal', value: object.value, datatype };
 }
 
