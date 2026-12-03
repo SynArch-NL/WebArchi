@@ -1,9 +1,9 @@
 // The limits on failed logins (ADR-0016; by e-mail address since ADR-0017): per address, unknown
 // addresses included, five failures in fifteen minutes refuse the address for a minute, a wrong
-// one-time code counted as a failure; per client address, fifty failures in
-// fifteen minutes are a ceiling against spraying, so that one colleague's typos never lock an
-// office or the smoke runner out. Counted in memory, per instance, and reset by a restart, which
-// scrypt's cost per attempt makes acceptable.
+// one-time code and a wrong current password at the password change counted as a failure (#297);
+// per client address, fifty failures in fifteen minutes are a ceiling against spraying, so that
+// one colleague's typos never lock an office or the smoke runner out. Counted in memory, per
+// instance, and reset by a restart, which scrypt's cost per attempt makes acceptable.
 
 export const LOGIN_WINDOW_SECONDS = 15 * 60;
 export const LOGIN_FAILURES_PER_EMAIL = 5;
@@ -134,6 +134,41 @@ export function createLoginLimiter(): LoginLimiter {
 }
 
 /**
+ * A count of failures per key in a window, apart from the login limiter (#297): the wrong current
+ * passwords of a user at the password change, the one that reaches the limit ending every session
+ * of the user. Counted in memory, per instance, as the limits above.
+ */
+export interface FailureCount {
+  /** Records a failure: whether the key's failures in the window have reached the limit. */
+  failed(key: string, nowSeconds: number): boolean;
+  /** Forgets the key's failures: after a success, or once the limit has done its work. */
+  clear(key: string): void;
+}
+
+export function createFailureCount(limit: number, windowSeconds: number): FailureCount {
+  const failures = new Map<string, number[]>();
+  return {
+    failed(key, nowSeconds) {
+      // Forget what no longer counts, so that the map does not grow with every key ever counted.
+      for (const [other, times] of failures) {
+        const kept = times.filter((at) => at > nowSeconds - windowSeconds);
+        if (kept.length === 0) {
+          failures.delete(other);
+        } else {
+          failures.set(other, kept);
+        }
+      }
+      const times = [...(failures.get(key) ?? []), nowSeconds];
+      failures.set(key, times);
+      return times.length >= limit;
+    },
+    clear(key) {
+      failures.delete(key);
+    },
+  };
+}
+
+/**
  * The limits on code requests (ADR-0017): per client address and per address, a number of
  * requests in a window; a request beyond it waits until the oldest one leaves the window. The
  * day's limit per address bounds the guesses at an address's codes, five per code, to fifty a day.
@@ -201,10 +236,23 @@ export function takeCodeRequest(
   client: string,
   nowSeconds: number,
 ): number {
+  return limits.perClient.take(client, nowSeconds) || takeAddressCode(limits, email, nowSeconds);
+}
+
+/**
+ * Takes the limits per address alone, for the code that a password sign-in mails to verify the
+ * address (#297): 0 when it may go ahead, else the seconds to wait. Its client has proven the
+ * address's password, within the limits of failed sign-ins, so the client's limit, which bounds
+ * the addresses that one client may have mailed, is not taken; the address's are shared with
+ * `takeCodeRequest`.
+ */
+export function takeAddressCode(
+  limits: CodeRequestLimits,
+  email: string,
+  nowSeconds: number,
+): number {
   const address = email.trim().toLowerCase();
   return (
-    limits.perClient.take(client, nowSeconds) ||
-    limits.perAddress.take(address, nowSeconds) ||
-    limits.perAddressPerDay.take(address, nowSeconds)
+    limits.perAddress.take(address, nowSeconds) || limits.perAddressPerDay.take(address, nowSeconds)
   );
 }

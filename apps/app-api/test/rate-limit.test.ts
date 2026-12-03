@@ -6,6 +6,7 @@ import {
   LOGIN_IN_FLIGHT_RETRY_SECONDS,
   LOGIN_RETRY_AFTER_SECONDS,
   LOGIN_WINDOW_SECONDS,
+  createFailureCount,
   createLoginLimiter,
 } from '../src/access/rate-limit.ts';
 
@@ -77,5 +78,23 @@ describe('the attempts under way (the review of pull request B)', () => {
     }
     expect(address.begin('one-more', '10.0.0.9', NOW)).toBe(LOGIN_IN_FLIGHT_RETRY_SECONDS);
     expect(address.begin('one-more', '10.0.0.10', NOW)).toBe(0);
+  });
+});
+
+describe('a count of failures (#297)', () => {
+  it('tells when a key reaches the limit in the window, until it is cleared, and forgets older ones', () => {
+    const count = createFailureCount(3, LOGIN_WINDOW_SECONDS);
+    expect(count.failed('user-1', NOW)).toBe(false);
+    expect(count.failed('user-1', NOW + 1)).toBe(false);
+    expect(count.failed('user-2', NOW + 1)).toBe(false);
+    expect(count.failed('user-1', NOW + 2)).toBe(true);
+    // Still at the limit until it is cleared, so that a step that failed is taken again.
+    expect(count.failed('user-1', NOW + 3)).toBe(true);
+    count.clear('user-1');
+    expect(count.failed('user-1', NOW + 4)).toBe(false);
+    // Failures beyond the window no longer count.
+    expect(count.failed('user-2', NOW + 1 + LOGIN_WINDOW_SECONDS)).toBe(false);
+    expect(count.failed('user-2', NOW + 2 + LOGIN_WINDOW_SECONDS)).toBe(false);
+    expect(count.failed('user-2', NOW + 3 + LOGIN_WINDOW_SECONDS)).toBe(true);
   });
 });

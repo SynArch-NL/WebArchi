@@ -306,16 +306,16 @@ Added on 2026-11-02 at the user's request, after iteration 20 was merged and rol
 
 | Route | Requirement | Answers |
 |-------|-------------|---------|
-| `POST /api/session` `{ email, password, bearer? }` | public | `200` the session; `401 InvalidCredentials`; `403 EmailNotVerified` (a code was sent); `429`; `503 MailUnavailable` (unverified, no transport) |
+| `POST /api/session` `{ email, password, bearer? }` | public | `200` the session; `401 InvalidCredentials`; `403 EmailNotVerified` (a code was sent); `429` (also beyond the per-address limits of code requests, which the verification's mail takes, #297); `503 MailUnavailable` (unverified, no transport) |
 | `POST /api/session/code` `{ email }` | public | `202` always for a valid form; `429` for the client's address; `503 MailUnavailable` |
 | `POST /api/session/code/verify` `{ email, code, bearer? }` | public | `200` the session, the address verified; `401 InvalidCode`; `429` |
 | `GET /api/session` | signed in | the user with `email`, `emailVerified`, `hasPassword` |
-| `POST /api/session/password` | signed in | `currentPassword` required only when the user has a password and the session did not begin with a code (`currentPasswordRequired`) |
+| `POST /api/session/password` | signed in | `currentPassword` required only when the user has a password and the session did not begin with a code (`currentPasswordRequired`); a wrong one answers `401 InvalidCredentials` and counts as a failed sign-in of the address (`429` while it is refused), and the fifth of a user in fifteen minutes ends every session of the user (`401 Unauthenticated`; #297) |
 | `POST /api/users` `{ email, displayName, level, password?, mustChangePassword? }` | admin | `201`; `409 EmailTaken`; `503 MailUnavailable` without mail; the username is no longer taken |
 | `PATCH /api/users/:userId` | admin | the address may change (then unverified); `409 EmailTaken` |
 | `GET /api/users?query=` | signed in | the directory with the e-mail for everyone (decision 9.2), the verification for admins |
 
-**Limits** (decision 9.10). Code requests: twenty per client address and three per address in fifteen minutes, the client's counted first, and ten per address a day, refused with `429` and `Retry-After`; code entries: five per code, and the wrong ones count in the per-address limit of failed sign-ins, as wrong passwords do. The password sign-in's limits count per address instead of per username.
+**Limits** (decision 9.10). Code requests: twenty per client address and three per address in fifteen minutes, the client's counted first, and ten per address a day, refused with `429` and `Retry-After`; the code that a password sign-in mails to verify an address takes the per-address limits, in the same count, and not the client's (#297); code entries: five per code, and the wrong ones count in the per-address limit of failed sign-ins, as wrong passwords do, a wrong current password at the password change included (#297). The password sign-in's limits count per address instead of per username. Five wrong current passwords of a user in fifteen minutes end every session of the user ([ADR-0017](adr/0017-email-login-and-one-time-codes.md), #297).
 
 **The web.** The sign-in screen asks for the e-mail address and the password, with "E-mail me a code instead"; the code step ("We sent a code to x. It is valid for ten minutes.") takes the six digits and offers "Send another code". A password sign-in that answers `EmailNotVerified` goes to the code step with that explanation. The administration shows the address and whether it is verified instead of the username; "New User..." asks for the address, the name, the level, and optionally a password; "Edit..." changes the address. The user's menu offers "Set Password..." to a user without one. The texts are the web's own.
 
