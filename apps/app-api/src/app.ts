@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import { modelIri } from '@webarchi/model-rdf';
 import Fastify, { type FastifyError } from 'fastify';
 
 import type { Authentication } from './access/authentication.ts';
@@ -224,8 +225,8 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     reader: deps.reader,
     release: `${deps.config.revision} ${randomUUID()}`,
   });
+  const access = deps.access;
   if (deps.events !== undefined) {
-    const access = deps.access;
     registerModelEventRoutes(app, {
       ...deps.events,
       reader: deps.reader,
@@ -239,7 +240,21 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
           }),
     });
   }
-  registerOperationRoutes(app, { editor: deps.editor, bodyLimit: deps.config.importMaxBytes });
+  registerOperationRoutes(app, {
+    editor: deps.editor,
+    bodyLimit: deps.config.importMaxBytes,
+    // A paste names the model it copies from in its body; the caller needs the role of a copy on
+    // it (#289). Without end users every caller may, as for the routes' own models.
+    callerOf: (request) => ({
+      mayCopyFrom: async (modelId) =>
+        access === undefined ||
+        (request.session !== undefined &&
+          (await access.authorization.mayCopyFrom(
+            request.session,
+            modelIri(access.baseIri, modelId),
+          ))),
+    }),
+  });
 
   // Every error answers in the error shape of the app-api, which is HealthyData's (§7).
   app.setErrorHandler((error: FastifyError, request, reply) => {

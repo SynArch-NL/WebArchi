@@ -1290,6 +1290,81 @@ export type DeleteApiModelsByModelIdErrors = {
   /**
    * The error shape of the app-api, with the details of a refused operation.
    */
+  403: {
+    /**
+     * Machine-readable reason, for example MetamodelNotInstalled.
+     */
+    code?: string;
+    /**
+     * The objects that changed since the client read them (ConflictingChange).
+     */
+    conflicts?: Array<{
+      /**
+       * The version that the operation expected.
+       */
+      expected: string;
+      /**
+       * An object with a version: the model, an object of it, or a specialization.
+       */
+      target:
+        | {
+            kind: 'model';
+          }
+        | {
+            /**
+             * An Archi ID, unique within its model.
+             */
+            id: string;
+            kind: 'folder' | 'concept' | 'view' | 'component';
+          }
+        | {
+            /**
+             * An Archi ID, unique within its model.
+             */
+            id: string;
+            kind: 'profile';
+          };
+      /**
+       * The version that the object has now.
+       */
+      version: string;
+    }>;
+    /**
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     */
+    issues?: Array<{
+      code: string;
+      column?: number;
+      line?: number;
+      message: string;
+      objectId?: string;
+    }>;
+    message: string;
+    method: string;
+    path: string;
+    /**
+     * With 403 Forbidden: the level or the role the route needs (ADR-0016).
+     */
+    required?: {
+      level?: string;
+      role?: string;
+    };
+    statusCode: number;
+    timestamp: string;
+    /**
+     * HealthyData's SHACL violations (ValidationFailed).
+     */
+    violations?: Array<{
+      code?: string;
+      focusNode?: string;
+      message?: string;
+      path?: string;
+      sourceShape?: string;
+    }>;
+  };
+  /**
+   * The error shape of the app-api, with the details of a refused operation.
+   */
   404: {
     /**
      * Machine-readable reason, for example MetamodelNotInstalled.
@@ -3708,6 +3783,81 @@ export type PostApiModelsByModelIdImportErrors = {
    * The error shape of the app-api, with the details of a refused operation.
    */
   400: {
+    /**
+     * Machine-readable reason, for example MetamodelNotInstalled.
+     */
+    code?: string;
+    /**
+     * The objects that changed since the client read them (ConflictingChange).
+     */
+    conflicts?: Array<{
+      /**
+       * The version that the operation expected.
+       */
+      expected: string;
+      /**
+       * An object with a version: the model, an object of it, or a specialization.
+       */
+      target:
+        | {
+            kind: 'model';
+          }
+        | {
+            /**
+             * An Archi ID, unique within its model.
+             */
+            id: string;
+            kind: 'folder' | 'concept' | 'view' | 'component';
+          }
+        | {
+            /**
+             * An Archi ID, unique within its model.
+             */
+            id: string;
+            kind: 'profile';
+          };
+      /**
+       * The version that the object has now.
+       */
+      version: string;
+    }>;
+    /**
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     */
+    issues?: Array<{
+      code: string;
+      column?: number;
+      line?: number;
+      message: string;
+      objectId?: string;
+    }>;
+    message: string;
+    method: string;
+    path: string;
+    /**
+     * With 403 Forbidden: the level or the role the route needs (ADR-0016).
+     */
+    required?: {
+      level?: string;
+      role?: string;
+    };
+    statusCode: number;
+    timestamp: string;
+    /**
+     * HealthyData's SHACL violations (ValidationFailed).
+     */
+    violations?: Array<{
+      code?: string;
+      focusNode?: string;
+      message?: string;
+      path?: string;
+      sourceShape?: string;
+    }>;
+  };
+  /**
+   * The error shape of the app-api, with the details of a refused operation.
+   */
+  403: {
     /**
      * Machine-readable reason, for example MetamodelNotInstalled.
      */
@@ -10345,6 +10495,81 @@ export type PostApiModelsByModelIdOperationsErrors = {
    * The error shape of the app-api, with the details of a refused operation.
    */
   400: {
+    /**
+     * Machine-readable reason, for example MetamodelNotInstalled.
+     */
+    code?: string;
+    /**
+     * The objects that changed since the client read them (ConflictingChange).
+     */
+    conflicts?: Array<{
+      /**
+       * The version that the operation expected.
+       */
+      expected: string;
+      /**
+       * An object with a version: the model, an object of it, or a specialization.
+       */
+      target:
+        | {
+            kind: 'model';
+          }
+        | {
+            /**
+             * An Archi ID, unique within its model.
+             */
+            id: string;
+            kind: 'folder' | 'concept' | 'view' | 'component';
+          }
+        | {
+            /**
+             * An Archi ID, unique within its model.
+             */
+            id: string;
+            kind: 'profile';
+          };
+      /**
+       * The version that the object has now.
+       */
+      version: string;
+    }>;
+    /**
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     */
+    issues?: Array<{
+      code: string;
+      column?: number;
+      line?: number;
+      message: string;
+      objectId?: string;
+    }>;
+    message: string;
+    method: string;
+    path: string;
+    /**
+     * With 403 Forbidden: the level or the role the route needs (ADR-0016).
+     */
+    required?: {
+      level?: string;
+      role?: string;
+    };
+    statusCode: number;
+    timestamp: string;
+    /**
+     * HealthyData's SHACL violations (ValidationFailed).
+     */
+    violations?: Array<{
+      code?: string;
+      focusNode?: string;
+      message?: string;
+      path?: string;
+      sourceShape?: string;
+    }>;
+  };
+  /**
+   * The error shape of the app-api, with the details of a refused operation.
+   */
+  403: {
     /**
      * Machine-readable reason, for example MetamodelNotInstalled.
      */

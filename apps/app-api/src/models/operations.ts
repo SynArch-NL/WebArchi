@@ -252,6 +252,8 @@ export type OperationErrorCode =
   | 'ImportConflict'
   /** importModel and replaceModel: the model has problems of Archi's model checker. */
   | 'ModelCheckFailed'
+  /** paste: the caller may not copy from the other model that the snapshot names (ADR-0016). */
+  | 'Forbidden'
   | ModelStoreErrorCode;
 
 export class OperationError extends Error {
@@ -281,9 +283,47 @@ export class OperationError extends Error {
   }
 }
 
+/**
+ * What the caller of an operation may do beyond the model that the operation edits, which the
+ * route authorised (ADR-0016). An operation that names another model asks here before anything
+ * of that model is read.
+ */
+export interface OperationCaller {
+  /** Whether the caller may copy from the model with the ID (a paste from another model). */
+  mayCopyFrom(modelId: string): Promise<boolean>;
+}
+
+/**
+ * The other models that an operation copies from, by ID: the model that the snapshot of a paste
+ * names when it is not the model edited, for a paste by itself or in a compound. A paste reads the
+ * images of its snapshot from that model, so the caller needs the right to copy from it (#289).
+ * A name that is no model ID names no model, and nothing is read for it.
+ */
+export function copySourcesOf(operation: Operation, modelId: string): string[] {
+  const singles = operation.type === 'compound' ? operation.operations : [operation];
+  const sources = new Set<string>();
+  for (const single of singles) {
+    if (single.type === 'paste') {
+      const source = single.snapshot.model;
+      if (source !== modelId && isModelId(source)) {
+        sources.add(source);
+      }
+    }
+  }
+  return [...sources];
+}
+
 export interface ModelEditor {
-  /** Applies one operation to a stored model, or only validates it with `dryRun`. */
-  apply(modelId: string, request: OperationRequest): Promise<OperationResult>;
+  /**
+   * Applies one operation to a stored model, or only validates it with `dryRun`. The route
+   * authorised the model; `caller` answers for every other model that the operation names, and
+   * the operation is refused with `Forbidden` before anything is read when it may not.
+   */
+  apply(
+    modelId: string,
+    request: OperationRequest,
+    caller: OperationCaller,
+  ): Promise<OperationResult>;
   /**
    * Deletes a stored model with everything it holds, in one transaction. Archi closes a model and
    * leaves its file, so there is no inverse.
@@ -4150,8 +4190,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         };
         objects.forEach(collectPaths);
         (newProfiles as unknown as ModelObject[]).forEach(collectPaths);
+        // The model copied from, which `apply` asked the caller's right to copy from.
+        const [source] = copySourcesOf(operation, modelId);
         const images = await pastedImages(
-          isModelId(snapshot.model) ? modelIri(options.baseIri, snapshot.model) : undefined,
+          source === undefined ? undefined : modelIri(options.baseIri, source),
           model,
           paths,
         );
@@ -5889,12 +5931,21 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       options.changes?.publish({ kind: 'deleted', model });
     },
 
-    async apply(modelId, request) {
+    async apply(modelId, request, caller) {
       if (!isModelId(modelId)) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
       const model = modelIri(options.baseIri, modelId);
       const { operation } = request;
+      // Before anything is read: the answer is the same whether the other model is stored or not.
+      for (const source of copySourcesOf(operation, modelId)) {
+        if (!(await caller.mayCopyFrom(source))) {
+          throw new OperationError(
+            'Forbidden',
+            `You may not copy from model ${source}, which the snapshot names`,
+          );
+        }
+      }
       const at = now().toISOString();
       const first = await build(model, modelId, operation, at);
       assertInverse(first);

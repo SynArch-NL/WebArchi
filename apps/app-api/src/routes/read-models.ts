@@ -7,6 +7,7 @@ import { safeFileName } from '@webarchi/core';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { accessResponse } from '../access/authorization.ts';
+import { COPY_SOURCE_ROLE } from '../access/requirement.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, errorBody } from '../errors.ts';
 import { imageContentType } from '../models/image-types.ts';
@@ -388,7 +389,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/views/:viewId/snapshot',
     {
       schema: {
-        'x-access': { model: 'editor' },
+        'x-access': { model: COPY_SOURCE_ROLE },
         summary: 'The snapshot of a selection, for a copy',
         description:
           'What a copy of components of the view keeps (Archi: CopySnapshot): the selected ' +

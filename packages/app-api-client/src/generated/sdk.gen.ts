@@ -554,7 +554,7 @@ export const postApiModelsByModelIdImport = <ThrowOnError extends boolean = fals
 /**
  * Edit a model
  *
- * Applies one operation to the model in one transaction, or only validates it with `dryRun` (ADR-0014). The operation names the version of its target that the client read; when the stored object has another, the answer is 409 ConflictingChange and nothing changes. The answer carries the new versions and the inverse operation, which undoes it. The last change of the model records who, when, and which operation.
+ * Applies one operation to the model in one transaction, or only validates it with `dryRun` (ADR-0014). The operation names the version of its target that the client read; when the stored object has another, the answer is 409 ConflictingChange and nothing changes. The answer carries the new versions and the inverse operation, which undoes it. The last change of the model records who, when, and which operation. A paste whose snapshot names another model needs the role of a copy on that model too (the role of the snapshot route), and answers 403 Forbidden without it, whether that model is stored or not.
  */
 export const postApiModelsByModelIdOperations = <ThrowOnError extends boolean = false>(
   options: Options<PostApiModelsByModelIdOperationsData, ThrowOnError>,

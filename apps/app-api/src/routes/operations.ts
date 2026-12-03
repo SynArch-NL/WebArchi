@@ -2,17 +2,23 @@
 // union, applied as one transaction or validated in a dry run. The route reports its HealthyData
 // calls through `Server-Timing` (app.ts).
 
-import type { FastifyReply } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Type, type Static } from 'typebox';
 
 import type { AppInstance } from '../app-instance.ts';
+import { COPY_SOURCE_ROLE } from '../access/requirement.ts';
 import { errorBody } from '../errors.ts';
 import {
   OperationErrorResponse,
   OperationRequest,
   OperationResult,
 } from '../models/operations-contract.ts';
-import { OperationError, type ModelEditor, type OperationErrorCode } from '../models/operations.ts';
+import {
+  OperationError,
+  type ModelEditor,
+  type OperationCaller,
+  type OperationErrorCode,
+} from '../models/operations.ts';
 import { ModelParams } from '../models/read-contract.ts';
 
 /** The options of an import into a model, as Archi's import dialog has them. */
@@ -49,8 +55,32 @@ function sendResult(reply: FastifyReply, result: Static<typeof OperationResult>)
     .send(result);
 }
 
+/**
+ * Answers a refused operation in the error shape, with its details; a `Forbidden` names the role
+ * that the copy needs, as the authorization's own 403 names what a route needs.
+ */
+function sendRefusal(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  error: OperationError,
+): FastifyReply {
+  const status = OPERATION_ERROR_STATUS[error.code];
+  return reply.code(status).send({
+    ...errorBody(request, status, error.message, error.code),
+    ...(error.code === 'Forbidden' ? { required: { role: COPY_SOURCE_ROLE } } : {}),
+    ...(error.conflicts.length > 0 ? { conflicts: [...error.conflicts] } : {}),
+    ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
+    ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
+  });
+}
+
 export interface OperationRouteDependencies {
   readonly editor: ModelEditor;
+  /**
+   * What the request's caller may do beyond the route's model, which the authorization checked:
+   * a paste names the model it copies from in its body (#289).
+   */
+  readonly callerOf: (request: FastifyRequest) => OperationCaller;
   /** The largest request body: a restore carries every object that a delete took along. */
   readonly bodyLimit: number;
 }
@@ -62,8 +92,9 @@ export interface OperationRouteDependencies {
  * app-api sent.
  */
 export const OPERATION_ERROR_STATUS: Readonly<
-  Record<OperationErrorCode, 400 | 404 | 409 | 413 | 500 | 503 | 507>
+  Record<OperationErrorCode, 400 | 403 | 404 | 409 | 413 | 500 | 503 | 507>
 > = {
+  Forbidden: 403,
   ModelNotFound: 404,
   ObjectNotFound: 404,
   FixedFolder: 400,
@@ -116,6 +147,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
         response: {
           204: Type.Null({ description: 'The model is deleted.' }),
           400: OperationErrorResponse,
+          403: OperationErrorResponse,
           404: OperationErrorResponse,
           409: OperationErrorResponse,
           413: OperationErrorResponse,
@@ -164,6 +196,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
         response: {
           200: OperationResult,
           400: OperationErrorResponse,
+          403: OperationErrorResponse,
           404: OperationErrorResponse,
           409: OperationErrorResponse,
           413: OperationErrorResponse,
@@ -196,26 +229,24 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
       const updateAll = request.query.updateAll ?? false;
       let result: Static<typeof OperationResult>;
       try {
-        result = await deps.editor.apply(request.params.modelId, {
-          operation: {
-            type: 'importModel',
-            file: Buffer.from(body).toString('base64'),
-            update: (request.query.update ?? false) || updateAll,
-            updateAll,
+        result = await deps.editor.apply(
+          request.params.modelId,
+          {
+            operation: {
+              type: 'importModel',
+              file: Buffer.from(body).toString('base64'),
+              update: (request.query.update ?? false) || updateAll,
+              updateAll,
+            },
+            dryRun: request.query.dryRun ?? false,
           },
-          dryRun: request.query.dryRun ?? false,
-        });
+          deps.callerOf(request),
+        );
       } catch (error: unknown) {
         if (!(error instanceof OperationError)) {
           throw error;
         }
-        const status = OPERATION_ERROR_STATUS[error.code];
-        return reply.code(status).send({
-          ...errorBody(request, status, error.message, error.code),
-          ...(error.conflicts.length > 0 ? { conflicts: [...error.conflicts] } : {}),
-          ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
-          ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
-        });
+        return sendRefusal(request, reply, error);
       }
       request.log.info(
         { modelId: request.params.modelId, changed: result.changed, dryRun: result.dryRun },
@@ -237,13 +268,17 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
           '`dryRun` (ADR-0014). The operation names the version of its target that the client ' +
           'read; when the stored object has another, the answer is 409 ConflictingChange and ' +
           'nothing changes. The answer carries the new versions and the inverse operation, which ' +
-          'undoes it. The last change of the model records who, when, and which operation.',
+          'undoes it. The last change of the model records who, when, and which operation. A ' +
+          'paste whose snapshot names another model needs the role of a copy on that model ' +
+          'too (the role of the snapshot route), and answers 403 Forbidden without it, whether ' +
+          'that model is stored or not.',
         tags: ['models'],
         params: ModelParams,
         body: OperationRequest,
         response: {
           200: OperationResult,
           400: OperationErrorResponse,
+          403: OperationErrorResponse,
           404: OperationErrorResponse,
           409: OperationErrorResponse,
           413: OperationErrorResponse,
@@ -256,18 +291,16 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
     async (request, reply) => {
       let result: Static<typeof OperationResult>;
       try {
-        result = await deps.editor.apply(request.params.modelId, request.body);
+        result = await deps.editor.apply(
+          request.params.modelId,
+          request.body,
+          deps.callerOf(request),
+        );
       } catch (error: unknown) {
         if (!(error instanceof OperationError)) {
           throw error;
         }
-        const status = OPERATION_ERROR_STATUS[error.code];
-        return reply.code(status).send({
-          ...errorBody(request, status, error.message, error.code),
-          ...(error.conflicts.length > 0 ? { conflicts: [...error.conflicts] } : {}),
-          ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
-          ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
-        });
+        return sendRefusal(request, reply, error);
       }
       return sendResult(reply, result);
     },

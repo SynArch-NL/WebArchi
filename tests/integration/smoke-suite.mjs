@@ -2688,6 +2688,75 @@ await step('app-api lists the matrix model to each role as the role sees it', as
 });
 
 await step(
+  'a paste that names the matrix model as the model copied from is refused to a user without a grant on it and to its reader',
+  async () => {
+    if (MATRIX.modelId === undefined) {
+      return skip('no matrix model');
+    }
+    // A model ID in a request's body is authorised like one in its path (#289): the paste reads
+    // the images of its snapshot from the model that the snapshot names.
+    for (const role of ['nobody', 'reader']) {
+      const own = await roleJson(role, `${APP_API_URL}/api/models`, {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ name: `Smoke paste target of ${role}` }),
+      });
+      assert(own.response.status === 201, `the create answered HTTP ${own.response.status}`);
+      try {
+        const search = await roleJson(
+          role,
+          `${APP_API_URL}/api/models/${own.json.id}/search?views=true`,
+        );
+        const view = search.json.matches?.find((match) => match.kind === 'view');
+        assert(view !== undefined, `the new model of ${role} shows no view`);
+        const pasted = await roleJson(role, `${APP_API_URL}/api/models/${own.json.id}/operations`, {
+          method: 'POST',
+          headers: JSON_HEADERS,
+          body: JSON.stringify({
+            operation: {
+              type: 'paste',
+              view: view.id,
+              snapshot: {
+                model: MATRIX.modelId,
+                viewClass: 'ArchimateDiagramModel',
+                objects: [
+                  {
+                    eClass: 'DiagramModelImage',
+                    id: 'smoke-paste',
+                    imagePath: 'images/none.png',
+                    bounds: { eClass: 'Bounds', x: 0, y: 0, width: 100, height: 100 },
+                  },
+                ],
+                connections: [],
+                concepts: [],
+                profiles: [],
+              },
+              offset: { x: 0, y: 0 },
+            },
+          }),
+        });
+        assert(
+          pasted.response.status === 403 &&
+            pasted.json.code === 'Forbidden' &&
+            pasted.json.required?.role === 'editor',
+          `the paste as ${role} answered HTTP ${pasted.response.status} ${JSON.stringify(pasted.json)}`,
+        );
+      } finally {
+        const removed = await roleFetch(role, `${APP_API_URL}/api/models/${own.json.id}`, {
+          method: 'DELETE',
+        });
+        if (removed.status !== 204) {
+          console.warn(
+            `warning: the delete of the paste target of ${role} answered HTTP ${removed.status}`,
+          );
+        }
+      }
+    }
+    return '403 Forbidden with the required role for nobody and the reader';
+  },
+);
+
+await step(
   "the editor's edit names the editor as the model's last change and as x-on-behalf-of in HealthyData's audit line",
   async () => {
     if (MATRIX.modelId === undefined || ROLES.editor === undefined) {

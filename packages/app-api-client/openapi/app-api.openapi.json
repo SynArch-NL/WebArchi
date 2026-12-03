@@ -1717,6 +1717,127 @@
             },
             "description": "The error shape of the app-api, with the details of a refused operation."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "An object with a version: the model, an object of it, or a specialization."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "issues": {
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "column": { "type": "integer" },
+                          "line": { "type": "integer" },
+                          "message": { "type": "string" },
+                          "objectId": { "type": "string" }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -10997,6 +11118,127 @@
             },
             "description": "The error shape of the app-api, with the details of a refused operation."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "An object with a version: the model, an object of it, or a specialization."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "issues": {
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "column": { "type": "integer" },
+                          "line": { "type": "integer" },
+                          "message": { "type": "string" },
+                          "objectId": { "type": "string" }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -11852,7 +12094,7 @@
     },
     "/api/models/{modelId}/operations": {
       "post": {
-        "description": "Applies one operation to the model in one transaction, or only validates it with `dryRun` (ADR-0014). The operation names the version of its target that the client read; when the stored object has another, the answer is 409 ConflictingChange and nothing changes. The answer carries the new versions and the inverse operation, which undoes it. The last change of the model records who, when, and which operation.",
+        "description": "Applies one operation to the model in one transaction, or only validates it with `dryRun` (ADR-0014). The operation names the version of its target that the client read; when the stored object has another, the answer is 409 ConflictingChange and nothing changes. The answer carries the new versions and the inverse operation, which undoes it. The last change of the model records who, when, and which operation. A paste whose snapshot names another model needs the role of a copy on that model too (the role of the snapshot route), and answers 403 Forbidden without it, whether that model is stored or not.",
         "parameters": [
           {
             "description": "The ID of a stored model, as the import answered it.",
@@ -22266,6 +22508,127 @@
             "description": "What an operation changed, its inverse for an undo, and the last change of the model."
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "An object with a version: the model, an object of it, or a specialization."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "issues": {
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "column": { "type": "integer" },
+                          "line": { "type": "integer" },
+                          "message": { "type": "string" },
+                          "objectId": { "type": "string" }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {

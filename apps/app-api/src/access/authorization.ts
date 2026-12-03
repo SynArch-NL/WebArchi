@@ -19,7 +19,7 @@ import type { HealthyDataClient } from '../healthydata/client.ts';
 import type { Session } from './authentication.ts';
 import { hasRole } from './grant-triples.ts';
 import type { GrantStore } from './grants.ts';
-import { accessOf, type ModelAccess } from './requirement.ts';
+import { accessOf, COPY_SOURCE_ROLE, type ModelAccess } from './requirement.ts';
 
 export { accessOf, isPublic, type AccessRequirement, type ModelAccess } from './requirement.ts';
 
@@ -56,6 +56,12 @@ export interface Authorization {
    * template's model; for a response that outlives the request (an event stream, ADR-0019).
    */
   mayRead(session: Session, modelIri: string): Promise<boolean>;
+  /**
+   * Whether the user may copy from a model, by the rule of the snapshot route
+   * (`COPY_SOURCE_ROLE`): a grant of that role, never a level; for a paste, whose snapshot names
+   * the model it was copied from in the request's body (#289).
+   */
+  mayCopyFrom(session: Session, modelIri: string): Promise<boolean>;
 }
 
 function paramOf(request: FastifyRequest, name: string): string | undefined {
@@ -226,6 +232,10 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
 
     async mayRead(session, iri) {
       return readable(await accessTo(session, iri), iri);
+    },
+
+    async mayCopyFrom(session, iri) {
+      return hasRole((await accessTo(session, iri)).role, COPY_SOURCE_ROLE);
     },
   };
 }
