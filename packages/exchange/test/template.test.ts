@@ -105,6 +105,9 @@ describe('readTemplate', () => {
     expect(failure(() => readTemplate(zip({ 'manifest.xml': '<manifest/>' }))).code).toBe(
       'ModelMissing',
     );
+    // A manifest that nests deeper than the readers' limit (#290).
+    const deep = `<manifest>${'<a>'.repeat(300)}${'</a>'.repeat(300)}</manifest>`;
+    expect(failure(() => readTemplate(zip({ 'manifest.xml': deep }))).code).toBe('ManifestInvalid');
     expect(failure(() => readTemplate(installed(), { maxUnpackedBytes: 1000 })).code).toBe(
       'TemplateTooLarge',
     );

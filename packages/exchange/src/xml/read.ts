@@ -5,8 +5,11 @@
 // on saxes; no JDOM code is used.
 //
 // A DOCTYPE is refused, as `archimate-io` refuses it in a model file: the exchange format has
-// none, and an XML parser that expands entities from a DOCTYPE is open to attacks.
+// none, and an XML parser that expands entities from a DOCTYPE is open to attacks. Elements nested
+// deeper than `MAX_XML_DEPTH` are refused too, at once: the cost of reading grows with the square
+// of the depth (issue #290; `archimate-io`, xml-limits.ts).
 
+import { MAX_XML_DEPTH } from '@webarchi/archimate-io';
 import { SaxesParser, type SaxesTagNS } from 'saxes';
 
 /** The namespace of `xml:` attributes such as `xml:lang`. */
@@ -71,6 +74,15 @@ export function readXml(text: string): XmlElement {
     failure ??= new XmlReadError('A DOCTYPE is not allowed.', parser.line, parser.column);
   });
   parser.on('opentag', (tag: SaxesTagNS) => {
+    if (stack.length >= MAX_XML_DEPTH) {
+      failure ??= new XmlReadError(
+        `The document nests its elements deeper than ${String(MAX_XML_DEPTH)} levels.`,
+        parser.line,
+        parser.column,
+      );
+      // Reading stops here: what follows may nest far deeper still.
+      throw failure;
+    }
     const attributes = new Map<string, string>();
     for (const attribute of Object.values(tag.attributes)) {
       if (attribute.uri === XMLNS_NAMESPACE) {

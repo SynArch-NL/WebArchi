@@ -4,7 +4,7 @@
 
 /** Problems that reject the file. */
 export const ARCHIMATE_ERROR_CODES = [
-  /** The text is not well-formed XML, has a DOCTYPE, or cannot be decoded. */
+  /** The text is not well-formed XML, has a DOCTYPE, nests too deep, or cannot be decoded. */
   'XmlError',
   /** A zip archive that cannot be read, is too large, or has no model.xml. */
   'ArchiveError',

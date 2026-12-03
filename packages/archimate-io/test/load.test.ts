@@ -1,7 +1,7 @@
-import { strToU8 } from 'fflate';
+import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
-import { loadArchimateFile, readArchimateFile } from '../src/index.ts';
+import { ArchimateParseError, loadArchimateFile, readArchimateFile } from '../src/index.ts';
 import { readArchiTestData, readArchiTestModel } from './archi-test-models.ts';
 
 const NAMESPACES =
@@ -86,6 +86,24 @@ describe('loadArchimateFile (EditorModelManager.loadModel)', () => {
       },
     ]);
   });
+
+  it('rejects an archive whose model nests deeper than the limit, small as the archive is', () => {
+    // The file of issue #290: a hundred thousand nested folders are some kilobytes as an archive.
+    const levels = 100_000;
+    const xml = `<archimate:model ${NAMESPACES} name="Deep" id="m1" version="5.0.0">${'<folder name="f" id="f" type="other">'.repeat(levels)}${'</folder>'.repeat(levels)}</archimate:model>`;
+    const archive = zipSync({ 'model.xml': strToU8(xml) }, { level: 9 });
+    expect(archive.length).toBeLessThan(20_000);
+    let failure: unknown;
+    try {
+      loadArchimateFile(archive);
+    } catch (error: unknown) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(ArchimateParseError);
+    expect((failure as ArchimateParseError).issues.map((issue) => issue.code)).toEqual([
+      'XmlError',
+    ]);
+  }, 60_000);
 
   it('keeps the images and the archive flag of the file', () => {
     const loaded = loadArchimateFile(readArchiTestData('models/model_zipped.archimate'));

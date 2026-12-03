@@ -5,8 +5,9 @@
 
 import { readFileSync } from 'node:fs';
 
-import { loadArchimateFile } from '@webarchi/archimate-io';
+import { MAX_XML_DEPTH, loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
 import { ARCHI_MODEL_VERSION, compareModels, type ArchimateModel } from '@webarchi/core';
+import { nestedFoldersModel } from '@webarchi/core/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { Operation } from '../src/models/operations-contract.ts';
@@ -199,6 +200,19 @@ describe('POST /api/models/:modelId/import', { timeout: 60_000 }, () => {
     expect(invalid.statusCode).toBe(400);
     expect(invalid.json()).toMatchObject({ code: 'InvalidFile' });
     expect(invalid.json<{ issues: unknown[] }>().issues.length).toBeGreaterThan(0);
+
+    // A model file that nests deeper than the readers take (#290).
+    const deep = await importInto(
+      'm3',
+      new TextEncoder().encode(serializeArchimateXml(nestedFoldersModel(MAX_XML_DEPTH - 1))),
+    );
+    expect(deep.statusCode).toBe(400);
+    expect(deep.json()).toMatchObject({
+      code: 'InvalidFile',
+      issues: [
+        { code: 'XmlError', message: 'The file nests its elements deeper than 256 levels.' },
+      ],
+    });
 
     const text = await importInto('m3', new TextEncoder().encode('x'), '', 'text/plain');
     expect(text.statusCode).toBe(415);

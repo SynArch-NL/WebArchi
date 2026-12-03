@@ -5,6 +5,9 @@
 // isLaterModelVersion (EditorModelManager):
 // - an XML error (a DOCTYPE included), an unknown namespace such as a canvas model, an unknown or
 //   abstract class, and a reference to an ID that no object has reject the file;
+// - elements nested deeper than MAX_XML_DEPTH reject the file, where Archi has no limit: the file
+//   is an upload here, and the cost of reading it grows with the square of its depth
+//   (xml-limits.ts);
 // - an unknown attribute or element is left out, a value that cannot be read keeps its default,
 //   and an object or reference of the wrong class is left out; all are reported as warnings;
 // - a model saved by a later version of Archi is read, with a warning.
@@ -43,6 +46,7 @@ import {
 } from './issues.ts';
 import { parseEmfBoolean, parseJavaInt } from './java-values.ts';
 import { compareVersionNumbers } from './version.ts';
+import { MAX_XML_DEPTH } from './xml-limits.ts';
 import {
   allowedClassesOf,
   classForXmlName,
@@ -202,6 +206,14 @@ class ArchimateXmlReader {
   }
 
   #openTag(tag: SaxesTagNS) {
+    // Every open element has its frame, so the stack is as deep as the document nests here.
+    if (this.#stack.length >= MAX_XML_DEPTH) {
+      this.#report(
+        'XmlError',
+        `The file nests its elements deeper than ${String(MAX_XML_DEPTH)} levels.`,
+      );
+      throw new StopParsing();
+    }
     const frame = this.#stack.at(-1);
     if (frame === undefined) {
       this.#openRoot(tag);

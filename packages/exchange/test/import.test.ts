@@ -1,3 +1,4 @@
+import { MAX_XML_DEPTH } from '@webarchi/archimate-io';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -10,7 +11,13 @@ import {
   type Folder,
 } from '@webarchi/core';
 
-import { ExchangeImportError, parseExchangeXml, writeExchangeXml } from '../src/index.ts';
+import {
+  ExchangeImportError,
+  XmlReadError,
+  parseExchangeXml,
+  readXml,
+  writeExchangeXml,
+} from '../src/index.ts';
 import { smallModel } from './small-model.ts';
 import { archisurance, kitchenSink, sequentialIds } from './support.ts';
 
@@ -294,6 +301,32 @@ describe('parseExchangeXml', () => {
       'A DOCTYPE is not allowed.',
     );
   });
+
+  it('reads elements nested as deep as the limit, and refuses a level more at once (#290)', () => {
+    const nested = (levels: number) => `${'<a>'.repeat(levels)}${'</a>'.repeat(levels)}`;
+    let element = readXml(nested(MAX_XML_DEPTH));
+    let levels = 1;
+    while (element.children[0] !== undefined) {
+      element = element.children[0];
+      levels += 1;
+    }
+    expect(levels).toBe(MAX_XML_DEPTH);
+    let failure: unknown;
+    try {
+      readXml(nested(MAX_XML_DEPTH + 1));
+    } catch (error: unknown) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(XmlReadError);
+    expect((failure as XmlReadError).message).toBe(
+      'The document nests its elements deeper than 256 levels.',
+    );
+    expect((failure as XmlReadError).line).toBe(1);
+    // Without the limit the cost grows with the square of the depth.
+    const started = performance.now();
+    expect(() => parseExchangeXml(nested(100_000))).toThrow('deeper than 256 levels');
+    expect(performance.now() - started).toBeLessThan(2000);
+  }, 60_000);
 
   it('reads Archisurance and the kitchen sink back with every concept and view the format holds', () => {
     for (const original of [archisurance(), kitchenSink()]) {
