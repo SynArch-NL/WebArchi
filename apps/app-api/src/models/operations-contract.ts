@@ -1144,7 +1144,9 @@ export const CopySnapshot = Type.Object(
     model: Type.String({
       minLength: 1,
       maxLength: 200,
-      description: 'The ID of the model copied from.',
+      description:
+        'The ID of the model copied from. A paste into another model reads the images of the ' +
+        'snapshot from it, for a caller who may copy from it.',
     }),
     viewClass: Type.String({
       description:
@@ -1205,7 +1207,10 @@ export const PasteOperation = Type.Object(
       'the top-level objects go into the view itself. Copies get new IDs, " (copy)" for elements ' +
       'within the same model, and the top-level folder of their type; copied relationships ' +
       'connect the copies. Into another model, a specialization is matched by name and concept ' +
-      'type or copied, and an image is copied with its bytes; a view reference to a view outside ' +
+      'type or copied, and an image is copied with its bytes when the caller may copy from the ' +
+      'model that the snapshot names (the role of the snapshot route on it, by a grant); without ' +
+      'that right, or when that model no longer holds the image, the image is left out and the ' +
+      'paste answers as it does for a model that is not stored. A view reference to a view outside ' +
       'the target model is left out with its connections. The answer names the pasted top-level ' +
       'objects (pasted). The inverse deletes the components and the copied concepts; ' +
       'specializations and images that a paste into another model added stay. A view of another ' +
