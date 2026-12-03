@@ -34,6 +34,6 @@ No Archi source is involved.
 
 ## Known limitations and follow-up
 
-- A user whose paste lost its images is not told why. The object is there without an image, as after a paste from a model that was deleted.
-- That the retry asks again has no test of its own: it follows from the one `build` function that both attempts call.
+- A user whose paste lost its images is not told why. The object is there without an image, as after a paste from a model that was deleted. That the answer names what was left out is issue #335.
+- That the retry asks again had no test of its own in this commit; the second round of the review added it (`commit-summary-289-review-fixes-2.md`).
 - The role of a caller is kept for five seconds (ADR-0016), so a role taken away can still copy for that long, as it can still edit.

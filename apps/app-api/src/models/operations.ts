@@ -283,7 +283,7 @@ export class OperationError extends Error {
 
 /**
  * What the caller of an operation may do beyond the model that the operation edits, which the
- * route authorised (ADR-0016). An operation that reads another model asks here first, and reads
+ * route authorised (ADR-0021). An operation that reads another model asks here first, and reads
  * nothing of that model without the right.
  */
 export interface OperationCaller {
@@ -319,7 +319,8 @@ function namesImage(part: unknown): boolean {
  * names, for a paste by itself or in a compound, when it is another model than the one edited and
  * the snapshot names an image. Those images are the one thing a paste reads of the model copied
  * from; everything else comes with the snapshot. A name that is no model ID names no model. The
- * paste reads through this function too, so what is asked and what is read cannot differ.
+ * paste reads a model only when the caller's rights hold it, and they hold nothing but what this
+ * function named.
  */
 export function copySourcesOf(operation: Operation, modelId: string): string[] {
   const singles = operation.type === 'compound' ? operation.operations : [operation];
@@ -4224,13 +4225,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         };
         objects.forEach(collectPaths);
         (newProfiles as unknown as ModelObject[]).forEach(collectPaths);
-        // The model copied from is read only for a caller who may copy from it (#289); without
-        // the right its images are left out, as those it no longer holds.
-        const [named] = copySourcesOf(operation, modelId);
+        // The model copied from is read only for a caller who may copy from it (#289): the rights
+        // hold the models that `copySourcesOf` named and the caller answered for, and nothing
+        // else. Without the right its images are left out, as those it no longer holds.
         const images = await pastedImages(
-          named !== undefined && copyRights.has(named)
-            ? modelIri(options.baseIri, named)
-            : undefined,
+          copyRights.has(snapshot.model) ? modelIri(options.baseIri, snapshot.model) : undefined,
           model,
           paths,
         );
@@ -5935,9 +5934,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     at: string,
     caller: OperationCaller,
   ) {
-    const sources = copySourcesOf(operation, modelId);
-    const allowed = await Promise.all(sources.map((source) => caller.mayCopyFrom(source)));
-    const copyRights: CopyRights = new Set(sources.filter((_, index) => allowed[index] === true));
+    // One after another, as the operations of a compound are built: a compound may name as many
+    // models as it holds pastes, and each question is a search in HealthyData.
+    const copyRights = new Set<string>();
+    for (const source of copySourcesOf(operation, modelId)) {
+      if (await caller.mayCopyFrom(source)) {
+        copyRights.add(source);
+      }
+    }
     return operation.type === 'compound'
       ? buildCompound(model, modelId, operation, at, copyRights)
       : base.build(model, modelId, operation, at, copyRights);

@@ -11,15 +11,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
+import { relationshipsMatrix, VIEWPOINTS } from '@webarchi/core';
+import { modelToTriples } from '@webarchi/model-rdf';
 import type { InjectOptions, LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
 import { COPY_SOURCE_ROLE } from '../src/access/requirement.ts';
-import { SingleOperation, type PasteOperation } from '../src/models/operations-contract.ts';
-import { copySourcesOf } from '../src/models/operations.ts';
+import { createHealthyDataClient } from '../src/healthydata/client.ts';
+import { createModelStore } from '../src/models/model-store.ts';
+import type { PasteOperation } from '../src/models/operations-contract.ts';
+import { copySourcesOf, createModelEditor } from '../src/models/operations.ts';
 import { codeFor } from './mail-codes.ts';
-import { SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
+import { memoryHealthyData, type MemoryHealthyData } from './memory-healthydata.ts';
+import { BASE_IRI, SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
   '../../../packages/semantic-install/assets/generated/Archisurance.archimate',
@@ -145,6 +150,21 @@ function ownOf(name: Name): { readonly model: string; readonly view: string } {
   return mine;
 }
 
+/** A new model of the user, who owns it, with its first view. */
+async function newModelOf(name: Name): Promise<{ readonly model: string; readonly view: string }> {
+  const mine = await call(name, 'POST', '/api/models', { name: `A model of ${name}` });
+  expect(mine.statusCode).toBe(201);
+  const model = mine.json<{ id: string }>().id;
+  const search = await call(name, 'GET', `/api/models/${model}/search?views=true`);
+  const view = search
+    .json<{ matches: { id: string; kind: string }[] }>()
+    .matches.find((match) => match.kind === 'view');
+  if (view === undefined) {
+    throw new Error('a new model has a view');
+  }
+  return { model, view: view.id };
+}
+
 const operate = (name: Name, operation: unknown, extra: { readonly dryRun?: boolean } = {}) =>
   call(name, 'POST', `/api/models/${ownOf(name).model}/operations`, { operation, ...extra });
 
@@ -216,17 +236,7 @@ beforeAll(async () => {
       expect(given.statusCode, `the grant of ${name}`).toBe(200);
     }
     // Every signed-in user may create a model, and owns it.
-    const mine = await call(name, 'POST', '/api/models', { name: `The model of ${name}` });
-    expect(mine.statusCode).toBe(201);
-    const model = mine.json<{ id: string }>().id;
-    const search = await call(name, 'GET', `/api/models/${model}/search?views=true`);
-    const view = search
-      .json<{ matches: { id: string; kind: string }[] }>()
-      .matches.find((match) => match.kind === 'view');
-    if (view === undefined) {
-      throw new Error('a new model has a view');
-    }
-    own.set(name, { model, view: view.id });
+    own.set(name, await newModelOf(name));
   }
 }, 120_000);
 
@@ -270,36 +280,71 @@ describe('the models an operation reads besides its own', () => {
     ).toEqual([]);
   });
 
-  it('are named by the paste alone: no other operation of the contract names a model', () => {
-    // A new operation that names a model in its body has to be asked for in `copySourcesOf`
-    // (or its like); until then this test fails.
-    const named: string[] = [];
-    const walk = (schema: unknown, path: string) => {
-      if (typeof schema !== 'object' || schema === null) {
+  it('are named by the paste alone: no other request body of the contract names a model unseen', async () => {
+    // Every text in a request body of the OpenAPI document whose name speaks of a model or a
+    // template. A new one fails this test until it is authorised: by the route's declaration
+    // (`from: 'body.modelId'`), by the caller of an operation (`copySourcesOf`), or by a guard
+    // of its own. The walk goes by the names of properties, so it is a net and not a proof.
+    const document = (await appOf().app.inject({ url: '/api/docs/openapi.json' })).json<{
+      paths: Record<
+        string,
+        Record<string, { requestBody?: { content?: Record<string, { schema?: unknown }> } }>
+      >;
+    }>();
+    interface Schema {
+      readonly type?: unknown;
+      readonly properties?: Readonly<Record<string, unknown>>;
+      readonly items?: unknown;
+      readonly additionalProperties?: unknown;
+      readonly anyOf?: readonly unknown[];
+      readonly oneOf?: readonly unknown[];
+      readonly allOf?: readonly unknown[];
+    }
+    const isSchema = (value: unknown): value is Schema =>
+      typeof value === 'object' && value !== null;
+    const members = (schema: Schema) => [
+      ...(schema.anyOf ?? []),
+      ...(schema.oneOf ?? []),
+      ...(schema.allOf ?? []),
+    ];
+    const admitsText = (value: unknown): boolean =>
+      isSchema(value) &&
+      (value.type === 'string' ||
+        (Array.isArray(value.type) && value.type.includes('string')) ||
+        members(value).some(admitsText));
+    const named = new Set<string>();
+    const walk = (value: unknown, path: string) => {
+      if (!isSchema(value)) {
         return;
       }
-      const { properties, items, anyOf } = schema as {
-        readonly properties?: Readonly<Record<string, unknown>>;
-        readonly items?: unknown;
-        readonly anyOf?: readonly unknown[];
-      };
-      for (const [key, value] of Object.entries(properties ?? {})) {
-        // A text that names a model; `replaceModel.model` is a model's content, not a name.
-        const isText = (value as { readonly type?: unknown }).type === 'string';
-        if (isText && /^(model|modelId|sourceModel|fromModel)$/i.test(key)) {
-          named.push(`${path}.${key}`);
+      for (const [key, property] of Object.entries(value.properties ?? {})) {
+        if (/model|template/i.test(key) && admitsText(property)) {
+          named.add(`${path}.${key}`);
         }
-        walk(value, `${path}.${key}`);
+        walk(property, `${path}.${key}`);
       }
-      walk(items, `${path}[]`);
-      (anyOf ?? []).forEach((member) => {
+      walk(value.items, `${path}[]`);
+      walk(value.additionalProperties, `${path}{}`);
+      for (const member of members(value)) {
         walk(member, path);
-      });
+      }
     };
-    for (const member of SingleOperation.anyOf) {
-      walk(member, (member.properties.type as { readonly const: string }).const);
+    for (const [path, methods] of Object.entries(document.paths)) {
+      for (const [method, operation] of Object.entries(methods)) {
+        for (const body of Object.values(operation.requestBody?.content ?? {})) {
+          walk(body.schema, `${method.toUpperCase()} ${path}`);
+        }
+      }
     }
-    expect(named).toEqual(['paste.snapshot.model']);
+    expect([...named].sort()).toEqual([
+      // The template whose model a new model copies: the template's mark guards it (templates.ts).
+      'POST /api/models.templateId',
+      // The paste, by itself and in a compound: `copySourcesOf`.
+      'POST /api/models/{modelId}/operations.operation.operations[].snapshot.model',
+      'POST /api/models/{modelId}/operations.operation.snapshot.model',
+      // The model saved as a template: the route's declaration, `from: 'body.modelId'`.
+      'POST /api/templates.modelId',
+    ]);
   });
 });
 
@@ -359,25 +404,32 @@ describe('a paste from another model', () => {
 
   it('decides per model inside a compound, after an operation that the caller may do', async () => {
     // The editor of m1 has no role on m2: one compound copies the image of m1 and leaves out
-    // that of m2, and the rename before them is stored.
-    const { model, view } = ownOf('editor');
+    // that of m2, and the rename before them is stored. Into a new model, which holds no image.
+    const { model, view } = await newModelOf('editor');
+    const imageIn = (path: string) =>
+      call('editor', 'GET', `/api/models/${model}/image?path=${path}`);
+    expect((await imageIn(IMAGE_PATH)).statusCode).toBe(404);
     const read = await call('editor', 'GET', `/api/models/${model}`);
-    const compound = await operate('editor', {
-      type: 'compound',
-      operations: [
-        {
-          type: 'rename',
-          target: { kind: 'model' },
-          name: 'Renamed in the compound',
-          expected: read.json<{ version: string }>().version,
-        },
-        pasteFrom('m1', view),
-        pasteFrom('m2', view, OTHER_PATH),
-      ],
+    const compound = await call('editor', 'POST', `/api/models/${model}/operations`, {
+      operation: {
+        type: 'compound',
+        operations: [
+          {
+            type: 'rename',
+            target: { kind: 'model' },
+            name: 'Renamed in the compound',
+            expected: read.json<{ version: string }>().version,
+          },
+          pasteFrom('m1', view),
+          pasteFrom('m2', view, OTHER_PATH),
+        ],
+      },
     });
     expect(compound.statusCode, compound.body).toBe(200);
-    expect((await imageOf('editor', IMAGE_PATH)).statusCode).toBe(200);
-    expect((await imageOf('editor', OTHER_PATH)).statusCode).toBe(404);
+    const copied = await imageIn(IMAGE_PATH);
+    expect(copied.statusCode).toBe(200);
+    expect(new Uint8Array(copied.rawPayload)).toEqual(IMAGE);
+    expect((await imageIn(OTHER_PATH)).statusCode).toBe(404);
     const after = await call('editor', 'GET', `/api/models/${model}`);
     expect(after.json<{ name: string }>().name).toBe('Renamed in the compound');
   }, 60_000);
@@ -402,5 +454,95 @@ describe('a paste from another model', () => {
     });
     expect(lowered.statusCode).toBe(200);
     expect(await pastedPaths('editor', await pasteAs('editor', 'm1'))).toEqual([undefined]);
+  }, 60_000);
+});
+
+describe('a paste whose write collides with another', () => {
+  /**
+   * Pastes the image object from m1 into a view of m2 with the editor by itself, over two models
+   * in memory, while a write of another client between the dry run and the commit makes the
+   * editor build the change again. Answers which models the caller was asked for, and the image
+   * paths that m2 holds afterwards.
+   */
+  async function pasteWithCollision(mayCopyAt: (question: number) => boolean) {
+    const target = archisurance();
+    const view = target.folders.find((folder) => folder.type === 'diagrams')?.elements[0]?.id;
+    if (view === undefined) {
+      throw new Error('Archisurance has a view');
+    }
+    let collisions = 1;
+    const memory: MemoryHealthyData = memoryHealthyData(
+      [
+        ...modelToTriples(archisurance(), {
+          baseIri: BASE_IRI,
+          modelId: 'm1',
+          images: new Map([[IMAGE_PATH, IMAGE]]),
+        }),
+        ...modelToTriples(target, { baseIri: BASE_IRI, modelId: 'm2' }),
+      ],
+      {
+        afterDryRun: () => {
+          if (collisions-- > 0) {
+            // Another client changes the model resource, as every edit does with its last change.
+            memory.insert([
+              {
+                subject: `${BASE_IRI}model/m2`,
+                predicate: 'https://example.org/touched',
+                object: { termType: 'iri', value: 'https://example.org/yes' },
+              },
+            ]);
+          }
+        },
+      },
+    );
+    const client = createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test'),
+      timeoutMs: 1000,
+      fetch: memory.fetch,
+    });
+    const editor = createModelEditor({
+      client,
+      store: createModelStore(client, {
+        writeTimeoutMs: 1000,
+        maxBodyBytes: 64 * 1024 * 1024,
+        tripleBudget: 200_000,
+      }),
+      baseIri: BASE_IRI,
+      rules: () => Promise.resolve(relationshipsMatrix),
+      viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
+    });
+    const asked: string[] = [];
+    const result = await editor.apply(
+      'm2',
+      { operation: pasteFrom('m1', view) },
+      {
+        mayCopyFrom: (modelId) => {
+          asked.push(modelId);
+          return Promise.resolve(mayCopyAt(asked.length));
+        },
+      },
+    );
+    expect(result.changed).toBe(true);
+    const paths = memory
+      .stored()
+      .filter(
+        (item) =>
+          item.triple.subject.startsWith(`${BASE_IRI}model/m2/`) &&
+          item.triple.predicate.endsWith('imagePath'),
+      )
+      .map((item) => item.triple.object.value);
+    return { asked, holdsImage: paths.includes(IMAGE_PATH) };
+  }
+
+  it('asks the caller again before it builds the change again', async () => {
+    // With the right at both builds the image is copied, which shows what the next test looks at.
+    expect(await pasteWithCollision(() => true)).toEqual({ asked: ['m1', 'm1'], holdsImage: true });
+  }, 60_000);
+
+  it('stores what the second answer allows: no image once the right is gone', async () => {
+    expect(await pasteWithCollision((question) => question === 1)).toEqual({
+      asked: ['m1', 'm1'],
+      holdsImage: false,
+    });
   }, 60_000);
 });
