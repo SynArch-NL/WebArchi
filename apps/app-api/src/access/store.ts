@@ -12,6 +12,7 @@ import {
   ACC_TERMS,
   credentialIri,
   externalIdentityIri,
+  identityIndexOf,
   type Level,
   LEVEL_IRIS,
   levelOf,
@@ -217,9 +218,6 @@ export interface AccessStore {
   unlinkIdentity(userId: string, index: number, actor: string): Promise<void>;
 }
 
-/** The number of an identity in its IRI: digits without a sign, a space, or a leading zero. */
-const IDENTITY_INDEX = /^(?:0|[1-9][0-9]*)$/;
-
 function value(triples: readonly StoredTriple[], predicate: string): string | undefined {
   return triples.find((triple) => triple.predicate === predicate)?.object;
 }
@@ -393,15 +391,10 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     subject: string,
     triples: readonly StoredTriple[],
   ): ExternalIdentity | undefined {
-    const prefix = `${userIriValue}/identity/`;
-    if (!subject.startsWith(prefix)) {
+    const index = identityIndexOf(userIriValue, subject);
+    if (index === undefined) {
       return undefined;
     }
-    const rest = subject.slice(prefix.length);
-    if (!IDENTITY_INDEX.test(rest)) {
-      return undefined;
-    }
-    const index = Number(rest);
     const issuer = value(triples, ACC_TERMS.issuer);
     const subjectClaim = value(triples, ACC_TERMS.subject);
     const linkedAt = value(triples, ACC_TERMS.linkedAt);

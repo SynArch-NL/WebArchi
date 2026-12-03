@@ -468,6 +468,7 @@ function parseTrustProxy(name: string, raw: string | undefined): readonly string
     if (value === '') {
       continue;
     }
+    // eslint-disable-next-line no-restricted-syntax -- an address with its prefix length, not an IRI.
     const [address = '', prefix, ...rest] = value.split('/');
     const family = isIP(address);
     const validPrefix =

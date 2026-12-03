@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 
 import { messageOf } from '../api/queries.ts';
 import styles from '../library/ModelLibrary.module.css';
+import screenStyles from '../Screen.module.css';
 import { hrefOf } from '../routing.ts';
 import { UserMenu } from '../session/UserMenu.tsx';
 import { AttemptsPanel } from '../users/AttemptsPanel.tsx';
@@ -27,13 +28,13 @@ function Header() {
   return (
     <header className={styles.header}>
       <div>
-        <div className={styles.layers} aria-hidden="true">
-          <span className={styles.business} />
-          <span className={styles.application} />
-          <span className={styles.technology} />
+        <div className={screenStyles.layers} aria-hidden="true">
+          <span className={screenStyles.business} />
+          <span className={screenStyles.application} />
+          <span className={screenStyles.technology} />
         </div>
         <h1>{t('app.title')}</h1>
-        <p className={styles.tagline}>{t('app.tagline')}</p>
+        <p className={screenStyles.tagline}>{t('app.tagline')}</p>
       </div>
       <UserMenu />
     </header>
@@ -52,14 +53,14 @@ export function AdminUsers() {
       <div className={styles.library}>
         <Header />
         <main className={styles.main}>
-          <section aria-labelledby="admin-users-heading" className={styles.panel}>
-            <div className={styles.titleRow}>
+          <section aria-labelledby="admin-users-heading" className={screenStyles.panel}>
+            <div className={screenStyles.titleRow}>
               <h2 id="admin-users-heading">{t('admin.users.heading')}</h2>
               <a href={hrefOf({ screen: 'library' })} className={adminStyles.back}>
                 {t('admin.users.models')}
               </a>
             </div>
-            <p role="alert" className={styles.error}>
+            <p role="alert" className={screenStyles.error}>
               {t('admin.users.refused')}
             </p>
           </section>
@@ -72,8 +73,8 @@ export function AdminUsers() {
     <div className={styles.library}>
       <Header />
       <main className={styles.main}>
-        <section aria-labelledby="admin-users-heading" className={styles.panel}>
-          <div className={styles.titleRow}>
+        <section aria-labelledby="admin-users-heading" className={screenStyles.panel}>
+          <div className={screenStyles.titleRow}>
             <h2 id="admin-users-heading">{t('admin.users.heading')}</h2>
             <a href={hrefOf({ screen: 'library' })} className={adminStyles.back}>
               {t('admin.users.models')}
@@ -106,22 +107,24 @@ export function AdminUsers() {
               <span>{t('admin.users.showDeleted')}</span>
             </label>
           </div>
-          <p className={styles.intro}>{t('admin.users.intro')}</p>
+          <p className={screenStyles.intro}>{t('admin.users.intro')}</p>
           <div role="status" aria-live="polite" className={styles.importStatus}>
             {status}
           </div>
 
-          {users.isPending ? <p className={styles.state}>{t('admin.users.loading')}</p> : null}
+          {users.isPending ? (
+            <p className={screenStyles.state}>{t('admin.users.loading')}</p>
+          ) : null}
           {users.isError ? (
-            <p className={styles.error} role="alert">
+            <p className={screenStyles.error} role="alert">
               {t('admin.users.failed', { message: messageOf(users.error) })}
             </p>
           ) : null}
           {users.isSuccess && items.length === 0 ? (
-            <p className={styles.state}>{t('admin.users.empty')}</p>
+            <p className={screenStyles.state}>{t('admin.users.empty')}</p>
           ) : null}
           {users.isSuccess && items.length > 0 ? (
-            <table className={styles.table}>
+            <table className={screenStyles.table}>
               <thead>
                 <tr>
                   <th scope="col">{t('admin.users.columns.email')}</th>
@@ -131,7 +134,7 @@ export function AdminUsers() {
                   <th scope="col">{t('admin.users.columns.enabled')}</th>
                   <th scope="col">{t('admin.users.columns.created')}</th>
                   <th scope="col">
-                    <span className={styles.hidden}>{t('admin.users.columns.actions')}</span>
+                    <span className={screenStyles.hidden}>{t('admin.users.columns.actions')}</span>
                   </th>
                 </tr>
               </thead>
@@ -172,12 +175,12 @@ export function AdminUsers() {
                           ? ''
                           : dateFormat.format(new Date(user.createdAt))}
                       </td>
-                      <td className={styles.actions}>
+                      <td className={screenStyles.actions}>
                         {gone ? null : (
                           <>
                             <button
                               type="button"
-                              className={styles.link}
+                              className={screenStyles.link}
                               aria-label={t('admin.users.editUser', { name: user.displayName })}
                               onClick={() => {
                                 setDialog({ kind: 'edit', user });
@@ -187,7 +190,7 @@ export function AdminUsers() {
                             </button>
                             <button
                               type="button"
-                              className={styles.link}
+                              className={screenStyles.link}
                               aria-label={t('admin.users.setPasswordOf', {
                                 name: user.displayName,
                               })}
@@ -200,7 +203,7 @@ export function AdminUsers() {
                             {providerName === undefined ? null : (
                               <button
                                 type="button"
-                                className={styles.link}
+                                className={screenStyles.link}
                                 aria-label={t('admin.users.identitiesOf', {
                                   name: user.displayName,
                                 })}
@@ -213,7 +216,7 @@ export function AdminUsers() {
                             )}
                             <button
                               type="button"
-                              className={styles.link}
+                              className={screenStyles.link}
                               aria-label={t('admin.users.endSessionsOf', {
                                 name: user.displayName,
                               })}
@@ -227,7 +230,7 @@ export function AdminUsers() {
                             {self ? null : (
                               <button
                                 type="button"
-                                className={styles.link}
+                                className={screenStyles.link}
                                 aria-label={t('admin.users.deleteUser', {
                                   name: user.displayName,
                                 })}

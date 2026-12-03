@@ -2091,6 +2091,49 @@ await step(
 );
 
 await step(
+  'app-api answers a request for which no route exists 404 NotFound, without a session and signed in',
+  async () => {
+    // Under /api and outside it, and a route's path with a method it does not have (#295).
+    const requests = [
+      ['GET', '/api/no-such-route'],
+      ['POST', '/api/no-such-route'],
+      ['GET', '/no-such-route'],
+      ['PUT', '/api/health'],
+    ];
+    // The signed-in calls send the admin's token themselves: the installed session adds it only
+    // under /api, so the call outside it would otherwise go without one. The token signs in.
+    const { token } = await APP_API_SESSION.current();
+    const bearer = { authorization: `Bearer ${token}` };
+    const own = await fetch(`${APP_API_URL}/api/session`, {
+      headers: { accept: 'application/json', ...bearer },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(
+      own.status === 200,
+      `GET /api/session with the admin's token answered HTTP ${own.status}`,
+    );
+    for (const [method, path] of requests) {
+      for (const signedIn of [false, true]) {
+        const headers = method === 'GET' ? { accept: 'application/json' } : JSON_HEADERS;
+        const init = {
+          method,
+          headers: signedIn ? { ...headers, ...bearer } : headers,
+          ...(method === 'GET' ? {} : { body: '{}' }),
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        };
+        const response = await fetch(`${APP_API_URL}${path}`, signedIn ? init : anonymous(init));
+        const json = await response.json();
+        assert(
+          response.status === 404 && json.code === 'NotFound' && json.path === path,
+          `${method} ${path} ${signedIn ? 'signed in' : 'without a session'} answered HTTP ${response.status} ${json.code ?? ''}`,
+        );
+      }
+    }
+    return `${requests.length * 2} answers 404 NotFound, half of them with the admin's token`;
+  },
+);
+
+await step(
   'app-api ends every session of the user on request, after which the token is refused',
   async () => {
     if (SESSION.token === undefined) {

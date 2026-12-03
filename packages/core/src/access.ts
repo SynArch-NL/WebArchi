@@ -1,7 +1,9 @@
 // The access vocabulary `acc:` (ADR-0016): the terms of end users, their credentials and
 // identities, their grants on models, and the registry, as packages/semantic-install/assets/access.ttl
-// declares them, with the IRIs of their instances under the installation's base IRI. Isomorphic:
-// the app-api stores and reads them, the web shows what the app-api answers.
+// declares them, with the IRIs of their instances under the installation's base IRI and those of
+// the actors. Isomorphic: the app-api stores and reads them, the web shows what the app-api answers.
+// With packages/model-rdf/src/iris.ts, the one place that builds and reads these IRIs
+// (development agreements §6).
 
 import { VOCABULARY_BASE } from './namespaces.ts';
 
@@ -118,9 +120,31 @@ export function externalIdentityIri(userIri: string, index: number): string {
   return `${userIri}/identity/${String(index)}`;
 }
 
+/** The number of an external identity in its user's IRI, without leading zeros. */
+const IDENTITY_INDEX = /^(?:0|[1-9][0-9]*)$/;
+
+/**
+ * The number of one of the user's external identities, from its IRI
+ * (`<user IRI>/identity/<index>`), or `undefined` for any other IRI.
+ */
+export function identityIndexOf(userIri: string, iri: string): number | undefined {
+  const prefix = `${userIri}/identity/`;
+  if (!iri.startsWith(prefix)) {
+    return undefined;
+  }
+  const index = iri.slice(prefix.length);
+  return IDENTITY_INDEX.test(index) ? Number(index) : undefined;
+}
+
 /** The IRI of a grant: `<base>access/grant/<id>`, outside every model's scope. */
 export function grantIri(baseIri: string, grantId: string): string {
   return `${baseIri}access/grant/${grantId}`;
+}
+
+/** The grant ID of a grant IRI under the base, or `undefined` for any other IRI. */
+export function grantIdOf(baseIri: string, iri: string): string | undefined {
+  const prefix = `${baseIri}access/grant/`;
+  return iri.startsWith(prefix) ? iri.slice(prefix.length) : undefined;
 }
 
 /** The IRI of the registry that every write of users and grants replaces. */
@@ -134,4 +158,9 @@ export function registryIri(baseIri: string): string {
  */
 export function systemActorIri(baseIri: string): string {
   return `${baseIri}actor/system`;
+}
+
+/** The actor of the models that the semantic installation stores, such as the demo model. */
+export function installationActorIri(baseIri: string): string {
+  return `${baseIri}actor/installation`;
 }

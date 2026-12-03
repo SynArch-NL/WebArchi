@@ -25,7 +25,7 @@ What this document says about HealthyData describes the state of `main` at the t
 - File compatibility with Archi is a hard acceptance requirement: importing an `.archimate` file and exporting it again produces the same model (§8, §9).
 - The Archi source code is a read-only reference, and every ported part can be traced back to its source (§8).
 - Every user action is a single atomic, auditable operation with optimistic concurrency (§7).
-- Reading never writes and does no heavy computation (§2).
+- Navigating only reads, within bounded HealthyData calls; what computes on a GET does so on demand (§2).
 - Unit, contract, smoke, and GUI tests live in the repository. The smoke and preview environments are separate (§9, §10).
 - All repository content is in English; every workset gets a commit summary, and GitHub issues always show the current state of work (§5, §11).
 
@@ -34,9 +34,11 @@ What this document says about HealthyData describes the state of `main` at the t
 | Layer | Responsible for | Not |
 | --- | --- | --- |
 | HealthyData core API | generic triples, typed values, SHACL Core validation, transactions, subject-graph retrieval | no ArchiMate- or WebArchi-specific endpoints, tables, exceptions, or default content |
-| WebArchi `app-api` | ArchiMate semantics, model edits as process actions, enforcing relationship rules, deletion impact, import/export, read models (model tree, view content, properties), audit/provenance; the authentication of end users (local accounts, and single sign-on through OpenID Connect), their stateless sessions, and the authorisation of every route by the user's level and per-model role ([ADR-0016](adr/0016-end-user-authentication-and-https.md)) | no database connection, SQL, or knowledge of OneDB tables; no public proxy of `/triples` or `/validation` |
+| WebArchi `app-api` | ArchiMate semantics, model edits as process actions, enforcing relationship rules, deletion impact, import/export, read models (model tree, view content, properties), audit/provenance; the authentication of end users (local accounts, and single sign-on through OpenID Connect), their stateless sessions, and the authorisation of every route by the user's level and per-model role ([ADR-0016](adr/0016-end-user-authentication-and-https.md)) | no database connection, SQL, or knowledge of OneDB tables (dependency-cruiser refuses a database driver, `app-api-no-database-drivers`); no public proxy of `/triples` or `/validation` |
 | WebArchi `web` | two shells on the same data layer ([ADR-0020](adr/0020-touch-shell.md)): the classic shell (model tree, properties panel, diagram editor, palette) and the touch shell (the view on the whole screen, a picker, menus, and sheets), with a live switch that keeps the open model; rendering of the ArchiMate notation, on the client-side command stack and editing logic of `packages/editing` | no truth of its own about relationship rules, validation, or deletion impact; never writes triples directly; no decision of its own on what a user may do: it shows and hides from the app-api's `access` answers |
-| Shared packages | metamodel, rules, commands, notation, `.archimate` and exchange format I/O; isomorphic, so usable in the browser and the app-api. The client side of editing (`packages/editing`: the operations protocol of ADR-0014, the command stack, the own versions, the plans of the editor's gestures, and the wording of the Validator) and the texts (`packages/texts`: the English catalogue, Archi's included, with a plain interpolation) are framework-independent, so that any shell builds on them | no HTTP calls to HealthyData outside the app-api or the install tooling; no UI framework, query library, or i18n in the editing package |
+| Shared packages | metamodel, rules, commands, notation, `.archimate` and exchange format I/O; isomorphic, so usable in the browser and the app-api. The client side of editing (`packages/editing`: the operations protocol of ADR-0014, the command stack, the own versions, the plans of the editor's gestures, and the wording of the Validator) and the texts (`packages/texts`: the English catalogue, Archi's included, with a plain interpolation) are framework-independent, so that any shell builds on them | no HTTP calls to HealthyData outside the app-api or the install tooling: the HealthyData client is for server-side code only (dependency-cruiser, `healthydata-client-server-side-only`), and the isomorphic packages compile without the DOM library and Node's types, so that the typecheck refuses `fetch` and the DOM in them; no UI framework, query library, or i18n in the editing package (dependency-cruiser, `editing-framework-free`) |
+
+A rule of the table that names no check is kept by review.
 
 Additional rules:
 
@@ -44,8 +46,8 @@ Additional rules:
 - **HealthyData's clients authenticate by client certificates, whose keys stay in their host groups** ([ADR-0015](adr/0015-access-to-healthydata.md)). Each caller has a client of its own with the least scopes: the app-api (`HEALTHYDATA_CLIENT_CERT_FILE`, `HEALTHYDATA_CLIENT_KEY_FILE`), the installer, and the test scripts. Since W5d of the [HealthyData authentication plan](healthydata-authentication-plan.md) HealthyData requires the certificate (`TLS_CLIENT_CERT=required`), and no caller has a bearer secret: each certificate is issued and renewed by the caller's own sidecar, its key never reaches the web bundle, a log, or Git, and the test scripts use a copy of theirs in `.cache/pki/`. The CA's provisioner password is the secret left: generated into `.cache/` for the preview, fixed and not secret for the disposable smoke stack.
 - **No mutation token.** HealthyData removed its deprecated `TRIPLE_MUTATION_TOKEN` and the header `x-triple-mutation-token` with its pull request #35; it refuses to start when the variable is set. WebArchi's stacks had stopped configuring it with W4 of the [HealthyData authentication plan](healthydata-authentication-plan.md), and the app-api and the installer no longer read `HEALTHYDATA_MUTATION_TOKEN`. Every caller writes with its client certificate, within its scopes.
 - **End users are the app-api's** ([ADR-0016](adr/0016-end-user-authentication-and-https.md)). It authenticates them, keeps their sessions as stateless signed tokens, and authorises every route by the user's level (`admin`, `model-admin`, `user`) and per-model role (`owner`, `editor`, `reader`); users, credentials, and grants are triples in OneDB under the vocabulary `acc:`. The levels administer users and grants and reach a model's content only through a visible grant; nobody holds invisible rights on content. Every route declares its requirement and the enforcement fails closed. A model that a request names outside its path, as the model that a paste copies from, is authorised with the role its use needs, like the model in the path ([ADR-0021](adr/0021-a-model-named-outside-the-path.md)). HealthyData knows the user only as the opaque `x-on-behalf-of`, which carries the user's IRI.
-- **GET routes have no side effects and do no heavy computation.** Opening a model or view and navigating the tree produces GET requests only. A computation is an explicit action. Read routes that write or compute make navigation slow and unpredictable, and pollute the audit trail.
-- **Read models make a bounded and measured number of HealthyData calls.** Each read model reports its duration and number of calls through `Server-Timing`. Every call to the generic API costs a network round trip, and pagination is limited to 100 per page.
+- **GET routes write nothing, and navigating only reads.** Opening a model or view and navigating the tree produce GET requests only, each within its bound of HealthyData calls ([ADR-0011](adr/0011-read-models-over-healthydata.md), whose route table names the unit tests that count them); the read smoke's fingerprint of the dataset before and after its navigation shows that they write nothing (§9). Three kinds of GET compute on demand, each argued in ADR-0011 with its bound: the export of a model or a template, the validation of a model, and the image of a view. A client asks for them when the user does, never for opening or navigating, as a route that computes or writes would make navigation slow and unpredictable and pollute the audit trail. The Validator of the classic workbench validates when it opens, as Archi's does, also when the workbench reopens it with the layout that the user left. The one GET that writes is the return from the sign-in provider, which OpenID Connect makes a GET: when the installation provisions users from the provider, it may make the user it signs in ([ADR-0016](adr/0016-end-user-authentication-and-https.md); [end-user authentication plan](end-user-authentication-plan.md) §2.9).
+- **Read models make a bounded and measured number of HealthyData calls.** Each read model reports its duration and number of calls through `Server-Timing`, and the unit tests count its calls against its row of ADR-0011's route table. Every call to the generic API costs a network round trip, and a page holds at most 1000 subjects (§3).
 
 ## 3. HealthyData as storage
 
@@ -119,13 +121,13 @@ The rationale is in [technology-choices.md](technology-choices.md). In summary:
 - TypeScript (strict, ESM) across the whole stack. Runtime: Node.js 26 LTS is the choice; the repository runs on Node 24 LTS until the move ([#91](https://github.com/SynArch-NL/WebArchi/issues/91)).
 - Workspaces with pnpm ([ADR-0002](adr/0002-pnpm-workspaces.md)). TypeScript project references for incremental type checks. Node runs the TypeScript sources of the app-api and the packages directly; only the web app is bundled (technology-choices §7).
 - `apps/app-api`: Fastify, schema-first with TypeBox, from which OpenAPI is generated.
-- `packages/healthydata-client`: the typed HealthyData client, for server-side code only (since iteration 5):
+- `packages/healthydata-client`: the typed HealthyData client, for server-side code only (since iteration 5): only the app-api, the semantic installation, the scripts, and the tests import it (dependency-cruiser, `healthydata-client-server-side-only`);
   - its types are generated from a committed snapshot of HealthyData's OpenAPI (`pnpm generate:healthydata-client`);
   - the snapshot follows HealthyData `main` (`pnpm healthydata:contract:update`), and the smoke suite fails when it differs;
   - the snapshot leaves out HealthyData's descriptions, which are in Dutch;
   - the app-api (`apps/app-api/src/healthydata/client.ts`) and the semantic installation (`packages/semantic-install/src/healthydata.ts`) build their generic clients on it.
-- `apps/web`: React and Vite. The diagram engine is an own SVG engine in `packages/diagram`, framework-independent, chosen after the spike of iteration 6 (decision C, [ADR-0012](adr/0012-diagram-engine.md)). Two shells share the app ([ADR-0020](adr/0020-touch-shell.md)): the classic shell, in `workbench/`, `library/`, and `admin/`, and the touch shell, in `touch/`, with React Aria Components for its controls; dependency-cruiser keeps each from the other's own screens, and what both use is shared (`api/`, `session/`, `access/`, `editing/`, `model/`, `shells/`, `views/`, `dialog/`, and the others). The open model (`model/OpenModel.tsx`) holds its editing above both, so that the switch (`shells/shell.ts`) keeps the command stack and the event stream.
-- Testing: Vitest, Playwright, fast-check, and MSW. Quality: ESLint (type-aware), Prettier, dependency-cruiser, and knip.
+- `apps/web`: React and Vite. The diagram engine is an own SVG engine in `packages/diagram`, framework-independent, chosen after the spike of iteration 6 (decision C, [ADR-0012](adr/0012-diagram-engine.md)). Two shells share the app ([ADR-0020](adr/0020-touch-shell.md)): the classic shell, in `workbench/`, `library/`, and `admin/`, and the touch shell, in `touch/`, with React Aria Components for its controls; dependency-cruiser keeps each from the other's own screens, and what both use is shared (`api/`, `session/`, `access/`, `editing/`, `model/`, `shells/`, `views/`, `dialog/`, and the others) and imports neither shell, its styles included (`shared-web-not-to-shells`). The open model (`model/OpenModel.tsx`) holds its editing above both, so that the switch (`shells/shell.ts`) keeps the command stack and the event stream.
+- Testing: Vitest, Playwright, fast-check, and MSW. Quality: ESLint (type-aware), Prettier, and dependency-cruiser, all in `pnpm check`; knip is not installed yet ([#92](https://github.com/SynArch-NL/WebArchi/issues/92)).
 
 Layout:
 
@@ -137,7 +139,7 @@ packages/
   core/                 isomorphic: metamodel, relationship rules, viewpoints (partly generated from Archi)
   archimate-io/         isomorphic: .archimate parse/serialize
   model-rdf/            isomorphic: models to the triples that OneDB stores and back (ADR-0007)
-  notation/             isomorphic: ArchiMate figures as SVG geometry (port of the draw2d figures)
+  notation/             isomorphic: ArchiMate figures as SVG geometry (Archi's figures ported, draw2d's behaviour rebuilt, §8)
   exchange/             isomorphic: the Open Group Exchange Format, CSV, and templates
   diagram/              browser: rendering and interaction, framework-independent
   editing/              any client: the operations protocol of the app-api, the command stack, the own versions, the plans of the editor's gestures, and the wording of the Validator; framework-independent
@@ -173,7 +175,7 @@ Specific to Archi:
 - `SEMANTIC_BASE_IRI` is configurable per installation, with the default `https://synarch.nl/id/`; the vocabularies themselves live under `https://synarch.nl/ns/` ([ADR-0005](adr/0005-rdf-namespaces.md)).
 - The original Archi ID is kept as a literal, so that an export again produces a valid and recognisable `.archimate` file.
 - New objects get an Archi-style ID (`id-<uuid>`).
-- The app-api has one shared identity helper for IRI normalisation and the translation between IRI and `id`. Services do no string slicing of their own on IRIs.
+- The IRIs are built and read in two modules, each beside the vocabulary whose IRIs it makes: `packages/model-rdf/src/iris.ts` for a model's content (the model, a resource by its kind and Archi ID and back, the objects it owns without an Archi ID such as properties and the model's metadata, and images), beside the mapping that writes them ([ADR-0007](adr/0007-rdf-mapping-of-models.md)), and `packages/core/src/access.ts` for the access data (users, credentials, identities, grants, the registry, and the actors), beside the access vocabulary `acc:` ([ADR-0016](adr/0016-end-user-authentication-and-https.md)). The app-api slices no IRI and builds none by hand. Its lint refuses the usual forms in `apps/app-api/src`: a segment of an IRI written into a template or a string, a `slice`, `substring`, or `replace` of what follows a prefix, and a `split` or search on `/` (`no-restricted-syntax` in `eslint.config.mjs`; `scripts/lib/architecture-rules.test.mjs` tests the rule). A slice of something else, such as an address range, carries a disable comment with its reason; an IRI built from a variable that holds its segment passes the rule and is kept by review.
 
 ## 7. Mutations, audit, and undo
 
@@ -187,9 +189,11 @@ Specific to Archi:
 - Errors are predictable, with a reason code (`code`):
   - 400 for invalid input, including violations of ArchiMate rules such as the relationship rules;
   - 404 for unknown resources;
-  - 409 only for concurrency conflicts (stale state) and disallowed state transitions;
-  - 401 for a missing, invalid, or expired session (`Unauthenticated`) and for a refused login (`InvalidCredentials`); 403 for a signed-in user without the level or the role (`Forbidden`, with the requirement), for a required password change, and for a cookie request from another origin; 429 for too many login attempts ([ADR-0016](adr/0016-end-user-authentication-and-https.md));
-  - for an import, also 413 for a file or model that is too large, 415 for a body that is not a file, 507 when the dataset has no room for the model, 503 when HealthyData cannot do the write, and 500 when HealthyData refuses the request that the app-api sent (a defect, not the file).
+  - 409 for concurrency conflicts (stale state, `ConflictingChange`), disallowed state transitions, and a value that must be unique and is taken (`ObjectExists`, `EmailTaken`, `IdentityTaken`);
+  - 422 for an export in the exchange format that fails the format's XSDs (`ExportInvalid`, [ADR-0011](adr/0011-read-models-over-healthydata.md));
+  - 401 for a missing, invalid, or expired session (`Unauthenticated`) and for a refused login (`InvalidCredentials`); 403 for a signed-in user without the level or the role (`Forbidden`, with the requirement), for a required password change, and for a cookie request from another origin; 429 for too many login attempts, code requests, or sign-ins through the provider (`TooManyAttempts`, [ADR-0016](adr/0016-end-user-authentication-and-https.md), [ADR-0017](adr/0017-email-login-and-one-time-codes.md)), and for too many event streams of one user (`TooManyStreams`, [ADR-0019](adr/0019-model-event-streams.md));
+  - 503 when HealthyData cannot be read or cannot do a write (`StorageUnavailable`, `WritesDisabled`, `ValidationTimeout`, and `ConflictingChange` when an import, which touches no stored triples, meets a conflict all the same), when the relationship rules installed in OneDB are not loaded (`MetamodelUnavailable`, and from `GET /api/metamodel` `MetamodelLoading` while they load, or the reason of the failed load, `MetamodelNotInstalled` or `MetamodelMismatch`), when no mail transport is configured or the mail cannot be sent (`MailUnavailable`), while no user is stored (`NoUsers`), and when the sign-in provider cannot be reached (`ProviderUnavailable`);
+  - for an import and the other writes, also 413 for a file, model, or image that is too large, 415 for a body that is not a file, 507 when the dataset has no room for the change (`DatasetFull`), and 500 when HealthyData refuses the request that the app-api sent (a defect, not the file).
 
   The error shape matches that of HealthyData (`statusCode`, `message`, `method`, `path`, `timestamp`, optionally `errors`). Every route answers in it, also for errors of Fastify itself and for an unknown route.
 
@@ -214,12 +218,12 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 | Contract / round-trip | import `.archimate` → RDF → export and compare canonically; fixtures: Archisurance, `compatibility_test1..3`, `testmodel1`, and `model_zipped` from `archi-master/tests` | no Docker for the pure mapping; smoke for the storage round trip |
 | HealthyData contract | the snapshot of HealthyData's OpenAPI equals that of the current HealthyData `main` (a smoke step); the client types are current with the snapshot (`pnpm generate:check`); validate assets with the same SHACL engine version as HealthyData | CI |
 | Integration / smoke | installation, Archisurance import, read models, mutations with 400/404/409 paths, concurrency conflict, deletion impact, `POST /validation/dataset` | `webarchi-smoke` |
-| E2E / GUI | Playwright on desktop; views compared visually with reference exports from Archi desktop (golden images) | `webarchi-smoke` |
+| E2E / GUI | Playwright in Chromium, on a desktop and, for the touch shell, a phone, a tablet, and a PC with touch; the views of the test models compared with the images that Archi 5.5 drew of them (`pnpm compare:archi`, by hand, with a tolerance; [#293](https://github.com/SynArch-NL/WebArchi/issues/293) makes a comparison part of CI) | `webarchi-smoke` |
 | Performance | triples per model, duration of a single mutation at increasing dataset size, view opening time, number of HealthyData calls per read model (through `Server-Timing`) | `webarchi-smoke` |
 
 Further:
 
-- **Frozen fixtures:** an Archisurance baseline and a generated large model. A fixture update is deliberate and must be reviewed; the same applies to golden images.
+- **Frozen fixtures:** an Archisurance baseline and a generated large model. A fixture update is deliberate and must be reviewed; the same applies to Archi's reference images (`tests/gui/fixtures/archi-5.5/`).
 - **Reading writes nothing:** a database fingerprint before and after the navigation group proves that opening and navigating do not write.
 - **Minimum checks per change:**
   - documentation: `git diff --check` and `pnpm docs:check`;
@@ -336,13 +340,15 @@ Examples of suitable slices: `model-tree`, `properties-panel`, `view-render-read
 
 ### CI and contracts
 
-- **CI jobs:**
-  - `checks`: checkout with the Archi submodule, install, generator check (`pnpm generate:check`, which also covers the generated HealthyData client), typecheck, lint, formatting, architecture rules (depcruise), unit tests, and build;
+- **CI jobs** (`.github/workflows/ci.yml`):
+  - `changes`: classifies the changed files; a pull request against `main` that changes documentation only (`docs/**` and Markdown in the root) skips the two jobs below, and this job runs the documents' check (`pnpm docs:check`) for it instead;
+  - `checks`: checkout with the Archi submodule, install, generator check (`pnpm generate:check`, which also covers the generated HealthyData client), typecheck, lint, formatting, the documents' check (`pnpm docs:check`), architecture rules (depcruise), unit tests, performance tests, and build;
   - `integration-smoke`: check HealthyData out at `main` (with a token per run from the secrets `HD_READ_APP_ID` and `HD_READ_APP_KEY`), start the smoke stack, run the smoke suite and the GUI tests, and keep `test-results/` as an artifact. The smoke suite includes the HealthyData contract check;
-  - the jobs run on pull requests and by hand, not on pushes: the local runs before a pull request cover a push (testing.md, "CI"), and a run on GitHub adds a build from scratch on Linux, HealthyData `main` at the moment of the merge, and the evidence on the pull request (iteration 11);
-  - a scheduled daily run of `integration-smoke` alone (§10).
-  - both jobs run on the repository's configured runner; `integration-smoke` shares the smoke stack with local runs (testing.md, "CI").
-- **OpenAPI:** the app-api publishes an OpenAPI contract. Contract changes are therefore visible in the diff, and the web client and mocks are derived from it.
+  - `CI result`: the collecting job and the one check that `main` requires. It fails on a draft, and when a job it needs failed, was cancelled, or was skipped, but for the skips of a documentation-only pull request and of the daily run (`scripts/lib/ci-workflow.test.mjs` runs its judgement);
+  - the jobs run on a pull request when it is opened, reopened, or marked ready, and by hand, not on pushes: the local runs before a pull request cover a push (testing.md, "CI"), and a run on GitHub adds a build from scratch on Linux, HealthyData `main` at the moment of the merge, and the evidence on the pull request (iteration 11, issue #154);
+  - a scheduled daily run of `integration-smoke` alone (§10);
+  - the jobs run on the repository's configured runner; `checks` and `integration-smoke` take the repository's stack lock, and `integration-smoke` shares the smoke stack with local runs (testing.md, "CI").
+- **OpenAPI:** the app-api publishes an OpenAPI contract, so contract changes are visible in the diff. The typed client of the app-api (`packages/app-api-client`) is generated from it (`pnpm generate:app-api-client`, checked by `pnpm generate:check`). The web's mocks are made, not derived: the MSW handlers are written by hand and answer from fixtures recorded from the smoke stack (`scripts/record-web-fixtures.mjs`) or written by hand, both typed by the generated client, so that a contract change they no longer fit fails the typecheck (testing.md).
 
 ## 12. Open decisions
 

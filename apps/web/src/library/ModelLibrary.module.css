@@ -1,3 +1,6 @@
+/* The library's own layout. The brand, panels, tables, links, and states that it shares with the
+   other full-page screens are in ../Screen.module.css. */
+
 .library {
   max-width: 960px;
   margin: 0 auto;
@@ -17,64 +20,10 @@
   letter-spacing: -0.01em;
 }
 
-.tagline {
-  margin: 0;
-  color: var(--color-muted);
-}
-
-.layers {
-  display: flex;
-  width: 96px;
-  height: 8px;
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.layers span {
-  flex: 1;
-}
-
-.business {
-  background: var(--layer-business);
-}
-
-.application {
-  background: var(--layer-application);
-}
-
-.technology {
-  background: var(--layer-technology);
-}
-
 .main {
   display: grid;
   gap: 24px;
   margin-top: 32px;
-}
-
-.panel {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  padding: 20px 24px;
-}
-
-.titleRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 16px;
-}
-
-.titleRow h2 {
-  flex: 1;
-  margin: 0;
-  font-size: 1.25rem;
-}
-
-.intro,
-.state {
-  color: var(--color-muted);
 }
 
 .primary {
@@ -107,22 +56,6 @@
   cursor: progress;
 }
 
-/* A button that reads as the links beside it, such as Delete. */
-.link {
-  border: none;
-  padding: 0;
-  background: none;
-  color: var(--color-accent);
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.link:disabled {
-  color: var(--color-muted);
-  cursor: progress;
-}
-
 .fileInput {
   display: none;
 }
@@ -131,43 +64,10 @@
   display: none;
 }
 
-.error {
-  color: var(--color-error);
-}
-
 .notice {
   padding: 8px 12px;
   border-radius: 6px;
   background: var(--color-selection);
-}
-
-.table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.table th,
-.table td {
-  padding: 8px 12px 8px 0;
-  border-top: 1px solid var(--color-border);
-  text-align: left;
-  font-weight: normal;
-}
-
-.table thead th {
-  border-top: none;
-  color: var(--color-muted);
-  font-size: 0.875rem;
-}
-
-.table tbody th {
-  font-weight: 600;
-}
-
-.actions {
-  display: flex;
-  gap: 16px;
-  justify-content: flex-end;
 }
 
 /* A model a grant administrator sees without a grant: its content is out of reach (ADR-0016). */
@@ -176,66 +76,8 @@
   color: var(--color-muted);
 }
 
-.hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-/* On a narrow screen every model becomes a block: the name, its source and import time, and the
-   actions below each other, so that nothing scrolls sideways. */
 @media (max-width: 640px) {
   .library {
     padding: 24px 16px;
-  }
-
-  .panel {
-    padding: 16px;
-  }
-
-  .titleRow {
-    flex-wrap: wrap;
-  }
-
-  .table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .table,
-  .table tbody,
-  .table tr,
-  .table th,
-  .table td {
-    display: block;
-  }
-
-  .table tbody tr {
-    padding: 10px 0;
-    border-top: 1px solid var(--color-border);
-  }
-
-  .table th,
-  .table td {
-    padding: 2px 0;
-    border-top: none;
-    overflow-wrap: anywhere;
-  }
-
-  .table td {
-    color: var(--color-muted);
-    font-size: 0.875rem;
-  }
-
-  .table td.actions {
-    display: flex;
-    justify-content: flex-start;
-    padding-top: 6px;
-    font-size: 1rem;
   }
 }
