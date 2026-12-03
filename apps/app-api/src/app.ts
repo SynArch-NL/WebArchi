@@ -243,8 +243,9 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   registerOperationRoutes(app, {
     editor: deps.editor,
     bodyLimit: deps.config.importMaxBytes,
-    // A paste names the model it copies from in its body; the caller needs the role of a copy on
-    // it (#289). Without end users every caller may, as for the routes' own models.
+    // A paste names the model it copies from in its body, and reads that model's images only
+    // for a caller with the role of a copy on it (#289). Without end users every caller may, as
+    // for the routes' own models.
     callerOf: (request) => ({
       mayCopyFrom: async (modelId) =>
         access === undefined ||

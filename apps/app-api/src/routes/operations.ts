@@ -6,7 +6,6 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Type, type Static } from 'typebox';
 
 import type { AppInstance } from '../app-instance.ts';
-import { COPY_SOURCE_ROLE } from '../access/requirement.ts';
 import { errorBody } from '../errors.ts';
 import {
   OperationErrorResponse,
@@ -55,25 +54,6 @@ function sendResult(reply: FastifyReply, result: Static<typeof OperationResult>)
     .send(result);
 }
 
-/**
- * Answers a refused operation in the error shape, with its details; a `Forbidden` names the role
- * that the copy needs, as the authorization's own 403 names what a route needs.
- */
-function sendRefusal(
-  request: FastifyRequest,
-  reply: FastifyReply,
-  error: OperationError,
-): FastifyReply {
-  const status = OPERATION_ERROR_STATUS[error.code];
-  return reply.code(status).send({
-    ...errorBody(request, status, error.message, error.code),
-    ...(error.code === 'Forbidden' ? { required: { role: COPY_SOURCE_ROLE } } : {}),
-    ...(error.conflicts.length > 0 ? { conflicts: [...error.conflicts] } : {}),
-    ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
-    ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
-  });
-}
-
 export interface OperationRouteDependencies {
   readonly editor: ModelEditor;
   /**
@@ -92,9 +72,8 @@ export interface OperationRouteDependencies {
  * app-api sent.
  */
 export const OPERATION_ERROR_STATUS: Readonly<
-  Record<OperationErrorCode, 400 | 403 | 404 | 409 | 413 | 500 | 503 | 507>
+  Record<OperationErrorCode, 400 | 404 | 409 | 413 | 500 | 503 | 507>
 > = {
-  Forbidden: 403,
   ModelNotFound: 404,
   ObjectNotFound: 404,
   FixedFolder: 400,
@@ -147,7 +126,6 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
         response: {
           204: Type.Null({ description: 'The model is deleted.' }),
           400: OperationErrorResponse,
-          403: OperationErrorResponse,
           404: OperationErrorResponse,
           409: OperationErrorResponse,
           413: OperationErrorResponse,
@@ -196,7 +174,6 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
         response: {
           200: OperationResult,
           400: OperationErrorResponse,
-          403: OperationErrorResponse,
           404: OperationErrorResponse,
           409: OperationErrorResponse,
           413: OperationErrorResponse,
@@ -246,7 +223,13 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
         if (!(error instanceof OperationError)) {
           throw error;
         }
-        return sendRefusal(request, reply, error);
+        const status = OPERATION_ERROR_STATUS[error.code];
+        return reply.code(status).send({
+          ...errorBody(request, status, error.message, error.code),
+          ...(error.conflicts.length > 0 ? { conflicts: [...error.conflicts] } : {}),
+          ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
+          ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
+        });
       }
       request.log.info(
         { modelId: request.params.modelId, changed: result.changed, dryRun: result.dryRun },
@@ -269,16 +252,14 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
           'read; when the stored object has another, the answer is 409 ConflictingChange and ' +
           'nothing changes. The answer carries the new versions and the inverse operation, which ' +
           'undoes it. The last change of the model records who, when, and which operation. A ' +
-          'paste whose snapshot names another model needs the role of a copy on that model ' +
-          'too (the role of the snapshot route), and answers 403 Forbidden without it, whether ' +
-          'that model is stored or not.',
+          'paste copies the images of another model only for a caller who may copy from that ' +
+          'model (the role of the snapshot route on it); see the paste operation.',
         tags: ['models'],
         params: ModelParams,
         body: OperationRequest,
         response: {
           200: OperationResult,
           400: OperationErrorResponse,
-          403: OperationErrorResponse,
           404: OperationErrorResponse,
           409: OperationErrorResponse,
           413: OperationErrorResponse,
@@ -300,7 +281,13 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
         if (!(error instanceof OperationError)) {
           throw error;
         }
-        return sendRefusal(request, reply, error);
+        const status = OPERATION_ERROR_STATUS[error.code];
+        return reply.code(status).send({
+          ...errorBody(request, status, error.message, error.code),
+          ...(error.conflicts.length > 0 ? { conflicts: [...error.conflicts] } : {}),
+          ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
+          ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
+        });
       }
       return sendResult(reply, result);
     },

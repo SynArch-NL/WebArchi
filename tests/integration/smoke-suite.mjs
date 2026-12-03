@@ -2688,14 +2688,33 @@ await step('app-api lists the matrix model to each role as the role sees it', as
 });
 
 await step(
-  'a paste that names the matrix model as the model copied from is refused to a user without a grant on it and to its reader',
+  'a paste that names the matrix model as the model copied from gets its image as its editor, and not without a grant or as its reader',
   async () => {
     if (MATRIX.modelId === undefined) {
       return skip('no matrix model');
     }
-    // A model ID in a request's body is authorised like one in its path (#289): the paste reads
-    // the images of its snapshot from the model that the snapshot names.
-    for (const role of ['nobody', 'reader']) {
+    // A model that a request names in its body is authorised like the one in its path (#289):
+    // the paste reads the images of its snapshot from the model that the snapshot names, for a
+    // caller with the role of a copy on it, and leaves them out otherwise.
+    const path = 'images/smoke-paste.png';
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const added = await roleJson(
+      'owner',
+      `${APP_API_URL}/api/models/${MATRIX.modelId}/operations`,
+      {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({
+          operation: { type: 'addImage', path, data: png.toString('base64') },
+        }),
+      },
+    );
+    assert(
+      added.response.status === 200 && added.json.image === path,
+      `the owner's image answered HTTP ${added.response.status} ${JSON.stringify(added.json)}`,
+    );
+    const seen = {};
+    for (const role of ['nobody', 'reader', 'editor']) {
       const own = await roleJson(role, `${APP_API_URL}/api/models`, {
         method: 'POST',
         headers: JSON_HEADERS,
@@ -2723,7 +2742,7 @@ await step(
                   {
                     eClass: 'DiagramModelImage',
                     id: 'smoke-paste',
-                    imagePath: 'images/none.png',
+                    imagePath: path,
                     bounds: { eClass: 'Bounds', x: 0, y: 0, width: 100, height: 100 },
                   },
                 ],
@@ -2736,11 +2755,15 @@ await step(
           }),
         });
         assert(
-          pasted.response.status === 403 &&
-            pasted.json.code === 'Forbidden' &&
-            pasted.json.required?.role === 'editor',
+          pasted.response.status === 200 && pasted.json.pasted?.length === 1,
           `the paste as ${role} answered HTTP ${pasted.response.status} ${JSON.stringify(pasted.json)}`,
         );
+        const image = await roleFetch(
+          role,
+          `${APP_API_URL}/api/models/${own.json.id}/image?path=${encodeURIComponent(path)}`,
+        );
+        seen[role] = image.status;
+        await image.arrayBuffer();
       } finally {
         const removed = await roleFetch(role, `${APP_API_URL}/api/models/${own.json.id}`, {
           method: 'DELETE',
@@ -2752,7 +2775,11 @@ await step(
         }
       }
     }
-    return '403 Forbidden with the required role for nobody and the reader';
+    assert(
+      seen.nobody === 404 && seen.reader === 404 && seen.editor === 200,
+      `the image in the own model answered ${JSON.stringify(seen)}`,
+    );
+    return 'the editor: copied; a user without a grant and the reader: left out';
   },
 );
 

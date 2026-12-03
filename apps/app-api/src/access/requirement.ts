@@ -23,8 +23,8 @@ export type AccessRequirement =
 /**
  * The role that a copy needs on the model copied from (the plan's table of section 2.2: the
  * snapshot is an edit). The snapshot route declares it, and a paste from another model asks it
- * again for the model that its snapshot names (#289): a model that a request names outside its
- * path is authorised like the one in its path.
+ * again before it reads an image of the model that its snapshot names (#289): a model that a
+ * request names outside its path is authorised like the one in its path.
  */
 export const COPY_SOURCE_ROLE = 'editor' satisfies Role;
 
