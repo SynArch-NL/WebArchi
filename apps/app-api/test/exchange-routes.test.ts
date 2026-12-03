@@ -5,7 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 
-import { loadArchimateFile } from '@webarchi/archimate-io';
+import { MAX_XML_DEPTH, loadArchimateFile } from '@webarchi/archimate-io';
 import { ARCHI_MODEL_VERSION, createModel, createObject } from '@webarchi/core';
 import { parseExchangeXml, writeExchangeXml } from '@webarchi/exchange';
 import { PROVENANCE, triplesToModel } from '@webarchi/model-rdf';
@@ -166,6 +166,38 @@ describe('POST /api/models/import with an exchange file', () => {
   it('refuses an unknown format', async () => {
     const response = await postFile(archisuranceXml, '?format=csv');
     expect(response.statusCode).toBe(400);
+  });
+});
+
+describe('POST /api/models/import with an exchange file that nests too deep (#290)', () => {
+  it('answers 400 InvalidFile, whichever reader refuses it', async () => {
+    // One element deeper than the readers take: the validation refuses it today, and the reader
+    // after it would.
+    const levels = MAX_XML_DEPTH;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?><model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" identifier="m"><name>Deep</name>${'<a>'.repeat(levels)}${'</a>'.repeat(levels)}</model>`;
+    const response = await postFile(xml, '?format=exchange');
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      code: 'InvalidFile',
+      issues: [{ code: 'SchemaViolation' }],
+    });
+  });
+
+  it('answers 400 InvalidFile for what the reader refuses after the validation: a DOCTYPE', async () => {
+    // The XSDs do not see a DOCTYPE, so the validation passes and the reader refuses the file;
+    // this answered 500 before the reader's error was mapped.
+    const sample = readFileSync(SAMPLE, 'utf8');
+    const end = sample.indexOf('?>') + 2;
+    const response = await postFile(
+      `${sample.slice(0, end)}\n<!DOCTYPE model>${sample.slice(end)}`,
+      '?format=exchange',
+    );
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      code: 'InvalidFile',
+      message: 'The file is no Open Exchange file',
+      issues: [{ code: 'XmlError', message: 'A DOCTYPE is not allowed.' }],
+    });
   });
 });
 

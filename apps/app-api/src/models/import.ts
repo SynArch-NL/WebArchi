@@ -37,13 +37,14 @@ import {
 
 import {
   ExchangeImportError,
-  TemplateReadError,
   isExchangeXml,
   isTemplateFile,
   modelFromTemplate,
   parseExchangeXml,
   readTemplate,
+  TemplateReadError,
   validateExchangeXml,
+  XmlReadError,
 } from '@webarchi/exchange';
 import type { HealthyDataViolation } from '../healthydata/client.ts';
 import { requestActor } from './actor.ts';
@@ -259,6 +260,20 @@ function readExchangeFile(bytes: Uint8Array): ArchimateModel {
         ],
       });
     }
+    // What the reader itself refuses and the validation let through, such as a DOCTYPE, which
+    // the XSDs do not see: a refusal of the file, never a failure of the app-api. (A file that
+    // nests too deep does not get here: libxml2 refuses the same depth in the validation.)
+    if (error instanceof XmlReadError) {
+      throw new ModelImportError('InvalidFile', 'The file is no Open Exchange file', {
+        issues: [
+          {
+            code: 'XmlError',
+            message: error.message,
+            ...(error.line === undefined ? {} : { line: error.line }),
+          },
+        ],
+      });
+    }
     throw error;
   }
 }
@@ -431,9 +446,11 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
         file = loadArchimateFile(modelBytes);
       } catch (error: unknown) {
         if (error instanceof ArchimateParseError) {
-          throw new ModelImportError('InvalidFile', 'The file is no model that Archi opens', {
-            issues: error.issues.map(toIssue),
-          });
+          throw new ModelImportError(
+            'InvalidFile',
+            error.ownLimitMessage ?? 'The file is no model that Archi opens',
+            { issues: error.issues.map(toIssue) },
+          );
         }
         throw error;
       }

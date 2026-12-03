@@ -1,7 +1,14 @@
 import { LEGACY_TYPE_NAMES, createObject, indexModel, type ModelObject } from '@webarchi/core';
+import { nestedFoldersModel, nestedFoldersXml } from '@webarchi/core/testing';
 import { describe, expect, it } from 'vitest';
 
-import { ArchimateParseError, parseArchimateXml, type ArchimateIssue } from '../src/index.ts';
+import {
+  ArchimateParseError,
+  MAX_XML_DEPTH,
+  parseArchimateXml,
+  serializeArchimateXml,
+  type ArchimateIssue,
+} from '../src/index.ts';
 
 const NAMESPACES =
   'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate"';
@@ -54,6 +61,9 @@ function errorsOf(xml: string): [string, string][] {
     .filter((issue) => issue.severity === 'error')
     .map((issue) => [issue.code, issue.message]);
 }
+
+/** The problem of a file that nests deeper than the reader takes. */
+const TOO_DEEP = ['NestingTooDeep', 'The file nests its elements deeper than 256 levels.'];
 
 describe('parseArchimateXml', () => {
   it('reads objects with the defaults of the metamodel', () => {
@@ -425,6 +435,51 @@ Line 2 &lt;b&gt; <![CDATA[<raw> & text]]></documentation>
       const xml = `<?xml version="1.0"?>\n<!DOCTYPE model [<!ENTITY x "y">]>\n${modelXml('').replace(/^<\?xml[^>]*>\n/, '')}`;
       expect(errorsOf(xml)).toEqual([['XmlError', 'A DOCTYPE is not allowed in a model file.']]);
     });
+
+    it('reads a model that nests as deep as the limit, and rejects one a level deeper', () => {
+      // The model, its folder Other, and the folders inside it: two levels more than the folders.
+      const atLimit = serializeArchimateXml(nestedFoldersModel(MAX_XML_DEPTH - 2));
+      let folder = parseArchimateXml(atLimit).model.folders.find((item) => item.type === 'other');
+      let levels = 0;
+      while (folder?.folders[0] !== undefined) {
+        folder = folder.folders[0];
+        levels += 1;
+      }
+      expect(levels).toBe(MAX_XML_DEPTH - 2);
+      expect(errorsOf(serializeArchimateXml(nestedFoldersModel(MAX_XML_DEPTH - 1)))).toEqual([
+        TOO_DEEP,
+      ]);
+    });
+
+    it('rejects a file of a hundred thousand nested elements at once (#290)', () => {
+      // Without the limit the cost grows with the square of the depth: this file, 4.6 MB of
+      // XML and some kilobytes as an archive, kept the reader busy for most of a minute.
+      const xml = nestedFoldersXml(100_000);
+      const started = performance.now();
+      const errors = errorsOf(xml);
+      expect(performance.now() - started).toBeLessThan(2000);
+      expect(errors).toEqual([TOO_DEEP]);
+    }, 60_000);
+
+    it('counts every open element: what it leaves out, and what a refused root holds', () => {
+      // The limit is on the document, not on the model: content that the reader skips nests as
+      // deep, and costs as much to read.
+      const levels = 100_000;
+      const nested = `${'<bogus>'.repeat(levels)}${'</bogus>'.repeat(levels)}`;
+      const skipped = issuesOf(folderXml(nested));
+      expect(skipped.map((issue) => issue.code)).toEqual(['UnknownFeature', 'NestingTooDeep']);
+      const foreign = issuesOf(
+        `<?xml version="1.0"?><canvas:model xmlns:canvas="http://www.archimatetool.com/canvas">${nested}</canvas:model>`,
+      );
+      expect(foreign.at(-1)?.code).toBe('NestingTooDeep');
+      // A text element holds no elements; one inside it is left out, and counted.
+      const inText = issuesOf(
+        folderXml(
+          `<element xsi:type="archimate:BusinessActor" id="a1"><documentation>${nested}</documentation></element>`,
+        ),
+      );
+      expect(inText.at(-1)?.code).toBe('NestingTooDeep');
+    }, 60_000);
 
     it('keeps the problems found before the XML error', () => {
       const issues = issuesOf(folderXml('<element xsi:type="archimate:Node" id="n1" bogus="1"/><'));

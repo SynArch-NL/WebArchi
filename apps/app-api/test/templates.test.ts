@@ -4,9 +4,10 @@
 
 import { readFileSync } from 'node:fs';
 
-import { loadArchimateFile } from '@webarchi/archimate-io';
+import { MAX_XML_DEPTH, loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
 import { ARCHI_MODEL_VERSION, checkModel, visitModel, type ArchimateModel } from '@webarchi/core';
-import { readTemplate } from '@webarchi/exchange';
+import { readTemplate, writeTemplate } from '@webarchi/exchange';
+import { nestedFoldersModel } from '@webarchi/core/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { operationsApp, type OperationsApp } from './operations-app.ts';
@@ -230,6 +231,32 @@ describe('template files', () => {
     expect(missing.json<{ code: string; message: string }>()).toMatchObject({
       code: 'InvalidFile',
       message: 'Template manifest is missing.',
+    });
+  });
+
+  it('refuses a template whose model nests deeper than the readers take (#290)', async () => {
+    const installed = readTemplate(new Uint8Array(readFileSync(INSTALLED)));
+    const deep = writeTemplate({
+      ...installed,
+      modelFile: new TextEncoder().encode(
+        serializeArchimateXml(nestedFoldersModel(MAX_XML_DEPTH - 1)),
+      ),
+    });
+    const refused = await postFile('/api/templates/import', deep);
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({
+      code: 'InvalidFile',
+      // The limit is WebArchi's own, so the answer does not say that Archi cannot open the file.
+      message: 'The file nests its elements deeper than 256 levels.',
+      issues: [{ code: 'NestingTooDeep' }],
+    });
+    // The same file opened as a model, which the import of a model takes too.
+    const asModel = await postFile('/api/models/import', deep);
+    expect(asModel.statusCode).toBe(400);
+    expect(asModel.json()).toMatchObject({
+      code: 'InvalidFile',
+      message: 'The file nests its elements deeper than 256 levels.',
+      issues: [{ code: 'NestingTooDeep' }],
     });
   });
 });

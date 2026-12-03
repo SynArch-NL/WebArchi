@@ -4,7 +4,12 @@
 
 import { readFileSync } from 'node:fs';
 
-import { isZip, loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
+import {
+  MAX_XML_DEPTH,
+  isZip,
+  loadArchimateFile,
+  serializeArchimateXml,
+} from '@webarchi/archimate-io';
 import {
   ARCHI_MODEL_VERSION,
   DEFAULT_APPEARANCE_DEFAULTS,
@@ -15,6 +20,8 @@ import {
   type ArchimateModel,
 } from '@webarchi/core';
 import { PROVENANCE, modelIri, templateToTriples, triplesToModel } from '@webarchi/model-rdf';
+import { nestedFoldersModel, nestedFoldersXml } from '@webarchi/core/testing';
+import { strToU8, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
@@ -200,6 +207,41 @@ describe('refused imports', () => {
     expect(errorOf(response).issues?.length).toBeGreaterThan(0);
     expect(healthyData.stored()).toHaveLength(before);
   });
+
+  it('refuses a model file that nests deeper than the readers take, also as a small archive (#290)', async () => {
+    const before = healthyData.stored().length;
+    // The limit is WebArchi's own, so the answer does not say that Archi cannot open the file.
+    const message = 'The file nests its elements deeper than 256 levels.';
+    const refusal = {
+      statusCode: 400,
+      code: 'InvalidFile',
+      message,
+      issues: [{ code: 'NestingTooDeep', message }],
+    };
+    // One level beyond the limit.
+    const plain = await postFile(serializeArchimateXml(nestedFoldersModel(MAX_XML_DEPTH - 1)));
+    expect(plain.statusCode).toBe(400);
+    expect(errorOf(plain)).toMatchObject(refusal);
+    // The file of the issue: a hundred thousand nested folders, some kilobytes as an archive,
+    // which kept the app-api busy for most of a minute and then answered 500.
+    const archive = zipSync({ 'model.xml': strToU8(nestedFoldersXml(100_000)) }, { level: 9 });
+    const started = performance.now();
+    const archived = await postFile(archive);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(archived.statusCode).toBe(400);
+    expect(errorOf(archived)).toMatchObject(refusal);
+    // A file that Archi refuses too stays "no model that Archi opens", also when it nests too
+    // deep as well.
+    const canvas = await postFile(
+      `<canvas:model xmlns:canvas="http://www.archimatetool.com/canvas">${'<a>'.repeat(300)}${'</a>'.repeat(300)}</canvas:model>`,
+    );
+    expect(canvas.statusCode).toBe(400);
+    expect(errorOf(canvas)).toMatchObject({
+      code: 'InvalidFile',
+      message: 'The file is no model that Archi opens',
+    });
+    expect(healthyData.stored()).toHaveLength(before);
+  }, 60_000);
 
   it('refuses an empty request', async () => {
     const response = await postFile(new Uint8Array());

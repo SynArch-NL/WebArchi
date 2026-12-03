@@ -6,6 +6,11 @@
 export const ARCHIMATE_ERROR_CODES = [
   /** The text is not well-formed XML, has a DOCTYPE, or cannot be decoded. */
   'XmlError',
+  /**
+   * The elements nest deeper than WebArchi reads (`MAX_XML_DEPTH`). The one refusal that is
+   * WebArchi's own: Archi, which reads a trusted local file, has no such limit.
+   */
+  'NestingTooDeep',
   /** A zip archive that cannot be read, is too large, or has no model.xml. */
   'ArchiveError',
   /** The root element is a known class, but not a model. */
@@ -63,5 +68,17 @@ export class ArchimateParseError extends Error {
     );
     this.name = 'ArchimateParseError';
     this.issues = issues;
+  }
+
+  /**
+   * The sentence of a refusal that is WebArchi's own, when the file was refused for nothing else:
+   * its one error is the limit on nesting, so Archi may well open the file. A caller answers this
+   * sentence then, and otherwise that the file is no model that Archi opens. A file with another
+   * error too, which Archi refuses as well, has none.
+   */
+  get ownLimitMessage(): string | undefined {
+    const errors = this.issues.filter((issue) => issue.severity === 'error');
+    const [only] = errors;
+    return errors.length === 1 && only?.code === 'NestingTooDeep' ? only.message : undefined;
   }
 }

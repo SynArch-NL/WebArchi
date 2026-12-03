@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
 import { ClientCertificate } from '../../packages/healthydata-client/src/index.ts';
 import { ARCHI_MODEL_VERSION, compareModels } from '../../packages/core/src/index.ts';
+import { nestedFoldersXml } from '../../packages/core/testing/index.ts';
 import { readTemplate } from '../../packages/exchange/src/index.ts';
 import {
   REFERENCE_FILES,
@@ -906,6 +907,26 @@ await step("app-api refuses a model that Archi's model checker refuses", async (
   assert(json.issues?.length > 0, 'no model checker report');
   return `${json.issues.length} problems reported`;
 });
+
+await step(
+  'app-api refuses a model file that nests deeper than the readers take, at once',
+  async () => {
+    // The file of issue #290: a hundred thousand nested folders, which kept the app-api busy for
+    // most of a minute before the readers' limit (`MAX_XML_DEPTH`).
+    const file = new TextEncoder().encode(nestedFoldersXml(100_000));
+    const started = Date.now();
+    const { response, json } = await importModel(file, 'Deep.archimate');
+    const took = Date.now() - started;
+    assert(response.status === 400, `import answered HTTP ${response.status}`);
+    assert(json.code === 'InvalidFile', `import answered ${json.code}`);
+    assert(
+      json.issues?.[0]?.code === 'NestingTooDeep' && json.message === json.issues[0].message,
+      `import reported ${JSON.stringify({ message: json.message, issue: json.issues?.[0] })}`,
+    );
+    assert(took < 5000, `the refusal took ${took} ms`);
+    return `${json.message} (${took} ms)`;
+  },
+);
 
 await step('app-api answers an unknown model with 404', async () => {
   const response = await fetch(`${APP_API_URL}/api/models/no-such-model/export`, {
