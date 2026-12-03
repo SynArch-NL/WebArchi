@@ -177,7 +177,27 @@ describe('POST /api/models/import with an exchange file that nests too deep (#29
     const xml = `<?xml version="1.0" encoding="UTF-8"?><model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" identifier="m"><name>Deep</name>${'<a>'.repeat(levels)}${'</a>'.repeat(levels)}</model>`;
     const response = await postFile(xml, '?format=exchange');
     expect(response.statusCode).toBe(400);
-    expect(response.json()).toMatchObject({ code: 'InvalidFile' });
+    expect(response.json()).toMatchObject({
+      code: 'InvalidFile',
+      issues: [{ code: 'SchemaViolation' }],
+    });
+  });
+
+  it('answers 400 InvalidFile for what the reader refuses after the validation: a DOCTYPE', async () => {
+    // The XSDs do not see a DOCTYPE, so the validation passes and the reader refuses the file;
+    // this answered 500 before the reader's error was mapped.
+    const sample = readFileSync(SAMPLE, 'utf8');
+    const end = sample.indexOf('?>') + 2;
+    const response = await postFile(
+      `${sample.slice(0, end)}\n<!DOCTYPE model>${sample.slice(end)}`,
+      '?format=exchange',
+    );
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      code: 'InvalidFile',
+      message: 'The file is no Open Exchange file',
+      issues: [{ code: 'XmlError', message: 'A DOCTYPE is not allowed.' }],
+    });
   });
 });
 

@@ -302,6 +302,30 @@ describe('parseExchangeXml', () => {
     );
   });
 
+  it('stops reading at the first thing it refuses', () => {
+    // A DOCTYPE or an XML error on the first line ends the reading there, as a nesting too deep
+    // does: nothing of the megabytes after it is read.
+    const rest = '<a/>'.repeat(2_000_000);
+    for (const [text, message] of [
+      [`<!DOCTYPE model []><model>${rest}</model>`, 'A DOCTYPE is not allowed.'],
+      [`<model><<${rest}</model>`, undefined],
+    ] as const) {
+      const started = performance.now();
+      let failure: unknown;
+      try {
+        readXml(text);
+      } catch (error: unknown) {
+        failure = error;
+      }
+      expect(performance.now() - started).toBeLessThan(200);
+      expect(failure).toBeInstanceOf(XmlReadError);
+      expect((failure as XmlReadError).line).toBe(1);
+      if (message !== undefined) {
+        expect((failure as XmlReadError).message).toBe(message);
+      }
+    }
+  });
+
   it('reads elements nested as deep as the limit, and refuses a level more at once (#290)', () => {
     const nested = (levels: number) => `${'<a>'.repeat(levels)}${'</a>'.repeat(levels)}`;
     let element = readXml(nested(MAX_XML_DEPTH));

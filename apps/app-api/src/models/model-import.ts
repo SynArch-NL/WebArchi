@@ -256,7 +256,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
       if (error instanceof ArchimateParseError) {
         throw deps.error(
           'InvalidFile',
-          error.ownLimit ? error.message : 'The file is no model that Archi opens',
+          error.ownLimitMessage ?? 'The file is no model that Archi opens',
           error.issues.map((issue) => ({
             code: issue.code,
             message: issue.message,

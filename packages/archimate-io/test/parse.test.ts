@@ -452,7 +452,7 @@ Line 2 &lt;b&gt; <![CDATA[<raw> & text]]></documentation>
     });
 
     it('rejects a file of a hundred thousand nested elements at once (#290)', () => {
-      // Without the limit the cost grows with the square of the depth: this file, 4.5 MB of
+      // Without the limit the cost grows with the square of the depth: this file, 4.6 MB of
       // XML and some kilobytes as an archive, kept the reader busy for most of a minute.
       const xml = nestedFoldersXml(100_000);
       const started = performance.now();

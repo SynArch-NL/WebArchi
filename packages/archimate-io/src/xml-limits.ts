@@ -5,8 +5,8 @@
 // itself, which reads a trusted local file, sets no limit. WebArchi reads uploads, and the cost of
 // reading one grows with the square of its nesting depth: the XML parser looks through every open
 // element for the namespace of a name without a prefix, which every element of a model file is.
-// A few kilobytes of deeply nested elements, as an archive, kept the reader busy for minutes
-// (issue #290). So a document is refused at a fixed depth, before the walks over the model that
+// A hundred thousand nested elements, some kilobytes as an archive, kept the reader busy for most
+// of a minute, and a deeper file for longer (issue #290). So a document is refused at a fixed depth, before the walks over the model that
 // follow, which recurse as deep as the model nests.
 
 /**

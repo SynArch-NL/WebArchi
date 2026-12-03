@@ -71,10 +71,14 @@ export class ArchimateParseError extends Error {
   }
 
   /**
-   * Whether the file was refused for a limit of WebArchi's own, so that Archi may well open it.
-   * A caller then gives this error's message, not that the file is no model that Archi opens.
+   * The sentence of a refusal that is WebArchi's own, when the file was refused for nothing else:
+   * its one error is the limit on nesting, so Archi may well open the file. A caller answers this
+   * sentence then, and otherwise that the file is no model that Archi opens. A file with another
+   * error too, which Archi refuses as well, has none.
    */
-  get ownLimit(): boolean {
-    return this.issues.some((issue) => issue.code === 'NestingTooDeep');
+  get ownLimitMessage(): string | undefined {
+    const errors = this.issues.filter((issue) => issue.severity === 'error');
+    const [only] = errors;
+    return errors.length === 1 && only?.code === 'NestingTooDeep' ? only.message : undefined;
   }
 }

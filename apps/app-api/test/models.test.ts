@@ -230,6 +230,16 @@ describe('refused imports', () => {
     expect(performance.now() - started).toBeLessThan(2000);
     expect(archived.statusCode).toBe(400);
     expect(errorOf(archived)).toMatchObject(refusal);
+    // A file that Archi refuses too stays "no model that Archi opens", also when it nests too
+    // deep as well.
+    const canvas = await postFile(
+      `<canvas:model xmlns:canvas="http://www.archimatetool.com/canvas">${'<a>'.repeat(300)}${'</a>'.repeat(300)}</canvas:model>`,
+    );
+    expect(canvas.statusCode).toBe(400);
+    expect(errorOf(canvas)).toMatchObject({
+      code: 'InvalidFile',
+      message: 'The file is no model that Archi opens',
+    });
     expect(healthyData.stored()).toHaveLength(before);
   }, 60_000);
 

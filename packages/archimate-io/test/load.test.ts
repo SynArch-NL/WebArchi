@@ -101,16 +101,29 @@ describe('loadArchimateFile (EditorModelManager.loadModel)', () => {
     expect(failure).toBeInstanceOf(ArchimateParseError);
     const refused = failure as ArchimateParseError;
     expect(refused.issues.map((issue) => issue.code)).toEqual(['NestingTooDeep']);
-    // The one refusal that is WebArchi's own; a file that Archi refuses too is not.
-    expect(refused.ownLimit).toBe(true);
-    expect(refused.message).toBe('The file nests its elements deeper than 256 levels.');
-    let other: unknown;
-    try {
-      loadArchimateFile(strToU8('<not a model/>'));
-    } catch (error: unknown) {
-      other = error;
-    }
-    expect((other as ArchimateParseError).ownLimit).toBe(false);
+    // The one refusal that is WebArchi's own: the answer is its sentence.
+    expect(refused.ownLimitMessage).toBe('The file nests its elements deeper than 256 levels.');
+    // A file that Archi refuses too has no such sentence, also when it nests too deep as well.
+    const failureOf = (text: string): ArchimateParseError => {
+      try {
+        loadArchimateFile(strToU8(text));
+      } catch (error: unknown) {
+        if (error instanceof ArchimateParseError) {
+          return error;
+        }
+      }
+      throw new Error('The file was read');
+    };
+    expect(failureOf('<not a model/>').ownLimitMessage).toBeUndefined();
+    const canvas = failureOf(
+      `<canvas:model xmlns:canvas="http://www.archimatetool.com/canvas">${'<a>'.repeat(300)}${'</a>'.repeat(300)}</canvas:model>`,
+    );
+    expect(canvas.issues.map((issue) => issue.code)).toEqual([
+      'UnknownPackage',
+      'UnknownClass',
+      'NestingTooDeep',
+    ]);
+    expect(canvas.ownLimitMessage).toBeUndefined();
   }, 60_000);
 
   it('keeps the images and the archive flag of the file', () => {

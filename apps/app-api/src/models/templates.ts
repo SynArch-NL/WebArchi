@@ -280,7 +280,7 @@ function loadTemplateModel(bytes: Uint8Array): {
     if (error instanceof ArchimateParseError) {
       throw new TemplateError(
         'InvalidFile',
-        error.ownLimit ? error.message : 'The model of the template is no model that Archi opens',
+        error.ownLimitMessage ?? 'The model of the template is no model that Archi opens',
         {
           issues: error.issues.map((issue) => ({ code: issue.code, message: issue.message })),
         },

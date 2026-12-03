@@ -67,21 +67,18 @@ export function readXml(text: string): XmlElement {
   const stack: MutableElement[] = [];
   let root: MutableElement | undefined;
   let failure: XmlReadError | undefined;
-  parser.on('error', (error) => {
-    failure ??= new XmlReadError(error.message, parser.line, parser.column);
-  });
-  parser.on('doctype', () => {
-    failure ??= new XmlReadError('A DOCTYPE is not allowed.', parser.line, parser.column);
-  });
+  // Every refusal stops the reading where it is found: the first failure is thrown from its
+  // handler, through the parser, to the catch below.
+  const refuse = (message: string): never => {
+    failure ??= new XmlReadError(message, parser.line, parser.column);
+    throw failure;
+  };
+  parser.on('error', (error) => refuse(error.message));
+  parser.on('doctype', () => refuse('A DOCTYPE is not allowed.'));
   parser.on('opentag', (tag: SaxesTagNS) => {
     if (stack.length >= MAX_XML_DEPTH) {
-      failure ??= new XmlReadError(
-        `The document nests its elements deeper than ${String(MAX_XML_DEPTH)} levels.`,
-        parser.line,
-        parser.column,
-      );
-      // Reading stops here: what follows may nest far deeper still.
-      throw failure;
+      // What follows may nest far deeper still.
+      refuse(`The document nests its elements deeper than ${String(MAX_XML_DEPTH)} levels.`);
     }
     const attributes = new Map<string, string>();
     for (const attribute of Object.values(tag.attributes)) {

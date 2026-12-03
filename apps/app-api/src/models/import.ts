@@ -260,9 +260,9 @@ function readExchangeFile(bytes: Uint8Array): ArchimateModel {
         ],
       });
     }
-    // What the reader itself refuses and the validation let through: today nothing, as libxml2
-    // refuses a DOCTYPE's entities and the same nesting depth first; it stays a refusal of the
-    // file, never a failure of the app-api.
+    // What the reader itself refuses and the validation let through, such as a DOCTYPE, which
+    // the XSDs do not see: a refusal of the file, never a failure of the app-api. (A file that
+    // nests too deep does not get here: libxml2 refuses the same depth in the validation.)
     if (error instanceof XmlReadError) {
       throw new ModelImportError('InvalidFile', 'The file is no Open Exchange file', {
         issues: [
@@ -448,7 +448,7 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
         if (error instanceof ArchimateParseError) {
           throw new ModelImportError(
             'InvalidFile',
-            error.ownLimit ? error.message : 'The file is no model that Archi opens',
+            error.ownLimitMessage ?? 'The file is no model that Archi opens',
             { issues: error.issues.map(toIssue) },
           );
         }
