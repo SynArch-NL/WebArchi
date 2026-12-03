@@ -14,14 +14,14 @@ Issue #337, at the user's request. Five issues of the quality review 2026-12 (#2
 
 The subsection is in the project part, outside the shared block, and names no development environment or review tooling.
 
-Not changed: the files where every change adds at the same place (the ADR index, the tables of `docs/testing.md`, the `check` script), which a structural change of their own would address; the issue says so.
+Outside the issue: the files where every change adds at the same place (the ADR index, the tables of `docs/testing.md`, the `check` script) stay as they are.
 
 No Archi source is involved.
 
 ## Validation
 
 - `git diff --check` and `pnpm exec prettier --check` on the two changed files: passed.
-- Not run: `pnpm check` and the smoke suite, as the change is a document that no code, test, or script reads.
+- Not run: `pnpm check` and the smoke suite, as the change is a document that no code, test, or script reads. No stack test ran, so no HealthyData commit applies.
 
 ## Known limitations and follow-up
 
