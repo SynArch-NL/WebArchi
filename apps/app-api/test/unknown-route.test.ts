@@ -15,6 +15,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
 import { SESSION_HEADER } from '../src/access/authentication.ts';
+import { SESSION_REISSUE_AFTER_SECONDS } from '../src/access/session-token.ts';
 import { SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
 
 const PASSWORD = 'a password of twelve or more';
@@ -22,6 +23,11 @@ const ADMIN_EMAIL = 'admin@example.org';
 const BOUND_EMAIL = 'bound@example.org';
 
 let built: OperationsApp | undefined;
+/**
+ * The clock of the tokens: moved past a day once every caller has signed in, so that every token
+ * is due for a reissue and a request that reissued one would show it.
+ */
+let clock = 1_800_000_000;
 let dir: string;
 let adminToken = '';
 let boundToken = '';
@@ -90,7 +96,7 @@ async function call(
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'webarchi-unknown-route-'));
   writeFileSync(join(dir, 'admin-password'), `${PASSWORD}\n`);
-  built = await operationsApp([], { access: {} });
+  built = await operationsApp([], { access: { nowSeconds: () => clock } });
   const { app, access } = appOf();
   // Every error that a request logs, whatever the level the app logs at (the test app's is silent).
   app.addHook('onRequest', (request, _reply, done) => {
@@ -129,6 +135,7 @@ beforeAll(async () => {
     admin.iri,
   );
   boundToken = await signIn(BOUND_EMAIL);
+  clock += SESSION_REISSUE_AFTER_SECONDS + 1;
 }, 120_000);
 
 afterAll(async () => {
@@ -178,6 +185,12 @@ describe('a request for which no route exists', () => {
     expect((await call('GET', '/api/health', {})).statusCode).not.toBe(401);
     // The same callers on a route that exists: the signed-in one is served, the others refused.
     expect((await call('GET', '/api/models', CALLERS['signed in']())).statusCode).toBe(200);
+    // Its token is a day old, so a mutation reissues it: the reissue that the answers for an
+    // unknown route do not carry is one that could have come.
+    const created = await call('POST', '/api/models', CALLERS['signed in'](), { name: 'Reissued' });
+    expect(created.statusCode).toBe(201);
+    expect(created.headers[SESSION_HEADER]).toMatch(/^v1\./);
+    expect(created.headers[SESSION_HEADER]).not.toBe(adminToken);
     const invalid = await call('GET', '/api/models', CALLERS['with a token that is not valid']());
     expect(invalid.statusCode).toBe(401);
     const bound = await call('GET', '/api/models', CALLERS['bound to a password change']());
