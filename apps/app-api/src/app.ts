@@ -138,15 +138,25 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     });
   });
   if (deps.access !== undefined) {
-    // Before the validation of the body and the parameters: a caller without the right to a route
-    // is refused before anything of its request is looked at, and the 401/403 matrix of the smoke
-    // suite can call every route without a body (ADR-0016).
     const { authentication, authorization } = deps.access;
-    app.addHook('preValidation', async (request, reply) => {
+    // The authentication needs only the headers (the cookie or the bearer token) and the route's
+    // declaration, so it runs before the body is read (ADR-0016, #298): a request without a
+    // session, or with one that no longer holds, is refused with 401 on every route that is not
+    // public before anything of its body is read, parsed, or validated, whatever its size or media
+    // type, and so are the authentication's other refusals (403 for a cookie mutation from another
+    // origin and for a required password change). It runs after the hook above, inside the
+    // request's call log and actor holder, which it fills in, and after the CORS hook, which
+    // answers a preflight itself and gives a refusal its headers.
+    app.addHook('onRequest', async (request, reply) => {
       await authentication.authenticate(request, reply);
-      if (!reply.sent) {
-        await authorization.authorize(request, reply);
-      }
+    });
+    // The authorization runs once the body is parsed, as a declaration may name the model in the
+    // body (`body.modelId`), and before the body and the parameters are validated: a signed-in
+    // caller without the right is refused before the schema looks at the request, so the 401/403
+    // matrix of the smoke suite can call every route without a body. Such a caller's body is read
+    // and parsed first, within the route's limit; a malformed one answers 400.
+    app.addHook('preValidation', async (request, reply) => {
+      await authorization.authorize(request, reply);
     });
     // A token in use for a day is reissued by the routes that write and by GET /api/session, never
     // by another read, so that a cached GET sets no cookie (ADR-0016). The session routes handle

@@ -10,6 +10,7 @@ import '../../scripts/lib/require-stack-lock.mjs';
 
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 
 import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
@@ -206,6 +207,35 @@ async function postSession(url, body, headers = {}) {
     signal: AbortSignal.timeout(READ_BUDGET_MS),
   });
   return { response, json: response.status === 204 ? undefined : await response.json() };
+}
+
+/**
+ * The status of the answer to a POST of JSON to the app-api, over plain HTTP as it listens, that
+ * announces `length` bytes and sends 14 of them, without a credential: it rejects when no answer
+ * comes within the read budget, as when the app-api waits for the rest. The rest is never sent.
+ */
+function answerBeforeBody(url, length) {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(new URL(url), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'content-length': String(length),
+        accept: 'application/json',
+      },
+      timeout: READ_BUDGET_MS,
+    });
+    request.on('response', (response) => {
+      response.resume();
+      resolve(response.statusCode);
+      request.destroy();
+    });
+    request.on('timeout', () => {
+      request.destroy(new Error(`no answer within ${READ_BUDGET_MS} ms before the body came`));
+    });
+    request.on('error', reject);
+    request.write('{"operation": ');
+  });
 }
 
 /**
@@ -2087,6 +2117,53 @@ await step(
       `the logout did not clear the cookie: ${cleared}`,
     );
     return 'forged: 401 twice; without a session: 401 three times, 200 twice; 401 InvalidCredentials; 403 CrossOrigin; 204';
+  },
+);
+
+// The authentication needs only the headers and runs before the body is read (ADR-0016, #298): a
+// request without a session answers 401 whatever its body, before the body has even arrived.
+await step(
+  'app-api refuses a request without a session before it reads the body, and the sign-in still validates its body',
+  async () => {
+    const url = `${APP_API_URL}/api/models/smoke-no-model/operations`;
+    for (const [kind, type, body] of [
+      ['broken JSON', 'application/json', '{"operation": '],
+      ['a body of a type the route does not take', 'application/x-not-supported', 'x'],
+    ]) {
+      const response = await fetch(
+        url,
+        anonymous({
+          method: 'POST',
+          headers: { 'content-type': type, accept: 'application/json' },
+          body,
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        }),
+      );
+      const json = await response.json();
+      assert(
+        response.status === 401 && json.code === 'Unauthenticated',
+        `${kind} without a session answered HTTP ${response.status} ${json.code ?? ''}`,
+      );
+    }
+    const announced = 24 * 1024 * 1024;
+    const started = performance.now();
+    const early = await answerBeforeBody(url, announced);
+    assert(early === 401, `a body that had not arrived answered HTTP ${early}`);
+    const signIn = await fetch(
+      `${APP_API_URL}/api/session`,
+      anonymous({
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: '{"email": ',
+        signal: AbortSignal.timeout(READ_BUDGET_MS),
+      }),
+    );
+    const signInJson = await signIn.json();
+    assert(
+      signIn.status === 400 && signInJson.code === 'InvalidRequest',
+      `broken JSON to the sign-in answered HTTP ${signIn.status} ${signInJson.code ?? ''}`,
+    );
+    return `401 twice; 401 in ${Math.round(performance.now() - started)} ms for 24 MiB announced and 14 bytes sent; the sign-in 400`;
   },
 );
 
