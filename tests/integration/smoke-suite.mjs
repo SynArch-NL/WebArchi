@@ -2091,6 +2091,36 @@ await step(
 );
 
 await step(
+  'app-api answers a request for which no route exists 404 NotFound, without a session and signed in',
+  async () => {
+    // Under /api and outside it, and a route's path with a method it does not have (#295).
+    const requests = [
+      ['GET', '/api/no-such-route'],
+      ['POST', '/api/no-such-route'],
+      ['GET', '/no-such-route'],
+      ['PUT', '/api/health'],
+    ];
+    for (const [method, path] of requests) {
+      for (const signedIn of [false, true]) {
+        const init = {
+          method,
+          headers: method === 'GET' ? { accept: 'application/json' } : JSON_HEADERS,
+          ...(method === 'GET' ? {} : { body: '{}' }),
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        };
+        const response = await fetch(`${APP_API_URL}${path}`, signedIn ? init : anonymous(init));
+        const json = await response.json();
+        assert(
+          response.status === 404 && json.code === 'NotFound' && json.path === path,
+          `${method} ${path} ${signedIn ? 'signed in' : 'without a session'} answered HTTP ${response.status} ${json.code ?? ''}`,
+        );
+      }
+    }
+    return `${requests.length * 2} answers 404 NotFound`;
+  },
+);
+
+await step(
   'app-api ends every session of the user on request, after which the token is refused',
   async () => {
     if (SESSION.token === undefined) {

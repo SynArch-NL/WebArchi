@@ -1,7 +1,9 @@
 // The authorization of every route (ADR-0016; docs/end-user-authentication-plan.md, sections 2.2
 // and 2.5): a route declares what it needs in its schema, `'x-access'`, which the OpenAPI document
 // shows, and one preHandler enforces it after the authentication. It fails closed: a route without
-// a declaration answers 500 UndeclaredRoute, and the app refuses to register one (app.ts). The
+// a declaration answers 500 UndeclaredRoute, and the app refuses to register one (app.ts). A
+// request for which no route exists has nothing to enforce: the not-found handler answers it 404
+// in the error shape, to an anonymous caller as to a signed-in one (#295). The
 // levels administer grants and users; a model's content is reached through a grant only, which
 // a grant administrator may give themselves (decision 5.11). A template's model under the model
 // routes follows the template rule: read for every signed-in user, write and delete for the
@@ -108,6 +110,11 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
   return {
     async authorize(request, reply) {
       request.modelAccess = undefined;
+      // No route exists for the request: nothing is behind it to enforce, and the not-found
+      // handler answers 404 (#295). It is no route without a declaration, which fails closed.
+      if (request.is404) {
+        return;
+      }
       const requirement = accessOf(request);
       if (requirement === undefined) {
         request.log.error(
