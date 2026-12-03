@@ -54,7 +54,7 @@ The copy adds about 700 triples. Every write is validated twice: once in the dry
 
 **A compound read every subject again before workset 16.** Each operation of a compound read the subjects that the operations before it had changed, such as the model: ten renames took 87 HealthyData calls, 0.70 s on Archisurance and 1.02 s on the large model. The overlay of a compound now reads a stored subject once: 23 calls, 0.38 s and 0.70 s.
 
-**The import of the large model** took 106 to 116 s in three runs, close to the app-api's write timeout of 120 s. One earlier attempt failed after 122 s with 503 `StorageUnavailable`; nothing of it was stored. The measurement script falls back to a model of half the size when the import fails. This confirms the backlog item about the import near the timeout.
+**The import of the large model** took 106 to 116 s in three runs, close to the app-api's write timeout of 120 s. One earlier attempt failed after 122 s with 503 `StorageUnavailable`; nothing of it was stored. The measurement script falls back to a model of half the size when the import fails. This confirms the import near the timeout as follow-up work ([#94](https://github.com/SynArch-NL/WebArchi/issues/94)).
 
 ## Correction (iteration 10): the first edit of a model
 
@@ -79,7 +79,7 @@ Iteration 8 measured 1.23, 1.97, and 1.25 s on this setup. The two calls of the 
 
 ## Decision
 
-The user accepted the budget as it stands on 2026-10-12: operations on one object meet it, and the writes that add many triples stay above it for now. They are in the backlog of `docs/todo.md`.
+The user accepted the budget as it stands on 2026-10-12: operations on one object meet it, and the writes that add many triples stay above it for now (the [ADR index](../adr/README.md#other-decisions), "The mutation budget").
 
 ## What was asked
 

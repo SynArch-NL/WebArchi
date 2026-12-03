@@ -24,7 +24,7 @@ What applies:
 - **ArchiMate is English.** Its users know the concept names in English, as the standard and its literature use them.
 - **The users of WebArchi** are Dutch, at least at first. A Dutch interface would be friendlier, but would differ from the Archi they know and from the ArchiMate vocabulary.
 - **The i18n structure exists.** Iteration 7 built every text of the web app through i18next:
-  - one English catalogue, `packages/texts/src/en.ts` (in `apps/web/src/i18n/en.ts` until the follow-ups of the second shell, 2026-10-28);
+  - one English catalogue, `packages/texts/src/en.ts` (in `b973f63:apps/web/src/i18n/en.ts` until the follow-ups of the second shell, 2026-10-28);
   - typed keys, so that a missing text fails the typecheck;
   - React through `react-i18next`.
   - Texts from Archi (type names, viewpoints, hints) are data, not catalogue entries.

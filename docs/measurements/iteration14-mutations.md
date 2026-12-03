@@ -61,7 +61,7 @@ The last run, on 2026-10-16, with the change to the overlay of workset 3 (below)
   - as references, 1.39 s and 1.60 s, a little more than the duplicate of the same view, which writes the same components;
   - as copies, 2.15 s and 2.79 s, since it writes the copied concepts too, about twice the triples.
 
-  Nearly all of it is HealthyData's: the calls take 2.12 s of the 2.15 s, and the transaction validates the large insert, which every write validates twice (the backlog item on the mutation budget of writes that add many triples).
+  Nearly all of it is HealthyData's: the calls take 2.12 s of the 2.15 s, and the transaction validates the large insert, which every write validates twice (the writes that add many triples, accepted over the budget: the [ADR index](../adr/README.md#other-decisions), "The mutation budget").
 - **The overlay read every new resource of the paste:** in the first runs (2026-10-15), a paste of a view as copies made 82 calls on Archisurance and 144 to 150 on the large model, 58 of them reads of a new concept or what it holds, which the searches of `addComponents` asked the overlay for. `apply` now takes the subjects that a change creates, so a paste makes 24 and 25 calls. The duration hardly changed (2.12 s to 2.15 s on Archisurance), since the reads were short beside the validation of the write.
 - **The other operations** take what they took in iteration 13, within the variation between runs. The p95 of a rename on Archisurance (1.25 s) is the first of the run, before the caches are warm, as before.
 

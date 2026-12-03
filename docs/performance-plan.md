@@ -1,6 +1,8 @@
 # Performance: analysis and plan
 
-Written on 2026-11-06, on `main` at `f132170`. Nothing is built yet: this document records what was found and measured, and the worksets that follow from it, to be carried out later. The user decided the first nine questions of section 6 the same day, and the tenth and eleventh, which the review raised, on 2026-11-07; the worksets start once the agent can reach the preview (decision 8).
+Status (2026-12-03): phases A to F are carried out, with the issues of the milestone [Performance plan](https://github.com/SynArch-NL/WebArchi/milestone/1): A with #67, #68, and #70; B with #69 and #107; C with #71, without C4, which was dropped (decision 5); D with #210 to #214; E with #74; F with #72, #76, #77, #245, #246, #248, and #249, F2 and F7 changed as section 4.7 says and F3 not built (#247). B5, a key of the client on an operation, and phase G, the requests to HealthyData, wait for the user's decisions #79 and #80.
+
+Written on 2026-11-06, on `main` at `f132170`; the sections below record the analysis and the plan, with the result of each phase where it was built. The user decided the first nine questions of section 6 the same day, and the tenth and eleventh, which the review raised, on 2026-11-07.
 
 ## 0. Request (the user, 2026-11-06)
 
@@ -304,7 +306,7 @@ Each is a generic change in another repository with other consumers. It is asked
 | G2 | Several searches in one call that sees one state | the two calls of the read's check, and its repeat after a write, fall away |
 | G3 | A search that follows containment to its end | a view in one call instead of one round trip per level |
 | G4 | Less waiting for the one validation lock, only in a form that keeps what the lock gives now: the stored graph is valid after every commit, as if the writes had run one after another. Shapes may reach across any boundary an application draws, and HealthyData knows no models, so a lock per model is not that form. To be worked out by HealthyData, for example the reads and the planning of a write outside the lock with the final validation and commit inside it, or a lock on the focus nodes that the incremental validation computes. The least certain of these requests | writes wait for each other for a shorter time; the gain is not known until a form exists |
-| G5 | The scan of the small integer table (in the backlog since iteration 8) | 23 to 29 ms of a search of 500 subjects on the earlier machine |
+| G5 | The scan of the small integer table (found in iteration 8, [measurements/iteration08-view-open.md](measurements/iteration08-view-open.md)) | 23 to 29 ms of a search of 500 subjects on the earlier machine |
 
 ## 5. Order and what each step leaves
 

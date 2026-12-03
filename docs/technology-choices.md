@@ -52,7 +52,7 @@ Useful, however, is **Archi itself as a test oracle.** Archi's headless command 
 
 - TypeScript 6.0 with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and `verbatimModuleSyntax`; ESM everywhere. TypeScript 7 waits until typescript-eslint, dependency-cruiser, and `@hey-api/openapi-ts`, which read the compiler's API, support it, which is expected with TypeScript 7.1 (#140 and #163, the decision table of the [ADR index](adr/README.md)).
 - Runtime validation at every system boundary: HealthyData responses, imports, and request bodies.
-- **Node.js 26**: scheduled to become LTS in October 2026. Until that promotion, Node 24 LTS is the fallback. From Node 27 onwards, Node.js releases one major per year (in April, with LTS in October). Deno and Bun offer no advantage that outweighs Node's broader compatibility with Docker images, Playwright, and tooling.
+- **Node.js 26**: LTS since October 2026. The repository runs on Node 24 LTS until it moves to 26 ([#91](https://github.com/SynArch-NL/WebArchi/issues/91)). From Node 27 onwards, Node.js releases one major per year (in April, with LTS in October). Deno and Bun offer no advantage that outweighs Node's broader compatibility with Docker images, Playwright, and tooling.
 
 ## 3. Diagram engine
 

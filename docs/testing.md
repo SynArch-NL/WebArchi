@@ -22,6 +22,7 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 | Typecheck | all TypeScript workspaces | `pnpm typecheck` | nothing beyond Node |
 | Lint and formatting | whole repository | `pnpm lint`, `pnpm format:check` | nothing beyond Node |
 | Architecture rules | `.dependency-cruiser.cjs` | `pnpm depcruise` | nothing beyond Node |
+| The documents against the tree | every Markdown file but `docs/commit-summaries/` and `archi-master/` | `pnpm docs:check` | the Archi submodule |
 | Performance budgets | `apps/*/test/**/*.performance.ts`, `packages/*/test/**/*.performance.ts` | `pnpm test:performance` | nothing beyond Node |
 | Smoke / integration | `tests/integration` | `pnpm smoke:integration` | a running `webarchi-smoke` stack |
 | GUI | `tests/gui` (Playwright, Chromium: a desktop, and a phone, a tablet, and a PC with touch for the touch shell) | `pnpm test:gui` | a running `webarchi-smoke` stack with the demo model, and a Chromium (see below) |
@@ -38,6 +39,8 @@ The architecture rules guard, among others, these boundaries:
 - production code imports no devDependencies.
 
 The generated metamodel in `packages/core/src/generated/` and the generated Turtle in `packages/semantic-install/assets/generated/` are committed. After changing the generator or moving the Archi submodule to another commit, run `pnpm generate:metamodel` and review the diff of the generated module like any other change. Four checks catch generated output that is not current: `pnpm generate:check`, the generator test in `scripts/lib/archi-metamodel.test.mjs`, the `packages/core` tests that compare the tables with the Archi XML files, and the `packages/semantic-install` tests that compare the Turtle with the tables.
+
+The documents are held to the tree by `pnpm docs:check` (`scripts/check-docs.mjs`, issue #292), with Node's built-ins only. A path of this repository in backticks has to exist: a span that starts with a top-level folder or file and goes below it, such as `docs/testing.md` or `scripts/lib/`, with a line number or an anchor after it left off. Not checked are a span in a fenced code block, a placeholder or a glob (`<name>`, `*`), a path under `.cache/` or anything else that no top-level entry names, a path that Git ignores (a build's output), and the name of a branch ("branch `docs/…`"). A file of another repository, such as HealthyData's, is named with a link to it (``[`docs/api/api-layer.md`](https://github.com/…)``), and a file that was removed with a commit that has it (`<commit>:<path>`, as `git show` takes it). The layout lists of `README.md` and of the development agreements (§5) name every folder under `apps/` and `packages/`, and none that is gone (`scripts/lib/repository-layout.mjs`). The rules are tested in `scripts/lib/doc-paths.test.mjs` and `scripts/lib/repository-layout.test.mjs`.
 
 The icons of the web app in `apps/web/public/icons/` are copies of the images that Archi shows for each class, chosen from its UI providers by `pnpm generate:icons` (`scripts/generate-icons.mjs`), with the module `apps/web/src/generated/icons.ts` that names them. They are committed, because the web image is built without the Archi submodule. `pnpm generate:check` compares them byte for byte with the submodule. The hints of the web app (`apps/web/src/generated/hints.ts`) are generated in the same way by `pnpm generate:hints` (`scripts/generate-hints.mjs`) from the hint pages of Archi's help plugin: their titles, and their bodies, which may hold only text and simple tags without attributes; the generator refuses a page with anything else.
 
@@ -787,7 +790,7 @@ Two things to keep apart:
 
 `.github/workflows/ci.yml` runs on a pull request when it is opened, reopened, or marked ready for review, daily at 05:00 UTC, and manually; not on pushes (since iteration 11, see the assessment below), and since 2026-11-20 also not on a push to a pull request branch (the user's decision, #154). A pull request goes back to draft before a push and is marked ready after its last commit (`AGENTS.md`), so every head that can merge gets one run. A push to a ready pull request gets none: the required check is missing for the new head, and the pull request cannot merge until it is marked ready again. Before, a push while a pull request was a draft and its marking as ready a moment later ran the same head twice, and GitHub could count the red run of the draft (pull request #153). A pull request opened or reopened as a draft runs nothing but `ci-result`, which is red for it:
 
-- **`checks`:** install, typecheck, lint, formatting, architecture rules, unit tests, and build. Not in the daily run: its code ran at the last pull request, and only HealthyData is new then.
+- **`checks`:** install, typecheck, lint, formatting, the documents against the tree, architecture rules, unit tests, and build. Not in the daily run: its code ran at the last pull request, and only HealthyData is new then.
 - **`integration-smoke`,** after green checks on a pull request that is ready for review, and daily on its own:
   1. checks WebArchi out with the Archi submodule (the suite imports Archisurance from it), installs the dependencies (the suite compares models with `archimate-io` and `core`), and checks HealthyData `main` out into `.cache/healthydata`;
   2. starts the smoke stack, with a new CA of its own and HealthyData's clients, which authenticate by the client certificates that CA issues, nothing secret (W0, W2, W5d), and runs the smoke suite;
@@ -797,7 +800,7 @@ Two things to keep apart:
 
 This job requires the repository secrets `HD_READ_APP_ID` and `HD_READ_APP_KEY`, of a GitHub App with read access to `SynArch-NL/HealthyData` only. The job creates a token per run from them. Without those secrets, it fails with a clear message.
 
-A pull request against `main` that only changes documentation (`docs/**` and Markdown files in the root; Markdown elsewhere may be read by a test) skips the checks and the smoke suite: the job `changes` classifies the changed files, renames under both names, and `CI result` allows those skips only when that job succeeded and found no code. Every other event, another base, and a pull request without changed files run in full.
+A pull request against `main` that only changes documentation (`docs/**` and Markdown files in the root; Markdown elsewhere may be read by a test) skips the checks and the smoke suite, and the job `changes` runs `pnpm docs:check` for it instead (as `node scripts/check-docs.mjs`, with the Archi submodule and without the dependencies): the job `changes` classifies the changed files, renames under both names, and `CI result` allows those skips only when that job succeeded and found no code. Every other event, another base, and a pull request without changed files run in full.
 
 The jobs run on the repository's configured runner: the Actions variable `CI_RUNS_ON` (one runner label), by default the self-hosted runner with the labels `self-hosted`, `Linux` and `X64`. A pull request from a fork goes to a GitHub-hosted runner, unless it changes the workflow, so this is no security boundary. On the self-hosted runner:
 
@@ -819,7 +822,7 @@ What the local runs cover: before a merge, the agent runs `pnpm check`, the smok
 
 | Step | Runs on GitHub | Why, or why not |
 | --- | --- | --- |
-| `checks` on a pull request | yes | the merge gate of the branch protection (backlog), and the only run of the unit tests on Linux; about 6 minutes once per push, and since 2026-11-20 once per marking as ready |
+| `checks` on a pull request | yes | the merge gate of the ruleset of `main`, through `CI result`, and the only run of the unit tests on Linux; about 6 minutes once per push, and since 2026-11-20 once per marking as ready |
 | `checks` on a push without a pull request | no longer | the same commit ran again as the pull request update; the work before the pull request is covered by `pnpm check` locally |
 | `checks` in the daily run | no longer | the code is the code of the last pull request; only HealthyData is new |
 | the smoke suite on a pull request | yes | a build of the stack from scratch on Linux, HealthyData `main` at the moment of the merge rather than of the local run, and the evidence attached to the pull request for the review; 3 minutes |
@@ -833,7 +836,7 @@ The saving is about half the minutes of an iteration day: one run per push of a 
 
 | Change | Checks |
 | --- | --- |
-| Documentation only | `git diff --check` |
+| Documentation only | `git diff --check`, `pnpm docs:check` |
 | Code without stack impact | `pnpm check` |
 | App-api, web, Docker, or HealthyData integration | `pnpm check`, `pnpm stack:test:up`, `pnpm smoke:integration`, and `pnpm stack:preview:update` for the preview |
 | Visible UI | additionally `pnpm test:gui`, with the visual check above |
