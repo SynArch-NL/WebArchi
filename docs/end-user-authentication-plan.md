@@ -62,6 +62,7 @@ Two kinds of rights, as the requirements have them:
 
 Rules that the matrix does not show:
 
+- A model that a request names in its body follows the row of what is done with it (#289): a paste into a model reads the images of its snapshot from the model that the snapshot names only for a caller who holds, on that model too, the role of the row "Edit", which the snapshot needs; without it the images are left out.
 - A user never changes their own level, never disables or deletes their own account, and the last enabled admin cannot be demoted, disabled, or deleted (`400 LastAdmin`, `400 OwnAccount`).
 - **A deleted user leaves a tombstone** (decision 5.12): the credential and the grants go in the same transaction; the user resource stays, marked deleted, with its username and display name, so the provenance (`mdl:lastChangedBy`, `acc:grantedBy`, `acc:createdBy`) stays readable. For every model where the deleted user was the **last owner**, the deleting admin gets an `owner` grant in that same transaction, given by and to themselves and visible as such (decision 5.12b); models with another owner keep theirs.
 - A deleted model's grants go with the model, in the same transaction (`deleteModel`).

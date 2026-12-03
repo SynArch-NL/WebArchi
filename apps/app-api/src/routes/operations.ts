@@ -2,7 +2,7 @@
 // union, applied as one transaction or validated in a dry run. The route reports its HealthyData
 // calls through `Server-Timing` (app.ts).
 
-import type { FastifyReply } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Type, type Static } from 'typebox';
 
 import type { AppInstance } from '../app-instance.ts';
@@ -12,7 +12,12 @@ import {
   OperationRequest,
   OperationResult,
 } from '../models/operations-contract.ts';
-import { OperationError, type ModelEditor, type OperationErrorCode } from '../models/operations.ts';
+import {
+  OperationError,
+  type ModelEditor,
+  type OperationCaller,
+  type OperationErrorCode,
+} from '../models/operations.ts';
 import { ModelParams } from '../models/read-contract.ts';
 
 /** The options of an import into a model, as Archi's import dialog has them. */
@@ -51,6 +56,11 @@ function sendResult(reply: FastifyReply, result: Static<typeof OperationResult>)
 
 export interface OperationRouteDependencies {
   readonly editor: ModelEditor;
+  /**
+   * What the request's caller may do beyond the route's model, which the authorization checked:
+   * a paste names the model it copies from in its body (#289).
+   */
+  readonly callerOf: (request: FastifyRequest) => OperationCaller;
   /** The largest request body: a restore carries every object that a delete took along. */
   readonly bodyLimit: number;
 }
@@ -196,15 +206,19 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
       const updateAll = request.query.updateAll ?? false;
       let result: Static<typeof OperationResult>;
       try {
-        result = await deps.editor.apply(request.params.modelId, {
-          operation: {
-            type: 'importModel',
-            file: Buffer.from(body).toString('base64'),
-            update: (request.query.update ?? false) || updateAll,
-            updateAll,
+        result = await deps.editor.apply(
+          request.params.modelId,
+          {
+            operation: {
+              type: 'importModel',
+              file: Buffer.from(body).toString('base64'),
+              update: (request.query.update ?? false) || updateAll,
+              updateAll,
+            },
+            dryRun: request.query.dryRun ?? false,
           },
-          dryRun: request.query.dryRun ?? false,
-        });
+          deps.callerOf(request),
+        );
       } catch (error: unknown) {
         if (!(error instanceof OperationError)) {
           throw error;
@@ -237,7 +251,9 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
           '`dryRun` (ADR-0014). The operation names the version of its target that the client ' +
           'read; when the stored object has another, the answer is 409 ConflictingChange and ' +
           'nothing changes. The answer carries the new versions and the inverse operation, which ' +
-          'undoes it. The last change of the model records who, when, and which operation.',
+          'undoes it. The last change of the model records who, when, and which operation. A ' +
+          'paste copies the images of another model only for a caller who may copy from that ' +
+          'model (the role of the snapshot route on it); see the paste operation.',
         tags: ['models'],
         params: ModelParams,
         body: OperationRequest,
@@ -256,7 +272,11 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
     async (request, reply) => {
       let result: Static<typeof OperationResult>;
       try {
-        result = await deps.editor.apply(request.params.modelId, request.body);
+        result = await deps.editor.apply(
+          request.params.modelId,
+          request.body,
+          deps.callerOf(request),
+        );
       } catch (error: unknown) {
         if (!(error instanceof OperationError)) {
           throw error;

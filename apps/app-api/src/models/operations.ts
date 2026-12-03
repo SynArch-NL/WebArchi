@@ -281,9 +281,83 @@ export class OperationError extends Error {
   }
 }
 
+/**
+ * What the caller of an operation may do beyond the model that the operation edits, which the
+ * route authorised (ADR-0021). An operation that reads another model asks here first, and reads
+ * nothing of that model without the right.
+ */
+export interface OperationCaller {
+  /** Whether the caller may copy from the model with the ID (a paste from another model). */
+  mayCopyFrom(modelId: string): Promise<boolean>;
+}
+
+/** Whether a part of a snapshot names an image, at any depth: a non-empty `imagePath`. */
+function namesImage(part: unknown): boolean {
+  // Without recursion and without spreading: a snapshot's objects nest as deep and lie as wide
+  // as the request's body allows.
+  const waiting: unknown[] = [part];
+  while (waiting.length > 0) {
+    const item = waiting.pop();
+    if (typeof item !== 'object' || item === null) {
+      continue;
+    }
+    if (!Array.isArray(item)) {
+      const { imagePath } = item as { readonly imagePath?: unknown };
+      if (typeof imagePath === 'string' && imagePath !== '') {
+        return true;
+      }
+    }
+    for (const value of Object.values(item)) {
+      waiting.push(value);
+    }
+  }
+  return false;
+}
+
+/**
+ * The other models that an operation reads, by ID (#289): the model that the snapshot of a paste
+ * names, for a paste by itself or in a compound, when it is another model than the one edited and
+ * the snapshot names an image. Those images are the one thing a paste reads of the model copied
+ * from; everything else comes with the snapshot. A name that is no model ID names no model. The
+ * paste reads a model only when the caller's rights hold it, and they hold nothing but what this
+ * function named.
+ */
+export function copySourcesOf(operation: Operation, modelId: string): string[] {
+  const singles = operation.type === 'compound' ? operation.operations : [operation];
+  const sources = new Set<string>();
+  for (const single of singles) {
+    if (single.type === 'paste') {
+      const { snapshot } = single;
+      if (
+        snapshot.model !== modelId &&
+        isModelId(snapshot.model) &&
+        namesImage([snapshot.objects, snapshot.profiles])
+      ) {
+        sources.add(snapshot.model);
+      }
+    }
+  }
+  return [...sources];
+}
+
+/** The other models that the caller of an operation may copy from, of those it reads. */
+type CopyRights = ReadonlySet<string>;
+/** No other model: what a builder has when nobody asked the caller. */
+const NO_COPY_RIGHTS: CopyRights = new Set();
+
 export interface ModelEditor {
-  /** Applies one operation to a stored model, or only validates it with `dryRun`. */
-  apply(modelId: string, request: OperationRequest): Promise<OperationResult>;
+  /**
+   * Applies one operation to a stored model, or only validates it with `dryRun`. The route
+   * authorised the model; `caller` answers for every other model that the operation reads
+   * (`copySourcesOf`), before each build of the change. A paste leaves out the images of a model
+   * that the caller may not copy from, as it leaves out an image that the model no longer holds:
+   * its answer is the same whether that model is stored or not.
+   */
+  apply(
+    modelId: string,
+    request: OperationRequest,
+    caller: OperationCaller,
+  ): Promise<OperationResult>;
   /**
    * Deletes a stored model with everything it holds, in one transaction. Archi closes a model and
    * leaves its file, so there is no inverse.
@@ -3990,6 +4064,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       modelId: string,
       operation: PasteOperation,
       at: string,
+      copyRights: CopyRights,
     ): Promise<Built> {
       const { snapshot } = operation;
       for (const [part, superType] of SNAPSHOT_PARTS) {
@@ -4150,8 +4225,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         };
         objects.forEach(collectPaths);
         (newProfiles as unknown as ModelObject[]).forEach(collectPaths);
+        // The model copied from is read only for a caller who may copy from it (#289): the rights
+        // hold the models that `copySourcesOf` named and the caller answered for, and nothing
+        // else. Without the right its images are left out, as those it no longer holds.
         const images = await pastedImages(
-          isModelId(snapshot.model) ? modelIri(options.baseIri, snapshot.model) : undefined,
+          copyRights.has(snapshot.model) ? modelIri(options.baseIri, snapshot.model) : undefined,
           model,
           paths,
         );
@@ -5728,6 +5806,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       modelId: string,
       operation: SingleOperation,
       at: string,
+      copyRights: CopyRights = NO_COPY_RIGHTS,
     ): Promise<Built> {
       switch (operation.type) {
         case 'importModel':
@@ -5763,7 +5842,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         case 'duplicate':
           return buildDuplicate(model, modelId, operation, at);
         case 'paste':
-          return buildPaste(model, modelId, operation, at);
+          return buildPaste(model, modelId, operation, at, copyRights);
         case 'generateView':
           return buildGenerateView(model, modelId, operation, at);
         case 'addImage':
@@ -5799,6 +5878,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     modelId: string,
     operation: CompoundOperation,
     at: string,
+    copyRights: CopyRights,
   ): Promise<Built> {
     const overlay = overlayClient(options.client);
     const builder = builderFor(overlay.client);
@@ -5809,7 +5889,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     const moved = new Map<string, string>();
     for (const original of operation.operations) {
       const item = withImagePaths(original, moved);
-      const built = await builder.build(model, modelId, item, at);
+      const built = await builder.build(model, modelId, item, at, copyRights);
       if (item.type === 'addImage' && built.image !== undefined && built.image !== item.path) {
         moved.set(item.path, built.image);
       }
@@ -5843,10 +5923,28 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     return { change: overlay.change(), versions: [...versions.values()], inverse };
   }
 
-  function build(model: string, modelId: string, operation: Operation, at: string) {
+  /**
+   * Builds the change of an operation. The caller is asked first, at every build, for each other
+   * model that the operation reads, so a retry after a collision asks again.
+   */
+  async function build(
+    model: string,
+    modelId: string,
+    operation: Operation,
+    at: string,
+    caller: OperationCaller,
+  ) {
+    // One after another, as the operations of a compound are built: a compound may name as many
+    // models as it holds pastes, and each question is a search in HealthyData.
+    const copyRights = new Set<string>();
+    for (const source of copySourcesOf(operation, modelId)) {
+      if (await caller.mayCopyFrom(source)) {
+        copyRights.add(source);
+      }
+    }
     return operation.type === 'compound'
-      ? buildCompound(model, modelId, operation, at)
-      : base.build(model, modelId, operation, at);
+      ? buildCompound(model, modelId, operation, at, copyRights)
+      : base.build(model, modelId, operation, at, copyRights);
   }
 
   function storeFailure(error: unknown): unknown {
@@ -5889,14 +5987,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       options.changes?.publish({ kind: 'deleted', model });
     },
 
-    async apply(modelId, request) {
+    async apply(modelId, request, caller) {
       if (!isModelId(modelId)) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
       const model = modelIri(options.baseIri, modelId);
       const { operation } = request;
       const at = now().toISOString();
-      const first = await build(model, modelId, operation, at);
+      const first = await build(model, modelId, operation, at, caller);
       assertInverse(first);
       if (request.dryRun === true) {
         const check =
@@ -5935,7 +6033,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       try {
         await store.change(async (attempt) => {
           if (attempt > 1) {
-            latest = await build(model, modelId, operation, at);
+            latest = await build(model, modelId, operation, at, caller);
             assertInverse(latest);
           }
           return latest.change;

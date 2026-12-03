@@ -5570,7 +5570,7 @@ export type PostApiModelsByModelIdImportResponses = {
               [key: string]: unknown;
             }>;
             /**
-             * The ID of the model copied from.
+             * The ID of the model copied from. A paste into another model reads the images of the snapshot from it, for a caller who may copy from it.
              */
             model: string;
             /**
@@ -7039,7 +7039,7 @@ export type PostApiModelsByModelIdImportResponses = {
                     [key: string]: unknown;
                   }>;
                   /**
-                   * The ID of the model copied from.
+                   * The ID of the model copied from. A paste into another model reads the images of the snapshot from it, for a caller who may copy from it.
                    */
                   model: string;
                   /**
@@ -8584,7 +8584,7 @@ export type PostApiModelsByModelIdOperationsData = {
               [key: string]: unknown;
             }>;
             /**
-             * The ID of the model copied from.
+             * The ID of the model copied from. A paste into another model reads the images of the snapshot from it, for a caller who may copy from it.
              */
             model: string;
             /**
@@ -10053,7 +10053,7 @@ export type PostApiModelsByModelIdOperationsData = {
                     [key: string]: unknown;
                   }>;
                   /**
-                   * The ID of the model copied from.
+                   * The ID of the model copied from. A paste into another model reads the images of the snapshot from it, for a caller who may copy from it.
                    */
                   model: string;
                   /**
@@ -12132,7 +12132,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
               [key: string]: unknown;
             }>;
             /**
-             * The ID of the model copied from.
+             * The ID of the model copied from. A paste into another model reads the images of the snapshot from it, for a caller who may copy from it.
              */
             model: string;
             /**
@@ -13601,7 +13601,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
                     [key: string]: unknown;
                   }>;
                   /**
-                   * The ID of the model copied from.
+                   * The ID of the model copied from. A paste into another model reads the images of the snapshot from it, for a caller who may copy from it.
                    */
                   model: string;
                   /**
@@ -16231,7 +16231,7 @@ export type PostApiModelsByModelIdViewsByViewIdSnapshotResponses = {
       [key: string]: unknown;
     }>;
     /**
-     * The ID of the model copied from.
+     * The ID of the model copied from. A paste into another model reads the images of the snapshot from it, for a caller who may copy from it.
      */
     model: string;
     /**
