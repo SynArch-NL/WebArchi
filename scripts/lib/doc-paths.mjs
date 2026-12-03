@@ -4,11 +4,14 @@
 // so that CI runs it without installing the dependencies.
 //
 // A code span is taken as a path of this repository when it starts with a top-level folder or file
-// of the repository and goes below it (`docs/testing.md`, `scripts/lib/`), with no white space, no
-// placeholder (`<name>`, `{a,b}`, `$VAR`, `...`, `…`), no glob (`*`, `?`), and no address (`://`).
-// The top-level folders are those of `TOP_LEVEL_FOLDERS` as well as those of the tree, so that a
-// top-level folder that is renamed or removed leaves its references reported, not unchecked. A
-// line number or an anchor after it (`:12`, `#ci`) is left off. Not taken, and so not checked:
+// of the repository and goes on with a slash (`docs/testing.md`, `scripts/lib/`, `archi-master/`),
+// with no white space, no placeholder (`<name>`, `{a,b}`, `$VAR`, `...`, `…`), no glob (`*`, `?`),
+// and no address (`://`). The top-level folders are those of `TOP_LEVEL_FOLDERS` as well as those
+// of the tree, so that a top-level folder that is renamed or removed leaves its references
+// reported, not unchecked. A span in a document below the root whose first part is no top-level
+// entry but an entry of the document's own folder is a path relative to that folder
+// (`pki/wait-for-files.sh` in `infra/docker/README.md`). A line number or an anchor after it
+// (`:12`, `#ci`) is left off. Not taken, and so not checked:
 // - a span in a fenced code block: commands and examples, not references;
 // - a span in the text of a link to an address: a file of another repository, such as
 //   HealthyData's, is named with its address ([`docs/api/api-layer.md`](https://github.com/...));
@@ -16,19 +19,22 @@
 //   such as `docs/292-status-as-today`;
 // - a file that no longer exists, named with a commit that has it (`<commit>:<path>`, as
 //   `git show` takes it): its first part is no top-level entry;
-// - a path under `.cache/`, `node_modules/`, or anything else that no top-level entry names (an
-//   installation's or another machine's files), and a path that Git ignores, such as a build's
-//   output, which exists only after a build (the script asks Git).
+// - a name without a slash (`README.md`, `main`, `pnpm`);
+// - a path under `.cache/`, `node_modules/`, or anything else that neither a top-level entry nor
+//   an entry of the document's folder names (an installation's or another machine's files), and a
+//   path that Git ignores, such as a build's output, which exists only after a build (the script
+//   asks Git).
 
 /** Folders whose Markdown is not checked: the commit summaries record the tree of their own
  * commit, and `archi-master/` is the Archi reference source. */
 export const SKIPPED_FOLDERS = ['docs/commit-summaries/', 'archi-master/'];
 
 /**
- * The repository's top-level folders. A path below one of them is checked also when the folder is
- * gone, so that renaming or removing a top-level folder reports every reference to it; a test holds
- * every top-level folder of the checkout in this list. Remove a name only when no document names
- * the folder any more.
+ * The repository's top-level folders. A span of one of them with a slash, alone (`tests/`) or with
+ * a path below it, is checked also when the folder is gone, so that renaming or removing a
+ * top-level folder reports every reference to it in a checked document; a test holds every
+ * top-level folder of the checkout in this list. Remove a name only when no document names the
+ * folder any more.
  */
 export const TOP_LEVEL_FOLDERS = [
   '.claude',
@@ -149,9 +155,11 @@ const NOT_A_PATH = /\s|[<>{}[\]()*?$~|"'`,;!=\\…]|\.\.\.|:\/\//;
 
 /**
  * The repository path that a code span names, or undefined when it names none: see the head of
- * this module. `topLevel` holds the names of the repository's top-level folders and files.
+ * this module. `topLevel` holds the names of the repository's top-level folders and files; `local`,
+ * for a document below the root, its folder (`infra/docker`) and the names of that folder's
+ * entries, for a path written relative to it.
  */
-export function repositoryPath(span, topLevel) {
+export function repositoryPath(span, topLevel, local) {
   if (span.inLinkToAddress || /^branch(es)?$/i.test(span.wordBefore ?? '')) {
     return undefined;
   }
@@ -164,27 +172,55 @@ export function repositoryPath(span, topLevel) {
     .replace(/:\d+(-\d+)?$/, '')
     .replace(/^\.\//, '');
   const slash = path.indexOf('/');
-  // A single top-level name exists by the definition of `topLevel`; anything else is no path here.
-  if (slash <= 0 || slash === path.length - 1 || !topLevel.has(path.slice(0, slash))) {
+  // A name without a slash (`README.md`, `main`) is no path: many words and commands are one.
+  if (slash <= 0 || path.split('/').some((segment) => segment === '..' || segment === '.')) {
     return undefined;
   }
-  if (path.split('/').some((segment) => segment === '..' || segment === '.')) {
-    return undefined;
+  const first = path.slice(0, slash);
+  if (topLevel.has(first)) {
+    return path;
   }
-  return path;
+  if (local !== undefined && local.folder !== '' && local.entries.has(first)) {
+    return `${local.folder}/${path}`;
+  }
+  return undefined;
+}
+
+/**
+ * The names of the entries of every folder that holds one of `files` (relative, with `/`), by the
+ * folder's path; the root is `''`.
+ */
+export function folderEntries(files) {
+  const entries = new Map();
+  for (const file of files) {
+    const parts = file.split('/').filter((part) => part !== '');
+    for (let depth = 0; depth < parts.length; depth += 1) {
+      const folder = parts.slice(0, depth).join('/');
+      if (!entries.has(folder)) {
+        entries.set(folder, new Set());
+      }
+      entries.get(folder).add(parts[depth]);
+    }
+  }
+  return entries;
 }
 
 /**
  * The spans of `documents` that name a repository path that does not exist: one entry per span,
- * with the document, the line, and the span's text. `documents` maps a document's path to its text;
- * `exists(path)` says whether a path exists in the checkout, and `ignored(paths)` returns the set
- * of the given paths that Git ignores.
+ * with the document, the line, the span's text, and the path it was read as. `documents` maps a
+ * document's path to its text; `entries` maps a folder to the names of its entries
+ * ({@link folderEntries}), for the paths relative to a document's folder; `exists(path)` says
+ * whether a path exists in the checkout, and `ignored(paths)` returns the set of the given paths
+ * that Git ignores.
  */
-export function missingPaths(documents, { topLevel, exists, ignored }) {
+export function missingPaths(documents, { topLevel, entries = new Map(), exists, ignored }) {
   const candidates = [];
   for (const [document, text] of documents) {
+    const slash = document.lastIndexOf('/');
+    const folder = slash < 0 ? '' : document.slice(0, slash);
+    const local = { folder, entries: entries.get(folder) ?? new Set() };
     for (const span of codeSpans(text)) {
-      const path = repositoryPath(span, topLevel);
+      const path = repositoryPath(span, topLevel, local);
       if (path !== undefined && !exists(path)) {
         candidates.push({ document, line: span.line, span: span.text, path });
       }

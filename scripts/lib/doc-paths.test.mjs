@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   codeSpans,
+  folderEntries,
   isCheckedDocument,
   missingPaths,
   repositoryPath,
@@ -116,11 +117,16 @@ describe('the repository path of a span', () => {
     expect(pathOf('./scripts/stack.mjs')).toBe('scripts/stack.mjs');
   });
 
-  it('takes no span that names no path below a top-level entry', () => {
+  it('takes a top-level folder alone with its slash, so that a removed one is reported', () => {
+    expect(pathOf('docs/')).toBe('docs/');
+    expect(pathOf('archi-master/')).toBe('archi-master/');
+    expect(pathOf('./scripts/')).toBe('scripts/');
+  });
+
+  it('takes no span that names no top-level entry with a slash', () => {
     for (const text of [
       'README.md',
       'docs',
-      'docs/',
       'testing.md',
       'adr/README.md',
       '.cache/preview-settings',
@@ -166,6 +172,47 @@ describe('the repository path of a span', () => {
 
   it('takes no removed file named with a commit that has it', () => {
     expect(pathOf('2f0fbfa:apps/web/src/spike/jointjs.ts')).toBeUndefined();
+  });
+
+  it('reads a span relative to the folder of a document below the root, when its first part is an entry there', () => {
+    const local = { folder: 'infra/docker', entries: new Set(['pki', 'README.md', 'docs']) };
+    const relative = (text) =>
+      repositoryPath({ text, inLinkToAddress: false, wordBefore: '' }, TOP_LEVEL, local);
+    expect(relative('pki/wait-for-files.sh')).toBe('infra/docker/pki/wait-for-files.sh');
+    expect(relative('pki/')).toBe('infra/docker/pki/');
+    expect(relative('./pki/ca-entrypoint.sh:12')).toBe('infra/docker/pki/ca-entrypoint.sh');
+    // A top-level folder comes first, and a name that is no entry of the folder is no path.
+    expect(relative('docs/testing.md')).toBe('docs/testing.md');
+    expect(relative('adr/README.md')).toBeUndefined();
+    expect(relative('pki/../web-config.sh')).toBeUndefined();
+    expect(relative('pki/<name>.sh')).toBeUndefined();
+    expect(relative('README.md')).toBeUndefined();
+    // At the root the top-level entries are the folder's own.
+    expect(
+      repositoryPath({ text: 'pki/x.sh', inLinkToAddress: false, wordBefore: '' }, TOP_LEVEL, {
+        folder: '',
+        entries: new Set(['pki']),
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe('the entries of the folders', () => {
+  it('names the entries of every folder that holds a file, the root as the empty path', () => {
+    const entries = folderEntries([
+      'README.md',
+      'archi-master',
+      'infra/docker/README.md',
+      'infra/docker/pki/wait-for-files.sh',
+    ]);
+    expect(Object.fromEntries([...entries].map(([folder, names]) => [folder, [...names]]))).toEqual(
+      {
+        '': ['README.md', 'archi-master', 'infra'],
+        infra: ['docker'],
+        'infra/docker': ['README.md', 'pki'],
+        'infra/docker/pki': ['wait-for-files.sh'],
+      },
+    );
   });
 });
 
@@ -240,6 +287,30 @@ describe('the paths that do not exist', () => {
       'docs/gone.md',
       'docs/gone.md/',
       'apps/web/dist',
+    ]);
+  });
+
+  it('reports a path relative to its document and a top-level folder alone, as read', () => {
+    const reported = missingPaths(
+      new Map([
+        ['infra/docker/README.md', 'The scripts `pki/gone.sh` and `pki/here.sh`.'],
+        ['README.md', 'The flows are in `tests/`, the documents in `docs/`.'],
+      ]),
+      {
+        topLevel: new Set(['tests', 'docs', 'infra', 'README.md']),
+        entries: new Map([['infra/docker', new Set(['README.md', 'pki'])]]),
+        exists: (path) => ['infra/docker/pki/here.sh', 'docs/'].includes(path),
+        ignored: () => new Set(),
+      },
+    );
+    expect(reported).toEqual([
+      {
+        document: 'infra/docker/README.md',
+        line: 1,
+        span: 'pki/gone.sh',
+        path: 'infra/docker/pki/gone.sh',
+      },
+      { document: 'README.md', line: 1, span: 'tests/', path: 'tests/' },
     ]);
   });
 

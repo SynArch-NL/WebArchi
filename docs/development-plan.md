@@ -1255,7 +1255,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - the duplicate check groups the elements, with Archi's result; the texts correct Archi's two typing errors;
     - the rules to check are kept per browser, and with every rule off nothing is asked;
     - a refused import shows Error in model and stores nothing, and the warnings of an accepted import show once before it opens.
-  - **Afterwards:** the pull request of iteration 16 was merged on 2026-10-18 ([#20](https://github.com/SynArch-NL/WebArchi/pull/20)); the user dropped the comparison of Archisurance with Archi 5.5's Validator (2026-11-09, [#65](https://github.com/SynArch-NL/WebArchi/issues/65)); the two edits over the mutation budget of iteration 15 are [#84](https://github.com/SynArch-NL/WebArchi/issues/84); the image of legends was dropped (iteration 13).
+  - **Afterwards:** the pull request of iteration 16 was merged on 2026-10-17 ([#20](https://github.com/SynArch-NL/WebArchi/pull/20)); the user dropped the comparison of Archisurance with Archi 5.5's Validator (2026-11-09, [#65](https://github.com/SynArch-NL/WebArchi/issues/65)); the two edits over the mutation budget of iteration 15 are [#84](https://github.com/SynArch-NL/WebArchi/issues/84); the image of legends was dropped (iteration 13).
 
 #### Iteration 17: Exchange
 

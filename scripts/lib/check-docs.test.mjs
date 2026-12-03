@@ -45,10 +45,11 @@ afterAll(() => {
 });
 
 /**
- * Runs the script in a new repository with the files of `BASE`, changed by `files` (a value of
- * undefined leaves a file out): untracked files count, as they do for the script.
+ * Runs the script in a new folder with the files of `BASE`, changed by `files` (a value of
+ * undefined leaves a file out), made a repository unless `repository` is false: untracked files
+ * count, as they do for the script.
  */
-function check(files = {}) {
+function check(files = {}, { repository = true } = {}) {
   count += 1;
   const root = join(base, `repository-${count}`);
   for (const [file, text] of Object.entries({ ...BASE, ...files })) {
@@ -61,11 +62,14 @@ function check(files = {}) {
     mkdirSync(dirname(join(root, script)), { recursive: true });
     copyFileSync(join(REPO_ROOT, script), join(root, script));
   }
-  const init = spawnSync('git', ['init', '-q'], { cwd: root, env, encoding: 'utf8' });
-  expect(init.status, init.stderr).toBe(0);
+  if (repository) {
+    const init = spawnSync('git', ['init', '-q'], { cwd: root, env, encoding: 'utf8' });
+    expect(init.status, init.stderr).toBe(0);
+  }
   return spawnSync(process.execPath, [join(root, 'scripts/check-docs.mjs')], {
     cwd: root,
-    env,
+    // Git looks for a repository no higher than the folder of the test's repositories.
+    env: { ...env, GIT_CEILING_DIRECTORIES: base },
     encoding: 'utf8',
   });
 }
@@ -96,13 +100,34 @@ describe('pnpm docs:check', () => {
     expect(result.stdout).toBe('');
   });
 
-  it('fails on a path below a top-level folder that was renamed or removed', () => {
+  it('fails on a top-level folder that was renamed or removed, alone or with a path below it', () => {
     const result = check({
       'tests/gui/a.spec.ts': undefined,
-      'docs/testing.md': '# Testing\n\nThe GUI flows are in `tests/gui/`.\n',
+      'docs/testing.md':
+        '# Testing\n\nThe GUI flows are in `tests/gui/`.\n\nThe tests: `tests/`.\n',
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('docs/testing.md:3: `tests/gui/`');
+    expect(result.stderr).toContain('docs/testing.md:5: `tests/` is no file or folder');
+  });
+
+  it('fails on a path relative to its document that does not exist, and names it as read', () => {
+    const result = check({
+      'infra/docker/pki/here.sh': '\n',
+      'infra/docker/README.md': '# Stacks\n\nThe scripts `pki/here.sh` and `pki/gone.sh`.\n',
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'infra/docker/README.md:3: `pki/gone.sh` (infra/docker/pki/gone.sh) is no file or folder of the repository',
+    );
+    expect(result.stderr).not.toContain('here.sh');
+  });
+
+  it('fails, and says why, when Git cannot read the repository', () => {
+    const result = check({}, { repository: false });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('git ls-files -z --cached --others --exclude-standard failed:');
+    expect(result.stdout).toBe('');
   });
 
   it('passes a build folder that Git ignores, named with or without its slash, before a build', () => {

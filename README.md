@@ -65,8 +65,8 @@ packages/
 infra/docker/     the preview, smoke, production, and demo stacks, and the images they build
 scripts/          generators, stack management, HealthyData sync and check, the check of the documents against the tree
 tests/
-  integration/    the smoke suite and the measurements against a running stack
-  gui/            GUI tests with Playwright, against the web of the smoke stack
+  integration/    the smoke suite, and the measurements of storage and the app-api's routes, against a running stack
+  gui/            GUI tests, and the measurements in the browser (measure/), with Playwright, against the web of the smoke stack
 docs/             agreements, plan, analysis, testing, ADRs, commit summaries
 archi-master/     Archi source code as a git submodule (read-only reference)
 ```
