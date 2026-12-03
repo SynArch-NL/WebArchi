@@ -41,7 +41,7 @@ flowchart LR
 | **app-api** | ArchiMate semantics, model edits as process actions, import/export, read models | database connections or SQL; a public proxy of HealthyData |
 | **web** | model tree, properties, diagram editor, notation | its own truth about rules or validation; writing triples directly |
 
-These boundaries are enforced automatically with dependency-cruiser (`pnpm depcruise`). The full rationale is in [docs/development-agreements.md](docs/development-agreements.md).
+dependency-cruiser checks the boundaries between the code's parts (`pnpm depcruise`, `.dependency-cruiser.cjs`): the web imports nothing of the app-api, only server-side code imports the HealthyData client, and the app-api imports no database driver. The rest of the table, such as HealthyData staying generic and the web keeping no truth of its own, is kept by review. The full rationale, with the check behind each rule that has one, is in [docs/development-agreements.md](docs/development-agreements.md).
 
 ## Repository layout
 

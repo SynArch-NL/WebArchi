@@ -95,10 +95,10 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   }).withTypeProvider<TypeBoxTypeProvider>();
 
   // Another shell on another origin calls the app-api from a browser only when its origin is
-  // configured (`WEBARCHI_APP_API_CORS_ORIGINS`); the web app needs no CORS through its proxy. No
-  // credentials: the app-api has no cookies or user sessions yet (decision H).
-  // Another shell signs in with the bearer form (ADR-0016): the authorization header goes in, a
-  // reissued token comes back in x-webarchi-session; still no credentials, so no cookie crosses.
+  // configured (`WEBARCHI_APP_API_CORS_ORIGINS`); the web app needs no CORS through its proxy.
+  // Such a shell signs in with the bearer form of the session (ADR-0016): the authorization header
+  // goes in, a reissued token comes back in x-webarchi-session. No credentials: the session cookie
+  // is the web's, on its own origin, and no cookie crosses to another.
   const corsOrigins = deps.config.corsOrigins ?? [];
   if (corsOrigins.length > 0) {
     await app.register(cors, {

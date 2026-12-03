@@ -29,6 +29,7 @@ import { StatusPanel } from '../StatusPanel.tsx';
 import { NewModelFromTemplateDialog } from '../templates/NewModelFromTemplateDialog.tsx';
 import { TemplateManagerDialog } from '../templates/TemplateManagerDialog.tsx';
 import styles from './ModelLibrary.module.css';
+import screenStyles from '../Screen.module.css';
 import { takeLostAccess } from '../model/lostAccess.ts';
 import { useNewModel } from '../model/newModel.ts';
 
@@ -76,20 +77,20 @@ export function ModelLibrary() {
     <div className={styles.library}>
       <header className={styles.header}>
         <div>
-          <div className={styles.layers} aria-hidden="true">
-            <span className={styles.business} />
-            <span className={styles.application} />
-            <span className={styles.technology} />
+          <div className={screenStyles.layers} aria-hidden="true">
+            <span className={screenStyles.business} />
+            <span className={screenStyles.application} />
+            <span className={screenStyles.technology} />
           </div>
           <h1>{t('app.title')}</h1>
-          <p className={styles.tagline}>{t('app.tagline')}</p>
+          <p className={screenStyles.tagline}>{t('app.tagline')}</p>
         </div>
         <UserMenu />
       </header>
 
       <main className={styles.main}>
-        <section aria-labelledby="library-heading" className={styles.panel}>
-          <div className={styles.titleRow}>
+        <section aria-labelledby="library-heading" className={screenStyles.panel}>
+          <div className={screenStyles.titleRow}>
             <h2 id="library-heading">{t('library.heading')}</h2>
             <button
               type="button"
@@ -126,17 +127,17 @@ export function ModelLibrary() {
               onChange={onFile}
             />
           </div>
-          <p className={styles.intro}>{t('library.intro')}</p>
+          <p className={screenStyles.intro}>{t('library.intro')}</p>
 
           <div role="status" aria-live="polite" className={styles.importStatus}>
             {create.emptyPending || create.templatePending ? t('library.creating') : null}
             {create.templateError === undefined ? null : (
-              <p className={styles.error}>
+              <p className={screenStyles.error}>
                 {t('library.createFailed', { message: errorMessage(create.templateError) })}
               </p>
             )}
             {create.emptyError === undefined ? null : (
-              <p className={styles.error}>
+              <p className={screenStyles.error}>
                 {t('library.createFailed', { message: errorMessage(create.emptyError) })}
               </p>
             )}
@@ -144,7 +145,7 @@ export function ModelLibrary() {
               ? t('library.deleting', { name: deleted.name })
               : null}
             {deleteModel.isError && deleted !== undefined ? (
-              <p className={styles.error}>
+              <p className={screenStyles.error}>
                 {t('library.deleteFailed', {
                   name: deleted.name,
                   message: errorMessage(deleteModel.error),
@@ -159,7 +160,7 @@ export function ModelLibrary() {
               </p>
             )}
             {giveMyself.isError ? (
-              <p className={styles.error}>
+              <p className={screenStyles.error}>
                 {t('library.giveMyselfFailed', {
                   name:
                     models.data?.items.find((item) => item.id === giveMyself.variables.modelId)
@@ -170,7 +171,7 @@ export function ModelLibrary() {
             ) : null}
             {imports.pending ? t('library.importing', { fileName: imports.fileName }) : null}
             {imports.error === undefined ? null : (
-              <div className={styles.error}>
+              <div className={screenStyles.error}>
                 <p>
                   {t('library.importFailed', {
                     fileName: imports.fileName,
@@ -193,17 +194,17 @@ export function ModelLibrary() {
             )}
           </div>
 
-          {models.isPending ? <p className={styles.state}>{t('library.loading')}</p> : null}
+          {models.isPending ? <p className={screenStyles.state}>{t('library.loading')}</p> : null}
           {models.isError ? (
-            <p className={styles.error} role="alert">
+            <p className={screenStyles.error} role="alert">
               {t('library.failed', { message: errorMessage(models.error) })}
             </p>
           ) : null}
           {models.isSuccess && models.data.items.length === 0 ? (
-            <p className={styles.state}>{t('library.empty')}</p>
+            <p className={screenStyles.state}>{t('library.empty')}</p>
           ) : null}
           {models.isSuccess && models.data.items.length > 0 ? (
-            <table className={styles.table}>
+            <table className={screenStyles.table}>
               <thead>
                 <tr>
                   <th scope="col">{t('library.columns.name')}</th>
@@ -211,7 +212,7 @@ export function ModelLibrary() {
                   <th scope="col">{t('library.columns.importedAt')}</th>
                   <th scope="col">{t('library.columns.access')}</th>
                   <th scope="col">
-                    <span className={styles.hidden}>{t('library.columns.actions')}</span>
+                    <span className={screenStyles.hidden}>{t('library.columns.actions')}</span>
                   </th>
                 </tr>
               </thead>
@@ -238,7 +239,7 @@ export function ModelLibrary() {
                           : dateFormat.format(new Date(model.importedAt))}
                       </td>
                       <td>{t(`library.role.${role ?? 'none'}`)}</td>
-                      <td className={styles.actions}>
+                      <td className={screenStyles.actions}>
                         {reads ? (
                           <a
                             href={hrefOf({ screen: 'workbench', modelId: model.id })}
@@ -250,7 +251,7 @@ export function ModelLibrary() {
                         {reads ? (
                           <button
                             type="button"
-                            className={styles.link}
+                            className={screenStyles.link}
                             aria-label={t('library.exportModel', { name: model.name })}
                             aria-haspopup="menu"
                             onClick={(event) => {
@@ -268,7 +269,7 @@ export function ModelLibrary() {
                         {role === 'owner' ? (
                           <button
                             type="button"
-                            className={styles.link}
+                            className={screenStyles.link}
                             aria-label={t('library.deleteModel', { name: model.name })}
                             disabled={deleteModel.isPending}
                             onClick={() => {
@@ -281,7 +282,7 @@ export function ModelLibrary() {
                         {model.access.manage ? (
                           <button
                             type="button"
-                            className={styles.link}
+                            className={screenStyles.link}
                             aria-label={t('library.accessTo', { name: model.name })}
                             onClick={() => {
                               setAccess({ id: model.id, name: model.name });
@@ -293,7 +294,7 @@ export function ModelLibrary() {
                         {!reads && model.access.manage && user !== undefined ? (
                           <button
                             type="button"
-                            className={styles.link}
+                            className={screenStyles.link}
                             aria-label={t('library.giveMyselfTo', { name: model.name })}
                             disabled={giveMyself.isPending}
                             onClick={() => {

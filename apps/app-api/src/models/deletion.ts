@@ -21,9 +21,10 @@
 
 import { RDF_TERMS, isSubtypeOf, type ModelObject, type RdfClassMapping } from '@webarchi/core';
 import {
-  decodeIriSegment,
+  refOf,
   storedObject,
   triplesToObjects,
+  type IriRef,
   type RdfTriple,
 } from '@webarchi/model-rdf';
 
@@ -62,32 +63,6 @@ export function classOf(
 
 function valueOf(triples: readonly StoredTriple[], predicate: string): string | undefined {
   return triples.find((triple) => triple.predicate === predicate)?.object;
-}
-
-/** A reference to an object with an Archi ID within the model, from its IRI. */
-export interface ObjectRef {
-  readonly kind: 'folder' | 'concept' | 'view' | 'component' | 'profile';
-  readonly id: string;
-}
-
-/** The kind and Archi ID of an IRI `<model>/<kind>/<encoded id>`; none for other IRIs. */
-export function refOf(model: string, iri: string): ObjectRef | undefined {
-  if (!iri.startsWith(`${model}/`)) {
-    return undefined;
-  }
-  const [kind, encoded, ...rest] = iri.slice(model.length + 1).split('/');
-  if (
-    encoded === undefined ||
-    rest.length > 0 ||
-    (kind !== 'folder' &&
-      kind !== 'concept' &&
-      kind !== 'view' &&
-      kind !== 'component' &&
-      kind !== 'profile')
-  ) {
-    return undefined;
-  }
-  return { kind, id: decodeIriSegment(encoded) };
 }
 
 /** The resources that a delete takes along, by IRI, with their stored triples. */
@@ -236,7 +211,7 @@ export function impactOf(model: string, deletion: Deletion): DeleteImpact {
 
 /** A deleted object to restore, at its container and position, with what it contains. */
 export interface Restorable {
-  readonly container: ObjectRef;
+  readonly container: IriRef;
   readonly position?: number;
   readonly object: ModelObject;
 }
@@ -263,7 +238,7 @@ export function restorableOf(
       }
     }
   }
-  const roots: { subject: string; container: ObjectRef; position: number | undefined }[] = [];
+  const roots: { subject: string; container: IriRef; position: number | undefined }[] = [];
   const targetPositions: Record<string, number> = {};
   const positions: Record<string, number> = {};
   for (const [subject, triples] of deletion) {

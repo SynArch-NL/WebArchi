@@ -31,10 +31,13 @@ module.exports = {
       to: { path: '^apps/app-api/' },
     },
     {
-      name: 'web-not-to-healthydata',
-      comment: 'The web talks to the app-api only; HealthyData is reached by server-side code.',
+      name: 'healthydata-client-server-side-only',
+      comment:
+        'HealthyData is reached by server-side code only: the app-api, the semantic installation, the scripts, and the tests; the web and the shared packages talk to the app-api (development agreements §2 and §5).',
       severity: 'error',
-      from: { path: '^apps/web/' },
+      from: {
+        pathNot: '^(apps/app-api|packages/(healthydata-client|semantic-install)|scripts|tests)/',
+      },
       to: { path: '^packages/healthydata-client/' },
     },
     {
@@ -85,6 +88,17 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/web/src/', pathNot: '^apps/web/src/(touch/|App\\.tsx$)' },
       to: { path: '^apps/web/src/touch/' },
+    },
+    {
+      name: 'shared-web-not-to-shells',
+      comment:
+        "The web app's shared folders serve both shells: they import neither shell's own screens nor their styles; only the app loads a shell (ADR-0020).",
+      severity: 'error',
+      from: {
+        path: '^apps/web/src/',
+        pathNot: '^apps/web/src/(workbench/|library/|admin/|touch/|App\\.tsx$)',
+      },
+      to: { path: '^apps/web/src/(workbench|library|admin|touch)/' },
     },
     {
       name: 'isomorphic-packages-no-node-builtins',

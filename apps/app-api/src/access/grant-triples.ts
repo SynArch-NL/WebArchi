@@ -4,7 +4,15 @@
 // functions, shared by the grant store, the access store (a deleted user's grants and the admin's
 // takeover), and the batches that create a model or a template with its owner's grant.
 
-import { ACC_TERMS, grantIri, RDF_TERMS, type Role, ROLE_IRIS, roleOf } from '@webarchi/core';
+import {
+  ACC_TERMS,
+  grantIdOf,
+  grantIri,
+  RDF_TERMS,
+  type Role,
+  ROLE_IRIS,
+  roleOf,
+} from '@webarchi/core';
 import { XSD_DATE_TIME, iri, literal, type RdfTriple } from '@webarchi/model-rdf';
 
 export interface Grant {
@@ -25,12 +33,6 @@ export const ROLE_RANK: Readonly<Record<Role, number>> = { reader: 1, editor: 2,
 
 export function hasRole(role: Role | undefined, required: Role): boolean {
   return role !== undefined && ROLE_RANK[role] >= ROLE_RANK[required];
-}
-
-/** The grant ID of a grant IRI under the base, or `undefined` for any other IRI. */
-export function grantIdOf(baseIri: string, subject: string): string | undefined {
-  const prefix = `${baseIri}access/grant/`;
-  return subject.startsWith(prefix) ? subject.slice(prefix.length) : undefined;
 }
 
 /**
