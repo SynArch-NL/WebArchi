@@ -144,7 +144,10 @@ describe('outcomeOf', () => {
     expect(outcomeOf(new AppApiError(400, 'schema', 'InvalidRequest'))).toBe('refused');
     expect(outcomeOf(new AppApiError(403, 'change it', 'PasswordChangeRequired'))).toBe('refused');
     expect(outcomeOf(new AppApiError(403, 'origin', 'CrossOrigin'))).toBe('refused');
-    expect(outcomeOf(new AppApiError(404, 'route', 'UndeclaredRoute'))).toBe('refused');
+    // A route that does not exist, for every caller (#295), and one that exists without a
+    // declaration: both answer before anything is carried out.
+    expect(outcomeOf(new AppApiError(404, 'no route', 'NotFound'))).toBe('refused');
+    expect(outcomeOf(new AppApiError(500, 'route', 'UndeclaredRoute'))).toBe('refused');
   });
 
   it('counts what may follow a stored commit as not known', () => {

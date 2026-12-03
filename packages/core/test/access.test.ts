@@ -10,7 +10,10 @@ import {
   accIri,
   credentialIri,
   externalIdentityIri,
+  grantIdOf,
   grantIri,
+  identityIndexOf,
+  installationActorIri,
   isAccessId,
   levelOf,
   registryIri,
@@ -73,5 +76,34 @@ describe('the IRIs of the access data', () => {
     expect(isAccessId(ID.toUpperCase())).toBe(false);
     expect(isAccessId('admin')).toBe(false);
     expect(isAccessId(`${ID}/x`)).toBe(false);
+  });
+});
+
+describe('the IDs in the IRIs of the access data', () => {
+  it('read a grant ID back from its IRI, and nothing from another IRI', () => {
+    expect(grantIdOf(BASE, grantIri(BASE, ID))).toBe(ID);
+    expect(grantIdOf(BASE, registryIri(BASE))).toBeUndefined();
+    expect(grantIdOf(BASE, userIri(BASE, ID))).toBeUndefined();
+    expect(grantIdOf('https://other.example/', grantIri(BASE, ID))).toBeUndefined();
+  });
+
+  it("read the number of a user's identity back from its IRI, without a sign or leading zero", () => {
+    const user = userIri(BASE, ID);
+    expect(identityIndexOf(user, externalIdentityIri(user, 0))).toBe(0);
+    expect(identityIndexOf(user, externalIdentityIri(user, 12))).toBe(12);
+    for (const iri of [
+      `${user}/identity/01`,
+      `${user}/identity/-1`,
+      `${user}/identity/`,
+      `${user}/identity/1/x`,
+      credentialIri(user),
+      externalIdentityIri(userIri(BASE, '1f8fad5b-d9cb-469f-a165-70867728950e'), 0),
+    ]) {
+      expect(identityIndexOf(user, iri), iri).toBeUndefined();
+    }
+  });
+
+  it('put the actor of the installation under actor/, beside the system actor', () => {
+    expect(installationActorIri(BASE)).toBe('https://synarch.nl/id/actor/installation');
   });
 });

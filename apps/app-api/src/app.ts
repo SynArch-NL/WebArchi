@@ -4,7 +4,7 @@ import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { modelIri } from '@webarchi/model-rdf';
-import Fastify, { type FastifyError } from 'fastify';
+import Fastify, { type FastifyError, type FastifyReply, type FastifyRequest } from 'fastify';
 
 import { announcesBody, type Authentication } from './access/authentication.ts';
 import { withActorHolder } from './access/actor-context.ts';
@@ -95,10 +95,10 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   }).withTypeProvider<TypeBoxTypeProvider>();
 
   // Another shell on another origin calls the app-api from a browser only when its origin is
-  // configured (`WEBARCHI_APP_API_CORS_ORIGINS`); the web app needs no CORS through its proxy. No
-  // credentials: the app-api has no cookies or user sessions yet (decision H).
-  // Another shell signs in with the bearer form (ADR-0016): the authorization header goes in, a
-  // reissued token comes back in x-webarchi-session; still no credentials, so no cookie crosses.
+  // configured (`WEBARCHI_APP_API_CORS_ORIGINS`); the web app needs no CORS through its proxy.
+  // Such a shell signs in with the bearer form of the session (ADR-0016): the authorization header
+  // goes in, a reissued token comes back in x-webarchi-session. No credentials: the session cookie
+  // is the web's, on its own origin, and no cookie crosses to another.
   const corsOrigins = deps.config.corsOrigins ?? [];
   if (corsOrigins.length > 0) {
     await app.register(cors, {
@@ -144,8 +144,9 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     // session, or with one that no longer holds, is refused with 401 on every route that is not
     // public before anything of its body is read, parsed, or validated, whatever its size or media
     // type, and so are the authentication's other refusals (403 for a cookie mutation from another
-    // origin and for a required password change). A request for which no route exists is not
-    // public either. Only within the time limit of a write of users and grants that failed (#256),
+    // origin and for a required password change). A request for which no route exists is answered
+    // here too, with the not-found handler's 404, for every caller whatever its token (#295), so
+    // that its body is not read either. Only within the time limit of a write of users and grants that failed (#256),
     // as HealthyData may still commit that write while the body arrives, is the user of a request
     // with a body read once the body has come, by `confirm` below, and so is that of one whose user
     // would come from a lookup asked for within that limit: its token is checked here, so a request
@@ -155,6 +156,10 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     // hook above, inside the request's call log and actor holder, which it fills in, and after the
     // CORS hook, which answers a preflight itself and gives a refusal its headers.
     app.addHook('onRequest', async (request, reply) => {
+      if (request.is404) {
+        await notFound(request, reply);
+        return;
+      }
       await authentication.authenticate(request, reply);
     });
     // A reply that goes out before the request's body has been read to its end, as the
@@ -310,11 +315,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     const message = status >= 500 ? 'Internal server error' : error.message;
     return reply.code(status).send(errorBody(request, status, message, code));
   });
-  app.setNotFoundHandler((request, reply) =>
-    reply
-      .code(404)
-      .send(errorBody(request, 404, `No route ${request.method} ${request.url}`, 'NotFound')),
-  );
+  app.setNotFoundHandler(notFound);
   app.addHook('onClose', () => {
     deps.metamodel.stop();
   });
@@ -329,4 +330,15 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
 /** Whether a route is one of the session routes, which issue, reissue, and clear their own token. */
 function isSessionRoute(url: string | undefined): boolean {
   return url === '/api/session' || (url?.startsWith('/api/session/') ?? false);
+}
+
+/**
+ * The answer to a request for which no route exists (§7): 404 in the error shape. The not-found
+ * handler gives it, and with end users the authentication's hook gives it at the headers, before
+ * the body (#295, #298).
+ */
+function notFound(request: FastifyRequest, reply: FastifyReply): FastifyReply {
+  return reply
+    .code(404)
+    .send(errorBody(request, 404, `No route ${request.method} ${request.url}`, 'NotFound'));
 }

@@ -54,9 +54,12 @@ import {
 import {
   ModelRdfError,
   archiIdOf,
+  archiIdOwnerOf,
   fromHex,
   imageIri,
+  isIriOfKind,
   isModelId,
+  metadataIri,
   modelIri,
   resourceIri,
   storedObject,
@@ -987,9 +990,6 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     );
   }
 
-  /** Whether an IRI is that of a folder of the model. */
-  const isFolderIri = (model: string, iri: string) => iri.startsWith(`${model}/folder/`);
-
   /**
    * The label expression of each folder that has one, from its features: the first feature named
    * `labelExpression` (`getFormatExpression`), also when it is empty.
@@ -1053,7 +1053,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         parents.set(graph.subject, parent);
         if (
           parent !== undefined &&
-          isFolderIri(model, parent) &&
+          isIriOfKind(model, parent, 'folder') &&
           !seen.has(parent) &&
           !expressions.has(graph.subject)
         ) {
@@ -1470,7 +1470,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           const model = modelIriOf(modelId);
           const [own, contents] = await Promise.all([
             subjectTriples(model),
-            contentsOf([model, `${model}/metadata`]),
+            contentsOf([model, metadataIri(model)]),
           ]);
           if (!isModel(own)) {
             throw new ModelReadError('ModelNotFound', `No model ${modelId} is stored`);
@@ -1606,7 +1606,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             usedInViews(concepts),
             resourcesById(model, lookups),
             contentFlags(subfolders),
-            ownExpression === undefined && parent !== undefined && isFolderIri(model, parent)
+            ownExpression === undefined &&
+            parent !== undefined &&
+            isIriOfKind(model, parent, 'folder')
               ? ancestorExpressions(model, [parent])
               : Promise.resolve(undefined),
           ]);
@@ -1832,7 +1834,6 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             return { items: [] };
           }
           // Up through the containers of the components, one search per level, to their views.
-          const viewPrefix = `${model}/view/`;
           const views = new Set<string>();
           const visited = new Set<string>();
           while (pending.length > 0) {
@@ -1843,7 +1844,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
               if (container === undefined) {
                 continue;
               }
-              if (container.startsWith(viewPrefix)) {
+              if (isIriOfKind(model, container, 'view')) {
                 views.add(container);
               } else if (!visited.has(container)) {
                 containers.add(container);
@@ -1866,7 +1867,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           const folderOfView = new Map(
             viewGraphs.flatMap((graph) => {
               const folder = valueOf(graph, RDF_TERMS.container);
-              return folder !== undefined && isFolderIri(model, folder)
+              return folder !== undefined && isIriOfKind(model, folder, 'folder')
                 ? [[graph.subject, folder] as const]
                 : [];
             }),
@@ -2518,7 +2519,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           }
           // Every user property under its exact key (an empty key is not stored), the model's
           // metadata entries aside (core's propertyKeyUsage).
-          const metadata = `${model}/metadata`;
+          const metadata = metadataIri(model);
           const counts = new Map<string, number>();
           for (const graph of graphs) {
             if (valueOf(graph, RDF_TERMS.container) !== metadata) {
@@ -2711,9 +2712,9 @@ function componentVersions(model: string, graphs: readonly SubjectGraph[]): Reco
       }
       continue;
     }
-    let owner = graph.subject;
-    while (owner.includes('/') && archiIdOf(model, owner) === undefined) {
-      owner = owner.slice(0, owner.lastIndexOf('/'));
+    const owner = archiIdOwnerOf(model, graph.subject);
+    if (owner === undefined) {
+      continue;
     }
     const triples = owned.get(owner) ?? [];
     triples.push(...graph.triples);

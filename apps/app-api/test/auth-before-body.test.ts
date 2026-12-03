@@ -55,8 +55,8 @@ const BAD_BODIES = {
 } as const;
 
 /**
- * Requests for which no route exists, which are not public either. What an anonymous caller gets
- * for them is #295's to decide; whatever it is, it comes before the body.
+ * Requests for which no route exists: every caller gets the not-found handler's 404 (#295), and
+ * it comes at the headers, before the body.
  */
 const UNKNOWN_ROUTES = [
   { method: 'POST', url: '/api/no-such-route' },
@@ -208,7 +208,7 @@ describe('a request without a session', () => {
     const failures: string[] = [];
     const refused = operations().filter((operation) => !operation.isPublic);
     expect(refused.length).toBeGreaterThan(50);
-    for (const { method, url } of [...refused, ...UNKNOWN_ROUTES]) {
+    for (const { method, url } of refused) {
       for (const [kind, body] of Object.entries(BAD_BODIES)) {
         const response = await send(method, url, body);
         const code =
@@ -223,6 +223,33 @@ describe('a request without a session', () => {
           failures.push(
             `${method} ${url} with a body ${kind}: HTTP ${String(response.statusCode)}`,
           );
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 60_000);
+
+  it('answers 404 for a route that does not exist, whatever its body, also signed in (#295)', async () => {
+    // The not-found handler's answer, given at the headers: for every caller, with or without a
+    // token, and before the body, which is not parsed or read to its end.
+    const failures: string[] = [];
+    for (const headers of [
+      {},
+      { authorization: `Bearer ${nobodyToken}` },
+      { authorization: 'Bearer v1.not.valid' },
+    ]) {
+      for (const { method, url } of UNKNOWN_ROUTES) {
+        for (const [kind, body] of Object.entries(BAD_BODIES)) {
+          const response = await send(method, url, body, headers);
+          if (
+            response.statusCode !== 404 ||
+            response.json<{ code?: string; message?: string }>().code !== 'NotFound' ||
+            response.json<{ message?: string }>().message !== `No route ${method} ${url}`
+          ) {
+            failures.push(
+              `${method} ${url} with a body ${kind} (${Object.keys(headers).length > 0 ? 'a token' : 'no token'}): HTTP ${String(response.statusCode)}`,
+            );
+          }
         }
       }
     }
@@ -255,7 +282,7 @@ describe('a request without a session', () => {
         headers: { 'content-type': type, 'content-length': String(size) },
         payload: body.stream,
       });
-      expect(response.statusCode, url).toBe(401);
+      expect(response.statusCode, url).toBe(url === UNKNOWN_ROUTES[0].url ? 404 : 401);
       expect(body.read(), `the bytes of ${url} read`).toBeLessThan(1024 * 1024);
       expect(body.stream.readableEnded, `the body of ${url} read to its end`).toBe(false);
       body.stream.destroy();

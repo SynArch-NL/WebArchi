@@ -30,12 +30,15 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 
 The architecture rules guard, among others, these boundaries:
 
-- the web app imports nothing from the app-api, and not the HealthyData client;
+- the web app imports nothing from the app-api; only the app-api, the semantic installation, the scripts, and the tests import the HealthyData client;
+- the web app's shared folders (all but `workbench/`, `library/`, `admin/`, `touch/`, and `App.tsx`) import neither shell, their style files included, and only `App.tsx` imports the touch shell;
 - the app-api uses no database drivers;
 - browser code uses no Node built-ins;
 - nothing imports from `archi-master/`;
 - the isomorphic packages (`core`, `archimate-io`, `model-rdf`, `notation`) use no Node built-ins, and no package imports from `scripts/`;
 - production code imports no devDependencies.
+
+`scripts/lib/architecture-rules.test.mjs` runs the rules for the HealthyData client and the shared folders on files laid out as in the repository, and the lint rule of `eslint.config.mjs` that keeps the app-api from slicing or building IRIs by hand (development agreements §6) on examples. It also checks that each is an error, as only errors fail `pnpm depcruise` and `pnpm lint`, and that the lint rule covers every file of `apps/app-api/src`.
 
 The generated metamodel in `packages/core/src/generated/` and the generated Turtle in `packages/semantic-install/assets/generated/` are committed. After changing the generator or moving the Archi submodule to another commit, run `pnpm generate:metamodel` and review the diff of the generated module like any other change. Four checks catch generated output that is not current: `pnpm generate:check`, the generator test in `scripts/lib/archi-metamodel.test.mjs`, the `packages/core` tests that compare the tables with the Archi XML files, and the `packages/semantic-install` tests that compare the Turtle with the tables.
 
@@ -441,6 +444,7 @@ Every route of the app-api but `GET /api/health`, the sign-in routes (`POST /api
 | session | `POST /api/session` as the smoke stack's first admin by its address `admin@webarchi-smoke.test` with `bearer: true` (retried while the start's bootstrap still answers `503 NoUsers`): `200` with a `v1.` token and no cookie, the user with that address, verified, of level `admin` without a forced change, and `GET /api/session` with the token names the same user |
 | actor | a model created with the token has the user's IRI as `lastChange.by`, and HealthyData's audit line of that write names it as `onBehalfOf`; a create without a session answers `401 Unauthenticated`; the model is deleted again |
 | session refusals | a forged token answers `401 Unauthenticated` with `WWW-Authenticate: Bearer`, on the session route and on a model route; without a session the session route, the models, and the metamodel answer `401` with the same header, while `GET /api/health` and the OpenAPI document answer `200`; a wrong password `401 InvalidCredentials`; a cookie login through the web, whose `DELETE /api/session` with the cookie and a foreign `Origin` answers `403 CrossOrigin`, and with the web's own origin `204` |
+| unknown route | a request for which no route exists (`GET` and `POST` of an unknown path under `/api`, a `GET` outside it, and `PUT /api/health`, a method that the route does not have) answers `404 NotFound` in the error shape without a session and signed in, the signed-in calls with the admin's token, which `GET /api/session` accepts (#295); the answer comes at the headers, before a body (#298) |
 | refused before the body | without a session, broken JSON and a body of a media type the route does not take answer `401 Unauthenticated` on `POST /api/models/:modelId/operations`, not `400` or `415`, and a request that announces 24 MiB and sends 14 bytes of it answers `401` with `Connection: close` before the rest has come: the app-api authenticates on the headers, before it reads the body (ADR-0016, #298); the sign-in, a public route, still answers broken JSON with `400 InvalidRequest` |
 | sign out everywhere | `POST /api/session/end-all` with the token answers `204`, after which the token answers `401`; the suite signs in again |
 | users | the admin creates a user with an address and a given password and no forced change (`201`, no password in the answer); the user's first password sign-in answers `403 EmailNotVerified` and mails a code, with which the user signs in (ADR-0017); the user sees the directory with names and addresses but without levels or states, is refused `POST /api/users` (`403 Forbidden`), and creates and deletes a model of their own, last changed by them (decision 5.3) |

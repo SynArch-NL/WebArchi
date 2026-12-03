@@ -21,7 +21,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import { messageOf } from '../api/queries.ts';
-import libraryStyles from '../library/ModelLibrary.module.css';
+import screenStyles from '../Screen.module.css';
 import {
   methodsOptions,
   providerStartHref,
@@ -130,13 +130,13 @@ export function LoginScreen({ ended }: { readonly ended: boolean }) {
 
   const brand = (
     <header className={styles.brand}>
-      <div className={libraryStyles.layers} aria-hidden="true">
-        <span className={libraryStyles.business} />
-        <span className={libraryStyles.application} />
-        <span className={libraryStyles.technology} />
+      <div className={screenStyles.layers} aria-hidden="true">
+        <span className={screenStyles.business} />
+        <span className={screenStyles.application} />
+        <span className={screenStyles.technology} />
       </div>
       <h1>{t('app.title')}</h1>
-      <p className={libraryStyles.tagline}>{t('app.tagline')}</p>
+      <p className={screenStyles.tagline}>{t('app.tagline')}</p>
     </header>
   );
 

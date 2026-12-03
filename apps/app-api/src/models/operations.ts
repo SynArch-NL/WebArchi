@@ -95,9 +95,13 @@ import {
   imageToTriples,
   iri,
   isModelId,
+  isPropertyOf,
   literal,
+  metadataIri,
   modelIri,
   objectsToTriples,
+  propertyIri,
+  refOf,
   resourceIri,
   svgBytes,
   svgSource,
@@ -123,7 +127,6 @@ import {
   gatherDeletion,
   impactOf,
   listOf,
-  refOf,
   restorableOf,
   type DeleteImpact,
 } from './deletion.ts';
@@ -445,7 +448,7 @@ function ownedByContainer(
     const container = graph.triples.find(
       (triple) => triple.predicate === RDF_TERMS.container,
     )?.object;
-    const owner = container === `${model}/metadata` ? model : container;
+    const owner = container === metadataIri(model) ? model : container;
     if (owner !== undefined) {
       const list = result.get(owner);
       if (list === undefined) {
@@ -803,7 +806,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           client.subjectGraphsMatching([
             {
               predicate: RDF_TERMS.container,
-              objects: [subject, `${subject}/metadata`].map((value) => ({
+              objects: [subject, metadataIri(subject)].map((value) => ({
                 termType: 'iri' as const,
                 value,
               })),
@@ -1527,7 +1530,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         return ref === undefined ? [] : [ref.id];
       });
       const containers = unique.flatMap((subject) =>
-        subject === model ? [subject, `${model}/metadata`] : [subject],
+        subject === model ? [subject, metadataIri(model)] : [subject],
       );
       const [modelOwn, graphs, owned] = await Promise.all([
         unique.includes(model)
@@ -1621,15 +1624,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       readonly insert: readonly RdfTriple[];
       readonly version: string;
     } {
-      const prefix = `${owner.subject}/property/`;
-      const isProperty = (subject: string) => subject.startsWith(prefix);
+      const isProperty = (subject: string) => isPropertyOf(subject, owner.subject);
       const old = owner.stored.filter(({ triple }) => isProperty(triple.subject));
       const next = objectsToTriples(
         items.map((item, index) => ({
           object: { eClass: 'Property', key: item.key, value: item.value },
           container: owner.subject,
           position: index,
-          iri: `${prefix}${String(index)}`,
+          iri: propertyIri(owner.subject, index),
         })),
         { baseIri: options.baseIri, modelId },
       );
@@ -1712,7 +1714,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               ),
             ).then((pages) => pages.flat()),
       );
-      const metadata = `${model}/metadata`;
+      const metadata = metadataIri(model);
       const containers = [
         ...new Set(
           found.flatMap((graph) => {

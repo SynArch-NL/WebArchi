@@ -2,7 +2,8 @@
 // header, verified and matched against the user as stored (the user and its credential's flag are
 // cached for 30 s per instance), the request's actor set for the provenance and `x-on-behalf-of`,
 // the Origin of a cookie-carrying mutation checked, and the forced password change enforced. A
-// request without a session is refused on every route but the ones declared public (authorization.ts).
+// request without a session is refused on every route but the ones declared public (authorization.ts);
+// a request for which no route exists is left to the not-found handler, which answers 404 (#295).
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
@@ -244,6 +245,11 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
    */
   async function check(request: FastifyRequest, reply: FastifyReply, atHeaders: boolean) {
     request.session = undefined;
+    // Fastify runs the hooks for its not-found handler too. A request for which no route exists
+    // needs no session: that handler answers it 404 whatever its token, anonymous or not (#295).
+    if (request.is404) {
+      return;
+    }
     const found = tokenOf(request);
     if (found === undefined) {
       if (!isPublic(request)) {
