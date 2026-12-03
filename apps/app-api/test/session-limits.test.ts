@@ -351,7 +351,7 @@ describe('a wrong current password at the password change (#297)', () => {
     expect((await sessionOf(again)).statusCode).toBe(200);
   }, 60_000);
 
-  it('leaves the failures counted when the sessions cannot be ended: no further guess is verified (the second review of pull request #341)', async () => {
+  it('leaves the failures counted when the sessions cannot be ended: no further guess is verified while they are in the window, and the next fifth tries again (the second and third reviews of pull request #341)', async () => {
     const user = await userOf('unwritten');
     const token = await bearerToken('unwritten');
     const start = clock;
@@ -385,6 +385,129 @@ describe('a wrong current password at the password change (#297)', () => {
     }
     // No attempt is left counted as under way at the address: the sign-in goes through.
     expect((await login(addr('unwritten'), PASSWORD)).statusCode).toBe(200);
+    // Nothing records the failed write: once the failures have left the window, guesses are
+    // verified again, and the one that again makes five tries the write again (the third review).
+    clock = start + LOGIN_WINDOW_SECONDS;
+    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL - 1; attempt++) {
+      expect((await change(token, WRONG)).json()).toMatchObject({ code: 'InvalidCredentials' });
+    }
+    expect((await change(token, WRONG)).json()).toMatchObject({ code: 'Unauthenticated' });
+    expect(await store.userById(user.id)).toMatchObject({
+      credentialVersion: user.credentialVersion + 1,
+    });
+    expect((await sessionOf(token)).statusCode).toBe(401);
+  }, 60_000);
+
+  it('forgets the failures when the right one cannot be written: the version stands, and a typo after it is one wrong password (the third review of pull request #341)', async () => {
+    const user = await userOf('unsaved');
+    const token = await bearerToken('unsaved');
+    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL - 1; attempt++) {
+      expect((await change(token, WRONG)).json()).toMatchObject({ code: 'InvalidCredentials' });
+    }
+    const store = appOf().access.store;
+    const writes = vi
+      .spyOn(store, 'setPassword')
+      .mockRejectedValueOnce(new AccessError('StorageUnavailable', 'HealthyData is not reachable'));
+    try {
+      const failed = await change(token, PASSWORD);
+      expect(failed.statusCode).toBe(503);
+      expect(failed.json()).toMatchObject({ code: 'StorageUnavailable' });
+    } finally {
+      writes.mockRestore();
+    }
+    expect(await store.userById(user.id)).toMatchObject({
+      credentialVersion: user.credentialVersion,
+    });
+    // The session keeps its count, which the right password emptied and left no attempt under
+    // way in: a typo is one wrong password, not a fifth that ends the sessions nor a 429.
+    expect((await change(token, WRONG)).json()).toMatchObject({ code: 'InvalidCredentials' });
+    expect((await sessionOf(token)).statusCode).toBe(200);
+    expect((await change(token, PASSWORD)).statusCode).toBe(200);
+  }, 60_000);
+
+  it('keeps the failures of the version that a right one ends: the changes of those sessions under way are not verified beyond the five (the third review of pull request #341)', async () => {
+    const user = await userOf('raced');
+    const guessing = await bearerToken('raced');
+    const own = await bearerToken('raced');
+    for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL - 1; attempt++) {
+      expect((await change(guessing, WRONG)).json()).toMatchObject({
+        code: 'InvalidCredentials',
+      });
+    }
+    const store = appOf().access.store;
+    const setPassword = store.setPassword.bind(store);
+    const credentialOf = store.credentialOf.bind(store);
+    let entered = (): void => undefined;
+    const writing = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let open = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    // The user's change with the right password waits in its write of the password.
+    const writes = vi
+      .spyOn(store, 'setPassword')
+      .mockImplementation(async (userId, passwordHash, mustChangePassword, actor) => {
+        entered();
+        await held;
+        return setPassword(userId, passwordHash, mustChangePassword, actor);
+      });
+    let reads: { mockRestore: () => void } | undefined;
+    try {
+      const changing = change(own, PASSWORD, 'the next password of mine');
+      await writing;
+      // Meanwhile the right password's attempt counts as under way: the guesses of the other
+      // session are refused before they are verified, although the address's count was emptied.
+      const meanwhile = await Promise.all(
+        Array.from({ length: LOGIN_FAILURES_PER_EMAIL }, () => change(guessing, WRONG)),
+      );
+      for (const refused of meanwhile) {
+        expect(refused.json()).toMatchObject({ code: 'TooManyAttempts' });
+      }
+      // Later guesses authenticate with the version the change ends, and read the credential
+      // once the change is done.
+      let reading = 0;
+      let allReading = (): void => undefined;
+      const read = new Promise<void>((resolve) => {
+        allReading = resolve;
+      });
+      reads = vi.spyOn(store, 'credentialOf').mockImplementation(async (of) => {
+        reading += 1;
+        if (reading === LOGIN_FAILURES_PER_EMAIL) {
+          allReading();
+        }
+        await changing;
+        return credentialOf(of);
+      });
+      const late = Array.from({ length: LOGIN_FAILURES_PER_EMAIL }, () => change(guessing, WRONG));
+      await read;
+      open();
+      const changed = await changing;
+      expect(changed.statusCode).toBe(200);
+      const codes = (await Promise.all(late)).map(
+        (response) => response.json<{ code: string }>().code,
+      );
+      // The four failures of the ended version stay: one more is verified, the fifth, which ends
+      // every session; the others wait.
+      expect(codes.filter((code) => code === 'Unauthenticated')).toHaveLength(1);
+      expect(codes.filter((code) => code === 'TooManyAttempts')).toHaveLength(
+        LOGIN_FAILURES_PER_EMAIL - 1,
+      );
+      expect(codes.filter((code) => code === 'InvalidCredentials')).toHaveLength(0);
+      // The fifth ends the session that the change gave too.
+      const given = changed.json<{ token: string }>().token;
+      expect((await sessionOf(given)).statusCode).toBe(401);
+    } finally {
+      writes.mockRestore();
+      reads?.mockRestore();
+    }
+    // Raised by the change and by the fifth; the user signs in again with the new password.
+    expect(await store.userById(user.id)).toMatchObject({
+      credentialVersion: user.credentialVersion + 2,
+    });
+    expect((await sessionOf(guessing)).statusCode).toBe(401);
+    expect((await login(addr('raced'), 'the next password of mine')).statusCode).toBe(200);
   }, 60_000);
 
   it('ends the attempt when the stored hash cannot be checked, at the change and at the sign-in (the review of pull request #341)', async () => {
@@ -414,7 +537,7 @@ describe('a wrong current password at the password change (#297)', () => {
     }
   }, 60_000);
 
-  it('is no failure when it is the right one: a success clears the count', async () => {
+  it("is no failure when it is the right one: a success clears the address's count, and the new session's count is a new one", async () => {
     await userOf('typo');
     const token = await bearerToken('typo');
     for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL - 1; attempt++) {

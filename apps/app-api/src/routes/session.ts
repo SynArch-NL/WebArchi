@@ -702,6 +702,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           .send(errorBody(request, 401, 'The current password is wrong', 'InvalidCredentials'));
       try {
         const credential = await deps.store.credentialOf(session.user);
+        // The user's count whose attempt the right current password keeps under way until the
+        // password is written (below).
+        let proven: string | undefined;
         if (credential !== undefined && !session.claims.byCode) {
           if (currentPassword === undefined) {
             return await wrongCurrent();
@@ -720,7 +723,8 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           // credential version, the sessions' own: the fifth failure raises the version and leaves
           // the count of the old one full, so that the changes of the ended sessions that were
           // under way meanwhile, authenticated before it, are refused unverified, and the user's
-          // next sessions begin with an empty count.
+          // next sessions begin with an empty count. A right one raises the version too, by the
+          // password it sets, and leaves the old count's failures as they are (below).
           const userKey = `${session.user.id} ${String(session.claims.credentialVersion)}`;
           const userWait = wrongCurrentPasswords.begin(userKey, tried);
           if (userWait > 0) {
@@ -740,8 +744,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
             if (wrongCurrentPasswords.failed(userKey, tried)) {
               // Every session of the user ends, the one that guessed included: a token is
               // stateless, so only the credential version ends a copy of it (ADR-0017). A write
-              // that fails answers 503 and leaves the count full, so that no further guess is
-              // verified before the write is tried again.
+              // that fails answers 503 and leaves the failures counted: no further guess is
+              // verified while five are in the window, and the wrong one that again makes five
+              // tries the write again.
               await deps.store.endSessions(session.user.id, session.user.iri);
               deps.authentication.forget(session.user.id);
               deps.authentication.revoke(reply);
@@ -764,14 +769,32 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
             return await wrongCurrent();
           }
           deps.limiter.succeeded(subject, client);
-          wrongCurrentPasswords.succeeded(userKey);
+          proven = userKey;
         }
-        const user = await deps.store.setPassword(
-          session.user.id,
-          await hashPassword(newPassword),
-          false,
-          session.user.iri,
-        );
+        let user: User;
+        try {
+          user = await deps.store.setPassword(
+            session.user.id,
+            await hashPassword(newPassword),
+            false,
+            session.user.iri,
+          );
+        } catch (error: unknown) {
+          // The version stands, so the sessions keep this count: the right password forgets its
+          // failures, as a success at the sign-in forgets the address's.
+          if (proven !== undefined) {
+            wrongCurrentPasswords.succeeded(proven);
+          }
+          throw error;
+        }
+        // The write raised the version, ending the sessions of this count: its failures stay, so
+        // that their changes still under way, authenticated before the write, are not verified
+        // beyond the five either (the third review of pull request #341). Until the write, the
+        // right password's attempt counted as under way, so that none of them was verified
+        // beyond the five meanwhile.
+        if (proven !== undefined) {
+          wrongCurrentPasswords.release(proven);
+        }
         deps.authentication.forget(user.id);
         const at = now();
         const { token, claims } = issueToken(
