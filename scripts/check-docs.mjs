@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { isCheckedDocument, missingPaths } from './lib/doc-paths.mjs';
+import { isCheckedDocument, missingPaths, TOP_LEVEL_FOLDERS } from './lib/doc-paths.mjs';
 import { foldersOf, LAYOUT_LISTS, layoutProblems } from './lib/repository-layout.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,7 +38,8 @@ try {
   const files = git(['ls-files', '-z', '--cached', '--others', '--exclude-standard'])
     .split('\0')
     .filter((file) => file !== '' && existsSync(join(ROOT, file)));
-  const topLevel = new Set(files.map((file) => file.split('/')[0]));
+  // The fixed top-level folders as well, so that one that was renamed or removed is still checked.
+  const topLevel = new Set([...TOP_LEVEL_FOLDERS, ...files.map((file) => file.split('/')[0])]);
   const documents = new Map(
     files.filter((file) => isCheckedDocument(file)).map((file) => [file, read(file)]),
   );

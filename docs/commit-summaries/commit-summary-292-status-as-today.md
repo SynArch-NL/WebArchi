@@ -60,11 +60,11 @@ Shown to fail without the change, then restored (`git diff` equal before and aft
 - The targeted tests `pnpm vitest run scripts/lib/doc-paths.test.mjs scripts/lib/repository-layout.test.mjs scripts/lib/ci-workflow.test.mjs`: 40 passed.
 - `pnpm exec prettier --write` and `eslint` on the changed scripts, the workflow, and `package.json`; `git diff --check` clean.
 - The text of #339 was checked for names of persons and details of an installation or the environment.
-- No smoke run, so no HealthyData commit applies: the change is documents, a script that reads them, its tests, and two steps of CI. No smoke test, round-trip test, golden image, fixture, or runtime contract reads what changed, and the app-api, the web, and the stacks are untouched. The `changes` job's new steps run on GitHub only once the pull request is marked ready; their shape is held by the workflow's tests.
+- No smoke run, so no HealthyData commit applies: the change is documents, a script that reads them, its tests, and two steps of CI. No smoke test, round-trip test, golden image, fixture, or runtime contract reads what changed, and the app-api, the web, and the stacks are untouched. The `changes` job's new steps do not run on this pull request: it changes code, so they are skipped, and they first run on a pull request that changes documentation only. Their shape is held by the workflow's tests, and the `checks` job runs the same script (corrected by the review fixes, `commit-summary-292-review-fixes.md`).
 
 ## Known limitations and follow-up
 
 - The check sees a span on one line only, and neither reference-style links nor the targets of Markdown links; a link to another repository is not checked. On a file system that ignores case, a path in the wrong case passes locally and fails in CI.
 - §11 of the development agreements lists the steps of the `checks` job without the new one; #309 rewrites that section, and this change leaves it alone.
-- The development plan still holds the results of iterations 2 to 17; rewriting it as a description of the current state is not part of #292, and is step 6 of the review's order of work (#333).
+- The development plan still holds the results of iterations 2 to 17; rewriting it as a description of the current state is not part of #292's acceptance criteria, and is #346 (corrected by the review fixes; this line first named step 6 of #333, which does not hold it).
 - The decisions of #339, #79, #80, #84, and #85 are the user's; the documents point to them.

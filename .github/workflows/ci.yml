@@ -23,9 +23,8 @@ concurrency:
 
 jobs:
   # A pull request against main that only changes documentation (docs/** and Markdown files in the
-  # root) skips the checks
-  # and the smoke suite, and checks the paths that its documents name here instead. Any other event,
-  # and a pull request with no changed files, counts as code.
+  # root) skips the checks and the smoke suite, and checks the paths in backticks of its documents
+  # here instead. Any other event, and a pull request with no changed files, counts as code.
   # A pull request opened or reopened as a draft runs nothing: every job but CI result is skipped,
   # and CI result is red for it.
   changes:
@@ -75,8 +74,8 @@ jobs:
             echo "code=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # Documentation only skips the checks job, so the paths that the documents name are checked
-      # here (`pnpm docs:check`, node built-ins only); some are files of the Archi submodule.
+      # Documentation only skips the checks job, so the paths in backticks of the documents are
+      # checked here (`pnpm docs:check`, node built-ins only); some are files of the Archi submodule.
       - name: Check out the Archi submodule for the documents' paths
         if: steps.filter.outputs.code == 'false'
         run: git submodule update --init --depth 1 archi-master

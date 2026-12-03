@@ -5,12 +5,15 @@
 //
 // A code span is taken as a path of this repository when it starts with a top-level folder or file
 // of the repository and goes below it (`docs/testing.md`, `scripts/lib/`), with no white space, no
-// placeholder (`<name>`, `{a,b}`, `$VAR`, `...`), no glob (`*`, `?`), and no address (`://`). A
+// placeholder (`<name>`, `{a,b}`, `$VAR`, `...`, `…`), no glob (`*`, `?`), and no address (`://`).
+// The top-level folders are those of `TOP_LEVEL_FOLDERS` as well as those of the tree, so that a
+// top-level folder that is renamed or removed leaves its references reported, not unchecked. A
 // line number or an anchor after it (`:12`, `#ci`) is left off. Not taken, and so not checked:
 // - a span in a fenced code block: commands and examples, not references;
 // - a span in the text of a link to an address: a file of another repository, such as
 //   HealthyData's, is named with its address ([`docs/api/api-layer.md`](https://github.com/...));
-// - a span right after the word "branch": the name of a branch, such as `docs/292-status-as-today`;
+// - a span right after the word "branch", with only white space between: the name of a branch,
+//   such as `docs/292-status-as-today`;
 // - a file that no longer exists, named with a commit that has it (`<commit>:<path>`, as
 //   `git show` takes it): its first part is no top-level entry;
 // - a path under `.cache/`, `node_modules/`, or anything else that no top-level entry names (an
@@ -20,6 +23,24 @@
 /** Folders whose Markdown is not checked: the commit summaries record the tree of their own
  * commit, and `archi-master/` is the Archi reference source. */
 export const SKIPPED_FOLDERS = ['docs/commit-summaries/', 'archi-master/'];
+
+/**
+ * The repository's top-level folders. A path below one of them is checked also when the folder is
+ * gone, so that renaming or removing a top-level folder reports every reference to it; a test holds
+ * every top-level folder of the checkout in this list. Remove a name only when no document names
+ * the folder any more.
+ */
+export const TOP_LEVEL_FOLDERS = [
+  '.claude',
+  '.github',
+  'apps',
+  'archi-master',
+  'docs',
+  'infra',
+  'packages',
+  'scripts',
+  'tests',
+];
 
 /** Whether the check reads the Markdown file `path` (relative to the repository, with `/`). */
 export function isCheckedDocument(path) {
@@ -113,8 +134,8 @@ export function codeSpans(text) {
         line: index + 1,
         text: content,
         inLinkToAddress: links.some(([start, end]) => open >= start && close < end),
-        // The word before the span, past white space and an opening parenthesis.
-        wordBefore: /([A-Za-z]+)[\s(]*$/.exec(line.slice(0, open))?.[1] ?? '',
+        // The word right before the span, past white space only: "branch (`docs/a.md`" has none.
+        wordBefore: /([A-Za-z]+)\s*$/.exec(line.slice(0, open))?.[1] ?? '',
       });
       position = close + length;
     }
@@ -122,8 +143,9 @@ export function codeSpans(text) {
   return spans;
 }
 
-/** Characters and sequences that make a span no plain path: white space, placeholders, globs. */
-const NOT_A_PATH = /\s|[<>{}[\]()*?$~|"'`,;!=\\]|\.\.\.|:\/\//;
+/** Characters and sequences that make a span no plain path: white space, placeholders (an elision
+ * as `...` or as `…`), globs, an address. */
+const NOT_A_PATH = /\s|[<>{}[\]()*?$~|"'`,;!=\\…]|\.\.\.|:\/\//;
 
 /**
  * The repository path that a code span names, or undefined when it names none: see the head of
@@ -171,6 +193,11 @@ export function missingPaths(documents, { topLevel, exists, ignored }) {
   if (candidates.length === 0) {
     return [];
   }
-  const skipped = ignored([...new Set(candidates.map((candidate) => candidate.path))]);
-  return candidates.filter((candidate) => !skipped.has(candidate.path));
+  // Git matches a pattern for folders only, such as `dist/`, against a path that does not exist
+  // only when the path ends in a slash: a path without one is asked with it as well.
+  const asked = new Set(
+    candidates.flatMap(({ path }) => (path.endsWith('/') ? [path] : [path, `${path}/`])),
+  );
+  const skipped = ignored([...asked]);
+  return candidates.filter(({ path }) => !skipped.has(path) && !skipped.has(`${path}/`));
 }

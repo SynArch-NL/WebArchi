@@ -1,9 +1,20 @@
 // The rules of the check of the paths in backticks (scripts/lib/doc-paths.mjs, issue #292): which
 // Markdown it reads, which code spans it takes as paths of this repository, and what it reports.
 
+import { spawnSync } from 'node:child_process';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
-import { codeSpans, isCheckedDocument, missingPaths, repositoryPath } from './doc-paths.mjs';
+import {
+  codeSpans,
+  isCheckedDocument,
+  missingPaths,
+  repositoryPath,
+  TOP_LEVEL_FOLDERS,
+} from './doc-paths.mjs';
+import { REPO_ROOT } from './healthydata.mjs';
 
 const TOP_LEVEL = new Set(['apps', 'docs', 'scripts', 'archi-master', '.github', 'README.md']);
 
@@ -74,11 +85,17 @@ describe('the code spans of a text', () => {
     expect(plain.inLinkToAddress).toBe(false);
   });
 
-  it('gives the word before a span, past an opening parenthesis', () => {
+  it('gives the word right before a span, and none past an opening parenthesis', () => {
     expect(codeSpans('on branch `docs/x` (branch `docs/y`)').map((s) => s.wordBefore)).toEqual([
       'branch',
       'branch',
     ]);
+    // A path in parentheses after the word, as in the agreements' "follow that branch (`docs/…`".
+    expect(
+      codeSpans('follow that branch (`docs/testing.md`, x) and branch  `docs/z`').map(
+        (s) => s.wordBefore,
+      ),
+    ).toEqual(['', 'branch']);
   });
 });
 
@@ -129,6 +146,8 @@ describe('the repository path of a span', () => {
       'docs/a?.md',
       'docs/$NAME.md',
       'apps/web/src/...',
+      'apps/web/src/…/OpenModel.tsx',
+      'docs/…',
       'docs/../README.md',
       'docs/./testing.md',
       'https://github.com/SynArch-NL/WebArchi/blob/main/docs/testing.md',
@@ -150,6 +169,32 @@ describe('the repository path of a span', () => {
   });
 });
 
+describe('the top-level folders', () => {
+  it('hold every top-level folder of this checkout, so that a renamed one stays checked', () => {
+    // The files Git tracks or would add; the Archi submodule is one entry, a folder on disk.
+    const result = spawnSync(
+      'git',
+      ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+      { cwd: REPO_ROOT, encoding: 'utf8' },
+    );
+    expect(result.status).toBe(0);
+    const folders = new Set(
+      result.stdout
+        .split('\0')
+        .filter((file) => file !== '')
+        .filter(
+          (file) =>
+            file.includes('/') ||
+            (statSync(join(REPO_ROOT, file), { throwIfNoEntry: false })?.isDirectory() ?? false),
+        )
+        .map((file) => file.split('/')[0]),
+    );
+    expect(folders.has('docs')).toBe(true);
+    expect(folders.has('archi-master')).toBe(true);
+    expect([...folders].filter((folder) => !TOP_LEVEL_FOLDERS.includes(folder))).toEqual([]);
+  });
+});
+
 describe('the paths that do not exist', () => {
   const documents = new Map([
     [
@@ -162,6 +207,7 @@ describe('the paths that do not exist', () => {
         'cat docs/gone.md `docs/gone.md`',
         '```',
         'The spike was `2f0fbfa:apps/web/src/spike/jointjs.ts`, on branch `docs/old-branch`.',
+        'Follow that branch (`docs/gone.md`, "A section"); the build writes `apps/web/dist`.',
       ].join('\n'),
     ],
     ['docs/testing.md', 'Also `docs/todo.md:3`.'],
@@ -171,6 +217,7 @@ describe('the paths that do not exist', () => {
   const missing = missingPaths(documents, {
     topLevel: TOP_LEVEL,
     exists: (path) => existing.has(path),
+    // As Git does for the pattern `dist/`: only a path with its slash matches when it is absent.
     ignored: (paths) => {
       asked.push(...paths);
       return new Set(paths.filter((path) => path.startsWith('apps/web/dist/')));
@@ -180,12 +227,20 @@ describe('the paths that do not exist', () => {
   it('reports each span whose path does not exist, with its document and line', () => {
     expect(missing).toEqual([
       { document: 'README.md', line: 1, span: 'docs/todo.md', path: 'docs/todo.md' },
+      { document: 'README.md', line: 8, span: 'docs/gone.md', path: 'docs/gone.md' },
       { document: 'docs/testing.md', line: 1, span: 'docs/todo.md:3', path: 'docs/todo.md' },
     ]);
   });
 
-  it('asks Git once about the missing paths, and leaves out what it ignores', () => {
-    expect(asked).toEqual(['docs/todo.md', 'apps/web/dist/']);
+  it('asks Git once about the missing paths, with and without a slash, and leaves out what it ignores', () => {
+    expect(asked).toEqual([
+      'docs/todo.md',
+      'docs/todo.md/',
+      'apps/web/dist/',
+      'docs/gone.md',
+      'docs/gone.md/',
+      'apps/web/dist',
+    ]);
   });
 
   it('reports nothing, and asks nothing, when every path exists', () => {

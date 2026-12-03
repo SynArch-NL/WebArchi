@@ -93,7 +93,7 @@ pnpm install
 pnpm check
 ```
 
-`pnpm check` runs the generator checks, typecheck, lint, formatting, the check of the documents against the tree (the paths they name and the layout lists), the architecture rules, the unit tests, and the performance budgets.
+`pnpm check` runs the generator checks, typecheck, lint, formatting, the check of the documents against the tree (the paths they name in backticks and the layout lists), the architecture rules, the unit tests, and the performance budgets.
 
 ### Environments
 

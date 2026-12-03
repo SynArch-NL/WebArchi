@@ -184,13 +184,15 @@ describe('when the workflow runs', () => {
 describe('what the jobs check', () => {
   const scripts = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).scripts;
 
-  it('runs every command of `pnpm check` in the checks job, in its order', () => {
+  it('runs every command of `pnpm check` in the checks job, in its order, none skipped or allowed to fail', () => {
     const commands = scripts.check.split(' && ');
     expect(commands).toContain('pnpm docs:check');
-    const runs = workflow.jobs.checks.steps
-      .map((step) => step.run)
-      .filter((run) => commands.includes(run));
-    expect(runs).toEqual(commands);
+    const steps = workflow.jobs.checks.steps.filter((step) => commands.includes(step.run));
+    expect(steps.map((step) => step.run)).toEqual(commands);
+    for (const step of steps) {
+      expect(step.if, step.run).toBeUndefined();
+      expect(step['continue-on-error'], step.run).toBeUndefined();
+    }
   });
 
   it('checks the documents of a pull request that changes documentation only, without the checks', () => {

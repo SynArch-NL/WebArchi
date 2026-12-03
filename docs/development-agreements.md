@@ -222,7 +222,7 @@ Further:
 - **Frozen fixtures:** an Archisurance baseline and a generated large model. A fixture update is deliberate and must be reviewed; the same applies to golden images.
 - **Reading writes nothing:** a database fingerprint before and after the navigation group proves that opening and navigating do not write.
 - **Minimum checks per change:**
-  - documentation: `git diff --check`;
+  - documentation: `git diff --check` and `pnpm docs:check`;
   - code: typecheck, lint, and unit tests;
   - app-api, install, or storage: additionally the relevant smoke test;
   - visible UI: additionally a visual check on desktop.

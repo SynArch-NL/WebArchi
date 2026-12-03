@@ -1,6 +1,6 @@
 # Performance: analysis and plan
 
-Status (2026-12-03): phases A to F are carried out, with the issues of the milestone [Performance plan](https://github.com/SynArch-NL/WebArchi/milestone/1): A with #67, #68, and #70; B with #69 and #107; C with #71, without C4, which was dropped (decision 5); D with #210 to #214; E with #74; F with #72, #76, #77, #245, #246, #248, and #249, F2 and F7 changed as section 4.7 says and F3 not built (#247). B5, a key of the client on an operation, and phase G, the requests to HealthyData, wait for the user's decisions #79 and #80.
+Status (2026-12-03): phases A to F are carried out, with the issues of the milestone [Performance plan](https://github.com/SynArch-NL/WebArchi/milestone/1): A with #67, #68, and #70; B with #69 and #107; C with #71, without C4, which was dropped (decision 5); D with #210 to #214; E with #74; F with #72, #76, #77, and #75, which was split into #245, #246, #248, and #249, F2 and F7 changed as section 4.7 says and F3 not built (#247). B5, a key of the client on an operation, and phase G, the requests to HealthyData, wait for the user's decisions #79 and #80.
 
 Written on 2026-11-06, on `main` at `f132170`; the sections below record the analysis and the plan, with the result of each phase where it was built. The user decided the first nine questions of section 6 the same day, and the tenth and eleventh, which the review raised, on 2026-11-07.
 
