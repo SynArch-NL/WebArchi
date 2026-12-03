@@ -1,7 +1,8 @@
 // A request without a session is refused before its body is read (ADR-0016, issue #298): the
 // authentication needs only the headers and runs in Fastify's `onRequest` hook, so an anonymous
-// request answers 401 on every route that is not public, and for which no route exists, whatever
-// its body (malformed, over the route's limit, or of a media type the route does not take), and a
+// request answers 401 on every route that is not public, whatever its body (malformed, over the
+// route's limit, or of a media type the route does not take); a request for which no route exists
+// answers 404 to every caller, also before its body (#295); and a
 // large body is not taken in: over a real connection the refusal closes it, so that Node does not
 // read and discard the rest. A public route still reads and validates its body; a signed-in
 // request behaves as before, with the authentication's HealthyData calls in its Server-Timing and
@@ -233,11 +234,11 @@ describe('a request without a session', () => {
     // The not-found handler's answer, given at the headers: for every caller, with or without a
     // token, and before the body, which is not parsed or read to its end.
     const failures: string[] = [];
-    for (const headers of [
-      {},
-      { authorization: `Bearer ${nobodyToken}` },
-      { authorization: 'Bearer v1.not.valid' },
-    ]) {
+    for (const [caller, headers] of [
+      ['no token', {}],
+      ['a valid token', { authorization: `Bearer ${nobodyToken}` }],
+      ['a token that is not valid', { authorization: 'Bearer v1.not.valid' }],
+    ] as const) {
       for (const { method, url } of UNKNOWN_ROUTES) {
         for (const [kind, body] of Object.entries(BAD_BODIES)) {
           const response = await send(method, url, body, headers);
@@ -247,7 +248,7 @@ describe('a request without a session', () => {
             response.json<{ message?: string }>().message !== `No route ${method} ${url}`
           ) {
             failures.push(
-              `${method} ${url} with a body ${kind} (${Object.keys(headers).length > 0 ? 'a token' : 'no token'}): HTTP ${String(response.statusCode)}`,
+              `${method} ${url} with a body ${kind} (${caller}): HTTP ${String(response.statusCode)}`,
             );
           }
         }

@@ -1,8 +1,7 @@
-// A request for which no route exists, in the app with end users (ADR-0016, #295): Fastify runs
-// the hooks for its not-found handler too, and the authentication and the authorization leave
-// such a request to that handler, which answers 404 NotFound in the error shape to every caller,
-// anonymous or signed in, whatever its token, and logs no error; the web's editing takes its code
-// for a refusal. A route that exists without a declaration still fails closed (500
+// A request for which no route exists, in the app with end users (ADR-0016, #295, #298): the hook
+// that authenticates answers it with the not-found handler's 404 NotFound in the error shape, to
+// every caller, anonymous or signed in, whatever its token, before its body, and logs no error;
+// the web's editing takes its code for a refusal. A route that exists without a declaration still fails closed (500
 // UndeclaredRoute, logged). Over HealthyData in memory.
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -98,13 +97,19 @@ beforeAll(async () => {
   writeFileSync(join(dir, 'admin-password'), `${PASSWORD}\n`);
   built = await operationsApp([], { access: { nowSeconds: () => clock } });
   const { app, access } = appOf();
-  // Every error that a request logs, whatever the level the app logs at (the test app's is silent).
-  app.addHook('onRequest', (request, _reply, done) => {
-    request.log.error = (...args: unknown[]) => {
+  // Every error that a request logs, whatever the level the app logs at (the test app's is silent):
+  // each request's logger is a child of the app's, so the children are made to collect. A hook
+  // added here would run after the one that answers an unknown route, and Fastify skips the hooks
+  // after a reply is sent; a factory of children set now would reach the routes registered later
+  // only.
+  const childOf = app.log.child.bind(app.log);
+  app.log.child = (bindings, options) => {
+    const child = childOf(bindings, options);
+    child.error = (...args: unknown[]) => {
       errors.push(args);
     };
-    done();
-  });
+    return child;
+  };
   // A route outside /api, which the app does not refuse to register without a declaration.
   app.get('/undeclared', () => ({ reached: true }));
   await bootstrapAccess({

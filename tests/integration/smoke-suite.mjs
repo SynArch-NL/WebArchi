@@ -2176,7 +2176,9 @@ await step(
 await step(
   'app-api answers a request for which no route exists 404 NotFound, without a session and signed in',
   async () => {
-    // Under /api and outside it, and a route's path with a method it does not have (#295).
+    // Under /api and outside it, and a route's path with a method it does not have (#295). A body
+    // that does not parse: the answer comes at the headers, before the body (#298), which would
+    // otherwise answer 400.
     const requests = [
       ['GET', '/api/no-such-route'],
       ['POST', '/api/no-such-route'],
@@ -2201,7 +2203,7 @@ await step(
         const init = {
           method,
           headers: signedIn ? { ...headers, ...bearer } : headers,
-          ...(method === 'GET' ? {} : { body: '{}' }),
+          ...(method === 'GET' ? {} : { body: '{"broken' }),
           signal: AbortSignal.timeout(READ_BUDGET_MS),
         };
         const response = await fetch(`${APP_API_URL}${path}`, signedIn ? init : anonymous(init));
