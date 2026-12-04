@@ -101,7 +101,10 @@ function packageFolders() {
   return folders.filter((folder) => existsSync(join(ROOT, folder, 'package.json')));
 }
 
-/** Whether a name in a `node_modules` folder is a cache of Vite or vitest: `.vite`, `.vitest-cache`, … */
+/**
+ * Whether a name in a `node_modules` folder is a cache of Vite or vitest: `.vite`, `.vitest-cache`, …
+ * @param {string} name
+ */
 const isCache = (name) => name.startsWith('.vite');
 
 /**
@@ -154,10 +157,20 @@ function disposableCopy() {
   return copy;
 }
 
-/** The test run that an interrupt has to end, and the signal that interrupted this run. */
+/**
+ * How one run of the tests ended, as `judged` reads it, with what the run printed.
+ * @typedef {import('./lib/mutants.mjs').TestRun & { output?: string }} Run
+ */
+
+/**
+ * The test run that an interrupt has to end, and the signal that interrupted this run.
+ * @type {import('node:child_process').ChildProcess | undefined}
+ */
 let running;
+/** @type {NodeJS.Signals | undefined} */
 let interrupted;
 
+/** @param {NodeJS.Signals} signal */
 function endTests(signal) {
   if (running?.pid !== undefined) {
     try {
@@ -169,7 +182,7 @@ function endTests(signal) {
   }
 }
 
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+for (const signal of /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP'])) {
   process.on(signal, () => {
     interrupted ??= signal;
     endTests('SIGTERM');
@@ -182,6 +195,9 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
 /**
  * Runs the test files or folders in the copy and answers how the run ended, in the form that
  * `judged` reads. Never synchronous: an interrupt has to get its turn while the tests run.
+ * @param {string} copy
+ * @param {readonly string[]} paths
+ * @returns {Promise<Run>}
  */
 function runTests(copy, paths) {
   const missing = paths.filter((path) => !existsSync(join(copy, path)));
@@ -211,6 +227,7 @@ function runTests(copy, paths) {
       timedOut = true;
       endTests('SIGKILL');
     }, TIMEOUT_MS);
+    /** @param {Run} result */
     const ended = (result) => {
       clearTimeout(timer);
       running = undefined;
@@ -234,9 +251,12 @@ function runTests(copy, paths) {
 /**
  * From vitest's JSON report: how many tests ran (passed or failed) and the names of those that
  * failed; nothing when the run wrote no report.
+ * @param {string} resultsFile
+ * @returns {{ tests?: number, failed?: string[] }}
  */
 function testsOf(resultsFile) {
   try {
+    /** @type {{ testResults: { assertionResults: { status: string, fullName: string }[] }[] }} */
     const { testResults } = JSON.parse(readFileSync(resultsFile, 'utf8'));
     const tests = testResults.flatMap((file) => file.assertionResults);
     return {
@@ -248,6 +268,7 @@ function testsOf(resultsFile) {
   }
 }
 
+/** @type {string | undefined} */
 let copy;
 const cleanUp = () => {
   if (copy !== undefined) {
@@ -280,14 +301,16 @@ async function main() {
     return 2;
   }
 
+  /** @param {import('./lib/mutants.mjs').Mutant} mutant */
   const pathsOf = (mutant) => (flags.has('--packages') ? mutant.packages : mutant.tests);
-  copy = disposableCopy();
-  console.log(`Running ${String(mutants.length)} mutants in a copy of the tree at ${copy}`);
+  const tree = disposableCopy();
+  copy = tree;
+  console.log(`Running ${String(mutants.length)} mutants in a copy of the tree at ${tree}`);
 
   if (!flags.has('--no-baseline') && interrupted === undefined) {
     const all = [...new Set(mutants.flatMap(pathsOf))];
     const started = Date.now();
-    const run = await runTests(copy, all);
+    const run = await runTests(tree, all);
     const baseline = judged(run);
     if (baseline.verdict === 'interrupted') {
       console.error(`Interrupted (${String(interrupted)}) in the baseline: no mutant was run`);
@@ -307,13 +330,13 @@ async function main() {
     if (interrupted !== undefined) {
       break;
     }
-    const file = join(copy, mutant.file);
+    const file = join(tree, mutant.file);
     const original = readFileSync(file, 'utf8');
     const started = Date.now();
     let run;
     try {
       writeFileSync(file, mutated(original, mutant));
-      run = await runTests(copy, pathsOf(mutant));
+      run = await runTests(tree, pathsOf(mutant));
     } finally {
       writeFileSync(file, original);
     }
@@ -326,11 +349,12 @@ async function main() {
     }
     if (verdict === 'killed') {
       // The tests that noticed: the first few by name, the rest counted.
-      for (const name of run.failed.slice(0, SHOWN_TESTS)) {
+      const failed = run.failed ?? [];
+      for (const name of failed.slice(0, SHOWN_TESTS)) {
         console.log(`           by: ${name}`);
       }
-      if (run.failed.length > SHOWN_TESTS) {
-        console.log(`           and ${String(run.failed.length - SHOWN_TESTS)} more`);
+      if (failed.length > SHOWN_TESTS) {
+        console.log(`           and ${String(failed.length - SHOWN_TESTS)} more`);
       }
     }
   }

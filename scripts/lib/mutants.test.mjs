@@ -180,10 +180,9 @@ describe('the verdict of a run of the tests under a mutant', () => {
 });
 
 describe('choosing mutants and reporting', () => {
-  const list = [
-    { id: 'a', file: 'a.ts', rule: 'Rule a' },
-    { id: 'b', file: 'b.ts', rule: 'Rule b' },
-  ];
+  const a = { id: 'a', file: 'a.ts', rule: 'Rule a' };
+  const b = { id: 'b', file: 'b.ts', rule: 'Rule b' };
+  const list = [a, b];
 
   it('takes all without a name, the named ones in the order of the list, and refuses an unknown name', () => {
     expect(selected(list, [])).toEqual(list);
@@ -194,9 +193,9 @@ describe('choosing mutants and reporting', () => {
   it('reports the verdict of each mutant and counts them', () => {
     expect(
       report([
-        { mutant: list[0], verdict: 'killed', seconds: 2 },
-        { mutant: list[1], verdict: 'survived', seconds: 3 },
-        { mutant: list[1], verdict: 'error', seconds: 0 },
+        { mutant: a, verdict: 'killed', seconds: 2 },
+        { mutant: b, verdict: 'survived', seconds: 3 },
+        { mutant: b, verdict: 'error', seconds: 0 },
       ]),
     ).toEqual([
       'killed   a (a.ts, 2 s): Rule a',
@@ -209,8 +208,8 @@ describe('choosing mutants and reporting', () => {
   it('names an interrupted mutant apart, and counts it as neither killed nor survived', () => {
     expect(
       report([
-        { mutant: list[0], verdict: 'killed', seconds: 2 },
-        { mutant: list[1], verdict: 'interrupted', seconds: 1 },
+        { mutant: a, verdict: 'killed', seconds: 2 },
+        { mutant: b, verdict: 'interrupted', seconds: 1 },
       ]),
     ).toEqual([
       'killed   a (a.ts, 2 s): Rule a',
