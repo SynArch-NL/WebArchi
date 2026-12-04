@@ -80,7 +80,7 @@ The object ends at 492 where five drags of 24 px should have brought it to 516. 
 
 In the slower run with 80 ms the object stood at 492 after four drags, and a read put it back at 420. During the fifth drag it took the places 424, 436, and 448, which are on the grid of the group that holds it and not on its own. Derived from those places, as only the object was sampled: the fifth press, aimed at 492, met the group, and the drag moved the group with everything in it by 28 px. The object then walked 444, 468, 492, 520 for 1.4 s after the last release.
 
-**Why no conflict stops it.** An edit expects the versions of the read the engine shows, and the client's own versions move that expectation on over its own earlier edits (`packages/editing/src/own-versions.ts:238-243`), rightly so for two edits in a row. A `setBounds` built on the stale scene is therefore accepted: the versions are the client's own, only the place it starts from is old.
+**Why no conflict stops it.** An edit expects the versions of the read the engine shows, and the client's own versions move that expectation on over its own earlier edits (`OwnVersions.rebase` in `packages/editing/src/own-versions.ts`), rightly so for two edits in a row. A `setBounds` built on the stale scene is therefore accepted: the versions are the client's own, only the place it starts from is old.
 
 **The window.** A jump can happen from a release until the read after that edit is shown: the write and the read together. Measured for one drag (S1, medians):
 
