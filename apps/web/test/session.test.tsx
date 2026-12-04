@@ -661,10 +661,39 @@ describe("what the browser keeps of a user's models (#301)", () => {
     expect(window.localStorage.getItem(USER_KEY)).toBe(OTHER.user.id);
   });
 
-  it('keeps the copy of a user who signed in with a mailed code, also when the session is read again', async () => {
-    // Another user's copy is in the browser when the user signs in with a code.
+  it('builds the screens anew on such a page, so that the workbench of the first user does not stay', async () => {
+    window.location.hash = `#/models/${fixtures.MODEL_ID}`;
+    const { client } = gate();
+    const workbench = await screen.findByRole(
+      'heading',
+      { level: 1, name: 'Archisurance' },
+      { timeout: 15_000 },
+    );
+    await screen.findByRole('button', { name: 'Signed in as Administrator' });
+    // The same user's session, read again, leaves the screens as they are.
+    await client.refetchQueries({ queryKey: ['session'], exact: true });
+    expect(screen.getByRole('heading', { level: 1, name: 'Archisurance' })).toBe(workbench);
+
+    // In another document of the browser another user signs in, who has no access to the model.
+    // No `storage` event of it reaches this page, and its session never ends in between.
     window.localStorage.setItem(USER_KEY, OTHER.user.id);
-    copyAndOpen();
+    asOther();
+    server.use(
+      http.get('*/api/models/:modelId', () => refused(404, 'NotFound', 'No such model')),
+      http.get('*/api/models/:modelId/*', () => refused(404, 'NotFound', 'No such model')),
+    );
+    // The page reads its session, as when the window regains the focus.
+    await client.refetchQueries({ queryKey: ['session'], exact: true });
+    await screen.findByRole('button', { name: 'Signed in as Another user' });
+    // The workbench is the next user's from here on: it reads the model as that user.
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { level: 1, name: 'Archisurance' })).toBeNull();
+    });
+    await screen.findByText('The model could not be opened: No such model');
+    expect(document.body.textContent).not.toContain('Archisurance');
+  }, 30_000);
+
+  it("removes another user's copy at a sign-in with a mailed code, and keeps the copy of the user who signed in when the session is read again", async () => {
     withoutSession();
     const { client } = gate();
     await screen.findByRole('heading', { name: 'Sign in' });
@@ -673,11 +702,27 @@ describe("what the browser keeps of a user's models (#301)", () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'E-mail Me a Code Instead' }));
     await screen.findByRole('heading', { name: 'Enter your code' });
+    // While the page waits for the code, another document of the browser leaves another user's
+    // name, copy, and view opened last in the storage, and no `storage` event of it reaches this
+    // page: a page that loads without a session would have removed them before the sign-in.
+    const RECENT_KEY = `webarchi.touch.recentViews.${fixtures.MODEL_ID}`;
+    window.localStorage.setItem(USER_KEY, OTHER.user.id);
+    window.localStorage.setItem(
+      COPY_KEY,
+      JSON.stringify({ snapshot, offset: { x: 0, y: 0 }, copy: 'the copy of another user' }),
+    );
+    window.localStorage.setItem(RECENT_KEY, JSON.stringify(['4056']));
+
     fireEvent.change(screen.getByLabelText('Code'), { target: { value: ADMIN_CODE } });
+    // Another user's content is in the browser when the user signs in with the code.
+    expect(window.localStorage.getItem(USER_KEY)).toBe(OTHER.user.id);
+    expect(window.localStorage.getItem(COPY_KEY)).toContain('the copy of another user');
+    expect(recentViews(fixtures.MODEL_ID)).toEqual(['4056']);
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await screen.findByRole('button', { name: 'Signed in as Administrator' });
     // The browser's content is the user's from the sign-in on, as after a sign-in by password.
     expectNothingKept();
+    expect(window.localStorage.getItem(RECENT_KEY)).toBeNull();
     expect(window.localStorage.getItem(USER_KEY)).toBe(session.user.id);
 
     copyAndOpen();

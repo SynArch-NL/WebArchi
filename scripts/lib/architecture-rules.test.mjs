@@ -225,19 +225,64 @@ describe("the lint rule that keeps the browser's storage to one module of the we
       .map((file) => `${folder}/src/${file.replaceAll('\\', '/')}`)
       .sort();
 
-  let eslint;
+  /**
+   * The source files of the bundle that are not linted. ESLint's ignores take a file from every
+   * rule, so nothing but what is generated may be among them.
+   */
+  const NOT_LINTED = 'packages/app-api-client/src/generated/';
+  /**
+   * The source files that may switch the rule off by a comment, for a line that the rule refuses
+   * and that touches no store (`eslint.config.mjs` says when); none so far.
+   */
+  const MAY_SWITCH_OFF = [];
+
+  /**
+   * The comments of a source text that switch the rule off, which the configuration does not
+   * show: a disable comment that names the rule, or names no rule and so means every rule, for a
+   * line, for the next line, or from there on; and a comment that configures the rule.
+   */
+  function switchingOff(text) {
+    const found = [];
+    for (const [comment, rules] of text.matchAll(
+      /eslint-disable(?:-next-line|-line)?(?![\w-])([^\n]*)/g,
+    )) {
+      const named = rules
+        // What follows the rules: the end of a block comment, and the reason after ` -- `.
+        .replace(/\*\/.*$/, '')
+        .split(/\s--\s/)[0]
+        .split(',')
+        .map((rule) => rule.trim())
+        .filter((rule) => rule !== '');
+      if (named.length === 0 || named.includes(RULE)) {
+        found.push(comment.trim());
+      }
+    }
+    for (const [comment] of text.matchAll(
+      new RegExp(`/\\*\\s*eslint\\s[^*]*${RULE}[^*]*\\*/`, 'g'),
+    )) {
+      found.push(comment);
+    }
+    return found;
+  }
+
   let linter;
   let config;
+  /** Every source file of the bundle, by its path. */
+  let sources;
+  /** Those of them that ESLint ignores. */
+  let ignored;
   /** The rule as configured for each source file of the bundle that is linted, by its path. */
   let configured;
 
   beforeAll(async () => {
-    eslint = new ESLint({ cwd: REPO_ROOT });
-    const files = bundle().flatMap(sourcesOf);
+    const eslint = new ESLint({ cwd: REPO_ROOT });
+    sources = bundle().flatMap(sourcesOf);
+    ignored = [];
     configured = new Map();
-    for (const file of files) {
-      // The API client that is generated from the contracts is not linted (`eslint.config.mjs`).
-      if (!(await eslint.isPathIgnored(join(REPO_ROOT, file)))) {
+    for (const file of sources) {
+      if (await eslint.isPathIgnored(join(REPO_ROOT, file))) {
+        ignored.push(file);
+      } else {
         const { rules } = await eslint.calculateConfigForFile(join(REPO_ROOT, file));
         configured.set(file, rules[RULE]);
       }
@@ -277,6 +322,46 @@ describe("the lint rule that keeps the browser's storage to one module of the we
     expect(configured.get(OWNER)?.[0]).toBe(0);
   });
 
+  it('leaves no source file of them out of the lint but the generated API client', () => {
+    // An ignored folder of the web or of a package would take its files from the rule unseen.
+    expect(ignored.filter((file) => !file.startsWith(NOT_LINTED))).toEqual([]);
+    expect(sources).toHaveLength(configured.size + ignored.length);
+  });
+
+  it('is switched off by no comment in any of them', () => {
+    const switching = sources
+      .filter((file) => !ignored.includes(file))
+      .filter((file) => switchingOff(readFileSync(join(REPO_ROOT, file), 'utf8')).length > 0);
+    expect(switching).toEqual(MAY_SWITCH_OFF);
+  });
+
+  it('knows the comments that switch the rule off from those that do not', () => {
+    for (const code of [
+      '/* eslint-disable no-restricted-syntax */',
+      '/* eslint-disable */',
+      '// eslint-disable-next-line no-restricted-syntax -- a call that names something else',
+      '// eslint-disable-next-line',
+      'const copy = window.localStorage.getItem(key); // eslint-disable-line no-restricted-syntax',
+      'store(); // eslint-disable-line',
+      '// eslint-disable-next-line react-hooks/exhaustive-deps, no-restricted-syntax',
+      '/* eslint-disable\n  no-restricted-syntax */',
+      '/* eslint no-restricted-syntax: "off" */',
+      "/* eslint no-console: 'off', no-restricted-syntax: 0 */",
+    ]) {
+      expect(switchingOff(code), code).not.toEqual([]);
+    }
+    for (const code of [
+      '// eslint-disable-next-line react-hooks/exhaustive-deps',
+      '// eslint-disable-next-line no-control-regex -- control characters are what it removes',
+      '/* eslint-disable @typescript-eslint/no-dynamic-delete */',
+      '/* eslint-enable */',
+      "/* eslint no-console: 'off' */",
+      '// The rule no-restricted-syntax refuses the stores (eslint.config.mjs).',
+    ]) {
+      expect(switchingOff(code), code).toEqual([]);
+    }
+  });
+
   const refused = (code) =>
     linter.verify(code, config, 'apps/web/src/example.ts').filter((message) => {
       if (message.ruleId === null) {
@@ -313,10 +398,12 @@ describe("the lint rule that keeps the browser's storage to one module of the we
       "addEventListener('storage', listener);",
       "target.addEventListener('storage', listener, { passive: true });",
       'window.addEventListener(`storage`, listener);',
+      "window.addEventListener('storage' as const, listener);",
       'window.onstorage = listener;',
       'onstorage = listener;',
       "window['onstorage'] = listener;",
       "window.dispatchEvent(new StorageEvent('storage', { key }));",
+      'window.dispatchEvent(new StorageEvent(`storage`, { key }));',
     ]) {
       expect(refused(code), code).toBeGreaterThan(0);
     }
@@ -326,14 +413,28 @@ describe("the lint rule that keeps the browser's storage to one module of the we
     for (const code of [
       "indexedDB.open('webarchi');",
       "window.indexedDB.open('webarchi');",
+      'const store = window[`indexedDB`];',
       "void caches.open('webarchi');",
+      'void caches.match(request);',
       "void self.caches.open('webarchi');",
+      'const store = window.caches;',
+      "const store = globalThis['caches'];",
+      'const { caches } = window;',
+      "function keep(w: Window) { return w.caches.open('webarchi'); }",
       "document.cookie = 'shell=classic';",
       'const { cookie } = document;',
       "const all = document['cookie'];",
+      'const all = document[`cookie`];',
       "void cookieStore.set('shell', 'classic');",
       'void navigator.storage.getDirectory();',
       'void window.navigator.storage.persist();',
+      'void navigator?.storage.estimate();',
+      "void navigator['storage'].getDirectory();",
+      'void navigator[`storage`].getDirectory();',
+      "void window['navigator'].storage.getDirectory();",
+      'const { storage } = navigator;',
+      'const { storage: files } = window.navigator;',
+      'const { navigator: { storage } } = window;',
     ]) {
       expect(refused(code), code).toBeGreaterThan(0);
     }
@@ -346,9 +447,42 @@ describe("the lint rule that keeps the browser's storage to one module of the we
       "onStoredChange('clipboard', listener);",
       "window.addEventListener('hashchange', listener);",
       'const storage = layout.storage;',
+      'const { storage } = layout;',
       'const cached = new Map<string, string>();',
+      // What a module calls the caches it keeps in its own memory.
+      'const caches = new Map<string, number>(); caches.set(key, 1); caches.delete(key);',
+      'const size = layout.caches.size;',
+      'interface Kept { readonly caches: readonly string[] }',
       "const text = t('session.cookie');",
       'const languages = navigator.languages;',
+    ]) {
+      expect(refused(code), code).toBe(0);
+    }
+  });
+
+  it('refuses by the name alone, also where no store is touched', () => {
+    // The price of reading names; `eslint.config.mjs` says what to do with such a line.
+    for (const code of [
+      'const header = request.headers.cookie;',
+      "const headers = { cookie: 'a=b' };",
+      "type Kept = 'localStorage' | 'memory';",
+      "const title = t('storage');",
+      "emitter.on('storage', listener);",
+    ]) {
+      expect(refused(code), code).toBeGreaterThan(0);
+    }
+  });
+
+  it('passes what a rule of syntax cannot tell, as `docs/testing.md` says', () => {
+    for (const code of [
+      // The event's type in a variable, or not as the first argument.
+      "const type = 'storage'; window.addEventListener(type, listener);",
+      "addEventListener.call(window, 'storage', listener);",
+      // A store under another name, or under a name that is computed.
+      "const store = caches; void store.open('webarchi');",
+      "const name = 'local' + 'Storage'; const store = window[name];",
+      'const { storage } = browser;',
+      'void (navigator as Navigator).storage.getDirectory();',
     ]) {
       expect(refused(code), code).toBe(0);
     }

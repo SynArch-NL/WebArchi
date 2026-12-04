@@ -28,6 +28,7 @@ import { profileKey, recentTypes, rememberType, typeKey } from '../src/touch/new
 import { recentViews, rememberView } from '../src/touch/recentViews.ts';
 import { heldCopy, holdCopy, holdCopyOf, onCopyChange } from '../src/views/clipboard.ts';
 import { painterSource, setPainterSource } from '../src/views/formatPainter.ts';
+import { textMeasure } from '../src/views/textMeasure.ts';
 import { savedLayout, viewPanelId } from '../src/workbench/layout.ts';
 
 const USER_KEY = 'webarchi.session.user';
@@ -378,6 +379,38 @@ describe('what the modules forget from the memory of the page', () => {
     expect(told).toHaveBeenCalledTimes(1);
     expect(heldCopy()).toBeUndefined();
     stop();
+  });
+
+  it('forgets the texts that the views measured, which are names of the model', () => {
+    // A canvas that counts what it is asked to measure; the test DOM has none.
+    const asked: string[] = [];
+    const context = {
+      font: '',
+      measureText(text: string) {
+        asked.push(text);
+        return { width: text.length * 7 };
+      },
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      context as unknown as ReturnType<HTMLCanvasElement['getContext']>,
+    );
+    const font = { family: 'Example Sans', size: 9, bold: false, italic: false };
+    const name = 'Takeover of Example Ltd';
+    const askedForName = () => asked.filter((text) => text === name).length;
+
+    keepContentOf(ALICE);
+    expect(textMeasure().width(name, font)).toBe(name.length * 7);
+    textMeasure().width(name, font);
+    // The measure keeps what it measured, for as long as the user stays.
+    keepContentOf(ALICE);
+    textMeasure().width(name, font);
+    expect(askedForName()).toBe(1);
+
+    keepContentOf(undefined);
+    keepContentOf(BOB);
+    // The measure of the next user does not know the text: it asks the canvas again.
+    textMeasure().width(name, font);
+    expect(askedForName()).toBe(2);
   });
 });
 

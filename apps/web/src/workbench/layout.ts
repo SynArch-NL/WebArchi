@@ -9,7 +9,8 @@
 // ends (#301, browserStorage.ts), so that the arrangement stays and the views' names do not. The
 // editor area stays too: dockview removes an area with its last tab, so the placeholder tab comes
 // back in an area whose tabs all close when the workbench opens (`keepEditorArea`), and a view
-// that opens in a layout without an editor area gets one of its own (`editorAreaPosition`).
+// that opens in a layout without an editor area gets one of its own, docked, also when a panel
+// floats (`editorAreaPosition`).
 
 import type { DockviewApi } from 'dockview-react';
 
@@ -126,12 +127,17 @@ export function keepEditorArea(
 
 /**
  * Where the editor area comes back in a layout that has none, as after the user closed the
- * placeholder tab and the last view: beside the panel that the default layout has next to it.
- * Nothing when no panel is left, and the view is the layout.
+ * placeholder tab and the last view: beside the panel that the default layout has next to it. A
+ * panel that is not docked, as one that the user made float, is passed over: beside it the view
+ * would open inside its floating window. With panels but none of them docked, the view opens
+ * docked by itself; nothing when no panel is left, and the view is the layout.
  */
 export function editorAreaPosition(
   api: DockviewApi,
-): { readonly referencePanel: string; readonly direction: 'left' | 'right' | 'above' } | undefined {
+):
+  | { readonly referencePanel: string; readonly direction: 'left' | 'right' | 'above' }
+  | { readonly direction: 'left' }
+  | undefined {
   const beside = [
     ['hints', 'left'],
     ['properties', 'above'],
@@ -140,11 +146,11 @@ export function editorAreaPosition(
     ['outline', 'right'],
   ] as const satisfies readonly (readonly [PanelId, 'left' | 'right' | 'above'])[];
   for (const [id, direction] of beside) {
-    if (api.getPanel(id) !== undefined) {
+    if (api.getPanel(id)?.api.location.type === 'grid') {
       return { referencePanel: id, direction };
     }
   }
-  return undefined;
+  return api.panels.length === 0 ? undefined : { direction: 'left' };
 }
 
 /**

@@ -44,20 +44,42 @@ const STORAGE_MESSAGE = `Keep things in the browser through ${BROWSER_STORAGE_OW
 // The stores by their names, whatever holds them: the bare global, a member of `window`, of a
 // variable, or of a parameter, a destructuring, and `window['localStorage']`. `onstorage` is the
 // `storage` event as a property.
-const STORE_NAMES = 'localStorage|sessionStorage|onstorage|indexedDB|caches|cookieStore';
+const STORE_NAMES = 'localStorage|sessionStorage|onstorage|indexedDB|cookieStore';
+// The globals that hold a store whose name is also an ordinary word.
+const GLOBALS = 'window|self|globalThis';
+// The rule reads names, so it also refuses code that touches no store: a member or a key `cookie`
+// of anything, a text that equals a store's name, and any call that names `storage` first, as a
+// listener of whatever kind does. Such code is rewritten where another name is as good; else its
+// line gets a disable comment with its reason, and its file an entry in the list of
+// `scripts/lib/architecture-rules.test.mjs`, which refuses every other comment that switches this
+// rule off in what the browser loads.
 const BROWSER_STORAGE = [
   `Identifier[name=/^(${STORE_NAMES})$/]`,
   `Literal[value=/^(${STORE_NAMES})$/]`,
-  // document.cookie, and navigator.storage with the files it gives.
+  // window[`localStorage`].
+  `TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked=/^(${STORE_NAMES})$/]`,
+  // Cache Storage. `caches` is also what a module calls the caches it keeps in its own memory, so
+  // the name alone is not refused: opening or reading a cache through anything called `caches`
+  // is, and `caches` taken from a global, as a member or by a destructuring.
+  'MemberExpression[property.name=/^(open|match)$/]:matches([object.name="caches"], [object.property.name="caches"], [object.property.value="caches"])',
+  `MemberExpression[object.name=/^(${GLOBALS})$/]:matches([property.name="caches"], [property.value="caches"])`,
+  `VariableDeclarator[init.name=/^(${GLOBALS})$/] > ObjectPattern > Property[key.name="caches"]`,
+  // document.cookie, of whatever holds the document, also as document['cookie'], as
+  // document[`cookie`], and by a destructuring.
   'MemberExpression > Identifier.property[name="cookie"]',
   'MemberExpression > Literal.property[value="cookie"]',
+  'MemberExpression > TemplateLiteral.property[expressions.length=0] > TemplateElement[value.cooked="cookie"]',
   'Property > Identifier.key[name="cookie"]',
-  'MemberExpression[object.name="navigator"][property.name="storage"]',
-  'MemberExpression[object.property.name="navigator"][property.name="storage"]',
-  // addEventListener('storage', ...), of `window` or bare, and any other call that names the
-  // event first: what another tab wrote.
-  ':matches(CallExpression, NewExpression)[arguments.0.value="storage"]',
-  'CallExpression[arguments.0.type="TemplateLiteral"][arguments.0.quasis.0.value.cooked="storage"]',
+  // navigator.storage, with the files it gives: as a member of `navigator`, bare or of a global,
+  // by its name, by a string, or by a template, and by a destructuring of `navigator`.
+  'MemberExpression:matches([object.name="navigator"], [object.property.name="navigator"], [object.property.value="navigator"]):matches([property.name="storage"], [property.value="storage"], [property.quasis.0.value.cooked="storage"])',
+  'VariableDeclarator:matches([init.name="navigator"], [init.property.name="navigator"]) > ObjectPattern > Property:matches([key.name="storage"], [key.value="storage"])',
+  'Property[key.name="navigator"] > ObjectPattern > Property:matches([key.name="storage"], [key.value="storage"])',
+  // addEventListener('storage', ...), of `window` or bare, and any other call or construction
+  // that names the event first, also as a template or under a type assertion: what another tab
+  // wrote.
+  ':matches(CallExpression, NewExpression):matches([arguments.0.value="storage"], [arguments.0.expression.value="storage"])',
+  ':matches(CallExpression, NewExpression)[arguments.0.type="TemplateLiteral"][arguments.0.quasis.0.value.cooked="storage"]',
 ].map((selector) => ({ selector, message: STORAGE_MESSAGE }));
 
 export default defineConfig(

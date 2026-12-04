@@ -37,6 +37,91 @@ function closeTab(title: string) {
   fireEvent.click(close);
 }
 
+/** A node of the grid in a kept layout, as dockview writes it. */
+type KeptNode =
+  | { readonly type: 'branch'; readonly data: readonly KeptNode[]; readonly size?: number }
+  | {
+      readonly type: 'leaf';
+      readonly data: { readonly views: readonly string[]; readonly id: string };
+      readonly size?: number;
+    };
+interface KeptLayout {
+  readonly grid: { readonly root: KeptNode; readonly orientation: string };
+  readonly panels: Readonly<Record<string, unknown>>;
+  readonly floatingGroups?: readonly (
+    | { readonly data: { readonly views: readonly string[] } }
+    | { readonly grid: { readonly root: KeptNode } }
+  )[];
+}
+/** The areas of a layout as they nest: an area by the IDs of its tabs, a split by its parts. */
+type Areas = string | readonly Areas[];
+
+const keptLayout = () =>
+  JSON.parse(window.localStorage.getItem(LAYOUT_KEY) ?? 'null') as KeptLayout | null;
+
+const areasOf = (node: KeptNode): Areas =>
+  node.type === 'branch' ? node.data.map(areasOf) : node.data.views.join(' + ');
+
+/**
+ * The kept layout by its areas: the docked ones as the workbench splits them, from the root in
+ * its direction and crosswise at every level below, and the floating windows apart.
+ */
+function keptAreas() {
+  const layout = keptLayout();
+  return layout === null
+    ? undefined
+    : {
+        root: layout.grid.orientation,
+        docked: areasOf(layout.grid.root),
+        floating: (layout.floatingGroups ?? []).map((group) =>
+          'grid' in group ? areasOf(group.grid.root) : group.data.views.join(' + '),
+        ),
+      };
+}
+
+/**
+ * Makes a panel of the kept layout float, as the user does with Shift and a drag of its tab: its
+ * area leaves the docked ones and becomes a floating window.
+ */
+function floatInKeptLayout(id: string) {
+  const layout = keptLayout();
+  if (layout === null) {
+    throw new Error('No layout is kept');
+  }
+  let floated: Extract<KeptNode, { type: 'leaf' }> | undefined;
+  const without = (node: KeptNode): KeptNode | undefined => {
+    if (node.type === 'leaf') {
+      if (node.data.views.includes(id)) {
+        floated = node;
+        return undefined;
+      }
+      return node;
+    }
+    const rest = node.data.map(without).filter((each) => each !== undefined);
+    // A split of one part is that part, as dockview writes it.
+    const [only] = rest;
+    return rest.length === 1 && only?.type === 'leaf'
+      ? { ...only, ...(node.size === undefined ? {} : { size: node.size }) }
+      : { ...node, data: rest };
+  };
+  const { root } = layout.grid;
+  const rest =
+    root.type === 'branch' ? root.data.map(without).filter((each) => each !== undefined) : [];
+  if (floated === undefined) {
+    throw new Error(`The kept layout has no docked area with ${id}`);
+  }
+  window.localStorage.setItem(
+    LAYOUT_KEY,
+    JSON.stringify({
+      ...layout,
+      grid: { ...layout.grid, root: { ...root, data: rest } },
+      floatingGroups: [
+        { data: floated.data, position: { left: 120, top: 80, width: 300, height: 300 } },
+      ],
+    }),
+  );
+}
+
 useLayoutHeight(2000);
 useFixtureServer();
 
@@ -304,6 +389,134 @@ describe('the workbench', () => {
       // Beside the hints, where the default layout has the editor area; not with the model tree.
       expect(tabsPerGroup()).toEqual(WITH_VIEW);
       expect(document.querySelector('[role="tree"]')).not.toBeNull();
+    }, 30_000);
+
+    const PANELS_BY_TITLE: Readonly<Record<string, string>> = {
+      Views: 'welcome',
+      Models: 'tree',
+      Outline: 'outline',
+      Properties: 'properties',
+      Hints: 'hints',
+    };
+
+    /** A user closes these tabs with no view open and leaves; the layout is kept without them. */
+    async function leaveWithout(...titles: string[]) {
+      renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
+      await screen.findByRole('heading', { level: 1, name: 'Archisurance' });
+      await treeRead();
+      for (const title of titles) {
+        closeTab(title);
+      }
+      const left = Object.values(PANELS_BY_TITLE)
+        .filter((id) => !titles.some((title) => PANELS_BY_TITLE[title] === id))
+        .sort();
+      await waitFor(() => {
+        expect(Object.keys(keptLayout()?.panels ?? {}).sort()).toEqual(left);
+      });
+      cleanup();
+    }
+
+    /** The user opens a view from a link, and the layout with it is kept. */
+    async function openTheView() {
+      renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} viewId="4056" />);
+      await waitFor(() => {
+        expect(document.querySelector('[data-view="4056"] svg')).not.toBeNull();
+      });
+      await waitFor(() => {
+        expect(Object.keys(keptLayout()?.panels ?? {})).toContain('view:4056');
+      });
+    }
+
+    // The other places of a view's own editor area, each when the panels before it are closed;
+    // without a place the view would open among the tabs of the panel that was active.
+    it('opens the view above the properties when the hints are closed too', async () => {
+      await leaveWithout('Views', 'Hints');
+      expect(keptAreas()?.docked).toEqual([['tree', 'outline'], 'properties']);
+      await openTheView();
+      expect(keptAreas()).toEqual({
+        root: 'HORIZONTAL',
+        docked: [
+          ['tree', 'outline'],
+          ['view:4056', 'properties'],
+        ],
+        floating: [],
+      });
+    }, 30_000);
+
+    it('opens the view above the Validator when that is there without the properties', async () => {
+      await leaveWithout('Views', 'Hints');
+      // The Validator where the properties were: it opens as their tab, and stays when they close.
+      window.localStorage.setItem(
+        LAYOUT_KEY,
+        (window.localStorage.getItem(LAYOUT_KEY) ?? '').replaceAll('properties', 'validator'),
+      );
+      await openTheView();
+      expect(keptAreas()).toEqual({
+        root: 'HORIZONTAL',
+        docked: [
+          ['tree', 'outline'],
+          ['view:4056', 'validator'],
+        ],
+        floating: [],
+      });
+    }, 30_000);
+
+    it('opens the view right of the model tree when the hints and the properties are closed', async () => {
+      await leaveWithout('Views', 'Hints', 'Properties');
+      expect(keptAreas()?.docked).toEqual(['tree', 'outline']);
+      await openTheView();
+      expect(keptAreas()).toEqual({
+        root: 'VERTICAL',
+        docked: [['tree', 'view:4056'], 'outline'],
+        floating: [],
+      });
+    }, 30_000);
+
+    it('opens the view right of the outline when that is the only panel left', async () => {
+      await leaveWithout('Views', 'Hints', 'Properties', 'Models');
+      expect(keptAreas()?.docked).toEqual(['outline']);
+      await openTheView();
+      expect(keptAreas()).toEqual({
+        root: 'VERTICAL',
+        docked: [['outline', 'view:4056']],
+        floating: [],
+      });
+    }, 30_000);
+
+    it('opens the view as the whole layout when no panel is left', async () => {
+      await leaveWithout('Views', 'Hints', 'Properties', 'Models', 'Outline');
+      expect(keptAreas()?.docked).toEqual([]);
+      await openTheView();
+      expect(keptAreas()?.docked).toEqual(['view:4056']);
+      expect(tabsPerGroup()).toEqual([['Layered View']]);
+    }, 30_000);
+
+    it('opens the view docked, and not inside the window of hints that float', async () => {
+      await leaveWithout('Views');
+      floatInKeptLayout('hints');
+      expect(keptAreas()).toEqual({
+        root: 'HORIZONTAL',
+        docked: [['tree', 'outline'], 'properties'],
+        floating: ['hints'],
+      });
+      await openTheView();
+      // Above the properties, the next place; the floating window holds the hints alone.
+      expect(keptAreas()).toEqual({
+        root: 'HORIZONTAL',
+        docked: [
+          ['tree', 'outline'],
+          ['view:4056', 'properties'],
+        ],
+        floating: ['hints'],
+      });
+    }, 30_000);
+
+    it('opens the view docked when every panel that is left floats', async () => {
+      await leaveWithout('Views', 'Properties', 'Models', 'Outline');
+      floatInKeptLayout('hints');
+      expect(keptAreas()).toMatchObject({ docked: [], floating: ['hints'] });
+      await openTheView();
+      expect(keptAreas()).toMatchObject({ docked: ['view:4056'], floating: ['hints'] });
     }, 30_000);
   });
 
