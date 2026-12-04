@@ -33,7 +33,10 @@ export async function waitForMetamodel(appApiUrl, options = {}) {
         headers: { accept: 'application/json' },
         signal: AbortSignal.timeout(Math.max(intervalMs, 5000)),
       });
-      const health = await response.json();
+      const health =
+        /** @type {{ dependencies?: { metamodel?: { status?: string, code?: string } } } | null} */ (
+          await response.json()
+        );
       const metamodel = health?.dependencies?.metamodel;
       last = {
         ok: metamodel?.status === 'loaded',

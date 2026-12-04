@@ -1,0 +1,163 @@
+// The type check of the scripts and the suites, its list of files that wait, and the lint rule
+// against a promise that nothing awaits (scripts/lib/typecheck-scripts.mjs, #320).
+
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { ESLint } from 'eslint';
+import { describe, expect, it } from 'vitest';
+
+import { REPO_ROOT } from './healthydata.mjs';
+import {
+  CHECKED_FOLDERS,
+  PENDING_LIST,
+  SCRIPTS_TSCONFIG,
+  isChecked,
+  judgeTypecheck,
+} from './typecheck-scripts.mjs';
+
+/**
+ * The number of files that wait for their types. It only goes down: a file that passes leaves the
+ * list (the check fails until it does), and no file is added. A new file is written with its types.
+ */
+const PENDING_FILES = 51;
+
+describe('the list of the files that wait for their types', () => {
+  /** @type {string[]} */
+  const pending = JSON.parse(readFileSync(join(REPO_ROOT, PENDING_LIST), 'utf8'));
+
+  it('only shrinks', () => {
+    expect(pending).toHaveLength(PENDING_FILES);
+  });
+
+  it('is sorted, names each file once, and names files of the check that exist', () => {
+    expect(pending).toEqual([...new Set(pending)].sort());
+    for (const file of pending) {
+      expect(isChecked(file), file).toBe(true);
+      expect(existsSync(join(REPO_ROOT, file)), file).toBe(true);
+    }
+  });
+
+  it('holds none of the files that guard a merge or judge a run', () => {
+    for (const file of [
+      'scripts/lib/ci-workflow.test.mjs',
+      'scripts/lib/smoke-runner.mjs',
+      'scripts/lib/typecheck-scripts.mjs',
+      'scripts/typecheck-scripts.mjs',
+      'scripts/lib/dependency-audit.mjs',
+      'scripts/lib/healthydata-copies.mjs',
+    ]) {
+      expect(pending, file).not.toContain(file);
+    }
+  });
+});
+
+describe('the configuration of the check', () => {
+  it('checks the .mjs files of scripts/ and tests/integration/, strictly, as part of pnpm typecheck', () => {
+    const config = JSON.parse(readFileSync(join(REPO_ROOT, SCRIPTS_TSCONFIG), 'utf8'));
+    expect(config.extends).toBe('./tsconfig.base.json');
+    expect(config.compilerOptions).toMatchObject({ allowJs: true, checkJs: true, noEmit: true });
+    expect(config.compilerOptions.strict).toBeUndefined();
+    expect(config.include).toEqual(CHECKED_FOLDERS.map((folder) => `${folder}**/*.mjs`));
+    expect(config.exclude).toBeUndefined();
+    const { scripts } = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
+    expect(scripts.typecheck).toBe('pnpm -r --if-present typecheck && pnpm typecheck:scripts');
+    expect(scripts['typecheck:scripts']).toBe('node scripts/typecheck-scripts.mjs');
+    expect(scripts.check.split(' && ')).toContain('pnpm typecheck');
+  });
+
+  it('is about the .mjs files of the two folders', () => {
+    expect(isChecked('scripts/stack.mjs')).toBe(true);
+    expect(isChecked('scripts/lib/pki.test.mjs')).toBe(true);
+    expect(isChecked('tests/integration/smoke-suite.mjs')).toBe(true);
+    expect(isChecked('tests/gui/run-suite.mjs')).toBe(false);
+    expect(isChecked('packages/core/src/index.ts')).toBe(false);
+    expect(isChecked('scripts/stack-lock.sh')).toBe(false);
+  });
+});
+
+describe('the judgement of a run of the checker', () => {
+  const files = ['scripts/a.mjs', 'scripts/lib/b.mjs', 'tests/integration/c.mjs'];
+  /** @param {string} file */
+  const error = (file) => ({ file, line: 3, message: 'TS7006: Parameter implicitly has any' });
+
+  it('passes when the files with errors are the listed ones', () => {
+    expect(
+      judgeTypecheck({ files, errors: [error('scripts/a.mjs')], pending: ['scripts/a.mjs'] }),
+    ).toEqual({
+      ok: true,
+      problems: [],
+      summary:
+        '2 of 3 scripts and suites are type-checked; 1 wait in scripts/typecheck-pending.json, with 1 errors',
+    });
+    expect(judgeTypecheck({ files, errors: [], pending: [] }).ok).toBe(true);
+  });
+
+  it('fails for an error in a file that is not listed, with the place', () => {
+    const judgement = judgeTypecheck({
+      files,
+      errors: [error('scripts/a.mjs'), error('scripts/lib/b.mjs')],
+      pending: ['scripts/a.mjs'],
+    });
+    expect(judgement.ok).toBe(false);
+    expect(judgement.problems).toEqual([
+      'scripts/lib/b.mjs:3: TS7006: Parameter implicitly has any',
+    ]);
+  });
+
+  it('fails for a listed file that passes, until it leaves the list', () => {
+    const judgement = judgeTypecheck({ files, errors: [], pending: ['scripts/a.mjs'] });
+    expect(judgement.ok).toBe(false);
+    expect(judgement.problems).toEqual([
+      'scripts/a.mjs passes the type check now: take it off scripts/typecheck-pending.json',
+    ]);
+  });
+
+  it('fails for a listed file that is gone or is none of the check', () => {
+    for (const file of ['scripts/gone.mjs', 'packages/core/src/index.ts']) {
+      const judgement = judgeTypecheck({ files, errors: [error(file)], pending: [file] });
+      expect(judgement.ok, file).toBe(false);
+      expect(judgement.problems[0], file).toContain('is no file of the check');
+    }
+  });
+
+  it('leaves an error in an imported file of a package to the check of that package', () => {
+    expect(
+      judgeTypecheck({ files, errors: [error('apps/app-api/src/app.ts')], pending: [] }).ok,
+    ).toBe(true);
+  });
+});
+
+describe('the lint rule against a promise that nothing awaits', () => {
+  /**
+   * The messages of the rule for a text linted as the given file.
+   * @param {string} file
+   * @param {string} text
+   */
+  async function floating(file, text) {
+    const eslint = new ESLint({ cwd: REPO_ROOT });
+    const [result] = await eslint.lintText(text, { filePath: join(REPO_ROOT, file) });
+    return (result?.messages ?? [])
+      .filter((message) => message.ruleId === '@typescript-eslint/no-floating-promises')
+      .map((message) => message.line);
+  }
+  const TEXT = [
+    'async function check() {',
+    '  return false;',
+    '}',
+    'check();',
+    'await check();',
+    'void check();',
+    '',
+  ].join('\n');
+
+  it(
+    'applies to the scripts and the suites, also to a file that waits for its types',
+    { timeout: 120_000 },
+    async () => {
+      expect(await floating('scripts/lib/smoke-runner.mjs', TEXT)).toEqual([4]);
+      expect(await floating('tests/integration/smoke-suite.mjs', TEXT)).toEqual([4]);
+      expect(await floating('scripts/stack.mjs', TEXT)).toEqual([4]);
+    },
+  );
+});

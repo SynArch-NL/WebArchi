@@ -23,7 +23,7 @@ const certificate = access.openCertificate();
 try {
   if (certificate === undefined) {
     throw new Error(
-      `the test scripts have no client certificate for ${STACKS[stackName].project}` +
+      `the test scripts have no client certificate for ${STACKS[/** @type {'preview' | 'test'} */ (stackName)].project}` +
         (access.problem === undefined ? '' : `: ${access.problem}`),
     );
   }

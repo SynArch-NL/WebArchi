@@ -116,6 +116,24 @@ export default defineConfig(
     },
   },
   {
+    // The scripts and the suites, with the types of tsconfig.scripts.json (#320): a promise that
+    // nothing awaits is refused here as in the TypeScript sources, so that a step, a check, or a
+    // stop of a stack cannot be started and left behind. The rule sees a promise by its type, also
+    // in a file that scripts/typecheck-pending.json still lists.
+    files: ['scripts/**/*.mjs', 'tests/integration/**/*.mjs'],
+    plugins: { '@typescript-eslint': tseslint.plugin },
+    languageOptions: {
+      parser: tseslint.parser,
+      parserOptions: {
+        project: './tsconfig.scripts.json',
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+    },
+  },
+  {
     // The editing package runs in any shell: its own code names no browser global and no type of
     // the DOM (its tsconfig keeps the DOM library only for the fetch types that the app-api client
     // needs, as packages/app-api-client does), and a shell hands it what it reads from the browser.

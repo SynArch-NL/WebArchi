@@ -176,6 +176,7 @@ const CONVERTER = `
 
 const MODEL_VERSION = 'public interface ModelVersion {\n    String VERSION = "5.0.0";\n}\n';
 
+/** @returns {import('./archi-metamodel.mjs').ArchiSources} */
 function sources() {
   return {
     archiCommit: 'abc123',
@@ -559,7 +560,7 @@ describe('buildMetamodel', () => {
       ['Folder', new Map([['type', 'FolderType.BUSINESS']])],
     ]);
     const metamodel = buildMetamodel(input);
-    const attribute = (className, name) =>
+    const attribute = (/** @type {string} */ className, /** @type {string} */ name) =>
       metamodel.classes
         .find((eClass) => eClass.name === className)
         ?.attributes.find((item) => item.name === name);

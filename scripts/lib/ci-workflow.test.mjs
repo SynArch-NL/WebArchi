@@ -2,19 +2,78 @@
 // of `main` requires: its shape, and its judgement run with bash for the cases that
 // matter; GitHub counts a job skipped by its `if:` as passed, so it must fail on anything but green.
 // The repository's lock of the jobs: in place, and taken by scripts/stack-lock.sh (its own tests).
+// And what guards the workflow's own skip rules (#320): the script that decides that a pull request
+// is documentation only, run against a temporary repository; every `if:`, every step, and every
+// `|| true` of the workflow, listed here, so that a job or a step cannot be skipped, removed, or
+// allowed to fail without a change of this file; and the actions, pinned by commit.
 
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 import { REPO_ROOT } from './healthydata.mjs';
 
-const workflow = parse(readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8'));
-const job = workflow.jobs['ci-result'];
+/**
+ * @typedef {{ name?: string, id?: string, if?: string, run?: string, uses?: string,
+ *   with?: Record<string, unknown>, env?: Record<string, string> }} Step
+ * @typedef {{ name: string, if?: string, needs?: string | string[], 'runs-on': string,
+ *   outputs?: Record<string, string>, steps: Step[] }} Job
+ * @typedef {{ on: Record<string, { types?: string[] } | null | unknown[]>,
+ *   jobs: Record<string, Job> }} Workflow
+ */
 
+const WORKFLOW_TEXT = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
+/** @type {Workflow} */
+const workflow = parse(WORKFLOW_TEXT);
+
+/**
+ * @param {string} name
+ * @returns {Job}
+ */
+function jobOf(name) {
+  const found = workflow.jobs[name];
+  if (found === undefined) {
+    throw new Error(`The workflow has no job ${name}`);
+  }
+  return found;
+}
+
+/**
+ * What a step is called in the lists below: its name, else its command, else its action without
+ * the commit it is pinned by.
+ * @param {Step} step
+ * @returns {string}
+ */
+function stepKey(step) {
+  return step.name ?? step.run ?? String(step.uses).split('@')[0] ?? '';
+}
+
+const job = jobOf('ci-result');
+
+/**
+ * As GitHub runs a `run:` step on Linux: bash --noprofile --norc -eo pipefail.
+ * @param {string} script
+ * @param {Record<string, string | undefined>} env
+ * @param {string} [cwd]
+ */
+function runStep(script, env, cwd) {
+  return spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], {
+    env: { PATH: process.env.PATH, ...env },
+    encoding: 'utf8',
+    ...(cwd === undefined ? {} : { cwd }),
+  });
+}
+
+/**
+ * The exit code of the judgement of `CI result` for the results of the jobs it needs. A pull
+ * request has no audit of the dependencies, every other event has one.
+ * @param {{ event?: string, draft?: string, changes?: string, code?: string, checks: string,
+ *   smoke: string, audit?: string, others?: string[] }} results
+ */
 function judge({
   event = 'pull_request',
   draft = 'false',
@@ -22,46 +81,41 @@ function judge({
   code = 'true',
   checks,
   smoke,
+  audit = event === 'pull_request' ? 'skipped' : 'success',
   others = [],
 }) {
   const [step] = job.steps;
-  // As GitHub runs a `run:` step on Linux: bash --noprofile --norc -eo pipefail.
-  const results = [changes, checks, smoke, ...others].join(' ');
-  const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {
-    env: {
-      PATH: process.env.PATH,
-      EVENT: event,
-      DRAFT: draft,
-      RESULTS: results,
-      CHECKS: checks,
-      CHANGES: changes,
-      CODE: code,
-      NEEDS: '{}',
-    },
-    encoding: 'utf8',
-  });
-  return result.status;
+  const results = [changes, checks, smoke, audit, ...others].join(' ');
+  return runStep(step?.run ?? 'exit 99', {
+    EVENT: event,
+    DRAFT: draft,
+    RESULTS: results,
+    AUDIT: audit,
+    CHANGES: changes,
+    CODE: code,
+    NEEDS: '{}',
+  }).status;
 }
 
 describe('the lock of the jobs', () => {
   const JOBS = ['checks', 'integration-smoke'];
   const WAIT = "Wait for the repository's lock";
   const RELEASE = "Release the repository's lock";
-  const lockStep = (name) => workflow.jobs[name].steps.find((step) => step.name === WAIT);
+  /** @param {string} name */
+  const lockSteps = (name) => jobOf(name).steps.filter((step) => step.name === WAIT);
 
   it("takes the repository's lock in both jobs, through its script", () => {
     for (const name of JOBS) {
-      expect(workflow.jobs[name].steps.filter((step) => step.name === WAIT)).toHaveLength(1);
-      expect(lockStep(name).run).toBe('bash scripts/stack-lock.sh --ci');
-      expect(lockStep(name)['continue-on-error']).toBeUndefined();
+      expect(lockSteps(name)).toHaveLength(1);
+      expect(lockSteps(name)[0]?.run).toBe('bash scripts/stack-lock.sh --ci');
     }
-    const text = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
-    expect(text).not.toContain('smoke.lock');
-    expect(text).not.toContain('.ci-locks');
+    expect(WORKFLOW_TEXT).not.toContain('smoke.lock');
+    expect(WORKFLOW_TEXT).not.toContain('.ci-locks');
   });
 
   it('takes the lock before the load of the job, and frees it after the stack is down', () => {
-    const order = (name) => workflow.jobs[name].steps.map((step) => step.name ?? step.run);
+    /** @param {string} name */
+    const order = (name) => jobOf(name).steps.map(stepKey);
     const checks = order('checks');
     expect(checks.indexOf(WAIT)).toBeLessThan(checks.indexOf('pnpm test'));
     expect(checks.indexOf(WAIT)).toBeLessThan(checks.indexOf('pnpm test:performance'));
@@ -77,7 +131,7 @@ describe('the job CI result', () => {
     expect(job.name).toBe('CI result');
     expect(job.if).toBe('always()');
     const others = Object.keys(workflow.jobs).filter((name) => name !== 'ci-result');
-    expect([...job.needs].sort()).toEqual(others.sort());
+    expect([job.needs].flat().sort()).toEqual(others.sort());
     expect(job.steps).toHaveLength(1);
   });
 
@@ -101,19 +155,38 @@ describe('the job CI result', () => {
     expect(judge({ checks: 'success', smoke: 'skipped' })).toBe(1);
   });
 
-  it('judges the daily run by its smoke suite alone', () => {
-    expect(judge({ event: 'schedule', draft: '', checks: 'skipped', smoke: 'success' })).toBe(0);
-    expect(judge({ event: 'schedule', draft: '', checks: 'skipped', smoke: 'failure' })).toBe(1);
+  it('needs every job in the daily run: the checks of main as merged, the smoke suite, the audit', () => {
+    const daily = { event: 'schedule', draft: '' };
+    expect(judge({ ...daily, checks: 'success', smoke: 'success' })).toBe(0);
+    expect(judge({ ...daily, checks: 'skipped', smoke: 'success' })).toBe(1);
+    expect(judge({ ...daily, checks: 'failure', smoke: 'skipped' })).toBe(1);
+    expect(judge({ ...daily, checks: 'success', smoke: 'failure' })).toBe(1);
+    expect(judge({ ...daily, checks: 'success', smoke: 'skipped' })).toBe(1);
+    expect(judge({ ...daily, checks: 'success', smoke: 'success', audit: 'failure' })).toBe(1);
+    expect(judge({ ...daily, checks: 'success', smoke: 'success', audit: 'skipped' })).toBe(1);
+    expect(judge({ ...daily, checks: 'success', smoke: 'success', audit: 'cancelled' })).toBe(1);
+  });
+
+  it('allows a pull request the one skip of the audit, and no other', () => {
+    expect(judge({ checks: 'success', smoke: 'success', audit: 'skipped' })).toBe(0);
+    expect(judge({ checks: 'success', smoke: 'skipped', audit: 'skipped' })).toBe(1);
+    expect(judge({ checks: 'skipped', smoke: 'success', audit: 'skipped' })).toBe(1);
+    // An audit that ran on a pull request after all is judged as any job.
+    expect(judge({ checks: 'success', smoke: 'success', audit: 'success' })).toBe(0);
+    expect(judge({ checks: 'success', smoke: 'success', audit: 'failure' })).toBe(1);
+    // The skip that is allowed is the audit's: a skipped smoke suite beside an audit that ran is red.
+    expect(judge({ checks: 'success', smoke: 'skipped', audit: 'success' })).toBe(1);
   });
 
   it('judges a job added to needs without an edit of the step', () => {
     expect(judge({ checks: 'success', smoke: 'success', others: ['success'] })).toBe(0);
     expect(judge({ checks: 'success', smoke: 'success', others: ['failure'] })).toBe(1);
+    expect(judge({ checks: 'success', smoke: 'success', others: ['skipped'] })).toBe(1);
     expect(
       judge({
         event: 'schedule',
         draft: '',
-        checks: 'skipped',
+        checks: 'success',
         smoke: 'success',
         others: ['skipped'],
       }),
@@ -121,7 +194,7 @@ describe('the job CI result', () => {
   });
 
   it('is red without any result to judge', () => {
-    expect(judge({ changes: '', checks: '', smoke: '' })).toBe(1);
+    expect(judge({ changes: '', checks: '', smoke: '', audit: '' })).toBe(1);
   });
 
   it('is green for documentation only, when the changes job said so and the rest was skipped', () => {
@@ -141,24 +214,35 @@ describe('the job CI result', () => {
   });
 
   it('runs the checks only when the changes job found code', () => {
-    expect(workflow.jobs.checks.needs).toBe('changes');
-    expect(workflow.jobs.checks.if).toContain("needs.changes.outputs.code == 'true'");
-    expect(workflow.jobs['integration-smoke'].needs).toEqual(['changes', 'checks']);
+    expect(jobOf('checks').needs).toBe('changes');
+    expect(jobOf('checks').if).toBe("needs.changes.outputs.code == 'true'");
+    expect(jobOf('integration-smoke').needs).toEqual(['changes', 'checks']);
   });
 
-  it('needs both jobs on a run by hand', () => {
+  it('needs every job on a run by hand', () => {
     expect(
       judge({ event: 'workflow_dispatch', draft: '', checks: 'success', smoke: 'success' }),
     ).toBe(0);
     expect(
       judge({ event: 'workflow_dispatch', draft: '', checks: 'skipped', smoke: 'success' }),
     ).toBe(1);
+    expect(
+      judge({
+        event: 'workflow_dispatch',
+        draft: '',
+        checks: 'success',
+        smoke: 'success',
+        audit: 'skipped',
+      }),
+    ).toBe(1);
   });
 });
 
 describe('when the workflow runs', () => {
   it('runs on a pull request when it is opened, reopened, or marked ready, not on a push', () => {
-    expect(workflow.on.pull_request.types).toEqual(['opened', 'reopened', 'ready_for_review']);
+    expect(workflow.on.pull_request).toEqual({
+      types: ['opened', 'reopened', 'ready_for_review'],
+    });
     expect(workflow.on.push).toBeUndefined();
     expect(Object.keys(workflow.on).sort()).toEqual([
       'pull_request',
@@ -168,13 +252,12 @@ describe('when the workflow runs', () => {
   });
 
   it('runs nothing on a draft but CI result, which is red for it', () => {
-    expect(workflow.jobs.changes.if).toBe('github.event.pull_request.draft != true');
+    expect(jobOf('changes').if).toBe('github.event.pull_request.draft != true');
     // checks and integration-smoke need changes, and only integration-smoke runs `always()`, which
-    // its own draft condition stops.
-    expect(workflow.jobs.checks.if).not.toContain('always()');
-    expect(workflow.jobs['integration-smoke'].if).toContain(
-      'github.event.pull_request.draft != true',
-    );
+    // its own draft condition stops; the audit runs on no pull request.
+    expect(jobOf('checks').if).not.toContain('always()');
+    expect(jobOf('integration-smoke').if).toContain('github.event.pull_request.draft != true');
+    expect(jobOf('dependency-audit').if).toBe("github.event_name != 'pull_request'");
     expect(judge({ draft: 'true', changes: 'skipped', checks: 'skipped', smoke: 'skipped' })).toBe(
       1,
     );
@@ -182,22 +265,98 @@ describe('when the workflow runs', () => {
 });
 
 describe('what the jobs check', () => {
+  /** @type {Record<string, string>} */
   const scripts = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).scripts;
+  const WAIT = "Wait for the repository's lock";
+  const RELEASE = "Release the repository's lock";
+  const SETUP = [
+    'actions/checkout',
+    'actions/setup-node',
+    'pnpm/action-setup',
+    'actions/setup-node',
+    'pnpm install --frozen-lockfile',
+  ];
 
-  it('runs every command of `pnpm check` in the checks job, in its order, none skipped or allowed to fail', () => {
-    const commands = scripts.check.split(' && ');
+  it('runs the commands of `pnpm check` in the checks job, and then the build: no more, no fewer, in its order', () => {
+    const commands = (scripts.check ?? '').split(' && ');
     expect(commands).toContain('pnpm docs:check');
-    const steps = workflow.jobs.checks.steps.filter((step) => commands.includes(step.run));
-    expect(steps.map((step) => step.run)).toEqual(commands);
-    for (const step of steps) {
-      expect(step.if, step.run).toBeUndefined();
-      expect(step['continue-on-error'], step.run).toBeUndefined();
+    expect(commands).toContain('pnpm typecheck');
+    expect(commands.length).toBeGreaterThanOrEqual(8);
+    // Every step with a command, between the installation and the end: the lock, the commands of
+    // `pnpm check`, the build, and the release of the lock.
+    const steps = jobOf('checks').steps.map(stepKey);
+    expect(steps).toEqual([...SETUP, WAIT, ...commands, 'pnpm build', RELEASE]);
+    for (const command of [...commands, 'pnpm build']) {
+      expect(scripts[command.replace(/^pnpm /, '')], command).toBeDefined();
     }
   });
 
+  it('runs the smoke suite and the GUI tests against the smoke stack, each step with its command', () => {
+    const smoke = jobOf('integration-smoke');
+    expect(smoke.steps.map(stepKey)).toEqual([
+      'actions/checkout',
+      'Validate HealthyData checkout credentials',
+      ...SETUP.slice(1),
+      WAIT,
+      'Create the HealthyData checkout token',
+      'Check out HealthyData main',
+      'Start smoke stack',
+      'Run smoke suite',
+      'Install the browser of the GUI tests',
+      'Run GUI tests',
+      'Collect container logs',
+      'Keep smoke evidence',
+      'Stop smoke stack',
+      RELEASE,
+    ]);
+    /** @param {string} name */
+    const command = (name) => smoke.steps.find((step) => step.name === name)?.run;
+    expect(command('Start smoke stack')).toBe(scripts['stack:test:up']);
+    expect(command('Run smoke suite')).toBe(scripts['smoke:integration']);
+    expect(command('Install the browser of the GUI tests')).toBe(
+      'pnpm --filter @webarchi/gui-tests exec playwright install chromium',
+    );
+    expect(command('Run GUI tests')).toBe('pnpm test:gui');
+    expect(scripts['test:gui']).toBe('pnpm --filter @webarchi/gui-tests test:gui');
+    expect(command('Stop smoke stack')).toBe(scripts['stack:test:down']);
+  });
+
+  it('audits the dependencies in the daily run and a run by hand, with the script of the repository', () => {
+    const audit = jobOf('dependency-audit');
+    expect(audit.if).toBe("github.event_name != 'pull_request'");
+    expect(audit.needs).toBeUndefined();
+    expect(audit.steps.map(stepKey)).toEqual([
+      'actions/checkout',
+      'actions/setup-node',
+      'pnpm/action-setup',
+      'pnpm audit:dependencies',
+    ]);
+    expect(scripts['audit:dependencies']).toBe('node scripts/audit-dependencies.mjs');
+    expect(workflow.on.schedule).toEqual([{ cron: '0 5 * * *' }]);
+  });
+
+  it('judges the jobs in one step of CI result, and determines the changed paths in the first job', () => {
+    expect(job.steps.map(stepKey)).toEqual(['Judge the jobs']);
+    expect(jobOf('changes').steps.map(stepKey)).toEqual([
+      'actions/checkout',
+      'Classify the changed files',
+      "Check out the Archi submodule for the documents' paths",
+      'actions/setup-node',
+      'Check the paths in the documents',
+    ]);
+    expect(Object.keys(workflow.jobs)).toEqual([
+      'changes',
+      'checks',
+      'integration-smoke',
+      'dependency-audit',
+      'ci-result',
+    ]);
+  });
+
   it('checks the documents of a pull request that changes documentation only, without the checks', () => {
-    const steps = workflow.jobs.changes.steps;
+    const steps = jobOf('changes').steps;
     const docsOnly = "steps.filter.outputs.code == 'false'";
+    /** @param {(step: Step) => boolean} predicate */
     const index = (predicate) => steps.findIndex(predicate);
     const filter = index((step) => step.id === 'filter');
     const submodule = index(
@@ -211,10 +370,284 @@ describe('what the jobs check', () => {
     expect(submodule).toBeLessThan(check);
     expect(node).toBeLessThan(check);
     expect(node, 'the step reads .nvmrc').toBeGreaterThan(-1);
-    expect(steps[node].with['node-version-file']).toBe('.nvmrc');
+    expect(steps[node]?.with?.['node-version-file']).toBe('.nvmrc');
     for (const at of [submodule, node, check]) {
-      expect(steps[at].if).toBe(docsOnly);
-      expect(steps[at]['continue-on-error']).toBeUndefined();
+      expect(steps[at]?.if).toBe(docsOnly);
     }
+  });
+});
+
+describe('what may be skipped or may fail', () => {
+  const DOCS_ONLY = "steps.filter.outputs.code == 'false'";
+  const RELEASE = "Release the repository's lock";
+  const RELEASE_LINE =
+    'if [ -f "$RUNNER_TEMP/repository-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/repository-lock.pid")" 2>/dev/null || true; fi';
+
+  it('has no job and no step that may fail without failing its job', () => {
+    expect(WORKFLOW_TEXT).not.toContain('continue-on-error');
+    for (const [name, found] of Object.entries(workflow.jobs)) {
+      expect(Object.keys(found), name).not.toContain('continue-on-error');
+      for (const step of found.steps) {
+        expect(Object.keys(step), `${name}: ${stepKey(step)}`).not.toContain('continue-on-error');
+      }
+    }
+  });
+
+  it('gives a condition to the listed jobs and steps only, each the listed one', () => {
+    /** @type {Record<string, string>} */
+    const conditions = {};
+    for (const [name, found] of Object.entries(workflow.jobs)) {
+      if (found.if !== undefined) {
+        conditions[name] = found.if;
+      }
+      for (const step of found.steps) {
+        if (step.if !== undefined) {
+          conditions[`${name}: ${stepKey(step)}`] = step.if;
+        }
+      }
+    }
+    expect(conditions).toEqual({
+      // The jobs. A draft runs nothing; the checks run for code; the smoke suite after green
+      // checks; the audit on no pull request; CI result always.
+      changes: 'github.event.pull_request.draft != true',
+      checks: "needs.changes.outputs.code == 'true'",
+      'integration-smoke':
+        "always() && needs.checks.result == 'success' && github.event.pull_request.draft != true",
+      'dependency-audit': "github.event_name != 'pull_request'",
+      'ci-result': 'always()',
+      // The check of the documents, which runs here when the checks job does not.
+      "changes: Check out the Archi submodule for the documents' paths": DOCS_ONLY,
+      'changes: actions/setup-node': DOCS_ONLY,
+      'changes: Check the paths in the documents': DOCS_ONLY,
+      // What ends a job: the evidence, the stack, and the lock. No step that checks anything.
+      [`checks: ${RELEASE}`]: 'always()',
+      'integration-smoke: Collect container logs': 'failure()',
+      'integration-smoke: Keep smoke evidence': 'always()',
+      'integration-smoke: Stop smoke stack':
+        "always() && steps.repository-lock.outcome == 'success'",
+      [`integration-smoke: ${RELEASE}`]: 'always()',
+    });
+  });
+
+  it('lets a command fail unnoticed in the listed lines only', () => {
+    // `|| true` and its kin, and a shell that goes on after a failure.
+    const forgiving = /\|\|\s*(true|:|exit 0|echo)\b|\|\|\s*$|set \+e|set \+o/;
+    /** @type {string[]} */
+    const lines = [];
+    for (const [name, found] of Object.entries(workflow.jobs)) {
+      for (const step of found.steps) {
+        for (const line of (step.run ?? '').split('\n')) {
+          if (forgiving.test(line)) {
+            lines.push(`${name}: ${stepKey(step)}: ${line.trim()}`);
+          }
+        }
+      }
+    }
+    expect(lines).toEqual([
+      // grep ends with 1 when no line is left, which is the answer "documentation only".
+      'changes: Classify the changed files: code=$(echo "$changed" | grep -Ev \'^docs/|^[^/]+\\.md$\' || true)',
+      `checks: ${RELEASE}: ${RELEASE_LINE}`,
+      // The logs are evidence of a failure that has failed the job already.
+      'integration-smoke: Collect container logs: docker compose --project-name webarchi-smoke --file infra/docker/docker-compose.test.yml logs --no-color > test-results/stack.log 2>&1 || true',
+      `integration-smoke: ${RELEASE}: ${RELEASE_LINE}`,
+    ]);
+  });
+});
+
+describe('the actions', () => {
+  it('are the listed ones, each pinned by one commit, with its release in a comment', () => {
+    const uses = WORKFLOW_TEXT.split('\n').filter((line) => /^\s*(- )?uses:/.test(line));
+    /** @type {Map<string, Set<string>>} */
+    const pins = new Map();
+    for (const line of uses) {
+      const match = /^\s*(?:- )?uses: ([\w.-]+\/[\w.-]+)@([0-9a-f]{40}) # v\d+\.\d+\.\d+$/.exec(
+        line,
+      );
+      expect(match, line.trim()).not.toBeNull();
+      const [, action = '', commit = ''] = match ?? [];
+      pins.set(action, (pins.get(action) ?? new Set()).add(commit));
+    }
+    expect([...pins.keys()].sort()).toEqual([
+      'actions/checkout',
+      'actions/create-github-app-token',
+      'actions/setup-node',
+      'actions/upload-artifact',
+      'pnpm/action-setup',
+    ]);
+    for (const [action, commits] of pins) {
+      expect(commits.size, action).toBe(1);
+    }
+    const steps = Object.values(workflow.jobs).flatMap((found) => found.steps);
+    expect(uses).toHaveLength(steps.filter((step) => step.uses !== undefined).length);
+  });
+});
+
+describe('the script that decides that a pull request is documentation only', () => {
+  const script = jobOf('changes').steps.find((step) => step.id === 'filter')?.run ?? 'exit 99';
+  /** @type {string[]} */
+  const folders = [];
+  afterEach(() => {
+    for (const folder of folders.splice(0)) {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  /**
+   * A repository with `origin/main` and a pull request's head on top of it.
+   * @param {{ change: (write: (path: string, text?: string) => void, git: (...args: string[]) => string) => void,
+   *   mainMovesOn?: boolean }} options
+   */
+  function repository({ change, mainMovesOn = false }) {
+    const folder = mkdtempSync(join(tmpdir(), 'webarchi-ci-classify-'));
+    folders.push(folder);
+    /** @param {...string} args */
+    const git = (...args) =>
+      execFileSync('git', args, {
+        cwd: folder,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: {
+          PATH: process.env.PATH,
+          GIT_CONFIG_GLOBAL: '/dev/null',
+          GIT_CONFIG_SYSTEM: '/dev/null',
+          GIT_AUTHOR_NAME: 'test',
+          GIT_AUTHOR_EMAIL: 'test@example.org',
+          GIT_COMMITTER_NAME: 'test',
+          GIT_COMMITTER_EMAIL: 'test@example.org',
+        },
+      });
+    /**
+     * @param {string} path
+     * @param {string} [text]
+     */
+    const write = (path, text = `${path}\n`) => {
+      mkdirSync(dirname(join(folder, path)), { recursive: true });
+      writeFileSync(join(folder, path), text);
+    };
+    git('init', '--quiet', '--initial-branch', 'main');
+    write('README.md');
+    write('docs/testing.md');
+    write('apps/web/src/main.ts');
+    write('apps/web/README.md');
+    git('add', '.');
+    git('commit', '--quiet', '--message', 'main');
+    git('switch', '--quiet', '--create', 'change');
+    change(write, git);
+    git('add', '--all');
+    git('commit', '--quiet', '--allow-empty', '--message', 'change');
+    if (mainMovesOn) {
+      // As GitHub checks a pull request out: the merge of its head into a main that moved on.
+      git('switch', '--quiet', 'main');
+      write('apps/web/src/other.ts');
+      git('add', '.');
+      git('commit', '--quiet', '--message', 'main moves on');
+      git('switch', '--quiet', '--detach', 'main');
+      git('merge', '--quiet', '--no-ff', '--message', 'merge', 'change');
+    }
+    git('update-ref', 'refs/remotes/origin/main', 'main');
+    return folder;
+  }
+
+  /**
+   * What the step writes to its outputs.
+   * @param {Parameters<typeof repository>[0]} options
+   * @param {{ event?: string, base?: string }} [run]
+   */
+  function classify(options, { event = 'pull_request', base = 'main' } = {}) {
+    const folder = repository(options);
+    const output = join(folder, '.git', 'github-output');
+    writeFileSync(output, '');
+    const result = runStep(
+      script,
+      { EVENT_NAME: event, BASE_REF: base, GITHUB_OUTPUT: output, GIT_CONFIG_GLOBAL: '/dev/null' },
+      folder,
+    );
+    expect(result.status, result.stderr).toBe(0);
+    return readFileSync(output, 'utf8');
+  }
+
+  it('says documentation only for changes under docs/ and of Markdown in the root', () => {
+    expect(classify({ change: (write) => write('docs/testing.md', 'changed\n') })).toBe(
+      'code=false\n',
+    );
+    expect(
+      classify({
+        change: (write) => {
+          write('README.md', 'changed\n');
+          write('docs/adr/new.md');
+          write('docs/images/figure.svg');
+        },
+      }),
+    ).toBe('code=false\n');
+  });
+
+  it('says documentation only when main moved on with code, as the merge that GitHub checks out', () => {
+    expect(
+      classify({ change: (write) => write('docs/testing.md', 'changed\n'), mainMovesOn: true }),
+    ).toBe('code=false\n');
+    expect(
+      classify({
+        change: (write) => write('apps/web/src/main.ts', 'changed\n'),
+        mainMovesOn: true,
+      }),
+    ).toBe('code=true\n');
+  });
+
+  it.each([
+    ['a source file', 'apps/web/src/main.ts'],
+    ['a new file in the root', 'package.json'],
+    ['Markdown outside docs/ and the root, which a test may read', 'apps/web/README.md'],
+    ['the workflow', '.github/workflows/ci.yml'],
+    ['Markdown under .github/', '.github/pull_request_template.md'],
+    ['a folder whose name starts with docs', 'docs-site/index.md'],
+    ['a file in the root whose name only contains .md', 'notes.md.sh'],
+  ])('says code for %s', (_what, path) => {
+    expect(classify({ change: (write) => write(path, 'changed\n') })).toBe('code=true\n');
+  });
+
+  it('says code when one file of many is code', () => {
+    expect(
+      classify({
+        change: (write) => {
+          write('docs/testing.md', 'changed\n');
+          write('README.md', 'changed\n');
+          write('scripts/stack.mjs');
+        },
+      }),
+    ).toBe('code=true\n');
+  });
+
+  it('says code for a file moved into docs/, by its old path, and for a removed source file', () => {
+    expect(
+      classify({ change: (_write, git) => git('mv', 'apps/web/src/main.ts', 'docs/main.ts') }),
+    ).toBe('code=true\n');
+    expect(
+      classify({ change: (_write, git) => git('rm', '--quiet', 'apps/web/src/main.ts') }),
+    ).toBe('code=true\n');
+  });
+
+  it('says code without any changed file, for another base than main, and outside a pull request', () => {
+    expect(classify({ change: () => undefined })).toBe('code=true\n');
+    const docs = {
+      change: (/** @type {(path: string, text?: string) => void} */ write) =>
+        write('docs/testing.md', 'changed\n'),
+    };
+    expect(classify(docs, { base: 'release' })).toBe('code=true\n');
+    expect(classify(docs, { event: 'schedule', base: '' })).toBe('code=true\n');
+    expect(classify(docs, { event: 'workflow_dispatch', base: '' })).toBe('code=true\n');
+  });
+
+  it('fails, and says nothing, when the changed files cannot be read', () => {
+    const folder = repository({ change: (write) => write('docs/testing.md', 'changed\n') });
+    execFileSync('git', ['update-ref', '-d', 'refs/remotes/origin/main'], { cwd: folder });
+    const output = join(folder, '.git', 'github-output');
+    writeFileSync(output, '');
+    const result = runStep(
+      script,
+      { EVENT_NAME: 'pull_request', BASE_REF: 'main', GITHUB_OUTPUT: output },
+      folder,
+    );
+    expect(result.status).not.toBe(0);
+    expect(readFileSync(output, 'utf8')).toBe('');
   });
 });

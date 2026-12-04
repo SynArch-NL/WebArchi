@@ -56,6 +56,7 @@ export const PRODUCTION_CLIENT_IDS = Object.freeze([APP_API_CLIENT_ID, INSTALLER
  * demo), each with its scopes and the CN of its client certificate, which is its ID
  * (`certificateSubject`), and no `secretHashes` (W5d; under `required` HealthyData's startup log
  * would name them as unused).
+ * @param {readonly string[]} [ids]
  */
 export function authClients(ids = CLIENT_IDS) {
   return JSON.stringify(
@@ -71,6 +72,7 @@ export function authClients(ids = CLIENT_IDS) {
  * The file in which WebArchi before W5d kept the preview's client secrets. Nothing reads or writes
  * it since; `scripts/stack.mjs` names it while it exists, as it serves only a way back to W5c
  * (`docs/commit-summaries/commit-summary-healthydata-auth-w5d.md`) and is removed by hand after.
+ * @param {string} cacheDir
  */
 export function formerPreviewSecretsFile(cacheDir) {
   return join(cacheDir, 'preview-healthydata-clients.json');
