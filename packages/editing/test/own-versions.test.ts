@@ -42,7 +42,7 @@ describe("the versions of this client's own edits", () => {
     expect(own.rebase(rename('v1'))).toEqual(rename('v1'));
   });
 
-  it('finds and replaces the versions of every kind of operation', () => {
+  it('finds and replaces the versions of the operations of a compound', () => {
     const compound: Operation = {
       type: 'compound',
       operations: [
@@ -139,6 +139,59 @@ describe("the versions of this client's own edits", () => {
     expect(both.rebase(rename('v1'))).toEqual(rename('v3'));
   });
 
+  describe('the operations on the properties, each after each as an own edit', () => {
+    const at = (expected: string) => ({ target: actor, expected });
+    const list = [{ key: 'a', value: 'old' }];
+    const operations = {
+      setProperty: { type: 'setProperty', ...at('v1'), index: 0, value: 'new' },
+      removeProperty: { type: 'removeProperty', ...at('v1'), index: 0 },
+      moveProperty: { type: 'moveProperty', ...at('v1'), from: 0, to: 1 },
+      addPropertyAtPlace: { type: 'addProperty', ...at('v1'), index: 1, key: '', value: '' },
+      addPropertyAtEnd: { type: 'addProperty', ...at('v1'), key: '', value: '' },
+      sortProperties: { type: 'sortProperties', ...at('v1') },
+      setProperties: { type: 'setProperties', ...at('v1'), properties: list },
+      rename: rename('v1'),
+    } as const satisfies Record<string, Operation>;
+    type Name = keyof typeof operations;
+
+    // An own change of the list: a place may name another property now, and a whole list built
+    // from the read would put back what the change did. What names no place is moved on.
+    const afterTheList: readonly Name[] = [
+      'setProperty',
+      'removeProperty',
+      'moveProperty',
+      'addPropertyAtPlace',
+      'setProperties',
+    ];
+    /** Per own edit, the edits that keep their version after it and so meet the conflict. */
+    const keptAfter: Readonly<Record<Name, readonly Name[]>> = {
+      // An own value: the places are as read; only a whole list would put the old value back.
+      setProperty: ['setProperties'],
+      removeProperty: afterTheList,
+      moveProperty: afterTheList,
+      addPropertyAtPlace: afterTheList,
+      addPropertyAtEnd: afterTheList,
+      sortProperties: afterTheList,
+      setProperties: afterTheList,
+      // An own rename: the properties are as they were read.
+      rename: [],
+    };
+    const names = Object.keys(operations) as Name[];
+
+    it.each(names.flatMap((own) => names.map((next) => ({ own, next }))))(
+      'after an own $own, a $next built on the earlier read',
+      ({ own, next }) => {
+        const versions = new OwnVersions();
+        versions.record(operations[own], [{ target: actor, version: 'v2' }]);
+        const kept = keptAfter[own].includes(next);
+        expect(versions.rebase(operations[next])).toEqual({
+          ...operations[next],
+          expected: kept ? 'v1' : 'v2',
+        });
+      },
+    );
+  });
+
   it("follows an own change of the model's appearance defaults in the next edit of the model", () => {
     const model = { kind: 'model' } as const;
     const defaults = {
@@ -182,6 +235,15 @@ describe("the versions of this client's own edits", () => {
     const fields = new OwnVersions();
     fields.record(purpose('m1'), [{ target: model, version: 'm2' }]);
     expect(fields.rebase(appearance('m1'))).toEqual(appearance('m2'));
+    // So are they after an own change of the model's properties, whether a value or the list.
+    for (const properties of [
+      { type: 'setProperty', target: model, expected: 'm1', index: 0, value: 'new' },
+      { type: 'addProperty', target: model, expected: 'm1', key: '', value: '' },
+    ] as const satisfies readonly Operation[]) {
+      const after = new OwnVersions();
+      after.record(properties, [{ target: model, version: 'm2' }]);
+      expect(after.rebase(appearance('m1'))).toEqual(appearance('m2'));
+    }
     // The ARM settings and the defaults are different features of the model.
     const arm: Operation = {
       type: 'setArmSettings',
@@ -197,6 +259,10 @@ describe("the versions of this client's own edits", () => {
       expected: 'm1',
     };
     expect(own.rebase(arm)).toEqual({ ...arm, expected: 'm2' });
+    // And the reverse: the defaults after an own change of the ARM settings are moved on.
+    const settings = new OwnVersions();
+    settings.record(arm, [{ target: model, version: 'm2' }]);
+    expect(settings.rebase(appearance('m1'))).toEqual(appearance('m2'));
   });
 
   it('finds and replaces the versions in the lists of the operations that carry several', () => {

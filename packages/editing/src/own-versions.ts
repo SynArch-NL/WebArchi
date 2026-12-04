@@ -18,7 +18,6 @@
 // An undo or redo expects exactly the version its command produced, and returns an object to an
 // earlier version: after one, the object's own changes are forgotten, so that a read of the
 // earlier version is not taken for a stale one.
-
 //
 // Where an operation carries its versions, what it changes, and what it depends on is one table
 // over the operation types of the contract, `OWN_VERSIONS_OF`: a type that the table does not
@@ -112,8 +111,8 @@ const byPlace = (): readonly OwnChange[] => PROPERTY_LIST;
 
 /**
  * The decision per operation type. A type that the table does not know fails the typecheck here;
- * the test over the contract in the app-api fails when a type whose schema carries an `expected`
- * yields no expectation for it.
+ * the test over the contract in the app-api fails when an `expected` of a type's schema yields no
+ * expectation, unless the test names the type with the reason why it gives none (`replaceModel`).
  */
 export const OWN_VERSIONS_OF: {
   readonly [T in SingleType]:
@@ -224,7 +223,8 @@ export const OWN_VERSIONS_OF: {
 
   // These expect no version: the contract gives them no `expected`. They make new objects
   // (and what they change of a container, a view, or a concept they change whatever its version),
-  // or they change the model as a whole.
+  // they store or remove an image, which has no version (`addImage`, `deleteImage`), or they
+  // change the model as a whole.
   restore: NO_OBJECT_VERSIONS,
   createElement: NO_OBJECT_VERSIONS,
   createFolder: NO_OBJECT_VERSIONS,
