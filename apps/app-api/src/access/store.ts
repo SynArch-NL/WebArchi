@@ -200,7 +200,10 @@ export interface AccessStore {
    * takes an owner grant on every model the user owned alone (decision 5.12b).
    */
   deleteUser(userId: string, actor: string): Promise<User>;
-  /** Enables or disables a user; disabling ends every session. */
+  /**
+   * Enables or disables a user; disabling ends every session, and is refused for the last enabled
+   * admin (`LastAdmin`), as `updateUser` refuses it (#327).
+   */
   setEnabled(userId: string, enabled: boolean, actor: string): Promise<User>;
   /** The external identities of a user, by index; `UserNotFound` for no user. */
   identitiesOf(userId: string): Promise<ExternalIdentity[]>;
@@ -214,8 +217,12 @@ export interface AccessStore {
    * deleted holds it already, `UserNotFound` for no user or a tombstone.
    */
   linkIdentity(userId: string, identity: NewIdentity, actor: string): Promise<ExternalIdentity>;
-  /** Takes an identity away from a user: `IdentityNotFound` when the user has none with the index. */
-  unlinkIdentity(userId: string, index: number, actor: string): Promise<void>;
+  /**
+   * Takes an identity away from a user: `IdentityNotFound` when the user has none with the index.
+   * The same change raises the credential version, so every session of the user ends, the ones
+   * that began through the identity with them (#327); the user as it then is, is answered.
+   */
+  unlinkIdentity(userId: string, index: number, actor: string): Promise<User>;
 }
 
 function value(triples: readonly StoredTriple[], predicate: string): string | undefined {
@@ -894,6 +901,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           },
         }),
         actor,
+        enabled ? undefined : guardLastAdmin,
       );
     },
 
@@ -1036,6 +1044,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
 
     async unlinkIdentity(userId, index, actor) {
       const subjectIri = userIri(baseIri, userId);
+      let unlinked: User | undefined;
       try {
         await registry.change(async () => {
           const lock = await registry.lock(actor);
@@ -1052,14 +1061,32 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
               `User ${userId} has no identity ${String(index)}`,
             );
           }
+          // A session that began through the identity names the user and the credential version
+          // only, so the version is raised with the unlinking, in one change: no token of the
+          // user outlives the identity it came from (#327).
+          const user: User = {
+            ...stored.user,
+            credentialVersion: stored.user.credentialVersion + 1,
+          };
+          unlinked = user;
           return mergeChanges(lock, {
-            deleteTripleIds: found.triples.map((triple) => triple.id),
-            insert: [],
+            deleteTripleIds: [
+              ...found.triples.map((triple) => triple.id),
+              ...stored.triples.map((triple) => triple.id),
+            ],
+            insert: userTriples(user).map(toTripleInput),
           });
         });
       } catch (error: unknown) {
         throw accessFailureOf(error, `the identity ${String(index)} of ${userId}`, 'the user');
       }
+      if (unlinked === undefined) {
+        throw new AccessError(
+          'StorageUnavailable',
+          `the identity ${String(index)} of ${userId} was not unlinked`,
+        );
+      }
+      return unlinked;
     },
   };
 }

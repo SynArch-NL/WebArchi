@@ -1,4 +1,4 @@
-import { DEFAULT_SEMANTIC_BASE_IRI, RDF_TERMS } from '@webarchi/core';
+import { ACC_TERMS, DEFAULT_SEMANTIC_BASE_IRI, RDF_TERMS, ROLE_IRIS } from '@webarchi/core';
 import { modelIri } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
@@ -355,6 +355,87 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
       outcome: 'installed',
       inserted: DEMO.length,
     });
+  });
+});
+
+describe('the grants on the demo model (#327)', { timeout: 60_000 }, () => {
+  const USER = `${DEFAULT_SEMANTIC_BASE_IRI}user/0f8fad5b-d9cb-469f-a165-708677289501`;
+  const IMPORTED_MODEL = modelIri(DEFAULT_SEMANTIC_BASE_IRI, 'm1');
+  const term = (value: string) => ({ termType: 'iri', value }) as const;
+
+  /** A grant as the app-api stores one (its `grantTriples`), on the model, for the user. */
+  function grant(id: string, model: string) {
+    const subject = term(`${DEFAULT_SEMANTIC_BASE_IRI}access/grant/${id}`);
+    return [
+      { subject, predicate: term(RDF_TERMS.type), object: term(ACC_TERMS.grantClass) },
+      { subject, predicate: term(ACC_TERMS.model), object: term(model) },
+      { subject, predicate: term(ACC_TERMS.user), object: term(USER) },
+      { subject, predicate: term(ACC_TERMS.role), object: term(ROLE_IRIS.editor) },
+      { subject, predicate: term(ACC_TERMS.grantedBy), object: term(USER) },
+      {
+        subject,
+        predicate: term(ACC_TERMS.grantedAt),
+        object: {
+          termType: 'literal',
+          value: '2026-10-30T12:00:00.000Z',
+          datatype: 'xsd:dateTime',
+        },
+      },
+    ] as const;
+  }
+  const DEMO_GRANT = grant('0f8fad5b-d9cb-469f-a165-708677289502', DEMO_MODEL);
+  const OTHER_GRANT = grant('0f8fad5b-d9cb-469f-a165-708677289503', IMPORTED_MODEL);
+
+  const grantsOn = (healthyData: FakeHealthyData, model: string) =>
+    [...healthyData.triples.values()].filter(
+      (triple) => triple.predicate.rawValue === ACC_TERMS.model && triple.object.rawValue === model,
+    ).length;
+
+  it('go with the demo model when the profile empty removes it, so that a later demo model has none', async () => {
+    const { healthyData, client } = setup();
+    await installProfile(client, 'demo');
+    healthyData.add([...DEMO_GRANT, ...OTHER_GRANT]);
+
+    // Under `demo` the stored model is kept, with its grants.
+    expect(await installProfile(client, 'demo')).toMatchObject({ outcome: 'current', deleted: 0 });
+    expect(grantsOn(healthyData, DEMO_MODEL)).toBe(1);
+
+    const result = await installProfile(client, 'empty');
+    expect(result).toMatchObject({
+      outcome: 'updated',
+      inserted: 0,
+      deleted: DEMO.length + DEMO_GRANT.length,
+    });
+    expect(grantsOn(healthyData, DEMO_MODEL)).toBe(0);
+    // The grant on another model stays, whole.
+    expect(grantsOn(healthyData, IMPORTED_MODEL)).toBe(1);
+    expect(healthyData.triples.size).toBe(EXPECTED.length + OTHER_GRANT.length);
+    expect(isCurrent(await readInstallationState(client, 'empty'))).toBe(true);
+
+    // The demo model that `demo` installs afterwards is nobody's yet.
+    expect(await installProfile(client, 'demo')).toMatchObject({
+      outcome: 'installed',
+      inserted: DEMO.length,
+    });
+    expect(grantsOn(healthyData, DEMO_MODEL)).toBe(0);
+  });
+
+  it('are removed as remnants when they outlived the demo model, under either profile', async () => {
+    // What an installation of `empty` before #327 left: the grants without the model.
+    for (const profile of ['empty', 'demo'] as const) {
+      const { healthyData, client } = setup();
+      await installProfile(client, 'empty');
+      healthyData.add([...DEMO_GRANT, ...OTHER_GRANT]);
+      const state = await readInstallationState(client, profile);
+      expect(state.demoModel?.stale, profile).toHaveLength(DEMO_GRANT.length);
+      expect(state.demoModelKept, profile).toBeUndefined();
+
+      const result = await installProfile(client, profile);
+      expect(result, profile).toMatchObject({ outcome: 'updated', deleted: DEMO_GRANT.length });
+      expect(grantsOn(healthyData, DEMO_MODEL), profile).toBe(0);
+      expect(grantsOn(healthyData, IMPORTED_MODEL), profile).toBe(1);
+      expect(isCurrent(await readInstallationState(client, profile)), profile).toBe(true);
+    }
   });
 });
 

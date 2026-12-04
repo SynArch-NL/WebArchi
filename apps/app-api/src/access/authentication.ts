@@ -120,7 +120,10 @@ export function announcesBody(request: FastifyRequest): boolean {
   );
 }
 
-/** The routes a user with a required password change may still call. */
+/**
+ * The routes that need a session which a user with a required password change may still call; a
+ * public route refuses no session for its state (`check`).
+ */
 export function allowedWithPasswordChange(method: string, url: string): boolean {
   const path = url.split('?')[0];
   return (
@@ -265,7 +268,9 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     // A public route (the login, the health route, the OpenAPI document) takes a token it cannot
     // use for no token: a stale cookie must not keep a user from signing in again, and a route
     // that needs no session refuses nobody for one that ended; the next route that needs the
-    // session clears the cookie.
+    // session clears the cookie. Nor does it refuse a session that must change its password
+    // first (#327): the sign-in screen reads the ways to sign in, and the user signs in as
+    // someone else, with that session's cookie still there.
     const stale = isPublic(request);
     const verified = verifyToken(options.keys, found.token, now());
     if ('problem' in verified) {
@@ -341,7 +346,7 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
     };
     seen.set(request, { changes: changesBefore, until });
     setActor(user.iri);
-    if (mustChangePassword && !allowedWithPasswordChange(request.method, request.url)) {
+    if (mustChangePassword && !stale && !allowedWithPasswordChange(request.method, request.url)) {
       await reply
         .code(403)
         .send(

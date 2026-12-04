@@ -601,6 +601,133 @@ describe('a public route with a token it cannot use (the review of pull request 
   }, 30_000);
 });
 
+describe('a public route called with a session that must change its password (#327)', () => {
+  it('answers as it does without a session: the ways to sign in, the OpenAPI document, and a sign-in as someone else', async () => {
+    const { app, access } = appOf();
+    const admin = defined(await access.store.userByEmail(ADMIN_EMAIL));
+    await access.store.createUser(
+      {
+        email: 'bound@example.org',
+        emailVerified: true,
+        displayName: 'Bound',
+        level: 'user',
+        passwordHash: defined(await access.store.credentialOf(admin)).passwordHash,
+        mustChangePassword: true,
+      },
+      admin.iri,
+    );
+    const token = await bearerToken('bound', ADMIN_PASSWORD);
+    const headers = { authorization: `Bearer ${token}` };
+    for (const url of ['/api/session/methods', '/api/docs/openapi.json', '/api/health']) {
+      const response = await app.inject({ method: 'GET', url, headers });
+      expect([url, response.statusCode]).toEqual([url, 200]);
+    }
+    // Signing in as someone else replaces the session; the one that is bound refuses nothing here.
+    const other = await login(
+      { email: addr('admin'), password: ADMIN_PASSWORD, bearer: true },
+      headers,
+    );
+    expect(other.statusCode).toBe(200);
+    expect(other.json()).toMatchObject({ user: { email: ADMIN_EMAIL } });
+    const code = await app.inject({
+      method: 'POST',
+      url: '/api/session/code',
+      headers,
+      payload: { email: 'nobody@example.org' },
+    });
+    expect(code.statusCode).toBe(202);
+    // A route that needs the session still refuses it until the password is changed.
+    const refused = await app.inject({ method: 'GET', url: '/api/models', headers });
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ code: 'PasswordChangeRequired' });
+    const directory = await app.inject({ method: 'GET', url: '/api/users', headers });
+    expect(directory.json()).toMatchObject({ statusCode: 403, code: 'PasswordChangeRequired' });
+  }, 60_000);
+});
+
+describe('the Origin check of a public route that changes something (#327)', () => {
+  it('refuses the cookie of a session that must change its password from another origin, and takes it from its own', async () => {
+    const { app, access } = appOf();
+    const admin = defined(await access.store.userByEmail(ADMIN_EMAIL));
+    await access.store.createUser(
+      {
+        email: 'bound-cookie@example.org',
+        emailVerified: true,
+        displayName: 'Bound by cookie',
+        level: 'user',
+        passwordHash: defined(await access.store.credentialOf(admin)).passwordHash,
+        mustChangePassword: true,
+      },
+      admin.iri,
+    );
+    const signedIn = await login({ email: 'bound-cookie@example.org', password: ADMIN_PASSWORD });
+    expect(signedIn.statusCode).toBe(200);
+    expect(signedIn.json()).toMatchObject({ user: { mustChangePassword: true } });
+    const cookie = String(signedIn.headers['set-cookie']).split(';')[0];
+    const post = (url: string, payload: Record<string, unknown>, origin: string) =>
+      app.inject({
+        method: 'POST',
+        url,
+        payload,
+        headers: { cookie: String(cookie), host: 'web.example', origin },
+      });
+    // The cookie rides along from a page on another origin: no public route takes the request,
+    // although none of them needs the session.
+    for (const [url, payload] of [
+      ['/api/session', { email: addr('admin'), password: ADMIN_PASSWORD }],
+      ['/api/session/code', { email: 'nobody@example.org' }],
+      ['/api/session/code/verify', { email: 'nobody@example.org', code: '000000' }],
+    ] as const) {
+      const foreign = await post(url, payload, 'https://evil.example');
+      expect([url, foreign.statusCode]).toEqual([url, 403]);
+      expect(foreign.json()).toMatchObject({ code: 'CrossOrigin' });
+      expect(foreign.headers['set-cookie']).toBeUndefined();
+    }
+    // From the web's own origin the same cookie keeps nobody from signing in as someone else.
+    const own = await post(
+      '/api/session',
+      { email: addr('admin'), password: ADMIN_PASSWORD },
+      'http://web.example',
+    );
+    expect(own.statusCode).toBe(200);
+    expect(own.json()).toMatchObject({ user: { email: ADMIN_EMAIL } });
+  }, 60_000);
+});
+
+describe('the clock of the user routes (#327)', () => {
+  it('reads a sign-in attempt by the clock that kept it: one past its hour verifies no address', async () => {
+    const { app, access } = appOf();
+    const issuer = 'https://login.example/tenant/v2.0';
+    const admin = await bearerToken('admin', ADMIN_PASSWORD);
+    const create = (email: string, subject: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers: { authorization: `Bearer ${admin}` },
+        payload: { email, displayName: subject, level: 'user', identity: { issuer, subject } },
+      });
+    const before = clock;
+    try {
+      for (const subject of ['sub-late', 'sub-timely']) {
+        access.attempts.record(
+          { issuer, subject, email: `${subject}@example.org`, emailVerified: true },
+          clock,
+        );
+      }
+      const timely = await create('sub-timely@example.org', 'sub-timely');
+      expect(timely.statusCode).toBe(201);
+      expect(timely.json()).toMatchObject({ user: { emailVerified: true } });
+      // The app's clock, which the test sets, passes the hour of the attempt; the wall clock does not.
+      clock += 60 * 60 + 1;
+      const late = await create('sub-late@example.org', 'sub-late');
+      expect(late.statusCode).toBe(201);
+      expect(late.json()).toMatchObject({ user: { emailVerified: false } });
+    } finally {
+      clock = before;
+    }
+  }, 60_000);
+});
+
 describe('parallel login attempts (the review of pull request B)', () => {
   it('count towards the limit while they are under way', async () => {
     const { app } = appOf();

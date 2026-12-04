@@ -5,7 +5,13 @@
 // transaction.
 
 import type { Quad } from '@rdfjs/types';
-import { DEFAULT_SEMANTIC_BASE_IRI, RDF_TERMS, VOCABULARY_BASE, amIri } from '@webarchi/core';
+import {
+  ACC_TERMS,
+  DEFAULT_SEMANTIC_BASE_IRI,
+  RDF_TERMS,
+  VOCABULARY_BASE,
+  amIri,
+} from '@webarchi/core';
 import { modelIri } from '@webarchi/model-rdf';
 
 import {
@@ -90,7 +96,8 @@ export interface InstallationState {
   readonly assets: PartState;
   /**
    * The demo model: what the profile `demo` expects, or for another profile a stored demo model,
-   * which is then stale. `undefined` for another profile when none is stored.
+   * which is then stale. `undefined` for another profile when none is stored. Where the model is
+   * not kept, the grants on it count as stored triples of it, and are stale (#327).
    */
   readonly demoModel: PartState | undefined;
   /**
@@ -169,17 +176,28 @@ async function readInstalledAssetTriples(
 /**
  * The stored triples of the demo model: those of the model resource, and those of every resource
  * whose `mdl:model` is the model. The latter are read without metadata, as the app-api does.
+ *
+ * Beside them, the grants on the model (`acc:model`, ADR-0016), which live outside the model's
+ * scope: they are no part of the model and are kept with a model that is kept, but they go with a
+ * model that goes, as the app-api removes them when it deletes a model (#327). Left behind, they
+ * would give their users the next demo model, which nobody gave them.
  */
 async function readInstalledDemoModel(
   client: HealthyDataClient,
   model: string,
-): Promise<{ readonly all: StoredTriple[]; readonly stored: boolean }> {
-  const [own, resources] = await Promise.all([
+): Promise<{
+  readonly all: StoredTriple[];
+  readonly grants: StoredTriple[];
+  readonly stored: boolean;
+}> {
+  const [own, resources, grants] = await Promise.all([
     client.triplesOfSubject(model),
     client.triplesOfSubjectsWith(RDF_TERMS.model, model, MODEL_OBJECT_KIND),
+    client.triplesOfSubjectsWith(ACC_TERMS.model, model),
   ]);
   return {
     all: [...own, ...resources],
+    grants,
     // The model resource with its class: the only triple of it whose object is mdl:Model.
     stored: own.some((triple) => triple.objectIri === RDF_TERMS.modelClass),
   };
@@ -218,7 +236,9 @@ function demoModelQuads(baseIri: string): readonly Quad[] {
  * the installation (its fixed ID), so a profile without it finds a stored demo model stale, and
  * the installation of that profile removes it. The profile `demo` keeps a stored demo model as it
  * is, edits included, and expects the file's only when none is stored; remnants of a demo model
- * without its model resource are then stale. Imported models are never part of a profile.
+ * without its model resource are then stale. The grants on the demo model are stale wherever the
+ * model is not kept: with the model that a profile removes, and as remnants of a model that is
+ * gone (#327). Imported models, and the grants on them, are never part of a profile.
  */
 export async function readInstallationState(
   client: HealthyDataClient,
@@ -232,15 +252,19 @@ export async function readInstallationState(
     readInstalledDemoModel(client, modelIri(baseIri, DEMO_MODEL_ID)),
   ]);
   const assets = compare(expectedAssets, installedAssets);
+  if (profile === 'demo' && installedModel.stored) {
+    // Kept as it is stored, and its grants with it: they are not read as a part of it.
+    return { profile, assets, demoModel: kept(installedModel.all), demoModelKept: true };
+  }
+  // No demo model is kept, so its grants are stale with whatever else is stored of it.
+  const installed = [...installedModel.all, ...installedModel.grants];
   if (profile === 'demo') {
-    return installedModel.stored
-      ? { profile, assets, demoModel: kept(installedModel.all), demoModelKept: true }
-      : { profile, assets, demoModel: compare(demoModelQuads(baseIri), installedModel.all) };
+    return { profile, assets, demoModel: compare(demoModelQuads(baseIri), installed) };
   }
   return {
     profile,
     assets,
-    demoModel: installedModel.all.length === 0 ? undefined : compare([], installedModel.all),
+    demoModel: installed.length === 0 ? undefined : compare([], installed),
   };
 }
 

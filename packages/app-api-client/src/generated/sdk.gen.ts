@@ -1283,7 +1283,7 @@ export const postApiUsersByUserIdIdentities = <ThrowOnError extends boolean = fa
 /**
  * Unlink an external identity
  *
- * For admins: the user no longer signs in through the provider with it. The index is a non-negative integer (400 otherwise); 409 when every attempt met a competing write.
+ * For admins: the user no longer signs in through the provider with it, and every session of the user ends, as the user's credential version is raised in the same change: the sessions that began through the identity end with it. The index is a non-negative integer (400 otherwise); 409 when every attempt met a competing write.
  */
 export const deleteApiUsersByUserIdIdentitiesByIndex = <ThrowOnError extends boolean = false>(
   options: Options<DeleteApiUsersByUserIdIdentitiesByIndexData, ThrowOnError>,

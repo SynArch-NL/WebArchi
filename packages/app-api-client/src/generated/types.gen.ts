@@ -16397,7 +16397,7 @@ export type GetApiSessionResponses = {
        */
       localLogin: boolean;
       /**
-       * Every route but the session routes answers 403 PasswordChangeRequired until then.
+       * Every route that needs a session answers 403 PasswordChangeRequired until then, but the read and the end of the session and the change of the password; a route that needs no session answers as it does without one.
        */
       mustChangePassword: boolean;
       /**
@@ -16558,7 +16558,7 @@ export type PostApiSessionResponses = {
        */
       localLogin: boolean;
       /**
-       * Every route but the session routes answers 403 PasswordChangeRequired until then.
+       * Every route that needs a session answers 403 PasswordChangeRequired until then, but the read and the end of the session and the change of the password; a route that needs no session answers as it does without one.
        */
       mustChangePassword: boolean;
       /**
@@ -16818,7 +16818,7 @@ export type PostApiSessionCodeVerifyResponses = {
        */
       localLogin: boolean;
       /**
-       * Every route but the session routes answers 403 PasswordChangeRequired until then.
+       * Every route that needs a session answers 403 PasswordChangeRequired until then, but the read and the end of the session and the change of the password; a route that needs no session answers as it does without one.
        */
       mustChangePassword: boolean;
       /**
@@ -17323,7 +17323,7 @@ export type PostApiSessionPasswordResponses = {
        */
       localLogin: boolean;
       /**
-       * Every route but the session routes answers 403 PasswordChangeRequired until then.
+       * Every route that needs a session answers 403 PasswordChangeRequired until then, but the read and the end of the session and the change of the password; a route that needs no session answers as it does without one.
        */
       mustChangePassword: boolean;
       /**

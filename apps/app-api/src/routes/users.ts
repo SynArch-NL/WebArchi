@@ -324,6 +324,8 @@ export interface UserRouteDependencies {
    * user is created and no address changed (503 MailUnavailable; ADR-0017).
    */
   readonly mailer: Pick<Mailer, 'available'>;
+  /** Seconds since the epoch: the clock that the sign-in attempts are kept by. */
+  readonly now?: () => number;
 }
 
 const NO_MAIL_FOR_ADDRESSES =
@@ -379,6 +381,8 @@ function matches(user: User, query: string | undefined): boolean {
 }
 
 export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies): void {
+  const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
+
   /** The stored user of the route's parameter, or a 404. */
   async function storedUser(userId: string): Promise<User> {
     const user = await deps.store.userById(userId);
@@ -509,7 +513,7 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
         const attempt =
           identity === undefined
             ? undefined
-            : deps.attempts?.peek(identity.issuer, identity.subject, Math.floor(Date.now() / 1000));
+            : deps.attempts?.peek(identity.issuer, identity.subject, now());
         const emailVerified =
           attempt?.emailVerified === true && attempt.email?.toLowerCase() === email;
         const user = await deps.store.createUser(
@@ -866,8 +870,10 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
         'x-access': { level: 'admin' },
         summary: 'Unlink an external identity',
         description:
-          'For admins: the user no longer signs in through the provider with it. The index is ' +
-          'a non-negative integer (400 otherwise); 409 when every attempt met a competing write.',
+          'For admins: the user no longer signs in through the provider with it, and every ' +
+          "session of the user ends, as the user's credential version is raised in the same " +
+          'change: the sessions that began through the identity end with it. The index is a ' +
+          'non-negative integer (400 otherwise); 409 when every attempt met a competing write.',
         tags: ['users'],
         params: IdentityParams,
         response: {
@@ -884,11 +890,12 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
     async (request, reply) => {
       const session = sessionOf(request);
       try {
-        await deps.store.unlinkIdentity(
+        const user = await deps.store.unlinkIdentity(
           request.params.userId,
           request.params.index,
           session.user.iri,
         );
+        deps.authentication.forget(user.id);
         request.log.info(
           { userId: request.params.userId, index: request.params.index, by: session.user.id },
           'an external identity was unlinked by an admin',

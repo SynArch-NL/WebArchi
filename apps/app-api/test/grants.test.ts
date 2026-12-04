@@ -70,20 +70,20 @@ describe('the grant store', () => {
   it('gives, changes, and takes roles under the registry, one grant per user and model', async () => {
     const { access, grants } = setUp();
     await access.ensureRegistry(SYSTEM);
-    const jip = await access.createUser(user('jip'), SYSTEM);
-    const given = await grants.setGrant({ model: M1, user: jip.iri, role: 'reader' }, SYSTEM);
-    expect(given).toMatchObject({ model: M1, user: jip.iri, role: 'reader', grantedBy: SYSTEM });
+    const kim = await access.createUser(user('kim'), SYSTEM);
+    const given = await grants.setGrant({ model: M1, user: kim.iri, role: 'reader' }, SYSTEM);
+    expect(given).toMatchObject({ model: M1, user: kim.iri, role: 'reader', grantedBy: SYSTEM });
     expect(given.grantedAt).toBe(NOW.toISOString());
-    const changed = await grants.setGrant({ model: M1, user: jip.iri, role: 'editor' }, jip.iri);
+    const changed = await grants.setGrant({ model: M1, user: kim.iri, role: 'editor' }, kim.iri);
     expect(changed.id).toBe(given.id);
-    expect(changed).toMatchObject({ role: 'editor', grantedBy: jip.iri });
+    expect(changed).toMatchObject({ role: 'editor', grantedBy: kim.iri });
     expect(await grants.grantsOfModel(M1)).toHaveLength(1);
-    expect(await grants.grantsOfUser(jip.iri)).toHaveLength(1);
-    expect(await grants.roleOf(jip.iri, M1)).toBe('editor');
-    expect(await grants.roleOf(jip.iri, GONE)).toBeUndefined();
-    expect(await grants.removeGrant(M1, jip.iri, SYSTEM)).toBe(true);
-    expect(await grants.removeGrant(M1, jip.iri, SYSTEM)).toBe(false);
-    expect(await grants.roleOf(jip.iri, M1)).toBeUndefined();
+    expect(await grants.grantsOfUser(kim.iri)).toHaveLength(1);
+    expect(await grants.roleOf(kim.iri, M1)).toBe('editor');
+    expect(await grants.roleOf(kim.iri, GONE)).toBeUndefined();
+    expect(await grants.removeGrant(M1, kim.iri, SYSTEM)).toBe(true);
+    expect(await grants.removeGrant(M1, kim.iri, SYSTEM)).toBe(false);
+    expect(await grants.roleOf(kim.iri, M1)).toBeUndefined();
     expect(await grants.modelExists(M1)).toBe(true);
     expect(await grants.modelExists(GONE)).toBe(false);
   });
@@ -166,7 +166,7 @@ describe('the grant store', () => {
     const { access, grants } = setUp();
     await access.ensureRegistry(SYSTEM);
     const admin = await access.createUser({ ...user('root'), level: 'admin' }, SYSTEM);
-    const jip = await access.createUser(user('jip'), SYSTEM);
+    const kim = await access.createUser(user('kim'), SYSTEM);
     // The admin edits m1 already: the adoption turns that grant into the owner grant.
     const editing = await grants.setGrant({ model: M1, user: admin.iri, role: 'editor' }, SYSTEM);
     expect(await grants.adoptOwnerless(admin.iri, SYSTEM)).toBe(1);
@@ -175,9 +175,9 @@ describe('the grant store', () => {
       { id: editing.id, user: admin.iri, role: 'owner', grantedBy: SYSTEM },
     ]);
     // An orphan by its model, and one by its user.
-    await grants.setGrant({ model: GONE, user: jip.iri, role: 'reader' }, SYSTEM);
-    await grants.setGrant({ model: M1, user: jip.iri, role: 'reader' }, SYSTEM);
-    await access.deleteUser(jip.id, admin.iri);
+    await grants.setGrant({ model: GONE, user: kim.iri, role: 'reader' }, SYSTEM);
+    await grants.setGrant({ model: M1, user: kim.iri, role: 'reader' }, SYSTEM);
+    await access.deleteUser(kim.id, admin.iri);
     expect((await grants.listAll()).map((grant) => grant.model).sort()).toEqual([M1]);
     await grants.setGrant({ model: GONE, user: admin.iri, role: 'reader' }, SYSTEM);
     expect(await grants.cleanupOrphans(admin.iri)).toBe(1);

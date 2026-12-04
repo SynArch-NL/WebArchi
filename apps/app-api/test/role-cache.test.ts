@@ -244,13 +244,13 @@ describe('what the access data forgets the kept roles at (#245)', () => {
     const forget = vi.spyOn(data.roles, 'forget');
     const hold = vi.spyOn(data.roles, 'hold');
     await data.access.ensureRegistry(SYSTEM);
-    const jip = await data.access.createUser(user('jip'), SYSTEM);
-    await data.grants.setGrant({ model: M1, user: jip.iri, role: 'owner' }, SYSTEM);
+    const kim = await data.access.createUser(user('kim'), SYSTEM);
+    await data.grants.setGrant({ model: M1, user: kim.iri, role: 'owner' }, SYSTEM);
     expect(hold).not.toHaveBeenCalled();
     const forgotten = forget.mock.calls.length;
     // The last owner stays: a refused write, which holds, as a failed one may still be stored.
     await expect(
-      data.grants.setGrant({ model: M1, user: jip.iri, role: 'reader' }, SYSTEM),
+      data.grants.setGrant({ model: M1, user: kim.iri, role: 'reader' }, SYSTEM),
     ).rejects.toMatchObject({ code: 'LastOwner' });
     expect(hold).toHaveBeenCalledTimes(1);
     expect(forget.mock.calls.length).toBe(forgotten);
@@ -269,11 +269,11 @@ describe('what the access data forgets the kept roles at (#245)', () => {
   it('answers the authorization with the kept roles', async () => {
     const data = accessWithRoles();
     await data.access.ensureRegistry(SYSTEM);
-    const jip = await data.access.createUser(user('jip'), SYSTEM);
-    await data.grants.setGrant({ model: M1, user: jip.iri, role: 'editor' }, SYSTEM);
+    const kim = await data.access.createUser(user('kim'), SYSTEM);
+    await data.grants.setGrant({ model: M1, user: kim.iri, role: 'editor' }, SYSTEM);
     const lookups = vi.spyOn(data.grants, 'roleOf');
-    expect(await data.authority.roleOf(jip.iri, M1)).toBe('editor');
-    expect(await data.authority.roleOf(jip.iri, M1)).toBe('editor');
+    expect(await data.authority.roleOf(kim.iri, M1)).toBe('editor');
+    expect(await data.authority.roleOf(kim.iri, M1)).toBe('editor');
     expect(lookups).toHaveBeenCalledTimes(1);
   });
 });
@@ -282,14 +282,14 @@ describe('every write of grants forgets the kept roles (#245)', () => {
   it('when a grant is given, changed, and taken', async () => {
     const { access, grants, roles } = accessWithRoles();
     await access.ensureRegistry(SYSTEM);
-    const jip = await access.createUser(user('jip'), SYSTEM);
-    expect(await roles.roleOf(jip.iri, M1)).toBeUndefined();
-    await grants.setGrant({ model: M1, user: jip.iri, role: 'reader' }, SYSTEM);
-    expect(await roles.roleOf(jip.iri, M1)).toBe('reader');
-    await grants.setGrant({ model: M1, user: jip.iri, role: 'editor' }, SYSTEM);
-    expect(await roles.roleOf(jip.iri, M1)).toBe('editor');
-    await grants.removeGrant(M1, jip.iri, SYSTEM);
-    expect(await roles.roleOf(jip.iri, M1)).toBeUndefined();
+    const kim = await access.createUser(user('kim'), SYSTEM);
+    expect(await roles.roleOf(kim.iri, M1)).toBeUndefined();
+    await grants.setGrant({ model: M1, user: kim.iri, role: 'reader' }, SYSTEM);
+    expect(await roles.roleOf(kim.iri, M1)).toBe('reader');
+    await grants.setGrant({ model: M1, user: kim.iri, role: 'editor' }, SYSTEM);
+    expect(await roles.roleOf(kim.iri, M1)).toBe('editor');
+    await grants.removeGrant(M1, kim.iri, SYSTEM);
+    expect(await roles.roleOf(kim.iri, M1)).toBeUndefined();
   });
 
   it('when the grants of a deleted user are taken over', async () => {
