@@ -196,7 +196,7 @@ On an ordinary view this is not what the user sees. On a view of hundreds of con
 3. **After an edit, read what the edit can have changed, and nothing while more edits are under way.**
 4. **Measure first and after.** Every workset names its number before and after, from `pnpm measure:drag` and the existing measurements.
 5. **Without a change to HealthyData first.** Phases A to F stay inside WebArchi. Phase G is requests to HealthyData and needs the user's approval for each.
-6. **Smoke tests go with the worksets** that change a flow, as the agreements ask; golden images change only on purpose.
+6. **Smoke tests go with the worksets** that change a flow, as the agreements ask; the frozen drawings of the notation change only on purpose.
 
 ### 4.2 Phase A: measure and guard
 
@@ -246,14 +246,14 @@ Split into one issue per pull request (#73): D1 #210, D2 #211, D3 #212, D4 and D
 
 | # | Workset |
 | --- | --- |
-| D1 | The scene keeps the objects of view nodes that did not change between two reads, so that the engine leaves their nodes alone: after a move, the read touches the moved object, its connections, and the connections whose drawn line changes because a moved route now crosses them or no longer does (their line jumps). An object is kept only when the whole scene object would be the same: what is drawn of it, the jumps included, and what the engine works with, such as its container, its bounds, and the element or the ends it refers to. An object moved into another container at the same place on the screen is a new object. Guarded by a test of that crossing, by one of such a move followed by a drag, by the golden images and by tests that an equal input gives the same objects |
-| D2 | A connection whose route changed is updated in place where its drawing allows: when its new drawing has the shape of the old one (the same tags and children all the way down, and a text where the old one had one), its node and its children stay, and only the attributes and texts that changed are set. A line whose jumps appear or go, or a label that appears or goes, changes the shape and is drawn anew. Guarded by engine tests of a moved connection with and without a label, by a GUI test that the connections keep their nodes while their routes are drawn anew, and by the golden images |
+| D1 | The scene keeps the objects of view nodes that did not change between two reads, so that the engine leaves their nodes alone: after a move, the read touches the moved object, its connections, and the connections whose drawn line changes because a moved route now crosses them or no longer does (their line jumps). An object is kept only when the whole scene object would be the same: what is drawn of it, the jumps included, and what the engine works with, such as its container, its bounds, and the element or the ends it refers to. An object moved into another container at the same place on the screen is a new object. Guarded by a test of that crossing, by one of such a move followed by a drag, and by tests that an equal input gives the same objects |
+| D2 | A connection whose route changed is updated in place where its drawing allows: when its new drawing has the shape of the old one (the same tags and children all the way down, and a text where the old one had one), its node and its children stay, and only the attributes and texts that changed are set. A line whose jumps appear or go, or a label that appears or goes, changes the shape and is drawn anew. Guarded by engine tests of a moved connection with and without a label, and by a GUI test that the connections keep their nodes while their routes are drawn anew |
 | D3 | The editing context split into its stable functions, its state, and its revision, so that the view editor, the tree's rows, and the property sections do not render for a busy flag; the activation of a view no longer follows the scene. Built as four parts that each change at their own pace: the functions, the labels of Undo and Redo, the revision with the stale reads, and the stack's state with the notices, each with its own hook; a component takes only what it shows. The view's activation follows its identity and viewpoint, and the outline is told of each scene shown. Guarded by a test that counts the renders of the view editor, the tree's rows, and the property fields while an edit is under way, and by one that a read of the view activates it no more |
 | D4 | The outline draws again when a scene is shown, after the frame, not during a render |
 | D5 | A cache of measured text by font and text |
 | D6 | Timings of the engine's update and of an edit (release, answer, shown) in the browser's performance timeline, used by `measure:drag` |
 
-Acceptance: after a move the nodes of the other objects are the same nodes (a GUI test); the scene and update of the view of 500 objects after a move are measured before and after; the golden images are unchanged.
+Acceptance: after a move the nodes of the other objects are the same nodes (a GUI test); the scene and update of the view of 500 objects after a move are measured before and after; the frozen drawings of the notation are unchanged.
 
 ### 4.6 Phase E: the engine during a drag
 
@@ -267,7 +267,7 @@ Built with issue #74 (E1 to E5, 2026-11-24; its measurement in [measurements/per
 | E4 | A selection of several objects moves in one pass |
 | E5 | The selection's handles move with their object and are not made again |
 
-Acceptance: the work that the pointer moves of S5 cause, wherever it runs, within the budget of decision 3 (proposed: 4 ms at the 95th percentile, against 9.9 ms now on the development server; A4 names the machine that the times hold on). After E1 that work is in the frame's callback and no longer in the handler that S4 times today, so `measure:drag` then takes the scene, the update of the nodes, and style and layout of each frame of the drag from E1's timing; line jumps identical in the golden images.
+Acceptance: the work that the pointer moves of S5 cause, wherever it runs, within the budget of decision 3 (proposed: 4 ms at the 95th percentile, against 9.9 ms now on the development server; A4 names the machine that the times hold on). After E1 that work is in the frame's callback and no longer in the handler that S4 times today, so `measure:drag` then takes the scene, the update of the nodes, and style and layout of each frame of the drag from E1's timing; line jumps identical to those of a full redraw.
 
 ### 4.7 Phase F: the app-api and the transport
 
@@ -345,7 +345,7 @@ Size, in worksets: A and B together small (3 to 4), C small (2 to 3), D medium (
 | A read that waits hides a change by someone else for as long as the user's own edits are under way | the edits of a burst end within their write times; a conflicting change still answers `409` and is read at once |
 | Dropping the edits behind a failed one (decision 10) loses gestures that the user made | an edit fails seldom (a lost connection, a conflict, a refusal); one message names what was not made; sent on, those edits would store places built on a state that never existed |
 | A wrong entry in the table of C1 leaves something stale on the screen | an operation without an entry reads everything; the table starts with the operations of one view; the test over the OpenAPI document; a flow per operation type |
-| A kept scene object (D1) shows a figure that should have changed | the objects are kept by the identity of their inputs, which the query's structural sharing gives; the golden images and equality tests |
+| A kept scene object (D1) shows a figure that should have changed | the objects are kept by the identity of their inputs, which the query's structural sharing gives; equality tests (no image is compared, and the frozen drawings of the notation do not see what the engine keeps) |
 | A connection updated in place (D2) keeps an attribute or a text of its old drawing | an attribute that the new drawing lacks is removed, and a node whose text differs in having one is another shape; engine tests of both |
 | One update per frame (E1) changes the timing that the GUI flows rely on | the last move is handled before the release; the flows run in the same pull request |
 | A role kept for 5 to 10 s (F1) lets a grant that another instance withdrew act for that long | at most 10 s, the user's choice (decision 4); the instance's own grant writes clear it; one instance runs today, and a second one does not run before the instances share that clearing or F1 keeps no role (F1) |

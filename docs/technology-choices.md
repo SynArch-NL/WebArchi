@@ -113,7 +113,7 @@ A generic form layer such as JSON Forms adds little here. Properties panels foll
 | Tool | Use |
 | --- | --- |
 | Vitest | Unit tests, also in browser mode for figure rendering. |
-| Playwright | E2E, traces, visual comparison. |
+| Playwright | E2E, traces, screenshots to look at, and the comparison with Archi's images by hand (`pnpm compare:archi`). |
 | **fast-check** (property-based) | Random models: import → RDF → export must produce the same model. Random command sequences followed by a full undo must produce the original state. This fits a port with round-trip requirements particularly well. |
 | MSW (Mock Service Worker) | The mock/fixture step of the GUI slices, with the same handlers in tests and local development. |
 | **dependency-cruiser** | Enforce layer rules automatically: `web` must not import app-api internals, the app-api must not import database drivers, and `core` must not use DOM or network I/O. |
@@ -122,7 +122,7 @@ A generic form layer such as JSON Forms adds little here. Properties panels foll
 | Testcontainers (optional) | Isolated integration tests on temporary ports in CI. The fixed smoke stack stays for flows. |
 | autocannon (MIT) | API performance budgets. |
 
-Visual comparison with Archi exports: pixel diffs differ because of font rendering. We therefore compare the geometry (bounds from the SVG DOM against the model) exactly, and images with a tolerance. After review, the golden images come from our own renderer.
+Visual comparison with Archi exports: pixel diffs differ because of font rendering. We therefore compare the geometry (bounds from the SVG DOM against the model) exactly, and images with a tolerance. Our own renderer's drawings are not compared as images: since issue #293 they are frozen as SVG markup, reviewed, and compared in `pnpm check` (`docs/testing.md`, "The frozen drawings"), so the only golden images are Archi's, in the comparison by hand.
 
 ## 7. Monorepo and way of working
 

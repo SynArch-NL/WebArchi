@@ -19,6 +19,7 @@ import { loadArchimateFile } from '@webarchi/archimate-io';
 import {
   ACCESS_TYPES,
   ELEMENT_TYPES,
+  RELATIONSHIP_TYPES,
   indexModel,
   isSubtypeOf,
   type ModelIndex,
@@ -223,6 +224,8 @@ const OBJECT_CONCEPTS: ReadonlyMap<string, SceneConcept> = new Map([
   ['actor', { type: 'BusinessActor', name: 'Customer' }],
   ['process', { type: 'BusinessProcess', name: 'Handle claim' }],
   ['serves', { type: 'ServingRelationship', name: '' }],
+  // One relationship of every type, for the legend that lists them all.
+  ...RELATIONSHIP_TYPES.map((type): [string, SceneConcept] => [type, { type, name: '' }]),
 ]);
 
 function objectDocument(node: ViewNode, others: readonly ViewNode[] = []): SvgElement {
@@ -275,6 +278,28 @@ function objectDocuments(): [string, SvgElement][] {
       bounds: { x: 300, y: 100, width: 120, height: 55 },
     },
   ];
+  /** What the second legend lists: the actor and the process, and one relationship of each type. */
+  const everyRelationship: ViewNode[] = [
+    {
+      eClass: 'DiagramModelArchimateObject',
+      id: 'a',
+      archimateElement: 'actor',
+      bounds: { x: 300, y: 0, width: 120, height: 55 },
+      sourceConnections: RELATIONSHIP_TYPES.map((type) => ({
+        eClass: 'DiagramModelArchimateConnection',
+        id: `c-${type}`,
+        source: 'a',
+        target: 'p',
+        archimateRelationship: type,
+      })),
+    },
+    {
+      eClass: 'DiagramModelArchimateObject',
+      id: 'p',
+      archimateElement: 'process',
+      bounds: { x: 300, y: 100, width: 120, height: 55 },
+    },
+  ];
   return [
     [
       'group',
@@ -313,6 +338,18 @@ function objectDocuments(): [string, SvgElement][] {
           features: [{ name: 'legend', value: '' }],
         },
         listed,
+      ),
+    ],
+    [
+      'legend-relationships',
+      objectDocument(
+        {
+          eClass: 'DiagramModelNote',
+          id: 'legend-relationships',
+          bounds: at(210, 300),
+          features: [{ name: 'legend', value: '' }],
+        },
+        everyRelationship,
       ),
     ],
   ];

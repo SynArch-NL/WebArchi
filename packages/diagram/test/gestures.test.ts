@@ -71,6 +71,13 @@ describe('a resize snapped to the grid', () => {
   it.each(smallest)('leaves the smallest size on a resize by %s', (direction, expected) => {
     expect(gridResize(small, direction, 100)).toEqual(expected);
   });
+
+  // An edge half-way between two grid lines snaps up, as Java's Math.round rounds a half: 102 and
+  // 54 on a grid of 12 go to 108 and 60, 6 and 18 to 12 and 24.
+  it('snaps an edge half-way between two grid lines up', () => {
+    expect(gridResize(at(0, 0, 102, 54), 'se', 12)).toEqual(at(0, 0, 108, 60));
+    expect(gridResize(at(6, 18, 90, 30), 'nw', 12)).toEqual(at(12, 24, 84, 24));
+  });
 });
 
 describe('a drag of a handle', () => {
@@ -112,7 +119,9 @@ const element = (
 ): ViewNode => ({ eClass: 'DiagramModelArchimateObject', id, archimateElement, bounds, ...extra });
 
 // An actor at (100, 100), 300 by 200, holds a role at (150, 150) absolute; a second role lies
-// to the right at (500, 40), 120 by 55, and the actor is assigned to it.
+// to the right at (500, 40), 120 by 55, and the actor is assigned to it. A second actor at
+// (700, 300), whose left and top differ, holds a role at (720, 320) absolute, so that a clamp
+// that mixes up the axes does not pass.
 const scene = buildScene(
   {
     id: 'v',
@@ -130,6 +139,9 @@ const scene = buildScene(
         ],
       }),
       element('r2', 'role', at(500, 40, 120, 55)),
+      element('b', 'actor', at(700, 300, 200, 150), {
+        children: [element('q', 'role', at(20, 20, 100, 50))],
+      }),
     ],
   },
   CONCEPTS,
@@ -153,6 +165,18 @@ describe('a resize kept within the container', () => {
       'r',
       at(350, 250, 200, 200),
       at(350, 250, 200, 200),
+    ],
+    [
+      'left of a container whose left and top differ',
+      'q',
+      at(680, 320, 100, 50),
+      at(700, 320, 80, 50),
+    ],
+    [
+      'above a container whose left and top differ',
+      'q',
+      at(720, 280, 100, 50),
+      at(720, 300, 100, 30),
     ],
     [
       'of an object without a container, as it is',
@@ -190,6 +214,13 @@ describe('a move snapped to the alignment guides', () => {
     ['the centre to a centre, down', 0, 196, 0, 195, [y(220)]],
     ['the bottom to a bottom', 0, 192, 0, 190, [y(240)]],
     ['the bottom to a top', 0, 147, 0, 150, [y(200)]],
+    // A centre snaps to an edge and an edge to a centre, as the code does now: every edge and the
+    // centre of the moved box against every edge and the centre of the other.
+    ['the centre to a left edge', 248, 0, 250, 0, [x(300)]],
+    ['the left edge to a centre', 338, 0, 340, 0, [x(340)]],
+    // The left edge is 5 from the other's left edge and the centre 5 from its centre: of two
+    // equally near, the one found first wins, the other's left edge before its centre.
+    ['of two equally near, the first of the other box', 295, 0, 300, 0, [x(300)]],
     ['both axes at once', 297, 203, 300, 200, [x(300), y(200)]],
     ['an edge at the threshold', 195, 0, 200, 0, [x(300)]],
     ['no edge beyond the threshold, across', 194, 0, 194, 0, []],
@@ -203,6 +234,30 @@ describe('a move snapped to the alignment guides', () => {
   it('snaps to nothing without other objects', () => {
     expect(guideMove(moved, 297, 203, [], 5)).toEqual({ dx: 297, dy: 203, guides: [] });
   });
+
+  // A moved box away from the origin, 100 by 50 at (40, 30), and two other boxes: the snap
+  // counts from where the box starts, on each axis, and looks at every other box.
+  const placed = at(40, 30, 100, 50);
+  const two = [at(300, 200, 80, 40), at(600, 500, 60, 30)];
+  const placedCases: readonly (readonly [
+    string,
+    number,
+    number,
+    number,
+    number,
+    readonly Guide[],
+  ])[] = [
+    ['the left edge to the first box, from its place', 257, 0, 260, 0, [x(300)]],
+    ['the top to the first box, from its place', 0, 173, 0, 170, [y(200)]],
+    ['the left edge to the second box', 558, 0, 560, 0, [x(600)]],
+    ['the top to the second box', 0, 468, 0, 470, [y(500)]],
+  ];
+  it.each(placedCases)(
+    'snaps a box away from the origin: %s',
+    (_name, dx, dy, snappedDx, snappedDy, guides) => {
+      expect(guideMove(placed, dx, dy, two, 5)).toEqual({ dx: snappedDx, dy: snappedDy, guides });
+    },
+  );
 });
 
 describe('what lies under the pointer, at the edges', () => {

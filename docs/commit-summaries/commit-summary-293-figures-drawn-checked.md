@@ -57,7 +57,7 @@ Nothing was ported. Consulted as the functional reference for the review of the 
   - `connectionAt` finds a hidden connection; `objectAt` with the right edge included, and with the top edge left out;
   - two entries of `RESIZE_DIRECTIONS` exchanged; n and w exchanged in `resizedBounds`;
   - the orthogonal anchor right of the top corner, and left of the bottom corner.
-- Mutations that an earlier test noticed too, in one test each, and now in the frozen files as well: one point of the process icon, the arms of the actor's figure, the height of the filled arrowhead, two handle positions exchanged, and three zones of the orthogonal anchor.
+- Mutations that an earlier test noticed too, and now the new tests as well: one point of the process icon, the arms of the actor's figure, the height of the filled arrowhead, two handle positions exchanged, and three zones of the orthogonal anchor. Five of them failed one earlier test each; the anchor below the middle that lands on the top failed 39 earlier tests in five files, and the anchor above the right corner two (corrected by the review fixes, `commit-summary-293-review-fixes.md`: this line said one test each).
 - **`pnpm check`:** see the pull request for the run on the final tree.
 - **Not run:** the smoke suite and the GUI suite, as no runtime code, contract, or fixture of theirs changed; `pnpm compare:archi`. No stack was started, so no HealthyData commit applies.
 

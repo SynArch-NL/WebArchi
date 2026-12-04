@@ -234,9 +234,9 @@ For every change, check whether it affects existing smoke tests, round-trip test
 
 What a view draws is compared in these places, and in no other (`docs/testing.md`):
 
-- **The frozen drawings, in `pnpm check`:** the SVG markup of every figure, icon, and connection end, and of the demo model's views, against the files in `packages/notation/test/fixtures/drawn/`. A change to the drawing fails there. When the change is meant, freeze the drawings again with `node packages/notation/test/drawn/freeze-drawings.ts`, look at every file that changed, and update their index in the same commit; never let a test run write them.
+- **The frozen drawings, in `pnpm check`:** the SVG markup of every figure, icon, and connection end, and of the demo model's views, against the files in `packages/notation/test/fixtures/drawn/`. A change to what they hold fails there; what they do not hold (a figure at another size or with another text alignment, a label beside its connection, the formats, Manhattan routing) passes, and their index lists it (#393). When the change is meant, freeze the drawings again with `node packages/notation/test/drawn/freeze-drawings.ts`, look at every file that changed, and update their index in the same commit; never let a test run write them.
 - **The screenshots of the GUI suite** (`tests/gui/specs/visual.spec.ts`) are evidence to look at; nothing compares them.
-- **The comparison with Archi's images** (`pnpm compare:archi`) runs by hand on the smoke stack, not in CI. Run it after a change to figures, connections, text, or formatting.
+- **The comparison with Archi's images** (`pnpm compare:archi`) runs by hand on the smoke stack, on a machine with Archi's font, not in CI. Run it after a change to figures, connections, text, or formatting; who runs it, and with which tolerance, is open (#388).
 
 ### Layered smoke testing
 

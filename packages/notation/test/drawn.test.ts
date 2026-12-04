@@ -9,7 +9,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { ELEMENT_TYPES } from '@webarchi/core';
+import { ELEMENT_TYPES, RELATIONSHIP_TYPES } from '@webarchi/core';
 
 import { drawScene, iconOf, type SvgElement } from '../src/index.ts';
 import { demoScenes, drawnFixtures, fixtureText, viewDocument } from './drawn/drawings.ts';
@@ -56,9 +56,12 @@ describe('the drawings against their frozen files', () => {
     );
     expect([...drawn.keys()].filter((path) => !rows.has(path))).toEqual([]);
     expect([...rows.keys()].filter((path) => path !== undefined && !drawn.has(path))).toEqual([]);
-    // Every row says what the review of the drawing found: as Archi draws it, or what deviates.
+    // Every row says what the review of the drawing found: as Archi draws it, as the pinned
+    // Archi source draws it, or what deviates, with the issue that holds the work.
     for (const [path, row] of rows) {
-      expect(row, path).toMatch(/\| (as Archi|deviates: \S|no reference: \S)/u);
+      expect(row, path).toMatch(
+        /\| (as Archi|as the pinned source: \S|deviates \(#\d+\): \S|no reference: \S)/u,
+      );
     }
   });
 });
@@ -81,6 +84,14 @@ describe('what the frozen files hold', () => {
         );
       }
     }
+  });
+
+  it('holds the icon of every relationship as a legend draws it', () => {
+    const text = drawn.get('objects/legend-relationships.svg') ?? '';
+    expect(RELATIONSHIP_TYPES).toHaveLength(11);
+    // An icon for each of the eleven relationships and the two elements, each with its label.
+    expect(text.match(/<g transform="translate\(/gu)).toHaveLength(13);
+    expect(text.match(/ relation<\/text>/gu)).toHaveLength(11);
   });
 
   it('holds every view of the demo model', () => {
