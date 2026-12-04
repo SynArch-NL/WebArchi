@@ -21,6 +21,7 @@ import { STREAM_HEADER, withChangeOrigin } from './models/changes.ts';
 import type { ModelImporter } from './models/import.ts';
 import type { ModelEditor } from './models/operations.ts';
 import type { ModelReader } from './models/reader.ts';
+import { loggerOptions, type LogStream } from './request-log.ts';
 import type { TemplateService } from './models/templates.ts';
 import { registerAccessRoutes } from './routes/access.ts';
 import { registerHealthRoute } from './routes/health.ts';
@@ -44,6 +45,8 @@ import { registerUserRoutes, type UserRouteDependencies } from './routes/users.t
 export interface AppDependencies {
   readonly config: Pick<AppConfig, 'logLevel' | 'revision' | 'importMaxBytes'> &
     Partial<Pick<AppConfig, 'corsOrigins' | 'trustProxy'>>;
+  /** Where the log's lines go; the process's standard output without it. A test reads them. */
+  readonly logStream?: LogStream;
   readonly healthyData: HealthyDataClient;
   readonly metamodel: MetamodelService;
   readonly models: ModelImporter;
@@ -90,7 +93,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   // (`WEBARCHI_APP_API_TRUST_PROXY`, ADR-0016); without it, a request's address is its socket's.
   const trustProxy = deps.config.trustProxy ?? [];
   const app = Fastify({
-    logger: { level: deps.config.logLevel },
+    logger: loggerOptions(deps.config.logLevel, deps.logStream),
     ...(trustProxy.length > 0 ? { trustProxy: [...trustProxy] } : {}),
   }).withTypeProvider<TypeBoxTypeProvider>();
 
