@@ -3,7 +3,7 @@
 
 .back {
   align-self: center;
-  color: var(--color-link, #1d4ed8);
+  color: var(--color-accent);
 }
 
 .check {

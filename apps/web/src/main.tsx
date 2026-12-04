@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 
 import { FRESH_FOR_MS } from './api/queries.ts';
 import { App } from './App.tsx';
+import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { startI18n } from './i18n/index.ts';
 import { SessionGate } from './session/SessionGate.tsx';
 import './styles.css';
@@ -21,10 +22,14 @@ const queryClient = new QueryClient({
 
 createRoot(container).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <SessionGate>
-        <App />
-      </SessionGate>
-    </QueryClientProvider>
+    {/* Around the whole page, for the gate and the login; the screens of a session have their
+        own, within the gate (ErrorBoundary.tsx). */}
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <SessionGate>
+          <App />
+        </SessionGate>
+      </QueryClientProvider>
+    </ErrorBoundary>
   </StrictMode>,
 );

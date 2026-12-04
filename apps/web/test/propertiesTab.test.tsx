@@ -21,7 +21,7 @@ import {
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
 afterEach(() => {
@@ -88,7 +88,7 @@ function Choose({ selection }: { selection: readonly Selected[] }) {
 
 function renderTab(chosen: readonly Selected[]) {
   renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+    <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
       <UndoRedo />
       <Choose selection={chosen} />
       <PropertiesTab />
@@ -573,7 +573,7 @@ describe('the Properties tab of a diagram component (iteration 15)', { timeout: 
       component: { viewId: '4056', id },
     });
     renderWithProviders(
-      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
         <Choose
           selection={[
             component('4096', 'DiagramModelGroup'),
@@ -591,7 +591,7 @@ describe('the Properties tab of a diagram component (iteration 15)', { timeout: 
     // A group and a figure of a concept, whose properties are the concept's: the tab would edit
     // the figure, which the app-api refuses, so it does not show.
     renderWithProviders(
-      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
         <Choose
           selection={[
             component('4096', 'DiagramModelGroup'),

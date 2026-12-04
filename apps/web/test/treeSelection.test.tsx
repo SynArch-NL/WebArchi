@@ -18,7 +18,7 @@ import {
   type Selected,
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
-import { renderWithProviders, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 useLayoutHeight(2000);
@@ -36,7 +36,12 @@ function renderTree() {
   const openView = vi.fn<(view: OpenView) => void>();
   const showPanel = vi.fn();
   renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID} openView={openView} showPanel={showPanel}>
+    <WorkbenchProvider
+      access={OWNER}
+      modelId={fixtures.MODEL_ID}
+      openView={openView}
+      showPanel={showPanel}
+    >
       <ModelTree />
       <SelectionProbe />
     </WorkbenchProvider>,
@@ -285,7 +290,7 @@ describe('opening many views at once', () => {
   it('asks first, as Archi does from 100 views on, and opens them only on Yes', () => {
     const openView = vi.fn();
     renderWithProviders(
-      <WorkbenchProvider modelId={fixtures.MODEL_ID} openView={openView}>
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID} openView={openView}>
         <Opener views={views} />
       </WorkbenchProvider>,
     );
@@ -337,7 +342,7 @@ describe('the properties of several objects', () => {
 
   function renderPanel(chosen: readonly Selected[]) {
     renderWithProviders(
-      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
         <Choose selection={chosen} />
         <PropertiesPanel />
       </WorkbenchProvider>,

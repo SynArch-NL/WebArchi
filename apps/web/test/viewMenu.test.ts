@@ -9,9 +9,11 @@ import { startI18n } from '../src/i18n/index.ts';
 import { isReadAction, viewMenu, type ViewMenuState } from '../src/workbench/views/viewMenu.ts';
 
 const t = startI18n().t;
+/** The menu of a user who may change the model; the menu takes no standing by default (#328). */
+const MAY_EDIT = { canEdit: true };
 
 const labels = (state: ViewMenuState) =>
-  viewMenu(state, t).map((entry) => (entry.kind === 'separator' ? '-' : entry.label));
+  viewMenu(state, t, MAY_EDIT).map((entry) => (entry.kind === 'separator' ? '-' : entry.label));
 
 const state = (selected: ViewMenuState['selected']): ViewMenuState => ({
   selected,
@@ -71,7 +73,7 @@ describe('Invert Connection Direction in the view menu (InvertConnectionAction)'
 
 describe('Connection Router in the view menu (ConnectionRouterAction)', () => {
   const routerMenu = (menuState: ViewMenuState) => {
-    const entries = viewMenu(menuState, t);
+    const entries = viewMenu(menuState, t, MAY_EDIT);
     const at = entries.findIndex(
       (entry) => entry.kind === 'submenu' && entry.id === 'connectionRouter',
     );
@@ -122,6 +124,7 @@ describe('Position ▸ Reset Image Aspect Ratio (ResetAspectRatioAction)', () =>
         ...(aspectRatio === undefined ? {} : { aspectRatio }),
       },
       t,
+      MAY_EDIT,
     ).find((each) => each.kind === 'submenu' && each.id === 'position');
     if (entry?.kind !== 'submenu') {
       throw new Error('No Position menu');
@@ -149,13 +152,13 @@ describe('the clipboard group of the view menu (Cut, Copy, Paste, Paste Special)
   ];
   const enabled = (menuState: ViewMenuState) =>
     Object.fromEntries(
-      viewMenu(menuState, t).flatMap((entry) =>
+      viewMenu(menuState, t, MAY_EDIT).flatMap((entry) =>
         entry.kind === 'action' ? [[entry.id, entry.disabled !== true] as const] : [],
       ),
     );
 
   it('follows Undo and Redo in Archi order, with their keys', () => {
-    const entries = viewMenu({ ...state(object), copy: true, paste: true }, t);
+    const entries = viewMenu({ ...state(object), copy: true, paste: true }, t, MAY_EDIT);
     const actions = entries.flatMap((entry) => (entry.kind === 'action' ? [entry] : []));
     const start = actions.findIndex((entry) => entry.id === 'cut');
     expect(actions.slice(start, start + 5).map((entry) => [entry.label, entry.keys])).toEqual([
@@ -189,7 +192,7 @@ describe('the clipboard group of the view menu (Cut, Copy, Paste, Paste Special)
 describe('the select actions in the view menu', () => {
   const enabled = (menuState: ViewMenuState) =>
     Object.fromEntries(
-      viewMenu(menuState, t).flatMap((entry) =>
+      viewMenu(menuState, t, MAY_EDIT).flatMap((entry) =>
         entry.kind === 'action' ? [[entry.id, entry.disabled !== true] as const] : [],
       ),
     );
@@ -223,7 +226,7 @@ describe("a reader's view menu (ADR-0016)", () => {
             ? entry.entries.flatMap((sub) => (sub.kind === 'separator' ? [] : [sub.id]))
             : [entry.id],
       );
-    const everyone = ids(viewMenu(selection, t));
+    const everyone = ids(viewMenu(selection, t, MAY_EDIT));
     const reader = ids(viewMenu(selection, t, { canEdit: false }));
     expect(reader).toEqual(everyone.filter((id) => isReadAction(id)));
     expect(reader.length).toBeGreaterThan(0);

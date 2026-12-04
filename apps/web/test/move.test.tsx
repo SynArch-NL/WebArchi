@@ -18,7 +18,7 @@ import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 const node = (id: string, kind: TreeNode['kind'], folderType?: string): TreeItem => ({
@@ -138,7 +138,7 @@ describe('Cut and Paste in the model tree', { timeout: 20_000 }, () => {
   it('moves the cut objects into the selected folder, as one edit', async () => {
     const { sent, versionReads } = movingRoutes();
     renderWithProviders(
-      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
         <UndoRedo />
         <ModelTree />
       </WorkbenchProvider>,
@@ -216,7 +216,7 @@ describe('Cut and Paste in the model tree', { timeout: 20_000 }, () => {
       }),
     );
     renderWithProviders(
-      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
         <UndoRedo />
         <ModelTree />
       </WorkbenchProvider>,
@@ -249,7 +249,7 @@ describe('Cut and Paste in the model tree', { timeout: 20_000 }, () => {
   it('offers no Paste outside the top-level folder, nor Cut for a top-level folder', async () => {
     movingRoutes();
     renderWithProviders(
-      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
         <ModelTree />
       </WorkbenchProvider>,
     );

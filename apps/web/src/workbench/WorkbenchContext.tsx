@@ -82,7 +82,7 @@ export interface Workbench {
   /**
    * Whether the user may change the model: an editor or an owner (the plan's section 2.2). The
    * palette, the edits of the menus and the keys, direct editing, and the Properties panel's edits
-   * follow it; the command stack takes no edit without it. Everything until the access is read.
+   * follow it; the command stack takes no edit without it. Nothing until the access is read (#328).
    */
   readonly canEdit: boolean;
   /** Whether the user owns the model: Save As Template... (decision 5.16). */
@@ -139,8 +139,8 @@ export function WorkbenchProvider({
   children,
 }: {
   modelId: string;
-  /** The user's standing on the model; without it (a test of a panel) everything is allowed. */
-  access?: ModelAccess;
+  /** The user's standing on the model; `undefined` until it is read, and nothing is allowed then. */
+  access: ModelAccess | undefined;
   /** The active view to start with, for tests. */
   activeView?: ActiveView;
   /** How the workbench opens a view; without an editor area, nothing opens. */

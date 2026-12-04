@@ -22,7 +22,7 @@ import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 useLayoutHeight(2000);
@@ -84,7 +84,7 @@ function Harness() {
 
 function renderHarness(children: React.ReactNode = null) {
   return renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+    <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
       <Harness />
       {children}
     </WorkbenchProvider>,

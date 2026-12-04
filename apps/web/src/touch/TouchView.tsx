@@ -1484,7 +1484,11 @@ export function TouchView({
           <button
             type="button"
             className={cls('validatorCount', sheetBeside ? 'validatorBeside' : undefined)}
-            aria-label={t('touch.validator.count', { count: validatorCount.count })}
+            aria-label={
+              validatorCount.count === 1
+                ? t('touch.validator.countOne')
+                : t('touch.validator.count', { count: validatorCount.count })
+            }
             onClick={onValidator}
           >
             <ClassIcon

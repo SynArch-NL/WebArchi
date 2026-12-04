@@ -32,18 +32,17 @@ export interface MenuItemState {
 export function treeMenu(
   selection: readonly MenuItemState[],
   t: TFunction,
-  place?: NewIn,
+  place: NewIn | undefined,
   options: {
     readonly canPaste?: boolean;
-    readonly canEdit?: boolean;
-    readonly isOwner?: boolean;
-  } = {},
+    readonly canEdit: boolean;
+    readonly isOwner: boolean;
+  },
 ): MenuEntry[] {
   const groups: MenuEntry[][] = [];
   const items = selection.map((state) => state.item);
   // A reader gets the reads of the model only, an owner also Save As Template... (ADR-0016).
-  const canEdit = options.canEdit !== false;
-  const isOwner = options.isOwner !== false;
+  const { canEdit, isOwner } = options;
   // New ▸ is left out when it has nothing, such as for the model (NewMenuContributionItem).
   if (place !== undefined && canEdit) {
     groups.push([

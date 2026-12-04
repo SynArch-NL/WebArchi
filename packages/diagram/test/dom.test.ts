@@ -14,6 +14,7 @@ import {
 } from '@webarchi/notation';
 
 import {
+  connectHandlePosition,
   containerAt,
   DEFAULT_GRID,
   labelBox,
@@ -21,6 +22,7 @@ import {
   NUDGE_REST_MS,
   mountDiagram,
   reparentObjects,
+  type ConnectHandleGesture,
   type ConnectionDrawn,
   type Creation,
   type Diagram,
@@ -436,6 +438,10 @@ describe('the DOM of the own engine', () => {
     diagram.setMode('connect');
     fire(diagram.svg, 'pointerdown', 560, 320);
     fire(diagram.svg, 'pointerup', 560, 320);
+    // The capture that the browser reports as lost after the release ends nothing (#328).
+    diagram.svg.dispatchEvent(
+      new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }),
+    );
     fire(diagram.svg, 'pointermove', 560, 60);
     expect(
       feedback?.querySelector('[data-connect-target]')?.getAttribute('data-connect-target'),
@@ -956,6 +962,248 @@ describe('the own engine, read-only with the selection tool (#300)', () => {
     expect(diagram.selection().ids).toEqual([]);
     expect(changes).toEqual([]);
   });
+
+  it('takes the space bar as released once the focus leaves the diagram (#328)', () => {
+    // Each way the release of the key can go elsewhere: the focus moves out of the diagram, the
+    // window loses it, or the tab is hidden.
+    const leaves: ((host: HTMLElement) => void)[] = [
+      (host) => host.dispatchEvent(new FocusEvent('focusout', { bubbles: true })),
+      () => window.dispatchEvent(new Event('blur')),
+      () => {
+        const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        state.mockRestore();
+      },
+    ];
+    for (const leave of leaves) {
+      const { diagram, host } = mountWith(false);
+      withoutSvgPoints(diagram);
+      Object.defineProperty(diagram.svg, 'clientLeft', { value: 0 });
+      Object.defineProperty(diagram.svg, 'clientTop', { value: 0 });
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      expect(diagram.svg.style.cursor).toBe('grab');
+      leave(host);
+      expect(diagram.svg.style.cursor).toBe('');
+      // The drag on the background is the marquee's again, and the view stays.
+      expect(mouseDrag(diagram.svg, 0, [700, 500], [650, 460])).toEqual({ marquee: true });
+      expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
+      // A press selects again.
+      press(diagram.svg, 200, 150);
+      expect(diagram.selection().ids).toEqual(['a']);
+      diagram.destroy();
+      mounted = undefined;
+    }
+  });
+
+  it('keeps the space bar held while the focus moves within the diagram', () => {
+    const { diagram, host } = mountWith(false);
+    const inside = document.createElement('textarea');
+    host.append(inside);
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    host.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: inside }));
+    expect(diagram.svg.style.cursor).toBe('grab');
+    // A tab that shows again is no release either.
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(diagram.svg.style.cursor).toBe('grab');
+  });
+
+  it('listens to the window, the document, and its host no longer once it is destroyed', () => {
+    const { diagram, host } = mountWith(false);
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    diagram.destroy();
+    mounted = undefined;
+    // The cursor shows what a listener that was left would do: take the space bar as released.
+    window.dispatchEvent(new Event('blur'));
+    expect(diagram.svg.style.cursor).toBe('grab');
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    state.mockRestore();
+    expect(diagram.svg.style.cursor).toBe('grab');
+    host.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(diagram.svg.style.cursor).toBe('grab');
+  });
+
+  it("ends a mouse's drag without its result when its capture is lost (#328)", () => {
+    const { diagram, changes, gestures } = mountWith(false);
+    const objects = diagram.svg.firstElementChild?.children[0];
+    const lose = () =>
+      diagram.svg.dispatchEvent(
+        new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }),
+      );
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(60 40)');
+    lose();
+    expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(0 0)');
+    expect(gestures).toEqual([true, false]);
+    // The pointer moves on without a button: nothing follows it.
+    fire(diagram.svg, 'pointermove', 320, 230);
+    diagram.flush();
+    expect(diagram.scene()).toBe(scene);
+    expect(changes).toEqual([]);
+    // After a release the browser reports the capture as lost too: the drag keeps its result.
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    fire(diagram.svg, 'pointerup', 260, 190);
+    lose();
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.objects[0]?.bounds).toEqual(at(60, 40, 300, 200));
+  });
+
+  interface Point {
+    readonly x: number;
+    readonly y: number;
+  }
+  const at2 = (x: number, y: number): Point => ({ x, y });
+  // Every gesture that a held button of a mouse or pen carries, each with the release that would
+  // give its result: lost capture ends it, and the moves and the release after it do nothing.
+  const lostGestures: {
+    readonly name: string;
+    readonly pointerType: 'mouse' | 'pen';
+    /** Prepares the diagram and answers the press, the move, and where the release would be. */
+    readonly begin: (diagram: Diagram) => readonly [Point, Point, Point];
+  }[] = [
+    {
+      name: 'a move of an object',
+      pointerType: 'mouse',
+      begin: () => [at2(200, 150), at2(260, 190), at2(280, 200)],
+    },
+    {
+      name: 'a resize by a handle',
+      pointerType: 'mouse',
+      begin: (diagram) => {
+        diagram.select(['a']);
+        return [at2(300, 200), at2(340, 230), at2(350, 240)];
+      },
+    },
+    {
+      name: 'a bendpoint',
+      pointerType: 'mouse',
+      begin: (diagram) => {
+        diagram.select(['c2']);
+        return [middle, at2(middle.x + 80, middle.y), at2(middle.x + 90, middle.y)];
+      },
+    },
+    {
+      name: 'a move of an end of a connection',
+      pointerType: 'mouse',
+      begin: (diagram) => {
+        diagram.select(['c2']);
+        // To the actor's role (20 + 60, 40 + 27).
+        return [end, at2(80, 60), at2(80, 67)];
+      },
+    },
+    {
+      name: 'a marquee',
+      pointerType: 'mouse',
+      begin: () => [at2(700, 500), at2(480, 280), at2(480, 20)],
+    },
+    {
+      name: 'a creation by a drag',
+      pointerType: 'mouse',
+      begin: (diagram) => {
+        diagram.setMode('create');
+        return [at2(700, 400), at2(760, 450), at2(780, 480)];
+      },
+    },
+    {
+      name: 'a connection drawn by a drag',
+      pointerType: 'mouse',
+      begin: (diagram) => {
+        diagram.setMode('connect');
+        return [at2(560, 320), at2(560, 200), at2(560, 60)];
+      },
+    },
+    {
+      name: "a pen's move of the view",
+      pointerType: 'pen',
+      begin: () => [at2(700, 500), at2(650, 470), at2(600, 440)],
+    },
+    ...(['mouse', 'pen'] as const).map((pointerType) => ({
+      name: `a drag from the connect handle by a ${pointerType}`,
+      pointerType,
+      begin: (diagram: Diagram) => {
+        diagram.select(['s']);
+        const plus = connectHandlePosition(scene, 's', 1);
+        if (plus === undefined) {
+          throw new Error('No connect handle');
+        }
+        return [plus, at2(560, 200), at2(560, 60)] as const;
+      },
+    })),
+  ];
+  it.each(lostGestures)(
+    'ends $name without its result when the capture is lost (#328)',
+    ({ pointerType, begin }) => {
+      const send = (diagram: Diagram, type: string, point: Point) =>
+        diagram.svg.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1,
+            pointerType,
+            button: 0,
+            clientX: point.x,
+            clientY: point.y,
+          }),
+        );
+      /** What the gesture gives: with `lost`, the capture goes after the first move. */
+      const outcome = (lost: boolean) => {
+        const reader = mountWith(false);
+        const { diagram } = reader;
+        const handles: ConnectHandleGesture[] = [];
+        diagram.setTouch({ panOnDrag: true, onConnectHandle: (gesture) => handles.push(gesture) });
+        const [press, move, release] = begin(diagram);
+        send(diagram, 'pointerdown', press);
+        // A press selects what it is on; what counts is the selection after it.
+        const selected = diagram.selection().ids;
+        send(diagram, 'pointermove', move);
+        let view = diagram.viewport();
+        if (lost) {
+          diagram.svg.dispatchEvent(
+            new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1, pointerType }),
+          );
+          view = diagram.viewport();
+        }
+        send(diagram, 'pointermove', release);
+        send(diagram, 'pointerup', release);
+        diagram.flush();
+        const feedback = diagram.svg.firstElementChild?.children[2];
+        const result = {
+          changes: reader.changes.length,
+          creations: reader.creations.length,
+          connected: reader.connected.filter((each) => each !== undefined).length,
+          reconnected: reader.reconnected.length,
+          handles: handles.length,
+          selected: diagram.selection().ids.join() !== selected.join(),
+          moved: JSON.stringify(diagram.viewport()) !== JSON.stringify(view),
+        };
+        const rest = {
+          sceneKept: diagram.scene() === scene,
+          feedback: feedback?.children.length,
+          underWay: reader.gestures.at(-1) ?? false,
+        };
+        diagram.destroy();
+        mounted = undefined;
+        return { result, rest };
+      };
+      const nothing = {
+        changes: 0,
+        creations: 0,
+        connected: 0,
+        reconnected: 0,
+        handles: 0,
+        selected: false,
+        moved: false,
+      };
+      // The gesture has a result when it is released, so the case below proves something.
+      expect(outcome(false).result).not.toEqual(nothing);
+      expect(outcome(true)).toEqual({
+        result: nothing,
+        rest: { sceneKept: true, feedback: 0, underWay: false },
+      });
+    },
+  );
 
   it('turns read-only while a drag is under way, which ends without its result', () => {
     const { diagram, changes, gestures } = mountWith(false);

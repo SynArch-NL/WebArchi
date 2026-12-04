@@ -63,7 +63,7 @@
 }
 
 .canvas:focus-visible {
-  outline: 2px solid var(--color-focus, #3399ff);
+  outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
 

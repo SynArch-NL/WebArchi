@@ -478,7 +478,7 @@ function Group({
 }) {
   const [open, setOpen] = useState(initially);
   return (
-    <section className={cls('filterGroup')}>
+    <section>
       <button
         type="button"
         className={cls('row', 'groupRow')}

@@ -5,7 +5,7 @@
 // a view whose engine is read-only (#300): no drag moves, resizes, or adds anything on the screen,
 // the selection tool stays, the engine follows a role that changes while the view is open, and
 // the Format Painter in hand at such a change takes no press of a reader;
-// Save As Template... for an owner only; and the way back to the library when the model can no
+// Save As Template... for an owner only; no edit until the access is read (#328); and the way back to the library when the model can no
 // longer be read.
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -14,8 +14,12 @@ import { TREE_DRAG_FORMAT } from '@webarchi/editing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
+import { useEditingActions } from '../src/editing/EditingContext.tsx';
+import { Notices } from '../src/editing/EditingControls.tsx';
+import { canEditWith, isOwnerWith } from '../src/model/access.ts';
 import { takeLostAccess } from '../src/model/lostAccess.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
+import { useWorkbench, WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
@@ -418,6 +422,55 @@ describe("a reader's workbench", () => {
     fireEvent.contextMenu(row('Layered View'), { clientX: 20, clientY: 20 });
     expect(menuItems()).toContain('Save As Template...');
   }, 30_000);
+
+  it('allows nothing until the access is read, and then what the role allows (#328)', async () => {
+    expect([canEditWith(undefined), isOwnerWith(undefined)]).toEqual([false, false]);
+    // A user of a level that sees the model without a grant on it has no role.
+    const none = { role: null, manage: true };
+    expect([canEditWith(none), isOwnerWith(none)]).toEqual([false, false]);
+    expect(
+      (['reader', 'editor', 'owner'] as const).map((role) => {
+        const access = { role, manage: false };
+        return [canEditWith(access), isOwnerWith(access)];
+      }),
+    ).toEqual([
+      [false, false],
+      [true, false],
+      [true, true],
+    ]);
+
+    // The workbench of a model whose access is not read yet: nothing may be changed, and an edit
+    // is not sent but answered with the reason.
+    const sent = refusedOperations();
+    const Probe = () => {
+      const workbench = useWorkbench();
+      const editing = useEditingActions();
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            void editing.run('Rename', {
+              type: 'rename',
+              target: { kind: 'concept', id: '1337' },
+              name: 'x',
+              expected: 'v',
+            });
+          }}
+        >
+          {`edit: ${String(workbench.canEdit)}, owner: ${String(workbench.isOwner)}`}
+        </button>
+      );
+    };
+    renderWithProviders(
+      <WorkbenchProvider modelId={fixtures.MODEL_ID} access={undefined}>
+        <Probe />
+        <Notices />
+      </WorkbenchProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'edit: false, owner: false' }));
+    expect((await screen.findByText(READ_ONLY)).textContent).toBe(READ_ONLY);
+    expect(sent).toEqual([]);
+  });
 
   it('goes back to the library with a message when the model can no longer be read', async () => {
     window.location.hash = `#/models/${fixtures.MODEL_ID}`;

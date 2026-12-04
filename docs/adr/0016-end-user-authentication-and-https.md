@@ -49,7 +49,7 @@ The user asked on 2026-10-29 for authentication with a username and a password f
 
 ## Consequences
 
-- The app-api gains authentication, sessions, and authorisation as responsibilities (development agreements §2); the web shows and hides from the app-api's `access` answers and never decides; HealthyData changes nothing.
+- The app-api gains authentication, sessions, and authorisation as responsibilities (development agreements §2); the web shows and hides from the app-api's `access` answers and never decides; until the answer on a model is read, the web offers no edit of it (#328); HealthyData changes nothing.
 - Finding D1 closes with the second rollout: the local network needs an account and carries TLS from the first.
 - The provenance names people: `mdl:lastChangedBy` is a user IRI, and a tombstone keeps the names readable after a user is deleted.
 - Every host-side script and the GUI tests sign in with the bearer form; the smoke stack's session key and admin password join the documented non-secrets, and the app-api refuses them outside a loopback listener.

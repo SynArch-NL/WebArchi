@@ -22,7 +22,7 @@ import {
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { validation } from './fixtures/validation.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
 afterEach(() => {
@@ -61,7 +61,12 @@ function renderPanel() {
   const openView = vi.fn<(view: OpenView) => void>();
   const showPanel = vi.fn<(panel: ShownPanel) => void>();
   const rendered = renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID} openView={openView} showPanel={showPanel}>
+    <WorkbenchProvider
+      access={OWNER}
+      modelId={fixtures.MODEL_ID}
+      openView={openView}
+      showPanel={showPanel}
+    >
       <ValidatorPanel />
       <HintsPanel />
       <Revealed />

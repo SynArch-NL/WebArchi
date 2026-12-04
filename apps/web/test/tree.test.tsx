@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import { useWorkbench, WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 useLayoutHeight(2000);
@@ -43,7 +43,7 @@ function SelectElsewhere() {
 
 function renderTree() {
   return renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+    <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
       <ModelTree />
       <SelectionProbe />
       <SelectElsewhere />

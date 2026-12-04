@@ -10,6 +10,7 @@ import type { SessionUser } from '@webarchi/app-api-client';
 import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ErrorBoundary } from '../ErrorBoundary.tsx';
 import { ChangePasswordDialog } from './ChangePasswordDialog.tsx';
 import { LoginScreen } from './LoginScreen.tsx';
 import { attachSessionGuard, sessionOptions } from './session.ts';
@@ -69,7 +70,9 @@ export function SessionGate({ children }: { readonly children: ReactNode }) {
           onClose={() => undefined}
         />
       ) : (
-        children
+        // Within what is built anew per user: a screen that failed is that user's, and goes with
+        // the session's end or the change of user, as the screens do (#328).
+        <ErrorBoundary>{children}</ErrorBoundary>
       )}
     </SessionContext.Provider>
   );

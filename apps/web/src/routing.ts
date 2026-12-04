@@ -20,10 +20,25 @@ export function routeOf(hash: string): Route {
   if (match?.[1] === undefined) {
     return { screen: 'library' };
   }
-  const modelId = decodeURIComponent(match[1]);
-  return match[2] === undefined
+  const modelId = decoded(match[1]);
+  const viewId = match[2] === undefined ? undefined : decoded(match[2]);
+  // A link with a broken escape, such as `#/models/%`, names no model or view: it shows the
+  // library, as every other hash that is no route does (#328).
+  if (modelId === undefined || (match[2] !== undefined && viewId === undefined)) {
+    return { screen: 'library' };
+  }
+  return viewId === undefined
     ? { screen: 'workbench', modelId }
-    : { screen: 'workbench', modelId, viewId: decodeURIComponent(match[2]) };
+    : { screen: 'workbench', modelId, viewId };
+}
+
+/** A part of a hash as it was written, or nothing for one whose escapes are no text. */
+function decoded(part: string): string | undefined {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return undefined;
+  }
 }
 
 export function hrefOf(route: Route): string {
