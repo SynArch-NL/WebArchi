@@ -4,9 +4,10 @@ name: CI
 # latest HealthyData main, and by hand; not on pushes, also not on a push to a pull request branch
 # (docs/testing.md, "CI"). A pull request goes back to draft before a push and is marked ready after
 # its last commit, so every head that can merge gets one run; a push to a ready pull request gets
-# none, and its required check stays missing until it is marked ready again. The daily run and a run
-# by hand check `main` as it is merged, with the checks job, and audit the dependencies; a pull
-# request has no audit, so that an advisory published overnight does not stop an unrelated change.
+# none, and its required check stays missing until it is marked ready again. The daily run
+# checks `main` as it is merged, with the checks job, and audits the dependencies; a run by hand runs
+# the same jobs on the branch it is started on. A pull request has no audit, so that an advisory
+# published overnight does not stop an unrelated change.
 # Every action is pinned by the commit of the release named behind it
 # (scripts/lib/ci-workflow.test.mjs).
 on:
@@ -147,11 +148,13 @@ jobs:
   integration-smoke:
     name: Docker smoke suite against HealthyData main
     needs: [changes, checks]
-    # After green checks, on a pull request that is ready for review and in the daily run; a draft
-    # pull request runs neither.
+    # After green checks, on a pull request that is ready for review and on a run by hand; a draft
+    # pull request runs neither. The daily run runs it whatever the checks concluded: it is what
+    # shows that the newest HealthyData main still works with WebArchi, and a failed check of that
+    # day must not hide the answer (CI result is red when either fails).
     if: >-
       always() &&
-      needs.checks.result == 'success' &&
+      (github.event_name == 'schedule' || needs.checks.result == 'success') &&
       github.event.pull_request.draft != true
     # The same runner; it uses the smoke stack of a local run (docs/testing.md, "CI").
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_RUNS_ON || fromJSON('["self-hosted","Linux","X64"]') }}

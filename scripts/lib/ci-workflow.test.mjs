@@ -3,9 +3,26 @@
 // matter; GitHub counts a job skipped by its `if:` as passed, so it must fail on anything but green.
 // The repository's lock of the jobs: in place, and taken by scripts/stack-lock.sh (its own tests).
 // And what guards the workflow's own skip rules (#320): the script that decides that a pull request
-// is documentation only, run against a temporary repository; every `if:`, every step, and every
-// `|| true` of the workflow, listed here, so that a job or a step cannot be skipped, removed, or
-// allowed to fail without a change of this file; and the actions, pinned by commit.
+// is documentation only, run against a temporary repository; every `if:`, every step, every
+// `with:`, every `env:`, and every `|| true` of the project's steps, listed here, with the keys that
+// the workflow, a job, and a step may have, so that a job or a step cannot be skipped, removed,
+// pointed elsewhere, or allowed to fail without a change of this file; and the actions, pinned by
+// commit.
+//
+// What this file deliberately does not hold, because it belongs to where the workflow runs and not
+// to the project, and must be changeable without an edit here:
+// - the two steps of the lock, beyond what the project needs of them (one wait step per job, taken
+//   through scripts/stack-lock.sh, never allowed to fail, before the load of the job; one release
+//   step, after the stack is down): their wording, their conditions, and their keys are left out of
+//   every list below by their two names;
+// - `runs-on`, `permissions`, `concurrency`, and an `env` of the workflow or of a job: held out of
+//   the lists of keys by name, and not read;
+// - the steps that set up Node and pnpm: which they are, how many, and in which order; only that
+//   the checkout is first and the installation precedes the commands;
+// - the secrets: the `env` of the step that validates them, the `with` of the step that makes the
+//   token, and the `token` of the checkout of HealthyData.
+// A line of those kinds can therefore weaken a run without a failing test here; it is reviewed as
+// a change of the workflow itself.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -20,9 +37,9 @@ import { REPO_ROOT } from './healthydata.mjs';
 /**
  * @typedef {{ name?: string, id?: string, if?: string, run?: string, uses?: string,
  *   with?: Record<string, unknown>, env?: Record<string, string> }} Step
- * @typedef {{ name: string, if?: string, needs?: string | string[], 'runs-on': string,
+ * @typedef {{ name: string, if?: string, needs?: string | string[],
  *   outputs?: Record<string, string>, steps: Step[] }} Job
- * @typedef {{ on: Record<string, { types?: string[] } | null | unknown[]>,
+ * @typedef {{ name: string, on: Record<string, { types?: string[] } | null | unknown[]>,
  *   jobs: Record<string, Job> }} Workflow
  */
 
@@ -50,6 +67,43 @@ function jobOf(name) {
  */
 function stepKey(step) {
   return step.name ?? step.run ?? String(step.uses).split('@')[0] ?? '';
+}
+
+/** The two steps of the lock, which the lists below leave out (see the header). */
+const WAIT = "Wait for the repository's lock";
+const RELEASE = "Release the repository's lock";
+/** The actions that set up Node and pnpm, whose steps the lists below leave out too. */
+const SETUP_ACTIONS = ['actions/setup-node', 'pnpm/action-setup'];
+
+/** @param {Step} step */
+function isLockStep(step) {
+  return step.name === WAIT || step.name === RELEASE;
+}
+
+/** @param {Step} step */
+function isSetupStep(step) {
+  return step.uses !== undefined && SETUP_ACTIONS.includes(stepKey(step));
+}
+
+/**
+ * The project's steps of a job: every step but the two of the lock.
+ * @param {string} name
+ * @returns {Step[]}
+ */
+function projectSteps(name) {
+  return jobOf(name).steps.filter((step) => !isLockStep(step));
+}
+
+/**
+ * Every project step of the workflow, with what it is called in a list: `<job>: <step>`.
+ * @returns {[string, Step][]}
+ */
+function everyProjectStep() {
+  return Object.keys(workflow.jobs).flatMap((name) =>
+    projectSteps(name).map(
+      (step) => /** @type {[string, Step]} */ ([`${name}: ${stepKey(step)}`, step]),
+    ),
+  );
 }
 
 const job = jobOf('ci-result');
@@ -99,8 +153,6 @@ function judge({
 
 describe('the lock of the jobs', () => {
   const JOBS = ['checks', 'integration-smoke'];
-  const WAIT = "Wait for the repository's lock";
-  const RELEASE = "Release the repository's lock";
   /** @param {string} name */
   const lockSteps = (name) => jobOf(name).steps.filter((step) => step.name === WAIT);
 
@@ -108,9 +160,22 @@ describe('the lock of the jobs', () => {
     for (const name of JOBS) {
       expect(lockSteps(name)).toHaveLength(1);
       expect(lockSteps(name)[0]?.run).toBe('bash scripts/stack-lock.sh --ci');
+      expect(Object.keys(lockSteps(name)[0] ?? {}), name).not.toContain('continue-on-error');
     }
     expect(WORKFLOW_TEXT).not.toContain('smoke.lock');
     expect(WORKFLOW_TEXT).not.toContain('.ci-locks');
+  });
+
+  it('has the two steps of the lock in those jobs, once each, and in no other job', () => {
+    // The lists of this file leave a step with one of these two names out, so no further step may
+    // carry one: a project step renamed to one of them would otherwise be held by nothing.
+    for (const [name, found] of Object.entries(workflow.jobs)) {
+      const expected = JOBS.includes(name) ? [WAIT, RELEASE] : [];
+      expect(
+        found.steps.filter(isLockStep).map((step) => step.name),
+        name,
+      ).toEqual(expected);
+    }
   });
 
   it('takes the lock before the load of the job, and frees it after the stack is down', () => {
@@ -160,6 +225,10 @@ describe('the job CI result', () => {
     expect(judge({ ...daily, checks: 'success', smoke: 'success' })).toBe(0);
     expect(judge({ ...daily, checks: 'skipped', smoke: 'success' })).toBe(1);
     expect(judge({ ...daily, checks: 'failure', smoke: 'skipped' })).toBe(1);
+    // The daily smoke run does not wait for green checks, and neither failure hides the other.
+    expect(judge({ ...daily, checks: 'failure', smoke: 'success' })).toBe(1);
+    expect(judge({ ...daily, checks: 'failure', smoke: 'failure' })).toBe(1);
+    expect(judge({ ...daily, checks: 'cancelled', smoke: 'success' })).toBe(1);
     expect(judge({ ...daily, checks: 'success', smoke: 'failure' })).toBe(1);
     expect(judge({ ...daily, checks: 'success', smoke: 'skipped' })).toBe(1);
     expect(judge({ ...daily, checks: 'success', smoke: 'success', audit: 'failure' })).toBe(1);
@@ -267,37 +336,47 @@ describe('when the workflow runs', () => {
 describe('what the jobs check', () => {
   /** @type {Record<string, string>} */
   const scripts = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).scripts;
-  const WAIT = "Wait for the repository's lock";
-  const RELEASE = "Release the repository's lock";
-  const SETUP = [
-    'actions/checkout',
-    'actions/setup-node',
-    'pnpm/action-setup',
-    'actions/setup-node',
-    'pnpm install --frozen-lockfile',
-  ];
+  const INSTALL = 'pnpm install --frozen-lockfile';
+
+  /**
+   * The project steps of a job in three parts: the checkout, which is first; the setup, of which
+   * only the installation's place is held; and what follows the installation.
+   * @param {string} name
+   */
+  function parts(name) {
+    const steps = projectSteps(name);
+    const install = steps.findIndex((step) => step.run === INSTALL);
+    expect(stepKey(steps[0] ?? {}), `${name}: the checkout is first`).toBe('actions/checkout');
+    expect(install, `${name}: the installation`).toBeGreaterThan(0);
+    // The installation is a command and nothing else, as the commands behind it.
+    expect(steps[install], name).toEqual({ run: INSTALL });
+    return { before: steps.slice(1, install), after: steps.slice(install + 1) };
+  }
 
   it('runs the commands of `pnpm check` in the checks job, and then the build: no more, no fewer, in its order', () => {
     const commands = (scripts.check ?? '').split(' && ');
     expect(commands).toContain('pnpm docs:check');
     expect(commands).toContain('pnpm typecheck');
     expect(commands.length).toBeGreaterThanOrEqual(8);
-    // Every step with a command, between the installation and the end: the lock, the commands of
-    // `pnpm check`, the build, and the release of the lock.
-    const steps = jobOf('checks').steps.map(stepKey);
-    expect(steps).toEqual([...SETUP, WAIT, ...commands, 'pnpm build', RELEASE]);
+    const { before, after } = parts('checks');
+    // Between the checkout and the installation: the setup of Node and pnpm, and nothing else.
+    expect(before.filter((step) => !isSetupStep(step))).toEqual([]);
+    // Behind the installation: the commands of `pnpm check` and the build, each a step that is its
+    // command and nothing else. Compared as whole steps, so that a step that only carries the name
+    // of a command, or a command with a key beside it, is not one of them.
+    expect(after).toEqual([...commands, 'pnpm build'].map((run) => ({ run })));
     for (const command of [...commands, 'pnpm build']) {
       expect(scripts[command.replace(/^pnpm /, '')], command).toBeDefined();
     }
   });
 
   it('runs the smoke suite and the GUI tests against the smoke stack, each step with its command', () => {
-    const smoke = jobOf('integration-smoke');
-    expect(smoke.steps.map(stepKey)).toEqual([
-      'actions/checkout',
+    const steps = projectSteps('integration-smoke');
+    const { before, after } = parts('integration-smoke');
+    expect(before.filter((step) => !isSetupStep(step)).map(stepKey)).toEqual([
       'Validate HealthyData checkout credentials',
-      ...SETUP.slice(1),
-      WAIT,
+    ]);
+    expect(after.map(stepKey)).toEqual([
       'Create the HealthyData checkout token',
       'Check out HealthyData main',
       'Start smoke stack',
@@ -307,10 +386,9 @@ describe('what the jobs check', () => {
       'Collect container logs',
       'Keep smoke evidence',
       'Stop smoke stack',
-      RELEASE,
     ]);
     /** @param {string} name */
-    const command = (name) => smoke.steps.find((step) => step.name === name)?.run;
+    const command = (name) => steps.find((step) => step.name === name)?.run;
     expect(command('Start smoke stack')).toBe(scripts['stack:test:up']);
     expect(command('Run smoke suite')).toBe(scripts['smoke:integration']);
     expect(command('Install the browser of the GUI tests')).toBe(
@@ -325,12 +403,13 @@ describe('what the jobs check', () => {
     const audit = jobOf('dependency-audit');
     expect(audit.if).toBe("github.event_name != 'pull_request'");
     expect(audit.needs).toBeUndefined();
-    expect(audit.steps.map(stepKey)).toEqual([
-      'actions/checkout',
-      'actions/setup-node',
-      'pnpm/action-setup',
-      'pnpm audit:dependencies',
+    const steps = projectSteps('dependency-audit');
+    expect(stepKey(steps[0] ?? {})).toBe('actions/checkout');
+    // The checkout, the setup, and the audit as a command and nothing else.
+    expect(steps.slice(1).filter((step) => !isSetupStep(step))).toEqual([
+      { run: 'pnpm audit:dependencies' },
     ]);
+    expect(steps.at(-1)).toEqual({ run: 'pnpm audit:dependencies' });
     expect(scripts['audit:dependencies']).toBe('node scripts/audit-dependencies.mjs');
     expect(workflow.on.schedule).toEqual([{ cron: '0 5 * * *' }]);
   });
@@ -351,6 +430,38 @@ describe('what the jobs check', () => {
       'dependency-audit',
       'ci-result',
     ]);
+  });
+
+  it('hands the answer of the classifying step to the jobs, and the results of the jobs to the judging step', () => {
+    // The two scripts are run below and above with an environment of this file's making; what the
+    // workflow gives them is held here. A constant in one of these places (`code: 'false'`,
+    // `RESULTS: success`) would make a pull request green without its checks.
+    expect(jobOf('changes').outputs).toEqual({ code: '${{ steps.filter.outputs.code }}' });
+    const classifier = jobOf('changes').steps.filter((step) => step.id === 'filter');
+    expect(classifier.map(stepKey)).toEqual(['Classify the changed files']);
+    expect(classifier[0]?.env).toEqual({
+      EVENT_NAME: '${{ github.event_name }}',
+      BASE_REF: '${{ github.base_ref }}',
+    });
+    expect(job.steps[0]?.env).toEqual({
+      EVENT: '${{ github.event_name }}',
+      DRAFT: '${{ github.event.pull_request.draft }}',
+      RESULTS: "${{ join(needs.*.result, ' ') }}",
+      AUDIT: '${{ needs.dependency-audit.result }}',
+      CHANGES: '${{ needs.changes.result }}',
+      CODE: '${{ needs.changes.outputs.code }}',
+      NEEDS: '${{ toJSON(needs) }}',
+    });
+    // The only job with outputs, and the only step with that id.
+    for (const [name, found] of Object.entries(workflow.jobs)) {
+      if (name !== 'changes') {
+        expect(found.outputs, name).toBeUndefined();
+        expect(
+          found.steps.filter((step) => step.id === 'filter'),
+          name,
+        ).toEqual([]);
+      }
+    }
   });
 
   it('checks the documents of a pull request that changes documentation only, without the checks', () => {
@@ -377,11 +488,122 @@ describe('what the jobs check', () => {
   });
 });
 
+describe('what the workflow, a job, and a step may hold', () => {
+  // The keys that belong to where the workflow runs (see the header): left out by name, not read.
+  const NOT_THE_PROJECTS = ['runs-on', 'permissions', 'concurrency', 'env'];
+  /** @param {object} holder */
+  const projectKeys = (holder) =>
+    Object.keys(holder).filter((key) => !NOT_THE_PROJECTS.includes(key));
+
+  it('has no key of the workflow or of a job but the listed ones', () => {
+    // So no `defaults` (a shell that runs nothing), `strategy` (an empty matrix), `timeout-minutes`,
+    // `container`, `services`, or `continue-on-error`.
+    expect(projectKeys(workflow)).toEqual(['name', 'on', 'jobs']);
+    const allowed = ['name', 'if', 'needs', 'outputs', 'steps'];
+    for (const [name, found] of Object.entries(workflow.jobs)) {
+      expect(
+        projectKeys(found).filter((key) => !allowed.includes(key)),
+        name,
+      ).toEqual([]);
+    }
+  });
+
+  it('has no key of a project step but the listed ones', () => {
+    // So no `shell`, `working-directory`, `continue-on-error`, or `timeout-minutes`; `with` and
+    // `env` are listed below, `if` under "what may be skipped or may fail".
+    const allowed = ['name', 'id', 'if', 'run', 'uses', 'with', 'env'];
+    for (const [key, step] of everyProjectStep()) {
+      expect(
+        Object.keys(step).filter((found) => !allowed.includes(found)),
+        key,
+      ).toEqual([]);
+      // A step is a command or an action, never both and never neither; `with` belongs to an action.
+      expect(
+        [step.run, step.uses].filter((found) => found !== undefined),
+        key,
+      ).toHaveLength(1);
+      if (step.with !== undefined) {
+        expect(step.uses, key).toBeDefined();
+      }
+    }
+  });
+
+  it('gives a `with:` to the listed steps only, each the listed one', () => {
+    /** @type {Record<string, unknown>} */
+    const found = {};
+    for (const [key, step] of everyProjectStep()) {
+      if (isSetupStep(step)) {
+        // The setup's steps are not listed; whatever they are, they read the version of the
+        // repository and may only add the store's cache.
+        expect(
+          Object.keys(step.with ?? {}).filter((name) => name !== 'cache'),
+          key,
+        ).toEqual(stepKey(step) === 'actions/setup-node' ? ['node-version-file'] : []);
+        if (stepKey(step) === 'actions/setup-node') {
+          expect(step.with?.['node-version-file'], key).toBe('.nvmrc');
+        }
+      } else if (step.with !== undefined) {
+        found[key] = step.with;
+      }
+    }
+    // The secrets are not this file's to hold (see the header).
+    const token = found['integration-smoke: Create the HealthyData checkout token'];
+    expect(token).toBeDefined();
+    delete found['integration-smoke: Create the HealthyData checkout token'];
+    const healthydata = /** @type {Record<string, unknown>} */ ({
+      .../** @type {object} */ (found['integration-smoke: Check out HealthyData main'] ?? {}),
+    });
+    delete healthydata.token;
+    found['integration-smoke: Check out HealthyData main'] = healthydata;
+    expect(found).toEqual({
+      // The checkouts of the repository: the run's own ref, never a `ref:` of their own. All of
+      // the history for the comparison with the base; the Archi reference source for the tests.
+      'changes: actions/checkout': { 'fetch-depth': 0 },
+      'checks: actions/checkout': { submodules: true },
+      'integration-smoke: actions/checkout': { submodules: true },
+      // HealthyData always follows the current main.
+      'integration-smoke: Check out HealthyData main': {
+        repository: 'SynArch-NL/HealthyData',
+        ref: 'main',
+        path: '.cache/healthydata',
+      },
+      'integration-smoke: Keep smoke evidence': {
+        name: 'smoke-evidence',
+        path: 'test-results/',
+        'if-no-files-found': 'ignore',
+      },
+    });
+  });
+
+  it('gives an `env:` to the listed steps only', () => {
+    const withEnv = everyProjectStep()
+      .filter(([, step]) => step.env !== undefined)
+      .map(([key]) => key);
+    expect(withEnv).toEqual([
+      // Held above, with the expressions.
+      'changes: Classify the changed files',
+      // The secrets (see the header).
+      'integration-smoke: Validate HealthyData checkout credentials',
+      // Held below.
+      'integration-smoke: Collect container logs',
+      // Held above, with the expressions.
+      'ci-result: Judge the jobs',
+    ]);
+    const logs = jobOf('integration-smoke').steps.find(
+      (step) => step.name === 'Collect container logs',
+    );
+    // Compose needs the variables to read the logs; their values do not matter.
+    expect(logs?.env).toEqual({
+      HEALTHYDATA_REVISION: 'unknown',
+      HEALTHYDATA_NODE_IMAGE: 'unknown',
+      WEBARCHI_CA_PROVISIONER_PASSWORD: 'unknown',
+      WEBARCHI_POSTGRES_PASSWORD: 'unknown',
+    });
+  });
+});
+
 describe('what may be skipped or may fail', () => {
   const DOCS_ONLY = "steps.filter.outputs.code == 'false'";
-  const RELEASE = "Release the repository's lock";
-  const RELEASE_LINE =
-    'if [ -f "$RUNNER_TEMP/repository-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/repository-lock.pid")" 2>/dev/null || true; fi';
 
   it('has no job and no step that may fail without failing its job', () => {
     expect(WORKFLOW_TEXT).not.toContain('continue-on-error');
@@ -393,63 +615,59 @@ describe('what may be skipped or may fail', () => {
     }
   });
 
-  it('gives a condition to the listed jobs and steps only, each the listed one', () => {
+  it('gives a condition to the listed jobs and project steps only, each the listed one', () => {
     /** @type {Record<string, string>} */
     const conditions = {};
     for (const [name, found] of Object.entries(workflow.jobs)) {
       if (found.if !== undefined) {
         conditions[name] = found.if;
       }
-      for (const step of found.steps) {
-        if (step.if !== undefined) {
-          conditions[`${name}: ${stepKey(step)}`] = step.if;
-        }
+    }
+    for (const [key, step] of everyProjectStep()) {
+      if (step.if !== undefined) {
+        conditions[key] = step.if;
       }
     }
     expect(conditions).toEqual({
       // The jobs. A draft runs nothing; the checks run for code; the smoke suite after green
-      // checks; the audit on no pull request; CI result always.
+      // checks, and in the daily run whatever the checks concluded (it answers another question:
+      // whether the newest HealthyData main still works); the audit on no pull request; CI result
+      // always.
       changes: 'github.event.pull_request.draft != true',
       checks: "needs.changes.outputs.code == 'true'",
       'integration-smoke':
-        "always() && needs.checks.result == 'success' && github.event.pull_request.draft != true",
+        "always() && (github.event_name == 'schedule' || needs.checks.result == 'success') && github.event.pull_request.draft != true",
       'dependency-audit': "github.event_name != 'pull_request'",
       'ci-result': 'always()',
       // The check of the documents, which runs here when the checks job does not.
       "changes: Check out the Archi submodule for the documents' paths": DOCS_ONLY,
       'changes: actions/setup-node': DOCS_ONLY,
       'changes: Check the paths in the documents': DOCS_ONLY,
-      // What ends a job: the evidence, the stack, and the lock. No step that checks anything.
-      [`checks: ${RELEASE}`]: 'always()',
+      // What ends a job: the evidence and the stack. No step that checks anything.
       'integration-smoke: Collect container logs': 'failure()',
       'integration-smoke: Keep smoke evidence': 'always()',
       'integration-smoke: Stop smoke stack':
         "always() && steps.repository-lock.outcome == 'success'",
-      [`integration-smoke: ${RELEASE}`]: 'always()',
     });
   });
 
-  it('lets a command fail unnoticed in the listed lines only', () => {
+  it('lets a command of a project step fail unnoticed in the listed lines only', () => {
     // `|| true` and its kin, and a shell that goes on after a failure.
     const forgiving = /\|\|\s*(true|:|exit 0|echo)\b|\|\|\s*$|set \+e|set \+o/;
     /** @type {string[]} */
     const lines = [];
-    for (const [name, found] of Object.entries(workflow.jobs)) {
-      for (const step of found.steps) {
-        for (const line of (step.run ?? '').split('\n')) {
-          if (forgiving.test(line)) {
-            lines.push(`${name}: ${stepKey(step)}: ${line.trim()}`);
-          }
+    for (const [key, step] of everyProjectStep()) {
+      for (const line of (step.run ?? '').split('\n')) {
+        if (forgiving.test(line)) {
+          lines.push(`${key}: ${line.trim()}`);
         }
       }
     }
     expect(lines).toEqual([
       // grep ends with 1 when no line is left, which is the answer "documentation only".
       'changes: Classify the changed files: code=$(echo "$changed" | grep -Ev \'^docs/|^[^/]+\\.md$\' || true)',
-      `checks: ${RELEASE}: ${RELEASE_LINE}`,
       // The logs are evidence of a failure that has failed the job already.
       'integration-smoke: Collect container logs: docker compose --project-name webarchi-smoke --file infra/docker/docker-compose.test.yml logs --no-color > test-results/stack.log 2>&1 || true',
-      `integration-smoke: ${RELEASE}: ${RELEASE_LINE}`,
     ]);
   });
 });

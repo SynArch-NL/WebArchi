@@ -119,7 +119,9 @@ export default defineConfig(
     // The scripts and the suites, with the types of tsconfig.scripts.json (#320): a promise that
     // nothing awaits is refused here as in the TypeScript sources, so that a step, a check, or a
     // stop of a stack cannot be started and left behind. The rule sees a promise by its type, also
-    // in a file that scripts/typecheck-pending.json still lists.
+    // in a file that scripts/typecheck-pending.json still lists. And no comment switches the type
+    // check off, for a file or for a line, so that a file cannot count as checked, or leave that
+    // list, without its types; `@ts-expect-error` gives its reason, as in the TypeScript sources.
     files: ['scripts/**/*.mjs', 'tests/integration/**/*.mjs'],
     plugins: { '@typescript-eslint': tseslint.plugin },
     languageOptions: {
@@ -131,6 +133,15 @@ export default defineConfig(
     },
     rules: {
       '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/ban-ts-comment': [
+        'error',
+        {
+          'ts-nocheck': true,
+          'ts-ignore': true,
+          'ts-expect-error': 'allow-with-description',
+          'ts-check': false,
+        },
+      ],
     },
   },
   {

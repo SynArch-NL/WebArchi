@@ -148,13 +148,16 @@ describe.runIf(process.platform === 'linux')('scripts/audit-dependencies.mjs', (
 
   /**
    * Runs the script with a `pnpm` that prints the given reports and ends as pnpm does: with 1 when
-   * it found anything.
-   * @param {{ production: string, development: string, actions?: boolean }} outputs
+   * it found anything. `productionError` is what it prints on its error output for the production
+   * dependencies, as pnpm does for an error of the registry or the network.
+   * @param {{ production: string, development: string, productionError?: string,
+   *   actions?: boolean }} outputs
    */
-  function run({ production, development, actions = false }) {
+  function run({ production, development, productionError = '', actions = false }) {
     const bin = mkdtempSync(join(tmpdir(), 'webarchi-audit-bin-'));
     folders.push(bin);
     writeFileSync(join(bin, 'prod'), production);
+    writeFileSync(join(bin, 'prod-error'), productionError);
     writeFileSync(join(bin, 'dev'), development);
     writeFileSync(
       join(bin, 'pnpm'),
@@ -163,7 +166,7 @@ dir=$(dirname "$0")
 printf '%s\\n' "$*" >> "$dir/calls"
 [ "$1" = audit ] || exit 97
 case "$2" in
-  --prod) cat "$dir/prod" ;;
+  --prod) cat "$dir/prod"; cat "$dir/prod-error" >&2 ;;
   --dev) cat "$dir/dev" ;;
   *) exit 98 ;;
 esac
@@ -206,6 +209,25 @@ exit 1
     const result = run({ production: 'ERR_PNPM_AUDIT_BAD_RESPONSE', development: CLEAN });
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('gave no report');
+  });
+
+  it('ends with 1 for an error of the registry as pnpm gives it: nothing as a report, the error beside it', () => {
+    const result = run({
+      production: '',
+      productionError: 'ERR_PNPM_AUDIT_BAD_RESPONSE The audit endpoint responded with 503\n',
+      development: CLEAN,
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('the audit of the production dependencies gave no report');
+    expect(result.stdout).toContain('ERR_PNPM_AUDIT_BAD_RESPONSE');
+    expect(result.stdout).not.toContain('No advisory from moderate');
+  });
+
+  it('ends with 1 when pnpm printed nothing at all', () => {
+    const result = run({ production: '', development: CLEAN });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('gave no report');
+    expect(result.stdout).toContain('no output');
   });
 
   it('ends with 1 when pnpm is not there', () => {

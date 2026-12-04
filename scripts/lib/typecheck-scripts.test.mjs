@@ -1,6 +1,8 @@
-// The type check of the scripts and the suites, its list of files that wait, and the lint rule
-// against a promise that nothing awaits (scripts/lib/typecheck-scripts.mjs, #320).
+// The type check of the scripts and the suites, its list of files that wait, and the lint rules
+// against a promise that nothing awaits and against a comment that switches the type check off
+// (scripts/lib/typecheck-scripts.mjs, #320).
 
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -56,8 +58,19 @@ describe('the configuration of the check', () => {
   it('checks the .mjs files of scripts/ and tests/integration/, strictly, as part of pnpm typecheck', () => {
     const config = JSON.parse(readFileSync(join(REPO_ROOT, SCRIPTS_TSCONFIG), 'utf8'));
     expect(config.extends).toBe('./tsconfig.base.json');
-    expect(config.compilerOptions).toMatchObject({ allowJs: true, checkJs: true, noEmit: true });
-    expect(config.compilerOptions.strict).toBeUndefined();
+    // Every option, so that none can be added that loosens the check (`noImplicitAny: false`,
+    // `strictNullChecks: false`, `skipLibCheck`): the strictness is the base's, and nothing here
+    // takes from it.
+    expect(config.compilerOptions).toEqual({
+      allowJs: true,
+      checkJs: true,
+      noEmit: true,
+      allowImportingTsExtensions: true,
+      types: ['node'],
+    });
+    expect(Object.keys(config).sort()).toEqual(['compilerOptions', 'extends', 'include']);
+    const base = JSON.parse(readFileSync(join(REPO_ROOT, 'tsconfig.base.json'), 'utf8'));
+    expect(base.compilerOptions.strict).toBe(true);
     expect(config.include).toEqual(CHECKED_FOLDERS.map((folder) => `${folder}**/*.mjs`));
     expect(config.exclude).toBeUndefined();
     const { scripts } = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
@@ -73,6 +86,25 @@ describe('the configuration of the check', () => {
     expect(isChecked('tests/gui/run-suite.mjs')).toBe(false);
     expect(isChecked('packages/core/src/index.ts')).toBe(false);
     expect(isChecked('scripts/stack-lock.sh')).toBe(false);
+  });
+});
+
+describe('the files of the two folders', () => {
+  it('are .mjs files, which the check and the lint rules are about, but for the listed ones', () => {
+    // A script as `.js`, `.cjs`, or `.ts` would be in no `include`, in no list, and under no rule
+    // of the lint block for these folders.
+    const files = execFileSync(
+      'git',
+      ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...CHECKED_FOLDERS],
+      { cwd: REPO_ROOT, encoding: 'utf8' },
+    )
+      .split('\0')
+      .filter((file) => file !== '' && existsSync(join(REPO_ROOT, file)));
+    expect(files.length).toBeGreaterThan(100);
+    expect(files.filter((file) => !isChecked(file)).sort()).toEqual([
+      'scripts/stack-lock.sh',
+      PENDING_LIST,
+    ]);
   });
 });
 
@@ -158,6 +190,43 @@ describe('the lint rule against a promise that nothing awaits', () => {
       expect(await floating('scripts/lib/smoke-runner.mjs', TEXT)).toEqual([4]);
       expect(await floating('tests/integration/smoke-suite.mjs', TEXT)).toEqual([4]);
       expect(await floating('scripts/stack.mjs', TEXT)).toEqual([4]);
+    },
+  );
+});
+
+describe('the lint rule against a comment that switches the type check off', () => {
+  /**
+   * The lines that the rule reports for a text linted as the given file.
+   * @param {string} file
+   * @param {string} text
+   */
+  async function banned(file, text) {
+    const eslint = new ESLint({ cwd: REPO_ROOT });
+    const [result] = await eslint.lintText(text, { filePath: join(REPO_ROOT, file) });
+    return (result?.messages ?? [])
+      .filter((message) => message.ruleId === '@typescript-eslint/ban-ts-comment')
+      .map((message) => message.line);
+  }
+  const TEXT = [
+    '// @ts-nocheck',
+    'const first = 1;',
+    '// @ts-ignore',
+    'const second = first;',
+    '// @ts-expect-error',
+    'const third = second;',
+    '// @ts-expect-error The mistake that the test is about.',
+    'export const fourth = third;',
+    '',
+  ].join('\n');
+
+  it(
+    'refuses @ts-nocheck and @ts-ignore, and @ts-expect-error without its reason, also in a file that waits',
+    { timeout: 120_000 },
+    async () => {
+      // Without it a file would count as type-checked, and could leave the list, by its first line.
+      expect(await banned('scripts/lib/smoke-runner.mjs', TEXT)).toEqual([1, 3, 5]);
+      expect(await banned('tests/integration/smoke-suite.mjs', TEXT)).toEqual([1, 3, 5]);
+      expect(await banned('scripts/stack.mjs', TEXT)).toEqual([1, 3, 5]);
     },
   );
 });

@@ -41,6 +41,32 @@ describe('assert', () => {
 });
 
 describe('a step', () => {
+  it('fails with the text of what was thrown when that is no Error, and the runner goes on', async () => {
+    const { step, results, lines } = quietRunner();
+    await step('a text', () => {
+      throw 'HTTP 502';
+    });
+    // A rejection without a reason.
+    await step('nothing', () => Promise.reject());
+    await step('null', () => {
+      throw null;
+    });
+    await step('after them', () => 'still running');
+    expect(results.map(({ name, status, error }) => [name, status, error])).toEqual([
+      ['a text', 'failed', 'HTTP 502'],
+      ['nothing', 'failed', 'undefined'],
+      ['null', 'failed', 'null'],
+      ['after them', 'passed', undefined],
+    ]);
+    expect(lines).toEqual([
+      'FAIL a text - HTTP 502',
+      'FAIL nothing - undefined',
+      'FAIL null - null',
+      'PASS after them - still running',
+    ]);
+    expect(verdict(results, 1)).toMatchObject({ ok: false, passed: 1, failed: 3 });
+  });
+
   it('passes with what it returns, is skipped with its reason, or fails with its error', async () => {
     const { step, results, lines } = quietRunner();
     await step('first', () => 'three models');
