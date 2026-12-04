@@ -19,10 +19,13 @@
 // A secret that this script generates for the preview, production or the demo (the CA's
 // provisioner password, PostgreSQL's bootstrap password, the session key, the first admin's
 // password) is written at the stack's first start and never anew while the stack has the volume
-// that depends on it: every action then stops and names the missing file (issue #321;
-// scripts/lib/secret-file.mjs). `--new-secret <name>` writes a lost session-key, admin-password or
-// postgres-password anew, deliberately; the CA's password is taken from the CA's volume instead,
-// and a lost pin of its root is written by hand (infra/docker/README.md, "A lost file of a stack").
+// that depends on it: every action that starts, changes or reads the stack then stops and names
+// the missing file (issue #321; scripts/lib/secret-file.mjs). `stop`, `down` and `destroy` read no
+// generated file and go on, so that such a stack can still be stopped and removed
+// (scripts/lib/stack-secrets.mjs). `--new-secret <name>` writes a lost session-key, admin-password
+// or postgres-password anew, deliberately, once every other refusal of the start has passed; the
+// CA's password is taken from the CA's volume instead, and a lost pin of its root is written by
+// hand (infra/docker/README.md, "A lost file of a stack").
 // `--profile` chooses the install variant of the preview (scripts/lib/install-profile.mjs): the
 // preview keeps it for later updates; the smoke stack always installs `demo`.
 // `up` starts the stack's CA first, checks its root against the fingerprint the preview pinned
@@ -64,12 +67,12 @@ import {
   SMOKE_OIDC_CLIENT_SECRET,
   adminPasswordFile,
   bootstrapAdminPassword,
-  sessionKey,
 } from './lib/app-api-secrets.mjs';
 import { inspectVolume, resetDemo as resetDemoInOrder } from './lib/demo-reset.mjs';
 import { chooseProfile, keepProfile } from './lib/install-profile.mjs';
 import {
   CACHE_DIR,
+  CACHE_DIR_VARIABLE,
   HEALTHYDATA_BRANCH,
   HEALTHYDATA_DIR,
   HEALTHYDATA_REF_VARIABLE,
@@ -88,13 +91,11 @@ import { SCRIPTS_CLIENT_ID, formerPreviewSecretsFile } from './lib/healthydata-c
 import {
   missingRoleFiles,
   postgresDataVolume,
-  postgresPassword,
   readMissingForRoles,
 } from './lib/healthydata-database.mjs';
 import {
   CA_ROOT_PATH,
   caDataVolume,
-  caProvisionerPassword,
   compareFingerprints,
   exportRoot,
   forgetCa,
@@ -122,6 +123,7 @@ import {
 import { productionSettings } from './lib/production-settings.mjs';
 import { NEW_SECRET_FLAG, newSecretFlags } from './lib/secret-file.mjs';
 import { requireStackLock } from './lib/stack-lock.mjs';
+import { generatedSecretsEnv } from './lib/stack-secrets.mjs';
 import { SCRIPTS_SIDECAR, exportScriptsCertificate } from './lib/scripts-certificate.mjs';
 
 // The production stack has no down, destroy or reset: no script removes its data (issue #137). The
@@ -167,15 +169,33 @@ function webarchiRevision() {
 }
 
 /**
- * The variables of a compose file. `generate`: the action starts the stack, so a secret that the
- * preview, the production stack or the demo does not have yet is generated, at its first start;
- * the other actions need the variable only and write nothing. Whatever the action, a generated
- * secret that is missing while the stack has the volume that depends on it stops it here, before
- * anything changes (issue #321; scripts/lib/secret-file.mjs).
+ * The variables of a compose file, and the write of the secrets that a start generated. `kind` says
+ * what the call is for (scripts/lib/stack-secrets.mjs), and has no default:
+ *
+ *   - `start`: the action starts the stack, so a secret that the preview, the production stack or
+ *     the demo does not have yet is generated, at its first start, and a lost one asked for with
+ *     --new-secret is written anew; the settings and credentials of a start are required. The files
+ *     are written by `write`, which the start calls once its other refusals have passed.
+ *   - `check`: refuses as a start would, and writes nothing (before a reset removes anything).
+ *     `keepsCa`: the reset keeps the CA's volume, so a lost pin of its root is refused too.
+ *   - `read`: the action reads the stack; a lost generated secret stops it, nothing else is required.
+ *   - `halt`: the action stops or removes what is there; it reads no generated file and refuses
+ *     none, and nothing is required.
+ *
+ * Whatever the kind but `halt`, a generated secret that is missing while the stack has the volume
+ * that depends on it stops the action here, before anything changes (issue #321). The generated
+ * secrets come first, so that a lost file is named before a setting that is missing with it.
+ * @returns {{ env: Record<string, string | undefined>, write: () => void }}
  */
-function composeEnv(state, profile, { generate = false, check = false } = {}) {
-  // `check`: refuse as a start would, without generating anything (before a reset deletes).
-  const required = generate || check;
+function composeVariables(state, profile, kind, { keepsCa = false } = {}) {
+  const secrets = generatedSecretsEnv({
+    cacheDir: CACHE_DIR,
+    stackName,
+    kind,
+    newSecrets,
+    keepsCa,
+  });
+  const required = kind === 'start' || kind === 'check';
   // The preview's own settings (its DNS name, the proxies in front of its web), outside Git, read
   // once per action; those of the production stack and the demo (their public name) likewise.
   const settings =
@@ -183,37 +203,17 @@ function composeEnv(state, profile, { generate = false, check = false } = {}) {
   const hostedSettings = hosted
     ? productionSettings({ cacheDir: CACHE_DIR, required, stackName })
     : undefined;
-  return {
+  const env = {
     ...process.env,
     ...(profile === undefined ? {} : { WEBARCHI_INSTALL_PROFILE: profile }),
     HEALTHYDATA_REVISION: state?.revision ?? 'unknown',
     HEALTHYDATA_NODE_IMAGE: state?.nodeImage ?? 'node:22-bookworm-slim',
     WEBARCHI_REVISION: webarchiRevision(),
-    WEBARCHI_CA_PROVISIONER_PASSWORD: caProvisionerPassword({
-      cacheDir: CACHE_DIR,
-      stackName,
-      generate,
-    }),
-    WEBARCHI_POSTGRES_PASSWORD: postgresPassword({
-      cacheDir: CACHE_DIR,
-      stackName,
-      generate,
-      renew: newSecrets.includes('postgres-password'),
-    }),
-    // The app-api's end users (ADR-0016): the key of the session tokens and the first admin's
-    // password, fixed for the smoke stack, generated once for the preview (scripts/lib/app-api-secrets.mjs).
-    WEBARCHI_SESSION_KEY: sessionKey({
-      cacheDir: CACHE_DIR,
-      stackName,
-      generate,
-      renew: newSecrets.includes('session-key'),
-    }),
-    WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD: bootstrapAdminPassword({
-      cacheDir: CACHE_DIR,
-      stackName,
-      generate,
-      renew: newSecrets.includes('admin-password'),
-    }),
+    // The CA's provisioner password and PostgreSQL's bootstrap password; and the app-api's end
+    // users (ADR-0016): the key of the session tokens and the first admin's password. Fixed for
+    // the smoke stack, generated once for the preview, the production stack and the demo
+    // (scripts/lib/stack-secrets.mjs).
+    ...secrets.values,
     // The smoke stack's mock provider (iteration 20b, workset O3): the app-api's client secret at
     // it, fixed and documented, a Compose secret of the smoke stack's compose file alone; the
     // preview's provider comes with its credentials file (workset O5).
@@ -242,6 +242,18 @@ function composeEnv(state, profile, { generate = false, check = false } = {}) {
         })
       : {}),
   };
+  return { env, write: secrets.write };
+}
+
+/**
+ * The variables of a compose file for a call that writes nothing ({@link composeVariables}); a
+ * start takes its variables with their write, in `up`.
+ */
+function composeEnv(state, profile, kind, options) {
+  if (kind === 'start') {
+    throw new Error('A start takes its variables with the write of its secrets');
+  }
+  return composeVariables(state, profile, kind, options).env;
 }
 
 function composeArgs(args) {
@@ -419,7 +431,7 @@ function prepareStart({ checkRoles = true } = {}) {
  */
 async function up(prepared = prepareStart()) {
   const { profile, source, branch, state } = prepared;
-  const env = composeEnv(state, profile, { generate: true });
+  const { env, write: writeSecrets } = composeVariables(state, profile, 'start');
   // The checkout that the images are labelled and built with is still the vetted commit; a change
   // during HealthyData's sync is refused before any container changes.
   if (prepared.revision !== undefined && env.WEBARCHI_REVISION !== prepared.revision) {
@@ -429,6 +441,10 @@ async function up(prepared = prepareStart()) {
         'been changed.',
     );
   }
+  // Every refusal that comes before the stack changes has passed: the secrets of a first start,
+  // and a lost one asked for with --new-secret, get their files now, before the CA starts with its
+  // password.
+  writeSecrets();
   const build = prepared.built ? '--no-build' : '--build';
   const fingerprint = startCa(env, build);
   if (persistent) {
@@ -551,8 +567,9 @@ async function upHosted(env) {
 
 /**
  * The demo's reset (issue #286), in the order of scripts/lib/demo-reset.mjs: everything that a
- * start would refuse or could fail at (the profile, the checkout, the settings and the mail, then
- * HealthyData's sync and role files, and the build of every image) while the demo still runs; then
+ * start would refuse or could fail at (the profile, a lost generated secret or pin of the CA's
+ * root, the settings and the mail, the checkout, then HealthyData's sync and role files, and the
+ * build of every image) while the demo still runs; then
  * the containers and OneDB's volume, with the models and the users in it; then a new first password in
  * .cache/demo-admin-password, so that a first password known from before does not come back; then
  * the start, as `update` does it, ending with the health check. It keeps the CA's volume with its
@@ -567,16 +584,19 @@ async function resetDemo() {
     volume,
     check: () => {
       chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
+      // The reset keeps the CA's volume, so a lost pin of its root is refused here, as the start
+      // after the removal would refuse it (issue #321).
+      composeEnv(readSyncState(), undefined, 'check', { keepsCa: true });
       requireBuildableCheckout();
-      composeEnv(readSyncState(), undefined, { check: true });
     },
     prepare: () => prepareStart({ checkRoles: false }),
     build: (prepared) => {
-      env = composeEnv(prepared.state, prepared.profile, { check: true });
+      env = composeEnv(prepared.state, prepared.profile, 'check', { keepsCa: true });
       compose(['build'], env);
     },
     requireVetted: (prepared) => requireUnchangedCheckout(prepared.revision),
-    down: () => compose(['down', '--remove-orphans'], env ?? composeEnv(readSyncState())),
+    down: () =>
+      compose(['down', '--remove-orphans'], env ?? composeEnv(readSyncState(), undefined, 'halt')),
     volumePresence: () => inspectVolume(volume),
     removeVolume: () => {
       const removed = spawnSync('docker', ['volume', 'rm', volume], {
@@ -669,20 +689,27 @@ function requireConfirmation() {
 
 /** Removes the stack with its volumes, the CA's included, and forgets that CA. */
 function downWithVolumes() {
-  compose(['down', '--volumes', '--remove-orphans'], composeEnv(readSyncState()));
+  compose(
+    ['down', '--volumes', '--remove-orphans'],
+    composeEnv(readSyncState(), undefined, 'halt'),
+  );
   forgetCa({ cacheDir: CACHE_DIR, stackName });
 }
 
 try {
-  // Before anything changes: the development stacks share fixed ports and the clone of
-  // HealthyData, which `up`, `update` and `reset` sync; and `down` and `destroy` remove a stack
-  // that a session may be using (scripts/stack-lock.sh says what the lock covers). `stop`, which
-  // removes nothing, and `certificate`, `status` and `backup`, which only read, need no lock. The
-  // production stack and the demo run on a host without the development stacks, where
+  if (CACHE_DIR !== join(REPO_ROOT, '.cache')) {
+    // Never silently: the compose files build HealthyData from the checkout's own clone.
+    console.warn(
+      `${stackName}: the scripts' files are read from and written to ${CACHE_DIR} ` +
+        `(${CACHE_DIR_VARIABLE}), not this checkout's .cache/: for the tests of the scripts only`,
+    );
+  }
+  // Before anything changes: the development stacks share fixed ports and the checkout of
+  // HealthyData. The production stack and the demo run on a host without them, where
   // STACK_LOCK_DIR is not set, and need no lock there; on a machine that has the lock, a test run
   // of either takes the lock as well, as its update syncs the same clone of HealthyData.
   const needsLock = !hosted || (process.env.STACK_LOCK_DIR ?? '') !== '';
-  if (needsLock && ['up', 'update', 'reset', 'down', 'destroy'].includes(action)) {
+  if (needsLock && ['up', 'update', 'reset'].includes(action)) {
     requireStackLock();
   }
   // A lost generated secret is written anew only where a start hands it to the stack.
@@ -710,14 +737,16 @@ try {
     case 'update':
       await up();
       break;
+    // `stop`, `down` and `destroy` stop or remove what is there and use no secret's value: they
+    // read no generated file, so a stack with a lost one can still be stopped and removed.
     case 'stop':
-      compose(['stop'], composeEnv(readSyncState()));
+      compose(['stop'], composeEnv(readSyncState(), undefined, 'halt'));
       break;
     case 'down':
       if (stackName === 'test') {
         downWithVolumes();
       } else {
-        compose(['down', '--remove-orphans'], composeEnv(readSyncState()));
+        compose(['down', '--remove-orphans'], composeEnv(readSyncState(), undefined, 'halt'));
       }
       break;
     case 'destroy':
@@ -732,12 +761,12 @@ try {
       requireConfirmation();
       // What a start needs, checked before anything is deleted: a reset that could not start the
       // stack again would leave it without its data and without a stack.
-      composeEnv(readSyncState(), undefined, { check: true });
+      composeEnv(readSyncState(), undefined, 'check');
       downWithVolumes();
       await up();
       break;
     case 'certificate':
-      exportScriptsCertificateOf(composeEnv(readSyncState()));
+      exportScriptsCertificateOf(composeEnv(readSyncState(), undefined, 'read'));
       break;
     case 'status':
       await reportStatus();

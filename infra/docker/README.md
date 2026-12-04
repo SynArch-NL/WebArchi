@@ -124,12 +124,17 @@ docker compose -p webarchi-smoke -f infra/docker/docker-compose.test.yml exec -T
 
 ### A lost file of a stack
 
-`scripts/stack.mjs` writes the generated files of the preview, the production stack, and the demo at the stack's first start, when the stack has neither the file nor the Docker volume that depends on it. While that volume is there, the file is never written anew (#321): a missing or empty file stops every action that reads it (`up`, `update`, `stop`, `down`, `destroy`, `reset`, `certificate`) before the stack changes, with a message that names the file and the way out below. `status` and `backup` read none of these files and go on. Docker is asked for the volume only when the file is missing; an answer other than "there" or "not there" stops the action too. The smoke stack's values are fixed and never generated.
+`scripts/stack.mjs` writes the generated files of the preview, the production stack, and the demo at the stack's first start, when the stack has neither the file nor the Docker volume that depends on it. While that volume is there, the file is never written anew (#321). The smoke stack's values are fixed and never generated.
+
+- **A lost secret** (`ca-password`, `postgres-password`, `session-key`, `admin-password`; missing or empty) stops every action that starts, changes, or reads the stack (`up`, `update`, `reset`, `certificate`) before anything changes, with one message that names every lost file and its way out below. Docker is asked for a volume only when its file is missing; an answer other than "there" or "not there" stops the action too.
+- **A lost pin** (`ca-fingerprint`) is checked by a start alone, once the CA's container runs: `up` and `update` ask Docker for the CA's volume at every start, start the CA, and stop there when the volume was there and nothing is pinned. The demo's `reset`, which keeps the CA's volume, refuses a lost pin before it builds or removes anything; the preview's `reset` removes the CA with its pin and does not ask. `certificate` does not read the pin.
+- **`stop`, `down`, and `destroy -- --confirm` go on.** They stop or remove what is there and use no secret's value, so they read none of these files and ask Docker for no volume: a stack with a lost file can still be stopped, and a preview that is to be removed anyway needs no repair first. Compose needs one variable to read the compose file for them, PostgreSQL's password, and gets a placeholder. `status` and `backup` read none of these files either.
+- **Mode `0600`.** The script writes each secret readable and writable by its owner alone, and reads it only so: a file that is restored from a copy or written by hand and that others may read is refused, with the `chmod 600` that corrects it.
 
 | File, `.cache/<stack>-…` | The volume that depends on it | When the file is lost |
 | --- | --- | --- |
 | `ca-password` | `ca_data`: the CA's keys, encrypted under the password it was initialised with | Restore it from a copy, or take it again from the CA's volume, which keeps that password (below). No flag writes a new one: it would open nothing. |
-| `ca-fingerprint` | `ca_data`, when it was there before the start | The start stops once the CA alone runs, and names the fingerprint that the CA serves. Restore the file from a copy; or compare that fingerprint with the root that the installation trusts (the copy that the reverse proxy or a device holds; "To compute a fingerprint by hand" above), and write it into the file. |
+| `ca-fingerprint` | `ca_data`, when it was there before the start | The start stops once the CA alone runs, and names the fingerprint that the CA serves; the demo's `reset` stops before it removes anything. Restore the file from a copy; or compare that fingerprint with the root that the installation trusts (the copy that the reverse proxy or a device holds; "To compute a fingerprint by hand" above), and write it into the file. |
 | `session-key` | `healthydata_postgres_data`: the users whose sessions the key signs (no volume holds the key itself) | Restore it from a copy; or `--new-secret session-key` with the stack's update, which signs every user out, nothing more. |
 | `admin-password` | `healthydata_postgres_data` | Restore it from a copy; or `--new-secret admin-password` with the stack's update. Only a stack without users and the break-glass use it. |
 | `postgres-password` | `healthydata_postgres_data`: initdb set the superuser's password once | Restore it from a copy; or `--new-secret postgres-password` with the stack's update, which recreates PostgreSQL with the new value in its environment. The volume keeps the earlier password until step 6 of "Moving an existing volume to the database roles (W6)" sets it; no `pg_hba.conf` line over TCP takes either. |
@@ -146,9 +151,9 @@ pnpm stack:session pnpm stack:preview:update -- --new-secret session-key
   --entrypoint cat smallstep/step-ca:0.30.2 /home/step/secrets/password > .cache/<stack>-ca-password)
 ```
 
-- `--new-secret <name>` is taken by `up` and `update` of the three stacks alone, for `session-key`, `admin-password`, and `postgres-password`. It replaces a missing or empty file; a file with a value is refused, not overwritten. Rotating the session key is therefore: remove the file, then update with `--new-secret session-key`.
+- `--new-secret <name>` is taken by `up` and `update` of the three stacks alone, for `session-key`, `admin-password`, and `postgres-password`. It replaces a missing or empty file; a file with a value is refused, not overwritten. The new file is written only once every other refusal of the start has passed (another lost file, a missing setting or credential, a changed checkout), so an update that stops has written nothing; with two files lost, name both (`--new-secret session-key --new-secret admin-password`). Rotating the session key is therefore: remove the file, then update with `--new-secret session-key`.
 - A CA that was replaced deliberately (its volume removed by hand) gets its pin the same way: the update stops, names both fingerprints, and the new one is written into `.cache/<stack>-ca-fingerprint` by hand. Removing the pin no longer makes the next start pin whatever answers. The same step ends a first start that stopped between the CA's start and the pin.
-- A deliberate removal needs none of this: `destroy` and `reset` of the preview and `reset` of the demo remove the volume first, so the start after them is a first start for what that volume held.
+- Removing a stack whose file is lost: `pnpm stack:preview:destroy -- --confirm` goes on without the file, removes the volumes, and the next start is a first start. A `reset` checks first what the start after it needs, so it refuses a lost file before it removes anything, the demo's `reset` also for `demo-admin-password`, which it writes anew itself once OneDB's volume is gone: restore the file or write it anew with the update first, or, for the preview, use `destroy` and then `up`.
 - A stack that gets a new generated file with a later version of the scripts has its volumes already; the change that adds the file says how it is first written.
 
 ### The sidecars
@@ -233,7 +238,7 @@ For a volume that was initialised before W6 (the preview; a smoke stack that was
 
 ```bash
 PG=webarchi-smoke-healthydata-postgres-1
-pnpm stack:session pnpm healthydata:sync && ls .cache/healthydata/sql/'OneDB Owner Role.sql' .cache/healthydata/sql/'OneDB API Role.sql'
+pnpm healthydata:sync && ls .cache/healthydata/sql/'OneDB Owner Role.sql' .cache/healthydata/sql/'OneDB API Role.sql'
 # 1. The roles, by the bootstrap superuser over the local socket, in HealthyData's order;
 #    idempotent. HealthyData and the schema service, still the superuser onedb, keep every right.
 docker exec -i "$PG" psql -X -q -v ON_ERROR_STOP=1 -U onedb -d onedb < ".cache/healthydata/sql/OneDB Owner Role.sql" &&

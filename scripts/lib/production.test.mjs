@@ -2,7 +2,7 @@
 // scripts/stack.mjs expect of it, the checks of its health and its checkout, and its backup with a
 // stand-in for `docker` on the PATH.
 
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -244,37 +244,6 @@ describe('the actions of the production stack (scripts/stack.mjs)', () => {
     expect(unnamed.stderr).toContain('--new-secret needs a name');
   });
 
-  it('hands every generated secret the action and the flag, and the pin the state of the CA (#321)', () => {
-    const text = readFileSync(join(REPO_ROOT, 'scripts/stack.mjs'), 'utf8');
-    // No generator is called without `generate`: an action that starts nothing writes no file.
-    const calls = [
-      ...text.matchAll(
-        /\b(caProvisionerPassword|postgresPassword|sessionKey|bootstrapAdminPassword)\(\{([^}]*)\}\)/g,
-      ),
-    ];
-    const inEnv = calls.filter(([, , body]) => /\bgenerate,/.test(body));
-    expect(inEnv.map(([, name]) => name)).toEqual([
-      'caProvisionerPassword',
-      'postgresPassword',
-      'sessionKey',
-      'bootstrapAdminPassword',
-    ]);
-    for (const [, name, body] of inEnv) {
-      expect(/renew: newSecrets\.includes\('[a-z-]+'\)/.test(body), name).toBe(
-        name !== 'caProvisionerPassword',
-      );
-    }
-    // The one call beside them: the demo's reset, after it removed OneDB's volume.
-    expect(calls.filter(([, , body]) => !/\bgenerate,/.test(body)).map(([, name]) => name)).toEqual(
-      ['bootstrapAdminPassword'],
-    );
-    // The CA's volume is asked for before the CA starts, which creates it.
-    expect(text).toMatch(
-      /const established = persistent && inspectVolume\(caDataVolume\(stackName\)\) === 'present';\s+\/\/[^\n]*\n(?:\s+\/\/[^\n]*\n)*\s+compose\(\['up', build, '--detach', '--wait', 'ca'\], env\);/,
-    );
-    expect(text).toMatch(/actual: fingerprint,\s+established,/);
-  });
-
   it('refuses another HealthyData branch than main', () => {
     const result = spawnSync(
       process.execPath,
@@ -329,7 +298,51 @@ describe('the checkout that production builds', () => {
         return '';
       },
     });
-    expect(asked).toEqual([['status', '--porcelain', '--ignored']]);
+    expect(asked).toEqual([['status', '--porcelain', '--ignored', '--untracked-files=normal']]);
+  });
+
+  it('sees untracked and ignored files when Git is configured to hide untracked files (#321)', () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'webarchi-checkout-'));
+    try {
+      const run = (args, hidden = true) =>
+        execFileSync('git', args, {
+          cwd: scratch,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: {
+            PATH: process.env.PATH,
+            HOME: scratch,
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_CONFIG_COUNT: '3',
+            GIT_CONFIG_KEY_0: 'status.showUntrackedFiles',
+            GIT_CONFIG_VALUE_0: hidden ? 'no' : 'normal',
+            GIT_CONFIG_KEY_1: 'user.name',
+            GIT_CONFIG_VALUE_1: 'test',
+            GIT_CONFIG_KEY_2: 'user.email',
+            GIT_CONFIG_VALUE_2: 'test@example.org',
+          },
+        }).trimEnd();
+      run(['init', '--quiet']);
+      writeFileSync(join(scratch, '.gitignore'), '.env.local\n');
+      run(['add', '.gitignore']);
+      run(['commit', '--quiet', '--no-gpg-sign', '--message', 'start']);
+      expect(checkoutProblem({ allowUnmerged: true, run, dockerignore: '' })).toBeNull();
+      // An ignored file that no .dockerignore pattern leaves out.
+      writeFileSync(join(scratch, '.env.local'), 'X=1\n');
+      expect(run(['status', '--porcelain', '--ignored'])).toBe('');
+      expect(checkoutProblem({ allowUnmerged: true, run, dockerignore: '' })).toMatch(
+        /1 path that Git ignores .*\.env\.local/,
+      );
+      // An untracked file.
+      rmSync(join(scratch, '.env.local'));
+      writeFileSync(join(scratch, 'new.txt'), 'x\n');
+      expect(run(['status', '--porcelain', '--ignored'])).toBe('');
+      expect(checkoutProblem({ allowUnmerged: true, run, dockerignore: '' })).toMatch(
+        /1 change that is not committed/,
+      );
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 
   it("refuses an ignored file that an image's build would take, flag or not (#321)", () => {

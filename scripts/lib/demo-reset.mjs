@@ -47,8 +47,9 @@ export function inspectVolume(volume, spawn = spawnSync) {
  * Resets the demo with the given steps, in this order:
  *
  *   1. `check`: what a start refuses before it touches the stack or its data (the profile, the
- *      checkout, the settings and the mail, and a generated secret that is lost while the demo has
- *      its volumes, issue #321; it writes nothing).
+ *      checkout, the settings and the mail), and what the start after the removal would refuse: a
+ *      generated secret that is lost while the demo has its volumes, and a lost pin of the root of
+ *      the CA, whose volume the reset keeps (issue #321). It writes nothing.
  *   2. `prepare`: the profile, the checkout, HealthyData's sync and its role files.
  *   3. `build`: every image, while the demo still runs.
  *   4. `requireVetted`: the checkout is still the commit that `prepare` vetted, after the build.

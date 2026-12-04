@@ -55,9 +55,11 @@ export function stackFile(cacheDir, stackName, name) {
 }
 
 /**
- * What an action that starts nothing (`stop`, `down`, `destroy`, `certificate`, and the checks
- * before a reset) passes for a generated secret of a stack that has neither the file nor the
- * volume: Compose needs the variable, not its value, and such an action writes no file.
+ * What an action that starts nothing passes for a generated secret that it does not have: Compose
+ * needs the variable, not its value, and such an action writes no file. `certificate` and the
+ * checks before a reset get it for a stack that has neither the file nor the volume; `stop`,
+ * `down` and `destroy` get it always, as they read no generated file
+ * (scripts/lib/stack-secrets.mjs). No start takes it for a secret.
  */
 export const UNUSED_SECRET_PLACEHOLDER = 'not-used-by-this-action';
 
@@ -123,9 +125,10 @@ export function newSecretFlags(flags) {
  * The value of a generated secret of the preview, the production stack or the demo, from
  * `.cache/<stack>-<name>` (mode 0600). The file is written when it is missing and the Docker volume
  * that depends on it is not there: at the stack's first start, or after a removal of the stack with
- * its volumes. While that volume is there, a missing or empty file is a lost one, and every action
+ * its volumes. While that volume is there, a missing or empty file is a lost one, and every call
  * stops with a message that names the file and `wayOut`, what to do then (issue #321): a new value
- * written silently would not fit the stack that the volume holds.
+ * written silently would not fit the stack that the volume holds. `stop`, `down` and `destroy` make
+ * no call: they read no generated file (scripts/lib/stack-secrets.mjs).
  *
  *   - `volumeOf`: the name of that volume for a stack; `holds`: what it holds, for the message.
  *   - `generate`: the action starts the stack. Another one writes nothing and gets
@@ -134,12 +137,18 @@ export function newSecretFlags(flags) {
  *     replaces a missing or empty file only; a file with a value is refused, not overwritten.
  *   - `volumePresence`: whether a Docker volume is there (`'present'` or `'absent'`); it throws
  *     when Docker cannot say, and the action then stops as well.
+ *   - `pending`: a list that takes the write instead of the file: the caller runs it once every
+ *     other refusal of its action has passed, so that a stopped action has written nothing
+ *     ({@link NEW_SECRET_FLAG} among them). Without it the file is written at once.
  *
- * Docker is asked only when the file is missing or empty.
+ * Docker is asked only when the file is missing or empty. A file with a value is read only when
+ * its owner alone may read and write it ({@link refuseOpenSecretFile}): the script writes it so,
+ * and a file restored from a copy or written by hand must have that mode too.
  * @param {{ cacheDir: string, stackName: string, name: string,
  *   volumeOf: (stackName: string) => string, holds: string,
  *   wayOut: string, make: () => string, generate?: boolean, renew?: boolean,
- *   volumePresence?: (volume: string) => 'present' | 'absent' }} options
+ *   volumePresence?: (volume: string) => 'present' | 'absent',
+ *   pending?: Array<() => void> }} options
  * @returns {string}
  */
 export function generatedOnce({
@@ -153,11 +162,13 @@ export function generatedOnce({
   generate = true,
   renew = false,
   volumePresence = inspectVolume,
+  pending,
 }) {
   const file = stackFile(cacheDir, stackName, name);
   const volume = volumeOf(stackName);
   const found = existsSync(file) ? readFileSync(file, 'utf8').trim() : null;
   if (found !== null && found !== '') {
+    refuseOpenSecretFile(file);
     if (renew) {
       throw new Error(
         `${file} is there, and ${NEW_SECRET_FLAG} ${name} replaces a lost file only. Run the ` +
@@ -176,16 +187,23 @@ export function generatedOnce({
       );
     }
     if (found !== null) {
-      throw new Error(`${file} is empty. Remove it, or restore it from a copy.`);
+      throw new Error(`${file} is empty. Remove it, or restore it from a copy (mode 0600).`);
     }
     if (!generate) {
       return UNUSED_SECRET_PLACEHOLDER;
     }
   }
-  mkdirSync(cacheDir, { recursive: true });
-  // Removed first: an empty file would keep its own mode.
-  rmSync(file, { force: true });
   const value = make();
-  writeFileSync(file, `${value}\n`, { mode: 0o600 });
+  const write = () => {
+    mkdirSync(cacheDir, { recursive: true });
+    // Removed first: an empty file would keep its own mode.
+    rmSync(file, { force: true });
+    writeFileSync(file, `${value}\n`, { mode: 0o600 });
+  };
+  if (pending === undefined) {
+    write();
+  } else {
+    pending.push(write);
+  }
   return value;
 }

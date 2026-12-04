@@ -1,0 +1,589 @@
+// scripts/stack.mjs run as a command, with a temporary folder for the scripts' files
+// (WEBARCHI_CACHE_DIR) and a stand-in for `docker` on the PATH: what each action does with the
+// generated secrets of a stack (issue #321), which no test of the script's text can hold. The
+// stand-in answers `docker volume inspect` from a list, notes every call and the secrets it was
+// handed, and fails every `compose up`, so that a start ends where its CA would start; with a root
+// certificate to serve, the CA alone starts, so that a start ends after the check of its pin.
+//
+// No test here may reach a real Docker: the stand-in is first on the PATH and is asked before
+// anything runs, and DOCKER_HOST names a socket that does not exist.
+
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { postgresDataVolume } from './healthydata-database.mjs';
+import { CACHE_DIR_VARIABLE, REPO_ROOT, cacheDirectory } from './healthydata.mjs';
+import { caDataVolume } from './pki.mjs';
+import { UNUSED_SECRET_PLACEHOLDER } from './secret-file.mjs';
+
+const STAND_IN = `#!/bin/sh
+# A stand-in for docker (scripts/lib/stack-command.test.mjs).
+dir=$(dirname "$0")
+if [ "$1" = --version ]; then
+  echo "stand-in docker"
+  exit 0
+fi
+printf '%s\\n' "$*" >> "$dir/calls"
+if [ "$1 $2" = "volume inspect" ]; then
+  if grep -qxF "$3" "$dir/volumes" 2>/dev/null; then
+    exit 0
+  fi
+  echo "Error response from daemon: get $3: no such volume" >&2
+  exit 1
+fi
+if [ "$1" = ps ]; then
+  exit 0
+fi
+if [ "$1" = compose ]; then
+  {
+    echo "WEBARCHI_CA_PROVISIONER_PASSWORD=\${WEBARCHI_CA_PROVISIONER_PASSWORD-<unset>}"
+    echo "WEBARCHI_POSTGRES_PASSWORD=\${WEBARCHI_POSTGRES_PASSWORD-<unset>}"
+    echo "WEBARCHI_SESSION_KEY=\${WEBARCHI_SESSION_KEY-<unset>}"
+    echo "WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD=\${WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD-<unset>}"
+  } > "$dir/handed"
+  last=
+  for argument in "$@"; do
+    last=$argument
+  done
+  for argument in "$@"; do
+    if [ "$argument" = up ]; then
+      if [ "$last" = ca ] && [ -f "$dir/root.pem" ]; then
+        exit 0
+      fi
+      echo "stand-in docker: no start" >&2
+      exit 1
+    fi
+    if [ "$argument" = exec ] && [ -f "$dir/root.pem" ]; then
+      cat "$dir/root.pem"
+      exit 0
+    fi
+  done
+  exit 0
+fi
+exit 97
+`;
+
+// The test root of scripts/lib/pki.test.mjs (EC P-256, valid until 2126), and its fingerprint.
+const ROOT_PEM = `-----BEGIN CERTIFICATE-----
+MIIB1jCCAX2gAwIBAgIUdCnT/B4mMVdV1/rHoC32iZiaoG0wCgYIKoZIzj0EAwIw
+ODEWMBQGA1UECgwNV2ViQXJjaGkgdGVzdDEeMBwGA1UEAwwVV2ViQXJjaGkgdGVz
+dCByb290IENBMCAXDTI2MTAxOTA4MzIzMFoYDzIxMjYwOTI1MDgzMjMwWjA4MRYw
+FAYDVQQKDA1XZWJBcmNoaSB0ZXN0MR4wHAYDVQQDDBVXZWJBcmNoaSB0ZXN0IHJv
+b3QgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARHfAQpOfghIvQRNzEsdFUT
+dP1XrGURNyz7S+O03o9UJsMQnn0BDYUYmP9RtELJHp4bz9vZC3xopKeKVJdVbRJ0
+o2MwYTAdBgNVHQ4EFgQUP3MSO7+LBGBWkzDRL0r2FnmjlQ0wHwYDVR0jBBgwFoAU
+P3MSO7+LBGBWkzDRL0r2FnmjlQ0wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E
+BAMCAQYwCgYIKoZIzj0EAwIDRwAwRAIgDo1FDMTiBDoDobcpFgmEbmASXZfbloMi
+7zDN43Mh+64CIADwkVEaA5e0LVdGff4YMRTbAfqDzxHAlJ4VTZBz8ZhF
+-----END CERTIFICATE-----
+`;
+const ROOT_FINGERPRINT = '4c8d10db758f8a99a1ca4ccfc8967fff3c1009c3cb7eee51205f2d2f57548271';
+
+const GENERATED = ['ca-password', 'postgres-password', 'session-key', 'admin-password'];
+const VARIABLES = {
+  'ca-password': 'WEBARCHI_CA_PROVISIONER_PASSWORD',
+  'postgres-password': 'WEBARCHI_POSTGRES_PASSWORD',
+  'session-key': 'WEBARCHI_SESSION_KEY',
+  'admin-password': 'WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD',
+};
+
+describe('the cache folder of the scripts', () => {
+  it('is .cache/ of the checkout, or the absolute folder that WEBARCHI_CACHE_DIR names', () => {
+    expect(CACHE_DIR_VARIABLE).toBe('WEBARCHI_CACHE_DIR');
+    expect(cacheDirectory({}, '/repo')).toBe(join('/repo', '.cache'));
+    expect(cacheDirectory({ WEBARCHI_CACHE_DIR: '' }, '/repo')).toBe(join('/repo', '.cache'));
+    const named = join(tmpdir(), 'elsewhere');
+    expect(cacheDirectory({ WEBARCHI_CACHE_DIR: named }, '/repo')).toBe(named);
+    expect(() => cacheDirectory({ WEBARCHI_CACHE_DIR: 'relative/folder' }, '/repo')).toThrow(
+      /must be an absolute path/,
+    );
+  });
+});
+
+describe.runIf(process.platform === 'linux')(
+  'scripts/stack.mjs and the generated secrets of a stack (#321)',
+  // Each case starts Node, and a start clones the stand-in HealthyData: slow on a loaded machine.
+  { timeout: 60_000 },
+  () => {
+    let bin;
+    let healthyData;
+    let cache;
+    let safe = false;
+
+    const environment = (extra = {}) => ({
+      PATH: `${bin}:${process.env.PATH}`,
+      HOME: process.env.HOME,
+      // The second line behind the stand-in: no daemon answers here.
+      DOCKER_HOST: 'unix:///nonexistent/webarchi-stack-command-test.sock',
+      WEBARCHI_CACHE_DIR: cache,
+      HEALTHYDATA_REPO_URL: healthyData,
+      ...extra,
+    });
+
+    beforeAll(() => {
+      bin = mkdtempSync(join(tmpdir(), 'webarchi-stack-bin-'));
+      writeFileSync(join(bin, 'docker'), STAND_IN);
+      chmodSync(join(bin, 'docker'), 0o755);
+      // A HealthyData to clone: what the sync and the start read of it, and nothing else.
+      healthyData = mkdtempSync(join(tmpdir(), 'webarchi-stack-healthydata-'));
+      mkdirSync(join(healthyData, 'sql'));
+      writeFileSync(join(healthyData, 'Dockerfile'), 'FROM node:22-bookworm-slim\n');
+      writeFileSync(join(healthyData, 'sql', 'OneDB Owner Role.sql'), '-- stand-in\n');
+      writeFileSync(join(healthyData, 'sql', 'OneDB API Role.sql'), '-- stand-in\n');
+      const git = (...args) =>
+        execFileSync(
+          'git',
+          [
+            '-c',
+            'init.defaultBranch=main',
+            '-c',
+            'user.name=test',
+            '-c',
+            'user.email=test@example.org',
+            '-c',
+            'commit.gpgsign=false',
+            ...args,
+          ],
+          { cwd: healthyData, stdio: 'pipe' },
+        );
+      git('init', '--quiet');
+      git('add', '.');
+      git('commit', '--quiet', '--message', 'stand-in');
+      cache = bin;
+      safe =
+        execFileSync('docker', ['--version'], { env: environment(), encoding: 'utf8' }).trim() ===
+        'stand-in docker';
+    });
+    afterAll(() => {
+      rmSync(bin, { recursive: true, force: true });
+      rmSync(healthyData, { recursive: true, force: true });
+    });
+    beforeEach(() => {
+      cache = mkdtempSync(join(tmpdir(), 'webarchi-stack-cache-'));
+      for (const name of ['calls', 'handed', 'volumes', 'root.pem']) {
+        rmSync(join(bin, name), { force: true });
+      }
+    });
+    afterEach(() => {
+      rmSync(cache, { recursive: true, force: true });
+    });
+
+    /** Runs the script; `lock: false` leaves STACK_LOCK_DIR out, as on the host of a hosted stack. */
+    const stack = (args, { lock = true } = {}) => {
+      if (!safe) {
+        throw new Error('The stand-in for docker is not the docker on the PATH: nothing was run');
+      }
+      return spawnSync(process.execPath, [join(REPO_ROOT, 'scripts/stack.mjs'), ...args], {
+        encoding: 'utf8',
+        env: environment(lock ? { STACK_LOCK_DIR: 'none' } : {}),
+        timeout: 60_000,
+      });
+    };
+    const calls = () =>
+      existsSync(join(bin, 'calls'))
+        ? readFileSync(join(bin, 'calls'), 'utf8').trim().split('\n')
+        : [];
+    const composeCalls = () => calls().filter((call) => call.startsWith('compose '));
+    const handed = () =>
+      Object.fromEntries(
+        readFileSync(join(bin, 'handed'), 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
+      );
+    /** The Docker volumes that the stand-in says are there. */
+    const volumes = (stackName) =>
+      writeFileSync(
+        join(bin, 'volumes'),
+        `${caDataVolume(stackName)}\n${postgresDataVolume(stackName)}\n`,
+      );
+    const file = (stackName, name) => join(cache, `${stackName}-${name}`);
+    /** The generated files of a stack, each with a value of its own, but the `lost` ones. */
+    const generatedFiles = (stackName, { lost = [] } = {}) => {
+      for (const name of [...GENERATED, 'ca-fingerprint']) {
+        if (!lost.includes(name)) {
+          writeFileSync(
+            file(stackName, name),
+            name === 'ca-fingerprint' ? `${'ab'.repeat(32)}\n` : `kept-${name}\n`,
+            { mode: 0o600 },
+          );
+        }
+      }
+    };
+    /** What a start of the preview needs of the user: the settings and the credentials. */
+    const previewFiles = () => {
+      writeFileSync(join(cache, 'preview-settings'), 'WEB_NAME=preview.example.org\n');
+      writeFileSync(
+        join(cache, 'preview-dns-credentials'),
+        'DESEC_TOKEN=stand-in\nACME_EMAIL=admin@example.org\n',
+        { mode: 0o600 },
+      );
+      writeFileSync(join(cache, 'preview-mail-credentials'), 'ADMIN_EMAIL=admin@example.org\n', {
+        mode: 0o600,
+      });
+    };
+    const generatedThere = (stackName) =>
+      readdirSync(cache).filter((name) =>
+        [...GENERATED, 'ca-fingerprint'].some((secret) => name === `${stackName}-${secret}`),
+      );
+
+    it('runs with the stand-in for docker and the temporary folder, and says so', () => {
+      expect(safe).toBe(true);
+      const result = stack(['preview', 'stop']);
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain(`${cache} (WEBARCHI_CACHE_DIR)`);
+    });
+
+    describe('stop, down and destroy', () => {
+      it.each([
+        ['stop', ['stop'], 'stop'],
+        ['down', ['down'], 'down --remove-orphans'],
+        ['destroy --confirm', ['destroy', '--confirm'], 'down --volumes --remove-orphans'],
+      ])(
+        '%s goes on with every generated file lost, reads none and asks Docker for no volume',
+        (_, args, composed) => {
+          volumes('preview');
+          const result = stack(['preview', ...args]);
+          expect(result.stderr).not.toContain('is missing');
+          expect(result.status).toBe(0);
+          expect(composeCalls()).toHaveLength(1);
+          expect(composeCalls()[0]).toMatch(new RegExp(` ${composed}$`));
+          expect(calls().filter((call) => call.startsWith('volume '))).toEqual([]);
+          // Compose reads the file with PostgreSQL's variable alone; no secret is handed on.
+          expect(handed()).toEqual({
+            WEBARCHI_CA_PROVISIONER_PASSWORD: '<unset>',
+            WEBARCHI_POSTGRES_PASSWORD: UNUSED_SECRET_PLACEHOLDER,
+            WEBARCHI_SESSION_KEY: '<unset>',
+            WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD: '<unset>',
+          });
+          expect(generatedThere('preview')).toEqual([]);
+        },
+      );
+
+      it.each([['stop'], ['down'], ['destroy', '--confirm']])(
+        '%s writes no secret for a stack that is not there, and hands on none that is',
+        (...args) => {
+          expect(stack(['preview', ...args]).status).toBe(0);
+          expect(generatedThere('preview')).toEqual([]);
+          generatedFiles('preview');
+          expect(stack(['preview', ...args]).status).toBe(0);
+          expect(handed().WEBARCHI_SESSION_KEY).toBe('<unset>');
+          expect(handed().WEBARCHI_POSTGRES_PASSWORD).toBe(UNUSED_SECRET_PLACEHOLDER);
+        },
+      );
+
+      it('stops the production stack and the demo with a lost file too', () => {
+        for (const stackName of ['production', 'demo']) {
+          volumes(stackName);
+          const result = stack([stackName, 'stop'], { lock: false });
+          expect(result.status, result.stderr).toBe(0);
+          expect(composeCalls().at(-1)).toMatch(/ stop$/);
+          expect(generatedThere(stackName)).toEqual([]);
+        }
+      });
+
+      it('destroy still asks for --confirm first', () => {
+        volumes('preview');
+        const result = stack(['preview', 'destroy']);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('--confirm');
+        expect(calls()).toEqual([]);
+      });
+    });
+
+    describe('an action that starts, changes or reads the stack', () => {
+      it.each([
+        ['certificate', ['certificate']],
+        ['reset --confirm', ['reset', '--confirm']],
+        ['up', ['up']],
+        ['update', ['update']],
+      ])('%s stops for a lost file while the volume is there, before any change', (_, args) => {
+        volumes('preview');
+        previewFiles();
+        generatedFiles('preview', { lost: ['session-key'] });
+        const result = stack(['preview', ...args]);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(`${file('preview', 'session-key')} is missing`);
+        expect(result.stderr).toContain('The stack has not been changed.');
+        expect(composeCalls()).toEqual([]);
+        expect(existsSync(file('preview', 'session-key'))).toBe(false);
+      });
+
+      it('names every lost file in one refusal', () => {
+        volumes('preview');
+        previewFiles();
+        generatedFiles('preview', { lost: ['session-key', 'ca-password'] });
+        const result = stack(['preview', 'update']);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(`${file('preview', 'session-key')} is missing`);
+        expect(result.stderr).toContain(`${file('preview', 'ca-password')} is missing`);
+      });
+
+      it('certificate writes no secret for a stack that is not there', () => {
+        previewFiles();
+        // The stand-in has no certificate to hand out, so the action fails after it asked.
+        const result = stack(['preview', 'certificate']);
+        expect(result.stderr).not.toContain('is missing');
+        expect(composeCalls().length).toBeGreaterThan(0);
+        expect(generatedThere('preview')).toEqual([]);
+        expect(handed().WEBARCHI_SESSION_KEY).toBe(UNUSED_SECRET_PLACEHOLDER);
+      });
+    });
+
+    describe('a start', () => {
+      it('generates every secret at a first start and hands exactly those to the stack', () => {
+        previewFiles();
+        const result = stack(['preview', 'up']);
+        // The stand-in fails the start of the CA, the first change of a start.
+        expect(result.status).toBe(1);
+        expect(result.stderr).toMatch(/docker compose up .* ca failed/);
+        expect(composeCalls()).toHaveLength(1);
+        const given = handed();
+        for (const name of GENERATED) {
+          const path = file('preview', name);
+          expect(existsSync(path), name).toBe(true);
+          expect(statSync(path).mode & 0o777, name).toBe(0o600);
+          const value = readFileSync(path, 'utf8').trim();
+          expect(value.length, name).toBeGreaterThanOrEqual(24);
+          expect(value, name).not.toBe(UNUSED_SECRET_PLACEHOLDER);
+          expect(given[VARIABLES[name]], name).toBe(value);
+        }
+        expect(new Set(Object.values(given)).size).toBe(4);
+      });
+
+      it('hands the kept files to a stack that is there, each to its own variable', () => {
+        volumes('preview');
+        previewFiles();
+        generatedFiles('preview');
+        expect(stack(['preview', 'update']).status).toBe(1);
+        expect(handed()).toEqual(
+          Object.fromEntries(GENERATED.map((name) => [VARIABLES[name], `kept-${name}`])),
+        );
+      });
+
+      it('refuses the placeholder of the other actions as a secret', () => {
+        volumes('preview');
+        previewFiles();
+        generatedFiles('preview');
+        writeFileSync(file('preview', 'session-key'), `${UNUSED_SECRET_PLACEHOLDER}\n`);
+        const result = stack(['preview', 'update']);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('WEBARCHI_SESSION_KEY of preview would be the placeholder');
+        expect(composeCalls()).toEqual([]);
+      });
+
+      it.each(GENERATED.filter((name) => name !== 'ca-password'))(
+        'writes a lost %s anew with --new-secret, that file alone',
+        (name) => {
+          volumes('preview');
+          previewFiles();
+          generatedFiles('preview', { lost: [name] });
+          const result = stack(['preview', 'update', '--new-secret', name]);
+          expect(result.stderr).not.toContain('is missing');
+          expect(result.stderr).toMatch(/docker compose up .* ca failed/);
+          const value = readFileSync(file('preview', name), 'utf8').trim();
+          expect(value).not.toBe(`kept-${name}`);
+          expect(value.length).toBeGreaterThanOrEqual(24);
+          expect(statSync(file('preview', name)).mode & 0o777).toBe(0o600);
+          expect(handed()).toEqual(
+            Object.fromEntries(
+              GENERATED.map((other) => [
+                VARIABLES[other],
+                other === name ? value : `kept-${other}`,
+              ]),
+            ),
+          );
+        },
+      );
+
+      it('writes nothing with --new-secret when another lost file stops the update, and both with both names', () => {
+        volumes('preview');
+        previewFiles();
+        generatedFiles('preview', { lost: ['session-key', 'admin-password'] });
+        const first = stack(['preview', 'update', '--new-secret', 'session-key']);
+        expect(first.status).toBe(1);
+        expect(first.stderr).toContain(`${file('preview', 'admin-password')} is missing`);
+        expect(first.stderr).not.toContain(`${file('preview', 'session-key')} is`);
+        expect(existsSync(file('preview', 'session-key'))).toBe(false);
+        expect(composeCalls()).toEqual([]);
+        // The natural next command, with both names, goes on.
+        const second = stack([
+          'preview',
+          'update',
+          '--new-secret',
+          'session-key',
+          '--new-secret=admin-password',
+        ]);
+        expect(second.stderr).toMatch(/docker compose up .* ca failed/);
+        expect(existsSync(file('preview', 'session-key'))).toBe(true);
+        expect(existsSync(file('preview', 'admin-password'))).toBe(true);
+      });
+
+      it('writes nothing with --new-secret when a later refusal of the start stops it', () => {
+        volumes('preview');
+        previewFiles();
+        rmSync(join(cache, 'preview-mail-credentials'));
+        generatedFiles('preview', { lost: ['session-key'] });
+        const result = stack(['preview', 'update', '--new-secret', 'session-key']);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('preview-mail-credentials is missing');
+        expect(existsSync(file('preview', 'session-key'))).toBe(false);
+        expect(composeCalls()).toEqual([]);
+      });
+
+      it('writes no secret of a first start that a missing setting stops', () => {
+        const result = stack(['preview', 'up']);
+        expect(result.status).toBe(1);
+        expect(generatedThere('preview')).toEqual([]);
+        expect(composeCalls()).toEqual([]);
+      });
+
+      it('refuses --new-secret over a file that is there', () => {
+        volumes('preview');
+        previewFiles();
+        generatedFiles('preview');
+        const result = stack(['preview', 'update', '--new-secret', 'session-key']);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('replaces a lost file only');
+        expect(readFileSync(file('preview', 'session-key'), 'utf8')).toBe('kept-session-key\n');
+        expect(composeCalls()).toEqual([]);
+      });
+    });
+
+    describe("the pin of the CA's root", () => {
+      const startsCa = () => writeFileSync(join(bin, 'root.pem'), ROOT_PEM);
+      const untilTheCa = (call) => / (up .* ca|exec .*)$/.test(call);
+
+      it('is written at a first start, when the CA had no volume before it', () => {
+        previewFiles();
+        startsCa();
+        const result = stack(['preview', 'up']);
+        // The stand-in starts the CA alone; the start of the rest fails.
+        expect(result.status).toBe(1);
+        expect(readFileSync(file('preview', 'ca-fingerprint'), 'utf8').trim()).toBe(
+          ROOT_FINGERPRINT,
+        );
+        expect(composeCalls().filter((call) => !untilTheCa(call))).toHaveLength(1);
+      });
+
+      it('is never written anew over a CA whose volume was there: the start stops once the CA alone runs', () => {
+        volumes('preview');
+        previewFiles();
+        generatedFiles('preview', { lost: ['ca-fingerprint'] });
+        startsCa();
+        const result = stack(['preview', 'update']);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(
+          ".cache/preview-ca-fingerprint is missing, while the CA's volume was there before this start",
+        );
+        expect(result.stderr).toContain(ROOT_FINGERPRINT);
+        expect(existsSync(file('preview', 'ca-fingerprint'))).toBe(false);
+        // The volume was asked for before the CA started, which would have created it.
+        const asked = calls();
+        expect(asked.indexOf(`volume inspect ${caDataVolume('preview')}`)).toBeGreaterThan(-1);
+        expect(asked.indexOf(`volume inspect ${caDataVolume('preview')}`)).toBeLessThan(
+          asked.findIndex((call) => / up .* ca$/.test(call)),
+        );
+        expect(composeCalls().every(untilTheCa)).toBe(true);
+      });
+
+      it('stops a start whose CA serves another root than the pinned one', () => {
+        volumes('preview');
+        previewFiles();
+        generatedFiles('preview');
+        startsCa();
+        const result = stack(['preview', 'update']);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(
+          `but .cache/preview-ca-fingerprint pins ${'ab'.repeat(32)}`,
+        );
+        expect(composeCalls().every(untilTheCa)).toBe(true);
+      });
+
+      it.each([['stop'], ['down'], ['certificate']])(
+        'is not asked for by %s, which goes on without it',
+        (action) => {
+          volumes('preview');
+          previewFiles();
+          generatedFiles('preview', { lost: ['ca-fingerprint'] });
+          const result = stack(['preview', action]);
+          expect(result.stderr).not.toContain('ca-fingerprint');
+          expect(composeCalls().length).toBeGreaterThan(0);
+        },
+      );
+
+      it("is not asked for by the preview's reset, which removes the CA with its pin", () => {
+        volumes('preview');
+        previewFiles();
+        generatedFiles('preview', { lost: ['ca-fingerprint'] });
+        const result = stack(['preview', 'reset', '--confirm']);
+        expect(result.stderr).not.toContain('ca-fingerprint is missing');
+        expect(composeCalls()[0]).toMatch(/ down --volumes --remove-orphans$/);
+      });
+    });
+
+    describe('--new-secret', () => {
+      it.each([
+        ['preview', 'stop'],
+        ['preview', 'down'],
+        ['preview', 'destroy', '--confirm'],
+        ['preview', 'reset', '--confirm'],
+        ['preview', 'certificate'],
+        ['test', 'up'],
+        ['test', 'down'],
+        ['production', 'stop'],
+        ['demo', 'stop'],
+        ['demo', 'reset'],
+      ])('is refused for %s %s, before Docker is asked anything', (...args) => {
+        volumes(args[0]);
+        const result = stack([...args, '--new-secret', 'session-key'], {
+          lock: !['production', 'demo'].includes(args[0]),
+        });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('--new-secret applies to up and update');
+        expect(calls()).toEqual([]);
+        expect(generatedThere(args[0])).toEqual([]);
+      });
+    });
+
+    describe("the demo's reset", () => {
+      it.each([...GENERATED, 'ca-fingerprint'])(
+        'refuses a lost %s before it builds or removes anything',
+        (name) => {
+          volumes('demo');
+          generatedFiles('demo', { lost: [name] });
+          const result = stack(['demo', 'reset'], { lock: false });
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain(`${file('demo', name)} is missing`);
+          expect(result.stderr).toContain('The stack has not been changed.');
+          // Docker was asked for the volume of the lost file, and nothing else.
+          expect(calls().filter((call) => !call.startsWith('volume inspect '))).toEqual([]);
+          expect(existsSync(file('demo', name))).toBe(false);
+        },
+      );
+
+      it('goes on to the settings when no generated file is lost', () => {
+        volumes('demo');
+        generatedFiles('demo');
+        const result = stack(['demo', 'reset'], { lock: false });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('The public name of the demo stack is missing');
+        expect(calls()).toEqual([]);
+      });
+    });
+  },
+);

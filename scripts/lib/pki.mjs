@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { SCRIPTS_CLIENT_ID } from './healthydata-clients.mjs';
 import { STACKS } from './healthydata.mjs';
 import { hostedStack, isHostedStack } from './hosted-stacks.mjs';
+import { inspectVolume } from './demo-reset.mjs';
 import { generatedOnce, stackFile } from './secret-file.mjs';
 
 /** The root certificate inside the CA container (STEPPATH of the step-ca image). */
@@ -58,13 +59,13 @@ export function caDataVolume(stackName) {
  * The provisioner password of a stack's CA: fixed for the smoke stack; for the preview, the
  * production stack and the demo generated once into .cache/<stack>-ca-password, at the CA's first
  * start, and read back on every later call. While the CA's volume is there, a missing or empty
- * file stops every action (issue #321; `generate` and `volumePresence` as in
+ * file stops every call (issue #321; `generate` and `volumePresence` as in
  * scripts/lib/secret-file.mjs): the sidecars would get no certificate with a new password, in the
  * middle of an update. No flag writes it anew; the way out is the CA's volume, which keeps the
  * password. The password is never empty: Compose silently gives a secret from an empty variable
  * no file.
  */
-export function caProvisionerPassword({ cacheDir, stackName, generate, volumePresence }) {
+export function caProvisionerPassword({ cacheDir, stackName, generate, volumePresence, pending }) {
   if (stackName === 'test') {
     return SMOKE_CA_PROVISIONER_PASSWORD;
   }
@@ -75,12 +76,13 @@ export function caProvisionerPassword({ cacheDir, stackName, generate, volumePre
     volumeOf: caDataVolume,
     holds: "the CA's keys under the password it was initialised with",
     wayOut:
-      "Restore it from a copy, or take it again from the CA's volume, which keeps it " +
+      "Restore it from a copy (mode 0600), or take it again from the CA's volume, which keeps it " +
       '(infra/docker/README.md, "A lost file of a stack"); with another password the certificate ' +
       "sidecars get no certificates from the stack's CA.",
     make: () => randomBytes(32).toString('hex'),
     generate,
     volumePresence,
+    pending,
   });
 }
 
@@ -131,6 +133,35 @@ export function readPinnedFingerprint(cacheDir, stackName = 'preview') {
 export function pinFingerprint(cacheDir, fingerprint, stackName = 'preview') {
   mkdirSync(cacheDir, { recursive: true });
   writeFileSync(fingerprintPinFile(cacheDir, stackName), `${normalizeFingerprint(fingerprint)}\n`);
+}
+
+/**
+ * Why a stack whose CA is kept cannot be started again, as far as the pin says: the pin is missing
+ * while the CA's volume is there, which a start refuses once its CA runs
+ * ({@link compareFingerprints}, `established`). For an action that removes something first and
+ * starts afterwards, the demo's reset, so that it refuses before the removal (issue #321). Docker
+ * is asked only when the pin is missing; `volumePresence` throws when Docker cannot say.
+ * @param {{ cacheDir: string, stackName: string,
+ *   volumePresence?: (volume: string) => 'present' | 'absent' }} options
+ * @returns {string | null}
+ */
+export function lostPinProblem({ cacheDir, stackName, volumePresence = inspectVolume }) {
+  if (readPinnedFingerprint(cacheDir, stackName) !== null) {
+    return null;
+  }
+  const volume = caDataVolume(stackName);
+  if (volumePresence(volume) !== 'present') {
+    return null;
+  }
+  return (
+    `${fingerprintPinFile(cacheDir, stackName)} is missing, while the stack has the Docker ` +
+    `volume ${volume}, which holds the CA whose root it pins: the root is pinned at the CA's ` +
+    'first start and never anew over a CA that is there, so the start after this action would ' +
+    "stop. Restore the file from a copy; or run the stack's update, which stops once the CA " +
+    'alone runs and names the fingerprint that it serves, compare that with the root that the ' +
+    'installation trusts (infra/docker/README.md, "A lost file of a stack"), and write it into ' +
+    'the file. The stack has not been changed.'
+  );
 }
 
 /**

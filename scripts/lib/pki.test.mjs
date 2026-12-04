@@ -20,6 +20,7 @@ import {
   exportRoot,
   fingerprintPinFile,
   forgetCa,
+  lostPinProblem,
   normalizeFingerprint,
   pinFingerprint,
   pkiDir,
@@ -205,7 +206,7 @@ describe("a provisioner password lost while the CA's volume is there (#321)", ()
         ).toThrow(
           new RegExp(
             `${stackName}-ca-password is missing, while .* webarchi-${stackName}_ca_data.*` +
-              'Restore it from a copy, or take it again from the CA.s volume',
+              'Restore it from a copy \\(mode 0600\\), or take it again from the CA.s volume',
           ),
         );
       }
@@ -269,6 +270,60 @@ describe("a provisioner password lost while the CA's volume is there (#321)", ()
       expect(compose.services.ca.volumes).toContain('ca_data:/home/step');
       expect(caDataVolume(stackName)).toBe(`${STACKS[stackName].project}_ca_data`);
     }
+  });
+});
+
+describe("a pin lost while the CA's volume is there, for an action that removes before it starts (#321)", () => {
+  let cacheDir;
+  beforeEach(() => {
+    cacheDir = mkdtempSync(join(tmpdir(), 'webarchi-pki-'));
+  });
+  afterEach(() => {
+    rmSync(cacheDir, { recursive: true, force: true });
+  });
+
+  it('is a problem that names the file, and no problem for a first start or a pin that is there', () => {
+    const asked = [];
+    const answer = (said) => (volume) => {
+      asked.push(volume);
+      return said;
+    };
+    // Lost: no pin, and the CA's volume is there.
+    expect(
+      lostPinProblem({ cacheDir, stackName: 'demo', volumePresence: answer('present') }),
+    ).toMatch(
+      /demo-ca-fingerprint is missing, while the stack has the Docker volume webarchi-demo_ca_data.*Restore the file from a copy.*The stack has not been changed\./,
+    );
+    // A first start: no pin, no volume.
+    expect(
+      lostPinProblem({ cacheDir, stackName: 'demo', volumePresence: answer('absent') }),
+    ).toBeNull();
+    expect(asked).toEqual(Array(2).fill(caDataVolume('demo')));
+    // Pinned: Docker is not asked.
+    pinFingerprint(cacheDir, ROOT_FINGERPRINT, 'demo');
+    expect(
+      lostPinProblem({
+        cacheDir,
+        stackName: 'demo',
+        volumePresence: () => {
+          throw new Error('asked');
+        },
+      }),
+    ).toBeNull();
+    // Nothing is written by the question.
+    expect(readPinnedFingerprint(cacheDir, 'demo')).toBe(ROOT_FINGERPRINT);
+  });
+
+  it('stops when Docker cannot say whether the volume is there', () => {
+    expect(() =>
+      lostPinProblem({
+        cacheDir,
+        stackName: 'production',
+        volumePresence: () => {
+          throw new Error('docker volume inspect failed');
+        },
+      }),
+    ).toThrow('docker volume inspect failed');
   });
 });
 

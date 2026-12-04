@@ -143,7 +143,7 @@ function readDockerignore() {
 
 /**
  * The files and folders that Git ignores and an image's build would take all the same, of
- * `git status --porcelain --ignored`: the app-api's and the web's images copy whole folders of the
+ * `git status --porcelain --ignored --untracked-files=normal`: the app-api's and the web's images copy whole folders of the
  * working tree, so an ignored file in one, such as a `.env.local` that the web's build reads,
  * would ship without `git status` showing it (issue #321). A path that Git quotes is counted too.
  * @param {string} status
@@ -167,7 +167,10 @@ export function ignoredInBuild(status, patterns) {
  * @param {{ allowUnmerged: boolean, run?: (args: string[]) => string, dockerignore?: string }} options
  */
 export function checkoutProblem({ allowUnmerged, run = git, dockerignore = readDockerignore() }) {
-  const status = run(['status', '--porcelain', '--ignored']);
+  // --untracked-files=normal: whatever Git's configuration says. With status.showUntrackedFiles=no
+  // the status would list neither the untracked nor the ignored files, and the rule would pass.
+  // Not `all`, which lists every file of an ignored folder such as node_modules by itself.
+  const status = run(['status', '--porcelain', '--ignored', '--untracked-files=normal']);
   const changes = status === '' ? [] : status.split('\n').filter((line) => !line.startsWith('!! '));
   if (changes.length > 0) {
     const count = changes.length;

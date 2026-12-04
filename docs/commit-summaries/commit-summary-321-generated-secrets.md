@@ -6,6 +6,12 @@ Issue #321, a medium finding of the quality review 2026-12 (#333). The folder `.
 
 The branch is `fix/321-secrets-not-generated-anew` from `main` at `7ff3b19`.
 
+**Corrected after the review of the pull request** (`commit-summary-321-review-fixes.md`, which changed nothing else in this summary). Three statements below describe this commit and no longer hold for the branch:
+
+- "The stack lock": the three changes to the lock's check were taken back, and the lock is as on `main`. They wait for a decision in [#369](https://github.com/SynArch-NL/WebArchi/issues/369). Only the header of `scripts/stack-lock.sh` stays, and says what the lock covers on `main`. With it go the sentences on a session for `down`, `destroy`, and the sync under "Documents", four rows of the table of mutations (the two on `stackLockProblem` and `stack-lock.sh`, `healthydata-sync.mjs`, and `stack.mjs` checks `up`, `update` and `reset` only), and the first known limitation.
+- "whatever the action", for a lost secret: `stop`, `down`, and `destroy` read no generated file since the review fixes, and go on.
+- "`composeEnv` hands `generate` and the flag to every generator": `scripts/lib/stack-secrets.mjs` does since the review fixes, and the test of the script's text that this summary names for `startCa` was replaced by tests that run the script.
+
 ## The finding, reproduced
 
 Per generator, a unit test in which the stack's volume is there and the file is missing. Against `main` each of them wrote a new value silently (25 failing tests before the fix):
@@ -91,5 +97,5 @@ Each of these changes to the code makes tests fail:
 - A process ID that the system gives out again would pass the lock's check for a process that outlived its session by long.
 - A first start that stops between the CA's start and the pin leaves a CA's volume without a pin; the next start stops and names the fingerprint to write, as for a lost pin (`infra/docker/README.md`).
 - A later change that adds a generated file to stacks that have their volumes must say how the file is first written; `--new-secret` is the form for it.
-- Found, not changed here: a lost `.cache/preview-install-profile` makes the next plain update of a preview that had `demo` install `empty`, which removes the demo model. The file is no generated secret and is absent on a preview that never chose a variant, so the volume does not tell a lost file from that. `docs/testing.md` now names it.
+- Found, not changed here: a lost `.cache/preview-install-profile` makes the next plain update of a preview that had `demo` install `empty`, which removes the demo model. The file is no generated secret and is absent on a preview that never chose a variant, so the volume does not tell a lost file from that. `docs/testing.md` now names it. It is issue [#370](https://github.com/SynArch-NL/WebArchi/issues/370).
 - #288 (the order of the preview's reset) is not part of this.

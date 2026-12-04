@@ -104,12 +104,19 @@ export const POSTGRES_PASSWORD_PLACEHOLDER = UNUSED_SECRET_PLACEHOLDER;
  * Only `generate` (the actions that start the stack) writes the file; the others get
  * {@link POSTGRES_PASSWORD_PLACEHOLDER} without it. On an existing volume it is not used: initdb
  * set the password once. So while OneDB's volume is there, a missing or empty file stops every
- * action (issue #321; `renew` and `volumePresence` as in scripts/lib/secret-file.mjs): a new file
+ * call (issue #321; `renew` and `volumePresence` as in scripts/lib/secret-file.mjs): a new file
  * would no longer say what the superuser's password is. An update with
  * `--new-secret postgres-password` writes a new one, which the volume gets by hand
  * (infra/docker/README.md, "A lost file of a stack").
  */
-export function postgresPassword({ cacheDir, stackName, generate = true, renew, volumePresence }) {
+export function postgresPassword({
+  cacheDir,
+  stackName,
+  generate = true,
+  renew,
+  volumePresence,
+  pending,
+}) {
   if (stackName === 'test') {
     return SMOKE_POSTGRES_PASSWORD;
   }
@@ -120,13 +127,14 @@ export function postgresPassword({ cacheDir, stackName, generate = true, renew, 
     volumeOf: postgresDataVolume,
     holds: "OneDB, with the superuser's password that initdb set",
     wayOut:
-      'Restore it from a copy; or, when it is lost, ' +
+      'Restore it from a copy (mode 0600); or, when it is lost, ' +
       `${newSecretCommand(stackName, 'postgres-password')} writes a new one, which the volume ` +
       'gets by hand (infra/docker/README.md, "A lost file of a stack").',
     make: () => randomBytes(32).toString('hex'),
     generate,
     renew,
     volumePresence,
+    pending,
   });
 }
 

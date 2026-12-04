@@ -74,12 +74,12 @@ export function adminPasswordFile(cacheDir, stackName = 'preview') {
  * the demo generated once (32 random bytes, base64url) into .cache/<stack>-session-key, at the
  * stack's first start, and read back on every later call. No volume holds the key; it signs the
  * sessions of the users in OneDB, so while OneDB's volume is there, a missing or empty file stops
- * every action (issue #321; `generate`, `renew` and `volumePresence` as in
+ * every call (issue #321; `generate`, `renew` and `volumePresence` as in
  * scripts/lib/secret-file.mjs) instead of signing everyone out without a word. A new key is the
  * rotation (the plan, section 2.8), and is asked for: the file removed, and an update with
  * `--new-secret session-key`.
  */
-export function sessionKey({ cacheDir, stackName, generate, renew, volumePresence }) {
+export function sessionKey({ cacheDir, stackName, generate, renew, volumePresence, pending }) {
   if (stackName === 'test') {
     return SMOKE_SESSION_KEY;
   }
@@ -90,12 +90,13 @@ export function sessionKey({ cacheDir, stackName, generate, renew, volumePresenc
     volumeOf: postgresDataVolume,
     holds: 'the users whose sessions the key signs',
     wayOut:
-      'Restore it from a copy; or, when it is lost, ' +
+      'Restore it from a copy (mode 0600); or, when it is lost, ' +
       `${newSecretCommand(stackName, 'session-key')} writes a new key, which signs every user out.`,
     make: () => randomBytes(32).toString('base64url'),
     generate,
     renew,
     volumePresence,
+    pending,
   });
 }
 
@@ -103,11 +104,18 @@ export function sessionKey({ cacheDir, stackName, generate, renew, volumePresenc
  * The first admin's password of a stack: fixed for the smoke stack; for the preview, the production
  * stack and the demo generated once into .cache/<stack>-admin-password, the first password only,
  * which the admin changes at the first login. The same file serves WEBARCHI_BOOTSTRAP_ADMIN_RESET.
- * While OneDB's volume is there, a missing or empty file stops every action, as the session key's
+ * While OneDB's volume is there, a missing or empty file stops every call, as the session key's
  * does (issue #321); the demo's reset writes it anew for the first admin of its empty OneDB, once
  * it has removed that volume (issue #286).
  */
-export function bootstrapAdminPassword({ cacheDir, stackName, generate, renew, volumePresence }) {
+export function bootstrapAdminPassword({
+  cacheDir,
+  stackName,
+  generate,
+  renew,
+  volumePresence,
+  pending,
+}) {
   if (stackName === 'test') {
     return SMOKE_ADMIN_PASSWORD;
   }
@@ -118,12 +126,13 @@ export function bootstrapAdminPassword({ cacheDir, stackName, generate, renew, v
     volumeOf: postgresDataVolume,
     holds: 'the users, the first admin among them',
     wayOut:
-      'Restore it from a copy; or, when it is lost, ' +
+      'Restore it from a copy (mode 0600); or, when it is lost, ' +
       `${newSecretCommand(stackName, 'admin-password')} writes a new one, which only a stack ` +
       'without users and the break-glass (WEBARCHI_BOOTSTRAP_ADMIN_RESET) use.',
     make: () => randomBytes(18).toString('base64url'),
     generate,
     renew,
     volumePresence,
+    pending,
   });
 }

@@ -118,7 +118,7 @@ A run takes this repository's stack lock from start to teardown. Set `STACK_LOCK
 pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm smoke:integration'
 ```
 
-Preview data can only be deleted explicitly, with `pnpm stack:session pnpm stack:preview:destroy -- --confirm`. All commands and test layers are described in [docs/testing.md](docs/testing.md).
+Preview data can only be deleted explicitly, with `pnpm stack:preview:destroy -- --confirm`. All commands and test layers are described in [docs/testing.md](docs/testing.md).
 
 ### Local development
 
