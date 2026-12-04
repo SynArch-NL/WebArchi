@@ -138,11 +138,23 @@ export const UNKNOWN_HEALTHYDATA_REVISION = 'unknown';
 export const DEFAULT_HEALTHYDATA_NODE_IMAGE = 'node:22-bookworm-slim';
 
 /**
+ * The environment of `stop`, `down` and `destroy`: the caller's own, and over it the values below,
+ * so that a variable left set in the caller's shell does not change what these actions hand to
+ * Compose, as the values read from the files did not let it before.
+ * @param {string} stackName
+ * @param {Record<string, string | undefined>} env the caller's environment
+ * @returns {Record<string, string | undefined>}
+ */
+export function haltEnvironment(stackName, env) {
+  return { ...env, ...haltVariables(stackName) };
+}
+
+/**
  * Every compose variable that `stop`, `down` and `destroy` hand to Compose beside the caller's own
- * environment, read from no file (this file's header, `halt`): a value for each variable that the
- * stack's compose file requires, which Compose asks for whatever the command, and nothing that a
- * container could take for a setting or a secret. The smoke stack gets its fixed, documented
- * values, as for every other action.
+ * environment (`haltEnvironment` above joins the two), read from no file (this file's header,
+ * `halt`): a value for each variable that the stack's compose file requires, which Compose asks
+ * for whatever the command, and nothing that a container could take for a setting or a secret.
+ * The smoke stack gets its fixed, documented values, as for every other action.
  * @param {string} stackName
  * @returns {Record<string, string>}
  */

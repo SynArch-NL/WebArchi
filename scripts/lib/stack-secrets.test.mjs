@@ -41,6 +41,7 @@ import { REPO_ROOT, STACKS } from './healthydata.mjs';
 import {
   SECRET_KINDS,
   generatedSecretsEnv,
+  haltEnvironment,
   haltVariables,
   startVariables,
 } from './stack-secrets.mjs';
@@ -347,6 +348,16 @@ describe('the variables of stop, down and destroy (#321)', () => {
         expect(variables[name], `${name} of ${stackName}`).toEqual(expect.any(String));
         expect(variables[name].trim(), `${name} of ${stackName}`).not.toBe('');
       }
+    },
+  );
+
+  it.each(GENERATED_SECRET_STACKS)(
+    "win over what the caller of %s left set, and keep the rest of the caller's own",
+    (stack) => {
+      const variables = haltVariables(stack);
+      const left = Object.fromEntries(Object.keys(variables).map((name) => [name, 'left-set']));
+      const env = haltEnvironment(stack, { ...left, PATH: '/somewhere' });
+      expect(env).toEqual({ ...variables, PATH: '/somewhere' });
     },
   );
 

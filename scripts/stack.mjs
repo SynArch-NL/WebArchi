@@ -128,7 +128,7 @@ import {
   DEFAULT_HEALTHYDATA_NODE_IMAGE,
   UNKNOWN_HEALTHYDATA_REVISION,
   generatedSecretsEnv,
-  haltVariables,
+  haltEnvironment,
   startVariables,
 } from './lib/stack-secrets.mjs';
 import { SCRIPTS_SIDECAR, exportScriptsCertificate } from './lib/scripts-certificate.mjs';
@@ -275,7 +275,7 @@ function composeEnv(state, profile, kind, options) {
  * and removed.
  */
 function haltEnv() {
-  return { ...process.env, ...haltVariables(stackName) };
+  return haltEnvironment(stackName, process.env);
 }
 
 function composeArgs(args) {
