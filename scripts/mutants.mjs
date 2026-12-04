@@ -9,19 +9,29 @@
 //
 // The working tree is never changed: the script copies the tracked and untracked files of the
 // repository (what Git does not ignore) to a temporary folder, links the installed dependencies
-// and the Archi reference source into it, and makes every change there, one at a time. An
-// interrupted run leaves at most that temporary folder behind. The copy holds the tree as it is
-// now, uncommitted changes included.
+// and the Archi reference source into it, and makes every change there, one at a time. The test
+// runner's caches are in the copy too: the copy has a `node_modules` folder of its own that links
+// each installed dependency and leaves the caches out. The copy holds the tree as it is now,
+// uncommitted changes included.
 //
 // First the tests run in the copy without a change (the baseline): a test that fails by itself
 // would count every mutant as killed. Then, per mutant: the change, the tests, the file put back.
-// The tests fail: killed. They pass: survived. Exits 0 when every mutant was killed, 1 when one
-// survived or could not be run, 2 when the list no longer fits the code or the baseline fails.
+// `judged` of `scripts/lib/mutants.mjs` gives the verdict: killed only when tests ran and at least
+// one failed, survived when they ran and all passed, and anything else (no test ran, the command
+// did not start, was ended, took too long, or failed without a failed test) is an error of the
+// run, never a kill.
+//
+// An interrupt (SIGINT, SIGTERM, SIGHUP) stops the whole run: the tests of the mutant that was
+// running are ended, that mutant is reported as interrupted, no further mutant runs, and the
+// temporary folder is removed.
+//
+// Exits 0 when every mutant was killed, 1 when one survived or could not be run, 2 when the list
+// no longer fits the code or the baseline fails, and 130 when the run was interrupted.
 //
 // It is slow (a run of vitest per mutant) and so no part of `pnpm check`; that check holds the
 // list to the code through `scripts/lib/mutants.test.mjs`. Node built-ins only.
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   cpSync,
   existsSync,
@@ -35,14 +45,21 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { MUTANTS, listProblems, mutated, report, selected } from './lib/mutants.mjs';
+import { MUTANTS, judged, listProblems, mutated, report, selected } from './lib/mutants.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-/** The longest that the tests of one mutant may take; a change can make a test wait for ever. */
+/**
+ * The longest that the tests of one mutant may take. A test that never ends fails by its own time
+ * limit long before this; a run that reaches it is an error of the run, not a kill.
+ */
 const TIMEOUT_MS = 15 * 60 * 1000;
+/** How long the tests get to end after an interrupt, before they are ended by force. */
+const GRACE_MS = 5000;
+/** The exit code of an interrupted run. */
+const INTERRUPTED = 130;
 /** How many of the tests that failed under a mutant the report names. */
 const SHOWN_TESTS = 3;
 
@@ -84,6 +101,9 @@ function packageFolders() {
   return folders.filter((folder) => existsSync(join(ROOT, folder, 'package.json')));
 }
 
+/** Whether a name in a `node_modules` folder is a cache of Vite or vitest: `.vite`, `.vitest-cache`, … */
+const isCache = (name) => name.startsWith('.vite');
+
 /**
  * A copy of the tree in a new temporary folder: the files of the repository without the Archi
  * reference source, which is linked, as the root's installed dependencies are. The dependencies
@@ -104,9 +124,19 @@ function disposableCopy() {
     mkdirSync(dirname(join(copy, file)), { recursive: true });
     cpSync(join(ROOT, file), join(copy, file));
   }
-  for (const linked of ['archi-master', 'node_modules']) {
-    if (existsSync(join(ROOT, linked))) {
-      symlinkSync(join(ROOT, linked), join(copy, linked), 'dir');
+  if (existsSync(join(ROOT, 'archi-master'))) {
+    symlinkSync(join(ROOT, 'archi-master'), join(copy, 'archi-master'), 'dir');
+  }
+  // A folder of its own with a link per installed dependency, and not one link to the whole
+  // folder: the test runner keeps its caches (the results of the last run, the transformed
+  // modules) under the `node_modules` of its root, and those of this run belong in the copy.
+  const installed = join(ROOT, 'node_modules');
+  if (existsSync(installed)) {
+    mkdirSync(join(copy, 'node_modules'));
+    for (const name of readdirSync(installed)) {
+      if (!isCache(name)) {
+        symlinkSync(join(installed, name), join(copy, 'node_modules', name));
+      }
     }
   }
   for (const folder of packageFolders()) {
@@ -116,58 +146,105 @@ function disposableCopy() {
       cpSync(modules, join(copy, folder, 'node_modules'), {
         recursive: true,
         verbatimSymlinks: true,
-        // Vite's cache of a package belongs to the tree it was made in.
-        filter: (source) => !source.endsWith('/.vite') && !source.endsWith('/.vite-temp'),
+        // The caches of a package belong to the tree they were made in.
+        filter: (source) => !isCache(basename(source)),
       });
     }
   }
   return copy;
 }
 
-/** Runs the test files or folders in the copy; answers whether they passed, failed, or did not run. */
+/** The test run that an interrupt has to end, and the signal that interrupted this run. */
+let running;
+let interrupted;
+
+function endTests(signal) {
+  if (running?.pid !== undefined) {
+    try {
+      // The tests run in a process group of their own: the runner and its workers end together.
+      process.kill(-running.pid, signal);
+    } catch {
+      // Ended already.
+    }
+  }
+}
+
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => {
+    interrupted ??= signal;
+    endTests('SIGTERM');
+    setTimeout(() => {
+      endTests('SIGKILL');
+    }, GRACE_MS).unref();
+  });
+}
+
+/**
+ * Runs the test files or folders in the copy and answers how the run ended, in the form that
+ * `judged` reads. Never synchronous: an interrupt has to get its turn while the tests run.
+ */
 function runTests(copy, paths) {
   const missing = paths.filter((path) => !existsSync(join(copy, path)));
   if (missing.length > 0) {
-    return { outcome: 'error', detail: `no test at ${missing.join(', ')}`, failed: [] };
+    return Promise.resolve({ startError: `no test at ${missing.join(', ')}` });
   }
   const resultsFile = join(copy, '.mutants-results.json');
   rmSync(resultsFile, { force: true });
-  const result = spawnSync(
-    process.execPath,
-    [
-      join(ROOT, 'node_modules/vitest/vitest.mjs'),
-      'run',
-      '--maxWorkers=50%',
-      '--reporter=default',
-      '--reporter=json',
-      `--outputFile.json=${resultsFile}`,
-      ...paths,
-    ],
-    { cwd: copy, encoding: 'utf8', timeout: TIMEOUT_MS, maxBuffer: 256 * 1024 * 1024 },
-  );
-  const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
-  if (result.error !== undefined && result.error.code !== 'ETIMEDOUT') {
-    return { outcome: 'error', detail: result.error.message, failed: [] };
-  }
-  if (/No test files found/.test(output)) {
-    return { outcome: 'error', detail: 'vitest found no test files', failed: [] };
-  }
-  if (result.status === 0) {
-    return { outcome: 'passed', detail: '', failed: [] };
-  }
-  // A failed test, a file that no longer loads, or a test that never ends: all noticed.
-  return { outcome: 'failed', detail: output, failed: failedTests(resultsFile) };
+  return new Promise((done) => {
+    let output = '';
+    let timedOut = false;
+    const child = spawn(
+      process.execPath,
+      [
+        join(ROOT, 'node_modules/vitest/vitest.mjs'),
+        'run',
+        '--maxWorkers=50%',
+        '--reporter=default',
+        '--reporter=json',
+        `--outputFile.json=${resultsFile}`,
+        ...paths,
+      ],
+      { cwd: copy, detached: true, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    running = child;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      endTests('SIGKILL');
+    }, TIMEOUT_MS);
+    const ended = (result) => {
+      clearTimeout(timer);
+      running = undefined;
+      done({ ...result, output, timedOut, interrupted: interrupted !== undefined });
+    };
+    for (const stream of [child.stdout, child.stderr]) {
+      stream.setEncoding('utf8');
+      stream.on('data', (text) => {
+        output += text;
+      });
+    }
+    child.on('error', (error) => {
+      ended({ startError: error.message });
+    });
+    child.on('close', (status, signal) => {
+      ended({ status, signal, ...testsOf(resultsFile) });
+    });
+  });
 }
 
-/** The names of the tests that failed, from vitest's JSON report; none when it wrote no report. */
-function failedTests(resultsFile) {
+/**
+ * From vitest's JSON report: how many tests ran (passed or failed) and the names of those that
+ * failed; nothing when the run wrote no report.
+ */
+function testsOf(resultsFile) {
   try {
     const { testResults } = JSON.parse(readFileSync(resultsFile, 'utf8'));
-    return testResults.flatMap((file) =>
-      file.assertionResults.filter((test) => test.status === 'failed').map((test) => test.fullName),
-    );
+    const tests = testResults.flatMap((file) => file.assertionResults);
+    return {
+      tests: tests.filter((test) => test.status === 'passed' || test.status === 'failed').length,
+      failed: tests.filter((test) => test.status === 'failed').map((test) => test.fullName),
+    };
   } catch {
-    return [];
+    return {};
   }
 }
 
@@ -178,14 +255,9 @@ const cleanUp = () => {
     copy = undefined;
   }
 };
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-  process.on(signal, () => {
-    cleanUp();
-    process.exit(130);
-  });
-}
 
-try {
+/** The whole run; answers the exit code. */
+async function main() {
   const problems = listProblems(MUTANTS);
   if (problems.length > 0) {
     throw new Error(problems.join('\n'));
@@ -199,62 +271,83 @@ try {
     for (const mutant of mutants) {
       console.log(`${mutant.id}\n  ${mutant.rule}\n  ${mutant.file}: ${mutant.tests.join(', ')}`);
     }
-    process.exit(0);
+    return 0;
   }
 
   const pathsOf = (mutant) => (flags.has('--packages') ? mutant.packages : mutant.tests);
   copy = disposableCopy();
   console.log(`Running ${String(mutants.length)} mutants in a copy of the tree at ${copy}`);
 
-  if (!flags.has('--no-baseline')) {
+  if (!flags.has('--no-baseline') && interrupted === undefined) {
     const all = [...new Set(mutants.flatMap(pathsOf))];
     const started = Date.now();
-    const baseline = runTests(copy, all);
-    if (baseline.outcome !== 'passed') {
-      console.error(baseline.detail);
-      throw new Error('The tests do not pass without a change: no mutant was run');
+    const run = await runTests(copy, all);
+    const baseline = judged(run);
+    if (baseline.verdict === 'interrupted') {
+      console.error(`Interrupted (${String(interrupted)}) in the baseline: no mutant was run`);
+      return INTERRUPTED;
+    }
+    if (baseline.verdict !== 'survived') {
+      console.error(run.output ?? '');
+      throw new Error(
+        `The tests do not pass without a change (${baseline.detail}): no mutant was run`,
+      );
     }
     console.log(`baseline passed (${String(Math.round((Date.now() - started) / 1000))} s)`);
   }
 
   const results = [];
   for (const mutant of mutants) {
+    if (interrupted !== undefined) {
+      break;
+    }
     const file = join(copy, mutant.file);
     const original = readFileSync(file, 'utf8');
     const started = Date.now();
-    let verdict;
-    let failed = [];
+    let run;
     try {
       writeFileSync(file, mutated(original, mutant));
-      const run = runTests(copy, pathsOf(mutant));
-      verdict =
-        run.outcome === 'failed' ? 'killed' : run.outcome === 'passed' ? 'survived' : 'error';
-      failed = run.failed;
-      if (run.outcome === 'error') {
-        console.error(`${mutant.id}: ${run.detail}`);
-      }
+      run = await runTests(copy, pathsOf(mutant));
     } finally {
       writeFileSync(file, original);
     }
+    const { verdict, detail } = judged(run);
     const result = { mutant, verdict, seconds: Math.round((Date.now() - started) / 1000) };
     results.push(result);
     console.log(report([result])[0]);
-    // The tests that noticed: the first few by name, the rest counted.
-    for (const name of failed.slice(0, SHOWN_TESTS)) {
-      console.log(`           by: ${name}`);
+    if (verdict === 'error') {
+      console.error(`           ${detail}`);
     }
-    if (failed.length > SHOWN_TESTS) {
-      console.log(`           and ${String(failed.length - SHOWN_TESTS)} more`);
+    if (verdict === 'killed') {
+      // The tests that noticed: the first few by name, the rest counted.
+      for (const name of run.failed.slice(0, SHOWN_TESTS)) {
+        console.log(`           by: ${name}`);
+      }
+      if (run.failed.length > SHOWN_TESTS) {
+        console.log(`           and ${String(run.failed.length - SHOWN_TESTS)} more`);
+      }
     }
   }
   console.log('');
   for (const line of report(results)) {
     console.log(line);
   }
-  process.exitCode = results.every((result) => result.verdict === 'killed') ? 0 : 1;
+  if (interrupted !== undefined) {
+    const judgedCount = results.filter((result) => result.verdict !== 'interrupted').length;
+    console.error(
+      `Interrupted (${String(interrupted)}): ${String(mutants.length - judgedCount)} of ` +
+        `${String(mutants.length)} mutants have no verdict`,
+    );
+    return INTERRUPTED;
+  }
+  return results.every((result) => result.verdict === 'killed') ? 0 : 1;
+}
+
+try {
+  process.exitCode = await main();
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 2;
+  process.exitCode = interrupted === undefined ? 2 : INTERRUPTED;
 } finally {
   cleanUp();
 }

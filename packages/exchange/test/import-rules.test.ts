@@ -1,8 +1,9 @@
 // Rules of the exchange import that a one-line change broke unnoticed (issue #325), each with the
 // values expected written out: a relationship between an element and an element nested in it gets
-// a connection only when the view draws none, the name of an element is normalised, and the line
-// width of a connection is held to Archi's bounds (XMLModelImporter.addNestedConnections,
-// getChildElementText with normalise, and the "Line width" of addConnectionStyle).
+// a connection only when the view draws none, the name of an element, a relationship, the model,
+// and a view is normalised, and the line width of a connection is held to Archi's bounds
+// (XMLModelImporter.addNestedConnections, getChildElementText with normalise, and the "Line width"
+// of addConnectionStyle).
 
 import { describe, expect, it } from 'vitest';
 
@@ -110,20 +111,42 @@ describe('the connections of nested elements in an exchange file', () => {
   });
 });
 
-describe('the name of an element in an exchange file', () => {
-  it('is trimmed, with every run of white space inside it as one space', () => {
-    const model = parseExchangeXml(
-      file(`<name>M</name><elements>
+describe('a name in an exchange file', () => {
+  /** A file whose model, element, relationship, and view each have a name with white space to drop. */
+  const model = parseExchangeXml(
+    `${HEAD}<name>  The
+      model\t name </name><elements>
         <element identifier="a" xsi:type="BusinessActor"><name>  Front
           office\t desk </name><documentation> Two
   lines </documentation></element>
-      </elements>`),
-    );
+        <element identifier="b" xsi:type="BusinessRole"><name>B</name></element>
+      </elements>
+      <relationships>
+        <relationship identifier="r" source="a" target="b" xsi:type="Assignment"><name>  is
+          assigned\t to </name></relationship>
+      </relationships>
+      <views><diagrams><view identifier="v" xsi:type="Diagram"><name>  The
+        whole\t view </name></view></diagrams></views></model>`,
+  );
+
+  it('of an element is trimmed, with every run of white space inside it as one space', () => {
     expect(byId(model, 'a')).toMatchObject({
       name: 'Front office desk',
       // The documentation keeps its white space.
       documentation: ' Two\n  lines ',
     });
+  });
+
+  it('of a relationship is trimmed, with every run of white space inside it as one space', () => {
+    expect(byId(model, 'r').name).toBe('is assigned to');
+  });
+
+  it('of the model is trimmed, with every run of white space inside it as one space', () => {
+    expect(model.name).toBe('The model name');
+  });
+
+  it('of a view is trimmed, with every run of white space inside it as one space', () => {
+    expect(byId(model, 'v').name).toBe('The whole view');
   });
 });
 

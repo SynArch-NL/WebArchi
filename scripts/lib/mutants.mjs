@@ -167,6 +167,48 @@ export const MUTANTS = [
     tests: ['apps/app-api/test/positions-after-gap.test.ts'],
     packages: APP_API_TESTS,
   },
+  {
+    id: 'position-connection-target-count',
+    rule: 'A connection that takes a new target goes after the highest place among those that end there',
+    file: OPERATIONS,
+    find: 'place.targetPosition ??= after(setOf(takenAtTargets, place.target));',
+    replace: 'place.targetPosition ??= setOf(takenAtTargets, place.target).size;',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'position-paste-profile-count',
+    rule: 'A specialization that a paste brings takes the place after the highest one of the model',
+    file: OPERATIONS,
+    find: '          Math.max(\n            -1,\n            ...profiles.map((graph) => Number(valueIn(graph.triples, RDF_TERMS.position) ?? -1)),\n          ) + 1;',
+    replace: '          profiles.length;',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+
+  // Positions: a given place is taken only when it is free.
+  {
+    id: 'position-move-taken-place',
+    rule: 'A moved object takes a given place only when it is free in its new folder',
+    file: OPERATIONS,
+    find: 'if (move.position !== undefined && !used.has(move.position)) {',
+    occurrence: 1,
+    of: 2,
+    replace: 'if (move.position !== undefined) {',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'position-reparent-taken-place',
+    rule: 'A diagram object moved into a container takes a given place only when it is free there',
+    file: OPERATIONS,
+    find: 'if (move.position !== undefined && !used.has(move.position)) {',
+    occurrence: 2,
+    of: 2,
+    replace: 'if (move.position !== undefined) {',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
 
   // A moved relationship is judged without itself at its old ends.
   {
@@ -199,6 +241,24 @@ export const MUTANTS = [
     replace: '(nodeA.node.id < nodeB.node.id ? 1 : nodeA.node.id > nodeB.node.id ? -1 : 0)',
     tests: ['apps/app-api/test/tree-order-tie.test.ts'],
     packages: APP_API_TESTS,
+  },
+  {
+    id: 'tree-order-id-first',
+    rule: 'The nodes of a folder are ordered by label and place before their ID',
+    file: 'apps/app-api/src/models/reader.ts',
+    find: 'compareTreeNodes(nodeA.key, nodeB.key) ||',
+    replace: '0 ||',
+    tests: ['apps/app-api/test/tree-order-tie.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'tree-order-place-before-label',
+    rule: 'The nodes of a folder are ordered by label before their place',
+    file: 'packages/core/src/tree.ts',
+    find: 'return byLabel !== 0 ? byLabel : a.position - b.position;',
+    replace: 'return a.position !== b.position ? a.position - b.position : byLabel;',
+    tests: ['apps/app-api/test/tree-order-tie.test.ts'],
+    packages: ['packages/core/test', 'apps/app-api/test'],
   },
 
   // Exchange and CSV.
@@ -264,6 +324,35 @@ export const MUTANTS = [
     occurrence: 1,
     of: 2,
     replace: "const name = this.#text(child, 'name', false);",
+    tests: ['packages/exchange/test/import-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'exchange-relationship-name-not-normalised',
+    rule: 'The name of a relationship from an exchange file is normalised',
+    file: EXCHANGE_IMPORT,
+    find: "const name = this.#text(child, 'name', true);",
+    occurrence: 2,
+    of: 2,
+    replace: "const name = this.#text(child, 'name', false);",
+    tests: ['packages/exchange/test/import-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'exchange-model-name-not-normalised',
+    rule: 'The name of the model from an exchange file is normalised',
+    file: EXCHANGE_IMPORT,
+    find: "const name = this.#text(root, 'name', true);",
+    replace: "const name = this.#text(root, 'name', false);",
+    tests: ['packages/exchange/test/import-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'exchange-view-name-not-normalised',
+    rule: 'The name of a view from an exchange file is normalised',
+    file: EXCHANGE_IMPORT,
+    find: "const name = this.#text(viewElement, 'name', true);",
+    replace: "const name = this.#text(viewElement, 'name', false);",
     tests: ['packages/exchange/test/import-rules.test.ts'],
     packages: EXCHANGE_TESTS,
   },
@@ -485,8 +574,53 @@ export function selected(mutants, ids) {
 }
 
 /**
+ * The verdict of one run of the tests under a mutant, from how the run ended:
+ * - `interrupted`: whether the whole run was interrupted while the tests ran;
+ * - `startError`: why the test command did not start, when it did not;
+ * - `timedOut`: whether the tests were ended because they took too long;
+ * - `signal`: the signal that ended the test command, when one did;
+ * - `status`: its exit code;
+ * - `tests`: how many tests ran (passed or failed), or undefined when the run left no report;
+ * - `failed`: the names of the tests that failed.
+ *
+ * A mutant is killed only when tests ran and at least one failed, and survived only when tests ran
+ * and the command ended well. Every other end says nothing about the mutant: an interrupted run is
+ * `interrupted`, and the rest is an `error` of the run with its reason in `detail`. So a test
+ * command that was ended, crashed, or ran nothing never counts as a kill.
+ */
+export function judged(run) {
+  const error = (detail) => ({ verdict: 'error', detail });
+  if (run.interrupted === true) {
+    return { verdict: 'interrupted', detail: 'the run was interrupted' };
+  }
+  if (run.startError !== undefined) {
+    return error(`the tests did not start: ${run.startError}`);
+  }
+  if (run.timedOut === true) {
+    return error('the tests took too long and were ended');
+  }
+  if (run.signal !== null && run.signal !== undefined) {
+    return error(`the tests were ended by ${run.signal}`);
+  }
+  if (run.tests === undefined) {
+    return error(`the tests left no report (exit code ${String(run.status)})`);
+  }
+  if (run.tests === 0) {
+    return error('no test ran');
+  }
+  const failed = run.failed ?? [];
+  if (failed.length > 0) {
+    return { verdict: 'killed', detail: '' };
+  }
+  if (run.status !== 0) {
+    return error(`the tests ended with exit code ${String(run.status)} though no test failed`);
+  }
+  return { verdict: 'survived', detail: '' };
+}
+
+/**
  * The lines of the report: the verdict of every mutant, and the count. A mutant whose tests could
- * not run is no verdict, and is named apart.
+ * not run is no verdict, and is named apart, as is one whose tests were interrupted.
  */
 export function report(results) {
   const lines = results.map(
@@ -496,7 +630,8 @@ export function report(results) {
   const count = (verdict) => results.filter((result) => result.verdict === verdict).length;
   lines.push(
     `${String(results.length)} mutants: ${String(count('killed'))} killed, ` +
-      `${String(count('survived'))} survived, ${String(count('error'))} not run`,
+      `${String(count('survived'))} survived, ${String(count('error'))} not run` +
+      (count('interrupted') > 0 ? `, ${String(count('interrupted'))} interrupted` : ''),
   );
   return lines;
 }

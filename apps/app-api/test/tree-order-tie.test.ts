@@ -69,10 +69,31 @@ describe('nodes with the same label at the same place', { timeout: 30_000 }, () 
     }
     expect(pages).toEqual(['twin-a', 'twin-m', 'twin-z']);
   });
+});
 
-  it('are ordered by label first, and by place before the ID', async () => {
-    const { app } = await operationsApp([['m1', rulesModel()]]);
-    // role-0, role-1, role-2 at the places 0, 1, 2, named "Role 0", "Role 1", "Role 2".
-    expect(await found(app, 'Role')).toEqual(['role-0', 'role-1', 'role-2']);
+describe('the order of the nodes of a folder', { timeout: 30_000 }, () => {
+  it('is by label first, then by place, and only then by ID', async () => {
+    const { app, healthyData } = await operationsApp([['m1', rulesModel()]]);
+    // Three elements in the folder of the roles whose labels, places, and IDs each give another
+    // order: by label alone id-c comes first, by place alone id-b, by ID alone id-a.
+    for (const [id, name] of [
+      ['id-b', 'Tied B'],
+      ['id-a', 'Tied B'],
+      ['id-c', 'Tied A'],
+    ] as const) {
+      const response = await operate(app, {
+        type: 'createElement',
+        folder: 'sub',
+        elementType: 'BusinessRole',
+        name,
+        id,
+      });
+      expect(response.statusCode, JSON.stringify(response.json())).toBe(200);
+    }
+    expect(['id-b', 'id-a', 'id-c'].map((id) => placeOf(healthyData, id))).toEqual([3, 4, 5]);
+    // The label decides before the place and the ID: id-c has the highest place and the highest
+    // ID, and the first label. The place decides before the ID: id-b and id-a have one label,
+    // and id-b has the lower place and the higher ID.
+    expect(await found(app, 'Tied')).toEqual(['id-c', 'id-b', 'id-a']);
   });
 });

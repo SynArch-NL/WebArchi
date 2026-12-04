@@ -4,10 +4,12 @@
 // then no longer reads (a duplicate position). With every list at the places 0, 1, 2 and the
 // middle one deleted, the next place is 3; the number of places taken is 2, which is taken.
 
+import { createObject, visitModel, type ArchimateModel } from '@webarchi/core';
 import { describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
 import type {
+  CopySnapshot,
   Operation,
   OperationResult,
   RestoreOperation,
@@ -200,7 +202,7 @@ describe('the place of a new object in a list with a gap', { timeout: 30_000 }, 
     await expectReadable(app);
   });
 
-  it('gives a connection that takes another source the place after the highest one there, and at a new target', async () => {
+  it('gives a connection that takes another source the place after the highest one there, and keeps its place at its target', async () => {
     const { app, healthyData } = await setUp();
     await remove(app, component('line-1'));
     // To the source of line-0 and line-2 (the places 0 and 2), still ending at the hub.
@@ -220,6 +222,133 @@ describe('the place of a new object in a list with a gap', { timeout: 30_000 }, 
       0, 2, 3,
     ]);
     expect(['line-0', 'line-2', 'other-line'].map((id) => targetPlaceOf(healthyData, id))).toEqual([
+      0, 2, 3,
+    ]);
+    await expectReadable(app);
+  });
+
+  it('gives a connection that takes a new target the place after the highest one there', async () => {
+    const { app, healthyData } = await setUp();
+    const retarget = async (target: string) =>
+      apply(app, {
+        type: 'setConnectionEnds',
+        relationships: [],
+        connections: [
+          {
+            target: component('line-0'),
+            expected: await versionOf(app, component('line-0')),
+            ends: { source: 'source', target },
+            bendpoints: [],
+          },
+        ],
+      });
+    // Away from the hub, which leaves the places 1, 2, 3 there: a gap at the start.
+    await retarget('note');
+    expect(targetPlaceOf(healthyData, 'line-0')).toBe(0);
+    // Back to the hub as a new target: three places are taken, and 3 is one of them.
+    await retarget('hub');
+    expect(
+      ['line-1', 'line-2', 'other-line', 'line-0'].map((id) => targetPlaceOf(healthyData, id)),
+    ).toEqual([1, 2, 3, 4]);
+    // It kept its source, and so its place there.
+    expect(['line-0', 'line-1', 'line-2'].map((id) => placeOf(healthyData, id))).toEqual([0, 1, 2]);
+    await expectReadable(app);
+  });
+
+  it('moves an element to a given place that is free, and after the highest place when it is taken', async () => {
+    const { app, healthyData } = await setUp();
+    await remove(app, concept('role-1'));
+    const moveTo = async (id: string, position: number) =>
+      apply(app, {
+        type: 'move',
+        moves: [
+          {
+            target: concept(id),
+            expected: await versionOf(app, concept(id)),
+            folder: 'sub',
+            position,
+          },
+        ],
+      });
+    // The place that the delete left free is taken as given, as the undo of a move asks.
+    await moveTo('actor-0', 1);
+    expect(placeOf(healthyData, 'actor-0')).toBe(1);
+    // The place of role-2, as when another object took the place meanwhile.
+    await moveTo('actor-1', 2);
+    expect(
+      ['role-0', 'actor-0', 'role-2', 'actor-1'].map((id) => placeOf(healthyData, id)),
+    ).toEqual([0, 1, 2, 3]);
+    await expectReadable(app);
+  });
+
+  it('moves a diagram object into a container to a given place that is free, and after the highest place when it is taken', async () => {
+    const { app, healthyData } = await setUp();
+    await remove(app, component('in-group-1'));
+    const into = async (id: string, position: number) =>
+      apply(app, {
+        type: 'reparentComponents',
+        moves: [
+          {
+            target: component(id),
+            expected: await versionOf(app, component(id)),
+            container: component('group'),
+            bounds: { x: 10, y: 60, width: 120, height: 55 },
+            position,
+          },
+        ],
+      });
+    await into('note', 1);
+    expect(placeOf(healthyData, 'note')).toBe(1);
+    // The place of in-group-2.
+    await into('hub', 2);
+    expect(
+      ['in-group-0', 'note', 'in-group-2', 'hub'].map((id) => placeOf(healthyData, id)),
+    ).toEqual([0, 1, 2, 3]);
+    await expectReadable(app);
+  });
+
+  it('gives a specialization that a paste brings the place after the highest one of the model', async () => {
+    // A second model whose actor-0 has a specialization that the first model lacks.
+    const source = rulesModel();
+    const other: ArchimateModel = {
+      ...source,
+      profiles: [
+        createObject('Profile', { id: 'brought', name: 'Brought', conceptType: 'BusinessActor' }),
+      ],
+    };
+    visitModel(other, (object) => {
+      if ((object as { id?: string }).id === 'actor-0') {
+        (object as unknown as { profiles: string[] }).profiles = ['brought'];
+      }
+    });
+    const { app, healthyData } = await operationsApp([
+      ['m1', rulesModel()],
+      ['m2', other],
+    ]);
+    const versions = await app.inject({ url: '/api/models/m1/versions?ids=profile-1' });
+    await apply(app, {
+      type: 'deleteProfile',
+      target: { kind: 'profile', id: 'profile-1' },
+      expected: versions.json<{ items: { version: string }[] }>().items[0]?.version ?? '',
+    });
+    const copied = await app.inject({
+      method: 'POST',
+      url: '/api/models/m2/views/view-0/snapshot',
+      payload: { components: ['in-group-0'] },
+    });
+    expect(copied.statusCode, copied.body).toBe(200);
+    const snapshot = copied.json<CopySnapshot>();
+    expect(snapshot.profiles.map((profile) => profile.id)).toEqual(['brought']);
+    await apply(app, { type: 'paste', view: 'view-2', snapshot, offset: { x: 10, y: 10 } });
+    const profiles = (await app.inject({ url: '/api/models/m1' })).json<{
+      profiles: { id: string; name: string }[];
+    }>().profiles;
+    const brought = profiles.find((profile) => profile.name === 'Brought')?.id ?? '';
+    expect(profiles.map((profile) => profile.id).sort()).toEqual(
+      ['profile-0', 'profile-2', brought].sort(),
+    );
+    // The places 0 and 2 are taken: the next one is 3, where the number of places taken is 2.
+    expect(['profile-0', 'profile-2', brought].map((id) => placeOf(healthyData, id))).toEqual([
       0, 2, 3,
     ]);
     await expectReadable(app);

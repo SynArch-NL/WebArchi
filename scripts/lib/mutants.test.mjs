@@ -9,7 +9,15 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { MUTANTS, listProblems, mutated, occurrences, report, selected } from './mutants.mjs';
+import {
+  MUTANTS,
+  judged,
+  listProblems,
+  mutated,
+  occurrences,
+  report,
+  selected,
+} from './mutants.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -102,6 +110,75 @@ describe('the form of a list', () => {
   });
 });
 
+describe('the verdict of a run of the tests under a mutant', () => {
+  /** A run that ended by itself with tests run: the stand-in that each case changes. */
+  const ended = { interrupted: false, timedOut: false, signal: null, status: 1, tests: 12 };
+
+  it('is killed when tests ran and at least one failed', () => {
+    expect(judged({ ...ended, failed: ['a rule holds'] })).toEqual({
+      verdict: 'killed',
+      detail: '',
+    });
+  });
+
+  it('is survived when tests ran and all passed', () => {
+    expect(judged({ ...ended, status: 0, failed: [] })).toEqual({
+      verdict: 'survived',
+      detail: '',
+    });
+  });
+
+  it('is interrupted, never killed, when the run was interrupted while the tests ran', () => {
+    // As an interrupt from the terminal leaves it: the tests ended by the signal, without a report.
+    expect(
+      judged({ ...ended, interrupted: true, signal: 'SIGINT', status: null, tests: undefined }),
+    ).toEqual({ verdict: 'interrupted', detail: 'the run was interrupted' });
+    // Also when the tests that had run by then include a failed one.
+    expect(judged({ ...ended, interrupted: true, failed: ['a rule holds'] }).verdict).toBe(
+      'interrupted',
+    );
+  });
+
+  it('is an error when no test ran', () => {
+    expect(judged({ ...ended, tests: 0, failed: [] })).toEqual({
+      verdict: 'error',
+      detail: 'no test ran',
+    });
+    expect(judged({ ...ended, status: 0, tests: 0, failed: [] }).verdict).toBe('error');
+    // No report at all: the command ended before it wrote one.
+    expect(judged({ ...ended, tests: undefined })).toEqual({
+      verdict: 'error',
+      detail: 'the tests left no report (exit code 1)',
+    });
+  });
+
+  it('is an error when the test command could not start', () => {
+    expect(judged({ startError: 'spawn node ENOENT' })).toEqual({
+      verdict: 'error',
+      detail: 'the tests did not start: spawn node ENOENT',
+    });
+    expect(judged({ startError: 'no test at missing.test.ts' }).verdict).toBe('error');
+  });
+
+  it('is an error when the tests were ended from outside or took too long', () => {
+    expect(judged({ ...ended, signal: 'SIGKILL', status: null, tests: undefined })).toEqual({
+      verdict: 'error',
+      detail: 'the tests were ended by SIGKILL',
+    });
+    expect(
+      judged({ ...ended, timedOut: true, signal: 'SIGKILL', status: null, failed: ['slow'] }),
+    ).toEqual({ verdict: 'error', detail: 'the tests took too long and were ended' });
+  });
+
+  it('is an error when the tests ended badly though none failed', () => {
+    // A test file that no longer loads beside files whose tests pass, or an error outside a test.
+    expect(judged({ ...ended, failed: [] })).toEqual({
+      verdict: 'error',
+      detail: 'the tests ended with exit code 1 though no test failed',
+    });
+  });
+});
+
 describe('choosing mutants and reporting', () => {
   const list = [
     { id: 'a', file: 'a.ts', rule: 'Rule a' },
@@ -126,6 +203,19 @@ describe('choosing mutants and reporting', () => {
       'survived b (b.ts, 3 s): Rule b',
       'error    b (b.ts, 0 s): Rule b',
       '3 mutants: 1 killed, 1 survived, 1 not run',
+    ]);
+  });
+
+  it('names an interrupted mutant apart, and counts it as neither killed nor survived', () => {
+    expect(
+      report([
+        { mutant: list[0], verdict: 'killed', seconds: 2 },
+        { mutant: list[1], verdict: 'interrupted', seconds: 1 },
+      ]),
+    ).toEqual([
+      'killed   a (a.ts, 2 s): Rule a',
+      'interrupted b (b.ts, 1 s): Rule b',
+      '2 mutants: 1 killed, 0 survived, 0 not run, 1 interrupted',
     ]);
   });
 });
