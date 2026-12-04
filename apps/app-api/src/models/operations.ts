@@ -5965,9 +5965,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
      * the check is made here once, on what the operation adds. An object that is stored keeps its
      * ID through an edit, which adds no `mdl:archiId`.
      *
-     * An inverse is not asked: a `restore`, and an operation that says it restores, puts back
-     * what was stored (ADR-0014), also an object whose ID a new object could not have, so that a
-     * delete of it can be undone.
+     * An inverse is not asked: a `restore`, an operation that says it restores, and a
+     * `replaceModel`, the inverse of an import, put back what was stored (ADR-0014), also an object
+     * whose ID a new object could not have, so that a delete of it, and an import that took it
+     * away, can be undone. A `replaceModel` writes the difference of the triples, so every object
+     * that it puts back is an added `mdl:archiId`; its own check of the model still refuses white
+     * space and half of a surrogate pair.
      */
     async function build(
       model: string,
@@ -5977,7 +5980,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       copyRights: CopyRights = NO_COPY_RIGHTS,
     ): Promise<Built> {
       const built = await dispatch(model, modelId, operation, at, copyRights);
-      if (operation.type === 'restore' || ('restore' in operation && operation.restore)) {
+      if (
+        operation.type === 'restore' ||
+        operation.type === 'replaceModel' ||
+        ('restore' in operation && operation.restore)
+      ) {
         return built;
       }
       for (const triple of built.change?.insert ?? []) {

@@ -157,9 +157,57 @@ function storedTriples(modelId: string, id: string): RdfTriple[] {
   }));
 }
 
+/**
+ * The IDs of an object of a view in a stored model, each with the ID of its model: the three that
+ * only an address refuses, which an inverse puts back.
+ */
+const STORED_IN_A_VIEW: readonly (readonly [string, string, string])[] = [
+  ['a dot', 'stored-view-dot', '.'],
+  ['two dots', 'stored-view-dots', '..'],
+  ['201 characters', 'stored-view-long', 'a'.repeat(201)],
+];
+const STORED_VIEW = 'stored-view';
+
+/** A model file with one actor and one view, which shows the actor in an object with the given ID. */
+function viewFile(objectId: string): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="Stored" id="stored-model" version="5.0.0">
+  <folder name="Business" id="stored-business" type="business">
+    <element xsi:type="archimate:BusinessActor" name="Actor" id="stored-actor"/>
+  </folder>
+  <folder name="Views" id="stored-views" type="diagrams">
+    <element xsi:type="archimate:ArchimateDiagramModel" name="View" id="${STORED_VIEW}">
+      <child xsi:type="archimate:DiagramObject" id="${escapeXml(objectId)}" archimateElement="stored-actor">
+        <bounds x="10" y="10" width="120" height="55"/>
+      </child>
+    </element>
+  </folder>
+</archimate:model>`;
+}
+
+/** The triples of the model of `viewFile` with the given ID, stored as `storedTriples` stores. */
+function storedViewTriples(modelId: string, id: string): RdfTriple[] {
+  const { model } = loadArchimateFile(new TextEncoder().encode(viewFile(PLACEHOLDER)));
+  const inIri = (iri: string) => iri.replaceAll(PLACEHOLDER, encodeIriSegment(id));
+  return modelToTriples(model, { baseIri: BASE_IRI, modelId }).map((triple) => ({
+    subject: inIri(triple.subject),
+    predicate: triple.predicate,
+    object:
+      triple.object.termType === 'iri'
+        ? { ...triple.object, value: inIri(triple.object.value) }
+        : {
+            ...triple.object,
+            value: triple.object.value === PLACEHOLDER ? id : triple.object.value,
+          },
+  }));
+}
+
 beforeAll(async () => {
   context = await operationsApp([['m1', archisurance]], {
-    stored: STORED_IDS.flatMap(([, modelId, id]) => storedTriples(modelId, id)),
+    stored: [
+      ...STORED_IDS.flatMap(([, modelId, id]) => storedTriples(modelId, id)),
+      ...STORED_IN_A_VIEW.flatMap(([, modelId, id]) => storedViewTriples(modelId, id)),
+    ],
   });
 }, 30_000);
 
@@ -620,6 +668,52 @@ describe('a model stored with an ID that the import refuses', { timeout: 60_000 
       expect(incoming.json<Refusal>().issues).toEqual([
         expect.objectContaining({ code: 'InvalidIdentifier', objectId: other }),
       ]);
+    },
+  );
+
+  it.each(STORED_IN_A_VIEW)(
+    'has an import that took its object away undone, as before: %s',
+    async (_what, modelId, id) => {
+      // The file holds the stored view with another object in it, so the import with `update`
+      // replaces the view's content and the stored object is gone. The inverse, a `replaceModel`,
+      // adds it again: the one import whose undo writes an ID that a new object could not have.
+      const view = () => app().inject({ url: `/api/models/${modelId}/views/${STORED_VIEW}` });
+      const exportOf = () => app().inject({ url: `/api/models/${modelId}/export` });
+      const objectIds = (bytes: Uint8Array) => {
+        const ids: string[] = [];
+        visitModel(loadArchimateFile(bytes).model, (object) => {
+          if (object.eClass === 'DiagramModelArchimateObject') {
+            ids.push((object as { id: string }).id);
+          }
+        });
+        return ids;
+      };
+      const before = (await view()).json<unknown>();
+      expect(objectIds(new Uint8Array((await exportOf()).rawPayload))).toEqual([id]);
+
+      const imported = await operate(
+        app(),
+        {
+          type: 'importModel',
+          file: Buffer.from(viewFile('object-of-the-file')).toString('base64'),
+          update: true,
+          updateAll: false,
+        },
+        { modelId },
+      );
+      expect(imported.statusCode, imported.body.slice(0, 300)).toBe(200);
+      expect(objectIds(new Uint8Array((await exportOf()).rawPayload))).toEqual([
+        'object-of-the-file',
+      ]);
+
+      const inverse = imported.json<OperationResult>().inverse;
+      expect(inverse.type).toBe('replaceModel');
+      const undone = await operate(app(), inverse, { modelId });
+      expect(undone.statusCode, undone.body.slice(0, 300)).toBe(200);
+      expect(objectIds(new Uint8Array((await exportOf()).rawPayload))).toEqual([id]);
+      const after = await view();
+      expect(after.statusCode).toBe(200);
+      expect(after.json<unknown>()).toEqual(before);
     },
   );
 
