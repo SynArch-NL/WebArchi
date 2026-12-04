@@ -43,7 +43,7 @@ export interface OidcRouteDependencies {
   /** The client of the provider; none when no provider is configured. */
   readonly client: OidcClient | undefined;
   readonly settings: OidcRouteSettings | undefined;
-  readonly store: Pick<AccessStore, 'userByIdentity' | 'userByEmail' | 'createUser' | 'setEnabled'>;
+  readonly store: Pick<AccessStore, 'userByIdentity' | 'userByEmail' | 'createUser'>;
   readonly authentication: Pick<Authentication, 'grant'>;
   readonly keys: SessionKeys;
   /** The session cookie's settings; the state cookie takes its name with a suffix. */

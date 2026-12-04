@@ -17,7 +17,7 @@ import { MailTransportError } from '../src/mail/mailer.ts';
 const TENANT = '72f988bf-86f1-41af-91ab-2d7cd011db47';
 const CLIENT = '0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d';
 const message = {
-  to: 'jip@example.org',
+  to: 'kim@example.org',
   subject: 'Uw aangevraagde WebArchi inlogcode.',
   text: 'Uw code is 123456.',
 };
@@ -101,7 +101,7 @@ describe('the mail through Microsoft Graph (decision 9.8)', () => {
       message: {
         subject: 'Uw aangevraagde WebArchi inlogcode.',
         body: { contentType: 'Text', content: 'Uw code is 123456.' },
-        toRecipients: [{ emailAddress: { address: 'jip@example.org' } }],
+        toRecipients: [{ emailAddress: { address: 'kim@example.org' } }],
       },
       saveToSentItems: false,
     });
@@ -198,11 +198,11 @@ describe('the mail through Microsoft Graph (decision 9.8)', () => {
     app.log.error({ err: error }, 'the code could not be mailed');
     return lines.join('').toLowerCase();
   }
-  const NEVER_LOGGED = ['jip', 'bücher', 'xn--bcher', '123456', 'a-token', 'the client secret'];
+  const NEVER_LOGGED = ['kim', 'bücher', 'xn--bcher', '123456', 'a-token', 'the client secret'];
 
   it('logs of a refusal the status and the code, not what Graph or Entra said (#308)', async () => {
     // Graph's error names the recipient in the form it got, and a code that is none is dropped.
-    const said = 'The mailbox jip@xn--bcher-kva.example of Bearer a-token got no 123456';
+    const said = 'The mailbox kim@xn--bcher-kva.example of Bearer a-token got no 123456';
     for (const [answer, expected] of [
       [{ error: { code: 'ErrorInvalidRecipients', message: said } }, 'ErrorInvalidRecipients'],
       [{ error: { code: said, message: said } }, undefined],
@@ -214,7 +214,7 @@ describe('the mail through Microsoft Graph (decision 9.8)', () => {
       });
 
       const failed = await createGraphMailer(config, { fetch: microsoft.fetch, now })
-        .send({ ...message, to: 'jip@bücher.example' })
+        .send({ ...message, to: 'kim@bücher.example' })
         .then(
           () => undefined,
           (error: unknown) => error,
@@ -243,19 +243,19 @@ describe('the mail through Microsoft Graph (decision 9.8)', () => {
       (input instanceof Request ? input.url : input.toString()).endsWith('/sendMail')
         ? Promise.reject(
             Object.assign(
-              new TypeError('fetch failed for jip@xn--bcher-kva.example with Bearer a-token', {
+              new TypeError('fetch failed for kim@xn--bcher-kva.example with Bearer a-token', {
                 cause: Object.assign(
-                  new Error('connect ECONNREFUSED 10.9.8.7:443 for jip, code 123456'),
+                  new Error('connect ECONNREFUSED 10.9.8.7:443 for kim, code 123456'),
                   { code: 'ECONNREFUSED' },
                 ),
               }),
-              { recipients: ['jip@xn--bcher-kva.example'] },
+              { recipients: ['kim@xn--bcher-kva.example'] },
             ),
           )
         : microsoft.fetch(input, init);
 
     const failed = await createGraphMailer(config, { fetch, now })
-      .send({ ...message, to: 'Jip@bücher.example' })
+      .send({ ...message, to: 'Kim@bücher.example' })
       .then(
         () => undefined,
         (error: unknown) => error,

@@ -95,7 +95,9 @@ export const SessionUser = Type.Object({
   level: Type.Union([Type.Literal('admin'), Type.Literal('model-admin'), Type.Literal('user')]),
   mustChangePassword: Type.Boolean({
     description:
-      'Every route but the session routes answers 403 PasswordChangeRequired until then.',
+      'Every route that needs a session answers 403 PasswordChangeRequired until then, but ' +
+      'the read and the end of the session and the change of the password; a route that ' +
+      'needs no session answers as it does without one.',
   }),
   signedInWith: Type.Union(
     [Type.Literal('password'), Type.Literal('code'), Type.Literal('provider')],

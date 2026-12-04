@@ -1307,7 +1307,28 @@ function deleteIdentity(userId, index) {
   });
 }
 
-/** Links an identity of the mock provider to a user, as the admin, and answers how to unlink it. */
+/**
+ * The role user's new token after an unlink: unlinking an identity ends every session of its user
+ * (#327), the token of the suite's role included, which the steps after it call with.
+ */
+async function signRoleInAgain(userId) {
+  const role = Object.keys(ROLES).find((name) => name !== 'admin' && ROLE_IDS[name] === userId);
+  if (role === undefined) {
+    return;
+  }
+  const email = smokeRoleEmail(`smoke-${role}`);
+  const login = await signInAs(email, SMOKE_ROLE_PASSWORD);
+  assert(
+    login.response.status === 200,
+    `the sign-in of ${email} after the unlink answered HTTP ${login.response.status}: ${login.json.code ?? ''}`,
+  );
+  ROLES[role] = login.json.token;
+}
+
+/**
+ * Links an identity of the mock provider to a user, as the admin, and answers how to unlink it;
+ * an unlink that took the identity away signs a role user of the suite in again.
+ */
 async function linkIdentity(userId, subject) {
   const { response, json: identity } = await postIdentity(userId, {
     issuer: SMOKE_OIDC_ISSUER,
@@ -1317,7 +1338,16 @@ async function linkIdentity(userId, subject) {
     response.status === 201,
     `the link answered HTTP ${response.status}: ${identity.code ?? ''}`,
   );
-  return { identity, unlink: () => deleteIdentity(userId, identity.index) };
+  return {
+    identity,
+    unlink: async () => {
+      const response = await deleteIdentity(userId, identity.index);
+      if (response.status === 204) {
+        await signRoleInAgain(userId);
+      }
+      return response;
+    },
+  };
 }
 
 await step(
@@ -1467,8 +1497,27 @@ await step(
         me.response.status === 200 && me.json.user?.id === ROLE_IDS.reader,
         `the session is ${me.json.user?.email ?? `HTTP ${me.response.status}`}`,
       );
-      return `identity ${identity.index} of the reader; the session is the reader's`;
+      // The unlink ends the session that began through the identity, at once (#327); the
+      // reader's password still signs in (`signRoleInAgain`).
+      const before = ROLES.reader;
+      const unlinked = await unlink();
+      assert(unlinked.status === 204, `the unlink answered HTTP ${unlinked.status}`);
+      const ended = await sessionOf(session);
+      assert(
+        ended.response.status === 401 && ended.json.code === 'Unauthenticated',
+        `after the unlink the session answered HTTP ${ended.response.status} ${ended.json.code ?? ''}`,
+      );
+      const earlier = await fetch(`${APP_API_URL}/api/session`, {
+        headers: { accept: 'application/json', authorization: `Bearer ${before}` },
+        signal: AbortSignal.timeout(READ_BUDGET_MS),
+      });
+      assert(
+        earlier.status === 401 && ROLES.reader !== before,
+        `the reader's token of before the unlink answered HTTP ${earlier.status}`,
+      );
+      return `identity ${identity.index} of the reader; the session is the reader's, and ends at the unlink`;
     } finally {
+      // Again after a failure above; a second unlink finds nothing (404) and changes nothing.
       await unlink();
     }
   },

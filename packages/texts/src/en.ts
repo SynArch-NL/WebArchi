@@ -1216,7 +1216,7 @@ export const en = {
     identities: {
       title: 'Identities of {{name}}',
       intro:
-        'The accounts at the provider that sign this user in. An account is linked from the sign-in attempts below the users; nothing links by itself.',
+        'The accounts at the provider that sign this user in. An account is linked from the sign-in attempts below the users; nothing links by itself. Unlinking an account ends every session of the user.',
       loading: 'Reading the identities…',
       failed: 'The identities could not be read: {{message}}',
       empty: 'No identities.',
