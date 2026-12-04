@@ -2,12 +2,15 @@
 // from an IRI and builds as one, against the IRIs that the mapping writes (ADR-0007), so that no
 // service slices or builds them itself.
 
-import { createModel, createObject } from '@webarchi/core';
+import { createModel, createObject, visitModel } from '@webarchi/core';
+import { archimateModel } from '@webarchi/core/testing';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
   ModelRdfError,
   archiIdOwnerOf,
+  classMapping,
   decodeIriSegment,
   encodeIriSegment,
   imageIri,
@@ -175,6 +178,92 @@ describe('an ID that an object cannot have (issue #326)', () => {
       expect(thrown).toMatchObject({ code: 'InvalidValue', subject: id });
     },
   );
+});
+
+describe('an ID of an object that is stored already (issue #326)', () => {
+  const modelWith = (id: string) => {
+    const empty = createModel('M', { newId: () => 'm' });
+    return { ...empty, folders: [createObject('Folder', { id, name: 'F', type: 'business' })] };
+  };
+
+  it('is not asked the rules of an address by the mapping of the model that replaces it', () => {
+    for (const id of ['.', '..', 'a'.repeat(201)]) {
+      const options = { baseIri: BASE, modelId: 'm1' };
+      const triples = modelToTriples(modelWith(id), { ...options, isStoredId: () => true });
+      expect(triples.some((triple) => triple.subject === resourceIri(M, 'folder', id))).toBe(true);
+      expect(() =>
+        modelToTriples(modelWith(id), { ...options, isStoredId: (stored) => stored !== id }),
+      ).toThrow(expect.objectContaining({ code: 'InvalidValue' }) as Error);
+    }
+  });
+
+  it('is still refused when no file can hold it', () => {
+    for (const id of ['a b', 'a\ud800']) {
+      expect(() =>
+        modelToTriples(modelWith(id), { baseIri: BASE, modelId: 'm1', isStoredId: () => true }),
+      ).toThrow(expect.objectContaining({ code: 'InvalidValue' }) as Error);
+    }
+  });
+});
+
+describe('the IRIs of the objects of a generated model (issue #326)', () => {
+  // The round trips of the stored form read every ID from `mdl:archiId`, never from the IRI, so
+  // they pass whatever the escaping does. This property reads the IDs back from the IRIs.
+  it('read back to the kind and the ID of their object, below the model, one IRI for one object', () => {
+    let escaped = 0;
+    fc.assert(
+      fc.property(archimateModel, (model) => {
+        const iris = new Map<string, string>();
+        visitModel(model, (object) => {
+          const { id } = object as { readonly id?: unknown };
+          // An object without an ID, such as the bounds of a component, has no IRI of its own.
+          if (typeof id !== 'string') {
+            return;
+          }
+          const kind = classMapping(object.eClass).iriKind;
+          if (kind === undefined || kind === 'model') {
+            return;
+          }
+          const iri = resourceIri(M, kind, id);
+          const segment = iri.slice(`${M}/${kind}/`.length);
+          expect(iri.startsWith(`${M}/${kind}/`), iri).toBe(true);
+          // One segment of unreserved characters and percent-encoded bytes.
+          expect(segment, JSON.stringify(id)).toMatch(/^(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+$/);
+          expect(decodeIriSegment(segment)).toBe(id);
+          expect(refOf(M, iri), JSON.stringify(id)).toEqual({ kind, id });
+          expect(archiIdOwnerOf(M, propertyIri(iri, 0))).toBe(iri);
+          // The IDs of a model differ, so no IRI is that of two objects.
+          expect(iris.get(iri) ?? id, iri).toBe(id);
+          iris.set(iri, id);
+          escaped += segment === id ? 0 : 1;
+        });
+      }),
+      { numRuns: 100 },
+    );
+    // The generator draws IDs that the escaping changes; without them this property says nothing.
+    expect(escaped).toBeGreaterThan(100);
+  }, 30_000);
+
+  it('differ for IDs that differ, also when one is the escaped form of the other', () => {
+    const ids = [
+      'a/b',
+      'a%2Fb',
+      'a%252Fb',
+      '%',
+      '%25',
+      '%2E',
+      '.a',
+      '%2e',
+      'é',
+      '%C3%A9',
+      'a+b',
+      'a b',
+    ];
+    expect(new Set(ids.map((id) => resourceIri(M, 'concept', id))).size).toBe(ids.length);
+    for (const id of ids) {
+      expect(refOf(M, resourceIri(M, 'concept', id))).toEqual({ kind: 'concept', id });
+    }
+  });
 });
 
 describe('a model ID (issue #326)', () => {

@@ -97,7 +97,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     logger: loggerOptions(deps.config.logLevel, deps.logStream),
     // An ID in a path may be as long as the contracts take one, which the router counts in UTF-16
     // code units, two for a character at most; its default of 100 refused longer IDs (#326).
-    maxParamLength: 2 * MAX_ARCHI_ID_LENGTH,
+    routerOptions: { maxParamLength: 2 * MAX_ARCHI_ID_LENGTH },
     ...(trustProxy.length > 0 ? { trustProxy: [...trustProxy] } : {}),
   }).withTypeProvider<TypeBoxTypeProvider>();
 

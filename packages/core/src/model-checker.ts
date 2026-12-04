@@ -12,7 +12,12 @@
 // hold it (archiIdProblem in ids.ts); Archi makes no such ID itself.
 
 import { DEFAULT_NAMES } from './generated/metamodel.ts';
-import { ARCHI_ID_PROBLEM_TEXT, archiIdProblem, shownArchiId } from './ids.ts';
+import {
+  ARCHI_ID_PROBLEM_TEXT,
+  archiIdProblem,
+  isAddressOnlyProblem,
+  shownArchiId,
+} from './ids.ts';
 import type {
   AnyDiagramModel,
   ArchimateModel,
@@ -84,9 +89,11 @@ class ModelChecker {
   readonly #model: ArchimateModel;
   readonly #index: ModelIndex;
   readonly #profiles: ReadonlyMap<string, ArchimateModel['profiles'][number]>;
+  readonly #isStoredId: (id: string) => boolean;
 
-  constructor(model: ArchimateModel) {
+  constructor(model: ArchimateModel, isStoredId: (id: string) => boolean = () => false) {
     this.#model = model;
+    this.#isStoredId = isStoredId;
     this.#index = indexModel(model);
     this.#profiles = new Map(model.profiles.map((profile) => [profile.id, profile]));
   }
@@ -152,9 +159,12 @@ class ModelChecker {
     const problem = archiIdProblem(object.id);
     // The model is not named by its own ID: its address and its IRI hold the ID of its storage
     // (ADR-0007), so what only an address cannot hold is no problem of the model's ID.
+    // Nor is it a problem of an object that is stored already: the rule is asked where an ID
+    // comes in, so that what is stored can still be written to a file and imported into.
     if (
       problem === undefined ||
-      (object.eClass === 'ArchimateModel' && (problem === 'DotSegment' || problem === 'TooLong'))
+      (isAddressOnlyProblem(problem) &&
+        (object.eClass === 'ArchimateModel' || this.#isStoredId(object.id)))
     ) {
       return;
     }
@@ -353,12 +363,24 @@ class ModelChecker {
   }
 }
 
+export interface CheckModelOptions {
+  /**
+   * Whether an object with this ID is stored already. Of such an object the two rules of an
+   * address (`.` and `..`, more than 200 characters) are not asked: they are asked where an ID
+   * comes in (ADR-0007, issue #326). Without it, every object is asked them.
+   */
+  readonly isStoredId?: (id: string) => boolean;
+}
+
 /**
  * The integrity problems of a model, as Archi's ModelChecker finds them, plus identifiers that
  * more than one object uses or that a file, an IRI, or an address cannot hold (white space, half
  * of a surrogate pair, `.` and `..`, more than 200 characters). Archi refuses to save a model with
  * any of the problems that it finds itself.
  */
-export function checkModel(model: ArchimateModel): readonly ModelCheckIssue[] {
-  return new ModelChecker(model).check();
+export function checkModel(
+  model: ArchimateModel,
+  options: CheckModelOptions = {},
+): readonly ModelCheckIssue[] {
+  return new ModelChecker(model, options.isStoredId).check();
 }

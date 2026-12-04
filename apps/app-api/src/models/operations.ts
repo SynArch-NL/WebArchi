@@ -5964,6 +5964,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
      * object writes the object's ID, from the client or from a snapshot, as its `mdl:archiId`, so
      * the check is made here once, on what the operation adds. An object that is stored keeps its
      * ID through an edit, which adds no `mdl:archiId`.
+     *
+     * An inverse is not asked: a `restore`, and an operation that says it restores, puts back
+     * what was stored (ADR-0014), also an object whose ID a new object could not have, so that a
+     * delete of it can be undone.
      */
     async function build(
       model: string,
@@ -5973,6 +5977,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       copyRights: CopyRights = NO_COPY_RIGHTS,
     ): Promise<Built> {
       const built = await dispatch(model, modelId, operation, at, copyRights);
+      if (operation.type === 'restore' || ('restore' in operation && operation.restore)) {
+        return built;
+      }
       for (const triple of built.change?.insert ?? []) {
         const problem =
           triple.predicate.value === ARCHI_ID ? archiIdProblem(triple.object.value) : undefined;

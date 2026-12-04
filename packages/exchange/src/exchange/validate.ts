@@ -16,11 +16,20 @@
 // validated. libxml2 reports every error, and only the wildcard's are tolerated, so a file with
 // such an element and a later error is refused here where Archi accepts it.
 //
-// Whatever libxml2 raises is a verdict on the file, never a failure of the caller (issue #326):
-// it raises its base error class, without details, for a document that it cannot validate at all,
-// such as one whose DOCTYPE declares an entity that the text uses. Archi refuses every DOCTYPE
-// before it validates (JDOMUtils, `disallow-doctype-decl`); here the reader does, after the
-// validation (xml/read.ts), so a DOCTYPE that libxml2 can validate past is refused there.
+// What the library raises for a file (libxml2-wasm 0.7.2; issue #326):
+// - the parsing raises `XmlParseError`, a subclass of `XmlLibError`, for every document that it
+//   refuses. Its base class `XmlError` comes there only from the library's own accessors
+//   ("Access with null pointer") and for an option that this call never passes, so it is no
+//   verdict on the file and is thrown on;
+// - the validation raises `XmlValidateError`, also an `XmlLibError`, with the violations. For a
+//   document that libxml2 cannot validate at all, such as one whose DOCTYPE declares an entity
+//   that the text uses, it raises the base class with the one message of
+//   `UNPROCESSABLE_MESSAGE`, without details. That is the verdict "the file cannot be
+//   validated". libxml2 gives the same answer for a failure of its own there, which the library
+//   does not tell apart; any other base error is thrown on.
+// Archi refuses every DOCTYPE before it validates (JDOMUtils, `disallow-doctype-decl`); here the
+// reader does, after the validation (xml/read.ts), so a DOCTYPE that libxml2 can validate past
+// is refused there.
 
 import {
   ParseOption,
@@ -105,9 +114,21 @@ function issuesOf(details: readonly ErrorDetail[]): ExchangeValidationIssue[] {
     });
 }
 
+/** The message of the library's base error when libxml2 cannot validate a document at all. */
+const UNPROCESSABLE_MESSAGE = 'Invalid input or internal error';
+
+/** Whether an error of the validation says that libxml2 could not validate the document at all. */
+function isUnprocessable(error: unknown): error is XmlError {
+  return (
+    error instanceof XmlError &&
+    !(error instanceof XmlLibError) &&
+    error.message === UNPROCESSABLE_MESSAGE
+  );
+}
+
 /**
- * The verdict when libxml2 raises its base error class: it could not process the document at all
- * and names no line, as for a DOCTYPE with an entity that the text uses.
+ * The verdict when libxml2 could not process the document at all and names no line, as for a
+ * DOCTYPE with an entity that the text uses.
  */
 function unprocessable(error: XmlError): ExchangeValidation {
   return {
@@ -134,9 +155,6 @@ export function validateExchangeXml(text: string): ExchangeValidation {
         issues: issues.length > 0 ? issues : [{ message: error.message.trim() }],
       };
     }
-    if (error instanceof XmlError) {
-      return unprocessable(error);
-    }
     throw error;
   }
   try {
@@ -147,7 +165,7 @@ export function validateExchangeXml(text: string): ExchangeValidation {
       const issues = issuesOf(error.details);
       return issues.length === 0 ? { valid: true, issues: [] } : { valid: false, issues };
     }
-    if (error instanceof XmlError) {
+    if (isUnprocessable(error)) {
       return unprocessable(error);
     }
     throw error;

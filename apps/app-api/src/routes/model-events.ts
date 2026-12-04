@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { Type, type Static } from 'typebox';
 
-import { modelIri } from '@webarchi/model-rdf';
+import { isModelId, modelIri } from '@webarchi/model-rdf';
 
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, errorBody } from '../errors.ts';
@@ -154,6 +154,20 @@ export function registerModelEventRoutes(
       },
     },
     async (request, reply) => {
+      // The contract's pattern takes `.` and `..`, which are the ID of no model: such a request
+      // finds none, as on the read routes, before the model's IRI is built (issue #326).
+      if (!isModelId(request.params.modelId)) {
+        return reply
+          .code(404)
+          .send(
+            errorBody(
+              request,
+              404,
+              `No model ${request.params.modelId} is stored`,
+              'ModelNotFound',
+            ),
+          );
+      }
       const model = modelIri(deps.baseIri, request.params.modelId);
       const user = request.session?.user.iri ?? '';
       // The place is taken before the read below, so that streams asked for together count each

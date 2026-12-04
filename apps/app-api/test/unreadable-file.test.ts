@@ -5,15 +5,28 @@
 // carried, and reached by its address.
 
 import { readFileSync } from 'node:fs';
+import { request } from 'node:http';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
 import { visitModel } from '@webarchi/core';
 import { writeTemplate } from '@webarchi/exchange';
+import { encodeIriSegment, modelToTriples, type RdfTriple } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { ModelImportResponse } from '../src/models/contract.ts';
 import type { Operation, OperationResult } from '../src/models/operations-contract.ts';
-import { operate, operationsApp, type OperationsApp } from './operations-app.ts';
+import {
+  BASE_IRI,
+  operate,
+  operationsApp,
+  versionOf,
+  type OperationsApp,
+} from './operations-app.ts';
+
+// The warnings of the process from the first import on: the start of the app must give none of a
+// deprecation (the last test).
+const warnings: Error[] = [];
+process.on('warning', (warning) => warnings.push(warning));
 
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
@@ -102,8 +115,52 @@ async function modelCount(): Promise<number> {
   return response.json<{ items: unknown[] }>().items.length;
 }
 
+/**
+ * The IDs of an object in a model that was stored before the rules of issue #326, each with the ID
+ * of its model: the import took the first three, and the operations took all but the long one.
+ */
+const STORED_IDS: readonly (readonly [string, string, string])[] = [
+  ['a dot', 'stored-dot', '.'],
+  ['two dots', 'stored-dots', '..'],
+  ['201 characters', 'stored-long', 'a'.repeat(201)],
+  ['white space', 'stored-space', 'a b'],
+];
+const STORED_FOLDER = 'stored-folder';
+const PLACEHOLDER = 'ID-OF-THE-STORED-ACTOR';
+
+/**
+ * The triples of a model with one actor with the given ID in a folder of the user, as an earlier
+ * version stored them: the mapping of today refuses the ID, so the model is mapped with another
+ * ID, which is then replaced in the IRIs and in `mdl:archiId`. The escaping in an IRI is unchanged.
+ */
+function storedTriples(modelId: string, id: string): RdfTriple[] {
+  const file = `<?xml version="1.0" encoding="UTF-8"?>
+<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="Stored" id="stored-model" version="5.0.0">
+  <folder name="Business" id="stored-business" type="business">
+    <folder name="Kept" id="${STORED_FOLDER}">
+      <element xsi:type="archimate:BusinessActor" name="Actor" id="${PLACEHOLDER}"/>
+    </folder>
+  </folder>
+</archimate:model>`;
+  const { model } = loadArchimateFile(new TextEncoder().encode(file));
+  const inIri = (iri: string) => iri.replaceAll(PLACEHOLDER, encodeIriSegment(id));
+  return modelToTriples(model, { baseIri: BASE_IRI, modelId }).map((triple) => ({
+    subject: inIri(triple.subject),
+    predicate: triple.predicate,
+    object:
+      triple.object.termType === 'iri'
+        ? { ...triple.object, value: inIri(triple.object.value) }
+        : {
+            ...triple.object,
+            value: triple.object.value === PLACEHOLDER ? id : triple.object.value,
+          },
+  }));
+}
+
 beforeAll(async () => {
-  context = await operationsApp([['m1', archisurance]]);
+  context = await operationsApp([['m1', archisurance]], {
+    stored: STORED_IDS.flatMap(([, modelId, id]) => storedTriples(modelId, id)),
+  });
 }, 30_000);
 
 afterAll(async () => {
@@ -172,7 +229,10 @@ describe('an ID that no address can hold', { timeout: 60_000 }, () => {
     expect(profile.json<Refusal>().code).toBe('InvalidObject');
   });
 
-  it('is refused as the ID of a restored object, in a compound too, which then changes nothing', async () => {
+  it('is taken as the ID of a restored object, since an inverse puts back what was stored', async () => {
+    // The app-api keeps no record of what a delete took away, so it cannot tell the inverse of a
+    // delete from a restore that a client wrote: both are taken, as before the rule (ADR-0014).
+    // Half of a surrogate pair is refused as every text is.
     const created = await operate(app(), {
       type: 'createElement',
       folder: businessFolder,
@@ -184,30 +244,55 @@ describe('an ID that no address can hold', { timeout: 60_000 }, () => {
     expect(deleted.statusCode).toBe(200);
     const restore = deleted.json<OperationResult>().inverse;
     expect(restore.type).toBe('restore');
-    const renamed = JSON.parse(
-      JSON.stringify(restore).replaceAll('"restore-me"', '".."'),
-    ) as Operation;
-    const refused = await operate(app(), renamed);
-    expect(refused.statusCode, refused.body.slice(0, 300)).toBe(400);
-    expect(refused.json<Refusal>().code).toBe('InvalidObject');
-
+    const withId = (id: string) =>
+      JSON.parse(
+        JSON.stringify(restore).replaceAll('"restore-me"', JSON.stringify(id)),
+      ) as Operation;
+    // A longer ID does not come this far: the restore names its object, and the contract takes
+    // 200 characters there, as before.
+    for (const id of ['.', '..', 'a b']) {
+      const restored = await operate(app(), withId(id));
+      expect(restored.statusCode, restored.body.slice(0, 300)).toBe(200);
+      // Its inverse deletes it again, so the model is left as it was.
+      const again = await operate(app(), restored.json<OperationResult>().inverse);
+      expect(again.statusCode, again.body.slice(0, 300)).toBe(200);
+    }
+    // In a compound the restore is exempt and the operation beside it is not.
     const compound = await operate(app(), {
       type: 'compound',
       operations: [
+        withId('..'),
         {
           type: 'createElement',
           folder: businessFolder,
           elementType: 'BusinessActor',
-          id: 'beside-it',
+          id: '.',
         },
-        renamed,
       ],
     } as Operation);
     expect(compound.statusCode, compound.body.slice(0, 300)).toBe(400);
-    const beside = await app().inject({ url: '/api/models/m1/concepts/beside-it' });
-    expect(beside.statusCode).toBe(404);
-    // The restore as the delete gave it still works.
+    expect(compound.json<Refusal>().code).toBe('InvalidObject');
+    expect(compound.json<Refusal>().message).toContain("'.' is a step in a path");
+    const half = await operate(app(), withId('a\ud800'));
+    expect(half.statusCode, half.body.slice(0, 300)).toBe(400);
+    expect(half.json<Refusal>().code).toBe('InvalidText');
+    // The restore as the delete gave it works too.
     expect((await operate(app(), restore)).statusCode).toBe(200);
+  });
+
+  it('is taken as the ID of a specialization that says it restores one', async () => {
+    // `restore` on createProfile skips the rules of a new specialization for an inverse; this
+    // one is no inverse of a delete, but the app-api cannot tell, so it is taken as on a restore.
+    const profile = await operate(app(), {
+      type: 'createProfile',
+      id: '..',
+      name: 'Restored',
+      conceptType: 'BusinessActor',
+      restore: true,
+    });
+    expect(profile.statusCode, profile.body.slice(0, 300)).toBe(200);
+    const removed = await operate(app(), profile.json<OperationResult>().inverse);
+    expect(removed.statusCode, removed.body.slice(0, 300)).toBe(200);
   });
 
   it('is refused by the import of CSV files and of another model into a model', async () => {
@@ -368,6 +453,28 @@ describe('an exchange file that the XML library cannot validate', () => {
     expect(response.statusCode, response.body.slice(0, 300)).toBe(201);
   });
 
+  it('is refused for an identifier that no object may have, as a model file is', async () => {
+    // An identifier of an exchange file is an XML name, so only its length can be refused.
+    const long = `id-${'a'.repeat(198)}`;
+    const file = exchange('', 'Fine').replace('identifier="id-2"', `identifier="${long}"`);
+    expect(file).toContain(long);
+    for (const query of ['?format=exchange', '']) {
+      const before = await modelCount();
+      const response = await importFile(file, query);
+      expect(response.statusCode, response.body.slice(0, 300)).toBe(400);
+      const refusal = response.json<Refusal>();
+      expect(refusal.code).toBe('ModelCheckFailed');
+      expect(refusal.issues).toEqual([
+        expect.objectContaining({ code: 'InvalidIdentifier', objectId: long }),
+      ]);
+      expect(refusal.issues?.[0]?.message).toContain('is longer than 200 characters');
+      expect(await modelCount()).toBe(before);
+    }
+    // One character less is imported.
+    const fits = await importFile(file.replace(long, long.slice(1)), '?format=exchange');
+    expect(fits.statusCode, fits.body.slice(0, 300)).toBe(201);
+  });
+
   it.each([
     // The validation refuses what the library cannot validate; a DOCTYPE that it validates past
     // is refused by the reader after it.
@@ -410,5 +517,208 @@ describe('text directly in the element of an object', () => {
         message: "Text directly in 'folder' is left out.",
       }),
     ]);
+  });
+});
+
+describe('a model stored with an ID that the import refuses', { timeout: 60_000 }, () => {
+  // The rule is asked where an ID comes in, not of what is stored (ADR-0007): the model answers
+  // as it did before the rule. An ID with white space was refused at the export and at an import
+  // into the model before it too, and still is.
+  const actorIds = (bytes: Uint8Array) => {
+    const ids: string[] = [];
+    visitModel(loadArchimateFile(bytes).model, (object) => {
+      if (object.eClass === 'BusinessActor') {
+        ids.push((object as { id: string }).id);
+      }
+    });
+    return ids;
+  };
+
+  it.each(STORED_IDS)('is exported as before: %s', async (_what, modelId, id) => {
+    const exported = await app().inject({ url: `/api/models/${modelId}/export` });
+    if (id === 'a b') {
+      expect(exported.statusCode, exported.body.slice(0, 300)).toBe(500);
+      expect(exported.json<Refusal>().code).toBe('StoredModelInvalid');
+      return;
+    }
+    expect(exported.statusCode, exported.body.slice(0, 300)).toBe(200);
+    expect(actorIds(new Uint8Array(exported.rawPayload))).toEqual([id]);
+    // The limitation that stays: the file is refused where it comes in again (#372).
+    const before = await modelCount();
+    const again = await app().inject({
+      method: 'POST',
+      url: '/api/models/import',
+      headers: { 'content-type': 'application/octet-stream' },
+      payload: exported.rawPayload,
+    });
+    expect(again.statusCode, again.body.slice(0, 300)).toBe(400);
+    expect(again.json<Refusal>().issues).toEqual([
+      expect.objectContaining({ code: 'InvalidIdentifier', objectId: id }),
+    ]);
+    expect(await modelCount()).toBe(before);
+  });
+
+  it.each(STORED_IDS)(
+    'takes an import, and its undo, as before: %s',
+    async (_what, modelId, id) => {
+      const csv = await operate(
+        app(),
+        {
+          type: 'importCsv',
+          elements:
+            '"ID","Type","Name","Documentation","Specialization"\r\n"csv-1","BusinessRole","R","",""\r\n',
+        },
+        { modelId },
+      );
+      const file = await operate(
+        app(),
+        {
+          type: 'importModel',
+          file: Buffer.from(modelFile('from-a-file')).toString('base64'),
+          update: false,
+          updateAll: false,
+        },
+        { modelId, dryRun: true },
+      );
+      if (id === 'a b') {
+        for (const refused of [csv, file]) {
+          expect(refused.statusCode, refused.body.slice(0, 300)).toBe(400);
+          expect(refused.json<Refusal>().code).toBe('ModelCheckFailed');
+          expect(refused.json<Refusal>().issues).toEqual([
+            expect.objectContaining({ code: 'InvalidIdentifier', objectId: id }),
+          ]);
+        }
+        return;
+      }
+      expect(csv.statusCode, csv.body.slice(0, 300)).toBe(200);
+      expect(file.statusCode, file.body.slice(0, 300)).toBe(200);
+      const role = await app().inject({ url: `/api/models/${modelId}/concepts/csv-1` });
+      expect(role.statusCode).toBe(200);
+      // The inverse sets the whole content back, the stored ID with it.
+      const undone = await operate(app(), csv.json<OperationResult>().inverse, { modelId });
+      expect(undone.statusCode, undone.body.slice(0, 300)).toBe(200);
+      expect(
+        (await app().inject({ url: `/api/models/${modelId}/concepts/csv-1` })).statusCode,
+      ).toBe(404);
+      const exported = await app().inject({ url: `/api/models/${modelId}/export` });
+      expect(actorIds(new Uint8Array(exported.rawPayload))).toEqual([id]);
+
+      // What the import brings in is asked the rule: an object that the model did not hold.
+      const other = id === '.' ? '..' : '.';
+      const incoming = await operate(
+        app(),
+        {
+          type: 'importModel',
+          file: Buffer.from(modelFile(other)).toString('base64'),
+          update: false,
+          updateAll: false,
+        },
+        { modelId },
+      );
+      expect(incoming.statusCode, incoming.body.slice(0, 300)).toBe(400);
+      expect(incoming.json<Refusal>().code).toBe('ModelCheckFailed');
+      expect(incoming.json<Refusal>().issues).toEqual([
+        expect.objectContaining({ code: 'InvalidIdentifier', objectId: other }),
+      ]);
+    },
+  );
+
+  it.each(STORED_IDS)(
+    'has the delete of its object undone, as before: %s',
+    async (_what, modelId, id) => {
+      const folder = { kind: 'folder', id: STORED_FOLDER } as const;
+      const tree = () => app().inject({ url: `/api/models/${modelId}/tree/${STORED_FOLDER}` });
+      const before = (await tree()).json<unknown>();
+      expect(JSON.stringify(before)).toContain(JSON.stringify(id));
+      const deleted = await operate(
+        app(),
+        {
+          type: 'delete',
+          targets: [{ target: folder, expected: await versionOf(app(), folder, modelId) }],
+        },
+        { modelId },
+      );
+      expect(deleted.statusCode, deleted.body.slice(0, 300)).toBe(200);
+      expect((await tree()).statusCode).toBe(404);
+      const inverse = deleted.json<OperationResult>().inverse;
+      expect(inverse.type).toBe('restore');
+      const undone = await operate(app(), inverse, { modelId });
+      expect(undone.statusCode, undone.body.slice(0, 300)).toBe(200);
+      const after = await tree();
+      expect(after.statusCode).toBe(200);
+      expect(after.json<unknown>()).toEqual(before);
+    },
+  );
+});
+
+describe('a model ID that is a step in a path', () => {
+  // The contract's pattern for a model ID takes `.` and `..`; no model has such an ID, so every
+  // route of a model answers that it finds none. Without end users nothing stands before the
+  // handler. The dots are percent-encoded, as a client would otherwise resolve them itself.
+  // A request is written as it is, since a client library resolves the dots before it sends them.
+  async function statusAndCode(path: string, method = 'GET', body?: string) {
+    const address = app().server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('The app does not listen');
+    }
+    return new Promise<{ status: number | undefined; code: unknown }>((resolve, reject) => {
+      const sent = request(
+        {
+          host: '127.0.0.1',
+          port: address.port,
+          path,
+          method,
+          headers: body === undefined ? {} : { 'content-type': 'application/json' },
+        },
+        (response) => {
+          let text = '';
+          response.setEncoding('utf8');
+          response.on('data', (chunk: string) => (text += chunk));
+          response.on('end', () => {
+            resolve({
+              status: response.statusCode,
+              code: (JSON.parse(text) as { code?: unknown }).code,
+            });
+          });
+        },
+      );
+      sent.on('error', reject);
+      sent.end(body);
+    });
+  }
+
+  it.each(['.', '..', '%2E', '%2e%2E'])(
+    'finds no model on any route of a model: %s',
+    async (modelId) => {
+      if (app().server.address() === null) {
+        await app().listen({ port: 0, host: '127.0.0.1' });
+      }
+      for (const path of ['', '/export', '/tree', '/events', '/versions?ids=a', '/validation']) {
+        expect(await statusAndCode(`/api/models/${modelId}${path}`), path).toEqual({
+          status: 404,
+          code: 'ModelNotFound',
+        });
+      }
+      const operation = { type: 'createFolder', parent: 'x', name: 'F' };
+      expect(
+        await statusAndCode(
+          `/api/models/${modelId}/operations`,
+          'POST',
+          JSON.stringify({ operation }),
+        ),
+      ).toEqual({ status: 404, code: 'ModelNotFound' });
+    },
+  );
+});
+
+describe('the start of the app', () => {
+  it('gives no warning of a deprecated option of the framework', async () => {
+    // The framework warns once in a process, on the turn after the app is built.
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(
+      warnings
+        .filter((warning) => /deprecat/i.test(`${warning.name} ${warning.message}`))
+        .map((warning) => warning.message),
+    ).toEqual([]);
   });
 });

@@ -62,8 +62,8 @@ With the changes to the sources set aside and the tests kept, 32 of the new test
 
 ## Known limitations and follow-up
 
-- A model stored before this change with such an ID is not changed. Its objects are read and edited as before; the checker refuses the model where it is asked about the whole of it, its export and an import into it, as it did for an ID with white space. An operation could make such IDs until now, an import the IDs `.`, `..`, and long ones.
-- The undo of a delete of such an object is refused (`InvalidObject`), as the restore brings its ID in again.
+- A model stored before this change with such an ID is not changed. Its objects are read and edited as before; the checker refuses the model where it is asked about the whole of it, its export and an import into it. An operation could make such IDs until now, an import the IDs `.`, `..`, and long ones. (Corrected by the review: this sentence ended "as it did for an ID with white space", which held for white space only; a model stored with `.`, `..`, or a long ID was exported and imported into before. The review fixes take that refusal away again, [commit-summary-326-review-fixes.md](commit-summary-326-review-fixes.md).)
+- The undo of a delete of such an object is refused (`InvalidObject`), as the restore brings its ID in again. (The review fixes take this away too.)
 - The route contracts still take `.` and `..` as a model ID by their pattern; the app-api answers `404` for them, as for any model that is not stored. The pattern is part of the generated client, and was left alone.
-- An ID in a path of more than 400 code units is answered by the router itself (`414`), outside the error contract of the app-api; how the routes answer errors is the subject of #308.
+- An ID in a path of more than 400 code units is answered by the router itself (`414`), outside the error contract of the app-api, as it was from 101 code units before: [#373](https://github.com/SynArch-NL/WebArchi/issues/373). (Corrected by the review: this pointed at #308, which does not cover the router's own answers.)
 - The exchange import recognises a file by its content only without a DOCTYPE; one with a DOCTYPE is refused as a model file unless the request names its format. Both refuse it.

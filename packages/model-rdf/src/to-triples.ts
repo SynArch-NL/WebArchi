@@ -9,6 +9,7 @@ import {
   RDF_CLASSES,
   RDF_TERMS,
   archiIdProblem,
+  isAddressOnlyProblem,
   isSubtypeOf,
   shownArchiId,
   visitModel,
@@ -46,6 +47,12 @@ export interface ModelToTriplesOptions {
   readonly modelId: string;
   /** The images to store with the model, by their path in the archive. */
   readonly images?: ReadonlyMap<string, Uint8Array>;
+  /**
+   * Whether an object with this ID is stored already, for a model that replaces a stored one. Of
+   * such an object the two rules of an address (`.` and `..`, more than 200 characters) are not
+   * asked, as the model checker does not ask them (ADR-0007, issue #326).
+   */
+  readonly isStoredId?: (id: string) => boolean;
 }
 
 type Values = Readonly<Record<string, unknown>>;
@@ -148,12 +155,14 @@ interface Writer {
  * `DuplicateIri` when two objects share an ID or an IRI and, when the objects are a whole model to
  * store (`checkIds`), `InvalidValue` for an ID that an object cannot have (`archiIdProblem` of
  * core; issue #326). The objects of a stored model are not asked that again: an edit writes an
- * object under the ID that it has.
+ * object under the ID that it has, and a whole model that replaces a stored one names the IDs
+ * that were stored (`isStoredId`), of which the rules of an address are not asked.
  */
 function collectIris(
   root: string,
   objects: readonly ModelObject[],
   checkIds = false,
+  isStoredId: (id: string) => boolean = () => false,
 ): Map<string, string> {
   const iris = new Map<string, string>();
   const seen = new Set<string>();
@@ -168,7 +177,7 @@ function collectIris(
         throw new Error(`${object.eClass} has an Archi ID but no IRI kind`);
       }
       const problem = checkIds && iriKind !== 'model' ? archiIdProblem(id) : undefined;
-      if (problem !== undefined) {
+      if (problem !== undefined && !(isAddressOnlyProblem(problem) && isStoredId(id))) {
         throw new ModelRdfError(
           'InvalidValue',
           `The ID '${shownArchiId(id)}' ${ARCHI_ID_PROBLEM_TEXT[problem]}`,
@@ -337,7 +346,7 @@ export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOpt
     triples.push({ subject, predicate, object });
   };
   // The IRI of every object with an Archi ID, so that references can be written in one pass.
-  const iris = collectIris(root, [model], true);
+  const iris = collectIris(root, [model], true, options.isStoredId);
   createWriter(root, iris, targetPositions([model]), undefined, add).write(model, root, undefined);
 
   // Images by path, so that the triples do not depend on the order of the archive.

@@ -97,6 +97,16 @@ export function archiIdProblem(id: string): ArchiIdProblem | undefined {
   return isLongerThan(id, MAX_ARCHI_ID_LENGTH) ? 'TooLong' : undefined;
 }
 
+/**
+ * Whether a problem is one of an address only (`DotSegment`, `TooLong`): a file and an IRI hold
+ * such an ID, and no address of an object names it. These are asked where an ID comes in, not of
+ * an object that is stored already (ADR-0007, "Which IDs an object may have"). The other two no
+ * file holds, so they are a problem everywhere.
+ */
+export function isAddressOnlyProblem(problem: ArchiIdProblem): boolean {
+  return problem === 'DotSegment' || problem === 'TooLong';
+}
+
 /** A sentence part for each problem, to follow the ID: "Identifier 'a b' contains white space". */
 export const ARCHI_ID_PROBLEM_TEXT: Readonly<Record<ArchiIdProblem, string>> = {
   WhiteSpace: 'contains white space',
