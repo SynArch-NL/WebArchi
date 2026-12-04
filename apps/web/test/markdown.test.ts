@@ -4,7 +4,9 @@
 //
 // What documentation may show is a closed list (ADR-0022, issue #302), so the tests ask two things
 // of every hostile text: that nothing outside the list is left, and that what the text tried is
-// gone. The list is written out here, apart from the one in the code.
+// gone. The list is written out here, apart from the one in the code, and so are the names of
+// every element and attribute of HTML, SVG, and MathML, which the last tests feed through the
+// rendering: a tag or attribute that is added to the code's list alone fails them.
 
 import DOMPurify from 'dompurify';
 import { describe, expect, it } from 'vitest';
@@ -26,9 +28,15 @@ const TAGS = new Set(
   ).split(' '),
 );
 
-/** The attributes that a tag may hold; a link gets its target and `rel` from the rendering. */
-const attributesOf = (tag: string): readonly string[] =>
-  tag === 'a' ? ['href', 'title', 'target', 'rel'] : tag === 'ol' ? ['title', 'start'] : ['title'];
+/** The attributes that a tag may hold, beside a title; a link gets its target and `rel` from the rendering. */
+const ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
+  a: ['href', 'target', 'rel'],
+  ol: ['start', 'type', 'reversed'],
+  li: ['value'],
+  td: ['colspan', 'rowspan'],
+  th: ['colspan', 'rowspan'],
+};
+const attributesOf = (tag: string): readonly string[] => ['title', ...(ATTRIBUTES[tag] ?? [])];
 
 /** Every tag and attribute of rendered documentation that is not on the list. */
 function outsideTheList(rendered: Element): string[] {
@@ -39,10 +47,7 @@ function outsideTheList(rendered: Element): string[] {
       found.push(`<${tag}>`);
     }
     for (const name of element.getAttributeNames()) {
-      // DOMPurify empties an `is` and leaves it: without the attribute, the browser would write the
-      // name that the element was made with into its HTML again. An empty one names no element.
-      const emptied = name === 'is' && element.getAttribute(name) === '';
-      if (!attributesOf(tag).includes(name) && !emptied) {
+      if (!attributesOf(tag).includes(name)) {
         found.push(`<${tag} ${name}>`);
       }
     }
@@ -58,6 +63,98 @@ const addresses = (rendered: Element) =>
       .filter((name) => /^(?:https?:)?\/\/|^data:/iu.test(element.getAttribute(name) ?? ''))
       .map((name) => `${element.localName} ${name}`),
   );
+
+/** Every element name of HTML: those of the standard, and those that it once had or never took. */
+const HTML_ELEMENTS = (
+  'a abbr address area article aside audio b base bdi bdo blockquote body br button canvas caption ' +
+  'cite code col colgroup data datalist dd del details dfn dialog div dl dt em embed fieldset ' +
+  'figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html i iframe img input ' +
+  'ins kbd label legend li link main map mark menu meta meter nav noscript object ol optgroup ' +
+  'option output p picture pre progress q rp rt ruby s samp script search section select ' +
+  'selectedcontent slot small source span strong style sub summary sup table tbody td template ' +
+  'textarea tfoot th thead time title tr track u ul var video wbr ' +
+  'acronym applet basefont bgsound big blink center command content dir element fencedframe font ' +
+  'frame frameset image isindex keygen listing marquee menuitem model multicol nextid nobr ' +
+  'noembed noframes param permission plaintext portal rb rtc shadow spacer strike tt xmp ' +
+  'x-custom'
+).split(' ');
+
+/** Every element name of SVG, with those that SVG once had. */
+const SVG_ELEMENTS = (
+  'svg a animate animateMotion animateTransform circle clipPath defs desc discard ellipse feBlend ' +
+  'feColorMatrix feComponentTransfer feComposite feConvolveMatrix feDiffuseLighting ' +
+  'feDisplacementMap feDistantLight feDropShadow feFlood feFuncA feFuncB feFuncG feFuncR ' +
+  'feGaussianBlur feImage feMerge feMergeNode feMorphology feOffset fePointLight ' +
+  'feSpecularLighting feSpotLight feTile feTurbulence filter foreignObject g image line ' +
+  'linearGradient marker mask metadata mpath path pattern polygon polyline radialGradient rect ' +
+  'script set stop style switch symbol text textPath title tspan use view ' +
+  'altGlyph altGlyphDef altGlyphItem animateColor cursor font font-face font-face-format ' +
+  'font-face-name font-face-src font-face-uri glyph glyphRef hkern missing-glyph tref vkern'
+).split(' ');
+
+/** Every element name of MathML, with those of its earlier versions. */
+const MATHML_ELEMENTS = (
+  'math annotation annotation-xml maction menclose merror mfenced mfrac mglyph mi mlabeledtr ' +
+  'mmultiscripts mn mo mover mpadded mphantom mprescripts mroot mrow ms mspace msqrt mstyle msub ' +
+  'msubsup msup mtable mtd mtext mtr munder munderover none semantics'
+).split(' ');
+
+/**
+ * Every attribute name of HTML: those of every element, those of some, those that HTML once had,
+ * and a handler, a `data-*`, an `aria-*`, and a namespaced one of each kind. Without `is`, with
+ * which an element goes whole.
+ */
+const HTML_ATTRIBUTES = (
+  'accesskey autocapitalize autocorrect autofocus class contenteditable dir draggable ' +
+  'enterkeyhint exportparts hidden id inert inputmode itemid itemprop itemref itemscope itemtype ' +
+  'lang nonce part popover role slot spellcheck style tabindex title translate writingsuggestions ' +
+  'abbr accept accept-charset action allow allowfullscreen alpha alt as async autocomplete ' +
+  'autoplay blocking charset checked cite closedby color colorspace cols colspan command ' +
+  'commandfor content controls coords crossorigin data datetime decoding default defer dirname ' +
+  'disabled download enctype fetchpriority for form formaction formenctype formmethod ' +
+  'formnovalidate formtarget headers height high href hreflang http-equiv imagesizes imagesrcset ' +
+  'integrity ismap kind label list loading loop low max maxlength media method min minlength ' +
+  'multiple muted name nomodule novalidate open optimum pattern ping placeholder playsinline ' +
+  'popovertarget popovertargetaction poster preload readonly referrerpolicy rel required reversed ' +
+  'rows rowspan sandbox scope selected shadowrootclonable shadowrootdelegatesfocus shadowrootmode ' +
+  'shadowrootserializable shape size sizes span src srcdoc srclang srcset start step target type ' +
+  'usemap value width wrap ' +
+  'align alink archive axis background bgcolor border bordercolor cellpadding cellspacing char ' +
+  'charoff classid clear code codebase codetype compact declare event face frame frameborder ' +
+  'hspace language link longdesc marginheight marginwidth nohref noshade nowrap profile rev rules ' +
+  'scheme scrolling standby summary text valign valuetype version vlink vspace ' +
+  'onclick onerror onload onfocus onmouseover onbeforetoggle onanimationstart ' +
+  'data-rac aria-label xmlns xml:lang xlink:href'
+).split(' ');
+
+/** The links of rendered documentation: the text and the address of each. */
+const links = (rendered: Element) =>
+  [...rendered.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href')]);
+
+/** The pages that the application could be read at, to resolve an address against. */
+const PAGES = ['https://app.example.org/models/m1/views/v1', 'http://app.example.org/'];
+
+/**
+ * The links that a browser would resolve to something else than a web or mail address of another
+ * host: every link has an `href`, and no page of the application makes it an address of its own.
+ */
+function linksIntoTheApplication(rendered: Element): string[] {
+  const found: string[] = [];
+  for (const link of rendered.querySelectorAll('a')) {
+    const address = link.getAttribute('href');
+    for (const page of PAGES) {
+      const resolved = address === null ? null : URL.parse(address, page);
+      if (
+        resolved === null ||
+        !['http:', 'https:', 'mailto:'].includes(resolved.protocol) ||
+        resolved.origin === new URL(page).origin
+      ) {
+        found.push(`${JSON.stringify(address)} on ${page}`);
+      }
+    }
+  }
+  return found;
+}
 
 describe('documentation as Markdown', () => {
   it("renders Archi's extensions: autolinks, inserted text, strikethrough, and tables", () => {
@@ -162,10 +259,9 @@ describe('documentation as Markdown', () => {
     expect(rendered.querySelector('b')?.textContent).toBe('bold');
     // Markdown leaves a link to a script as the text that was typed, which is all that is left.
     expect(rendered.innerHTML).not.toMatch(/alert\((?!3)/u);
-    expect([...rendered.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual([
-      null,
-      null,
-    ]);
+    // A link to a script is no link: its text stays.
+    expect(rendered.querySelector('a')).toBeNull();
+    expect(rendered.textContent).toContain('four five');
     expect(outsideTheList(rendered)).toEqual([]);
     expect(addresses(rendered)).toEqual([]);
   });
@@ -191,23 +287,89 @@ describe('documentation as Markdown', () => {
       '<div style="position:fixed;inset:0;z-index:9999" id="root" hidden>block</div>\n\n' +
         '<p data-rac data-testid="menu" aria-hidden="true" aria-label="Sign in" role="dialog">p</p>\n\n' +
         '<span tabindex="0" contenteditable="true" draggable="true" popover="auto" inert ' +
-        'accesskey="s" autofocus dir="rtl" lang="en" slot="s" is="x-y" part="p" ' +
+        'accesskey="s" autofocus dir="rtl" lang="en" slot="s" part="p" ' +
         'exportparts="p" translate="no" spellcheck="true" nonce="n" itemprop="p">span</span>\n\n' +
         '<table background="https://example.org/t.png" bgcolor="red" width="9999" border="9" ' +
         'align="right" cellpadding="99"><tr><td background="https://example.org/c.png" ' +
-        'colspan="2" nowrap height="9999">cell</td></tr></table>\n\n' +
-        '<ol type="A" reversed start="7"><li value="3">item</li></ol>',
+        'nowrap height="9999" headers="h" scope="col" abbr="c">cell</td></tr></table>\n\n' +
+        '<ol compact start="7"><li type="i">item</li></ol>',
     );
     expect(rendered.querySelector('div')?.getAttributeNames()).toEqual([]);
     expect(rendered.querySelector('p')?.getAttributeNames()).toEqual([]);
-    expect(rendered.querySelector('span')?.getAttributeNames()).toEqual(['is']);
-    expect(rendered.querySelector('span')?.getAttribute('is')).toBe('');
+    expect(rendered.querySelector('span')?.getAttributeNames()).toEqual([]);
     expect(rendered.querySelector('table')?.getAttributeNames()).toEqual([]);
     expect(rendered.querySelector('td')?.getAttributeNames()).toEqual([]);
     expect(rendered.querySelector('ol')?.getAttributeNames()).toEqual(['start']);
+    expect(rendered.querySelector('li')?.getAttributeNames()).toEqual([]);
     expect(rendered.querySelector('td')?.textContent).toBe('cell');
     expect(outsideTheList(rendered)).toEqual([]);
     expect(addresses(rendered)).toEqual([]);
+  });
+
+  it('keeps the numbering of an ordered list and the cells that a cell of a table spans', () => {
+    // What the text says, not how it looks: an item that the text calls "step c", and a cell
+    // that stands under its own heading.
+    const rendered = html(
+      '<ol type="a" start="3" reversed><li value="9">x</li><li>y</li></ol>\n\n' +
+        '<table><thead><tr><th colspan="2" rowspan="1">H</th></tr></thead>' +
+        '<tr><td rowspan="2">a</td><td>b</td></tr><tr><td>c</td></tr></table>',
+    );
+    expect(rendered.innerHTML).toBe(
+      '<ol type="a" start="3" reversed=""><li value="9">x</li><li>y</li></ol>\n' +
+        '<table><thead><tr><th colspan="2" rowspan="1">H</th></tr></thead>' +
+        '<tbody><tr><td rowspan="2">a</td><td>b</td></tr><tr><td>c</td></tr></tbody></table>',
+    );
+    expect(outsideTheList(rendered)).toEqual([]);
+  });
+
+  it('keeps such an attribute only with a value of its kind: a number, or a kind of numbering', () => {
+    const rendered = html(
+      '<ol type="disc" start="x" reversed="no" title="A list"><li value="nine">x</li></ol>\n\n' +
+        '<ol start="https://example.org/s" type="javascript:alert(1)"><li value="//example.org/v">y</li></ol>\n\n' +
+        '<ol start="-2" type="I" reversed="REVERSED"><li value="-1">z</li></ol>\n\n' +
+        '<table><tr><td colspan="-1" rowspan="https://example.org/r">c</td>' +
+        '<th colspan="2 " rowspan="1e3">h</th></tr></table>',
+    );
+    expect(
+      [...rendered.querySelectorAll('ol, li, td, th')].map((element) =>
+        element.getAttributeNames().map((name) => `${name}=${element.getAttribute(name) ?? ''}`),
+      ),
+    ).toEqual([
+      ['title=A list'],
+      [],
+      [],
+      [],
+      ['start=-2', 'type=I', 'reversed=REVERSED'],
+      ['value=-1'],
+      [],
+      // DOMPurify takes the white space around a value away.
+      ['colspan=2'],
+    ]);
+    expect(outsideTheList(rendered)).toEqual([]);
+    expect(addresses(rendered)).toEqual([]);
+  });
+
+  it('keeps an attribute only on its own tag: an address on a link, a start on an ordered list', () => {
+    const rendered = html(
+      '<div href="https://example.org/x" start="3" title="t" colspan="2" value="4" type="a">d</div>\n\n' +
+        '<p href="mailto:a@example.org" start="1" rowspan="2" reversed>p ' +
+        '<span href="https://example.org/x" value="1">s</span></p>\n\n' +
+        '<ul start="3" type="a" reversed><li start="3" href="https://example.org/x" colspan="2">x</li></ul>\n\n' +
+        '<ol href="https://example.org/x" colspan="2" value="1"><li>y</li></ol>\n\n' +
+        '<table href="https://example.org/x" start="2"><tr start="2" colspan="2">' +
+        '<td href="https://example.org/x" start="2" value="3" type="a">c</td></tr></table>\n\n' +
+        '<a href="https://example.org/x" start="2" colspan="2" value="3" type="a" reversed>a</a>',
+    );
+    expect(
+      [...rendered.querySelectorAll('*')]
+        .filter((element) => element.getAttributeNames().length > 0)
+        .map((element) => [element.localName, ...element.getAttributeNames()]),
+    ).toEqual([
+      ['div', 'title'],
+      ['a', 'href', 'target', 'rel'],
+    ]);
+    expect(outsideTheList(rendered)).toEqual([]);
+    expect(addresses(rendered)).toEqual(['a href']);
   });
 
   it('keeps no ID and no name, which could stand in for those of the page (DOM clobbering)', () => {
@@ -365,53 +527,205 @@ describe('documentation as Markdown', () => {
           '<a href="HTTP://example.org/" target="_self">self</a> ' +
           '<a target="_top">no address</a>',
       );
-      const links = [...rendered.querySelectorAll('a')];
-      expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      const all = [...rendered.querySelectorAll('a')];
+      expect(all.map((link) => link.getAttribute('href'))).toEqual([
         'https://www.archimatetool.com',
         'https://example.org/',
         'HTTP://example.org/',
-        null,
       ]);
-      for (const link of links.slice(0, 3)) {
+      for (const link of all) {
         expect(link.getAttribute('target')).toBe('_blank');
         expect(link.getAttribute('rel')).toBe('noopener noreferrer');
       }
-      expect(links[3]?.getAttributeNames()).toEqual([]);
+      // An `a` without an address is no link, and takes no target.
+      expect(rendered.textContent).toContain('no address');
       expect(outsideTheList(rendered)).toEqual([]);
     });
 
-    it('names a web address or a mail address in full; any other address is left out', () => {
+    it('names a web address or a mail address in full; with any other address it is no link', () => {
       const rendered = html(
         '[web](https://example.org/a?b=c#d) [mail](mailto:mail@example.org) ' +
+          '<a href=" https://example.org/trimmed ">spaces around</a> ' +
           '[relative](/api/models) [path](other/page) [fragment](#top) [host](//example.org/a) ' +
           '<a href="http:example.org">no slashes</a> <a href="https:\\\\example.org">backslashes</a> ' +
           '<a href="ftp://example.org/a">ftp</a> <a href="tel:+31201234567">tel</a> ' +
+          '<a href="sms:+31201234567">sms</a> ' +
           '<a href="file:///etc/hosts">file</a> <a href="data:text/html,x">data</a> ' +
-          '<a href="blob:https://example.org/1">blob</a> <a href="vbscript:x">vbscript</a>',
+          '<a href="blob:https://example.org/1">blob</a> <a href="vbscript:x">vbscript</a> ' +
+          '<a href="https://">no host</a> <a href="https://[::1">no end</a> ' +
+          '<a title="A title">no address</a>',
       );
-      expect(
-        [...rendered.querySelectorAll('a')].map((link) => [
-          link.textContent,
-          link.getAttribute('href'),
-        ]),
-      ).toEqual([
+      expect(links(rendered)).toEqual([
         ['web', 'https://example.org/a?b=c#d'],
         ['mail', 'mailto:mail@example.org'],
-        ['relative', null],
-        ['path', null],
-        ['fragment', null],
-        ['host', null],
-        ['no slashes', null],
-        ['backslashes', null],
-        ['ftp', null],
-        ['tel', null],
-        ['file', null],
-        ['data', null],
-        ['blob', null],
-        ['vbscript', null],
+        ['spaces around', 'https://example.org/trimmed'],
+      ]);
+      // The text of what is no link stays, as plain text: nothing looks like a link and is none.
+      expect(rendered.textContent.trim()).toBe(
+        'web mail spaces around relative path fragment host no slashes backslashes ftp tel sms ' +
+          'file data blob vbscript no host no end no address',
+      );
+      expect(outsideTheList(rendered)).toEqual([]);
+      expect(linksIntoTheApplication(rendered)).toEqual([]);
+    });
+
+    // DOMPurify tests an address with its white space and control characters taken out; a browser
+    // takes out only tabs and line ends, and reads what is left as a relative address when the
+    // scheme does not stand: an address of the application itself, with the reader's session.
+    it.each([
+      ['a space before the colon', 'https ://../../../../../api/models/m/export'],
+      ['a space before the colon of a mail address', 'mailto :/../../api/x'],
+      ['a space between the slashes', 'https:/ /../../api/x'],
+      ['a space after the colon', 'https: //example.org/x'],
+      ['a no-break space', 'https\u00a0://../../../api/x'],
+      ['a line separator', 'https\u2028://../../../api/x'],
+      ['a space as a character reference', 'https&#x20;://../../../api/x'],
+      ['a control character after the colon', 'https:\u0001//../../api/x'],
+      ['a control character in the scheme', 'http\u0001s://../../api/x'],
+      ['a control character before the scheme', '\u0001https://example.org/x'],
+      ['a tab after the colon', 'https:\t//example.org/x'],
+      ['a line end in the scheme', 'ht\ntps://example.org/x'],
+    ])('is no link with %s in its address', (_name, address) => {
+      const rendered = html(`<a href="${address}" title="t">Sign in again</a>`);
+      expect(rendered.innerHTML).toBe('<p>Sign in again</p>\n');
+    });
+
+    it('is no link either when Markdown writes such an address, or an image has it', () => {
+      const rendered = html(
+        '[md](<https ://../../api/x>) ![image](<https ://../../api/y>) ' +
+          '<img src="https:/ /../../api/z" alt="html image"> <img src="https://"> ' +
+          '<img src="mailto:mail@example.org" alt="mail">',
+      );
+      expect(rendered.innerHTML).toBe('<p>md image html image  mail</p>\n');
+    });
+
+    it('resolves to no address of the application, whatever stands in or around its scheme', () => {
+      // Every character that a parser of HTML, DOMPurify, or a browser's reading of an address
+      // may skip, at every place in the start of an address that would be one of the application
+      // without its scheme.
+      const skipped = [
+        0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x01, 0x1f, 0x7f, 0x85, 0xa0, 0xad, 0x1680, 0x2000,
+        0x200b, 0x2028, 0x2029, 0x202f, 0x3000, 0xfeff, 0x5c, 0x2f, 0x3a,
+      ];
+      const texts: string[] = [];
+      for (const [start, rest] of [
+        ['https://', '../../../../api/models/m/export'],
+        ['http://', '../../../../api/models/m/export'],
+        ['mailto:', '/../../../../api/models/m/export'],
+        ['HTTPS://', '/api/models/m/export'],
+      ] as const) {
+        for (let at = 0; at <= start.length; at += 1) {
+          for (const code of skipped) {
+            const address = `${start.slice(0, at)}&#${String(code)};${start.slice(at)}${rest}`;
+            texts.push(`<a href="${address}">a</a>`, `<img src="${address}" alt="i">`);
+          }
+        }
+      }
+      expect(texts).toHaveLength(1564);
+      let kept = 0;
+      for (const text of texts) {
+        const rendered = html(text);
+        expect(linksIntoTheApplication(rendered), text).toEqual([]);
+        expect(outsideTheList(rendered), text).toEqual([]);
+        kept += rendered.querySelectorAll('a').length;
+      }
+      // Some stay links, to a host of their own: the test is not passed by leaving every one out.
+      expect(kept).toBeGreaterThan(50);
+    });
+
+    it('shows its address when it has no text of its own, so that none is followed unseen', () => {
+      const rendered = html(
+        '[![](https://example.org/b.svg)](https://example.org/p) ' +
+          '<a href="https://example.org/"><img src="https://example.org/logo.png"></a> ' +
+          '<a href="https://example.org/empty"></a> [](https://example.org/q) ' +
+          '<a href="mailto:mail@example.org"> <br>\u00a0<span></span></a> ' +
+          '<a href="https://example.org/s"><script>alert(1)</script><style>a {}</style></a>',
+      );
+      expect(links(rendered)).toEqual([
+        ['https://example.org/p', 'https://example.org/p'],
+        ['https://example.org/', 'https://example.org/'],
+        ['https://example.org/empty', 'https://example.org/empty'],
+        ['https://example.org/q', 'https://example.org/q'],
+        ['mailto:mail@example.org', 'mailto:mail@example.org'],
+        ['https://example.org/s', 'https://example.org/s'],
       ]);
       expect(outsideTheList(rendered)).toEqual([]);
     });
+
+    it('leaves its content sanitised when it is no link', () => {
+      const rendered = html(
+        '<a href="/x"><img src="x" onerror="alert(1)" alt="alt"><script>alert(2)</script>' +
+          '<b onclick="alert(3)" class="c">bold</b><svg><a href="https://example.org/">s</a></svg>' +
+          '<a href="javascript:alert(4)">inner</a><i id="i">i</i></a> after',
+      );
+      expect(rendered.innerHTML).toBe('<p>alt<b>bold</b>inner<i>i</i> after</p>\n');
+    });
+  });
+
+  describe('a block that is not on the list', () => {
+    it('becomes a plain block, so that the texts of two blocks do not run together', () => {
+      const rendered = html(
+        '<center>Line one</center><center>Line two</center>' +
+          '<section>one</section><article>two</article><aside>three</aside>' +
+          '<header>four</header><footer>five</footer><main>six</main><nav>seven</nav>' +
+          '<details open><summary>Summary</summary>Details</details>' +
+          '<figure><figcaption>Caption</figcaption></figure><address>Address</address>' +
+          '<hgroup>Group</hgroup><search>Search</search><dialog open>Dialog</dialog>' +
+          '<fieldset>Fields</fieldset><menu><li>Menu</li></menu><dir><li>Dir</li></dir>',
+      );
+      expect(rendered.innerHTML).toBe(
+        '<div>Line one</div><div>Line two</div>' +
+          '<div>one</div><div>two</div><div>three</div>' +
+          '<div>four</div><div>five</div><div>six</div><div>seven</div>' +
+          '<div><div>Summary</div>Details</div>' +
+          '<div><div>Caption</div></div><div>Address</div>' +
+          '<div>Group</div><div>Search</div><div>Dialog</div>' +
+          '<div>Fields</div><div><li>Menu</li></div><div><li>Dir</li></div>',
+      );
+      expect(outsideTheList(rendered)).toEqual([]);
+    });
+
+    it('keeps nothing of its own but its content, which is sanitised as any other', () => {
+      const rendered = html(
+        '<section class="_shell_fa5c57" id="root" title="t" onclick="alert(1)" style="position:fixed">' +
+          '<script>alert(2)</script><img src="x" onerror="alert(3)" alt="alt">' +
+          '<b onclick="alert(4)">bold</b><svg><a href="https://example.org/">s</a></svg>' +
+          '<nav><a href="/api/models">relative</a></nav></section>',
+      );
+      expect(rendered.innerHTML).toBe('<div>alt<b>bold</b><div>relative</div></div>');
+    });
+
+    it('is left alone when it is a form, whose fields can stand in for its own properties', () => {
+      // In a browser, `ownerDocument` of this form is its field, and making a block of the form
+      // would fail on it. So a form goes as any tag that is not listed, and its text is not kept
+      // apart.
+      const rendered = html(
+        '<form><input name="ownerDocument"><input name="after">one</form><form>two</form>',
+      );
+      expect(rendered.innerHTML).toBe('onetwo');
+    });
+  });
+
+  it('drops with what they hold the tags whose content is no text of the document', () => {
+    // DOMPurify's own list, which ADR-0022 names: beside SVG and MathML, what a browser shows
+    // only in place of something that it cannot do, and what is read as text and not as HTML.
+    const rendered = html(
+      'a<title>title text</title>b' +
+        '<video controls>video text <a href="https://example.org/">v</a></video>' +
+        '<audio>audio text</audio><iframe>frame text</iframe><noscript>noscript text</noscript>' +
+        '<noembed>noembed text</noembed><noframes>noframes text</noframes>' +
+        '<template>template text</template><style>style text</style><script>script text</script>' +
+        '<xmp>xmp text</xmp>c',
+    );
+    expect(rendered.textContent.trim()).toBe('abc');
+    expect(outsideTheList(rendered)).toEqual([]);
+  });
+
+  it('drops an element that asks to be a custom one, with what it holds', () => {
+    // The browser writes the name that an element was made with into its HTML again, also when
+    // the attribute is gone, so DOMPurify takes the element away.
+    const rendered = html('Before <b is="x-y">custom</b> <span IS="">empty</span> after');
+    expect(rendered.innerHTML).toBe('<p>Before   after</p>\n');
   });
 
   it.each([
@@ -444,6 +758,65 @@ describe('documentation as Markdown', () => {
     const again = document.createElement('div');
     again.innerHTML = rendered.innerHTML;
     expect(again.innerHTML).toBe(rendered.innerHTML);
+  });
+
+  describe('the list is closed', () => {
+    // The places that the browser's parser makes an element in: the text itself, a paragraph, a
+    // table and its row, a list of options, and SVG and MathML, which some tags break out of.
+    const PLACES: readonly ((element: string) => string)[] = [
+      (element) => element,
+      (element) => `<p>${element}</p>`,
+      (element) => `<table>${element}</table>`,
+      (element) => `<table><tr>${element}</tr></table>`,
+      (element) => `<select>${element}</select>`,
+      (element) => `<svg>${element}</svg>`,
+      (element) => `<math>${element}</math>`,
+      (element) => `<math><mtext>${element}</mtext></math>`,
+    ];
+    // An address that a link may name, for the tags that show only with one.
+    const ADDRESS = 'https://example.org/x';
+
+    it('holds every element of HTML, SVG, and MathML, wherever the parser makes it', () => {
+      const names = [...new Set([...HTML_ELEMENTS, ...SVG_ELEMENTS, ...MATHML_ELEMENTS])];
+      expect(names.length).toBeGreaterThan(250);
+      const kept = new Set<string>();
+      for (const name of names) {
+        for (const place of PLACES) {
+          const text = place(`<${name} href="${ADDRESS}" src="${ADDRESS}">x</${name}>y`);
+          const rendered = html(text);
+          expect(outsideTheList(rendered), text).toEqual([]);
+          for (const element of rendered.querySelectorAll('*')) {
+            kept.add(element.localName);
+          }
+        }
+      }
+      // And the other way round: every tag of the list is one that a text can hold, so the list
+      // of the code is this one, no shorter and no longer.
+      expect([...kept].sort()).toEqual([...TAGS].sort());
+    });
+
+    it('holds every attribute of HTML, on every tag of the list', () => {
+      expect(HTML_ATTRIBUTES.length).toBeGreaterThan(190);
+      // A value that every kind of attribute takes: a number, which is a kind of numbering too.
+      // One that is there or not has no value.
+      const all = HTML_ATTRIBUTES.filter((name) => name !== 'href')
+        .map((name) => (name === 'reversed' ? name : `${name}="1"`))
+        .join(' ');
+      const kept: Record<string, string[]> = {};
+      for (const tag of TAGS) {
+        for (const place of PLACES.slice(0, 4)) {
+          const text = place(`<${tag} href="${ADDRESS}" ${all}>x</${tag}>`);
+          const rendered = html(text);
+          expect(outsideTheList(rendered), text).toEqual([]);
+          for (const element of rendered.querySelectorAll(tag)) {
+            kept[tag] = [...new Set([...(kept[tag] ?? []), ...element.getAttributeNames()])].sort();
+          }
+        }
+      }
+      expect(kept).toEqual(
+        Object.fromEntries([...TAGS].map((tag) => [tag, [...attributesOf(tag)].sort()])),
+      );
+    });
   });
 
   it("leaves DOMPurify's own instance as it was, for any other use of it", () => {
