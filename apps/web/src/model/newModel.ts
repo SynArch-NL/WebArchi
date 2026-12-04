@@ -4,10 +4,17 @@
 // create models through it.
 
 import { useCreateModel } from '../api/queries.ts';
+import { forgetAtSessionEnd } from '../browserStorage.ts';
 import { navigate } from '../routing.ts';
 import { useCreateFromTemplate } from '../templates/templatesApi.ts';
 
 let created: string | undefined;
+
+// A mark that no workbench used names a model of the user who made it: the workbench of the next
+// user of the page does not open that model as one just created (#301).
+forgetAtSessionEnd(() => {
+  created = undefined;
+});
 
 /** Marks a model as just created, for the workbench that opens it next. */
 export function markCreated(modelId: string): void {

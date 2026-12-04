@@ -6,7 +6,7 @@
 
 import { VALIDATION_CHECKS, type ValidationCheck } from '@webarchi/core';
 
-const STORAGE_KEY = 'webarchi.validator.rules';
+import { readStoredJson, writeStoredJson } from '../browserStorage.ts';
 
 /** The rules in the order of Archi's preference page, with the key of their label. */
 export const RULE_ORDER: readonly ValidationCheck[] = [
@@ -23,20 +23,15 @@ export const RULE_ORDER: readonly ValidationCheck[] = [
 const listeners = new Set<() => void>();
 
 function readOff(): ReadonlySet<ValidationCheck> {
-  try {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    if (stored !== null) {
-      const values = JSON.parse(stored) as { off?: unknown };
-      if (Array.isArray(values.off)) {
-        return new Set(
-          VALIDATION_CHECKS.filter((check) => (values.off as unknown[]).includes(check)),
-        );
-      }
-    }
-  } catch {
-    // Storage that cannot be read gives the defaults.
-  }
-  return new Set();
+  // Storage that cannot be read gives the defaults.
+  const stored = readStoredJson('validatorRules');
+  const listed =
+    typeof stored === 'object' && stored !== null ? (stored as { off?: unknown }).off : undefined;
+  return new Set(
+    Array.isArray(listed)
+      ? VALIDATION_CHECKS.filter((check) => (listed as unknown[]).includes(check))
+      : [],
+  );
 }
 
 let off: ReadonlySet<ValidationCheck> = readOff();
@@ -52,11 +47,8 @@ export function setEnabledRules(rules: Iterable<ValidationCheck>): void {
   const on = new Set(rules);
   off = new Set(VALIDATION_CHECKS.filter((check) => !on.has(check)));
   enabled = VALIDATION_CHECKS.filter((check) => on.has(check));
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ off: [...off] }));
-  } catch {
-    // Storage that cannot be written keeps the rules for this page only.
-  }
+  // Storage that cannot be written keeps the rules for this page only.
+  writeStoredJson('validatorRules', { off: [...off] });
   listeners.forEach((listener) => {
     listener();
   });

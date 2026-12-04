@@ -6,46 +6,42 @@
 // (TreeClipboardProvider), as Archi's one clipboard holds either.
 //
 // Deviation from Archi (refinement of iteration 14): Archi's clipboard is lost when anything else
-// is copied to the system's clipboard; this one lasts until the next copy or cut in WebArchi.
+// is copied to the system's clipboard; this one lasts until the next copy or cut in WebArchi, and
+// no longer than the session of the user who copied (#301, ADR-0016): the copy is content of a
+// model, which the browser's storage removes when a session ends (browserStorage.ts), and this
+// page forgets it then, with a copy that is still being read.
 
 import type { CopySnapshot } from '@webarchi/app-api-client';
 import type { HeldCopy } from '@webarchi/editing';
 import type { Point } from '@webarchi/notation';
 import { useSyncExternalStore } from 'react';
 
+import {
+  forgetAtSessionEnd,
+  onStoredChange,
+  readStoredJson,
+  removeStored,
+  writeStoredJson,
+} from '../browserStorage.ts';
+
 /** A new mark of a copy, unique enough between the tabs of a browser. */
 const newMark = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
-const KEY = 'webarchi.clipboard';
 const listeners = new Set<() => void>();
 
 function stored(): HeldCopy | undefined {
-  try {
-    const raw = window.localStorage.getItem(KEY);
-    return raw === null ? undefined : (JSON.parse(raw) as HeldCopy);
-  } catch {
-    return undefined;
-  }
+  const value = readStoredJson('clipboard');
+  return typeof value === 'object' && value !== null ? (value as HeldCopy) : undefined;
 }
 
-let held: HeldCopy | undefined = typeof window === 'undefined' ? undefined : stored();
+let held: HeldCopy | undefined = stored();
 
 function hold(value: HeldCopy | undefined): void {
   held = value;
-  try {
-    if (value === undefined) {
-      window.localStorage.removeItem(KEY);
-    } else {
-      window.localStorage.setItem(KEY, JSON.stringify(value));
-    }
-  } catch {
-    // A copy too large for the storage, or storage that is blocked: this tab keeps it, and the
-    // other tabs no longer find the copy before it there.
-    try {
-      window.localStorage.removeItem(KEY);
-    } catch {
-      // Blocked storage holds nothing.
-    }
+  if (value === undefined || !writeStoredJson('clipboard', value)) {
+    // Nothing to keep; or a copy too large for the storage, or storage that is blocked: this tab
+    // keeps it, and the other tabs no longer find the copy before it there.
+    removeStored('clipboard');
   }
   for (const listener of listeners) {
     listener();
@@ -58,22 +54,28 @@ function hold(value: HeldCopy | undefined): void {
  */
 let turn = 0;
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('storage', (event) => {
-    if (event.key === KEY || event.key === null) {
-      const before = held;
-      held = stored();
-      // A copy or a clearing in another tab replaces a copy that is still being read here; a paste
-      // there, which only moves the offset of the same copy, does not.
-      if (held?.copy !== before?.copy) {
-        turn += 1;
-      }
-      for (const listener of listeners) {
-        listener();
-      }
-    }
-  });
-}
+onStoredChange('clipboard', () => {
+  const before = held;
+  held = stored();
+  // A copy or a clearing in another tab replaces a copy that is still being read here; a paste
+  // there, which only moves the offset of the same copy, does not.
+  if (held?.copy !== before?.copy) {
+    turn += 1;
+  }
+  for (const listener of listeners) {
+    listener();
+  }
+});
+
+// The end of a session, here or in another tab: the storage holds no copy any more, and a copy
+// that is still being read is the user's who left.
+forgetAtSessionEnd(() => {
+  turn += 1;
+  held = stored();
+  for (const listener of listeners) {
+    listener();
+  }
+});
 
 /** Keeps a new copy, replacing what the clipboard held (CopyAction). */
 export function holdCopy(snapshot: CopySnapshot): void {

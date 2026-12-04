@@ -2,9 +2,18 @@
 // (ADR-0016): a grant taken away, a level lowered, or the model deleted. The library says so once,
 // and says that the model was deleted when its event stream told so (ADR-0019).
 
+import { forgetAtSessionEnd } from '../browserStorage.ts';
+
 let lost: LostModel | undefined;
 /** The models that their event stream said were deleted, by ID, until the workbench leaves them. */
 const deleted = new Set<string>();
+
+// The name of a model is the user's who lost it: the library of the next user does not tell it
+// (#301).
+forgetAtSessionEnd(() => {
+  lost = undefined;
+  deleted.clear();
+});
 
 export interface LostModel {
   readonly name: string;
