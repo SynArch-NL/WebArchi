@@ -2379,6 +2379,25 @@ await step(
       foreign.status === 403 && foreignJson.code === 'CrossOrigin',
       `the logout from another origin answered HTTP ${foreign.status} ${foreignJson.code ?? ''}`,
     );
+    // Neither an Origin nor Sec-Fetch-Site, as a client that is no browser sends the cookie, and
+    // Sec-Fetch-Site of another site without an Origin: refused too, so the logout below is still
+    // the session's (#323). `fetch` adds neither header by itself.
+    for (const [what, headers] of [
+      ['without an Origin and without Sec-Fetch-Site', {}],
+      ['without an Origin and with Sec-Fetch-Site: cross-site', { 'sec-fetch-site': 'cross-site' }],
+      ['without an Origin and with Sec-Fetch-Site: same-site', { 'sec-fetch-site': 'same-site' }],
+    ]) {
+      const bare = await fetch(`${WEB_URL}/api/session`, {
+        method: 'DELETE',
+        headers: { accept: 'application/json', cookie: cookieHeader, ...headers },
+        signal: AbortSignal.timeout(READ_BUDGET_MS),
+      });
+      const bareJson = await bare.json();
+      assert(
+        bare.status === 403 && bareJson.code === 'CrossOrigin',
+        `the logout ${what} answered HTTP ${bare.status} ${bareJson.code ?? ''}`,
+      );
+    }
     const own = await fetch(`${WEB_URL}/api/session`, {
       method: 'DELETE',
       headers: { accept: 'application/json', cookie: cookieHeader, origin },
@@ -2390,7 +2409,7 @@ await step(
       cleared.startsWith('webarchi_session_smoke=') && /Max-Age=0|Expires=/.test(cleared),
       `the logout did not clear the cookie: ${cleared}`,
     );
-    return 'forged: 401 twice; without a session: 401 three times, 200 twice; 401 InvalidCredentials; 403 CrossOrigin; 204';
+    return 'forged: 401 twice; without a session: 401 three times, 200 twice; 401 InvalidCredentials; 403 CrossOrigin four times; 204';
   },
 );
 
