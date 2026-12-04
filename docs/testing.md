@@ -113,6 +113,23 @@ The budgets leave room for slower CI runners. They catch costs that grow faster 
 | Validate against the XSDs (`validateExchangeXml`, libxml2 through `libxml2-wasm`, the schema compiled once) | 10 s | 2.8 s |
 | Read (`parseExchangeXml`) | 5 s | 2.2 s |
 
+### Mutants: one-line changes that the tests must notice
+
+A test protects a rule only when it fails once the rule is broken. `scripts/lib/mutants.mjs` holds a list of one-line changes to the code, each of which breaks one rule (a mutant): the text to find in a source file, what takes its place, and the test files that must fail under it. The list started with the survivors of the quality review of 2026-12 (issue #325): the installer's verdict, what an edit makes the screen read again, the place of a new object in a list with a gap, a moved relationship judged at its old ends, the impact of a delete, the tie-break of the tree order, rules of the exchange and CSV import and export, the command stack's hooks and what it hands to its executor, the inverses of view operations, and a reference into another model.
+
+```bash
+pnpm mutants                       # every mutant, against the test files named with it
+pnpm mutants <id> [<id> ...]       # only these
+pnpm mutants --packages [<id> ...] # against all tests of the packages that use the rule
+pnpm mutants --list                # the list, without running anything
+```
+
+`scripts/mutants.mjs` never changes the working tree: it copies the files of the repository (tracked and untracked, without what Git ignores) to a temporary folder, links the installed dependencies and the Archi reference source into it, and makes each change there, one at a time, putting the file back before the next. An interrupted run leaves at most that folder behind. It first runs the tests in the copy without a change (`--no-baseline` skips that), because a test that fails by itself would count every mutant as killed. Per mutant it reports `killed` (the tests failed, with the names of the first tests that did) or `survived` (they passed), and it exits 0 only when every mutant was killed; a mutant whose text is no longer in its file exactly as often as the list says stops the run before anything is changed (exit 2).
+
+The run takes a run of vitest per mutant (two to six minutes for the list against its test files, depending on the load of the machine, and far longer with `--packages`), so it is no part of `pnpm check` or CI. `scripts/lib/mutants.test.mjs`, which is part of the unit tests, holds the list to the code without running anything: every mutant's text is found in its file, and its test files exist. So a change to a line that a mutant names fails `pnpm test` until the mutant is brought up to date, and then `pnpm mutants <id>` shows whether the tests still notice.
+
+Run it after changing a test or a rule that the list names, and add a mutant with every test that is written because a one-line change went unnoticed: `--packages` first, to see that nothing notices the change yet, then the mutant's own tests. A survivor is either a missing test or a change that changes no behaviour; the latter does not belong in the list. A kill is only as good as the test that failed: with `--packages`, a test with a time limit that fails under the load of the run counts as one too, which is why the report names the tests (a mutant that the review of #325 found alive was reported killed that way once, and survived the next run).
+
 ## Docker stacks
 
 Starting a stack and running a suite or measurement against the smoke stack need this repository's stack lock, so the commands below run in a session (`pnpm stack:session`; see "CI"). A session around `up` alone frees the lock at once, so a run goes in one session from start to teardown.

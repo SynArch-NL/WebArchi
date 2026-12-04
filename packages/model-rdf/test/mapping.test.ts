@@ -408,7 +408,8 @@ describe('errors on reading', () => {
     expect(errorCode(() => triplesToModel(misplaced, M))).toBe('UnexpectedResource');
   });
 
-  it('refuse a reference to a resource outside the model', () => {
+  // A reference to a resource of another model: reference-outside-model.test.ts.
+  it('refuse a reference to a resource that is not stored', () => {
     const outside = triples.map((triple) =>
       triple.predicate === `${MDL}archimateElement` && triple.object.value.endsWith('/actor')
         ? { ...triple, object: iri(`${BASE}model/m2/concept/actor`) }
