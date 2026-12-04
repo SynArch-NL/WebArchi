@@ -58,6 +58,7 @@ beforeAll(async () => {
       store,
       baseIri: BASE,
       newModelId: () => `x${String(++modelIds)}`,
+      maxUnpackedBytes: 8 * 1024 * 1024,
       now: () => new Date(NOW),
     }),
     catalog: createModelCatalog({ client: healthyData, store, baseIri: BASE }),

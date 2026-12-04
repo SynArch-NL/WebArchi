@@ -53,6 +53,8 @@ import { storedRdf } from './versions.ts';
 export interface ModelReplacementDeps {
   readonly client: HealthyDataClient;
   readonly baseIri: string;
+  /** The most bytes that an imported archive may unpack to (ADR-0010, issue #294). */
+  readonly maxUnpackedBytes: number;
   /** The actor of the request that runs, asked when the change is built (ADR-0016). */
   readonly actor: () => string;
   read<T>(task: () => Promise<T>): Promise<T>;
@@ -251,7 +253,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     }
     let source;
     try {
-      source = loadArchimateFile(bytes);
+      source = loadArchimateFile(bytes, { maxUnpackedBytes: deps.maxUnpackedBytes });
     } catch (error: unknown) {
       if (error instanceof ArchimateParseError) {
         throw deps.error(

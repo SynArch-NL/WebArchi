@@ -226,19 +226,28 @@ export function imageBounds(scene: Scene): Bounds {
   };
 }
 
-/** Every image that the figures of a scene draw, by where they find it, each once. */
-export function sceneImageHrefs(scene: Scene): string[] {
-  const hrefs = new Set<string>();
+/**
+ * How often the figures of a scene draw each image, by where they find it: an object that shows
+ * an image draws it once, and so does a legend for each entry that lists one. A document holds
+ * an image as often (`sceneSvgDocument`).
+ */
+export function sceneImageUses(scene: Scene): Map<string, number> {
+  const uses = new Map<string, number>();
   const visit = (element: SvgElement) => {
     if (element.tag === 'image' && typeof element.attributes.href === 'string') {
-      hrefs.add(element.attributes.href);
+      uses.set(element.attributes.href, (uses.get(element.attributes.href) ?? 0) + 1);
     }
     element.children?.forEach(visit);
   };
   for (const object of scene.objects) {
     object.figure.shapes.forEach(visit);
   }
-  return [...hrefs];
+  return uses;
+}
+
+/** Every image that the figures of a scene draw, by where they find it, each once. */
+export function sceneImageHrefs(scene: Scene): string[] {
+  return [...sceneImageUses(scene).keys()];
 }
 
 /** An element with the images it draws found elsewhere: `hrefs` maps each to its new place. */

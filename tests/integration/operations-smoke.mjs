@@ -866,6 +866,41 @@ export async function operationsSmoke({
   );
 
   await step(
+    'app-api refuses an operation whose objects nest deeper than a model file may, with 400',
+    async () => {
+      // A restore of a group with five thousand groups inside one another, some hundred
+      // kilobytes: it overflowed the stack of the walks over the model and answered 500 (issue
+      // #294). As text, since a serialiser may refuse to write what nests this deep.
+      const [view] = find('ArchimateDiagramModel');
+      assert(view !== undefined, 'the model has no ArchiMate view');
+      const depth = 5000;
+      let object = '';
+      for (let level = 1; level <= depth; level++) {
+        object +=
+          `{"eClass":"DiagramModelGroup","id":"smoke-nested-${level}","name":"G",` +
+          '"bounds":{"eClass":"Bounds","x":1,"y":1,"width":10,"height":10},"children":[';
+      }
+      object += ']}'.repeat(depth);
+      const response = await fetch(`${base}/operations`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body:
+          '{"dryRun":true,"operation":{"type":"restore",' +
+          '"targets":[{"kind":"component","id":"smoke-nested-1"}],' +
+          `"objects":[{"container":{"kind":"view","id":${JSON.stringify(view.id)}},` +
+          `"object":${object}}],"targetPositions":{}}}`,
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      const json = await response.json();
+      assert(
+        response.status === 400 && json.code === 'InvalidObject',
+        `the operation answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      return json.message;
+    },
+  );
+
+  await step(
     'app-api sets the viewpoint of a view to an installed one, and refuses one that is not',
     async () => {
       const [view] = find('ArchimateDiagramModel');

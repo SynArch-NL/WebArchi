@@ -7,6 +7,7 @@ import { Compile } from 'typebox/compile';
 
 import { ErrorResponse } from '../errors.ts';
 import { Violation } from './contract.ts';
+import { LAYOUT_BUDGET_MS, LAYOUT_MEMORY_MB, LAYOUT_WAIT_MS } from './layout.ts';
 import {
   AppearanceDefaults,
   ArchiId,
@@ -63,6 +64,25 @@ export const VersionedTarget = Type.Union([ModelTarget, ObjectTarget, ProfileTar
   description: 'An object with a version: the model, an object of it, or a specialization.',
 });
 export type VersionedTarget = Static<typeof VersionedTarget>;
+
+/**
+ * The most items of a request's array whose size follows a selection or the model: the objects
+ * that an operation names, the objects that an inverse puts back, the properties of an object. It
+ * is more than a model holds of anything within the default capacity budget of a dataset
+ * (ADR-0010, 200,000 triples: an element takes five triples, a property six, a diagram object
+ * nine), so that no edit of a stored model, and no inverse of one, is refused for it; an inverse
+ * carries what the model held, not what the client selected, and an edit whose inverse did not
+ * fit would be refused (ADR-0014). That holds up to a budget of about 500,000 triples: an
+ * installation that raises the budget beyond it can hold a model with more items of one kind
+ * than this (issue #359).
+ *
+ * Every array that the contract describes has a `maxItems`, this one or a smaller one of its own
+ * (issue #294; `request-limits.test.ts`). The objects of the model that an operation carries
+ * (`ModelObjectJson`) are open objects: the arrays inside them, and the keys of a record, are
+ * bounded by the limit on the body alone (issue #359). The app-api reads the objects of an
+ * operation a few at a time (`CALLS_AT_ONCE`), however many it names.
+ */
+export const MAX_OPERATION_ITEMS = 100_000;
 
 const Expected = Type.String({
   description:
@@ -207,7 +227,7 @@ export const SetPropertiesOperation = Type.Object(
   {
     type: Type.Literal('setProperties'),
     target: Target,
-    properties: Type.Array(KeyValue),
+    properties: Type.Array(KeyValue, { maxItems: MAX_OPERATION_ITEMS }),
     expected: Expected,
   },
   { description: 'Replaces the properties of an object, as the inverse of a sort does.' },
@@ -230,7 +250,11 @@ export const MoveOperation = Type.Object(
           }),
         ),
       }),
-      { minItems: 1, description: 'The objects to move, in the order of the selection.' },
+      {
+        minItems: 1,
+        maxItems: MAX_OPERATION_ITEMS,
+        description: 'The objects to move, in the order of the selection.',
+      },
     ),
   },
   {
@@ -249,6 +273,7 @@ export const DeleteOperation = Type.Object(
     type: Type.Literal('delete'),
     targets: Type.Array(Type.Object({ target: ObjectTarget, expected: Expected }), {
       minItems: 1,
+      maxItems: MAX_OPERATION_ITEMS,
       description: 'The concepts, views, and user folders to delete, with their versions as read.',
     }),
   },
@@ -312,10 +337,11 @@ export const RestoreOperation = Type.Object(
   {
     type: Type.Literal('restore'),
     targets: Type.Array(ObjectTarget, {
+      maxItems: MAX_OPERATION_ITEMS,
       description:
         'What the delete deleted on purpose: the inverse of the restore deletes it again.',
     }),
-    objects: Type.Array(RestoredObject, { minItems: 1 }),
+    objects: Type.Array(RestoredObject, { minItems: 1, maxItems: MAX_OPERATION_ITEMS }),
     targetPositions: Type.Record(Type.String(), Type.Integer({ minimum: 0 }), {
       description:
         'The places of the restored connections among the connections that end at their target, ' +
@@ -422,6 +448,7 @@ export const DuplicateOperation = Type.Object(
       }),
       {
         minItems: 1,
+        maxItems: MAX_OPERATION_ITEMS,
         description:
           'The elements and views to duplicate, in the order of the selection. The objects within ' +
           "a copied view get IDs derived from the copy's ID and their original's, so that a redo " +
@@ -637,6 +664,7 @@ export const AddComponentsOperation = Type.Object(
       }),
       {
         minItems: 1,
+        maxItems: MAX_OPERATION_ITEMS,
         description:
           'The components to add, each without children or connections of its own: a ' +
           'DiagramModelArchimateObject with its archimateElement, a DiagramModelGroup, a ' +
@@ -672,7 +700,11 @@ export const SetBoundsOperation = Type.Object(
     type: Type.Literal('setBounds'),
     changes: Type.Array(
       Type.Object({ target: ComponentTarget, expected: Expected, bounds: Bounds }),
-      { minItems: 1, description: 'The objects with their new bounds, in any order.' },
+      {
+        minItems: 1,
+        maxItems: MAX_OPERATION_ITEMS,
+        description: 'The objects with their new bounds, in any order.',
+      },
     ),
   },
   {
@@ -703,7 +735,11 @@ export const ReparentComponentsOperation = Type.Object(
           }),
         ),
       }),
-      { minItems: 1, description: 'The objects to move, each with its new container and bounds.' },
+      {
+        minItems: 1,
+        maxItems: MAX_OPERATION_ITEMS,
+        description: 'The objects to move, each with its new container and bounds.',
+      },
     ),
   },
   {
@@ -725,7 +761,7 @@ export const ReorderComponentsOperation = Type.Object(
         expected: Expected,
         position: Type.Integer({ minimum: 0, description: 'Its new place among its siblings.' }),
       }),
-      { minItems: 1 },
+      { minItems: 1, maxItems: MAX_OPERATION_ITEMS },
     ),
   },
   {
@@ -769,7 +805,11 @@ export const SetBendpointsOperation = Type.Object(
           description: 'All its bendpoints, in their order from the source; none removes them.',
         }),
       }),
-      { minItems: 1, description: 'The connections with their new bendpoints, in any order.' },
+      {
+        minItems: 1,
+        maxItems: MAX_OPERATION_ITEMS,
+        description: 'The connections with their new bendpoints, in any order.',
+      },
     ),
   },
   {
@@ -848,6 +888,7 @@ export const InvertRelationshipsOperation = Type.Object(
     type: Type.Literal('invertRelationships'),
     targets: Type.Array(Type.Object({ target: RelationshipConcept, expected: Expected }), {
       minItems: 1,
+      maxItems: MAX_OPERATION_ITEMS,
       description: 'The relationships to turn round, with their versions as read.',
     }),
   },
@@ -875,6 +916,7 @@ export const SetConnectionEndsOperation = Type.Object(
         }),
       }),
       {
+        maxItems: MAX_OPERATION_ITEMS,
         description:
           'The relationships whose ends change. Every connection of a changed relationship ' +
           'is among the connections (400 InvalidRelationship).',
@@ -903,7 +945,7 @@ export const SetConnectionEndsOperation = Type.Object(
         ),
         bendpoints: Type.Array(Bendpoint, { maxItems: 1000 }),
       }),
-      { description: 'The connections with their new ends.' },
+      { maxItems: MAX_OPERATION_ITEMS, description: 'The connections with their new ends.' },
     ),
   },
   {
@@ -1253,7 +1295,14 @@ export const GenerateViewOperation = Type.Object(
       "is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi " +
       'places them in columns). An element that is not one is 400 NotApplicable, and so is one ' +
       'that the viewpoint does not allow; a viewpoint that is not installed is 400 ' +
-      'UnknownViewpoint. The inverse deletes the view.',
+      'UnknownViewpoint. The layouts run one at a time, each in its turn. A view is not ' +
+      `generated when its layout does not finish within ${String(LAYOUT_BUDGET_MS / 1000)} s ` +
+      `(503 LayoutTimeout), takes more than ${String(LAYOUT_MEMORY_MB)} MiB of memory (503 ` +
+      'LayoutOutOfMemory), meets a graph in which so many objects follow one another along the ' +
+      'relationships, some thousands, that it runs out of its stack (503 LayoutTooDeep), or has ' +
+      'not begun ' +
+      `${String(LAYOUT_WAIT_MS / 1000)} s after it was asked for, behind other layouts (503 ` +
+      'LayoutBusy). The inverse deletes the view.',
   },
 );
 export type GenerateViewOperation = Static<typeof GenerateViewOperation>;
@@ -1359,7 +1408,7 @@ export const CreateProfileOperation = Type.Object(
     ),
     concepts: Type.Optional(
       Type.Array(Type.Object({ id: ArchiId, expected: Expected }), {
-        maxItems: 100_000,
+        maxItems: MAX_OPERATION_ITEMS,
         description:
           'Concepts that take the specialization, each of its concept type (400 NotApplicable ' +
           'otherwise) and of the version expected, beside the specializations they have: the ' +
@@ -1457,8 +1506,12 @@ export const SetPropertyListsOperation = Type.Object(
   {
     type: Type.Literal('setPropertyLists'),
     lists: Type.Array(
-      Type.Object({ target: Target, properties: Type.Array(KeyValue), expected: Expected }),
-      { minItems: 1, maxItems: 100_000 },
+      Type.Object({
+        target: Target,
+        properties: Type.Array(KeyValue, { maxItems: MAX_OPERATION_ITEMS }),
+        expected: Expected,
+      }),
+      { minItems: 1, maxItems: MAX_OPERATION_ITEMS },
     ),
   },
   {
@@ -1534,8 +1587,10 @@ export const ReplaceModelOperation = Type.Object(
     model: ModelObjectJson,
     images: Type.Object(
       {
-        add: Type.Array(ModelImage),
-        remove: Type.Array(Type.String({ minLength: 1, maxLength: 1000 })),
+        add: Type.Array(ModelImage, { maxItems: MAX_OPERATION_ITEMS }),
+        remove: Type.Array(Type.String({ minLength: 1, maxLength: 1000 }), {
+          maxItems: MAX_OPERATION_ITEMS,
+        }),
       },
       { description: 'The images to store again, and those to take away, by path.' },
     ),

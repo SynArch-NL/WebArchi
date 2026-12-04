@@ -1,4 +1,4 @@
-import { strToU8, zipSync } from 'fflate';
+import { strFromU8, strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -31,6 +31,26 @@ function modelWithImages(...imagePaths: string[]): string {
 }
 
 const PNG = readArchiTestData('img/img1.png');
+
+/**
+ * The archive with another unpacked size declared for one entry, in the central directory, which
+ * a reader of the archive goes by: what a hand-made archive may claim.
+ */
+function withDeclaredSize(archive: Uint8Array, entry: string, size: number): Uint8Array {
+  const forged = archive.slice();
+  const view = new DataView(forged.buffer);
+  const CENTRAL_HEADER = 0x02014b50;
+  for (let at = 0; at + 46 <= forged.length; at++) {
+    if (view.getUint32(at, true) === CENTRAL_HEADER) {
+      const name = strFromU8(forged.subarray(at + 46, at + 46 + view.getUint16(at + 28, true)));
+      if (name === entry) {
+        view.setUint32(at + 24, size, true);
+        return forged;
+      }
+    }
+  }
+  throw new Error(`The archive has no entry ${entry}`);
+}
 
 function errorsOf(bytes: Uint8Array, options?: ReadOptions): [string, string][] {
   try {
@@ -123,8 +143,70 @@ describe('readArchimateFile', () => {
     it('rejects an archive that is larger than the limit when unpacked, before unpacking it', () => {
       const bytes = zipSync({ 'model.xml': strToU8(modelWithImages()), 'images/a.png': PNG });
       expect(errorsOf(bytes, { maxUnpackedBytes: 1000 })).toEqual([
-        ['ArchiveError', 'The archive is larger than 1000 bytes when unpacked.'],
+        ['ArchiveTooLarge', 'The archive is larger than 1000 bytes when unpacked.'],
       ]);
+      // WebArchi's own limit, not Archi's: a caller answers its sentence (#294).
+      let refused: unknown;
+      try {
+        readArchimateFile(bytes, { maxUnpackedBytes: 1000 });
+      } catch (error) {
+        refused = error;
+      }
+      expect((refused as ArchimateParseError).ownLimitMessage).toBe(
+        'The archive is larger than 1000 bytes when unpacked.',
+      );
+    });
+
+    it('goes by what an entry declares, before it unpacks or reads the entry', () => {
+      // A few bytes that declare 3 GiB, and are no XML: refused for the size, not as XML, so
+      // nothing of the entry was unpacked or parsed.
+      const forged = withDeclaredSize(
+        zipSync({ 'model.xml': strToU8('not XML') }),
+        'model.xml',
+        3 * 1024 * 1024 * 1024,
+      );
+      expect(forged.length).toBeLessThan(200);
+      expect(errorsOf(forged, { maxUnpackedBytes: 32 * 1024 * 1024 })).toEqual([
+        ['ArchiveTooLarge', 'The archive is larger than 33554432 bytes when unpacked.'],
+      ]);
+      expect(errorsOf(zipSync({ 'model.xml': strToU8('not XML') })).map(([code]) => code)).toEqual([
+        'XmlError',
+      ]);
+    });
+
+    it('counts the bytes of a stored entry that declares fewer than it holds (#294)', () => {
+      // A stored entry is copied as it lies in the archive, whatever it declares.
+      const model = strToU8(modelWithImages());
+      const image = new Uint8Array(5000).fill(7);
+      const forged = withDeclaredSize(
+        zipSync({ 'model.xml': model, 'images/a.png': image }, { level: 0 }),
+        'images/a.png',
+        0,
+      );
+      // The reader of the archive gives all its bytes back, so they count.
+      expect(readArchimateFile(forged).images.get('images/a.png')?.length).toBe(5000);
+      expect(errorsOf(forged, { maxUnpackedBytes: model.length + 4999 })).toEqual([
+        [
+          'ArchiveTooLarge',
+          `The archive is larger than ${String(model.length + 4999)} bytes when unpacked.`,
+        ],
+      ]);
+      expect(readArchimateFile(forged, { maxUnpackedBytes: model.length + 5000 }).images.size).toBe(
+        1,
+      );
+    });
+
+    it('keeps no more bytes of a compressed entry than it declares', () => {
+      // The declaration of a compressed entry bounds the bytes that are kept: what its stream
+      // holds beyond them is inflated all the same, and dropped (the work is issue #358's).
+      const model = strToU8(modelWithImages());
+      const forged = withDeclaredSize(
+        zipSync({ 'model.xml': model, 'images/a.png': new Uint8Array(100_000) }, { level: 9 }),
+        'images/a.png',
+        10,
+      );
+      const file = readArchimateFile(forged, { maxUnpackedBytes: model.length + 10 });
+      expect(file.images.get('images/a.png')?.length).toBe(10);
     });
 
     it('passes on the errors of the model in an archive', () => {

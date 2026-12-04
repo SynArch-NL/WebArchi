@@ -113,6 +113,7 @@ async function setUp(
       client,
       store,
       baseIri: BASE_IRI,
+      maxUnpackedBytes: 32 * 1024 * 1024,
       now: () => NOW,
       rules: () => Promise.resolve(relationshipsMatrix),
       viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),

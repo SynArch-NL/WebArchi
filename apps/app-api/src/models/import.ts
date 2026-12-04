@@ -183,6 +183,14 @@ export interface ModelImporterOptions {
   readonly baseIri: string;
   /** A new model ID for every import. */
   readonly newModelId: () => string;
+  /**
+   * The most bytes that an uploaded archive may unpack to: its model and its images, or the
+   * entries of a template and then the model file inside it, each archive on its own. The server
+   * passes its limit on the file itself (`WEBARCHI_IMPORT_MAX_BYTES`), so that no more bytes of
+   * an archive are kept than the largest plain file has. The limit is on those bytes, not on the
+   * time of the unpacking (ADR-0010, issue #294).
+   */
+  readonly maxUnpackedBytes: number;
   readonly now?: () => Date;
   /**
    * Triples that join the batch of a new model (ADR-0016: the creator's owner grant), given the
@@ -431,7 +439,9 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
         // Archi's Open... of New Model From Template: the template's model with new IDs and the
         // name "(new) <name>", without keeping the template.
         try {
-          modelBytes = readTemplate(bytes).modelFile;
+          modelBytes = readTemplate(bytes, {
+            maxUnpackedBytes: options.maxUnpackedBytes,
+          }).modelFile;
         } catch (error: unknown) {
           if (error instanceof TemplateReadError) {
             throw new ModelImportError('InvalidFile', error.message, {
@@ -443,7 +453,7 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
       }
       let file;
       try {
-        file = loadArchimateFile(modelBytes);
+        file = loadArchimateFile(modelBytes, { maxUnpackedBytes: options.maxUnpackedBytes });
       } catch (error: unknown) {
         if (error instanceof ArchimateParseError) {
           throw new ModelImportError(

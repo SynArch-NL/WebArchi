@@ -195,6 +195,14 @@ export interface TemplateServiceOptions {
   readonly baseIri: string;
   /** A new ID for every template stored. */
   readonly newTemplateId: () => string;
+  /**
+   * The most bytes that an uploaded archive may unpack to: its model and its images, or the
+   * entries of a template and then the model file inside it, each archive on its own. The server
+   * passes its limit on the file itself (`WEBARCHI_IMPORT_MAX_BYTES`), so that no more bytes of
+   * an archive are kept than the largest plain file has. The limit is on those bytes, not on the
+   * time of the unpacking (ADR-0010, issue #294).
+   */
+  readonly maxUnpackedBytes: number;
   /** New Archi IDs for the copy of a model. */
   readonly newArchiId?: () => string;
   readonly now?: () => Date;
@@ -270,13 +278,16 @@ function catalogFailure(error: unknown): unknown {
 }
 
 /** The model of a template file, opened as Archi opens a `.archimate` file and checked. */
-function loadTemplateModel(bytes: Uint8Array): {
+function loadTemplateModel(
+  bytes: Uint8Array,
+  maxUnpackedBytes: number,
+): {
   model: ArchimateModel;
   images: ReadonlyMap<string, Uint8Array>;
 } {
   let file;
   try {
-    file = loadArchimateFile(bytes);
+    file = loadArchimateFile(bytes, { maxUnpackedBytes });
   } catch (error: unknown) {
     if (error instanceof ArchimateParseError) {
       throw new TemplateError(
@@ -552,7 +563,7 @@ export function createTemplateService(options: TemplateServiceOptions): Template
     async importFile(bytes, importOptions = {}) {
       let template;
       try {
-        template = readTemplate(bytes);
+        template = readTemplate(bytes, { maxUnpackedBytes: options.maxUnpackedBytes });
       } catch (error: unknown) {
         if (error instanceof TemplateReadError) {
           throw new TemplateError('InvalidFile', error.message, {
@@ -561,7 +572,7 @@ export function createTemplateService(options: TemplateServiceOptions): Template
         }
         throw error;
       }
-      const file = loadTemplateModel(template.modelFile);
+      const file = loadTemplateModel(template.modelFile, options.maxUnpackedBytes);
       checkText('InvalidName', 'name', template.manifest.name);
       checkText('InvalidName', 'description', template.manifest.description);
       const images = usedImages(file.model, file.images);

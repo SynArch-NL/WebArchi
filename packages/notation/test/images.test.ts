@@ -7,6 +7,7 @@ import {
   imagePathOf,
   resolveStyle,
   sceneImageHrefs,
+  sceneImageUses,
   sceneSvgDocument,
   viewImagePaths,
   type FigureImage,
@@ -415,5 +416,21 @@ describe('the images of a scene', () => {
     });
     expect(markup).toContain('href="data:image/png;base64,AAAA"');
     expect(markup).not.toContain('/i/customer');
+  });
+
+  it('counts how often the figures draw an image, as often as the document holds it', () => {
+    const result = scene([
+      object('a', 'customer'),
+      object('b', 'customer'),
+      object('c', 'server', ownImage),
+      object('d', 'customer'),
+    ]);
+    expect([...sceneImageUses(result)]).toEqual([
+      ['/i/customer', 3],
+      ['/i/own', 1],
+    ]);
+    const { markup } = sceneSvgDocument(result);
+    expect(markup.match(/href="\/i\/customer"/g)).toHaveLength(3);
+    expect(markup.match(/href="\/i\/own"/g)).toHaveLength(1);
   });
 });

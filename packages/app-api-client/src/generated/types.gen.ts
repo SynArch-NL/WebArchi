@@ -15906,6 +15906,27 @@ export type GetApiModelsByModelIdViewsByViewIdImageErrors = {
   /**
    * Default Response
    */
+  422: {
+    /**
+     * Machine-readable reason, for example MetamodelNotInstalled.
+     */
+    code?: string;
+    message: string;
+    method: string;
+    path: string;
+    /**
+     * With 403 Forbidden: the level or the role the route needs (ADR-0016).
+     */
+    required?: {
+      level?: string;
+      role?: string;
+    };
+    statusCode: number;
+    timestamp: string;
+  };
+  /**
+   * Default Response
+   */
   500: {
     /**
      * Machine-readable reason, for example MetamodelNotInstalled.

@@ -36,11 +36,16 @@ import { createModelReader } from '../src/models/reader.ts';
 import { createTemplateService } from '../src/models/templates.ts';
 import { attachment } from '../src/routes/models.ts';
 import { fakeHealthyData } from './fake-healthydata.ts';
+import { withDeclaredSize } from './forged-archive.ts';
 import { UNUSED_EDITOR } from './unused-editor.ts';
 
 const BASE = 'https://synarch.nl/id/';
 const NOW = '2026-10-09T10:00:00.000Z';
-const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
+/**
+ * The limit on a file, and on what an archive unpacks to: above the 4.6 MB of the hundred thousand
+ * nested folders of #290, which are read as an archive of some kilobytes.
+ */
+const IMPORT_MAX_BYTES = 8 * 1024 * 1024;
 const ARCHI_TESTS = new URL('../../../archi-master/tests/', import.meta.url);
 const FIXTURES = new URL('../../../packages/archimate-io/test/fixtures/', import.meta.url);
 const ARCHISURANCE = new URL(
@@ -94,6 +99,7 @@ beforeAll(async () => {
       store,
       baseIri: BASE,
       newModelId: () => `m${String(++modelIds)}`,
+      maxUnpackedBytes: IMPORT_MAX_BYTES,
       now: () => new Date(NOW),
     }),
     catalog,
@@ -105,6 +111,7 @@ beforeAll(async () => {
       catalog,
       baseIri: BASE,
       newTemplateId: () => `t${String(++modelIds)}`,
+      maxUnpackedBytes: IMPORT_MAX_BYTES,
       now: () => new Date(NOW),
     }),
   });
@@ -242,6 +249,67 @@ describe('refused imports', () => {
     });
     expect(healthyData.stored()).toHaveLength(before);
   }, 60_000);
+
+  it('refuses an archive that declares more than the limit when unpacked, before reading it (#294)', async () => {
+    const before = healthyData.stored().length;
+    // The limit is the app-api's on the file itself, and WebArchi's own: the answer says so.
+    const message = `The archive is larger than ${String(IMPORT_MAX_BYTES)} bytes when unpacked.`;
+    const refusal = {
+      statusCode: 400,
+      code: 'InvalidFile',
+      message,
+      issues: [{ code: 'ArchiveTooLarge', message }],
+    };
+    // Some hundred bytes that declare 3 GiB and are no XML: refused for the size, so nothing of
+    // the entry was unpacked or parsed.
+    const forged = withDeclaredSize(
+      zipSync({ 'model.xml': strToU8('not XML') }),
+      'model.xml',
+      3 * 1024 * 1024 * 1024,
+    );
+    expect(forged.length).toBeLessThan(200);
+    const declared = await postFile(forged);
+    expect(declared.statusCode).toBe(400);
+    expect(errorOf(declared)).toMatchObject(refusal);
+    // The same bytes with their true size are read, and are no model.
+    const read = await postFile(zipSync({ 'model.xml': strToU8('not XML') }));
+    expect(errorOf(read)).toMatchObject({
+      code: 'InvalidFile',
+      message: 'The file is no model that Archi opens',
+      issues: [{ code: 'XmlError' }],
+    });
+    // A real archive: a model with an image of zeros, one byte more than the limit together.
+    const model = strToU8(serializeArchimateXml(createModel('Small')));
+    const archive = (imageBytes: number) =>
+      zipSync({ 'model.xml': model, 'images/zeros.png': new Uint8Array(imageBytes) }, { level: 9 });
+    const tooLarge = archive(IMPORT_MAX_BYTES - model.length + 1);
+    expect(tooLarge.length).toBeLessThan(10_000);
+    const refused = await postFile(tooLarge);
+    expect(refused.statusCode).toBe(400);
+    expect(errorOf(refused)).toMatchObject(refusal);
+    expect(healthyData.stored()).toHaveLength(before);
+    // At the limit it is read.
+    const fits = await postFile(archive(IMPORT_MAX_BYTES - model.length));
+    expect(fits.statusCode, fits.body).toBe(201);
+    // A template is held to the limit too, and so is the model file inside it.
+    const manifest = strToU8('<manifest type="model"><name>T</name></manifest>');
+    const template = await postFile(
+      withDeclaredSize(
+        zipSync({ 'manifest.xml': manifest, 'model.archimate': strToU8('not XML') }),
+        'model.archimate',
+        3 * 1024 * 1024 * 1024,
+      ),
+    );
+    expect(template.statusCode).toBe(400);
+    expect(errorOf(template)).toMatchObject({
+      code: 'InvalidFile',
+      message: `The template is larger than ${String(IMPORT_MAX_BYTES)} bytes when unpacked.`,
+      issues: [{ code: 'TemplateTooLarge' }],
+    });
+    const nested = await postFile(zipSync({ 'manifest.xml': manifest, 'model.archimate': forged }));
+    expect(nested.statusCode).toBe(400);
+    expect(errorOf(nested)).toMatchObject(refusal);
+  });
 
   it('refuses an empty request', async () => {
     const response = await postFile(new Uint8Array());

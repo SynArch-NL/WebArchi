@@ -19,6 +19,9 @@
  * Moves: `MoveFolderCommand` and `MoveObjectCommand` (undo at the previous parent and place).
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+import { MAX_XML_DEPTH } from '@webarchi/archimate-io';
 import {
   RDF_CLASSES,
   RDF_FEATURES,
@@ -120,6 +123,7 @@ import type {
   SubjectGraph,
   TripleChange,
 } from '../healthydata/client.ts';
+import { Permits } from '../healthydata/permits.ts';
 import { requestActor } from './actor.ts';
 import { changeOrigin, operationTypes, type ModelChanges } from './changes.ts';
 import {
@@ -182,7 +186,14 @@ import type {
 import { isOperation } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
-import { layeredLayout } from './layout.ts';
+import {
+  LayoutBusy,
+  LayoutOutOfMemory,
+  LayoutTimeout,
+  LayoutTooDeep,
+  layeredLayout,
+  type LayoutLimits,
+} from './layout.ts';
 import {
   CLASS_BY_IRI,
   IMAGE_USER_CLASSES,
@@ -230,6 +241,14 @@ export type OperationErrorCode =
   | 'NotApplicable'
   /** A viewpoint that is not installed in OneDB. */
   | 'UnknownViewpoint'
+  /** generateView: the layout of the view did not finish within its budget (issue #294). */
+  | 'LayoutTimeout'
+  /** generateView: the layout of the view took more memory than it may (issue #294). */
+  | 'LayoutOutOfMemory'
+  /** generateView: the graph of the view is too deep for the stack of its layout (issue #294). */
+  | 'LayoutTooDeep'
+  /** generateView: the layout of the view was not begun in time, behind other layouts. */
+  | 'LayoutBusy'
   /** A value that a format does not take, such as a colour that is not #rrggbb. */
   | 'InvalidFormat'
   /** The relationship rules or the viewpoints are not loaded from OneDB yet. */
@@ -282,6 +301,45 @@ export class OperationError extends Error {
     this.violations = details.violations ?? [];
     this.issues = details.issues ?? [];
   }
+}
+
+/** The HealthyData reads of the edit that runs: the permits they share, and whether it ended. */
+interface EditCalls {
+  readonly permits: Permits;
+  ended: boolean;
+}
+const editCalls = new AsyncLocalStorage<EditCalls>();
+/** What a read that waited is answered once its edit has ended; nobody waits for it any more. */
+const EDIT_ENDED = new Error('The edit of this read has ended');
+
+/**
+ * A HealthyData client whose reads share the permits of the edit that runs (`CALLS_AT_ONCE`,
+ * issue #294). An operation over many objects asks for each of them, and starts those reads
+ * together; without the permits, as many calls would be open at HealthyData as the operation
+ * names objects. A read that still waits when its edit has answered, as after the refusal of one
+ * object among thousands, is not started any more. Outside an edit the client is the one given.
+ */
+function readsWithinEdit(client: HealthyDataClient): HealthyDataClient {
+  const read = <T>(call: () => Promise<T>): Promise<T> => {
+    const calls = editCalls.getStore();
+    return calls === undefined
+      ? call()
+      : calls.permits.run(() => (calls.ended ? Promise.reject(EDIT_ENDED) : call()));
+  };
+  return {
+    probeHealth: () => client.probeHealth(),
+    capabilities: () => client.capabilities(),
+    triplesWithPredicate: (predicate) => read(() => client.triplesWithPredicate(predicate)),
+    triplesOfSubject: (subject) => read(() => client.triplesOfSubject(subject)),
+    subjectGraphsOfType: (type) => read(() => client.subjectGraphsOfType(type)),
+    subjectGraphsWith: (predicate, objectIri) =>
+      read(() => client.subjectGraphsWith(predicate, objectIri)),
+    subjectGraphsMatching: (patterns, searchOptions) =>
+      read(() => client.subjectGraphsMatching(patterns, searchOptions)),
+    insertAll: (items, insertOptions) => client.insertAll(items, insertOptions),
+    dryRun: (change) => client.dryRun(change),
+    commit: (change, stateHash) => client.commit(change, stateHash),
+  };
 }
 
 /**
@@ -373,6 +431,16 @@ export interface ModelEditorOptions {
   readonly store: ModelStore;
   /** The base of instance IRIs (`SEMANTIC_BASE_IRI`). */
   readonly baseIri: string;
+  /**
+   * The most bytes that the archive of an importModel may unpack to, its model and its images. The
+   * server passes its limit on the file itself (`WEBARCHI_IMPORT_MAX_BYTES`; ADR-0010, issue #294).
+   */
+  readonly maxUnpackedBytes: number;
+  /**
+   * The limits of the layout of a generated view, where a test sets others than the constants of
+   * layout.ts: its time, its wait for its turn, its memory, and the start of its process.
+   */
+  readonly layoutLimits?: Partial<LayoutLimits>;
   /** The time of a change; the clock by default. */
   readonly now?: () => Date;
   /** The relationship rules installed in OneDB (ADR-0003), from the metamodel. */
@@ -495,6 +563,49 @@ function assertXmlTexts(value: unknown, where: string): void {
   } else if (typeof value === 'object' && value !== null) {
     for (const [name, item] of Object.entries(value)) {
       assertXmlTexts(item, `${where}.${name}`);
+    }
+  }
+}
+
+/**
+ * The objects that an operation holds above an object of the model: a compound, the operation in
+ * it, and what holds the object there, such as a restored object or a snapshot.
+ */
+const OPERATION_ENVELOPE_DEPTH = 3;
+
+/**
+ * Refuses an operation whose JSON nests deeper than a model file may (issue #294): an object of
+ * the model that a restore, a paste, or a replaceModel carries holds at most `MAX_XML_DEPTH`
+ * objects inside one another, as the readers of a model file take, below the few objects of the
+ * operation itself. The walks over those objects recurse as deep as they nest, so one nested some
+ * thousands deep, a few kilobytes of JSON, overflowed the stack and answered 500. This walk does
+ * not recurse; an array directly inside an array counts as a level, as an object does.
+ */
+function assertNesting(operation: unknown): void {
+  const limit = MAX_XML_DEPTH + OPERATION_ENVELOPE_DEPTH;
+  const values: unknown[] = [operation];
+  const depths: number[] = [0];
+  while (values.length > 0) {
+    const value = values.pop();
+    const depth = depths.pop() ?? 0;
+    if (typeof value !== 'object' || value === null) {
+      continue;
+    }
+    const inArray = Array.isArray(value);
+    for (const item of inArray ? value : Object.values(value)) {
+      if (typeof item !== 'object' || item === null) {
+        continue;
+      }
+      // An array is a list of its parent object, on the same level; anything else is one deeper.
+      const next = Array.isArray(item) && !inArray ? depth : depth + 1;
+      if (next >= limit) {
+        throw new OperationError(
+          'InvalidObject',
+          `The operation nests its objects deeper than ${String(MAX_XML_DEPTH)} levels`,
+        );
+      }
+      values.push(item);
+      depths.push(next);
     }
   }
 }
@@ -765,6 +876,7 @@ interface Built {
 
 export function createModelEditor(options: ModelEditorOptions): ModelEditor {
   const { store } = options;
+  const healthyData = readsWithinEdit(options.client);
   const now = options.now ?? (() => new Date());
   /** The actor of the request that runs, read at every use, as a client may serve many users. */
   const actorNow = () => requestActor(options.baseIri);
@@ -4555,6 +4667,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       for (const connection of connections) {
         componentOf.set(connection.relationship.id, connection.id);
       }
+      // In a process of its own, in its turn, and within a budget of time and memory (layout.ts):
+      // a layout that takes more is stopped, and the view is not generated. A layout that ran
+      // out its budget or its stack is refused with the size of the view and the advice to take
+      // fewer elements; one that never began, behind other layouts, with neither.
       const places = await layeredLayout(
         nodes,
         connections.map(({ relationship, id }) => ({
@@ -4562,7 +4678,42 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           source: componentOf.get(relationship.source.id) ?? '',
           target: componentOf.get(relationship.target.id) ?? '',
         })),
-      );
+        options.layoutLimits,
+      ).catch((error: unknown) => {
+        const size =
+          `The view would hold ${String(nodes.length)} objects and ` +
+          `${String(connections.length)} connections`;
+        if (error instanceof LayoutTimeout) {
+          throw new OperationError(
+            'LayoutTimeout',
+            `${size}, and its layout did not finish within ` +
+              `${String(error.budgetMs / 1000)} s; generate the view for fewer elements`,
+          );
+        }
+        if (error instanceof LayoutOutOfMemory) {
+          throw new OperationError(
+            'LayoutOutOfMemory',
+            `${size}, and its layout took more memory than the ` +
+              `${String(error.memoryMb)} MiB it may; generate the view for fewer elements`,
+          );
+        }
+        if (error instanceof LayoutTooDeep) {
+          throw new OperationError(
+            'LayoutTooDeep',
+            `${size}, and too many of the objects follow one another along the ` +
+              'relationships for its layout; generate the view for fewer elements',
+          );
+        }
+        if (error instanceof LayoutBusy) {
+          throw new OperationError(
+            'LayoutBusy',
+            'The layout of the view was not begun within ' +
+              `${String(error.waitMs / 1000)} s, behind the layouts of other views; ` +
+              'generate the view again in a moment',
+          );
+        }
+        throw error;
+      });
       const objects = new Map<string, Record<string, unknown>>();
       for (const node of nodes) {
         const place = places.get(node.id) ?? { x: 0, y: 0 };
@@ -5785,6 +5936,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     const replacement = modelReplacement({
       client,
       baseIri: options.baseIri,
+      maxUnpackedBytes: options.maxUnpackedBytes,
       actor: actorNow,
       read,
       isModel: (own) => classesOf(own).some((mapping) => mapping.iriKind === 'model'),
@@ -5869,7 +6021,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     return { build, read, classesOf, lastChange };
   }
 
-  const base = builderFor(options.client);
+  const base = builderFor(healthyData);
 
   /**
    * Builds the operations of a compound one after another, each against the state that the ones
@@ -5882,7 +6034,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     at: string,
     copyRights: CopyRights,
   ): Promise<Built> {
-    const overlay = overlayClient(options.client);
+    const overlay = overlayClient(healthyData);
     const builder = builderFor(overlay.client);
     const inverses: SingleOperation[] = [];
     const versions = new Map<string, TargetVersion>();
@@ -5955,7 +6107,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       : error;
   }
 
-  return {
+  const editor: ModelEditor = {
     async deleteModel(modelId) {
       if (!isModelId(modelId)) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
@@ -5967,8 +6119,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         await deleting(() =>
           store.change(async () => {
             const [own, graphs, related] = await Promise.all([
-              base.read(() => options.client.triplesOfSubject(model)),
-              base.read(() => options.client.subjectGraphsWith(RDF_TERMS.model, model)),
+              base.read(() => healthyData.triplesOfSubject(model)),
+              base.read(() => healthyData.subjectGraphsWith(RDF_TERMS.model, model)),
               options.relatedTripleIds?.(model) ?? Promise.resolve([]),
             ]);
             if (!base.classesOf(own).some((mapping) => mapping.iriKind === 'model')) {
@@ -6068,6 +6220,19 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ...(latest.importLog === undefined ? {} : { importLog: [...latest.importLog] }),
         ...(lastChange === undefined ? {} : { lastChange }),
       };
+    },
+  };
+  return {
+    deleteModel: (modelId) => editor.deleteModel(modelId),
+    // The reads of an edit share one set of permits, and none starts once the edit has answered.
+    async apply(modelId, request, caller) {
+      assertNesting(request.operation);
+      const calls: EditCalls = { permits: new Permits(), ended: false };
+      try {
+        return await editCalls.run(calls, () => editor.apply(modelId, request, caller));
+      } finally {
+        calls.ended = true;
+      }
     },
   };
 }

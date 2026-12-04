@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 
-import { strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { loadArchimateFile, writeArchimateFile } from '@webarchi/archimate-io';
@@ -33,6 +33,26 @@ const INSTALLED = new URL(
 
 function installed(): Uint8Array {
   return new Uint8Array(readFileSync(INSTALLED));
+}
+
+/**
+ * The archive with another unpacked size declared for one entry, in the central directory, which
+ * a reader of the archive goes by: what a hand-made archive may claim.
+ */
+function withDeclaredSize(archive: Uint8Array, entry: string, size: number): Uint8Array {
+  const forged = archive.slice();
+  const view = new DataView(forged.buffer);
+  const CENTRAL_HEADER = 0x02014b50;
+  for (let at = 0; at + 46 <= forged.length; at++) {
+    if (view.getUint32(at, true) === CENTRAL_HEADER) {
+      const name = strFromU8(forged.subarray(at + 46, at + 46 + view.getUint16(at + 28, true)));
+      if (name === entry) {
+        view.setUint32(at + 24, size, true);
+        return forged;
+      }
+    }
+  }
+  throw new Error(`The archive has no entry ${entry}`);
 }
 
 function failure(run: () => unknown): TemplateReadError {
@@ -111,6 +131,25 @@ describe('readTemplate', () => {
     expect(failure(() => readTemplate(installed(), { maxUnpackedBytes: 1000 })).code).toBe(
       'TemplateTooLarge',
     );
+  });
+
+  it('counts the bytes of a stored entry that declares fewer than it holds (#294)', () => {
+    // A stored entry is copied as it lies in the archive, whatever it declares.
+    const manifest = strToU8('<manifest type="model"><name>T</name></manifest>');
+    const model = new Uint8Array(5000).fill(32);
+    const forged = withDeclaredSize(
+      zipSync({ 'manifest.xml': manifest, 'model.archimate': model }, { level: 0 }),
+      'model.archimate',
+      0,
+    );
+
+    expect(readTemplate(forged).modelFile.length).toBe(5000);
+    expect(
+      failure(() => readTemplate(forged, { maxUnpackedBytes: manifest.length + 4999 })).code,
+    ).toBe('TemplateTooLarge');
+    expect(
+      readTemplate(forged, { maxUnpackedBytes: manifest.length + 5000 }).modelFile.length,
+    ).toBe(5000);
   });
 
   it('reads a manifest without a type, name, or description, as from Archi before 2.1', () => {
