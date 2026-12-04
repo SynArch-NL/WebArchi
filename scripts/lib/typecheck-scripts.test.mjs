@@ -160,18 +160,39 @@ describe('the judgement of a run of the checker', () => {
   });
 });
 
+/**
+ * The lines that a rule reports for a text linted as the given file of the repository.
+ *
+ * With `CI=true`, as in CI, typescript-eslint builds its program once from the files on disk and
+ * then lints those, not the text it is given, so every rule would see the clean file itself.
+ * `pnpm lint` lints the files on disk and keeps that mode; a test of a text turns it off.
+ * @param {string} rule
+ * @param {string} file
+ * @param {string} text
+ */
+async function reportedLines(rule, file, text) {
+  const eslint = new ESLint({
+    cwd: REPO_ROOT,
+    overrideConfig: {
+      files: ['scripts/**/*.mjs', 'tests/integration/**/*.mjs'],
+      languageOptions: { parserOptions: { disallowAutomaticSingleRunInference: true } },
+    },
+  });
+  const [result] = await eslint.lintText(text, { filePath: join(REPO_ROOT, file) });
+  const messages = result?.messages ?? [];
+  // A text that is not parsed reports no rule at all; say so rather than an empty list.
+  const fatal = messages.find((message) => message.fatal);
+  if (fatal) throw new Error(`${file} was not parsed: ${fatal.message}`);
+  return messages.filter((message) => message.ruleId === rule).map((message) => message.line);
+}
+
 describe('the lint rule against a promise that nothing awaits', () => {
   /**
-   * The messages of the rule for a text linted as the given file.
    * @param {string} file
    * @param {string} text
    */
-  async function floating(file, text) {
-    const eslint = new ESLint({ cwd: REPO_ROOT });
-    const [result] = await eslint.lintText(text, { filePath: join(REPO_ROOT, file) });
-    return (result?.messages ?? [])
-      .filter((message) => message.ruleId === '@typescript-eslint/no-floating-promises')
-      .map((message) => message.line);
+  function floating(file, text) {
+    return reportedLines('@typescript-eslint/no-floating-promises', file, text);
   }
   const TEXT = [
     'async function check() {',
@@ -196,16 +217,11 @@ describe('the lint rule against a promise that nothing awaits', () => {
 
 describe('the lint rule against a comment that switches the type check off', () => {
   /**
-   * The lines that the rule reports for a text linted as the given file.
    * @param {string} file
    * @param {string} text
    */
-  async function banned(file, text) {
-    const eslint = new ESLint({ cwd: REPO_ROOT });
-    const [result] = await eslint.lintText(text, { filePath: join(REPO_ROOT, file) });
-    return (result?.messages ?? [])
-      .filter((message) => message.ruleId === '@typescript-eslint/ban-ts-comment')
-      .map((message) => message.line);
+  function banned(file, text) {
+    return reportedLines('@typescript-eslint/ban-ts-comment', file, text);
   }
   const TEXT = [
     '// @ts-nocheck',
