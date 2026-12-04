@@ -22,7 +22,7 @@ On the user's request (2026-10-15), the web of the `webarchi-preview` stack is r
 ## Validation
 
 - **Preview:** rolled out with `pnpm stack:preview:update` (install profile `demo`, data kept).
-- **The web on the LAN address:** the web and the app-api through its proxy answer at the machine's LAN address (`http://192.168.178.205:5273` on this machine).
+- **The web on the LAN address:** the web and the app-api through its proxy answer at the machine's LAN address (`http://<lan-address>:5273` on this machine).
 - **Still local:** the app-api, HealthyData, and PostgreSQL do not answer on the LAN address.
 - **Not run:** no unit, smoke, or GUI tests. The change touches only the port binding of the preview, which no test uses; the smoke stack, which the tests use, is unchanged.
 - **Not checked:** a device other than this machine. Whether other devices get through depends on the Windows firewall, which the user manages.
@@ -35,3 +35,5 @@ On the user's request (2026-10-15), the web of the `webarchi-preview` stack is r
   - The Wi-Fi network is classed as public.
   - If another device still cannot connect, the user allows inbound TCP 5273 themselves.
 - **The machine's LAN address:** it can change, unless the router reserves it.
+
+The installation's values in this summary were replaced by placeholders on 2026-12-04 (#291).

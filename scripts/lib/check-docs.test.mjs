@@ -14,6 +14,7 @@ import { REPO_ROOT } from './healthydata.mjs';
 const SCRIPTS = [
   'scripts/check-docs.mjs',
   'scripts/lib/doc-paths.mjs',
+  'scripts/lib/installation-values.mjs',
   'scripts/lib/repository-layout.mjs',
 ];
 
@@ -137,6 +138,29 @@ describe('pnpm docs:check', () => {
     });
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
+  });
+
+  it("fails on an installation's value in any file, a commit summary too, and names no value", () => {
+    // Put together here, so that this file passes the check itself (#291).
+    const address = ['someone', 'company.nl'].join('@');
+    const lan = ['192', '168', '178', '20'].join('.');
+    const result = check({
+      'docs/commit-summaries/commit-summary-x.md': `# Summary\n\nMail ${address}.\n`,
+      'apps/web/test/a.test.ts': `const peer = '${lan}';\n`,
+      'archi-master/about.html': `${address} ${lan}\n`,
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'docs/commit-summaries/commit-summary-x.md:3:6: an e-mail address outside the names',
+    );
+    expect(result.stderr).toContain(
+      'apps/web/test/a.test.ts:1:15: an address of a private network',
+    );
+    expect(result.stderr).toContain('2 value(s) of an installation');
+    expect(result.stderr).not.toContain('archi-master');
+    expect(result.stderr).not.toContain('company');
+    expect(result.stderr).not.toContain(lan);
+    expect(result.stdout).toBe('');
   });
 
   it('reads no commit summary', () => {

@@ -2,7 +2,7 @@
 
 ## Scope
 
-Workset E9 of iteration 20c, on `email-login` in pull request #47, at the user's request of 2026-11-02 to take into this branch what the brief `~/ops/acer-webhost/webarchi-brief.md` of another session describes. This machine becomes the web host reachable from the internet, with Caddy on the host as the front door for every public name (decision O9 of the user's migration plan): Caddy terminates TLS for `webarchi-preview.synarch.nl` and passes the request on to `https://127.0.0.1:5273`. Docker's userland proxy brings those connections to nginx from `net-web`'s gateway, `10.231.18.1`, so every client from outside would have reached the app-api with one address, and one attacker could have exhausted the login limits per client address for everyone. nginx now takes the client's address from `X-Forwarded-For` on a trusted proxy's connection only.
+Workset E9 of iteration 20c, on `email-login` in pull request #47, at the user's request of 2026-11-02 to take into this branch what the brief `<brief>` of another session describes. This machine becomes the web host reachable from the internet, with Caddy on the host as the front door for every public name (decision O9 of the user's migration plan): Caddy terminates TLS for `<preview-name>` and passes the request on to `https://127.0.0.1:5273`. Docker's userland proxy brings those connections to nginx from `net-web`'s gateway, `10.231.18.1`, so every client from outside would have reached the app-api with one address, and one attacker could have exhausted the login limits per client address for everyone. nginx now takes the client's address from `X-Forwarded-For` on a trusted proxy's connection only.
 
 Not changed, as the brief asks: Caddy's site, the router, DNS, and the web's HSTS (Caddy sets HSTS only when the app does not).
 
@@ -18,7 +18,7 @@ Not changed, as the brief asks: Caddy's site, the router, DNS, and the web's HST
 ## Remaining risks
 
 - `10.231.18.1` is the source address of every local process on this machine that reaches `127.0.0.1:5273`, not of Caddy alone: such a process can choose the client's address after this change. That is acceptable once no agents run on the machine (after the move to Overlord). The docker-proxy on `[::]:5273` is closed from outside by ufw. A Docker network of Caddy's own would be stricter, but Caddy runs on the host.
-- Clients on the LAN that come in through the router's hairpin NAT appear as the router's address (`192.168.60.1`) and share one count in the login limits; acceptable, and Caddy's fail2ban never bans private addresses.
+- Clients on the LAN that come in through the router's hairpin NAT appear as the router's address (`<router-address>`) and share one count in the login limits; acceptable, and Caddy's fail2ban never bans private addresses.
 
 ## Archi sources
 
@@ -32,4 +32,6 @@ None.
 
 ## Known limitations and follow-up
 
-- The user's steps after the update (the brief, "Daarna"): the machine to the DMZ, the router's rules, the A record's TTL to 300 a few hours before, the A record to the public address and right after it the Caddy site's activation (`setup-webhost.sh enable-site webarchi-preview`), and the checklist per app of the migration plan.
+- The user's steps after the update (the brief, "Daarna"): the machine to the DMZ, the router's rules, the A record's TTL to 300 a few hours before, the A record to the public address and right after it the Caddy site's activation (`<the host's command>`), and the checklist per app of the migration plan.
+
+The installation's values in this summary were replaced by placeholders on 2026-12-04 (#291).

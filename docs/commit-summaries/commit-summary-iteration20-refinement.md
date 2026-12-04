@@ -7,7 +7,7 @@ Workset 1 of iteration 20 (end-user authentication, authorization, and HTTPS), o
 ## Refinement of this workset
 
 - The plan's section 5 is complete after the walk-through with the user; no decision was left open, so the ADR records all twenty with their alternatives in one document rather than splitting them.
-- The DNS route for the preview's certificate was settled with the user the same day: STRATO (the `rzone.de` name servers) has no DNS API and lego knows no provider for it, so the DNS-01 challenge is delegated by a CNAME to a free deSEC zone (`acme.synarch.nl`), where lego's `desec` provider writes the TXT record; lego follows the CNAME by default since 4.9. The plan's section 2.7, its decision 5.4 and risk, and the todo's "Waiting for the user" name the three STRATO records and the token the user creates before the first rollout.
+- The DNS route for the preview's certificate was settled with the user the same day: `<dns-provider-1>` (`<its-name-servers>`) has no DNS API and lego knows no provider for it, so the DNS-01 challenge is delegated by a CNAME to a free deSEC zone (`acme.<domain>`), where lego's `desec` provider writes the TXT record; lego follows the CNAME by default since 4.9. The plan's section 2.7, its decision 5.4 and risk, and the todo's "Waiting for the user" name the three records at `<dns-provider-1>` and the token the user creates before the first rollout.
 - `AGENTS.md`'s addresses stay `http://` until workset 2 changes the stacks; this workset changes its architecture bullets only (the end-user boundary, and the stale sentence on client secrets, which has not matched the code since W5d).
 
 ## Changes
@@ -17,8 +17,8 @@ Workset 1 of iteration 20 (end-user authentication, authorization, and HTTPS), o
 - `docs/development-agreements.md`: §2 the app-api's responsibilities (authentication, sessions, authorisation) and the web's "not" (no decision of its own on what a user may do), and a new rule "End users are the app-api's"; §7 the actor as the signed-in user and the new status codes; §10 the web over HTTPS in every stack and the LAN exception until the second rollout; §12 decision H decided.
 - `AGENTS.md`: the bullet on HealthyData's client secrets corrected to the client certificates and the secrets that remain (the smoke stack's fixed non-secrets named by place); a new bullet on the end-user boundary (the levels, the roles, the declared requirement, the web, the actor).
 - `docs/healthydata-authentication-plan.md`: W7 points to the plan and ADR-0016.
-- `docs/end-user-authentication-plan.md`: the status; section 2.7, decision 5.4, and the risk with the deSEC delegation and the name `webarchi-preview.synarch.nl`.
-- `docs/todo.md`: workset 1 done and workset 2 next, the user's decision on the agent's autonomy in the decisions table, the deSEC and STRATO steps under "Waiting for the user", the next step.
+- `docs/end-user-authentication-plan.md`: the status; section 2.7, decision 5.4, and the risk with the deSEC delegation and the name `<preview-name>`.
+- `docs/todo.md`: workset 1 done and workset 2 next, the user's decision on the agent's autonomy in the decisions table, the steps at deSEC and `<dns-provider-1>` under "Waiting for the user", the next step.
 
 ## Archi sources
 
@@ -32,5 +32,7 @@ None.
 
 ## Known limitations and follow-up
 
-- The user creates the deSEC zone and token and the three STRATO records before the first preview rollout; workset 2 builds the sidecar that uses them and names the way back (the stack's root with the router's name).
+- The user creates the deSEC zone and token and the three records at `<dns-provider-1>` before the first preview rollout; workset 2 builds the sidecar that uses them and names the way back (the stack's root with the router's name).
 - `AGENTS.md`'s environment addresses and `README.md` change to `https://` in workset 2.
+
+The installation's values in this summary were replaced by placeholders on 2026-12-04 (#291).

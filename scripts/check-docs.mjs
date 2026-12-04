@@ -3,7 +3,10 @@
 //   file that Git tracks or would add but the commit summaries and the Archi reference source
 //   (the rules of what counts as such a path: scripts/lib/doc-paths.mjs);
 // - the layout lists of README.md and the development agreements name every folder under apps/
-//   and packages/, and none that is gone (scripts/lib/repository-layout.mjs).
+//   and packages/, and none that is gone (scripts/lib/repository-layout.mjs);
+// - no file that Git tracks or would add, but the Archi reference source, holds an installation's
+//   e-mail address, private network address, or host path (issue #291; the patterns and the
+//   allow-lists: scripts/lib/installation-values.mjs), commit summaries included.
 // Exits 1 and names each document, line, and problem when one fails.
 //
 //   pnpm docs:check
@@ -12,7 +15,7 @@
 // installing the dependencies.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +25,12 @@ import {
   missingPaths,
   TOP_LEVEL_FOLDERS,
 } from './lib/doc-paths.mjs';
+import {
+  composeSubnets,
+  installationValues,
+  isComposeFile,
+  isSearched,
+} from './lib/installation-values.mjs';
 import { foldersOf, LAYOUT_LISTS, layoutProblems } from './lib/repository-layout.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -85,12 +94,44 @@ try {
     console.error(`${document}: ${problem}`);
   }
 
-  if (missing.length > 0 || layout.length > 0) {
+  // Every text file, a commit summary too; a folder (the Archi submodule's entry) and a binary file
+  // (one with a NUL byte near its start, as Git judges) are left out.
+  /** @type {Map<string, string>} */
+  const texts = new Map();
+  for (const file of files) {
+    if (isSearched(file) && statSync(join(ROOT, file)).isFile()) {
+      const bytes = readFileSync(join(ROOT, file));
+      if (!bytes.subarray(0, 8000).includes(0)) {
+        texts.set(file, bytes.toString('utf8'));
+      }
+    }
+  }
+  const subnets = composeSubnets(
+    [...texts].filter(([file]) => isComposeFile(file)).map(([, t]) => t),
+  );
+  const values = installationValues(texts, subnets);
+  for (const { file, line, column, kind } of values) {
+    console.error(`${file}:${line}:${column}: ${kind}`);
+  }
+  if (values.length > 0) {
+    console.error(
+      `${values.length} value(s) of an installation, by their pattern. Write a placeholder ` +
+        '(`<preview-name>`, `<sender>`) or a name reserved for examples (`example.org`, `.test`) ' +
+        'instead; what the repository defines itself goes on an allow-list of ' +
+        'scripts/lib/installation-values.mjs, with its reason (docs/testing.md, "Test layers").',
+    );
+  }
+
+  if (missing.length > 0 || layout.length > 0 || values.length > 0) {
     process.exitCode = 1;
   } else {
     console.log(
       `The paths in backticks of ${documents.size} Markdown files exist, and the layout lists ` +
         `of ${LAYOUT_LISTS.length} documents name the folders under apps/ and packages/.`,
+    );
+    console.log(
+      `No e-mail address, private network address, or host path of an installation in ` +
+        `${texts.size} files.`,
     );
   }
 } catch (error) {
