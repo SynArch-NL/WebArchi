@@ -232,6 +232,19 @@ test('leaves nothing of a copy for the next user of the browser, who cannot past
     await expect(await pasteInMenu()).toBeEnabled();
     await page.keyboard.press('Escape');
     await expect.poll(viewInLayout).toBe(true);
+    // The admin closes the placeholder tab of the editor area, which then holds the view alone.
+    const placeholder = page.locator('.dv-default-tab', { hasText: /^Views$/ });
+    // The cross of a tab that is not in front shows under the pointer.
+    await placeholder.hover();
+    await placeholder.locator('.dv-default-tab-action').click();
+    await expect(placeholder).toHaveCount(0);
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (window.localStorage.getItem('webarchi.workbench.layout.v1') ?? '').includes('"welcome"'),
+        ),
+      )
+      .toBe(false);
 
     // The admin signs out: the copy is gone from the browser, and the layout it keeps names no
     // view of the model; the shell it shows is kept.
@@ -248,8 +261,12 @@ test('leaves nothing of a copy for the next user of the browser, who cannot past
     await firstSignIn(page, email, password);
     await expect(page.getByRole('button', { name: `Signed in as GUI ${name}` })).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
+    // The editor area is where the admin left it, with its placeholder tab back: the view opens
+    // there, and not in front of the model tree.
+    await expect(placeholder).toBeVisible();
     await treeRow(page, 'Layered View', 3).dblclick();
     await expect(figure(page, LAYERED, 'Client')).toBeVisible();
+    await expect(treeRow(page, 'Layered View', 3)).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Palette' })).toBeVisible();
     await expect(await pasteInMenu()).toBeDisabled();
     await page.keyboard.press('Escape');

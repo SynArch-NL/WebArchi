@@ -19,6 +19,24 @@ const PANEL_TITLES = ['Views', 'Models', 'Outline', 'Properties', 'Hints'];
 const tabTitles = () =>
   Array.from(document.querySelectorAll('.dv-default-tab-content'), (tab) => tab.textContent);
 
+/** The titles of the tabs of each group of panels, a group being an area of the workbench. */
+const tabsPerGroup = () =>
+  Array.from(document.querySelectorAll('.dv-groupview'), (group) =>
+    Array.from(group.querySelectorAll('.dv-default-tab-content'), (tab) => tab.textContent),
+  );
+
+/** Closes a tab by its title, as the user does with its cross. */
+function closeTab(title: string) {
+  const tab = Array.from(document.querySelectorAll('.dv-default-tab')).find(
+    (each) => each.textContent === title,
+  );
+  const close = tab?.querySelector('.dv-default-tab-action');
+  if (close == null) {
+    throw new Error(`The tab ${title} has no close action`);
+  }
+  fireEvent.click(close);
+}
+
 useLayoutHeight(2000);
 useFixtureServer();
 
@@ -181,6 +199,113 @@ describe('the workbench', () => {
       window.location.hash = '';
     }
   }, 30_000);
+
+  describe('with the placeholder tab of the editor area closed (#301)', () => {
+    /** The areas of a workbench that shows one view and no placeholder tab. */
+    const WITH_VIEW = [['Models'], ['Outline'], ['Layered View'], ['Hints'], ['Properties']];
+    /** The same areas once the views are closed: the placeholder is back in the editor area. */
+    const WITH_PLACEHOLDER = [['Models'], ['Outline'], ['Views'], ['Hints'], ['Properties']];
+
+    /** A user opens a view, closes the placeholder tab, and leaves; the layout is kept. */
+    async function leaveWithOnlyTheView() {
+      renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} viewId="4056" />);
+      await waitFor(() => {
+        expect(tabTitles()).toContain('Layered View');
+      });
+      await treeRead();
+      closeTab('Views');
+      await waitFor(() => {
+        const saved = window.localStorage.getItem(LAYOUT_KEY) ?? '';
+        expect(saved).toContain('Layered View');
+        expect(saved).not.toContain('"welcome"');
+      });
+      expect(tabsPerGroup()).toEqual(WITH_VIEW);
+      cleanup();
+    }
+
+    it('keeps the editor area when the session ends, and opens the next view in it', async () => {
+      await leaveWithOnlyTheView();
+      keepContentOf(undefined);
+
+      // The tabs of the views close; their area stays where the user had it, with its placeholder.
+      renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
+      await screen.findByRole('heading', { level: 1, name: 'Archisurance' });
+      await treeRead();
+      expect(tabsPerGroup()).toEqual(WITH_PLACEHOLDER);
+      cleanup();
+
+      // A view opens there, and not in front of the model tree.
+      renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} viewId="4056" />);
+      await waitFor(() => {
+        expect(tabTitles()).toContain('Layered View');
+      });
+      await treeRead();
+      expect(tabsPerGroup()).toEqual([
+        ['Models'],
+        ['Outline'],
+        ['Views', 'Layered View'],
+        ['Hints'],
+        ['Properties'],
+      ]);
+      expect(document.querySelector('[role="tree"]')).not.toBeNull();
+    }, 30_000);
+
+    it('keeps the editor area when the kept tabs are the views of another model', async () => {
+      await leaveWithOnlyTheView();
+      const kept = window.localStorage.getItem(LAYOUT_KEY) ?? '';
+      window.localStorage.setItem(
+        LAYOUT_KEY,
+        kept.replaceAll(fixtures.MODEL_ID, 'another-model').replaceAll('4056', '9999'),
+      );
+
+      renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} viewId="4056" />);
+      await waitFor(() => {
+        expect(tabTitles()).toContain('Layered View');
+      });
+      await treeRead();
+      expect(tabsPerGroup()).toEqual([
+        ['Models'],
+        ['Outline'],
+        ['Views', 'Layered View'],
+        ['Hints'],
+        ['Properties'],
+      ]);
+      expect(document.querySelector('[role="tree"]')).not.toBeNull();
+    }, 30_000);
+
+    it('keeps the tabs of the same model, and brings no placeholder back beside them', async () => {
+      await leaveWithOnlyTheView();
+      renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} viewId="4056" />);
+      await waitFor(() => {
+        expect(tabTitles()).toContain('Layered View');
+      });
+      await treeRead();
+      expect(tabsPerGroup()).toEqual(WITH_VIEW);
+    }, 30_000);
+
+    it('opens a view in an editor area of its own when the layout has none left', async () => {
+      // The user closes the placeholder tab without a view open: no editor area is left.
+      renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
+      await screen.findByRole('heading', { level: 1, name: 'Archisurance' });
+      await treeRead();
+      closeTab('Views');
+      await waitFor(() => {
+        expect(window.localStorage.getItem(LAYOUT_KEY) ?? '"welcome"').not.toContain('"welcome"');
+      });
+      expect(tabsPerGroup()).toEqual([['Models'], ['Outline'], ['Hints'], ['Properties']]);
+      cleanup();
+
+      // The kept layout is the user's, without an editor area, until a view opens.
+      renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} viewId="4056" />);
+      await waitFor(() => {
+        expect(tabTitles()).toContain('Layered View');
+      });
+      await treeRead();
+      // Beside the hints, where the default layout has the editor area; not with the model tree.
+      expect(tabsPerGroup()).toEqual(WITH_VIEW);
+      expect(document.querySelector('[role="tree"]')).not.toBeNull();
+    }, 30_000);
+  });
 
   it('falls back to the default layout when the saved one no longer fits', async () => {
     window.localStorage.setItem(LAYOUT_KEY, '{"grid":"not a layout"}');

@@ -1,7 +1,8 @@
 // What the web keeps in the browser (#301; ADR-0016, "What the browser keeps"): this module alone
-// reads and writes `localStorage`, and the lint rule of the web refuses it, `sessionStorage`, and
-// the `storage` event anywhere else. `STORED` is the list of every key, each marked as a preference
-// or as content of a model; the web keeps nothing in `sessionStorage`.
+// reads and writes `localStorage`, and the lint rule of the web refuses it, `sessionStorage`, the
+// `storage` event, and the browser's other stores anywhere else, also in the packages that the web
+// bundles. `STORED` is the list of every key but the module's own (`USER_KEY`, below), each marked
+// as a preference or as content of a model; the web keeps nothing in `sessionStorage`.
 //
 // - A preference is the browser's, for whoever uses it, as Archi keeps its preferences for an
 //   installation: it says how the web shows and asks, and nothing of a model. None is kept per
@@ -11,15 +12,20 @@
 //   opened, what was typed about a model. A preference that also holds something of a model names
 //   how to take that out (`withoutContent`), so that the rest stays.
 //
-// The browser's content is of one user, whose ID is under `USER_KEY` while it is there. The session
+// The browser's content is of one user, whose ID is under `USER_KEY` while it is there: the one
+// key that is neither a preference nor content, and no entry of the list. The session
 // (session/session.ts) says whose the browser is with `keepContentOf`, whenever a session begins,
-// ends, or is read: for nobody, or for another user than the content is of, every key under
-// `webarchi.` that is not a preference of the list goes, also one that this version does not know,
-// and the modules forget what they hold of a model in the page's memory (`forgetAtSessionEnd`).
-// Another tab of the browser hears of it by the `storage` event (`onSessionElsewhere`).
+// ends, or is read. The storage and the page each answer for what they hold: unless the storage
+// names that user, every key under `webarchi.` that is not a preference of the list goes, also one
+// that this version does not know; and unless the page itself held that user's content
+// (`userHere`), the modules forget what they hold of a model in the page's memory
+// (`forgetAtSessionEnd`). Another tab of the browser hears of it by the `storage` event
+// (`onSessionElsewhere`), and a page that did not hear it still forgets, by what it knows itself.
 //
 // A browser whose storage is blocked or full keeps nothing or less: reading answers nothing and
-// writing answers false, and each module falls back to its defaults.
+// writing answers false, and each module falls back to its defaults. Where the storage cannot
+// name the user, the page keeps what it holds for the user it knows and the storage keeps no
+// content.
 
 /** A key of the browser's storage. */
 interface Stored {
@@ -94,7 +100,8 @@ function withViewsClosed(layout: unknown): unknown {
 }
 
 /**
- * Every key that the web keeps in the browser. A key under `webarchi.` that is not listed here is
+ * Every key that the web keeps in the browser, but the one that names the user of the content
+ * (`USER_KEY`), which this module keeps itself. A key under `webarchi.` that is not listed here is
  * removed with the content when a session ends.
  */
 export const STORED = {
@@ -169,7 +176,12 @@ type Of<Name extends StoredName> = Name extends PerModel ? [modelId: string] : [
 
 /** Everything the web keeps is under this prefix. */
 const PREFIX = 'webarchi.';
-/** The user whose content the browser holds, by ID; absent when it holds nobody's. */
+/**
+ * The user whose content the browser holds, by ID; absent when it holds nobody's. Neither a
+ * preference nor content, and so no entry of `STORED`: it is written when a session begins, goes
+ * when one ends, and after a session that expired while the browser was closed it stays until the
+ * page next loads.
+ */
 const USER_KEY = 'webarchi.session.user';
 
 const keyOf = (name: StoredName, of: readonly string[]) => STORED[name].key + (of[0] ?? '');
@@ -247,14 +259,19 @@ export function onStoredChange(name: StoredName, listener: () => void): () => vo
   };
 }
 
-/** The user of the content, for a browser whose storage cannot be read. */
+/**
+ * The user whose content this page holds in its memory: the user that the storage named when the
+ * page loaded, as the modules read what they hold from there, and from then on the user that the
+ * session or another tab said last.
+ */
 let userHere: string | undefined;
 
-function contentUser(): string | undefined {
+/** The user that the storage names for its content; nobody when it names none or is not read. */
+function namedUser(): string | undefined {
   try {
     return window.localStorage.getItem(USER_KEY) ?? undefined;
   } catch {
-    return userHere;
+    return undefined;
   }
 }
 
@@ -323,26 +340,47 @@ function removeContent(): void {
   }
 }
 
-/**
- * Says whose the browser is from here on: the user of the session, or nobody. Unless the content
- * that the browser holds is that user's already, the content goes, from the storage and from the
- * page's memory; the preferences stay.
- */
-export function keepContentOf(userId: string | undefined): void {
-  if (userId !== undefined && contentUser() === userId) {
-    return;
-  }
-  removeContent();
-  forgetHere();
-  userHere = userId;
+/** Names the user of the content in the storage, or nobody; a name that is not the user's goes. */
+function nameUser(userId: string | undefined): void {
   try {
-    if (userId === undefined) {
-      window.localStorage.removeItem(USER_KEY);
-    } else {
+    if (userId !== undefined) {
       window.localStorage.setItem(USER_KEY, userId);
+      return;
     }
   } catch {
+    // A storage that does not take the name must not keep the name of the user before.
+  }
+  try {
+    window.localStorage.removeItem(USER_KEY);
+  } catch {
     // Blocked storage holds no content either.
+  }
+}
+
+/**
+ * Says whose the browser is from here on: the user of the session, or nobody. The content that is
+ * not that user's goes, and the preferences stay. The storage and the page each answer for what
+ * they hold, so that neither rests on the other:
+ *
+ * - the storage keeps its content only when it names that user. Otherwise the content is removed
+ *   and the user is named, also when an earlier attempt to name the user was refused;
+ * - the page keeps what it holds in its memory only when it held that user's already. So a page
+ *   that did not hear another tab change the user forgets what it held of the user before, and a
+ *   page whose storage does not take the name keeps what it holds of the user who stays.
+ */
+export function keepContentOf(userId: string | undefined): void {
+  const named = userId !== undefined && namedUser() === userId;
+  const here = userId !== undefined && userHere === userId;
+  if (!named) {
+    removeContent();
+  }
+  if (!here) {
+    // After the removal, so that a module that reads its key again finds what the storage keeps.
+    forgetHere();
+  }
+  userHere = userId;
+  if (!named) {
+    nameUser(userId);
   }
 }
 
@@ -372,7 +410,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
     const { key } = event;
     if (key === null || key === USER_KEY) {
-      const user = contentUser();
+      const user = namedUser();
       if (key === null || user !== userHere) {
         userHere = user;
         forgetHere();
@@ -391,5 +429,8 @@ if (typeof window !== 'undefined') {
       }
     }
   });
-  userHere = contentUser();
+  // What the modules hold when the page loads, they read from the storage: it is of the user that
+  // the storage names. Without this a page that loads as that user would not know whose content it
+  // holds, and would not follow a sign-out in another tab.
+  userHere = namedUser();
 }

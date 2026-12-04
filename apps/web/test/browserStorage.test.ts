@@ -2,7 +2,8 @@
 
 // What the web keeps in the browser (browserStorage.ts; #301, ADR-0016): the list of its keys,
 // what stays and what goes when the browser is another user's or nobody's, what the modules forget
-// from the page's memory then, and a browser whose storage is blocked.
+// from the page's memory then, a page and a storage that name different users, and a browser whose
+// storage is blocked or refuses writes.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,10 +21,12 @@ import {
 } from '../src/browserStorage.ts';
 import { csvExportOptions, setCsvExportOptions } from '../src/exchange/csv.ts';
 import { exchangeExportOptions, setExchangeExportOptions } from '../src/exchange/exportExchange.ts';
-import { markLostAccess, takeLostAccess } from '../src/model/lostAccess.ts';
+import { markDeleted, markLostAccess, takeLostAccess } from '../src/model/lostAccess.ts';
+import { markCreated, wasCreated } from '../src/model/newModel.ts';
+import { peekHandover, provideHandover, resetShell, switchShell } from '../src/shells/shell.ts';
 import { profileKey, recentTypes, rememberType, typeKey } from '../src/touch/newEntries.ts';
 import { recentViews, rememberView } from '../src/touch/recentViews.ts';
-import { heldCopy, holdCopy, holdCopyOf } from '../src/views/clipboard.ts';
+import { heldCopy, holdCopy, holdCopyOf, onCopyChange } from '../src/views/clipboard.ts';
 import { painterSource, setPainterSource } from '../src/views/formatPainter.ts';
 import { savedLayout, viewPanelId } from '../src/workbench/layout.ts';
 
@@ -88,11 +91,35 @@ const layout = () => ({
   activeGroup: '2',
 });
 
+type StorageMethod = 'getItem' | 'setItem' | 'removeItem' | 'key';
+const refusals: { mockRestore: () => void }[] = [];
+
+/** Makes the storage refuse calls, as a browser does whose storage is blocked or full. */
+function refuse(error: DOMException, ...methods: StorageMethod[]) {
+  for (const method of methods) {
+    refusals.push(
+      vi.spyOn(window.localStorage, method).mockImplementation(() => {
+        throw error;
+      }),
+    );
+  }
+}
+const blocked = () => new DOMException('The operation is insecure.', 'SecurityError');
+const full = () => new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+/** The storage takes calls again. */
+function allow() {
+  // Each by itself: `vi.restoreAllMocks` leaves the storage of the test DOM refusing.
+  for (const refusal of refusals.splice(0)) {
+    refusal.mockRestore();
+  }
+}
+
 beforeEach(() => {
   window.localStorage.clear();
   keepContentOf(undefined);
 });
 afterEach(() => {
+  allow();
   vi.restoreAllMocks();
 });
 
@@ -250,14 +277,29 @@ describe('the end of a session', () => {
     expect(readStored('shell')).toBe('classic');
   });
 
-  it('removes content that names no user, as a browser holds it from before this list', () => {
+  it('removes content that names no user, as a browser holds it from before this list', async () => {
     fill();
     window.localStorage.removeItem(USER_KEY);
-    keepContentOf(ALICE);
+    // The page loads in such a browser: its modules read what they hold from the storage.
+    vi.resetModules();
+    const page = await import('../src/browserStorage.ts');
+    const clipboard = await import('../src/views/clipboard.ts');
+    expect(clipboard.heldCopy()?.snapshot.model).toBe('m1');
+
+    page.keepContentOf(ALICE);
     expect(window.localStorage.getItem('webarchi.clipboard')).toBeNull();
-    expect(heldCopy()).toBeUndefined();
+    expect(clipboard.heldCopy()).toBeUndefined();
     expect(window.localStorage.getItem(USER_KEY)).toBe(ALICE);
-    expect(readStored('shell')).toBe('classic');
+    expect(page.readStored('shell')).toBe('classic');
+  });
+
+  it('keeps what the page holds of its user when the storage has lost the name, and names the user again', () => {
+    fill();
+    // The storage is emptied under the page, as by the browser's own clearing of a site's data.
+    window.localStorage.clear();
+    keepContentOf(ALICE);
+    expect(heldCopy()?.snapshot.model).toBe('m1');
+    expect(window.localStorage.getItem(USER_KEY)).toBe(ALICE);
   });
 
   it('removes a preference with content that cannot be read, rather than keep what it may hold', () => {
@@ -297,6 +339,95 @@ describe('the end of a session', () => {
     expect(takeLostAccess()).toBeUndefined();
     expect(heldCopy()).toBeUndefined();
     expect(window.localStorage.getItem('webarchi.clipboard')).toBeNull();
+  });
+});
+
+describe('what the modules forget from the memory of the page', () => {
+  afterEach(() => {
+    resetShell();
+    window.location.hash = '';
+  });
+
+  it('forgets a handover between the shells that no shell took', () => {
+    keepContentOf(ALICE);
+    const stop = provideHandover(() => ({ modelId: 'm1', viewId: 'v1', selection: ['c1'] }));
+    switchShell('classic');
+    stop();
+    expect(peekHandover('m1')).toEqual({ modelId: 'm1', viewId: 'v1', selection: ['c1'] });
+    keepContentOf(undefined);
+    expect(peekHandover('m1')).toBeUndefined();
+  });
+
+  it('forgets which models were deleted, and which model was just created', () => {
+    keepContentOf(ALICE);
+    markDeleted('m1');
+    markCreated('m2');
+    keepContentOf(undefined);
+    // The next user who loses the access to that model is not told that it was deleted.
+    markLostAccess('A model of the next user', 'm1');
+    expect(takeLostAccess()).toEqual({ name: 'A model of the next user', deleted: false });
+    expect(wasCreated('m2')).toBe(false);
+  });
+
+  it('tells who shows the copy that it is gone', () => {
+    keepContentOf(ALICE);
+    holdCopy(snapshot);
+    const told = vi.fn();
+    const stop = onCopyChange(told);
+    keepContentOf(undefined);
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(heldCopy()).toBeUndefined();
+    stop();
+  });
+});
+
+describe('a page and a storage that name different users', () => {
+  it('forgets what the page holds of the user before, without having heard another tab', () => {
+    keepContentOf(ALICE);
+    holdCopy(snapshot);
+    setPainterSource({ modelId: 'm1' } as unknown as Parameters<typeof setPainterSource>[0]);
+    const forgotten = vi.fn();
+    forgetAtSessionEnd(forgotten);
+    // Another document of the browser: Alice signs out and Bob signs in and copies there. This
+    // page hears no event of it.
+    const copyOfBob = { snapshot: { ...snapshot, model: 'm2' }, offset: { x: 0, y: 0 }, copy: 'b' };
+    window.localStorage.setItem('webarchi.clipboard', JSON.stringify(copyOfBob));
+    window.localStorage.setItem('webarchi.touch.recentViews.m2', '["v2"]');
+    window.localStorage.setItem(USER_KEY, BOB);
+
+    // The page reads its session: Bob's. The storage names Bob already; the page held Alice's.
+    keepContentOf(BOB);
+    expect(forgotten).toHaveBeenCalledTimes(1);
+    expect(painterSource()).toBeUndefined();
+    // What the storage holds is Bob's and stays, for this page too.
+    expect(heldCopy()?.snapshot.model).toBe('m2');
+    expect(recentViews('m2')).toEqual(['v2']);
+    expect(window.localStorage.getItem(USER_KEY)).toBe(BOB);
+    keepContentOf(BOB);
+    expect(forgotten).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads knowing whose content it holds, forgets nothing for that user, and follows a sign-out elsewhere', async () => {
+    // A reload, or a second tab of the same user: the storage names the user before the page
+    // loads, and the page reads what it holds from there.
+    window.localStorage.setItem(USER_KEY, ALICE);
+    vi.resetModules();
+    const fresh = await import('../src/browserStorage.ts');
+    const forgotten = vi.fn();
+    fresh.forgetAtSessionEnd(forgotten);
+    const heard: (string | undefined)[] = [];
+    const stop = fresh.onSessionElsewhere((userId) => heard.push(userId));
+
+    fresh.keepContentOf(ALICE);
+    expect(forgotten).not.toHaveBeenCalled();
+    expect(heard).toEqual([]);
+
+    // Another tab signs out.
+    window.localStorage.removeItem(USER_KEY);
+    window.dispatchEvent(new StorageEvent('storage', { key: USER_KEY }));
+    expect(forgotten).toHaveBeenCalledTimes(1);
+    expect(heard).toEqual([undefined]);
+    stop();
   });
 });
 
@@ -357,13 +488,7 @@ describe('another tab of the browser', () => {
 describe('a browser whose storage is blocked', () => {
   it('keeps nothing, says so, and still forgets what the page holds when the user changes', () => {
     keepContentOf(ALICE);
-    const blocked = () => {
-      throw new DOMException('The operation is insecure.', 'SecurityError');
-    };
-    vi.spyOn(window.localStorage, 'getItem').mockImplementation(blocked);
-    vi.spyOn(window.localStorage, 'setItem').mockImplementation(blocked);
-    vi.spyOn(window.localStorage, 'removeItem').mockImplementation(blocked);
-    vi.spyOn(window.localStorage, 'key').mockImplementation(blocked);
+    refuse(blocked(), 'getItem', 'setItem', 'removeItem', 'key');
 
     expect(readStored('shell')).toBeUndefined();
     expect(readStoredJson('grid')).toBeUndefined();
@@ -384,5 +509,93 @@ describe('a browser whose storage is blocked', () => {
     expect(heldCopy()).toBeUndefined();
     keepContentOf(BOB);
     expect(forgotten).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes a preference with content that it cannot rewrite, rather than keep it as it was', () => {
+    keepContentOf(ALICE);
+    setExchangeExportOptions({
+      ...exchangeExportOptions(),
+      language: 'nl',
+      metadata: { ...exchangeExportOptions().metadata, title: 'The takeover of Example Ltd' },
+    });
+    writeStored('shell', 'classic');
+    refuse(full(), 'setItem');
+    keepContentOf(undefined);
+    expect(window.localStorage.getItem(STORED.exchangeExport.key)).toBeNull();
+    // A preference that holds nothing of a model needs no rewriting, and stays.
+    expect(window.localStorage.getItem(STORED.shell.key)).toBe('classic');
+  });
+});
+
+describe('a browser whose storage answers reads and refuses writes', () => {
+  const refuseWrites = () => {
+    refuse(full(), 'setItem');
+  };
+
+  it('keeps what the page holds for the user who stays, at every read of the session', () => {
+    refuseWrites();
+    const forgotten = vi.fn();
+    forgetAtSessionEnd(forgotten);
+    keepContentOf(ALICE);
+    expect(forgotten).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem(USER_KEY)).toBeNull();
+    // The storage does not take the copy: the page holds it.
+    holdCopy(snapshot);
+    setPainterSource({ modelId: 'm1' } as unknown as Parameters<typeof setPainterSource>[0]);
+    expect(window.localStorage.getItem('webarchi.clipboard')).toBeNull();
+
+    // The session is read again, as when the window regains the focus: the same user.
+    keepContentOf(ALICE);
+    keepContentOf(ALICE);
+    expect(forgotten).toHaveBeenCalledTimes(1);
+    expect(heldCopy()?.snapshot.model).toBe('m1');
+    expect(painterSource()).toBeDefined();
+
+    // Another user, or nobody: the page forgets.
+    keepContentOf(BOB);
+    expect(forgotten).toHaveBeenCalledTimes(2);
+    expect(heldCopy()).toBeUndefined();
+    expect(painterSource()).toBeUndefined();
+  });
+
+  it('names the user again once the storage takes it, and keeps no content that named nobody', () => {
+    refuseWrites();
+    keepContentOf(ALICE);
+    expect(window.localStorage.getItem(USER_KEY)).toBeNull();
+    allow();
+    // Content that reached the storage while it named nobody cannot be shown to be the user's.
+    window.localStorage.setItem('webarchi.touch.recentViews.m1', '["v1"]');
+    keepContentOf(ALICE);
+    expect(window.localStorage.getItem(USER_KEY)).toBe(ALICE);
+    expect(recentViews('m1')).toEqual([]);
+  });
+
+  it('does not keep the name of the user before when the name of the next is refused', () => {
+    keepContentOf(ALICE);
+    expect(window.localStorage.getItem(USER_KEY)).toBe(ALICE);
+    refuseWrites();
+    // The session goes from Alice to Bob without an end between them.
+    keepContentOf(BOB);
+    expect(window.localStorage.getItem(USER_KEY)).toBeNull();
+    holdCopy({ ...snapshot, model: 'm2' });
+    expect(heldCopy()?.snapshot.model).toBe('m2');
+
+    // And back to Alice: the page holds nothing of Bob.
+    keepContentOf(ALICE);
+    expect(heldCopy()).toBeUndefined();
+  });
+
+  it('forgets what the page holds of the user before, also where the name of that user stays', () => {
+    keepContentOf(ALICE);
+    refuseWrites();
+    // A storage that takes neither the name of the next user nor the removal of the one before.
+    refuse(blocked(), 'removeItem');
+    keepContentOf(BOB);
+    expect(window.localStorage.getItem(USER_KEY)).toBe(ALICE);
+    holdCopy({ ...snapshot, model: 'm2' });
+    expect(heldCopy()?.snapshot.model).toBe('m2');
+
+    keepContentOf(ALICE);
+    expect(heldCopy()).toBeUndefined();
   });
 });

@@ -11,6 +11,8 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { App } from '../src/App.tsx';
+import { keepContentOf } from '../src/browserStorage.ts';
+import { closeExchangeDialog, openExchangeExport } from '../src/exchange/exchangeDialogs.ts';
 import { SessionGate } from '../src/session/SessionGate.tsx';
 import { recentViews, rememberView } from '../src/touch/recentViews.ts';
 import { heldCopy, holdCopy } from '../src/views/clipboard.ts';
@@ -483,6 +485,9 @@ describe("what the browser keeps of a user's models (#301)", () => {
   };
 
   afterEach(() => {
+    // The page of the next test holds nobody's content, in its memory and in the storage.
+    keepContentOf(undefined);
+    closeExchangeDialog();
     window.localStorage.clear();
   });
 
@@ -637,5 +642,91 @@ describe("what the browser keeps of a user's models (#301)", () => {
     client.setQueryData(['read by this user'], 'theirs');
     await client.refetchQueries({ queryKey: ['session'], exact: true });
     expect(client.getQueryData(['read by this user'])).toBe('theirs');
+  });
+
+  it("forgets the first user's copy on a page that heard nothing of the change of user", async () => {
+    const { client } = gate();
+    await screen.findByRole('button', { name: 'Signed in as Administrator' });
+    copyAndOpen();
+    // In another document of the browser the first user signs out and another signs in. No
+    // `storage` event of it reaches this page.
+    window.localStorage.removeItem(COPY_KEY);
+    window.localStorage.removeItem(`webarchi.touch.recentViews.${fixtures.MODEL_ID}`);
+    window.localStorage.setItem(USER_KEY, OTHER.user.id);
+    asOther();
+    // The page reads its session, as when the window regains the focus.
+    await client.refetchQueries({ queryKey: ['session'], exact: true });
+    await screen.findByRole('button', { name: 'Signed in as Another user' });
+    expectNothingKept();
+    expect(window.localStorage.getItem(USER_KEY)).toBe(OTHER.user.id);
+  });
+
+  it('keeps the copy of a user who signed in with a mailed code, also when the session is read again', async () => {
+    // Another user's copy is in the browser when the user signs in with a code.
+    window.localStorage.setItem(USER_KEY, OTHER.user.id);
+    copyAndOpen();
+    withoutSession();
+    const { client } = gate();
+    await screen.findByRole('heading', { name: 'Sign in' });
+    fireEvent.change(screen.getByLabelText('E-mail address'), {
+      target: { value: 'admin@webarchi-smoke.test' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'E-mail Me a Code Instead' }));
+    await screen.findByRole('heading', { name: 'Enter your code' });
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: ADMIN_CODE } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByRole('button', { name: 'Signed in as Administrator' });
+    // The browser's content is the user's from the sign-in on, as after a sign-in by password.
+    expectNothingKept();
+    expect(window.localStorage.getItem(USER_KEY)).toBe(session.user.id);
+
+    copyAndOpen();
+    server.use(http.get('*/api/session', () => HttpResponse.json(session)));
+    await client.refetchQueries({ queryKey: ['session'], exact: true });
+    expect(heldCopy()?.snapshot.model).toBe(fixtures.MODEL_ID);
+    expect(window.localStorage.getItem(COPY_KEY)).not.toBeNull();
+    expect(recentViews(fixtures.MODEL_ID)).toEqual(['4056']);
+  });
+
+  it('closes an exchange dialog that is open when the session ends in another tab, for the next user of the page', async () => {
+    gate();
+    await screen.findByRole('link', { name: 'Open Archisurance' });
+    openExchangeExport(fixtures.MODEL_ID, 'Plans of the first user');
+    await screen.findByRole('heading', { name: 'Export Model' });
+    expect(screen.getByDisplayValue('Plans of the first user.xml')).toBeTruthy();
+
+    // The other tab signs out, under the open dialog.
+    withoutSession();
+    window.localStorage.removeItem(USER_KEY);
+    window.dispatchEvent(new StorageEvent('storage', { key: USER_KEY }));
+    await screen.findByRole('heading', { name: 'Sign in' });
+    expect(screen.queryByRole('heading', { name: 'Export Model' })).toBeNull();
+
+    // Another user signs in on this page, and has no model.
+    asOther();
+    server.use(http.get('*/api/models', () => HttpResponse.json({ items: [] })));
+    signInAs(OTHER.user.email, 'the password of another');
+    await screen.findByRole('button', { name: 'Signed in as Another user' });
+    await screen.findByRole('heading', { name: 'Models' });
+    expect(screen.queryByRole('heading', { name: 'Export Model' })).toBeNull();
+    expect(screen.queryByDisplayValue('Plans of the first user.xml')).toBeNull();
+  });
+
+  it('closes an exchange dialog that is open when a later call answers 401', async () => {
+    const { client } = gate();
+    await screen.findByRole('link', { name: 'Open Archisurance' });
+    openExchangeExport(fixtures.MODEL_ID, 'Plans of the first user');
+    await screen.findByRole('heading', { name: 'Export Model' });
+    server.use(
+      http.get('*/api/models', () => refused(401, 'Unauthenticated', 'The session has expired')),
+    );
+    await client.refetchQueries({ queryKey: ['models'] });
+    await screen.findByRole('heading', { name: 'Sign in' });
+
+    asOther();
+    server.use(http.get('*/api/models', () => HttpResponse.json({ items: [] })));
+    signInAs(OTHER.user.email, 'the password of another');
+    await screen.findByRole('heading', { name: 'Models' });
+    expect(screen.queryByRole('heading', { name: 'Export Model' })).toBeNull();
   });
 });

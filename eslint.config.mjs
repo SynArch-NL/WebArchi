@@ -32,9 +32,33 @@ const IRI_BY_HAND = [
 
 // What the web keeps in the browser is read and written in one place, which lists every key as a
 // preference or as content of a model that goes when the user's session ends (ADR-0016, #301).
-const BROWSER_STORAGES = ['localStorage', 'sessionStorage'];
-const STORAGE_MESSAGE =
-  'Keep things in the browser through apps/web/src/browserStorage.ts, which lists every key (ADR-0016).';
+// Everything that the browser loads is held to it: the web's own source and the source of the
+// packages that the web bundles (`scripts/lib/architecture-rules.test.mjs` compares this list with
+// the web's dependencies).
+const BROWSER_STORAGE_OWNER = 'apps/web/src/browserStorage.ts';
+const WEB_BUNDLE_SOURCES = [
+  'apps/web/src/**/*.{ts,tsx}',
+  'packages/{app-api-client,core,diagram,editing,notation,texts}/src/**/*.{ts,tsx}',
+];
+const STORAGE_MESSAGE = `Keep things in the browser through ${BROWSER_STORAGE_OWNER}, which lists every key (ADR-0016).`;
+// The stores by their names, whatever holds them: the bare global, a member of `window`, of a
+// variable, or of a parameter, a destructuring, and `window['localStorage']`. `onstorage` is the
+// `storage` event as a property.
+const STORE_NAMES = 'localStorage|sessionStorage|onstorage|indexedDB|caches|cookieStore';
+const BROWSER_STORAGE = [
+  `Identifier[name=/^(${STORE_NAMES})$/]`,
+  `Literal[value=/^(${STORE_NAMES})$/]`,
+  // document.cookie, and navigator.storage with the files it gives.
+  'MemberExpression > Identifier.property[name="cookie"]',
+  'MemberExpression > Literal.property[value="cookie"]',
+  'Property > Identifier.key[name="cookie"]',
+  'MemberExpression[object.name="navigator"][property.name="storage"]',
+  'MemberExpression[object.property.name="navigator"][property.name="storage"]',
+  // addEventListener('storage', ...), of `window` or bare, and any other call that names the
+  // event first: what another tab wrote.
+  ':matches(CallExpression, NewExpression)[arguments.0.value="storage"]',
+  'CallExpression[arguments.0.type="TemplateLiteral"][arguments.0.quasis.0.value.cooked="storage"]',
+].map((selector) => ({ selector, message: STORAGE_MESSAGE }));
 
 export default defineConfig(
   {
@@ -112,33 +136,18 @@ export default defineConfig(
     rules: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
-      'no-restricted-globals': [
-        'error',
-        ...BROWSER_STORAGES.map((name) => ({ name, message: STORAGE_MESSAGE })),
-      ],
-      'no-restricted-properties': [
-        'error',
-        ...['window', 'globalThis', 'self'].flatMap((object) =>
-          BROWSER_STORAGES.map((property) => ({ object, property, message: STORAGE_MESSAGE })),
-        ),
-      ],
-      'no-restricted-syntax': [
-        'error',
-        {
-          // window.addEventListener('storage', ...): what another tab wrote.
-          selector:
-            'CallExpression[callee.property.name="addEventListener"][arguments.0.value="storage"]',
-          message: STORAGE_MESSAGE,
-        },
-      ],
+    },
+  },
+  {
+    files: WEB_BUNDLE_SOURCES,
+    rules: {
+      'no-restricted-syntax': ['error', ...BROWSER_STORAGE],
     },
   },
   {
     // The one module that owns the browser's storage.
-    files: ['apps/web/src/browserStorage.ts'],
+    files: [BROWSER_STORAGE_OWNER],
     rules: {
-      'no-restricted-globals': 'off',
-      'no-restricted-properties': 'off',
       'no-restricted-syntax': 'off',
     },
   },
