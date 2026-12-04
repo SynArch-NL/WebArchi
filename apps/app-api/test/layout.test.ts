@@ -269,12 +269,14 @@ describe('the layout of a generated view', () => {
 
     it('refuses a graph that is too deep for the stack of its layout, and makes the next one', async () => {
       // ELK follows the edges by recursion: a chain of 20,000 objects, each related to the next,
-      // is more than twice as deep as the stack of the layout process takes (between 7,000 and
-      // 8,000, measured). Before, this was a failure of ELK like any other: an error of the
-      // app-api, 500.
+      // is more than twice as deep as the stack of the layout process takes (some thousands,
+      // measured). Before, this was a failure of ELK like any other: an error of the app-api, 500.
       const count = 20_000;
       const id = (index: number) => `n${String(index)}`;
+      // A layout process runs, whichever test ran before this one, or none.
+      expect((await small()).size).toBe(2);
       const running = layoutProcess();
+      expect(running).toBeDefined();
 
       await expect(
         layeredLayout(

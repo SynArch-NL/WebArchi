@@ -109,8 +109,9 @@ export class LayoutOutOfMemory extends Error {
 /**
  * The layout of a view ran out of the stack of the layout process: ELK follows the edges of the
  * graph by recursion, so a graph in which very many objects follow one another, each related to
- * the next, is deeper than the stack (measured on the default stack: a chain of 7,000 objects is
- * laid out, one of 8,000 is not). The view is not generated.
+ * the next, is deeper than the stack (on the default stack a chain of some thousands of objects:
+ * about 6,300 are laid out where it was last measured; the number follows the engine's version
+ * and is none of this code's). The view is not generated.
  */
 export class LayoutTooDeep extends Error {
   override readonly name = 'LayoutTooDeep';
