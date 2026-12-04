@@ -2,6 +2,7 @@
 // it must come from the app's own origin, shown by its `Origin`, or by `Sec-Fetch-Site:
 // same-origin` when it has no `Origin`. A request with neither is refused, as is every method
 // that changes something, one by one; a read and a request with the bearer header are not checked.
+// The own origin has the port of the request's Host: another port of the same host is another one.
 // Every refused mutation is shown to have changed nothing. Over HealthyData in memory.
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -93,11 +94,15 @@ function mutations(): readonly {
   ];
 }
 
-function expectCrossOrigin(response: Awaited<ReturnType<typeof send>>, label: string) {
+function expectCrossOrigin(
+  response: Awaited<ReturnType<typeof send>>,
+  label: string,
+  own: string = OWN,
+) {
   expect(response.statusCode, label).toBe(403);
   expect(response.json(), label).toMatchObject({
     code: 'CrossOrigin',
-    message: `A request with the session cookie must come from ${OWN}`,
+    message: `A request with the session cookie must come from ${own}`,
   });
 }
 
@@ -179,6 +184,46 @@ describe('a mutation with the session cookie (issue #323)', { timeout: 30_000 },
       );
     }
     expect(await holds(cookie)).toBe(true);
+  });
+
+  it('is refused from the same host on another port or on none, when the app is reached on a port', async () => {
+    // The Host of the request has a port here, so the own origin has it too: a cookie rides along
+    // to every port of a host, and the default port is another origin as much as any other.
+    const cookie = await cookieOf();
+    const host = `${HOST}:5273`;
+    const own = `http://${host}`;
+    const before = stored();
+    for (const origin of [OWN, `${OWN}:8080`, `${OWN}:52730`, `${OWN}:80`, `https://${host}`]) {
+      expectCrossOrigin(
+        await send(
+          'PATCH',
+          `/api/users/${otherId}`,
+          { cookie, host, origin },
+          { displayName: 'No' },
+        ),
+        `Origin: ${origin}`,
+        own,
+      );
+      expectCrossOrigin(
+        await send('DELETE', '/api/session', { cookie, host, origin }),
+        `Origin: ${origin}`,
+        own,
+      );
+    }
+    expect(stored()).toBe(before);
+    expect(await holds(cookie)).toBe(true);
+    // The control: the same requests from the host with its port are taken.
+    const changed = await send(
+      'PATCH',
+      `/api/users/${otherId}`,
+      { cookie, host, origin: own },
+      { displayName: 'By the port' },
+    );
+    expect(changed.statusCode).toBe(200);
+    expect((await appOf().access.store.userById(otherId))?.displayName).toBe('By the port');
+    expect((await send('DELETE', '/api/session', { cookie, host, origin: own })).statusCode).toBe(
+      204,
+    );
   });
 
   it('is refused without an Origin when Sec-Fetch-Site is anything but same-origin', async () => {

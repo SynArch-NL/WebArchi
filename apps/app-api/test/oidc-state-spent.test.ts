@@ -172,7 +172,7 @@ describe('a state of the sign-in through the provider (issue #323)', { timeout: 
     }
   });
 
-  it('is spent in its own app only, and another state is not', async () => {
+  it('leaves the state of another sign-in under way unspent', async () => {
     const { app } = await appWithLinkedUser();
     try {
       const one = await start(app);
@@ -191,7 +191,7 @@ describe('a state of the sign-in through the provider (issue #323)', { timeout: 
     }
   });
 
-  it('is not spent by a callback that the provider refused, nor by one with another state', async () => {
+  it('is not spent by a callback with another state', async () => {
     // What comes back before the state is spent leaves the sign-in under way as it was: a
     // cross-site request with a made-up state, on which the cookie travels too, ends nothing.
     const { app } = await appWithLinkedUser();

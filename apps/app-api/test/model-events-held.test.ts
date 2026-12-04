@@ -238,7 +238,7 @@ describe('the changes that come while a stream checks access again (issue #323)'
     }
   });
 
-  it('are held through a second check that a change of the grant asked for meanwhile, and dropped when that one fails', async () => {
+  it('are never told when they come during a second check, which a change of the grant asked for meanwhile, and that one answers no', async () => {
     const stream = await openStream();
     try {
       stream.changes.publish(grantChanged);
@@ -248,12 +248,15 @@ describe('the changes that come while a stream checks access again (issue #323)'
       await stream.release(true);
       await stream.until('the second check', () => stream.checks() === 3);
       stream.changes.publish(change('during the second'));
-      await stream.until('the first change', () => stream.told().length === 2);
-      // What the first check held is told, as the caller could read the model then.
-      expect(stream.told()).toEqual(['access', 'change during the first']);
       await stream.release(false);
       await stream.until('the end', () => stream.ended());
-      expect(stream.told()).toEqual(['access', 'change during the first', 'access']);
+      // What came during the check that answered no is never told, and the stream ends with
+      // `access`. Whether and when the change of the first check is told is left open here: the
+      // order of a replay and a queued check is issue #383.
+      expect(stream.told()).not.toContain('change during the second');
+      expect(stream.told().at(-1)).toBe('access');
+      await settle();
+      expect(stream.told()).not.toContain('change during the second');
     } finally {
       await stream.close();
     }
