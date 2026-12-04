@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 
 import type { GraphMailConfig } from '../config.ts';
-import { withoutRecipient, type Mailer } from './mailer.ts';
+import { reducedMailError, type Mailer } from './mailer.ts';
 
 /** Entra's token endpoint and Microsoft Graph, the public cloud's; the tests pass their own. */
 export const ENTRA_AUTHORITY = new URL('https://login.microsoftonline.com/');
@@ -49,17 +49,22 @@ interface Token {
   readonly expiresAt: number;
 }
 
-/** The code of an error body of Entra (`error`) or Graph (`error.code`), when there is one. */
+/** An error code as Entra (`invalid_client`) and Graph (`ErrorAccessDenied`) write them. */
+const ERROR_CODE = /^[A-Za-z][A-Za-z0-9_.]{0,63}$/;
+
+/**
+ * The code of an error body of Entra (`error`) or Graph (`error.code`), when there is one. Only a
+ * code is kept, and only in the form of one: the body's message, which may quote the recipient's
+ * address, is not read (#308).
+ */
 async function errorCode(response: Response): Promise<string | undefined> {
   try {
     const body = (await response.json()) as { error?: unknown };
-    if (typeof body.error === 'string') {
-      return body.error;
-    }
-    if (typeof body.error === 'object' && body.error !== null) {
-      const code = (body.error as { code?: unknown }).code;
-      return typeof code === 'string' ? code : undefined;
-    }
+    const code =
+      typeof body.error === 'object' && body.error !== null
+        ? (body.error as { code?: unknown }).code
+        : body.error;
+    return typeof code === 'string' && ERROR_CODE.test(code) ? code : undefined;
   } catch {
     // Not JSON: the status says enough.
   }
@@ -140,8 +145,8 @@ export function createGraphMailer(
         saveToSentItems: false,
       });
       // A refusal of Graph or Entra names its status and code alone. Any other failure (the
-      // network, an answer that cannot be read) is reduced, so that no error of a send can carry
-      // the recipient's address into a log (#308).
+      // network, an answer that cannot be read) is reduced to its class and code, so that no
+      // error of a send can carry the recipient's address or a token into a log (#308).
       try {
         for (let attempt = 1; ; attempt++) {
           const { value } = await currentToken();
@@ -170,7 +175,7 @@ export function createGraphMailer(
           );
         }
       } catch (error: unknown) {
-        throw error instanceof GraphMailError ? error : withoutRecipient(error, message.to);
+        throw error instanceof GraphMailError ? error : reducedMailError(error);
       }
     },
   };

@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { fastify } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { GraphMailConfig } from '../src/config.ts';
@@ -188,26 +189,73 @@ describe('the mail through Microsoft Graph (decision 9.8)', () => {
     await expect(refusedMail).rejects.not.toThrow(/a-token/);
   });
 
+  /** What the real logger writes of an error, as the routes log it. */
+  function logged(error: unknown): string {
+    const lines: string[] = [];
+    const app = fastify({
+      logger: { level: 'info', stream: { write: (raw: string) => lines.push(raw) } },
+    });
+    app.log.error({ err: error }, 'the code could not be mailed');
+    return lines.join('').toLowerCase();
+  }
+  const NEVER_LOGGED = ['jip', 'bücher', 'xn--bcher', '123456', 'a-token', 'the client secret'];
+
+  it('logs of a refusal the status and the code, not what Graph or Entra said (#308)', async () => {
+    // Graph's error names the recipient in the form it got, and a code that is none is dropped.
+    const said = 'The mailbox jip@xn--bcher-kva.example of Bearer a-token got no 123456';
+    for (const [answer, expected] of [
+      [{ error: { code: 'ErrorInvalidRecipients', message: said } }, 'ErrorInvalidRecipients'],
+      [{ error: { code: said, message: said } }, undefined],
+      [{ error: said, error_description: said }, undefined],
+    ] as const) {
+      const microsoft = fakeMicrosoft({
+        token: [token('a-token')],
+        send: [Response.json(answer, { status: 400 })],
+      });
+
+      const failed = await createGraphMailer(config, { fetch: microsoft.fetch, now })
+        .send({ ...message, to: 'jip@bücher.example' })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+
+      expect(failed).toBeInstanceOf(GraphMailError);
+      expect(failed).toMatchObject({
+        status: 400,
+        code: expected,
+        message: `Microsoft Graph refused the mail: HTTP 400${expected === undefined ? '' : ` ${expected}`}`,
+      });
+      const line = logged(failed);
+      expect(line).toContain('http 400');
+      for (const part of NEVER_LOGGED) {
+        expect(line).not.toContain(part);
+      }
+    }
+  });
+
   it("keeps the recipient's address out of the error of a send that fails otherwise (#308)", async () => {
     // A failure that is no refusal of Graph or Entra, such as the network's, is whatever the
-    // platform throws: it is reduced, so that no caller logs an address with it.
+    // platform throws: the error is built from its class and code, so that no caller logs an
+    // address, in whatever form, or a token with it.
     const microsoft = fakeMicrosoft({ token: [token('a-token')] });
     const fetch: typeof globalThis.fetch = (input, init) =>
       (input instanceof Request ? input.url : input.toString()).endsWith('/sendMail')
         ? Promise.reject(
             Object.assign(
-              new TypeError(`fetch failed for ${message.to}`, {
-                cause: Object.assign(new Error('connect ECONNREFUSED 10.9.8.7:443'), {
-                  code: 'ECONNREFUSED',
-                }),
+              new TypeError('fetch failed for jip@xn--bcher-kva.example with Bearer a-token', {
+                cause: Object.assign(
+                  new Error('connect ECONNREFUSED 10.9.8.7:443 for jip, code 123456'),
+                  { code: 'ECONNREFUSED' },
+                ),
               }),
-              { recipients: [message.to] },
+              { recipients: ['jip@xn--bcher-kva.example'] },
             ),
           )
         : microsoft.fetch(input, init);
 
     const failed = await createGraphMailer(config, { fetch, now })
-      .send({ ...message, to: 'Jip@Example.org' })
+      .send({ ...message, to: 'Jip@bücher.example' })
       .then(
         () => undefined,
         (error: unknown) => error,
@@ -215,14 +263,31 @@ describe('the mail through Microsoft Graph (decision 9.8)', () => {
 
     expect(failed).toBeInstanceOf(MailTransportError);
     const error = failed as MailTransportError;
-    expect(error.message).toBe('TypeError: fetch failed for <recipient>');
+    expect(error.message).toBe('The mail could not be sent (TypeError)');
     expect(error.cause).toMatchObject({
       name: 'MailTransportError',
-      message: 'Error: connect ECONNREFUSED 10.9.8.7:443',
+      message: 'The connection to the mail server failed (Error ECONNREFUSED)',
       code: 'ECONNREFUSED',
     });
     expect(Object.keys(error).sort()).toEqual(['name']);
-    expect(JSON.stringify([error.message, error.stack]).toLowerCase()).not.toContain('jip@');
+    const line = logged(failed);
+    expect(line).toContain('econnrefused');
+    for (const part of [...NEVER_LOGGED, '10.9.8.7']) {
+      expect(line).not.toContain(part);
+    }
+  });
+
+  it('names a send that takes too long by its kind', async () => {
+    const microsoft = fakeMicrosoft({ token: [token('a-token')] });
+    const fetch: typeof globalThis.fetch = (input, init) =>
+      (input instanceof Request ? input.url : input.toString()).endsWith('/sendMail')
+        ? Promise.reject(new DOMException('The operation timed out', 'TimeoutError'))
+        : microsoft.fetch(input, init);
+
+    await expect(createGraphMailer(config, { fetch, now }).send(message)).rejects.toMatchObject({
+      name: 'MailTransportError',
+      message: 'The mail server did not answer in time (TimeoutError)',
+    });
   });
 
   it('refuses a token answer without its value or expiry', async () => {

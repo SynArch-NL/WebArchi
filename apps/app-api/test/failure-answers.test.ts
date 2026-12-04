@@ -786,6 +786,61 @@ describe('a failure of the storage, with end users', () => {
 
     expect(response.statusCode).toBe(200);
   });
+
+  // The storage answers, with a stored value that the mapping of a user cannot read (a write by
+  // another client): the error is the app-api's own, a RangeError, and no retry cures it. It is a
+  // 500 at `error`, not the 503 of a storage that is down (review round 2 of #308).
+  it.each<[string, () => string, () => InjectOptions]>([
+    [
+      'in the hook that authenticates the request (authentication.ts)',
+      () => adminId,
+      () => ({ url: '/api/session', headers }),
+    ],
+    [
+      'in a route that reads a user (users.ts)',
+      () => milaId,
+      () => ({ url: `/api/users/${milaId}`, headers }),
+    ],
+  ])(
+    'answers a defect in the read of a user as a defect, not as a failure of the storage: %s',
+    async (_where, user, request) => {
+      const memory = app.built.healthyData;
+      const isCreatedAt = (triple: { subject: string; predicate: string }) =>
+        triple.subject.endsWith(`/${user()}`) && triple.predicate.endsWith('createdAt');
+      const original = memory.stored().find((item) => isCreatedAt(item.triple))?.triple;
+      if (original === undefined) {
+        throw new Error('no createdAt of the user');
+      }
+      const warm = await app.built.app.inject({ url: '/api/session', headers });
+      expect(warm.statusCode, warm.body).toBe(200);
+      memory.remove(isCreatedAt);
+      memory.insert([{ ...original, object: { ...original.object, value: 'no date at all' } }]);
+      app.built.access?.authentication.forget(user());
+      const from = app.lines.length;
+      let response;
+      try {
+        response = await app.built.app.inject(request());
+      } finally {
+        memory.remove(isCreatedAt);
+        memory.insert([original]);
+        app.built.access?.authentication.forget(user());
+      }
+
+      await vi.waitFor(() => {
+        expect(app.lines.slice(from).map((line) => line.msg)).toContain('request completed');
+      });
+      expect(response.statusCode, response.body).toBe(500);
+      expect(response.json()).toMatchObject({
+        code: 'InternalError',
+        message: 'Internal server error',
+      });
+      expect(app.lines.slice(from).filter((line) => line.msg === 'request failed')).toMatchObject([
+        { level: ERROR, code: 'InternalError', statusCode: 500, err: { type: 'RangeError' } },
+      ]);
+      const again = await app.built.app.inject(request());
+      expect(again.statusCode, again.body).toBe(200);
+    },
+  );
 });
 
 describe('the health route and the metamodel route, which name no reason', () => {
@@ -931,13 +986,17 @@ describe('the health route and the metamodel route, which name no reason', () =>
 });
 
 describe('a mail that the transport refuses', () => {
-  // The real SMTP mailer against a server that refuses the recipient and quotes the address, as
-  // mail servers do; the routes log its error with the real logger.
+  // The real SMTP mailer against a server that refuses the recipient and quotes the address as it
+  // received it, and the mailbox alone, as mail servers do; the routes log its error with the real
+  // logger.
   const MILA = 'Mila.Typed@example.org';
   let server: Server;
   let app: OperationsApp;
   let dir: string;
+  let headers: { authorization: string };
   const lines: LogLine[] = [];
+  /** The recipients as the server received them, which is not always as they are stored. */
+  const received: string[] = [];
 
   beforeAll(async () => {
     server = createServer((socket) => {
@@ -949,11 +1008,15 @@ describe('a mail that the transport refuses', () => {
           const line = buffer.slice(0, end);
           buffer = buffer.slice(end + 2);
           const address = /^RCPT TO:<([^>]*)>/i.exec(line)?.[1];
-          socket.write(
-            address === undefined
-              ? '250 OK\r\n'
-              : `550 5.1.1 <${address}>: Recipient address rejected at relay mx7.internal\r\n`,
-          );
+          if (address === undefined) {
+            socket.write('250 OK\r\n');
+          } else {
+            received.push(address);
+            socket.write(
+              `550 5.1.1 <${address}>: Recipient address rejected at relay mx7.internal, ` +
+                `mailbox ${address.split('@')[0] ?? ''} unknown\r\n`,
+            );
+          }
         }
       });
     });
@@ -991,6 +1054,12 @@ describe('a mail that the transport refuses', () => {
       mustChangePassword: false,
       log: silentLog,
     });
+    const signedIn = await app.app.inject({
+      method: 'POST',
+      url: '/api/session',
+      payload: { email: ADMIN_EMAIL, password: PASSWORD, bearer: true },
+    });
+    headers = { authorization: `Bearer ${signedIn.json<{ token: string }>().token}` };
   }, 60_000);
 
   afterAll(async () => {
@@ -999,73 +1068,102 @@ describe('a mail that the transport refuses', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /** No line of the log holds the address, however it is written. */
-  function expectNoAddress(of: readonly LogLine[], address: string): void {
-    const [mailbox] = address.toLowerCase().split('@');
-    expect(of.filter((line) => line.raw.toLowerCase().includes(mailbox ?? address))).toEqual([]);
+  /** No line of the log holds a part of an address, however the line writes it. */
+  function expectNone(of: readonly LogLine[], parts: readonly string[]): void {
+    for (const part of parts) {
+      expect(part).not.toBe('');
+      expect(of.filter((line) => line.raw.toLowerCase().includes(part.toLowerCase()))).toEqual([]);
+    }
   }
 
-  it('logs the refusal of a code to verify an address without the address (session.ts)', async () => {
-    const signedIn = await app.app.inject({
-      method: 'POST',
-      url: '/api/session',
-      payload: { email: ADMIN_EMAIL, password: PASSWORD, bearer: true },
-    });
-    const created = await app.app.inject({
-      method: 'POST',
-      url: '/api/users',
-      headers: { authorization: `Bearer ${signedIn.json<{ token: string }>().token}` },
-      payload: {
-        email: MILA,
-        displayName: 'A user',
-        level: 'user',
-        password: PASSWORD,
-        mustChangePassword: false,
-      },
-    });
-    expect(created.statusCode, created.body).toBe(201);
-    const userId = created.json<{ user: { id: string } }>().user.id;
-    const from = lines.length;
+  // The address as it is stored, and the forms in which the transport sends another one than the
+  // stored: a domain outside ASCII goes out in its ASCII form, a quoted local part without its
+  // quotes (review round 2 of #308).
+  it.each([
+    ['as it is stored', MILA, 'mila.typed@example.org', ['mila.typed']],
+    [
+      'with a domain outside ASCII',
+      'Noor.Typed@bücher.example',
+      'noor.typed@xn--bcher-kva.example',
+      ['noor.typed', 'bücher', 'xn--bcher'],
+    ],
+    [
+      'with a quoted local part',
+      '"sam.quoted"@example.org',
+      'sam.quoted@example.org',
+      ['sam.quoted'],
+    ],
+  ])(
+    'logs the refusal of a code to verify an address without the address, %s (session.ts)',
+    async (_form, email, sent, parts) => {
+      const created = await app.app.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers,
+        payload: {
+          email,
+          displayName: 'A user',
+          level: 'user',
+          password: PASSWORD,
+          mustChangePassword: false,
+        },
+      });
+      expect(created.statusCode, created.body).toBe(201);
+      const userId = created.json<{ user: { id: string } }>().user.id;
+      const from = lines.length;
+      received.length = 0;
 
-    // The right password of an address that is not verified yet: a code is mailed, and refused.
-    const response = await app.app.inject({
-      method: 'POST',
-      url: '/api/session',
-      payload: { email: MILA, password: PASSWORD },
-    });
-    await vi.waitFor(() => {
-      expect(lines.slice(from).map((line) => line.msg)).toContain('request completed');
-    });
-    const of = lines.slice(from);
+      // The right password of an address that is not verified yet: a code is mailed, and refused.
+      const response = await app.app.inject({
+        method: 'POST',
+        url: '/api/session',
+        payload: { email, password: PASSWORD },
+      });
+      await vi.waitFor(() => {
+        expect(lines.slice(from).map((line) => line.msg)).toContain('request completed');
+      });
+      const of = lines.slice(from);
 
-    expect(response.statusCode, response.body).toBe(503);
-    expect(response.json()).toMatchObject({
-      code: 'MailUnavailable',
-      message: 'The code could not be mailed',
-    });
-    expect(response.body).not.toContain('550');
-    expect(response.body).not.toContain('mx7.internal');
-    const refused = of.filter((line) => line.msg === 'the code could not be mailed');
-    expect(refused).toHaveLength(1);
-    // What failed, in the server's words, for the administrator; the user by the ID.
-    expect(refused[0]).toMatchObject({
-      level: ERROR,
-      userId,
-      err: { type: 'MailTransportError', code: 'EENVELOPE', command: 'RCPT TO', responseCode: 550 },
-    });
-    expect(refused[0]?.err?.message).toContain('550 5.1.1 <<recipient>>');
-    expect(refused[0]?.err?.message).toContain('mx7.internal');
-    expect(Object.keys(refused[0]?.err ?? {}).sort()).toEqual([
-      'code',
-      'command',
-      'message',
-      'name',
-      'responseCode',
-      'stack',
-      'type',
-    ]);
-    expectNoAddress(of, MILA);
-  });
+      expect(response.statusCode, response.body).toBe(503);
+      expect(response.json()).toMatchObject({
+        code: 'MailUnavailable',
+        message: 'The code could not be mailed',
+      });
+      expect(response.body).not.toContain('550');
+      expect(response.body).not.toContain('mx7.internal');
+      // The server did get the address, in the form the transport sends.
+      expect(received.map((address) => address.toLowerCase())).toEqual([sent]);
+      const refused = of.filter((line) => line.msg === 'the code could not be mailed');
+      expect(refused).toHaveLength(1);
+      // Which step failed and the server's numeric answer, for the administrator; the user by the
+      // ID; nothing of the server's text.
+      expect(refused[0]).toMatchObject({
+        level: ERROR,
+        userId,
+        err: {
+          type: 'MailTransportError',
+          message:
+            'The mail server refused the sender or the recipient ' +
+            '(Error EENVELOPE, at RCPT TO, answer 550 5.1.1)',
+          code: 'EENVELOPE',
+          command: 'RCPT TO',
+          responseCode: 550,
+          enhancedStatus: '5.1.1',
+        },
+      });
+      expect(Object.keys(refused[0]?.err ?? {}).sort()).toEqual([
+        'code',
+        'command',
+        'enhancedStatus',
+        'message',
+        'name',
+        'responseCode',
+        'stack',
+        'type',
+      ]);
+      expectNone(of, [...parts, ...received, 'mx7.internal', 'rejected', 'unknown']);
+    },
+  );
 
   it('logs the refusal of a sign-in code without the address (session.ts)', async () => {
     const from = lines.length;
@@ -1087,7 +1185,7 @@ describe('a mail that the transport refuses', () => {
       level: ERROR,
       err: { type: 'MailTransportError', code: 'EENVELOPE', responseCode: 550 },
     });
-    expectNoAddress(of, ADMIN_EMAIL);
+    expectNone(of, ['admin@', 'mx7.internal']);
   });
 });
 
