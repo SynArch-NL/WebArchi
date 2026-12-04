@@ -77,6 +77,7 @@ import {
   type SubjectGraph,
   type SubjectPattern,
 } from '../healthydata/client.ts';
+import { Permits } from '../healthydata/permits.ts';
 import { summaryOf } from './catalog.ts';
 import { CLASS_BY_IRI, IMAGE_USER_CLASSES, OWNED_CLASSES } from './mapping.ts';
 import { markdownText } from './markdown-text.ts';
@@ -127,6 +128,8 @@ export type ModelReadErrorCode =
   | 'ObjectNotFound'
   /** A search without any criterion, or with an unknown concept type. */
   | 'InvalidSearch'
+  /** The image of a view: the view is beyond the bound of what is drawn (ADR-0011, #294). */
+  | 'ViewTooLarge'
   /** Stored triples that the mapping cannot read. */
   | 'StoredModelInvalid'
   /** HealthyData could not be read. */
@@ -288,39 +291,6 @@ const MAX_CONTENT_PROBES = 100;
  * search one page at a time, so one search over thousands of objects is a long chain of calls.
  */
 const CHUNK = 200;
-/** At most this many HealthyData calls of one read run at the same time. */
-const PARALLEL = 12;
-
-/** Permits for the HealthyData calls of one read: a call waits while all are taken. */
-class Permits {
-  #free: number;
-  readonly #waiting: (() => void)[] = [];
-
-  constructor(count: number) {
-    this.#free = count;
-  }
-
-  async run<T>(task: () => Promise<T>): Promise<T> {
-    if (this.#free > 0) {
-      this.#free--;
-    } else {
-      await new Promise<void>((resolve) => {
-        this.#waiting.push(resolve);
-      });
-    }
-    try {
-      return await task();
-    } finally {
-      const next = this.#waiting.shift();
-      if (next === undefined) {
-        this.#free++;
-      } else {
-        next();
-      }
-    }
-  }
-}
-
 /** The permits of the read that is running; every read gets its own (`guarded`). */
 const readPermits = new AsyncLocalStorage<Permits>();
 
@@ -533,7 +503,7 @@ function missingEnd(id: string): ModelReadError {
  */
 async function guarded<T>(run: () => Promise<T>): Promise<T> {
   try {
-    return await readPermits.run(new Permits(PARALLEL), run);
+    return await readPermits.run(new Permits(), run);
   } catch (error: unknown) {
     if (error instanceof HealthyDataError) {
       throw new ModelReadError('StorageUnavailable', error.message);

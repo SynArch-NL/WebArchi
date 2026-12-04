@@ -21,15 +21,30 @@ import { parseArchimateXml, type ParseOptions } from './parse.ts';
 /** The entry of the model in an archive. */
 export const ARCHIVE_MODEL_ENTRY = 'model.xml';
 
-/** The default limit on the unpacked size of the entries read from an archive. */
+/**
+ * The default limit on the unpacked size of the entries read from an archive, for a caller that
+ * reads its own files. A server that reads uploads passes its own limit (issue #294).
+ */
 export const DEFAULT_MAX_UNPACKED_BYTES = 512 * 1024 * 1024;
 
 export interface ReadOptions extends ParseOptions {
   /**
-   * The largest total size, in bytes, of the model and the images unpacked from an archive, as
-   * their entries declare it; a larger archive is rejected before it is unpacked.
+   * The largest total size, in bytes, of the model and the images unpacked from an archive
+   * ({@link unpackedSizeOf}); a larger archive is rejected before the entry that passes the limit
+   * is unpacked, so that never more than the limit is unpacked.
    */
   readonly maxUnpackedBytes?: number;
+}
+
+/**
+ * The bytes that an entry of a zip archive takes once it is unpacked, known before it is. A
+ * compressed entry is unpacked into as many bytes as it declares and no more, so its declaration
+ * bounds it. A stored entry is copied as it lies in the archive, whatever it declares, so the
+ * bytes it holds count too: an archive whose entries all name the same stored bytes while each
+ * declares none would otherwise unpack to any size.
+ */
+export function unpackedSizeOf(file: UnzipFileInfo): number {
+  return file.compression === 0 ? Math.max(file.size, file.originalSize) : file.originalSize;
 }
 
 export interface ArchimateFile {
@@ -71,11 +86,11 @@ function unpackArchive(
       file.name === ARCHIVE_MODEL_ENTRY ||
       (file.name.startsWith(IMAGES_FOLDER) && !file.name.endsWith('/'));
     if (keep) {
-      unpackedBytes += file.originalSize;
+      unpackedBytes += unpackedSizeOf(file);
       if (unpackedBytes > maxUnpackedBytes) {
         throw new ArchimateParseError([
           issue(
-            'ArchiveError',
+            'ArchiveTooLarge',
             `The archive is larger than ${maxUnpackedBytes} bytes when unpacked.`,
           ),
         ]);

@@ -96,10 +96,13 @@ function ownerGrant(modelIri: string, at: string): RdfTriple[] {
   const actor = currentActor(config.systemActor);
   return actor === config.systemActor ? [] : grants.ownerGrantTriples(modelIri, actor, at);
 }
+// What an uploaded archive may unpack to is what the file itself may be (ADR-0010, issue #294).
+const maxUnpackedBytes = config.importMaxBytes;
 const models = createModelImporter({
   store,
   baseIri: config.semanticBaseIri,
   newModelId: randomUUID,
+  maxUnpackedBytes,
   extraTriples: ownerGrant,
 });
 const catalog = createModelCatalog({
@@ -113,6 +116,7 @@ const editor = createModelEditor({
   client: healthyData,
   store,
   baseIri: config.semanticBaseIri,
+  maxUnpackedBytes,
   rules: async () => (await metamodel.get()).matrix,
   viewpoints: async () => (await metamodel.get()).viewpoints.map((viewpoint) => viewpoint.id),
   // A deleted model's grants go with it: the kept roles hold while it is deleted, and its
@@ -127,6 +131,7 @@ const templates = createTemplateService({
   catalog,
   baseIri: config.semanticBaseIri,
   newTemplateId: randomUUID,
+  maxUnpackedBytes,
   extraTriples: ownerGrant,
   relatedTripleIds: accessData.relatedTripleIds,
   whileDeleting: accessData.whileDeleting,

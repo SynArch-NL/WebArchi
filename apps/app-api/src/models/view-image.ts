@@ -6,6 +6,10 @@
 // into the document as data URLs at their natural size, read from their bytes; an image that the
 // model lacks, or whose size its bytes do not give, is left out, as the web draws none that it
 // cannot load. The route serves every client of the app-api; the web keeps its own export.
+//
+// The image has a bound (ADR-0011, issue #294): a view of more components, or one that shows more
+// images or more bytes of them, is refused (`ViewTooLarge`) instead of drawn, and the reads of
+// its images share one set of permits, so that they ask HealthyData a few at a time.
 
 import { imageFormat, imageSize } from '@webarchi/core';
 import {
@@ -19,8 +23,27 @@ import {
   type ViewInput,
 } from '@webarchi/notation';
 
+import { Permits } from '../healthydata/permits.ts';
 import { imageContentType } from './image-types.ts';
 import { ModelReadError, type ModelReader } from './reader.ts';
+
+/**
+ * The most diagram components, objects and connections, of a view that is drawn as an image: the
+ * number that a copy takes at once (`MAX_SNAPSHOT_COMPONENTS`). Measured: the drawing of 10,000
+ * notes takes 0.4 s and gives 4.7 MB of SVG, and it grows with the components (ADR-0011).
+ */
+export const MAX_IMAGE_COMPONENTS = 10_000;
+/** The most images that a view drawn as an image shows: one HealthyData call each. */
+export const MAX_IMAGE_IMAGES = 1000;
+/**
+ * The most bytes of those images together: they go into the document as base64, four bytes for
+ * every three, so the images of a document take at most 21.4 MiB of it.
+ */
+export const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
+
+function tooLarge(what: string): ModelReadError {
+  return new ModelReadError('ViewTooLarge', `The view ${what}; it is not drawn as an image`);
+}
 
 export interface ViewImage {
   /** The SVG document, with its XML declaration. */
@@ -31,11 +54,15 @@ export interface ViewImage {
   readonly height: number;
 }
 
-/** An image of the model as a data URL with its natural size, or nothing when it cannot be drawn. */
+/**
+ * An image of the model as a data URL with its natural size, or nothing when it cannot be drawn.
+ * `took` counts the bytes of every image read, and refuses the view beyond its bound.
+ */
 async function sceneImage(
   reader: ModelReader,
   modelId: string,
   path: string,
+  took: (bytes: number) => void,
 ): Promise<SceneImage | undefined> {
   let bytes: Uint8Array;
   try {
@@ -46,6 +73,7 @@ async function sceneImage(
     }
     throw error;
   }
+  took(bytes.length);
   const format = imageFormat(bytes);
   const size = imageSize(bytes, format);
   if (size === undefined) {
@@ -62,11 +90,44 @@ export async function viewSvg(
   viewId: string,
 ): Promise<ViewImage> {
   const [content, model] = await Promise.all([reader.view(modelId, viewId), reader.model(modelId)]);
+  // The view's read answers the version of every component, by its ID: as many as it has.
+  const components = Object.keys(content.versions).length;
+  if (components > MAX_IMAGE_COMPONENTS) {
+    throw tooLarge(
+      `has ${String(components)} objects and connections, more than ${String(MAX_IMAGE_COMPONENTS)}`,
+    );
+  }
   const concepts = sceneConceptsOf(content);
   const view = content.view as unknown as ViewInput;
+  const paths = viewImagePaths(view, concepts);
+  if (paths.length > MAX_IMAGE_IMAGES) {
+    throw tooLarge(`shows ${String(paths.length)} images, more than ${String(MAX_IMAGE_IMAGES)}`);
+  }
+  // Every image is a read of its own, with its own permits (`guarded` of the reader); these
+  // permits hold the reads together to as many calls at once as one read has. Once the view is
+  // refused, or a read failed, the reads that still wait are not started.
+  const permits = new Permits();
+  let imageBytes = 0;
+  let ended = false;
+  const took = (bytes: number) => {
+    imageBytes += bytes;
+    if (imageBytes > MAX_IMAGE_BYTES) {
+      throw tooLarge(`shows more than ${String(MAX_IMAGE_BYTES)} bytes of images`);
+    }
+  };
   const loaded = await Promise.all(
-    viewImagePaths(view, concepts).map(
-      async (path) => [path, await sceneImage(reader, modelId, path)] as const,
+    paths.map((path) =>
+      permits.run(async () => {
+        if (ended) {
+          return [path, undefined] as const;
+        }
+        try {
+          return [path, await sceneImage(reader, modelId, path, took)] as const;
+        } catch (error: unknown) {
+          ended = true;
+          throw error;
+        }
+      }),
     ),
   );
   const images = new Map<string, SceneImage>(

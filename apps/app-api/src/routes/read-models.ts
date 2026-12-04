@@ -73,17 +73,19 @@ export interface ReadModelRouteDependencies {
 const NOT_MODIFIED = { 304: ReadNotModified } as const;
 
 /** The HTTP status per reason of a read. */
-export const READ_ERROR_STATUS: Readonly<Record<ModelReadErrorCode, 400 | 404 | 500 | 503>> = {
-  ModelNotFound: 404,
-  FolderNotFound: 404,
-  ConceptNotFound: 404,
-  ViewNotFound: 404,
-  ImageNotFound: 404,
-  ObjectNotFound: 404,
-  InvalidSearch: 400,
-  StoredModelInvalid: 500,
-  StorageUnavailable: 503,
-};
+export const READ_ERROR_STATUS: Readonly<Record<ModelReadErrorCode, 400 | 404 | 422 | 500 | 503>> =
+  {
+    ModelNotFound: 404,
+    FolderNotFound: 404,
+    ConceptNotFound: 404,
+    ViewNotFound: 404,
+    ImageNotFound: 404,
+    ObjectNotFound: 404,
+    InvalidSearch: 400,
+    ViewTooLarge: 422,
+    StoredModelInvalid: 500,
+    StorageUnavailable: 503,
+  };
 
 const ERRORS = { 404: ErrorResponse, 500: ErrorResponse, 503: ErrorResponse } as const;
 const SEARCH_FIELDS = new Set(['name', 'documentation', 'properties']);
@@ -349,7 +351,9 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
           "shows as data URLs at their natural size, and the model's ARM settings and " +
           'appearance defaults applied. The app-api has no canvas: its text is measured ' +
           'approximately, so a label may break into lines differently from the browser. For a ' +
-          'download, as a file named after the view. The only format is SVG.',
+          'download, as a file named after the view. The only format is SVG. A view of more than ' +
+          '10,000 objects and connections, or one that shows more than 1,000 images or more than ' +
+          '16 MiB of them, is not drawn: 422 ViewTooLarge.',
         tags: ['views'],
         params: ViewParams,
         querystring: ViewImageQuery,
@@ -357,6 +361,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         response: {
           200: { content: { 'image/svg+xml': { schema: ViewImageResponse } } },
           400: ErrorResponse,
+          422: ErrorResponse,
           ...ERRORS,
         },
       },

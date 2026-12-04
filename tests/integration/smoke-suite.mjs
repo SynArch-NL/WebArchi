@@ -959,6 +959,50 @@ await step(
   },
 );
 
+await step(
+  'app-api refuses an archive that declares more than the import takes when unpacked, at once',
+  async () => {
+    // Archi's zipped test model, some kilobytes, whose model.xml declares 3 GiB in the archive's
+    // directory (issue #294): the app-api goes by the declaration, and refuses the archive before
+    // it unpacks or reads the entry. Its limit is the one on the file itself, 32 MiB by default.
+    const file = new Uint8Array(
+      readFileSync(
+        join(ARCHI_TESTS, 'com.archimatetool.editor.tests/testdata/models/model_zipped.archimate'),
+      ),
+    );
+    const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+    const entry = new TextEncoder().encode('model.xml');
+    let declared = false;
+    for (let at = 0; at + 46 + entry.length <= file.length; at++) {
+      // A header of the central directory (PK 1 2) for the entry of this name.
+      if (
+        view.getUint32(at, true) === 0x02014b50 &&
+        view.getUint16(at + 28, true) === entry.length &&
+        entry.every((byte, index) => file[at + 46 + index] === byte)
+      ) {
+        view.setUint32(at + 24, 3 * 1024 * 1024 * 1024, true);
+        declared = true;
+      }
+    }
+    assert(declared, 'the archive has no entry model.xml');
+    const started = Date.now();
+    const { response, json } = await importModel(file, 'Declared.archimate');
+    const took = Date.now() - started;
+    assert(response.status === 400, `import answered HTTP ${response.status}`);
+    assert(json.code === 'InvalidFile', `import answered ${json.code}`);
+    assert(
+      json.issues?.[0]?.code === 'ArchiveTooLarge' && json.message === json.issues[0].message,
+      `import reported ${JSON.stringify({ message: json.message, issue: json.issues?.[0] })}`,
+    );
+    assert(
+      json.message === 'The archive is larger than 33554432 bytes when unpacked.',
+      `import reported ${json.message}`,
+    );
+    assert(took < 5000, `the refusal took ${took} ms`);
+    return `${json.message} (${file.length} bytes, ${took} ms)`;
+  },
+);
+
 await step('app-api answers an unknown model with 404', async () => {
   const response = await fetch(`${APP_API_URL}/api/models/no-such-model/export`, {
     signal: AbortSignal.timeout(READ_BUDGET_MS),

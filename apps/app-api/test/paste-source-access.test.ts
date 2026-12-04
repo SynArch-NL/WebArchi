@@ -508,6 +508,7 @@ describe('a paste whose write collides with another', () => {
         tripleBudget: 200_000,
       }),
       baseIri: BASE_IRI,
+      maxUnpackedBytes: 32 * 1024 * 1024,
       rules: () => Promise.resolve(relationshipsMatrix),
       viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
     });

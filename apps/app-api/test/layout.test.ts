@@ -4,7 +4,13 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { LAYOUT_GRID, layeredLayout, type LayoutNode } from '../src/models/layout.ts';
+import {
+  LAYOUT_GRID,
+  LayoutTimeout,
+  layeredLayout,
+  type LayoutEdge,
+  type LayoutNode,
+} from '../src/models/layout.ts';
 
 const overlaps = (
   a: LayoutNode & { x: number; y: number },
@@ -88,5 +94,85 @@ describe('the layout of a generated view', () => {
       ),
       { numRuns: 60 },
     );
+  });
+
+  // ELK runs in a worker thread, within a budget of time (#294).
+  describe('within its budget', { timeout: 60_000 }, () => {
+    /**
+     * A graph that ELK takes seconds for: a chain of 200 objects with 200 more relationships that
+     * reach far along it, each crossing most of the layers (6 s and more measured).
+     */
+    function slowGraph(): { nodes: LayoutNode[]; edges: LayoutEdge[] } {
+      const count = 200;
+      const nodes = Array.from({ length: count }, (_, index) => ({
+        id: `n${String(index)}`,
+        width: 120,
+        height: 55,
+      }));
+      const edges = Array.from({ length: 2 * count }, (_, index) =>
+        index < count - 1
+          ? {
+              id: `e${String(index)}`,
+              source: `n${String(index)}`,
+              target: `n${String(index + 1)}`,
+            }
+          : {
+              id: `e${String(index)}`,
+              source: `n${String((index * 7) % (count / 4))}`,
+              target: `n${String(count - 1 - ((index * 11) % (count / 4)))}`,
+            },
+      );
+      return { nodes, edges };
+    }
+    const small = () =>
+      layeredLayout(
+        [
+          { id: 'a', width: 120, height: 55 },
+          { id: 'b', width: 120, height: 55 },
+        ],
+        [{ id: 'r', source: 'a', target: 'b' }],
+      );
+
+    it('stops a layout that takes longer, while the thread of the requests goes on', async () => {
+      await small();
+      const { nodes, edges } = slowGraph();
+      // The longest that this thread did not come round to a timer of 10 ms.
+      let last = performance.now();
+      let longest = 0;
+      const ticking = setInterval(() => {
+        const now = performance.now();
+        longest = Math.max(longest, now - last);
+        last = now;
+      }, 10);
+      const started = performance.now();
+      try {
+        await expect(layeredLayout(nodes, edges, 500)).rejects.toBeInstanceOf(LayoutTimeout);
+      } finally {
+        clearInterval(ticking);
+      }
+      const took = performance.now() - started;
+
+      // Refused at the budget, long before the layout would have ended.
+      expect(took).toBeGreaterThanOrEqual(499);
+      expect(took).toBeLessThan(3000);
+      // On this thread the layout would have held every timer for as long as it took.
+      expect(longest).toBeLessThan(1000);
+      // The next layout is made, by a new worker.
+      expect((await small()).size).toBe(2);
+    });
+
+    it('refuses a layout whose time passes while it waits for the one before it', async () => {
+      await small();
+      const { nodes, edges } = slowGraph();
+      const first = layeredLayout(nodes, edges, 1500);
+      // Asked for while the first runs, with less time than the first still takes.
+      const second = layeredLayout(nodes, edges, 300);
+      const third = small();
+
+      await expect(second).rejects.toBeInstanceOf(LayoutTimeout);
+      await expect(first).rejects.toBeInstanceOf(LayoutTimeout);
+      // The one behind them, with the budget of every layout, is made once the first is stopped.
+      expect((await third).size).toBe(2);
+    });
   });
 });

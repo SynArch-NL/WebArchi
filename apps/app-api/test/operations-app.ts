@@ -109,6 +109,8 @@ export async function operationsApp(
     };
     /** The origins of other shells (`WEBARCHI_APP_API_CORS_ORIGINS`); none by default. */
     readonly corsOrigins?: readonly string[];
+    /** The time that the layout of a generated view may take; the editor's budget by default. */
+    readonly layoutBudgetMs?: number;
     /**
      * The end users: the authentication of every request and the session routes, over the same
      * HealthyData; `nowSeconds` is the clock of the tokens.
@@ -152,6 +154,7 @@ export async function operationsApp(
     access: accessOption,
     events,
     corsOrigins,
+    layoutBudgetMs,
     ...memoryOptions
   } = options;
   const healthyData = memoryHealthyData(
@@ -344,6 +347,7 @@ export async function operationsApp(
       store,
       baseIri: BASE_IRI,
       newModelId: () => `created-${String(++created)}`,
+      maxUnpackedBytes: IMPORT_MAX_BYTES,
       ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
     }),
     catalog,
@@ -352,6 +356,8 @@ export async function operationsApp(
       client,
       store,
       baseIri: BASE_IRI,
+      maxUnpackedBytes: IMPORT_MAX_BYTES,
+      ...(layoutBudgetMs === undefined ? {} : { layoutBudgetMs }),
       rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
       viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
       changes: access?.changes ?? changes,
@@ -366,6 +372,7 @@ export async function operationsApp(
       catalog,
       baseIri: BASE_IRI,
       newTemplateId: () => `template-${String(++created)}`,
+      maxUnpackedBytes: IMPORT_MAX_BYTES,
       changes: access?.changes ?? changes,
       ...(now === undefined ? {} : { now }),
       ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),

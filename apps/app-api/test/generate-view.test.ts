@@ -221,4 +221,31 @@ describe('Generate View (GenerateViewCommand)', { timeout: 60_000 }, () => {
       'UnknownViewpoint',
     ]);
   });
+
+  it('refuses a view whose layout does not finish within its budget, and writes nothing (#294)', async () => {
+    // No layout finishes within no time: the budget stands for a graph that takes too long.
+    const { app, healthyData } = await operationsApp([['m1', archisurance]], { layoutBudgetMs: 0 });
+    const client = named('Client');
+    const stored = healthyData.stored().length;
+
+    for (const dryRun of [true, false]) {
+      const response = await operate(app, generate([client.id], { id: 'late' }), { dryRun });
+
+      expect(response.statusCode).toBe(503);
+      expect(response.json<OperationErrorResponse>()).toMatchObject({
+        code: 'LayoutTimeout',
+        message:
+          `The view would hold ${String(degree(client.id) + 1)} objects and ` +
+          `${String(degree(client.id))} connections, and its layout did not finish within 0 s; ` +
+          'generate the view for fewer elements',
+      });
+    }
+    expect(await exists(app, { kind: 'view', id: 'late' })).toBe(false);
+    expect(healthyData.stored()).toHaveLength(stored);
+
+    // The layout after one that was stopped is made as any other.
+    const { app: inTime } = await operationsApp([['m1', archisurance]]);
+    await apply(inTime, generate([client.id], { id: 'in-time' }));
+    expect(await exists(inTime, { kind: 'view', id: 'in-time' })).toBe(true);
+  });
 });

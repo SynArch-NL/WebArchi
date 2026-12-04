@@ -5856,6 +5856,7 @@
                                     "required": ["target", "expected"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -5906,6 +5907,7 @@
                                     "required": ["container", "object"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -5942,6 +5944,7 @@
                                     "required": ["kind", "id"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "type": "array"
                                 },
                                 "type": { "enum": ["restore"], "type": "string" }
@@ -6119,6 +6122,7 @@
                                     "required": ["target"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -6595,6 +6599,7 @@
                                     "required": ["key", "value"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "type": "array"
                                 },
                                 "target": {
@@ -6683,6 +6688,7 @@
                                     "required": ["target", "expected", "folder"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -6733,6 +6739,7 @@
                                     "required": ["container", "object"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -6786,6 +6793,7 @@
                                     "required": ["target", "expected", "bounds"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -6858,6 +6866,7 @@
                                     "required": ["target", "expected", "container", "bounds"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -6899,6 +6908,7 @@
                                     "required": ["target", "expected", "position"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -6952,6 +6962,7 @@
                                     "required": ["target", "expected", "bendpoints"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -7061,6 +7072,7 @@
                                     "required": ["target", "expected"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -7142,6 +7154,7 @@
                                     "required": ["target", "expected", "ends", "bendpoints"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "type": "array"
                                 },
                                 "relationships": {
@@ -7189,6 +7202,7 @@
                                     "required": ["target", "expected", "ends"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "type": "array"
                                 },
                                 "type": { "enum": ["setConnectionEnds"], "type": "string" }
@@ -7779,7 +7793,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                              "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The layout has 5 s from the moment it is asked for, and runs one at a time: a view whose layout does not finish in that time is not generated, 503 LayoutTimeout. The inverse deletes the view.",
                               "properties": {
                                 "allConnections": {
                                   "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
@@ -8071,6 +8085,7 @@
                                           "required": ["key", "value"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "target": {
@@ -8177,6 +8192,7 @@
                                         "required": ["path", "data"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     },
                                     "remove": {
@@ -8185,6 +8201,7 @@
                                         "minLength": 1,
                                         "type": "string"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     }
                                   },
@@ -8389,6 +8406,7 @@
                                           "required": ["target", "expected"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -8439,6 +8457,7 @@
                                           "required": ["container", "object"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -8475,6 +8494,7 @@
                                           "required": ["kind", "id"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "type": { "enum": ["restore"], "type": "string" }
@@ -8652,6 +8672,7 @@
                                           "required": ["target"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -9128,6 +9149,7 @@
                                           "required": ["key", "value"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "target": {
@@ -9216,6 +9238,7 @@
                                           "required": ["target", "expected", "folder"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -9266,6 +9289,7 @@
                                           "required": ["container", "object"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -9319,6 +9343,7 @@
                                           "required": ["target", "expected", "bounds"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -9391,6 +9416,7 @@
                                           "required": ["target", "expected", "container", "bounds"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -9432,6 +9458,7 @@
                                           "required": ["target", "expected", "position"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -9485,6 +9512,7 @@
                                           "required": ["target", "expected", "bendpoints"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -9599,6 +9627,7 @@
                                           "required": ["target", "expected"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -9680,6 +9709,7 @@
                                           "required": ["target", "expected", "ends", "bendpoints"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "relationships": {
@@ -9727,6 +9757,7 @@
                                           "required": ["target", "expected", "ends"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "type": { "enum": ["setConnectionEnds"], "type": "string" }
@@ -10328,7 +10359,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                                    "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The layout has 5 s from the moment it is asked for, and runs one at a time: a view whose layout does not finish in that time is not generated, 503 LayoutTimeout. The inverse deletes the view.",
                                     "properties": {
                                       "allConnections": {
                                         "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
@@ -10620,6 +10651,7 @@
                                                 "required": ["key", "value"],
                                                 "type": "object"
                                               },
+                                              "maxItems": 100000,
                                               "type": "array"
                                             },
                                             "target": {
@@ -10726,6 +10758,7 @@
                                               "required": ["path", "data"],
                                               "type": "object"
                                             },
+                                            "maxItems": 100000,
                                             "type": "array"
                                           },
                                           "remove": {
@@ -10734,6 +10767,7 @@
                                               "minLength": 1,
                                               "type": "string"
                                             },
+                                            "maxItems": 100000,
                                             "type": "array"
                                           }
                                         },
@@ -12051,6 +12085,7 @@
                                   "required": ["target", "expected"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -12101,6 +12136,7 @@
                                   "required": ["container", "object"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -12137,6 +12173,7 @@
                                   "required": ["kind", "id"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "type": "array"
                               },
                               "type": { "enum": ["restore"], "type": "string" }
@@ -12314,6 +12351,7 @@
                                   "required": ["target"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -12790,6 +12828,7 @@
                                   "required": ["key", "value"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "type": "array"
                               },
                               "target": {
@@ -12878,6 +12917,7 @@
                                   "required": ["target", "expected", "folder"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -12928,6 +12968,7 @@
                                   "required": ["container", "object"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -12981,6 +13022,7 @@
                                   "required": ["target", "expected", "bounds"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -13053,6 +13095,7 @@
                                   "required": ["target", "expected", "container", "bounds"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -13094,6 +13137,7 @@
                                   "required": ["target", "expected", "position"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -13147,6 +13191,7 @@
                                   "required": ["target", "expected", "bendpoints"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -13256,6 +13301,7 @@
                                   "required": ["target", "expected"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -13337,6 +13383,7 @@
                                   "required": ["target", "expected", "ends", "bendpoints"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "type": "array"
                               },
                               "relationships": {
@@ -13384,6 +13431,7 @@
                                   "required": ["target", "expected", "ends"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "type": "array"
                               },
                               "type": { "enum": ["setConnectionEnds"], "type": "string" }
@@ -13974,7 +14022,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                            "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The layout has 5 s from the moment it is asked for, and runs one at a time: a view whose layout does not finish in that time is not generated, 503 LayoutTimeout. The inverse deletes the view.",
                             "properties": {
                               "allConnections": {
                                 "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
@@ -14260,6 +14308,7 @@
                                         "required": ["key", "value"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     },
                                     "target": {
@@ -14366,6 +14415,7 @@
                                       "required": ["path", "data"],
                                       "type": "object"
                                     },
+                                    "maxItems": 100000,
                                     "type": "array"
                                   },
                                   "remove": {
@@ -14374,6 +14424,7 @@
                                       "minLength": 1,
                                       "type": "string"
                                     },
+                                    "maxItems": 100000,
                                     "type": "array"
                                   }
                                 },
@@ -14578,6 +14629,7 @@
                                         "required": ["target", "expected"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -14628,6 +14680,7 @@
                                         "required": ["container", "object"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -14664,6 +14717,7 @@
                                         "required": ["kind", "id"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     },
                                     "type": { "enum": ["restore"], "type": "string" }
@@ -14841,6 +14895,7 @@
                                         "required": ["target"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15317,6 +15372,7 @@
                                         "required": ["key", "value"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     },
                                     "target": {
@@ -15405,6 +15461,7 @@
                                         "required": ["target", "expected", "folder"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15455,6 +15512,7 @@
                                         "required": ["container", "object"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15508,6 +15566,7 @@
                                         "required": ["target", "expected", "bounds"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15580,6 +15639,7 @@
                                         "required": ["target", "expected", "container", "bounds"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15621,6 +15681,7 @@
                                         "required": ["target", "expected", "position"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15674,6 +15735,7 @@
                                         "required": ["target", "expected", "bendpoints"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15788,6 +15850,7 @@
                                         "required": ["target", "expected"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15869,6 +15932,7 @@
                                         "required": ["target", "expected", "ends", "bendpoints"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     },
                                     "relationships": {
@@ -15916,6 +15980,7 @@
                                         "required": ["target", "expected", "ends"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     },
                                     "type": { "enum": ["setConnectionEnds"], "type": "string" }
@@ -16506,7 +16571,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                                  "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The layout has 5 s from the moment it is asked for, and runs one at a time: a view whose layout does not finish in that time is not generated, 503 LayoutTimeout. The inverse deletes the view.",
                                   "properties": {
                                     "allConnections": {
                                       "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
@@ -16798,6 +16863,7 @@
                                               "required": ["key", "value"],
                                               "type": "object"
                                             },
+                                            "maxItems": 100000,
                                             "type": "array"
                                           },
                                           "target": {
@@ -16904,6 +16970,7 @@
                                             "required": ["path", "data"],
                                             "type": "object"
                                           },
+                                          "maxItems": 100000,
                                           "type": "array"
                                         },
                                         "remove": {
@@ -16912,6 +16979,7 @@
                                             "minLength": 1,
                                             "type": "string"
                                           },
+                                          "maxItems": 100000,
                                           "type": "array"
                                         }
                                       },
@@ -17245,6 +17313,7 @@
                                     "required": ["target", "expected"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -17295,6 +17364,7 @@
                                     "required": ["container", "object"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -17331,6 +17401,7 @@
                                     "required": ["kind", "id"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "type": "array"
                                 },
                                 "type": { "enum": ["restore"], "type": "string" }
@@ -17508,6 +17579,7 @@
                                     "required": ["target"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -17984,6 +18056,7 @@
                                     "required": ["key", "value"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "type": "array"
                                 },
                                 "target": {
@@ -18072,6 +18145,7 @@
                                     "required": ["target", "expected", "folder"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -18122,6 +18196,7 @@
                                     "required": ["container", "object"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -18175,6 +18250,7 @@
                                     "required": ["target", "expected", "bounds"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -18247,6 +18323,7 @@
                                     "required": ["target", "expected", "container", "bounds"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -18288,6 +18365,7 @@
                                     "required": ["target", "expected", "position"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -18341,6 +18419,7 @@
                                     "required": ["target", "expected", "bendpoints"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -18450,6 +18529,7 @@
                                     "required": ["target", "expected"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -18531,6 +18611,7 @@
                                     "required": ["target", "expected", "ends", "bendpoints"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "type": "array"
                                 },
                                 "relationships": {
@@ -18578,6 +18659,7 @@
                                     "required": ["target", "expected", "ends"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "type": "array"
                                 },
                                 "type": { "enum": ["setConnectionEnds"], "type": "string" }
@@ -19168,7 +19250,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                              "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The layout has 5 s from the moment it is asked for, and runs one at a time: a view whose layout does not finish in that time is not generated, 503 LayoutTimeout. The inverse deletes the view.",
                               "properties": {
                                 "allConnections": {
                                   "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
@@ -19460,6 +19542,7 @@
                                           "required": ["key", "value"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "target": {
@@ -19566,6 +19649,7 @@
                                         "required": ["path", "data"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     },
                                     "remove": {
@@ -19574,6 +19658,7 @@
                                         "minLength": 1,
                                         "type": "string"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     }
                                   },
@@ -19778,6 +19863,7 @@
                                           "required": ["target", "expected"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -19828,6 +19914,7 @@
                                           "required": ["container", "object"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -19864,6 +19951,7 @@
                                           "required": ["kind", "id"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "type": { "enum": ["restore"], "type": "string" }
@@ -20041,6 +20129,7 @@
                                           "required": ["target"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20517,6 +20606,7 @@
                                           "required": ["key", "value"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "target": {
@@ -20605,6 +20695,7 @@
                                           "required": ["target", "expected", "folder"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20655,6 +20746,7 @@
                                           "required": ["container", "object"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20708,6 +20800,7 @@
                                           "required": ["target", "expected", "bounds"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20780,6 +20873,7 @@
                                           "required": ["target", "expected", "container", "bounds"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20821,6 +20915,7 @@
                                           "required": ["target", "expected", "position"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20874,6 +20969,7 @@
                                           "required": ["target", "expected", "bendpoints"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20988,6 +21084,7 @@
                                           "required": ["target", "expected"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -21069,6 +21166,7 @@
                                           "required": ["target", "expected", "ends", "bendpoints"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "relationships": {
@@ -21116,6 +21214,7 @@
                                           "required": ["target", "expected", "ends"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "type": { "enum": ["setConnectionEnds"], "type": "string" }
@@ -21717,7 +21816,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                                    "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The layout has 5 s from the moment it is asked for, and runs one at a time: a view whose layout does not finish in that time is not generated, 503 LayoutTimeout. The inverse deletes the view.",
                                     "properties": {
                                       "allConnections": {
                                         "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
@@ -22009,6 +22108,7 @@
                                                 "required": ["key", "value"],
                                                 "type": "object"
                                               },
+                                              "maxItems": 100000,
                                               "type": "array"
                                             },
                                             "target": {
@@ -22115,6 +22215,7 @@
                                               "required": ["path", "data"],
                                               "type": "object"
                                             },
+                                            "maxItems": 100000,
                                             "type": "array"
                                           },
                                           "remove": {
@@ -22123,6 +22224,7 @@
                                               "minLength": 1,
                                               "type": "string"
                                             },
+                                            "maxItems": 100000,
                                             "type": "array"
                                           }
                                         },
@@ -25694,7 +25796,7 @@
     },
     "/api/models/{modelId}/views/{viewId}/image": {
       "get": {
-        "description": "The view drawn as Archi's \"Export View As Image…\" draws it, as a standalone SVG document: the whole view with a margin, without a background, with the images it shows as data URLs at their natural size, and the model's ARM settings and appearance defaults applied. The app-api has no canvas: its text is measured approximately, so a label may break into lines differently from the browser. For a download, as a file named after the view. The only format is SVG.",
+        "description": "The view drawn as Archi's \"Export View As Image…\" draws it, as a standalone SVG document: the whole view with a margin, without a background, with the images it shows as data URLs at their natural size, and the model's ARM settings and appearance defaults applied. The app-api has no canvas: its text is measured approximately, so a label may break into lines differently from the browser. For a download, as a file named after the view. The only format is SVG. A view of more than 10,000 objects and connections, or one that shows more than 1,000 images or more than 16 MiB of them, is not drawn: 422 ViewTooLarge.",
         "parameters": [
           {
             "description": "The format of the image: SVG, the only one the app-api draws. A PNG needs a rasterizer with fonts, which the app-api does not have; the web app draws its PNG export in the browser.",
@@ -25758,6 +25860,33 @@
             "description": "Default Response"
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {

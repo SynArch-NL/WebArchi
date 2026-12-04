@@ -20,7 +20,7 @@
 
 import { unzipSync, zipSync, type UnzipFileInfo, type Zippable } from 'fflate';
 
-import { ARCHIVE_MODEL_ENTRY, isZip } from '@webarchi/archimate-io';
+import { ARCHIVE_MODEL_ENTRY, isZip, unpackedSizeOf } from '@webarchi/archimate-io';
 import { withNewIds, type ArchimateModel } from '@webarchi/core';
 
 import { XmlReadError, attributeOf, childOf, readXml } from '../xml/read.ts';
@@ -178,7 +178,12 @@ export function readManifest(text: string): TemplateManifest {
 }
 
 export interface ReadTemplateOptions {
-  /** The largest total size in bytes of the entries read, as the archive declares them. */
+  /**
+   * The largest total size in bytes of the entries read (`unpackedSizeOf` of
+   * `@webarchi/archimate-io`); a larger template is refused before the entry that passes the
+   * limit is unpacked. The model of a template may be an archive itself, which its own reader
+   * bounds.
+   */
   readonly maxUnpackedBytes?: number;
 }
 
@@ -198,7 +203,7 @@ export function readTemplate(
       file.name === TEMPLATE_MODEL_ENTRY ||
       thumbnailNumberOf(file.name) !== undefined;
     if (keep) {
-      unpacked += file.originalSize;
+      unpacked += unpackedSizeOf(file);
       if (unpacked > limit) {
         throw new TemplateReadError(
           'TemplateTooLarge',

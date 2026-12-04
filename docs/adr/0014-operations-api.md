@@ -108,6 +108,8 @@ For conflicts, which the user decided:
 | Status | When | Codes |
 | --- | --- | --- |
 | 400 | an operation breaks a rule that the app-api checks | a reason code per rule, such as `InvalidRelationship`, `WrongFolder`, or `IntoOwnSubtree` |
+| 400 | the request does not fit the contract, an array beyond its `maxItems` among it | `InvalidRequest` |
+| 400 | the objects of an operation nest deeper than a model file may (below, issue #294) | `InvalidObject` |
 | 400 | the shapes refuse the result, with HealthyData's violations: a defect, or a change through another client | `ValidationFailed` |
 | 404 | the model or an object does not exist | `ModelNotFound`, `ObjectNotFound` |
 | 409 | a changed version | `ConflictingChange` |
@@ -115,8 +117,31 @@ For conflicts, which the user decided:
 | 400 | importModel: the file is no model, or Archi's importer or model checker refuses the result | `InvalidFile`, `ImportConflict`, `ModelCheckFailed` |
 | 503 | HealthyData refused the write: no or a refused client credential (401), or a missing scope (403) ([ADR-0015](0015-access-to-healthydata.md)) | `WritesDisabled` |
 | 503 | the validation did not finish in time | `ValidationTimeout` |
+| 503 | generateView: the layout of the view did not finish within its budget (below, issue #294) | `LayoutTimeout` |
 | 503 | HealthyData failed otherwise | `StorageUnavailable` |
 | 507 | the dataset is full | `DatasetFull` |
+
+**The limits of an operation** (issue #294, 2026-12-04). Until then ten arrays of the contract took any number of items, the editor read the objects of an operation all at once, the objects that an operation carries nested as deep as the body allowed, and Generate View laid its view out on the thread that serves every request.
+
+- **Every array of a request has a `maxItems`.** A unit test over the contracts of all routes fails for one without (`apps/app-api/test/request-limits.test.ts`). An array whose size follows a selection or the model takes at most 100,000 items (`MAX_OPERATION_ITEMS`): the objects that an operation names, the objects that an inverse puts back, the properties of an object. The number is more than a model holds of anything within the capacity budget ([ADR-0010](0010-models-per-dataset.md)), because an inverse carries what the model held, not what the client selected: the restore of a deleted folder holds every relationship and diagram component that the delete took along, and an edit whose inverse did not fit the contract would be refused (above). A smaller number for the arrays of a selection, such as the 10,000 components of a copy, would therefore refuse edits of a large model. The smaller limits that were there stay: 1,000 operations in a compound, 1,000 bendpoints of a connection, 10,000 components of a snapshot.
+- **The reads of one edit share 12 permits** (`CALLS_AT_ONCE`, as the calls of one read do, [ADR-0011](0011-read-models-over-healthydata.md)). An operation over many objects reads each of them and starts those reads together; the permits hold them to 12 HealthyData calls at a time, where a delete of the 65 components of a view had 66 calls open at once. A read that still waits when its edit has answered, as after the refusal of one object among thousands, is not started.
+- **What an operation over many objects costs**, measured through the route over HealthyData in memory on the development machine: a move that names 100,000 objects that the model lacks is refused after 2 s, in which the app-api prepares their reads (20 µs per object) and makes 24 calls; one that names 10,000 after 0.2 s; one above the limit after 0.1 s, by the contract. An operation over objects that exist reads each of them, in a few calls per object, 12 at a time. Reading the objects of an operation in sets, one search per chunk as the read models do, would take that cost away; it is not part of this decision.
+- **The objects of an operation nest at most 256 levels deep**, the limit of a model file (`MAX_XML_DEPTH`, [ADR-0007](0007-rdf-mapping-of-models.md)), below the few objects of the operation itself (a compound, the operation, a restored object or a snapshot). A restore or a paste whose objects nested some thousands deep, a few hundred kilobytes of JSON, overflowed the stack of the walks over the model and answered 500; it now answers `400` `InvalidObject` before anything is read. The limit is on one operation: the nesting that many operations build up in a stored model is not checked.
+- **Generate View lays out in a worker thread, within 5 s** (`LAYOUT_BUDGET_MS`). ELK's layered layout blocks its thread for as long as it takes, and its cost follows the shape of the graph more than its size, so no number of objects bounds it. Measured with the real layout (`layeredLayout`) on generated graphs of objects of 120 by 55, on the development machine:
+
+  | Graph | Objects | Relationships | Time |
+  | --- | --- | --- | --- |
+  | one object with all others around it | 1,000 | 999 | 0.5 s |
+  | relationships between objects at random | 500 | 1,000 | 0.8 s |
+  | the same | 1,000 | 1,000 | 0.5 s |
+  | the same | 1,000 | 2,000 | 4.7 s |
+  | the same | 500 | 2,000 | 5.3 to 6.0 s |
+  | two halves, every relationship from one to the other | 1,000 | 1,000 | 2.4 s |
+  | a chain, with as many relationships again that reach far along it | 100 | 300 | 2.2 s |
+  | the same | 200 | 400 | 5.5 s |
+  | the same | 500 | 1,000 | 39 s |
+
+  A bound on the size that keeps the last shape within a second would refuse most views that lay out in well under one; a bound that allows those lets the last shape run for most of a minute. So the bound is time. The layout runs in a worker thread (`layout-worker.ts`), started at the first layout (0.2 s) and kept; the thread of the requests goes on meanwhile (the longest gap of its timers during a stopped layout: 13 ms). One layout runs at a time, so that layouts take one processor at most. A layout has 5 s from the moment it is asked for, the wait for the one before it included; one that takes longer is stopped with its worker, the next layout starts a new worker, and the operation answers `503` `LayoutTimeout`, as a validation that did not finish in time, with the number of objects and connections that the view would hold. Nothing is written. A dry run, a commit, and each repetition after a collision lay out again, each within the budget. Five seconds are enough for a thousand objects with two thousand relationships at random, as measured.
 
 **The mutation token** (superseded): the app-api read `HEALTHYDATA_MUTATION_TOKEN` from its server configuration, and without it operations answered 503 `WritesDisabled`. Since HealthyData's phase 1 (W4 of the HealthyData authentication plan, 2026-10-21) the stacks no longer set it, and since HealthyData removed the token (its pull request #35) the app-api no longer reads it: its client credential authorises edits, and HealthyData's `401` or `403` on a write answers `WritesDisabled` ([ADR-0015](0015-access-to-healthydata.md)).
 

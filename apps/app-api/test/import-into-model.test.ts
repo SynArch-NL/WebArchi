@@ -8,10 +8,18 @@ import { readFileSync } from 'node:fs';
 import { MAX_XML_DEPTH, loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
 import { ARCHI_MODEL_VERSION, compareModels, type ArchimateModel } from '@webarchi/core';
 import { nestedFoldersModel } from '@webarchi/core/testing';
+import { strToU8, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { Operation } from '../src/models/operations-contract.ts';
-import { expectExactResult, operate, operationsApp, type OperationsApp } from './operations-app.ts';
+import { withDeclaredSize } from './forged-archive.ts';
+import {
+  IMPORT_MAX_BYTES,
+  expectExactResult,
+  operate,
+  operationsApp,
+  type OperationsApp,
+} from './operations-app.ts';
 
 const ARCHI_TESTS = new URL('../../../archi-master/tests/', import.meta.url);
 const ARCHISURANCE = new URL(
@@ -213,6 +221,37 @@ describe('POST /api/models/:modelId/import', { timeout: 60_000 }, () => {
       message: 'The file nests its elements deeper than 256 levels.',
       issues: [{ code: 'NestingTooDeep' }],
     });
+
+    // An archive that declares more than the limit when unpacked, refused before it is read
+    // (#294): through the route, and as the operation with the file in base64.
+    const forged = withDeclaredSize(
+      zipSync({ 'model.xml': strToU8('not XML') }),
+      'model.xml',
+      3 * 1024 * 1024 * 1024,
+    );
+    const tooLarge = {
+      code: 'InvalidFile',
+      message: `The archive is larger than ${String(IMPORT_MAX_BYTES)} bytes when unpacked.`,
+      issues: [{ code: 'ArchiveTooLarge' }],
+    };
+    const archive = await importInto('m3', forged);
+    expect(archive.statusCode).toBe(400);
+    expect(archive.json()).toMatchObject(tooLarge);
+    const operation = await app().inject({
+      method: 'POST',
+      url: '/api/models/m3/operations',
+      payload: {
+        operation: {
+          type: 'importModel',
+          file: Buffer.from(forged).toString('base64'),
+          update: false,
+          updateAll: false,
+        },
+        dryRun: true,
+      },
+    });
+    expect(operation.statusCode, operation.body).toBe(400);
+    expect(operation.json()).toMatchObject(tooLarge);
 
     const text = await importInto('m3', new TextEncoder().encode('x'), '', 'text/plain');
     expect(text.statusCode).toBe(415);

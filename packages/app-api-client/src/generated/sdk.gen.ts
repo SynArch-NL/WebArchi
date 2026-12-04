@@ -797,7 +797,7 @@ export const getApiModelsByModelIdViewsByViewId = <ThrowOnError extends boolean 
 /**
  * A view as an image
  *
- * The view drawn as Archi's "Export View As Image…" draws it, as a standalone SVG document: the whole view with a margin, without a background, with the images it shows as data URLs at their natural size, and the model's ARM settings and appearance defaults applied. The app-api has no canvas: its text is measured approximately, so a label may break into lines differently from the browser. For a download, as a file named after the view. The only format is SVG.
+ * The view drawn as Archi's "Export View As Image…" draws it, as a standalone SVG document: the whole view with a margin, without a background, with the images it shows as data URLs at their natural size, and the model's ARM settings and appearance defaults applied. The app-api has no canvas: its text is measured approximately, so a label may break into lines differently from the browser. For a download, as a file named after the view. The only format is SVG. A view of more than 10,000 objects and connections, or one that shows more than 1,000 images or more than 16 MiB of them, is not drawn: 422 ViewTooLarge.
  */
 export const getApiModelsByModelIdViewsByViewIdImage = <ThrowOnError extends boolean = false>(
   options: Options<GetApiModelsByModelIdViewsByViewIdImageData, ThrowOnError>,

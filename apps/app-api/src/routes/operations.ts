@@ -68,8 +68,8 @@ export interface OperationRouteDependencies {
 /**
  * The HTTP status per reason (development agreements §7, ADR-0014): 400 for an operation that
  * breaks a rule, 404 for a missing model or object, 409 for a changed version, 413 and 507 for a
- * change that does not fit, 503 when HealthyData cannot do it, and 500 when it refuses what the
- * app-api sent.
+ * change that does not fit, 503 when HealthyData cannot do it or the layout of a generated view
+ * did not finish in time, and 500 when HealthyData refuses what the app-api sent.
  */
 export const OPERATION_ERROR_STATUS: Readonly<
   Record<OperationErrorCode, 400 | 404 | 409 | 413 | 500 | 503 | 507>
@@ -88,6 +88,7 @@ export const OPERATION_ERROR_STATUS: Readonly<
   InvalidConnection: 400,
   NotApplicable: 400,
   UnknownViewpoint: 400,
+  LayoutTimeout: 503,
   InvalidFormat: 400,
   UnsupportedImage: 400,
   ImageInUse: 400,

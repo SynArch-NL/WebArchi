@@ -53,6 +53,7 @@ export const REFUSAL_CODES: ReadonlySet<string> = new Set([
   'InvalidConnection',
   'NotApplicable',
   'UnknownViewpoint',
+  'LayoutTimeout',
   'InvalidFormat',
   'UnsupportedImage',
   'ImageInUse',
