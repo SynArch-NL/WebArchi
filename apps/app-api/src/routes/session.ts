@@ -45,7 +45,7 @@ import { issueToken, type SessionKeys } from '../access/session-token.ts';
 import type { AccessStore, Credential, User } from '../access/store.ts';
 import type { AppInstance } from '../app-instance.ts';
 import type { Mailer } from '../mail/mailer.ts';
-import { errorBody } from '../errors.ts';
+import { errorBody, sendFailure } from '../errors.ts';
 
 const Bearer = Type.Optional(
   Type.Boolean({
@@ -369,11 +369,11 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       if (user === undefined || !verified) {
         if (user === undefined && !(await deps.store.hasUsers())) {
           deps.limiter.release(email, address);
-          return reply
-            .code(503)
-            .send(
-              errorBody(request, 503, 'No user is stored; the first admin is missing', 'NoUsers'),
-            );
+          return sendFailure(request, reply, {
+            statusCode: 503,
+            code: 'NoUsers',
+            message: 'No user is stored; the first admin is missing',
+          });
         }
         deps.limiter.failed(email, address, at);
         return reply
@@ -391,16 +391,11 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       if (user.emailVerifiedAt === undefined) {
         // The right password, an address not shown to reach the user yet (ADR-0017, 9.4).
         if (!deps.mailer.available) {
-          return reply
-            .code(503)
-            .send(
-              errorBody(
-                request,
-                503,
-                'The address must be verified first, and this installation sends no mail',
-                'MailUnavailable',
-              ),
-            );
+          return sendFailure(request, reply, {
+            statusCode: 503,
+            code: 'MailUnavailable',
+            message: 'The address must be verified first, and this installation sends no mail',
+          });
         }
         // The mail takes the per-address limits of a code request, in a count of its own (#297),
         // so that sign-ins with the right password neither mail without bound nor void the code
@@ -425,9 +420,11 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           await sendCode(user as User & { readonly email: string });
         } catch (error: unknown) {
           request.log.error({ err: error, userId: user.id }, 'the code could not be mailed');
-          return reply
-            .code(503)
-            .send(errorBody(request, 503, 'The code could not be mailed', 'MailUnavailable'));
+          return sendFailure(request, reply, {
+            statusCode: 503,
+            code: 'MailUnavailable',
+            message: 'The code could not be mailed',
+          });
         }
         request.log.info({ userId: user.id }, 'a code was mailed to verify the address');
         return reply
@@ -500,9 +497,11 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       }
       const at = now();
       if (!deps.mailer.available) {
-        return reply
-          .code(503)
-          .send(errorBody(request, 503, 'This installation sends no mail', 'MailUnavailable'));
+        return sendFailure(request, reply, {
+          statusCode: 503,
+          code: 'MailUnavailable',
+          message: 'This installation sends no mail',
+        });
       }
       const retryAfter = takeCodeRequest(deps.codeRequests, email, request.ip, at);
       if (retryAfter > 0) {

@@ -9,7 +9,7 @@
   - [ADR-0009](0009-current-state-with-provenance.md) (the current state with its last change);
   - [ADR-0010](0010-models-per-dataset.md) (models per dataset);
   - [ADR-0011](0011-read-models-over-healthydata.md) (the read models).
-- Extended by: [ADR-0015](0015-access-to-healthydata.md), which maps a refused client credential or scope on a write to `WritesDisabled` as well (2026-10-20)
+- Extended by: [ADR-0015](0015-access-to-healthydata.md), which maps a refused client credential or scope on a write to `WritesDisabled` as well (2026-10-20), and which keeps HealthyData's own text of a failure out of every answer (issue #308, 2026-12-04)
 
 ## Context
 
@@ -112,7 +112,7 @@ For conflicts, which the user decided:
 | 400 | the request does not fit the contract, an array beyond its `maxItems` among it | `InvalidRequest` |
 | 400 | the objects of an operation nest deeper than a model file may (below, issue #294) | `InvalidObject` |
 | 400 | an operation gives a new object an ID that no object may have; not asked of a `restore` or an operation that sets `restore` ([ADR-0007](0007-rdf-mapping-of-models.md), issue #326) | `InvalidObject` |
-| 400 | the shapes refuse the result, with HealthyData's violations: a defect, or a change through another client | `ValidationFailed` |
+| 400 | the shapes refuse the result, with HealthyData's violations and the app-api's own message ([ADR-0015](0015-access-to-healthydata.md), issue #308): a defect, or a change through another client | `ValidationFailed` |
 | 404 | the model or an object does not exist | `ModelNotFound`, `ObjectNotFound` |
 | 409 | a changed version | `ConflictingChange` |
 | 409 | an Archi ID in use | `ObjectExists` |
@@ -123,7 +123,7 @@ For conflicts, which the user decided:
 | 503 | generateView: the layout of the view took more memory than it may (below, issue #294) | `LayoutOutOfMemory` |
 | 503 | generateView: the graph of the view is too deep for the stack of its layout (below, issue #294) | `LayoutTooDeep` |
 | 503 | generateView: the layout of the view was not begun in time, behind other layouts (below, issue #294) | `LayoutBusy` |
-| 503 | HealthyData failed otherwise | `StorageUnavailable` |
+| 503 | HealthyData failed otherwise; the message is fixed and what HealthyData said is in the log, as for `WritesDisabled` and `StorageRejected` ([ADR-0015](0015-access-to-healthydata.md), issue #308) | `StorageUnavailable` |
 | 507 | the dataset is full | `DatasetFull` |
 
 **The limits of an operation** (issue #294, 2026-12-04). Until then ten arrays of the contract took any number of items, the editor read the objects of an operation all at once, the objects that an operation carries nested as deep as the body allowed, and Generate View laid its view out on the thread that serves every request.

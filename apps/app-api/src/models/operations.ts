@@ -119,6 +119,7 @@ import {
 } from '@webarchi/model-rdf';
 import { defaultSize } from '@webarchi/notation';
 
+import { METAMODEL_UNAVAILABLE_MESSAGE } from '../errors.ts';
 import type {
   HealthyDataClient,
   HealthyDataViolation,
@@ -296,14 +297,25 @@ export class OperationError extends Error {
       readonly conflicts?: readonly Conflict[];
       readonly violations?: readonly HealthyDataViolation[];
       readonly issues?: readonly ImportProblem[];
+      /** The error behind this one, for the log (#308). */
+      readonly cause?: unknown;
     } = {},
   ) {
-    super(message);
+    super(message, details.cause === undefined ? undefined : { cause: details.cause });
     this.code = code;
     this.conflicts = details.conflicts ?? [];
     this.violations = details.violations ?? [];
     this.issues = details.issues ?? [];
   }
+}
+
+/**
+ * The error of an edit that needs the metamodel while it could not be loaded. The failed load's
+ * own text is internal (HealthyData's answer or the network error, #308): it is the cause, for the
+ * log, and the client reads a fixed message.
+ */
+function metamodelUnavailable(cause: unknown): OperationError {
+  return new OperationError('MetamodelUnavailable', METAMODEL_UNAVAILABLE_MESSAGE, { cause });
 }
 
 /** The HealthyData reads of the edit that runs: the permits they share, and whether it ended. */
@@ -2933,10 +2945,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       try {
         return await options.viewpoints();
       } catch (error) {
-        throw new OperationError(
-          'MetamodelUnavailable',
-          `The viewpoints are not loaded: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        throw metamodelUnavailable(error);
       }
     }
 
@@ -2945,10 +2954,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       try {
         return await options.rules();
       } catch (error) {
-        throw new OperationError(
-          'MetamodelUnavailable',
-          `The relationship rules are not loaded: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        throw metamodelUnavailable(error);
       }
     }
 
@@ -5948,10 +5954,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         try {
           return await options.rules();
         } catch (error: unknown) {
-          throw new OperationError(
-            'MetamodelUnavailable',
-            error instanceof Error ? error.message : String(error),
-          );
+          throw metamodelUnavailable(error);
         }
       },
       error: (code, message, issues) =>
@@ -6148,7 +6151,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
 
   function storeFailure(error: unknown): unknown {
     return error instanceof ModelStoreError
-      ? new OperationError(error.code, error.message, { violations: error.violations })
+      ? new OperationError(error.code, error.message, {
+          violations: error.violations,
+          cause: error.cause,
+        })
       : error;
   }
 

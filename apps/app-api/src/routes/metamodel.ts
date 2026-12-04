@@ -1,5 +1,5 @@
 import type { AppInstance } from '../app-instance.ts';
-import { ErrorResponse, errorBody } from '../errors.ts';
+import { ErrorResponse, METAMODEL_UNAVAILABLE_MESSAGE, sendFailure } from '../errors.ts';
 import { MetamodelResponse } from '../metamodel/contract.ts';
 import type { MetamodelService } from '../metamodel/service.ts';
 
@@ -11,7 +11,9 @@ export interface MetamodelRouteDependencies {
  * The installed metamodel from the cache that the app-api loads in the background after start.
  * The route never loads it itself (GET routes do no heavy work): while the metamodel is not
  * loaded it answers `503` with `MetamodelLoading`, or with the reason of the last failed load
- * (`MetamodelNotInstalled`, `MetamodelMismatch`, `MetamodelUnavailable`).
+ * (`MetamodelNotInstalled`, `MetamodelMismatch`, `MetamodelUnavailable`). The message of the first
+ * two is the app-api's own. A load that failed otherwise failed at HealthyData, whose answer or
+ * network error stays in the log, where every failed load is written (#308).
  */
 export function registerMetamodelRoute(app: AppInstance, deps: MetamodelRouteDependencies): void {
   app.get(
@@ -31,19 +33,17 @@ export function registerMetamodelRoute(app: AppInstance, deps: MetamodelRouteDep
       }
       const status = deps.metamodel.status();
       const failed = status.status === 'failed';
-      return reply
-        .code(503)
-        .header('retry-after', '5')
-        .send(
-          errorBody(
-            request,
-            503,
-            failed
-              ? (status.detail ?? 'The metamodel could not be loaded')
-              : 'The metamodel is still loading',
-            failed ? (status.code ?? 'MetamodelUnavailable') : 'MetamodelLoading',
-          ),
-        );
+      const code = failed ? (status.code ?? 'MetamodelUnavailable') : 'MetamodelLoading';
+      void reply.header('retry-after', '5');
+      return sendFailure(request, reply, {
+        statusCode: 503,
+        code,
+        message: !failed
+          ? 'The metamodel is still loading'
+          : code === 'MetamodelUnavailable' || status.detail === undefined
+            ? METAMODEL_UNAVAILABLE_MESSAGE
+            : status.detail,
+      });
     },
   );
 }

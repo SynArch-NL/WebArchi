@@ -42,7 +42,7 @@ import { createOidcClient } from '../src/access/oidc-client.ts';
 import type { LogLevel, OidcProvision } from '../src/config.ts';
 import type { LogStream } from '../src/request-log.ts';
 import { STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS } from '../src/routes/oidc.ts';
-import { NO_MAILER, recordingMailer, type MailMessage } from '../src/mail/mailer.ts';
+import { NO_MAILER, recordingMailer, type Mailer, type MailMessage } from '../src/mail/mailer.ts';
 import { randomSessionKeys, type SessionKeys } from '../src/access/session-token.ts';
 import type { AccessStore } from '../src/access/store.ts';
 import {
@@ -100,6 +100,8 @@ export async function operationsApp(
     readonly now?: () => Date;
     /** The installed relationship rules; core's generated matrix by default. */
     readonly rules?: () => Promise<RelationshipsMatrix>;
+    /** The IDs of the installed viewpoints; core's own by default. */
+    readonly viewpoints?: () => Promise<readonly string[]>;
     /** The images of the models, by model ID and then by their path in the archive. */
     readonly images?: Readonly<Record<string, ReadonlyMap<string, Uint8Array>>>;
     /**
@@ -128,6 +130,8 @@ export async function operationsApp(
       readonly cookieSecure?: boolean;
       /** False for an installation without mail: every send is refused (ADR-0017). */
       readonly sendsMail?: boolean;
+      /** The transport that sends, for a test of a transport's failure; one that records by default. */
+      readonly mailer?: Mailer;
       /** The ways to sign in (iteration 20b): the local login on, no provider, by default. */
       readonly localLogin?: boolean;
       readonly provider?: {
@@ -158,6 +162,7 @@ export async function operationsApp(
     clientCertificate: certificateOption,
     now,
     rules,
+    viewpoints,
     images,
     stored,
     access: accessOption,
@@ -290,7 +295,9 @@ export async function operationsApp(
                     available: false,
                     send: (message: MailMessage) => NO_MAILER.send(message),
                   }
-                : recordingMailer(),
+                : accessOption.mailer === undefined
+                  ? recordingMailer()
+                  : { ...recordingMailer(), ...accessOption.mailer },
           };
         })();
   // The owner's grant of a new model or template, for the request's user, as the server does.
@@ -373,7 +380,8 @@ export async function operationsApp(
       maxUnpackedBytes: IMPORT_MAX_BYTES,
       ...(layoutLimits === undefined ? {} : { layoutLimits }),
       rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
-      viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
+      viewpoints:
+        viewpoints ?? (() => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id))),
       changes: access?.changes ?? changes,
       ...(now === undefined ? {} : { now }),
       ...(access === undefined

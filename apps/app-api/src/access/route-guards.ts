@@ -6,7 +6,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Type } from 'typebox';
 
 import { EMAIL_PATTERN } from '../config.ts';
-import { ErrorResponse, errorBody } from '../errors.ts';
+import { ErrorResponse, sendDomainError } from '../errors.ts';
 import type { Session } from './authentication.ts';
 import { AccessError } from './access-error.ts';
 
@@ -51,7 +51,10 @@ export const ACCESS_ERROR_STATUS: Readonly<
   StorageUnavailable: 503,
 };
 
-/** Answers an AccessError in the app-api's error shape; rethrows anything else. */
+/**
+ * Answers an AccessError in the app-api's error shape, with its line in the log from 500 up
+ * (`sendDomainError`, #308); rethrows anything else.
+ */
 export function accessFailure(
   request: FastifyRequest,
   reply: FastifyReply,
@@ -60,6 +63,5 @@ export function accessFailure(
   if (!(error instanceof AccessError)) {
     throw error;
   }
-  const status = ACCESS_ERROR_STATUS[error.code];
-  return reply.code(status).send(errorBody(request, status, error.message, error.code));
+  return sendDomainError(request, reply, error, ACCESS_ERROR_STATUS);
 }

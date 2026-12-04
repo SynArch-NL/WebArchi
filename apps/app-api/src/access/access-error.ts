@@ -47,6 +47,12 @@ export class AccessError extends Error {
  * The failure of a read or a write of the access data, in the access stores' words. `topic` names
  * what a write changes in the user's terms, for the conflict that the user reads and can retry: it
  * holds no IRI or ID, unlike `what` (#234).
+ *
+ * Only a failure of the storage is mapped: the model store's and the HealthyData client's errors,
+ * the client's network failures and timeouts included, which it throws as `HealthyDataError`. Any
+ * other error is a defect of the app-api's own code (a `TypeError`, a stored value that the
+ * mapping cannot read) and is thrown on as it is, so that it answers `500 InternalError` at
+ * `error` and not `503 StorageUnavailable`, which a retry never cures (#308).
  */
 export function accessFailureOf(
   error: unknown,
@@ -80,7 +86,8 @@ export function accessFailureOf(
       { cause: error },
     );
   }
-  return error instanceof AccessError
-    ? error
-    : new AccessError('StorageUnavailable', `${what}: ${String(error)}`, { cause: error });
+  if (error instanceof AccessError) {
+    return error;
+  }
+  throw error;
 }

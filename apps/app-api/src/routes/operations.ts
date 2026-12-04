@@ -6,7 +6,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Type, type Static } from 'typebox';
 
 import type { AppInstance } from '../app-instance.ts';
-import { errorBody } from '../errors.ts';
+import { sendDomainError } from '../errors.ts';
 import {
   OperationErrorResponse,
   OperationRequest,
@@ -19,6 +19,7 @@ import {
   type OperationErrorCode,
 } from '../models/operations.ts';
 import { ModelParams } from '../models/read-contract.ts';
+import { fileBody } from './file-body.ts';
 
 /** The options of an import into a model, as Archi's import dialog has them. */
 export const ModelIntoImportQuery = Type.Object({
@@ -116,6 +117,19 @@ export const OPERATION_ERROR_STATUS: Readonly<
   WritesDisabled: 503,
 };
 
+/** Answers a refused or failed operation, with what the refusal names (ADR-0014). */
+function operationFailure(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  error: OperationError,
+): FastifyReply {
+  return sendDomainError(request, reply, error, OPERATION_ERROR_STATUS, {
+    ...(error.conflicts.length > 0 ? { conflicts: [...error.conflicts] } : {}),
+    ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
+    ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
+  });
+}
+
 export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDependencies): void {
   app.delete(
     '/api/models/:modelId',
@@ -147,9 +161,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
         if (!(error instanceof OperationError)) {
           throw error;
         }
-        const status = OPERATION_ERROR_STATUS[error.code];
-        return reply.code(status).send({
-          ...errorBody(request, status, error.message, error.code),
+        return sendDomainError(request, reply, error, OPERATION_ERROR_STATUS, {
           ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
           ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
         });
@@ -190,23 +202,9 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
       },
     },
     async (request, reply) => {
-      if (!request.headers['content-type']?.startsWith('application/octet-stream')) {
-        return reply
-          .code(415)
-          .send(
-            errorBody(
-              request,
-              415,
-              'Send the file as application/octet-stream',
-              'UnsupportedMediaType',
-            ),
-          );
-      }
-      const body: unknown = request.body;
-      if (!(body instanceof Uint8Array) || body.length === 0) {
-        return reply
-          .code(400)
-          .send(errorBody(request, 400, 'The request holds no file', 'InvalidFile'));
+      const body = await fileBody(request, reply);
+      if (body === undefined) {
+        return reply;
       }
       const updateAll = request.query.updateAll ?? false;
       let result: Static<typeof OperationResult>;
@@ -228,13 +226,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
         if (!(error instanceof OperationError)) {
           throw error;
         }
-        const status = OPERATION_ERROR_STATUS[error.code];
-        return reply.code(status).send({
-          ...errorBody(request, status, error.message, error.code),
-          ...(error.conflicts.length > 0 ? { conflicts: [...error.conflicts] } : {}),
-          ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
-          ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
-        });
+        return operationFailure(request, reply, error);
       }
       request.log.info(
         { modelId: request.params.modelId, changed: result.changed, dryRun: result.dryRun },
@@ -286,13 +278,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
         if (!(error instanceof OperationError)) {
           throw error;
         }
-        const status = OPERATION_ERROR_STATUS[error.code];
-        return reply.code(status).send({
-          ...errorBody(request, status, error.message, error.code),
-          ...(error.conflicts.length > 0 ? { conflicts: [...error.conflicts] } : {}),
-          ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
-          ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
-        });
+        return operationFailure(request, reply, error);
       }
       return sendResult(reply, result);
     },

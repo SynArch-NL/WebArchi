@@ -119,9 +119,11 @@ export class TemplateError extends Error {
     details: {
       readonly issues?: readonly { readonly code: string; readonly message: string }[];
       readonly violations?: readonly HealthyDataViolation[];
+      /** The error behind this one, for the log (#308). */
+      readonly cause?: unknown;
     } = {},
   ) {
-    super(message);
+    super(message, details.cause === undefined ? undefined : { cause: details.cause });
     this.code = code;
     this.issues = details.issues ?? [];
     this.violations = details.violations ?? [];
@@ -224,7 +226,10 @@ export interface TemplateServiceOptions {
 
 function storageFailure(error: unknown): unknown {
   if (error instanceof ModelStoreError) {
-    return new TemplateError(error.code, error.message, { violations: error.violations });
+    return new TemplateError(error.code, error.message, {
+      violations: error.violations,
+      cause: error.cause,
+    });
   }
   if (error instanceof HealthyDataError) {
     return new TemplateError('StorageUnavailable', error.message);
@@ -269,7 +274,8 @@ function catalogFailure(error: unknown): unknown {
         return new TemplateError('ModelNotFound', error.message);
       case 'StorageUnavailable':
       case 'MetamodelUnavailable':
-        return new TemplateError('StorageUnavailable', error.message);
+        // The catalog's error is the cause: the failed load behind it is for the log (#308).
+        return new TemplateError('StorageUnavailable', error.message, { cause: error });
       default:
         return new TemplateError('StoredModelInvalid', error.message);
     }

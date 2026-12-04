@@ -86,9 +86,11 @@ export class ModelImportError extends Error {
       readonly issues?: readonly ImportIssue[];
       readonly violations?: readonly HealthyDataViolation[];
       readonly model?: string;
+      /** The error behind this one, for the log (#308). */
+      readonly cause?: unknown;
     } = {},
   ) {
-    super(message);
+    super(message, details.cause === undefined ? undefined : { cause: details.cause });
     this.code = code;
     this.issues = details.issues ?? [];
     this.violations = details.violations ?? [];
@@ -342,7 +344,10 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
       await options.store.write([...triples, ...extra]);
     } catch (error: unknown) {
       if (error instanceof ModelStoreError) {
-        throw new ModelImportError(error.code, error.message, { violations: error.violations });
+        throw new ModelImportError(error.code, error.message, {
+          violations: error.violations,
+          cause: error.cause,
+        });
       }
       throw error;
     }

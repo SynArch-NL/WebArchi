@@ -154,7 +154,6 @@
                       "properties": {
                         "healthyData": {
                           "properties": {
-                            "detail": { "type": "string" },
                             "durationMs": { "type": "number" },
                             "status": {
                               "anyOf": [
@@ -168,8 +167,10 @@
                         },
                         "metamodel": {
                           "properties": {
-                            "code": { "type": "string" },
-                            "detail": { "type": "string" },
+                            "code": {
+                              "description": "The reason of a failed load: MetamodelNotInstalled, MetamodelMismatch, or MetamodelUnavailable.",
+                              "type": "string"
+                            },
                             "durationMs": { "type": "number" },
                             "status": {
                               "anyOf": [

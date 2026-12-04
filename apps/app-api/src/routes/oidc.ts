@@ -13,7 +13,7 @@ import * as oidc from 'openid-client';
 
 import { EMAIL_PATTERN, type OidcProvision } from '../config.ts';
 import type { AppInstance } from '../app-instance.ts';
-import { errorBody } from '../errors.ts';
+import { errorBody, sendFailure } from '../errors.ts';
 import type { AttemptStore } from '../access/attempts.ts';
 import type { Authentication } from '../access/authentication.ts';
 import type { CookieSettings } from '../access/cookies.ts';
@@ -275,9 +275,11 @@ export function registerOidcRoutes(app: AppInstance, deps: OidcRouteDependencies
         });
       } catch (error: unknown) {
         request.log.error({ err: error }, 'the provider could not be reached for a sign-in');
-        return reply
-          .code(503)
-          .send(errorBody(request, 503, 'The provider cannot be reached', 'ProviderUnavailable'));
+        return sendFailure(request, reply, {
+          statusCode: 503,
+          code: 'ProviderUnavailable',
+          message: 'The provider cannot be reached',
+        });
       }
       const returnTo = returnRouteOf(request.query.return);
       const cookie = oidcStateCookie(

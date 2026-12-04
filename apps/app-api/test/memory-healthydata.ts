@@ -229,6 +229,12 @@ export interface MemoryHealthyDataOptions {
    */
   readonly beforeCall?: (request: Request) => Promise<void>;
   /**
+   * A failing HealthyData: asked before every call with a copy of its request. An answer it gives
+   * is the call's, in place of the memory's; an error it throws is the call's network failure;
+   * with `undefined` the memory answers.
+   */
+  readonly instead?: (request: Request) => Response | undefined;
+  /**
    * HealthyData's clients. With them, every call but `/health` needs the client certificate of one
    * of them ({@link memoryCertificate}; else 401 with `WWW-Authenticate: Bearer`, as HealthyData
    * answers; an `Authorization` header counts for nothing)
@@ -302,8 +308,9 @@ export function memoryHealthyData(
         }
         const request = input instanceof Request ? input : new Request(input);
         const url = new URL(request.url);
+        const failing = options.instead?.(request.clone());
         const access = await authorise(request.clone(), url.pathname, init?.dispatcher);
-        const answered = access.refusal ?? (await answer(request));
+        const answered = failing ?? access.refusal ?? (await answer(request));
         audit.push({
           route: `${request.method} ${url.pathname}`,
           status: answered.status,

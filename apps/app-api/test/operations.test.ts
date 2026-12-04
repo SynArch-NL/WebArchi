@@ -20,6 +20,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
 import { buildApp } from '../src/app.ts';
+import { STORAGE_FAILURE_MESSAGES } from '../src/errors.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
 import { createMetamodelService } from '../src/metamodel/service.ts';
 import { createModelCatalog } from '../src/models/catalog.ts';
@@ -461,7 +462,7 @@ describe('the operations route', { timeout: 20_000 }, () => {
     expect(response.statusCode).toBe(400);
   });
 
-  it('answers 503 WritesDisabled naming the scope when the client may only read', async () => {
+  it('answers 503 WritesDisabled without the scope when the client may only read (#308)', async () => {
     const { app, healthyData } = await setUp({
       clients: [{ id: 'reader', scopes: ['triples:read', 'validation:read'] }],
       clientCertificate: memoryCertificate('reader'),
@@ -474,10 +475,12 @@ describe('the operations route', { timeout: 20_000 }, () => {
       expected: await versionOf(app, actorTarget),
     });
     expect(response.statusCode).toBe(503);
+    // The scope that HealthyData names is in the log (failure-answers.test.ts), not in the answer.
     expect(response.json<OperationErrorResponse>()).toMatchObject({
       code: 'WritesDisabled',
-      message: expect.stringContaining('triples:transaction scope required') as unknown,
+      message: STORAGE_FAILURE_MESSAGES.WritesDisabled,
     });
+    expect(response.body).not.toContain('triples:transaction');
     expect(healthyData.stored()).toHaveLength(before);
   });
 
@@ -489,7 +492,9 @@ describe('the operations route', { timeout: 20_000 }, () => {
     const response = await app.inject({ url: `/api/models/m1/concepts/${idOf(actor)}` });
     expect(response.statusCode).toBe(503);
     expect(response.json<{ code: string }>().code).toBe('StorageUnavailable');
-    expect(response.body).toContain('HTTP 401');
+    // What HealthyData answered is in the log, not in the answer (#308).
+    expect(response.body).not.toContain('HTTP 401');
+    expect(response.body).not.toContain('certificate');
   });
 
   it('answers 400 ValidationFailed with the violations when the shapes refuse the result', async () => {

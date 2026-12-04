@@ -22,7 +22,7 @@ A letter is the letter of a decision in the development plan and the development
 | [0012](0012-diagram-engine.md) | The diagram engine: an own SVG engine on the notation package (decision C) | Accepted |
 | [0013](0013-ui-language.md) | The language of the user interface: English, with an i18n structure (decision G) | Accepted |
 | [0014](0014-operations-api.md) | The operations API: one route, versions per object, the last change per model, and undo by inverse operations | Accepted |
-| [0015](0015-access-to-healthydata.md) | Access to HealthyData: one client per caller with the least scopes, the actor as `x-on-behalf-of`, the secrets per stack, and the certificates | Accepted |
+| [0015](0015-access-to-healthydata.md) | Access to HealthyData: one client per caller with the least scopes, the actor as `x-on-behalf-of`, the secrets per stack, and the certificates; what HealthyData says of a failure goes to the app-api's log and to no client, and the health route names no reason (issue #308) | Accepted |
 | [0016](0016-end-user-authentication-and-https.md) | End-user authentication, authorization, and HTTPS: local accounts, levels and roles as grants, stateless sessions, and TLS for the web (decision H) | Accepted |
 | [0017](0017-email-login-and-one-time-codes.md) | The e-mail address as the login, its verification, and one-time codes by mail (iteration 20c) | Accepted |
 | [0018](0018-production-stack.md) | The production stack behind the host's reverse proxy: the web alone published, with a certificate of the stack's own CA, the gateway trusted for the client's address, no client for test scripts, and nothing that removes its data (issue #137) | Accepted |
