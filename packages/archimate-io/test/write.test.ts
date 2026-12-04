@@ -222,4 +222,47 @@ describe('writeArchimateFile', () => {
     expect(error).toBeInstanceOf(ArchimateWriteError);
     expect((error as ArchimateWriteError).issues[0]?.code).toBe('DuplicateIdentifier');
   });
+
+  it('writes an ID that only an address cannot hold, and the reading names it (issue #326)', () => {
+    // A model that exists holds the ID; the rule is asked where an ID comes in (ADR-0007).
+    for (const id of ['.', '..', 'a'.repeat(201)]) {
+      const empty = createModel('Stored', {
+        newId: (() => {
+          let n = 0;
+          return () => `id-${String(++n)}`;
+        })(),
+      });
+      const model: ArchimateModel = {
+        ...empty,
+        folders: empty.folders.map((folder) =>
+          folder.type === 'business'
+            ? { ...folder, elements: [createObject('BusinessActor', { id, name: 'Actor' })] }
+            : folder,
+        ),
+      };
+      const loaded = loadArchimateFile(writeArchimateFile(model));
+      expect(indexModel(loaded.model).byId.has(id), id).toBe(true);
+      expect(loaded.modelCheck.map((issue) => [issue.code, issue.objectId])).toEqual([
+        ['InvalidIdentifier', id],
+      ]);
+    }
+  });
+
+  it('refuses an ID that no file can hold (issue #326)', () => {
+    const empty = createModel('Stored', {
+      newId: (() => {
+        let n = 0;
+        return () => `id-${String(++n)}`;
+      })(),
+    });
+    const model: ArchimateModel = {
+      ...empty,
+      folders: empty.folders.map((folder) =>
+        folder.type === 'business'
+          ? { ...folder, elements: [createObject('BusinessActor', { id: 'a b', name: 'Actor' })] }
+          : folder,
+      ),
+    };
+    expect(() => writeArchimateFile(model)).toThrow(ArchimateWriteError);
+  });
 });

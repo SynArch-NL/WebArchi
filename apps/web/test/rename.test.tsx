@@ -20,7 +20,7 @@ import {
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 useLayoutHeight(2000);
@@ -55,7 +55,7 @@ function editingRoutes(options: { missing?: readonly string[] } = {}) {
 
 function renderTree() {
   renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+    <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
       <UndoRedo />
       <Notices />
       <ModelTree />
@@ -206,7 +206,7 @@ describe('the Name field of the Main tab', () => {
 
   function renderPanel(chosen: readonly Selected[]) {
     renderWithProviders(
-      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
         <Choose selection={chosen} />
         <PropertiesPanel />
       </WorkbenchProvider>,

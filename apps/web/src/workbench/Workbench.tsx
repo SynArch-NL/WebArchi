@@ -202,7 +202,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
     <OpenModel modelId={modelId}>
       <WorkbenchProvider
         modelId={modelId}
-        {...(model.data === undefined ? {} : { access: model.data.access })}
+        access={model.data?.access}
         openView={openView}
         showPanel={showPanel}
         closeViews={closeViews}

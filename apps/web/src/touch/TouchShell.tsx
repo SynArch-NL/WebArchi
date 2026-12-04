@@ -13,6 +13,7 @@
 import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { loaded } from '../ErrorBoundary.tsx';
 import type { Route } from '../routing.ts';
 import { BackLayersProvider } from '../shells/backLayers.tsx';
 import { TouchLibrary } from './TouchLibrary.tsx';
@@ -20,7 +21,7 @@ import { TouchModel } from './TouchModel.tsx';
 
 // The administration of users loads only when an admin opens it (ADR-0016).
 const TouchAdmin = lazy(() =>
-  import('./TouchAdmin.tsx').then((module) => ({ default: module.TouchAdmin })),
+  loaded(import('./TouchAdmin.tsx')).then((module) => ({ default: module.TouchAdmin })),
 );
 
 export function TouchShell({ route }: { route: Route }) {

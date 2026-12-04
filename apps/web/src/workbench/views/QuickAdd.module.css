@@ -53,5 +53,5 @@
 }
 
 .list:focus .item[aria-selected='true'] {
-  outline: 1px solid var(--color-focus);
+  outline: 1px solid var(--color-accent);
 }

@@ -1,123 +1,128 @@
-/**
- * Client side of the app-api health contract (`GET /api/health`).
- *
- * The response type mirrors the app-api OpenAPI schema by hand for now; it will be
- * generated from the published contract once more endpoints exist.
- */
+// The system status as the web reads it: `GET /api/health` through the generated client, as every
+// other read (api/queries.ts). The web reads what says who answers and how it is: the status, the
+// service, the revision, and of HealthyData behind the app-api its state and how long its answer
+// took. It reads no `detail` of a dependency: why one fails is the operator's (#328).
+//
+// The generated client checks no answer, and this read is the one that says whether the app-api
+// is what answers at all. So the answer is read field by field here: one that is no health answer
+// (another service on the same path) is told apart from one that is, and an answer without the
+// dependency leaves HealthyData's state unknown.
 
-export interface DependencyStatus {
-  readonly status: 'up' | 'down';
-  readonly durationMs: number;
-  readonly detail?: string;
-}
+import { queryOptions } from '@tanstack/react-query';
+import { expectData, getApiHealth, type HealthResponse } from '@webarchi/app-api-client';
 
-export interface HealthResponse {
-  readonly status: 'ok' | 'degraded';
+import { api } from './api/queries.ts';
+
+type HealthyDataStatus = HealthResponse['dependencies']['healthyData'];
+
+/** What the web reads of the health answer. */
+export interface ServiceHealth {
+  readonly status: HealthResponse['status'];
   readonly service: string;
   readonly revision: string;
-  readonly dependencies: { readonly healthyData: DependencyStatus };
+  /** HealthyData as the app-api saw it; absent when the answer does not say. */
+  readonly healthyData?: {
+    readonly status: HealthyDataStatus['status'];
+    readonly durationMs: number;
+  };
 }
 
-export type HealthResult =
-  | { readonly kind: 'loading' }
-  | { readonly kind: 'loaded'; readonly health: HealthResponse }
-  | { readonly kind: 'error'; readonly message: string };
+/** The health in an answer, or `undefined` for an answer that is no health answer. */
+export function healthOf(answer: unknown): ServiceHealth | undefined {
+  if (typeof answer !== 'object' || answer === null) {
+    return undefined;
+  }
+  const { status, service, revision, dependencies } = answer as {
+    readonly [Key in keyof HealthResponse]?: unknown;
+  };
+  if (
+    (status !== 'ok' && status !== 'degraded') ||
+    typeof service !== 'string' ||
+    typeof revision !== 'string'
+  ) {
+    return undefined;
+  }
+  const healthyData =
+    typeof dependencies === 'object' && dependencies !== null
+      ? (dependencies as { readonly healthyData?: unknown }).healthyData
+      : undefined;
+  const dependency =
+    typeof healthyData === 'object' && healthyData !== null
+      ? (healthyData as { readonly [Key in keyof HealthyDataStatus]?: unknown })
+      : {};
+  return {
+    status,
+    service,
+    revision,
+    ...((dependency.status === 'up' || dependency.status === 'down') &&
+    typeof dependency.durationMs === 'number'
+      ? { healthyData: { status: dependency.status, durationMs: dependency.durationMs } }
+      : {}),
+  };
+}
 
+/** What a read of the health gave: the health, or the mark of an answer that is none. */
+export type HealthRead = ServiceHealth | 'unexpected';
+
+export const healthQuery = () =>
+  queryOptions({
+    queryKey: ['health'],
+    queryFn: async ({ signal }): Promise<HealthRead> =>
+      healthOf(await expectData(getApiHealth({ client: api, signal }))) ?? 'unexpected',
+    // A read that fails is the answer here: the panel says so at once.
+    retry: false,
+  });
+
+/** How the status panel marks a row: not known (yet), as it should be, degraded, or failing. */
 export type StatusState = 'pending' | 'ok' | 'warning' | 'error';
 
-export interface StatusItem {
-  readonly id: 'app-api' | 'healthydata';
-  readonly label: string;
-  readonly state: StatusState;
-  readonly summary: string;
-  readonly detail?: string;
-}
-
-export async function fetchHealth(
-  signal?: AbortSignal,
-  fetchImpl: typeof fetch = fetch,
-): Promise<HealthResult> {
-  try {
-    const response = await fetchImpl('/api/health', {
-      headers: { accept: 'application/json' },
-      ...(signal ? { signal } : {}),
-    });
-    if (!response.ok) {
-      return { kind: 'error', message: `App API answered HTTP ${response.status}` };
+/** What a row of the panel says: its mark, and which text of the catalogue with which values. */
+export type StatusRow =
+  | {
+      readonly state: StatusState;
+      readonly summary:
+        | 'checking'
+        | 'running'
+        | 'degraded'
+        | 'unavailable'
+        | 'unreachable'
+        | 'unknown'
+        | 'unknownWithoutAppApi';
     }
-    const body: unknown = await response.json();
-    return isHealthResponse(body)
-      ? { kind: 'loaded', health: body }
-      : { kind: 'error', message: 'App API returned an unexpected health response' };
-  } catch (error: unknown) {
+  | { readonly state: StatusState; readonly summary: 'reachable'; readonly durationMs: number };
+
+/**
+ * The two rows from the last read. A read that failed says "unavailable", whatever an earlier
+ * read answered: the answer that is kept beside the error describes a service that no longer
+ * answers, and the panel shows nothing of it.
+ */
+export function rowsOf(
+  read: HealthRead | undefined,
+  failed: boolean,
+): { readonly appApi: StatusRow; readonly healthyData: StatusRow } {
+  if (failed || read === 'unexpected') {
     return {
-      kind: 'error',
-      message: error instanceof Error ? error.message : 'App API is unreachable',
+      appApi: { state: 'error', summary: 'unavailable' },
+      healthyData: { state: 'pending', summary: 'unknownWithoutAppApi' },
     };
   }
-}
-
-export function toStatusItems(result: HealthResult): StatusItem[] {
-  switch (result.kind) {
-    case 'loading':
-      return [
-        { id: 'app-api', label: 'App API', state: 'pending', summary: 'Checking…' },
-        { id: 'healthydata', label: 'HealthyData', state: 'pending', summary: 'Checking…' },
-      ];
-    case 'error':
-      return [
-        {
-          id: 'app-api',
-          label: 'App API',
-          state: 'error',
-          summary: 'Unavailable',
-          detail: result.message,
-        },
-        {
-          id: 'healthydata',
-          label: 'HealthyData',
-          state: 'pending',
-          summary: 'Unknown while the App API is unavailable',
-        },
-      ];
-    case 'loaded': {
-      const { health } = result;
-      const healthyData = health.dependencies.healthyData;
-      return [
-        {
-          id: 'app-api',
-          label: 'App API',
-          state: health.status === 'ok' ? 'ok' : 'warning',
-          summary: health.status === 'ok' ? 'Running' : 'Running with degraded dependencies',
-          detail: `Revision ${health.revision}`,
-        },
-        {
-          id: 'healthydata',
-          label: 'HealthyData',
-          state: healthyData.status === 'up' ? 'ok' : 'error',
-          summary:
-            healthyData.status === 'up'
-              ? `Reachable in ${healthyData.durationMs} ms`
-              : 'Unreachable from the App API',
-          ...(healthyData.detail ? { detail: healthyData.detail } : {}),
-        },
-      ];
-    }
+  if (read === undefined) {
+    return {
+      appApi: { state: 'pending', summary: 'checking' },
+      healthyData: { state: 'pending', summary: 'checking' },
+    };
   }
-}
-
-function isHealthResponse(value: unknown): value is HealthResponse {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-  const candidate = value as Partial<Record<keyof HealthResponse, unknown>>;
-  const dependencies = candidate.dependencies as
-    { healthyData?: Partial<DependencyStatus> } | undefined;
-  const healthyData = dependencies?.healthyData;
-  return (
-    (candidate.status === 'ok' || candidate.status === 'degraded') &&
-    typeof candidate.revision === 'string' &&
-    (healthyData?.status === 'up' || healthyData?.status === 'down') &&
-    typeof healthyData.durationMs === 'number'
-  );
+  const { healthyData } = read;
+  return {
+    appApi:
+      read.status === 'ok'
+        ? { state: 'ok', summary: 'running' }
+        : { state: 'warning', summary: 'degraded' },
+    healthyData:
+      healthyData === undefined
+        ? { state: 'pending', summary: 'unknown' }
+        : healthyData.status === 'up'
+          ? { state: 'ok', summary: 'reachable', durationMs: healthyData.durationMs }
+          : { state: 'error', summary: 'unreachable' },
+  };
 }

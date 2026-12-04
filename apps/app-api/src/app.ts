@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import { MAX_ARCHI_ID_LENGTH } from '@webarchi/core';
 import { modelIri } from '@webarchi/model-rdf';
 import Fastify, { type FastifyError, type FastifyReply, type FastifyRequest } from 'fastify';
 
@@ -96,6 +97,9 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   const trustProxy = deps.config.trustProxy ?? [];
   const app = Fastify({
     logger: loggerOptions(deps.config.logLevel, deps.logStream),
+    // An ID in a path may be as long as the contracts take one, which the router counts in UTF-16
+    // code units, two for a character at most; its default of 100 refused longer IDs (#326).
+    routerOptions: { maxParamLength: 2 * MAX_ARCHI_ID_LENGTH },
     ...(trustProxy.length > 0 ? { trustProxy: [...trustProxy] } : {}),
   }).withTypeProvider<TypeBoxTypeProvider>();
 

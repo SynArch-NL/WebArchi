@@ -7,6 +7,18 @@ export const en = {
   app: {
     title: 'WebArchi',
     tagline: 'ArchiMate modelling in the browser',
+    // What both shells show in place of a screen that failed while it was drawn (#328).
+    error: {
+      title: 'Something went wrong',
+      text: 'WebArchi could not show this screen. The changes that you made were sent as you made them; one that was still being sent may not be stored. A text that you were still typing is lost, and so are the steps of Undo.',
+      // For code that could not be loaded: drawing anew cannot help, loading the page again can.
+      notLoaded:
+        'WebArchi could not load a part of itself, as happens after an update of WebArchi or without a connection. Reload the page to go on. The changes that you made were sent as you made them; one that was still being sent may not be stored.',
+      reason: 'The error: {{message}}',
+      retry: 'Try again',
+      reload: 'Reload the page',
+      library: 'All models',
+    },
   },
   library: {
     heading: 'Models',
@@ -1027,9 +1039,11 @@ export const en = {
     label: 'Issues',
     columns: { type: 'Type', description: 'Description', object: 'Object' },
     sortBy: 'Sort by {{column}}',
-    category: '{{name}} ({{count}} {{unit}})',
-    item: 'item',
-    items: 'items',
+    // The singular of this count is a text of its own, chosen by the caller, as for
+    // `touch.validator.count`. This settles these two texts only; a rule for the catalogue's
+    // texts with a count is open (#367; docs/adr/README.md, #328).
+    category: '{{name}} ({{count}} items)',
+    categoryOne: '{{name}} (1 item)',
     categories: { error: 'Errors', warning: 'Warnings', advice: 'Advice' },
     ok: { name: 'OK', description: 'Everything is OK', explanation: '<p>No problems found.</p>' },
     validating: 'Validating the model…',
@@ -1373,6 +1387,20 @@ export const en = {
   },
   status: {
     heading: 'System status',
+    appApi: 'App API',
+    healthyData: 'HealthyData',
+    states: {
+      checking: 'Checking…',
+      running: 'Running',
+      degraded: 'Running with degraded dependencies',
+      unavailable: 'Unavailable',
+      reachable: 'Reachable in {{durationMs}} ms',
+      unreachable: 'Unreachable from the App API',
+      unknown: 'Unknown',
+      unknownWithoutAppApi: 'Unknown while the App API is unavailable',
+    },
+    revision: '{{service}}, revision {{revision}}',
+    unexpected: 'The answer is not a health answer of the App API',
   },
   // The switch between the classic interface and the touch interface (ADR-0020).
   shell: {
@@ -1639,6 +1667,7 @@ export const en = {
       rules: 'Rules…',
       explanation: 'Explanation',
       count: 'The Validator: {{count}} issues',
+      countOne: 'The Validator: 1 issue',
     },
     about: {
       title: 'About this type',

@@ -15,6 +15,7 @@ import { closeManager } from '../src/model/managers.ts';
 import { resetShell, switchShell } from '../src/shells/shell.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
+import { validation } from './fixtures/validation.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 
@@ -145,6 +146,30 @@ describe("the touch shell's model tools", () => {
     expect(await screen.findByRole('dialog', { name: /phone/ })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Validator' })).toBeNull();
     expect(screen.getByRole('button', { name: /^The Validator: \d+ issues$/ })).toBeTruthy();
+  });
+
+  it('counts one issue as one issue, and tells the time in the language of the interface (#328)', async () => {
+    withRole('editor');
+    const [only] = validation.issues;
+    server.use(
+      http.get('*/api/models/:modelId/validation', () =>
+        HttpResponse.json({ ...validation, issues: [only] }),
+      ),
+    );
+    await showLayered();
+    // The time is formatted for English (ADR-0013), not for the browser's own language.
+    const formats = vi.spyOn(Intl, 'DateTimeFormat');
+    const browsers = vi.spyOn(Date.prototype, 'toLocaleTimeString');
+    await more('Validate Model');
+    const sheet = await screen.findByRole('dialog', { name: 'Validator' });
+    expect(await within(sheet).findByRole('list', { name: 'Warnings (1 item)' })).toBeTruthy();
+    expect(within(sheet).getByText(/^Archisurance: validated at /)).toBeTruthy();
+    expect(formats.mock.calls.length).toBeGreaterThan(0);
+    expect(formats.mock.calls.filter(([locale]) => locale !== 'en')).toEqual([]);
+    expect(browsers).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('button', { name: 'The Validator: 1 issue' })).toBeTruthy();
   });
 
   it('shows "About this type" of a selected element in the details sheet', async () => {

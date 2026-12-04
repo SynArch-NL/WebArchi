@@ -10,7 +10,7 @@ import {
   type ModelObject,
   type RelationshipsMatrix,
 } from '@webarchi/core';
-import { modelToTriples } from '@webarchi/model-rdf';
+import { modelToTriples, type RdfTriple } from '@webarchi/model-rdf';
 import { Compile } from 'typebox/compile';
 import { expect } from 'vitest';
 
@@ -104,6 +104,11 @@ export async function operationsApp(
     readonly viewpoints?: () => Promise<readonly string[]>;
     /** The images of the models, by model ID and then by their path in the archive. */
     readonly images?: Readonly<Record<string, ReadonlyMap<string, Uint8Array>>>;
+    /**
+     * Triples that are stored as they are, beside those of the models: for a model as an earlier
+     * version stored it, which the mapping of today would refuse.
+     */
+    readonly stored?: readonly RdfTriple[];
     /** The timing and the limit of the event streams (ADR-0019); the app-api's by default. */
     readonly events?: {
       readonly heartbeatMs?: number;
@@ -159,6 +164,7 @@ export async function operationsApp(
     rules,
     viewpoints,
     images,
+    stored,
     access: accessOption,
     events,
     corsOrigins,
@@ -167,14 +173,17 @@ export async function operationsApp(
     ...memoryOptions
   } = options;
   const healthyData = memoryHealthyData(
-    models.flatMap(([modelId, model]) => {
-      const modelImages = images?.[modelId];
-      return modelToTriples(model, {
-        baseIri: BASE_IRI,
-        modelId,
-        ...(modelImages === undefined ? {} : { images: modelImages }),
-      });
-    }),
+    [
+      ...models.flatMap(([modelId, model]) => {
+        const modelImages = images?.[modelId];
+        return modelToTriples(model, {
+          baseIri: BASE_IRI,
+          modelId,
+          ...(modelImages === undefined ? {} : { images: modelImages }),
+        });
+      }),
+      ...(stored ?? []),
+    ],
     { clients: [APP_API_CLIENT], ...memoryOptions },
   );
   const client = createHealthyDataClient({

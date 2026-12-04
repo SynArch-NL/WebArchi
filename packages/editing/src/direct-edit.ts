@@ -12,7 +12,14 @@
 // What to edit is a pure function of the scene; the editor commits it as one operation.
 
 import type { Operation } from '@webarchi/app-api-client';
-import type { Bounds, Scene } from '@webarchi/notation';
+import {
+  midpoint,
+  placeConnectionLabel,
+  type Bounds,
+  type Point,
+  type Scene,
+  type SceneConnection,
+} from '@webarchi/notation';
 
 /** What a direct edit changes: a field of a concept or of the component itself. */
 export interface LabelEdit {
@@ -31,7 +38,7 @@ export interface LabelEdit {
   readonly text: string;
   /** Several lines, as a note's content; a name is one line. */
   readonly multiLine: boolean;
-  /** Where the editor goes: the object's bounds, or a box around the connection's middle. */
+  /** Where the editor goes: the object's bounds, or a box around the connection's label. */
   readonly bounds: Bounds;
   /** The text alignment of the object (1 left, 2 centre, 4 right), for the editor's text. */
   readonly textAlignment: number;
@@ -119,9 +126,7 @@ export function labelEditOf(scene: Scene, id: string, texts: LabelTexts): LabelE
   if (connection === undefined || connection.hidden) {
     return undefined;
   }
-  // The editor sits around the middle of the route, where Archi places the label by default.
-  const middle = connection.points[Math.floor(connection.points.length / 2)] ??
-    connection.points[0] ?? { x: 0, y: 0 };
+  const middle = labelCentre(connection);
   const bounds = { x: middle.x - 60, y: middle.y - 10, width: 120, height: 20 };
   if (connection.relationshipId !== undefined) {
     return {
@@ -147,6 +152,30 @@ export function labelEditOf(scene: Scene, id: string, texts: LabelTexts): LabelE
     textAlignment: 2,
     ...font,
   };
+}
+
+/**
+ * Where the editor of a connection goes: around its label, as Archi's cell editor sits on the
+ * label of the connection's figure (DiagramConnectionEditPart.createDirectEditManager, with
+ * AbstractDiagramConnectionFigure.getConnectionLabel), so at the place that the label's text
+ * position and the route give it. A connection without a text has no label in the scene: its
+ * editor sits on the middle of the route, where Archi places a label by default, which for a
+ * route without bendpoints is the middle between its two ends (#328).
+ */
+function labelCentre(connection: SceneConnection): Point {
+  const placed =
+    connection.label === undefined
+      ? undefined
+      : placeConnectionLabel(connection.label, connection.points, connection.ends);
+  if (placed !== undefined) {
+    return {
+      x: placed.x + Math.trunc(placed.width / 2),
+      y: placed.y + Math.trunc(placed.height / 2),
+    };
+  }
+  return connection.points.length < 2
+    ? (connection.points[0] ?? { x: 0, y: 0 })
+    : midpoint(connection.points);
 }
 
 /** The operation of a committed edit, with the version that the edit expects. */

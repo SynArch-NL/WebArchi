@@ -14,7 +14,7 @@ import {
   type Selected,
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 useLayoutHeight(4000);
@@ -42,7 +42,7 @@ function Select({ selected }: { selected?: Selected }) {
 
 function renderPanel(selected?: Selected, withTree = false) {
   return renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+    <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
       {withTree ? <ModelTree /> : null}
       <Select {...(selected === undefined ? {} : { selected })} />
       <PropertiesPanel />

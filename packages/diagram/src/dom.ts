@@ -2654,11 +2654,36 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       svg.style.cursor = 'grab';
     }
   };
+  /** The space bar is no longer held, as far as the diagram can know. */
+  const releaseSpace = () => {
+    if (spaceDown) {
+      spaceDown = false;
+      svg.style.cursor = '';
+    }
+  };
   const onKeyUp = (event: KeyboardEvent) => {
     handleMoves();
     if (event.key === ' ') {
-      spaceDown = false;
-      svg.style.cursor = '';
+      releaseSpace();
+    }
+  };
+  /**
+   * The release of the space bar comes to whatever has the focus then. Once the focus leaves the
+   * diagram, by a click elsewhere, another window, or another tab, the diagram never hears it, so
+   * it takes the key as released: held on, it would turn every later drag on the background into
+   * a move of the view and take every press from the selection tool (#328).
+   */
+  const onFocusOut = (event: FocusEvent) => {
+    if (!(event.relatedTarget instanceof Node) || !host.contains(event.relatedTarget)) {
+      releaseSpace();
+    }
+  };
+  const onWindowBlur = () => {
+    releaseSpace();
+  };
+  const onVisibilityChange = () => {
+    if (document.visibilityState === 'hidden') {
+      releaseSpace();
     }
   };
   /**
@@ -2692,13 +2717,34 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
   };
   /**
-   * The diagram lost a finger's capture without its release, such as when its element left the
-   * page: the finger leaves `touches`, a pinch it was part of ends, and so does what it began. A
-   * release already did all that.
+   * The diagram lost a pointer's capture without its release, such as when its element left the
+   * page or another element or the system took the pointer: what the pointer began ends without
+   * its result, whether it is a finger, a mouse, or a pen. A finger also leaves `touches`, and a
+   * pinch it was part of ends. The browser reports the capture as lost after a release as well;
+   * the release already did all that, and nothing is left to end.
    */
   const onLostCapture = (event: PointerEvent) => {
     handleMoves();
-    if (event.pointerType !== 'touch' || !touches.delete(event.pointerId)) {
+    if (event.pointerType !== 'touch') {
+      // A mouse or pen: every gesture that a held button carries ends, where it would otherwise
+      // follow the pointer without a button held (#328). After a release none of these is under
+      // way, and a connection that waits for its second click stays.
+      if (
+        drag !== undefined ||
+        resize !== undefined ||
+        bend !== undefined ||
+        reconnect !== undefined ||
+        marquee !== undefined ||
+        creation !== undefined ||
+        pan !== undefined ||
+        plus !== undefined ||
+        (connect !== undefined && !connect.released)
+      ) {
+        cancelGesture();
+      }
+      return;
+    }
+    if (!touches.delete(event.pointerId)) {
       return;
     }
     if (pinch !== undefined && (event.pointerId === pinch.a || event.pointerId === pinch.b)) {
@@ -2732,6 +2778,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   svg.addEventListener('lostpointercapture', onLostCapture);
   host.addEventListener('keydown', onKeyDown);
   host.addEventListener('keyup', onKeyUp);
+  host.addEventListener('focusout', onFocusOut);
+  window.addEventListener('blur', onWindowBlur);
+  document.addEventListener('visibilitychange', onVisibilityChange);
   // A wheel zooms or pans at once (d3's zoom, on the SVG element): the moves before it are
   // handled first, at the view they were made in. Taken on the way down, before d3 takes it.
   // A pinch's shown view is set first, from which d3 zooms (#267).
@@ -2955,6 +3004,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       svg.removeEventListener('lostpointercapture', onLostCapture);
       host.removeEventListener('keydown', onKeyDown);
       host.removeEventListener('keyup', onKeyUp);
+      host.removeEventListener('focusout', onFocusOut);
+      window.removeEventListener('blur', onWindowBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       host.removeEventListener('wheel', beforeWheel, { capture: true });
       svg.remove();
       stage.remove();

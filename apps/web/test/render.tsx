@@ -8,6 +8,7 @@ import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 
 import { startI18n } from '../src/i18n/index.ts';
+import type { ModelAccess } from '../src/workbench/WorkbenchContext.tsx';
 import { resetShell } from '../src/shells/shell.ts';
 import { handlers } from './mocks/handlers.ts';
 
@@ -20,6 +21,13 @@ startI18n();
 configure({ asyncUtilTimeout: 5000 });
 
 export const server = setupServer(...handlers);
+
+/**
+ * The standing of an owner of the model, who may do everything on it: what a test of a panel
+ * gives the workbench or the editing that it renders by itself. The components take none by
+ * default, and allow nothing without one (#328).
+ */
+export const OWNER: ModelAccess = { role: 'owner', manage: true };
 
 /** The query clients of the test that runs, whose reads end with it. */
 const clients = new Set<QueryClient>();

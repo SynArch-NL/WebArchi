@@ -7,6 +7,14 @@
   text-align: center;
 }
 
+/* The ways on from a screen that failed (ErrorBoundary.tsx). */
+.errorActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
 .login {
   max-width: 420px;
   margin: 0 auto;

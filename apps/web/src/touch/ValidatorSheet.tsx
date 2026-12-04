@@ -235,7 +235,10 @@ export function ValidatorSheet({
                   <p className={cls('muted', 'pickerNote')}>
                     {t('validator.validated', {
                       model: model.data.name,
-                      time: new Date(validation.data.validatedAt).toLocaleTimeString(),
+                      // In the interface's language, as the classic Validator (ADR-0013).
+                      time: new Intl.DateTimeFormat(i18n.language, {
+                        timeStyle: 'medium',
+                      }).format(new Date(validation.data.validatedAt)),
                     })}
                   </p>
                 )}

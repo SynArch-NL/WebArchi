@@ -106,11 +106,10 @@ export function issueTexts(issue: ValidationIssue, t: Translate): IssueTexts {
 
 /** The text of a category row: "Errors (3 items)". */
 export function categoryText(level: IssueLevel, count: number, t: Translate): string {
-  return t('validator.category', {
-    name: t(`validator.categories.${level}`),
-    count,
-    unit: count === 1 ? t('validator.item') : t('validator.items'),
-  });
+  const name = t(`validator.categories.${level}`);
+  return count === 1
+    ? t('validator.categoryOne', { name })
+    : t('validator.category', { name, count });
 }
 
 export type IssueColumn = 'type' | 'description' | 'object';

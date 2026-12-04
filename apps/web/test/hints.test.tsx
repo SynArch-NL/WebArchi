@@ -12,7 +12,7 @@ import {
   type Selected,
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
-import { renderWithProviders, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
 afterEach(() => {
@@ -29,7 +29,7 @@ function Select({ selected }: { selected: Selected }) {
 
 function renderHints(selected?: Selected) {
   return renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+    <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
       {selected === undefined ? null : <Select selected={selected} />}
       <HintsPanel />
     </WorkbenchProvider>,

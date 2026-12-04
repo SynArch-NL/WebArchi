@@ -17,7 +17,7 @@ import {
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as operations from './fixtures/operations.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 useLayoutHeight(4000);
@@ -83,6 +83,7 @@ function OtherPanel() {
 function renderPanel(activeView?: ActiveView) {
   return renderWithProviders(
     <WorkbenchProvider
+      access={OWNER}
       modelId={fixtures.MODEL_ID}
       {...(activeView === undefined ? {} : { activeView })}
     >
@@ -204,7 +205,7 @@ describe('the search of the model tree', () => {
       ),
     );
     renderWithProviders(
-      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
         <TreePanel />
         <EditProbe />
       </WorkbenchProvider>,
@@ -483,6 +484,7 @@ describe('the viewpoint filter of the model tree', () => {
     );
     renderWithProviders(
       <WorkbenchProvider
+        access={OWNER}
         modelId={fixtures.MODEL_ID}
         activeView={{ id: 'view', viewpoint: 'organization' }}
       >
@@ -502,6 +504,7 @@ describe('the viewpoint filter of the model tree', () => {
     ] as const) {
       renderWithProviders(
         <WorkbenchProvider
+          access={OWNER}
           modelId={fixtures.MODEL_ID}
           activeView={{ id: 'view', viewpoint: 'organization' }}
         >
@@ -524,6 +527,7 @@ describe('the viewpoint filter of the model tree', () => {
     for (const activeView of [undefined, { id: 'sketch', viewpoint: undefined }]) {
       renderWithProviders(
         <WorkbenchProvider
+          access={OWNER}
           modelId={fixtures.MODEL_ID}
           {...(activeView === undefined ? {} : { activeView })}
         >

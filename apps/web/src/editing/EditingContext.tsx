@@ -302,12 +302,12 @@ const EditingModelContext = createContext<string | undefined>(undefined);
 
 export function EditingProvider({
   modelId,
-  canEdit = true,
+  canEdit,
   children,
 }: {
   modelId: string;
-  /** Whether the user may change the model (ADR-0016); without it, no edit is sent. */
-  canEdit?: boolean;
+  /** Whether the user may change the model (ADR-0016); when not, no edit is sent. */
+  canEdit: boolean;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -681,11 +681,11 @@ export function EditingProvider({
  */
 export function EditingFor({
   modelId,
-  canEdit = true,
+  canEdit,
   children,
 }: {
   modelId: string;
-  canEdit?: boolean;
+  canEdit: boolean;
   children: ReactNode;
 }) {
   const outer = useContext(EditingModelContext);
