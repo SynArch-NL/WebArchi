@@ -2,7 +2,8 @@
 // app-api draws from the view's read model on the notation, with the model's images as data URLs
 // at their natural size, an image the model lacks left out, the file name of the download, the
 // reasons of a refusal, SVG as the only format, and the bound of the image (#294): how many
-// components and images a drawn view has at most, and how many of its image reads run at once.
+// components and images a drawn view has at most, how many bytes of images its document holds,
+// and how many of its image reads run at once.
 
 import { readFileSync } from 'node:fs';
 
@@ -213,14 +214,21 @@ describe('the bound of a view as an image (#294)', { timeout: 120_000 }, () => {
   });
 
   it('refuses a view that shows more bytes of images than the bound, and reads no more', async () => {
-    // Seventeen images of 1 MiB: the last one read passes the bound of 16 MiB.
-    const count = 17;
+    // Forty images of 2 MiB: the ninth one read passes the bound of 16 MiB, while the reads of
+    // eleven more are under way and those of the other twenty still wait.
+    const count = 40;
+    const size = 2 * 1024 * 1024;
+    const passing = Math.floor(MAX_IMAGE_BYTES / size) + 1;
     const built = await operationsApp([['m1', withObjects(many(count, imageObject))]], {
-      images: {
-        m1: new Map(many(count, (index) => [imagePath(index), pngOf(1024 * 1024, index)])),
-      },
+      images: { m1: new Map(many(count, (index) => [imagePath(index), pngOf(size, index)])) },
+      // Every call takes a moment, so that reads wait behind the ones under way.
+      latencyMs: 2,
     });
     try {
+      await built.app.inject({ url: `/api/models/m1/views/${LAYERED}` });
+      const callsOfView = built.healthyData.calls();
+      await built.app.inject({ url: '/api/models/m1' });
+      const callsOfModel = built.healthyData.calls() - callsOfView;
       const before = built.healthyData.calls();
       const response = await built.app.inject({ url: `/api/models/m1/views/${LAYERED}/image` });
 
@@ -228,13 +236,75 @@ describe('the bound of a view as an image (#294)', { timeout: 120_000 }, () => {
       expect(response.statusCode).toBe(422);
       expect(response.json()).toMatchObject({
         code: 'ViewTooLarge',
-        message: 'The view shows more than 16777216 bytes of images; it is not drawn as an image',
+        message:
+          'The view shows more than 16777216 bytes of images, an image counted for every ' +
+          'object that shows it; it is not drawn as an image',
       });
-      // No image read starts after the refusal.
+      // No image read starts after the refusal: the calls stay as they are at the answer, and
+      // the images read are the ones that passed the bound and the ones under way by then, one
+      // call each. Without that, the reads that waited would all be made behind the answer.
       const after = built.healthyData.calls();
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => setTimeout(resolve, 100));
       expect(built.healthyData.calls()).toBe(after);
-      expect(after - before).toBeGreaterThan(0);
+      const imageReads = after - before - callsOfView - callsOfModel;
+      expect(imageReads).toBeGreaterThanOrEqual(passing);
+      expect(imageReads).toBeLessThanOrEqual(passing + CALLS_AT_ONCE - 1);
+      expect(imageReads).toBeLessThan(count);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('counts an image for every object that shows it, as the document holds it', async () => {
+    // One image of 1 MiB that sixteen image objects show: one read, and the document holds it
+    // sixteen times, which is the bound of 16 MiB.
+    const uses = 16;
+    const size = 1024 * 1024;
+    const shared = imagePath(0);
+    const showing = (index: number) =>
+      createObject('DiagramModelImage', {
+        id: `shared-image-${String(index)}`,
+        imagePath: shared,
+        bounds: createObject('Bounds', { x: 20 + index, y: 20, width: 30, height: 20 }),
+      });
+    const built = await operationsApp([['m1', withObjects(many(uses, showing))]], {
+      images: { m1: new Map([[shared, pngOf(size, 0)]]) },
+    });
+    try {
+      expect(uses * size).toBe(MAX_IMAGE_BYTES);
+      const atBound = await built.app.inject({ url: `/api/models/m1/views/${LAYERED}/image` });
+      expect(atBound.statusCode, atBound.body.slice(0, 300)).toBe(200);
+      expect(atBound.body.match(/<image\b/g)).toHaveLength(uses);
+      // The images as base64, four bytes for every three, and the drawing of the view around
+      // them: before, the bound counted this image once, and a document grew with every object
+      // that showed it.
+      const base64 = (MAX_IMAGE_BYTES / 3) * 4;
+      expect(atBound.body.length).toBeGreaterThan(base64);
+      expect(atBound.body.length).toBeLessThan(base64 + 1024 * 1024);
+
+      const added = await operate(built.app, {
+        type: 'addComponents',
+        components: [
+          {
+            container: { kind: 'view', id: LAYERED },
+            object: showing(uses) as unknown as Record<string, unknown>,
+          },
+        ],
+      });
+      expect(added.statusCode, added.body.slice(0, 300)).toBe(200);
+      const before = built.healthyData.calls();
+      const beyond = await built.app.inject({ url: `/api/models/m1/views/${LAYERED}/image` });
+      expect(beyond.statusCode).toBe(422);
+      expect(beyond.json()).toMatchObject({
+        statusCode: 422,
+        code: 'ViewTooLarge',
+        message:
+          'The view shows more than 16777216 bytes of images, an image counted for every ' +
+          'object that shows it; it is not drawn as an image',
+      });
+      // The refusal is short, where the document would have been 22 MiB and more.
+      expect(beyond.body.length).toBeLessThan(1000);
+      expect(built.healthyData.calls()).toBeGreaterThan(before);
     } finally {
       await built.app.close();
     }

@@ -196,8 +196,9 @@ describe('readArchimateFile', () => {
       );
     });
 
-    it('unpacks a compressed entry into no more bytes than it declares', () => {
-      // The declaration of a compressed entry is its bound: what it holds beyond is not unpacked.
+    it('keeps no more bytes of a compressed entry than it declares', () => {
+      // The declaration of a compressed entry bounds the bytes that are kept: what its stream
+      // holds beyond them is inflated all the same, and dropped (the work is issue #358's).
       const model = strToU8(modelWithImages());
       const forged = withDeclaredSize(
         zipSync({ 'model.xml': model, 'images/a.png': new Uint8Array(100_000) }, { level: 9 }),

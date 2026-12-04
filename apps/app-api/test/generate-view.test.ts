@@ -16,6 +16,7 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
+import { LayoutTimeout, layeredLayout } from '../src/models/layout.ts';
 import type {
   Operation,
   OperationErrorResponse,
@@ -23,6 +24,7 @@ import type {
 } from '../src/models/operations-contract.ts';
 import type { FolderResponse, ViewContent } from '../src/models/read-contract.ts';
 import { exists, operate, operationsApp } from './operations-app.ts';
+import { slowGraph, slowModel } from './slow-layout.ts';
 
 type Fields = Record<string, unknown>;
 
@@ -224,7 +226,9 @@ describe('Generate View (GenerateViewCommand)', { timeout: 60_000 }, () => {
 
   it('refuses a view whose layout does not finish within its budget, and writes nothing (#294)', async () => {
     // No layout finishes within no time: the budget stands for a graph that takes too long.
-    const { app, healthyData } = await operationsApp([['m1', archisurance]], { layoutBudgetMs: 0 });
+    const { app, healthyData } = await operationsApp([['m1', archisurance]], {
+      layoutLimits: { budgetMs: 0 },
+    });
     const client = named('Client');
     const stored = healthyData.stored().length;
 
@@ -248,4 +252,63 @@ describe('Generate View (GenerateViewCommand)', { timeout: 60_000 }, () => {
     await apply(inTime, generate([client.id], { id: 'in-time' }));
     expect(await exists(inTime, { kind: 'view', id: 'in-time' })).toBe(true);
   });
+
+  it('refuses a view whose layout takes more memory than it may, and writes nothing (#294)', async () => {
+    // A model whose generated view takes some hundreds of megabytes, with a quarter of that.
+    const { model, elements: actors } = slowModel();
+    const { app, healthyData } = await operationsApp([['m1', model]], {
+      layoutLimits: { memoryMb: 64, budgetMs: 50_000 },
+    });
+    const stored = healthyData.stored().length;
+
+    const response = await operate(app, generate(actors, { id: 'large', allConnections: true }));
+
+    // Before, the end of the layout by its memory was an error of the app-api: 500.
+    expect(response.statusCode).toBe(503);
+    expect(response.json<OperationErrorResponse>()).toMatchObject({
+      code: 'LayoutOutOfMemory',
+      message:
+        'The view would hold 200 objects and 400 connections, and its layout took more memory ' +
+        'than the 64 MiB it may; generate the view for fewer elements',
+    });
+    expect(await exists(app, { kind: 'view', id: 'large' })).toBe(false);
+    expect(healthyData.stored()).toHaveLength(stored);
+
+    // The app-api goes on, and the next layout is made.
+    const [first] = actors;
+    await apply(app, generate([first ?? ''], { id: 'small' }));
+    expect(await exists(app, { kind: 'view', id: 'small' })).toBe(true);
+  }, 60_000);
+
+  it('refuses a view whose layout is not begun in time behind another one as busy (#294)', async () => {
+    const { app, healthyData } = await operationsApp([['m1', archisurance]], {
+      layoutLimits: { waitMs: 100 },
+    });
+    const client = named('Client');
+    const stored = healthyData.stored().length;
+    // Another layout has the turn, for longer than this view's may wait.
+    const { nodes, edges } = slowGraph();
+    const other = expect(layeredLayout(nodes, edges, { budgetMs: 1000 })).rejects.toBeInstanceOf(
+      LayoutTimeout,
+    );
+
+    const response = await operate(app, generate([client.id], { id: 'waited' }));
+
+    // The view is small and its layout never ran: the answer does not advise fewer elements.
+    expect(response.statusCode).toBe(503);
+    expect(response.json<OperationErrorResponse>()).toMatchObject({
+      code: 'LayoutBusy',
+      message:
+        'The layout of the view was not begun within 0.1 s, behind the layouts of other ' +
+        'views; generate the view again in a moment',
+    });
+    expect(await exists(app, { kind: 'view', id: 'waited' })).toBe(false);
+    expect(healthyData.stored()).toHaveLength(stored);
+
+    // With the wait of every layout, the same view is generated once the other has ended.
+    const { app: patient } = await operationsApp([['m1', archisurance]]);
+    await apply(patient, generate([client.id], { id: 'waited' }));
+    expect(await exists(patient, { kind: 'view', id: 'waited' })).toBe(true);
+    await other;
+  }, 60_000);
 });

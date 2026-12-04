@@ -54,6 +54,8 @@ export const REFUSAL_CODES: ReadonlySet<string> = new Set([
   'NotApplicable',
   'UnknownViewpoint',
   'LayoutTimeout',
+  'LayoutOutOfMemory',
+  'LayoutBusy',
   'InvalidFormat',
   'UnsupportedImage',
   'ImageInUse',

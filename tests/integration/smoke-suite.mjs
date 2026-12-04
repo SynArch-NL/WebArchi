@@ -15,7 +15,12 @@ import { join } from 'node:path';
 
 import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
 import { ClientCertificate } from '../../packages/healthydata-client/src/index.ts';
-import { ARCHI_MODEL_VERSION, compareModels } from '../../packages/core/src/index.ts';
+import {
+  ARCHI_MODEL_VERSION,
+  addDefaultFolders,
+  compareModels,
+  createObject,
+} from '../../packages/core/src/index.ts';
 import { nestedFoldersXml } from '../../packages/core/testing/index.ts';
 import { readTemplate } from '../../packages/exchange/src/index.ts';
 import {
@@ -1000,6 +1005,96 @@ await step(
     );
     assert(took < 5000, `the refusal took ${took} ms`);
     return `${json.message} (${file.length} bytes, ${took} ms)`;
+  },
+);
+
+await step(
+  'app-api refuses a generated view whose layout takes more than it may, and lays out the next',
+  async () => {
+    // A chain of 500 business actors with 501 more associations that reach far along it (issue
+    // #294): its layout takes most of a minute and gigabytes. The layout runs in a process of
+    // its own with a limit on its memory and its time; which of the two ends it depends on the
+    // machine. The app-api answers the refusal, and the layout of the next view.
+    const count = 500;
+    const actor = (index) => `id-smoke-slow-${index}`;
+    const empty = addDefaultFolders(
+      createObject('ArchimateModel', { id: 'id-smoke-slow-layout', name: 'Smoke slow layout' }),
+    );
+    const model = {
+      ...empty,
+      version: ARCHI_MODEL_VERSION,
+      folders: empty.folders.map((folder) => ({
+        ...folder,
+        elements:
+          folder.type === 'business'
+            ? Array.from({ length: count }, (_, index) =>
+                createObject('BusinessActor', { id: actor(index), name: `Actor ${index}` }),
+              )
+            : folder.type === 'relations'
+              ? Array.from({ length: 2 * count }, (_, index) =>
+                  createObject('AssociationRelationship', {
+                    id: `id-smoke-slow-r${index}`,
+                    source: actor(index < count - 1 ? index : (index * 7) % (count / 4)),
+                    target: actor(
+                      index < count - 1 ? index + 1 : count - 1 - ((index * 11) % (count / 4)),
+                    ),
+                  }),
+                )
+              : folder.elements,
+      })),
+    };
+    const imported = await fetch(`${APP_API_URL}/api/models/import?fileName=SlowLayout.archimate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+      body: writeArchimateFile(model),
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    const created = await imported.json();
+    assert(imported.status === 201, `import answered HTTP ${imported.status}: ${created.code}`);
+    try {
+      const generate = async (elements) => {
+        const response = await fetch(`${APP_API_URL}/api/models/${created.id}/operations`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({
+            dryRun: true,
+            operation: {
+              type: 'generateView',
+              elements,
+              viewpoint: '',
+              name: 'Smoke slow layout',
+              allConnections: true,
+            },
+          }),
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        return { response, json: await response.json() };
+      };
+      const started = Date.now();
+      const refused = await generate(Array.from({ length: count }, (_, index) => actor(index)));
+      const took = Date.now() - started;
+      assert(
+        refused.response.status === 503 &&
+          ['LayoutOutOfMemory', 'LayoutTimeout'].includes(refused.json.code),
+        `the large view answered HTTP ${refused.response.status}: ${refused.json.code ?? ''}`,
+      );
+      assert(
+        refused.json.message.startsWith('The view would hold 500 objects and 1000 connections'),
+        `the refusal says: ${refused.json.message}`,
+      );
+      const next = await generate([actor(0)]);
+      assert(
+        next.response.status === 200,
+        `the next view answered HTTP ${next.response.status}: ${next.json.code ?? ''}`,
+      );
+      return `${refused.json.code} after ${took} ms`;
+    } finally {
+      const deleted = await fetch(`${APP_API_URL}/api/models/${created.id}`, {
+        method: 'DELETE',
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      assert(deleted.status === 204, `deleting the model answered HTTP ${deleted.status}`);
+    }
   },
 );
 

@@ -7,6 +7,7 @@ import { Compile } from 'typebox/compile';
 
 import { ErrorResponse } from '../errors.ts';
 import { Violation } from './contract.ts';
+import { LAYOUT_BUDGET_MS, LAYOUT_MEMORY_MB, LAYOUT_WAIT_MS } from './layout.ts';
 import {
   AppearanceDefaults,
   ArchiId,
@@ -67,13 +68,19 @@ export type VersionedTarget = Static<typeof VersionedTarget>;
 /**
  * The most items of a request's array whose size follows a selection or the model: the objects
  * that an operation names, the objects that an inverse puts back, the properties of an object. It
- * is more than a model holds of anything within the capacity budget of a dataset (ADR-0010,
- * 200,000 triples: an element takes five triples, a property six, a diagram object nine), so that
- * no edit of a stored model, and no inverse of one, is refused for it; an inverse carries what
- * the model held, not what the client selected, and an edit whose inverse did not fit would be
- * refused (ADR-0014). Every array of a request has a `maxItems`, this one or a smaller one of its
- * own (issue #294; `request-limits.test.ts`). The app-api reads the objects of an operation a few
- * at a time (`CALLS_AT_ONCE`), however many it names.
+ * is more than a model holds of anything within the default capacity budget of a dataset
+ * (ADR-0010, 200,000 triples: an element takes five triples, a property six, a diagram object
+ * nine), so that no edit of a stored model, and no inverse of one, is refused for it; an inverse
+ * carries what the model held, not what the client selected, and an edit whose inverse did not
+ * fit would be refused (ADR-0014). That holds up to a budget of about 500,000 triples: an
+ * installation that raises the budget beyond it can hold a model with more items of one kind
+ * than this (issue #359).
+ *
+ * Every array that the contract describes has a `maxItems`, this one or a smaller one of its own
+ * (issue #294; `request-limits.test.ts`). The objects of the model that an operation carries
+ * (`ModelObjectJson`) are open objects: the arrays inside them, and the keys of a record, are
+ * bounded by the limit on the body alone (issue #359). The app-api reads the objects of an
+ * operation a few at a time (`CALLS_AT_ONCE`), however many it names.
  */
 export const MAX_OPERATION_ITEMS = 100_000;
 
@@ -1288,9 +1295,12 @@ export const GenerateViewOperation = Type.Object(
       "is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi " +
       'places them in columns). An element that is not one is 400 NotApplicable, and so is one ' +
       'that the viewpoint does not allow; a viewpoint that is not installed is 400 ' +
-      'UnknownViewpoint. The layout has 5 s from the moment it is asked for, and runs one at a ' +
-      'time: a view whose layout does not finish in that time is not generated, 503 ' +
-      'LayoutTimeout. The inverse deletes the view.',
+      'UnknownViewpoint. The layouts run one at a time, each in its turn. A view is not ' +
+      `generated when its layout does not finish within ${String(LAYOUT_BUDGET_MS / 1000)} s ` +
+      `(503 LayoutTimeout), takes more than ${String(LAYOUT_MEMORY_MB)} MiB of memory (503 ` +
+      'LayoutOutOfMemory), or has not begun ' +
+      `${String(LAYOUT_WAIT_MS / 1000)} s after it was asked for, behind other layouts (503 ` +
+      'LayoutBusy). The inverse deletes the view.',
   },
 );
 export type GenerateViewOperation = Static<typeof GenerateViewOperation>;

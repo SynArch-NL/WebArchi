@@ -13,7 +13,8 @@ export const ARCHIMATE_ERROR_CODES = [
   'NestingTooDeep',
   /**
    * A zip archive that unpacks to more than the reader's limit (`maxUnpackedBytes`). WebArchi's
-   * own refusal too, made before anything is unpacked: Archi has no such limit (issue #294).
+   * own refusal too, made before the entry that passes the limit is unpacked; the entries before
+   * it are unpacked by then. Archi has no such limit (issue #294).
    */
   'ArchiveTooLarge',
   /** A zip archive that cannot be read, or has no model.xml. */

@@ -181,8 +181,8 @@ export interface ReadTemplateOptions {
   /**
    * The largest total size in bytes of the entries read (`unpackedSizeOf` of
    * `@webarchi/archimate-io`); a larger template is refused before the entry that passes the
-   * limit is unpacked. The model of a template may be an archive itself, which its own reader
-   * bounds.
+   * limit is unpacked. The limit is on the bytes kept, not on the time of the reading. The model
+   * of a template may be an archive itself, which its own reader bounds.
    */
   readonly maxUnpackedBytes?: number;
 }

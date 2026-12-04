@@ -186,7 +186,13 @@ import type {
 import { isOperation } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
-import { LAYOUT_BUDGET_MS, LayoutTimeout, layeredLayout } from './layout.ts';
+import {
+  LayoutBusy,
+  LayoutOutOfMemory,
+  LayoutTimeout,
+  layeredLayout,
+  type LayoutLimits,
+} from './layout.ts';
 import {
   CLASS_BY_IRI,
   IMAGE_USER_CLASSES,
@@ -236,6 +242,10 @@ export type OperationErrorCode =
   | 'UnknownViewpoint'
   /** generateView: the layout of the view did not finish within its budget (issue #294). */
   | 'LayoutTimeout'
+  /** generateView: the layout of the view took more memory than it may (issue #294). */
+  | 'LayoutOutOfMemory'
+  /** generateView: the layout of the view was not begun in time, behind other layouts. */
+  | 'LayoutBusy'
   /** A value that a format does not take, such as a colour that is not #rrggbb. */
   | 'InvalidFormat'
   /** The relationship rules or the viewpoints are not loaded from OneDB yet. */
@@ -424,10 +434,10 @@ export interface ModelEditorOptions {
    */
   readonly maxUnpackedBytes: number;
   /**
-   * The time that the layout of a generated view may take, in milliseconds; `LAYOUT_BUDGET_MS` by
-   * default.
+   * The limits of the layout of a generated view, where a test sets others than the constants of
+   * layout.ts: its time, its wait for its turn, and its memory.
    */
-  readonly layoutBudgetMs?: number;
+  readonly layoutLimits?: Partial<LayoutLimits>;
   /** The time of a change; the clock by default. */
   readonly now?: () => Date;
   /** The relationship rules installed in OneDB (ADR-0003), from the metamodel. */
@@ -4654,9 +4664,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       for (const connection of connections) {
         componentOf.set(connection.relationship.id, connection.id);
       }
-      // In a worker thread and within a budget of time (layout.ts): a layout that takes longer
-      // is stopped, and the view is not generated.
-      const budgetMs = options.layoutBudgetMs ?? LAYOUT_BUDGET_MS;
+      // In a process of its own, in its turn, and within a budget of time and memory (layout.ts):
+      // a layout that takes more is stopped, and the view is not generated. A layout that ran
+      // out its budget is refused with the size of the view and the advice to take fewer
+      // elements; one that never began, behind other layouts, with neither.
       const places = await layeredLayout(
         nodes,
         connections.map(({ relationship, id }) => ({
@@ -4664,16 +4675,34 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           source: componentOf.get(relationship.source.id) ?? '',
           target: componentOf.get(relationship.target.id) ?? '',
         })),
-        budgetMs,
+        options.layoutLimits,
       ).catch((error: unknown) => {
-        throw error instanceof LayoutTimeout
-          ? new OperationError(
-              'LayoutTimeout',
-              `The view would hold ${String(nodes.length)} objects and ` +
-                `${String(connections.length)} connections, and its layout did not finish within ` +
-                `${String(budgetMs / 1000)} s; generate the view for fewer elements`,
-            )
-          : error;
+        const size =
+          `The view would hold ${String(nodes.length)} objects and ` +
+          `${String(connections.length)} connections`;
+        if (error instanceof LayoutTimeout) {
+          throw new OperationError(
+            'LayoutTimeout',
+            `${size}, and its layout did not finish within ` +
+              `${String(error.budgetMs / 1000)} s; generate the view for fewer elements`,
+          );
+        }
+        if (error instanceof LayoutOutOfMemory) {
+          throw new OperationError(
+            'LayoutOutOfMemory',
+            `${size}, and its layout took more memory than the ` +
+              `${String(error.memoryMb)} MiB it may; generate the view for fewer elements`,
+          );
+        }
+        if (error instanceof LayoutBusy) {
+          throw new OperationError(
+            'LayoutBusy',
+            'The layout of the view was not begun within ' +
+              `${String(error.waitMs / 1000)} s, behind the layouts of other views; ` +
+              'generate the view again in a moment',
+          );
+        }
+        throw error;
       });
       const objects = new Map<string, Record<string, unknown>>();
       for (const node of nodes) {

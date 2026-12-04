@@ -5,12 +5,18 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
+  LAYOUT_BUDGET_MS,
   LAYOUT_GRID,
+  LAYOUT_MEMORY_MB,
+  LAYOUT_WAIT_MS,
+  LayoutBusy,
+  LayoutOutOfMemory,
   LayoutTimeout,
   layeredLayout,
-  type LayoutEdge,
+  type LayoutLimits,
   type LayoutNode,
 } from '../src/models/layout.ts';
+import { slowGraph } from './slow-layout.ts';
 
 const overlaps = (
   a: LayoutNode & { x: number; y: number },
@@ -96,42 +102,24 @@ describe('the layout of a generated view', () => {
     );
   });
 
-  // ELK runs in a worker thread, within a budget of time (#294).
-  describe('within its budget', { timeout: 60_000 }, () => {
-    /**
-     * A graph that ELK takes seconds for: a chain of 200 objects with 200 more relationships that
-     * reach far along it, each crossing most of the layers (6 s and more measured).
-     */
-    function slowGraph(): { nodes: LayoutNode[]; edges: LayoutEdge[] } {
-      const count = 200;
-      const nodes = Array.from({ length: count }, (_, index) => ({
-        id: `n${String(index)}`,
-        width: 120,
-        height: 55,
-      }));
-      const edges = Array.from({ length: 2 * count }, (_, index) =>
-        index < count - 1
-          ? {
-              id: `e${String(index)}`,
-              source: `n${String(index)}`,
-              target: `n${String(index + 1)}`,
-            }
-          : {
-              id: `e${String(index)}`,
-              source: `n${String((index * 7) % (count / 4))}`,
-              target: `n${String(count - 1 - ((index * 11) % (count / 4)))}`,
-            },
-      );
-      return { nodes, edges };
-    }
-    const small = () =>
+  // ELK runs in a process of its own, one layout at a time, within a budget of time and of
+  // memory (#294).
+  describe('within its limits', { timeout: 60_000 }, () => {
+    /** A layout of two objects, which takes milliseconds. */
+    const small = (limits: Partial<LayoutLimits> = {}) =>
       layeredLayout(
         [
           { id: 'a', width: 120, height: 55 },
           { id: 'b', width: 120, height: 55 },
         ],
         [{ id: 'r', source: 'a', target: 'b' }],
+        limits,
       );
+
+    it('has the limits that the documents record', () => {
+      // ADR-0014 and the description of generateView in the contract, which is built from them.
+      expect([LAYOUT_BUDGET_MS, LAYOUT_WAIT_MS, LAYOUT_MEMORY_MB]).toEqual([5_000, 10_000, 512]);
+    });
 
     it('stops a layout that takes longer, while the thread of the requests goes on', async () => {
       await small();
@@ -146,7 +134,9 @@ describe('the layout of a generated view', () => {
       }, 10);
       const started = performance.now();
       try {
-        await expect(layeredLayout(nodes, edges, 500)).rejects.toBeInstanceOf(LayoutTimeout);
+        await expect(layeredLayout(nodes, edges, { budgetMs: 500 })).rejects.toBeInstanceOf(
+          LayoutTimeout,
+        );
       } finally {
         clearInterval(ticking);
       }
@@ -157,22 +147,47 @@ describe('the layout of a generated view', () => {
       expect(took).toBeLessThan(3000);
       // On this thread the layout would have held every timer for as long as it took.
       expect(longest).toBeLessThan(1000);
-      // The next layout is made, by a new worker.
+      // The next layout is made, by a new process.
       expect((await small()).size).toBe(2);
     });
 
-    it('refuses a layout whose time passes while it waits for the one before it', async () => {
+    it('gives a layout that waited its own budget, from when it begins', async () => {
       await small();
       const { nodes, edges } = slowGraph();
-      const first = layeredLayout(nodes, edges, 1500);
-      // Asked for while the first runs, with less time than the first still takes.
-      const second = layeredLayout(nodes, edges, 300);
+      const first = layeredLayout(nodes, edges, { budgetMs: 1500 });
+      // Asked for while the first runs, with the same budget. Counted from when it was asked
+      // for, that budget would end with the first's, when the first's process is stopped and a
+      // new one still starts: this layout would be refused without having run.
+      const second = small({ budgetMs: 1500 });
+
+      await expect(first).rejects.toBeInstanceOf(LayoutTimeout);
+      expect((await second).size).toBe(2);
+    });
+
+    it('runs one layout at a time, and refuses one that waits too long as busy', async () => {
+      await small();
+      const { nodes, edges } = slowGraph();
+      const first = layeredLayout(nodes, edges, { budgetMs: 1500 });
+      // A layout of two objects, made in milliseconds by itself, waits for its turn behind the
+      // first: with less time to wait than the first still runs, it is not begun.
+      const second = small({ waitMs: 300 });
       const third = small();
 
-      await expect(second).rejects.toBeInstanceOf(LayoutTimeout);
+      await expect(second).rejects.toBeInstanceOf(LayoutBusy);
       await expect(first).rejects.toBeInstanceOf(LayoutTimeout);
-      // The one behind them, with the budget of every layout, is made once the first is stopped.
+      // The one behind them, with the wait of every layout, is made once the first is stopped.
       expect((await third).size).toBe(2);
+    });
+
+    it('refuses a layout that takes more memory than it may, and makes the next one', async () => {
+      const { nodes, edges } = slowGraph();
+      // With a quarter of what the slow graph takes, and the time to take it.
+      await expect(
+        layeredLayout(nodes, edges, { memoryMb: 64, budgetMs: 50_000 }),
+      ).rejects.toBeInstanceOf(LayoutOutOfMemory);
+      // The process that serves the requests goes on, and the next layout is made.
+      expect((await small({ memoryMb: 64 })).size).toBe(2);
+      expect((await small()).size).toBe(2);
     });
   });
 });

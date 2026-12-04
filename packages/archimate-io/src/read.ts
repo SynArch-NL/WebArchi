@@ -31,7 +31,8 @@ export interface ReadOptions extends ParseOptions {
   /**
    * The largest total size, in bytes, of the model and the images unpacked from an archive
    * ({@link unpackedSizeOf}); a larger archive is rejected before the entry that passes the limit
-   * is unpacked, so that never more than the limit is unpacked.
+   * is unpacked, so that never more than the limit is kept. The limit is on those bytes, not on
+   * the time that the reading takes.
    */
   readonly maxUnpackedBytes?: number;
 }
@@ -39,9 +40,11 @@ export interface ReadOptions extends ParseOptions {
 /**
  * The bytes that an entry of a zip archive takes once it is unpacked, known before it is. A
  * compressed entry is unpacked into as many bytes as it declares and no more, so its declaration
- * bounds it. A stored entry is copied as it lies in the archive, whatever it declares, so the
- * bytes it holds count too: an archive whose entries all name the same stored bytes while each
- * declares none would otherwise unpack to any size.
+ * bounds the bytes that are kept. It does not bound the work: the entry is inflated to the end
+ * of its stream, whatever it declares, and what lies beyond the declared bytes is dropped (issue
+ * #358 takes that up). A stored entry is copied as it lies in the archive, whatever it declares,
+ * so the bytes it holds count too: an archive whose entries all name the same stored bytes while
+ * each declares none would otherwise unpack to any size.
  */
 export function unpackedSizeOf(file: UnzipFileInfo): number {
   return file.compression === 0 ? Math.max(file.size, file.originalSize) : file.originalSize;

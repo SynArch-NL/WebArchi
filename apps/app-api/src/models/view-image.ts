@@ -9,13 +9,15 @@
 //
 // The image has a bound (ADR-0011, issue #294): a view of more components, or one that shows more
 // images or more bytes of them, is refused (`ViewTooLarge`) instead of drawn, and the reads of
-// its images share one set of permits, so that they ask HealthyData a few at a time.
+// its images share one set of permits, so that they ask HealthyData a few at a time. The document
+// holds an image once for every figure that draws it, so the bytes are counted that way.
 
 import { imageFormat, imageSize } from '@webarchi/core';
 import {
   buildScene,
   ESTIMATED_MEASURE,
   sceneConceptsOf,
+  sceneImageUses,
   sceneResourcesOf,
   sceneSvgDocument,
   viewImagePaths,
@@ -36,13 +38,22 @@ export const MAX_IMAGE_COMPONENTS = 10_000;
 /** The most images that a view drawn as an image shows: one HealthyData call each. */
 export const MAX_IMAGE_IMAGES = 1000;
 /**
- * The most bytes of those images together: they go into the document as base64, four bytes for
- * every three, so the images of a document take at most 21.4 MiB of it.
+ * The most bytes of those images together, as the document holds them: an image that several
+ * objects show is written once for each, so it counts once for each. They go into the document
+ * as base64, four bytes for every three, so the images of a document take at most 21.3 MiB of
+ * it. The images as they are read, each once, are held to the same number.
  */
 export const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 
 function tooLarge(what: string): ModelReadError {
   return new ModelReadError('ViewTooLarge', `The view ${what}; it is not drawn as an image`);
+}
+
+function tooManyBytes(): ModelReadError {
+  return tooLarge(
+    `shows more than ${String(MAX_IMAGE_BYTES)} bytes of images, ` +
+      'an image counted for every object that shows it',
+  );
 }
 
 export interface ViewImage {
@@ -54,6 +65,11 @@ export interface ViewImage {
   readonly height: number;
 }
 
+/** An image of the model that a scene draws, and the bytes that it holds. */
+interface LoadedImage extends SceneImage {
+  readonly bytes: number;
+}
+
 /**
  * An image of the model as a data URL with its natural size, or nothing when it cannot be drawn.
  * `took` counts the bytes of every image read, and refuses the view beyond its bound.
@@ -63,7 +79,7 @@ async function sceneImage(
   modelId: string,
   path: string,
   took: (bytes: number) => void,
-): Promise<SceneImage | undefined> {
+): Promise<LoadedImage | undefined> {
   let bytes: Uint8Array;
   try {
     ({ bytes } = await reader.image(modelId, path));
@@ -80,7 +96,11 @@ async function sceneImage(
     return undefined;
   }
   const type = imageContentType(path, bytes, format);
-  return { href: `data:${type};base64,${Buffer.from(bytes).toString('base64')}`, ...size };
+  return {
+    href: `data:${type};base64,${Buffer.from(bytes).toString('base64')}`,
+    ...size,
+    bytes: bytes.length,
+  };
 }
 
 /** The view as a standalone SVG document, as Archi's SVG export makes it: without a background. */
@@ -112,7 +132,7 @@ export async function viewSvg(
   const took = (bytes: number) => {
     imageBytes += bytes;
     if (imageBytes > MAX_IMAGE_BYTES) {
-      throw tooLarge(`shows more than ${String(MAX_IMAGE_BYTES)} bytes of images`);
+      throw tooManyBytes();
     }
   };
   const loaded = await Promise.all(
@@ -130,7 +150,7 @@ export async function viewSvg(
       }),
     ),
   );
-  const images = new Map<string, SceneImage>(
+  const images = new Map<string, LoadedImage>(
     loaded.flatMap(([path, image]) => (image === undefined ? [] : [[path, image] as const])),
   );
   const scene = buildScene(
@@ -139,6 +159,18 @@ export async function viewSvg(
     ESTIMATED_MEASURE,
     sceneResourcesOf(content, model, images),
   );
+  // The reads counted every image once. The document holds an image once for every figure that
+  // draws it: one image of 2 MiB on forty objects is 107 MiB of document. So the bytes are
+  // counted again as the scene draws them, before the document is written. Two paths with the
+  // same bytes give one data URL, of which either's length is right.
+  const bytesOf = new Map([...images.values()].map((image) => [image.href, image.bytes]));
+  let drawnBytes = 0;
+  for (const [href, uses] of sceneImageUses(scene)) {
+    drawnBytes += uses * (bytesOf.get(href) ?? 0);
+  }
+  if (drawnBytes > MAX_IMAGE_BYTES) {
+    throw tooManyBytes();
+  }
   const { markup, bounds } = sceneSvgDocument(scene);
   const name = content.view.name;
   return {
