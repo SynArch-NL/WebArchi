@@ -39,7 +39,8 @@ import {
 import { createAttemptStore, type AttemptStore } from '../src/access/attempts.ts';
 import { createCodeStore } from '../src/access/codes.ts';
 import { createOidcClient } from '../src/access/oidc-client.ts';
-import type { OidcProvision } from '../src/config.ts';
+import type { LogLevel, OidcProvision } from '../src/config.ts';
+import type { LogStream } from '../src/request-log.ts';
 import { STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS } from '../src/routes/oidc.ts';
 import { NO_MAILER, recordingMailer, type MailMessage } from '../src/mail/mailer.ts';
 import { randomSessionKeys, type SessionKeys } from '../src/access/session-token.ts';
@@ -109,6 +110,8 @@ export async function operationsApp(
     };
     /** The origins of other shells (`WEBARCHI_APP_API_CORS_ORIGINS`); none by default. */
     readonly corsOrigins?: readonly string[];
+    /** The log, for a test that reads its lines: the level and where they go; silent by default. */
+    readonly log?: { readonly level: LogLevel; readonly stream: LogStream };
     /**
      * The end users: the authentication of every request and the session routes, over the same
      * HealthyData; `nowSeconds` is the clock of the tokens.
@@ -152,6 +155,7 @@ export async function operationsApp(
     access: accessOption,
     events,
     corsOrigins,
+    log,
     ...memoryOptions
   } = options;
   const healthyData = memoryHealthyData(
@@ -287,11 +291,12 @@ export async function operationsApp(
         };
   const app = await buildApp({
     config: {
-      logLevel: 'silent',
+      logLevel: log?.level ?? 'silent',
       revision: 'test',
       importMaxBytes: IMPORT_MAX_BYTES,
       ...(corsOrigins === undefined ? {} : { corsOrigins }),
     },
+    ...(log === undefined ? {} : { logStream: log.stream }),
     healthyData: client,
     events: { ...events, changes, baseIri: BASE_IRI },
     ...(access === undefined

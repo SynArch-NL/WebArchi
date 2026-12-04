@@ -471,7 +471,7 @@ Every route of the app-api but `GET /api/health`, the sign-in routes (`POST /api
 | web compression | the main script, its style, the metamodel's JSON, and the demo model's Open Exchange and `.archimate` exports (#242, #264) are gzipped (`Content-Encoding: gzip`, `Vary: Accept-Encoding`) when the client accepts it, and served as they are, with the same bytes, when it does not; the `.archimate` export of a model with images, an archive, names the coding `identity` and stays as it is, the CSV zip names none, and a model's event stream is never encoded (performance plan F6, #72) |
 | web icons | Archi's icons of the model tree are served as PNG, with their @2x images |
 | proxy | `GET /api/health` through the web container reaches the app-api |
-| trusted proxy | with a forged `X-Forwarded-For` from the host, whose connections come from `net-web`'s gateway, the app-api's log shows another address than the forged one; from inside the web container, the smoke stack's trusted proxy (`WEBARCHI_WEB_TRUSTED_PROXY=127.0.0.1`), with `198.51.100.7, 203.0.113.10` it shows `203.0.113.10`, the rightmost untrusted (nginx's `real_ip`; the preview trusts its gateway, behind Caddy; `infra/docker/README.md`, "The web") |
+| trusted proxy | with a forged `X-Forwarded-For` from the host, whose connections come from `net-web`'s gateway, the app-api's log shows another address than the forged one; from inside the web container, the smoke stack's trusted proxy (`WEBARCHI_WEB_TRUSTED_PROXY=127.0.0.1`), with `198.51.100.7, 203.0.113.10` it shows `203.0.113.10`, the rightmost untrusted (nginx's `real_ip`; the preview trusts its gateway, behind Caddy; `infra/docker/README.md`, "The web"). The probes ask for a route that does not exist, which names them in its path, with a query beside it: the app-api's log and nginx's access log hold the three requests by their paths, and neither holds the query (#299; "A running stack's log") |
 | proxy image | an image of the kitchen sink through the web container: its bytes, its media type, and its sandbox |
 | proxy body limit | an import body of 2 MiB through the web container reaches the app-api, which refuses it with `400` `InvalidFile` (nginx allows up to 32 MiB and 180 s for `/api/`, above the app-api's import limit and write timeout) |
 | templates | `POST /api/templates` saves the demo model as a template with one thumbnail; `GET /api/templates` lists it and `GET /api/models` does not; its thumbnail is served; its `.architemplate` download has its manifest and a model that Archi's checker accepts; the file is added again (`POST /api/templates/import`) and renamed (`PATCH`); `POST /api/models` with `templateId` and `POST /api/models/import` with the file each create "(new) Archisurance", which exports through Archi's checker; both templates are deleted and no longer listed |
@@ -772,7 +772,7 @@ It runs in a real browser on the development machine, not in CI. Keep the result
 
 ## A running stack's log
 
-The web's nginx logs every request by its path, without the query, which may hold a sign-in's code or a search's text, and with its time (`request_time`), the app-api's time (`upstream_time`), and the app-api's `Server-Timing` (`server_timing`: the HealthyData calls, their time, and the request's total in the app-api), after the fields of the image's own format (`apps/web/nginx.conf`, `log_format webarchi`; #113). The health check's own server logs nothing. The baseline of a running stack's edits and reads can therefore be read from that one log, as `docs/measurements/performance-preview-baseline.md` read it from three:
+The web's nginx logs every request in its access log by its path, without the query, which may hold a sign-in's code or a search's text, and with its time (`request_time`), the app-api's time (`upstream_time`), and the app-api's `Server-Timing` (`server_timing`: the HealthyData calls, their time, and the request's total in the app-api), after the fields of the image's own format (`apps/web/nginx.conf`, `log_format webarchi`; #113). The health check's own server logs nothing. The baseline of a running stack's edits and reads can therefore be read from that one log, as `docs/measurements/performance-preview-baseline.md` read it from three:
 
 ```bash
 docker logs webarchi-preview-web-1 2>/dev/null | grep '"POST /api/models/[^/]*/operations '
@@ -790,6 +790,19 @@ docker logs webarchi-preview-web-1 2>/dev/null \
 Two things to keep apart:
 - **The event streams** (`GET /api/models/:modelId/events`, ADR-0019) are logged when they close, with their whole life as their time. A baseline of reads leaves them out; the greps above do.
 - **The log reaches back to the container's last start.** Every update of a stack recreates the web, so a baseline covers the requests since the last update.
+
+**The app-api's log** follows the same rule (#299): a request is logged by its path, without the query. The log is one JSON object per line (`docker logs webarchi-preview-app-api-1`), from the level of `WEBARCHI_APP_API_LOG_LEVEL` up (`info` by default). Every request has two lines of Fastify's, which carry the request's `reqId`, as the lines of the route between them do:
+
+- **`incoming request`**, with `req`: the method, the path as the client sent it (`url`; `apps/app-api/src/request-log.ts`), the `Host` header (`host`), the client's address (`remoteAddress`, the one that nginx passes on; `WEBARCHI_APP_API_TRUST_PROXY`), and the connection's port (`remotePort`). No other header is logged: no cookie, no token, and not the page the request came from.
+- **`request completed`**, with the status (`res.statusCode`) and the time in milliseconds (`responseTime`). It names no address; `reqId` joins it to the first line.
+
+Between them a route logs what it did by its identifiers (`userId`, `modelId`, `templateId`), and a failure with its error (`err`: the type, the message, and the stack). What a route logs of a query, it names: the return of a sign-in that the provider refused logs the provider's `error` and `error_description`, the reason an operator looks for, and never the code or the state. A refusal by HealthyData is logged with HealthyData's answer, whose `path` is the address of the app-api's own call with its query: the IRIs it asked for, never text of the user's request. The body of an error answer does name the address as the client sent it (`path`, and the message of an unknown route); it goes to the client that sent it and is not logged. `apps/app-api/test/request-log.test.ts` reads the lines of the real logger for a search, a sign-in through the provider, a failing route, and an unknown route; the smoke suite's step of the trusted proxy reads both logs of the running stack for its probes.
+
+Where a query can still reach a log:
+
+- **nginx's error log**, which it writes beside the access log when a request fails at the proxy (the app-api cannot be reached or does not answer in time): its line names the request line and the upstream's address with the query, in a format that nginx fixes. The access log's rule does not reach it.
+- **A route that answers twice**, a defect of the route: Fastify's warning for it (`Reply was already sent`) names the address with its query.
+- **The level `trace`**, which is for development and not for an installation: Fastify then logs a request that could not be parsed with its bytes, the headers among them.
 
 ## CI
 
