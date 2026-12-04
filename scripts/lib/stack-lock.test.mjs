@@ -21,13 +21,51 @@ import { STACK_LOCK_NAME, stackLockProblem } from './stack-lock.mjs';
 describe('the check', () => {
   it.each([
     [
-      'the lock of this repository is held',
-      { STACK_LOCK_DIR: '/d', STACK_LOCK_HELD: STACK_LOCK_NAME },
+      'the lock of this repository is held by a process that runs',
+      {
+        STACK_LOCK_DIR: '/d',
+        STACK_LOCK_HELD: STACK_LOCK_NAME,
+        STACK_LOCK_PID: String(process.pid),
+      },
     ],
     ['the value is none', { STACK_LOCK_DIR: 'none' }],
     ['the runner is GitHub-hosted', { RUNNER_ENVIRONMENT: 'github-hosted' }],
   ])('goes on when %s', (_, env) => {
     expect(stackLockProblem(env)).toBeNull();
+  });
+
+  it('stops a process that kept the variable after its session ended (#321)', () => {
+    // A process that has ended: its ID names no running process any more.
+    const ended = spawnSync(process.execPath, ['-e', '']).pid;
+    const env = { STACK_LOCK_DIR: '/d', STACK_LOCK_HELD: STACK_LOCK_NAME };
+    expect(stackLockProblem({ ...env, STACK_LOCK_PID: String(ended) })).toMatch(
+      new RegExp(`the process that held the lock \\(${ended}\\) has ended.*pnpm stack:session`),
+    );
+    const asked = [];
+    const runs = (pid) => {
+      asked.push(pid);
+      return false;
+    };
+    expect(stackLockProblem({ ...env, STACK_LOCK_PID: '4242' }, { runs })).toContain('has ended');
+    expect(asked).toEqual([4242]);
+  });
+
+  it.each([
+    ['is missing', undefined],
+    ['is empty', ''],
+    ['is no process ID', 'flock'],
+    ['is zero, which would ask the whole process group', '0'],
+    ['is negative', '-1'],
+  ])('stops when the variable is set and the process ID %s', (_, pid) => {
+    const runs = () => {
+      throw new Error('asked');
+    };
+    expect(
+      stackLockProblem(
+        { STACK_LOCK_DIR: '/d', STACK_LOCK_HELD: STACK_LOCK_NAME, STACK_LOCK_PID: pid },
+        { runs },
+      ),
+    ).toContain('STACK_LOCK_PID names no process that holds the lock');
   });
 
   it.each([
@@ -48,7 +86,7 @@ describe('the check', () => {
 describe('the paths with the check', () => {
   const source = (path) => readFileSync(join(REPO_ROOT, path), 'utf8');
 
-  it('stack.mjs checks up, update and reset, of the production stack and the demo where the machine has the lock', () => {
+  it('stack.mjs checks up, update, reset, down and destroy, of the production stack and the demo where the machine has the lock', () => {
     const text = source('scripts/stack.mjs');
     expect(text.match(/requireStackLock\(\)/g)).toHaveLength(1);
     // The production stack and the demo run on a host without the development stacks, where
@@ -56,8 +94,31 @@ describe('the paths with the check', () => {
     // and #286).
     expect(text).toMatch(/^const hosted = isHostedStack\(stackName\);$/m);
     expect(text).toMatch(
-      /const needsLock = !hosted \|\| \(process\.env\.STACK_LOCK_DIR \?\? ''\) !== '';\s+if \(needsLock && \['up', 'update', 'reset'\]\.includes\(action\)\) \{\s+requireStackLock\(\);/,
+      /const needsLock = !hosted \|\| \(process\.env\.STACK_LOCK_DIR \?\? ''\) !== '';\s+if \(needsLock && \['up', 'update', 'reset', 'down', 'destroy'\]\.includes\(action\)\) \{\s+requireStackLock\(\);/,
     );
+  });
+
+  it('stack.mjs stops a removal without the lock before it asks anything else (#321)', () => {
+    // Without --confirm, so that a check that did not come would still remove nothing.
+    const result = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/stack.mjs'), 'preview', 'destroy'],
+      { encoding: 'utf8', env: { PATH: process.env.PATH, STACK_LOCK_DIR: '/nonexistent' } },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('pnpm stack:session');
+    expect(result.stderr).not.toContain('--confirm');
+  });
+
+  it('the sync of the HealthyData clone by itself stops without the lock (#321)', () => {
+    const result = spawnSync(process.execPath, [join(REPO_ROOT, 'scripts/healthydata-sync.mjs')], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, STACK_LOCK_DIR: '/nonexistent' },
+      timeout: 20_000,
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('pnpm stack:session');
+    expect(result.stdout).not.toMatch(/Fetching|Cloning/);
   });
 
   const measures = readdirSync(join(REPO_ROOT, 'tests/integration'))
@@ -65,6 +126,8 @@ describe('the paths with the check', () => {
     .map((name) => `tests/integration/${name}`);
 
   it.each([
+    // The sync of the HealthyData clone by itself, which the lock covers (#321).
+    'scripts/healthydata-sync.mjs',
     'tests/integration/smoke-suite.mjs',
     'tests/integration/make-formatting-model.mjs',
     'scripts/record-web-fixtures.mjs',
@@ -109,9 +172,17 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', () => {
     const holder = readFileSync(join(directory, 'repository-lock.pid'), 'utf8').trim();
     try {
       expect(free()).toBe(false);
+      // The later steps of the job get the lock's name and its holder, which the check asks for.
       expect(readFileSync(join(directory, 'env'), 'utf8')).toBe(
-        `STACK_LOCK_HELD=${STACK_LOCK_NAME}\n`,
+        `STACK_LOCK_HELD=${STACK_LOCK_NAME}\nSTACK_LOCK_PID=${holder}\n`,
       );
+      expect(
+        stackLockProblem({
+          STACK_LOCK_DIR: directory,
+          STACK_LOCK_HELD: STACK_LOCK_NAME,
+          STACK_LOCK_PID: holder,
+        }),
+      ).toBeNull();
     } finally {
       process.kill(Number(holder));
     }
@@ -121,13 +192,47 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', () => {
   it('a session holds the lock while its command runs, and says so', () => {
     writeFileSync(file, '');
     const result = run(
-      ['bash', '-c', `flock -n "${file}" true; echo "free=$?"; echo "held=$STACK_LOCK_HELD"`],
+      [
+        'bash',
+        '-c',
+        `flock -n "${file}" true; echo "free=$?"; echo "held=$STACK_LOCK_HELD"; ` +
+          'echo "holder=$(cat /proc/$STACK_LOCK_PID/comm)"',
+      ],
       { STACK_LOCK_DIR: directory },
     );
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('free=1');
     expect(result.stdout).toContain(`held=${STACK_LOCK_NAME}`);
+    // The process that the check asks for is the one that holds the lock.
+    expect(result.stdout).toContain('holder=flock');
     expect(free()).toBe(true);
+  });
+
+  it('the check passes inside a session and stops in a process that outlived it (#321)', () => {
+    writeFileSync(file, '');
+    const check =
+      "import('./scripts/lib/stack-lock.mjs').then((lock) => console.log('problem=' + lock.stackLockProblem()))";
+    const inside = spawnSync('bash', [SCRIPT, process.execPath, '-e', check], {
+      cwd: REPO_ROOT,
+      env: { PATH: process.env.PATH, STACK_LOCK_DIR: directory },
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+    expect(inside.stdout).toContain('problem=null');
+    // What a background process of that session still has in its environment afterwards.
+    const kept = run(['bash', '-c', 'echo "pid=$STACK_LOCK_PID"'], { STACK_LOCK_DIR: directory });
+    const pid = /pid=(\d+)/.exec(kept.stdout)?.[1];
+    const left = {
+      STACK_LOCK_DIR: directory,
+      STACK_LOCK_HELD: STACK_LOCK_NAME,
+      STACK_LOCK_PID: pid,
+    };
+    expect(free()).toBe(true);
+    expect(stackLockProblem(left)).toContain('has ended');
+    // A session that it starts takes the lock itself, instead of going on as one inside a session.
+    const again = run(['bash', '-c', `flock -n "${file}" true; echo "free=$?"`], left);
+    expect(again.stdout).toContain('free=1');
+    expect(again.stderr + again.stdout).toContain('Waiting for the lock');
   });
 
   it('passes on the exit code of the command', () => {

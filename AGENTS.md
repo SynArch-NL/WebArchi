@@ -257,7 +257,7 @@ Use the preview update flow that keeps the existing data:
 pnpm stack:session pnpm stack:preview:update
 ```
 
-The session takes this repository's stack lock, which `up`, `update` and `reset` require (`docs/testing.md`, "CI").
+The session takes this repository's stack lock, which `up`, `update`, `reset`, `down` and `destroy` require (`docs/testing.md`, "CI").
 
 This flow syncs HealthyData to the current `main` and rebuilds the HealthyData API, app-api, and web, but must not reset or delete the preview PostgreSQL data.
 
@@ -266,7 +266,7 @@ The preview has two install variants: `empty` (the semantic assets) and `demo` (
 Do not use these for normal changes:
 
 ```bash
-pnpm stack:preview:destroy -- --confirm
+pnpm stack:session pnpm stack:preview:destroy -- --confirm
 pnpm stack:session pnpm stack:preview:reset -- --confirm
 ```
 

@@ -75,7 +75,7 @@ What the stacks cannot mimic: NTP is the machine's; the PostgreSQL sidecar's SIG
 | Provisioner password | fixed and not secret: `SMOKE_CA_PROVISIONER_PASSWORD` in `scripts/lib/pki.mjs` | generated once into `.cache/preview-ca-password` |
 | Root fingerprint | handed on by `ca-fingerprint` | pinned in `.cache/preview-ca-fingerprint` at the CA's first start, and also handed on by `ca-fingerprint` |
 
-The step-ca image prints the provisioner password once, in the first log of a new CA (`Your CA administrative password is: …`). Never paste the first log of the preview's CA anywhere. Keep `.cache/preview-ca-password` and `.cache/preview-ca-fingerprint` with the preview's volumes: without the password, the sidecars get no certificates from the preview's CA.
+The step-ca image prints the provisioner password once, in the first log of a new CA (`Your CA administrative password is: …`). Never paste the first log of the preview's CA anywhere. Keep `.cache/preview-ca-password` and `.cache/preview-ca-fingerprint` with the preview's volumes: without the password, the sidecars get no certificates from the preview's CA. Neither is written anew while the CA's volume is there ("A lost file of a stack").
 
 ### The certificate policy (W5c)
 
@@ -108,7 +108,7 @@ Since W6 the lists name the two database roles of HealthyData's phase 2 instead 
 
 `pnpm stack:*:up` and `stack:preview:update` start the CA alone first, read its root (`docker compose exec ca cat /home/step/certs/root_ca.crt`), and compute its fingerprint, the SHA-256 of the DER form:
 
-- the preview compares it with `.cache/preview-ca-fingerprint`, or pins it at the first start; a different root stops the update before anything else changes (the CA's volume was replaced, or another CA answers);
+- the preview compares it with `.cache/preview-ca-fingerprint`, or pins it at the first start; a different root stops the update before anything else changes (the CA's volume was replaced, or another CA answers), and so does a CA without a pin whose volume was there before the start, which is no first start ("A lost file of a stack");
 - the root and its fingerprint are exported to `.cache/pki/<preview|smoke>/root_ca.crt` and `root_ca.fingerprint`, for the scripts on this machine (W3 uses them).
 
 Every sidecar then fetches the root over `net-ca` itself (`step ca bootstrap --fingerprint`) and checks it against `CA_FINGERPRINT_FILE` (from `ca-fingerprint`, which reads the CA's volume and hands on nothing but the fingerprint) and, in the preview, against `CA_FINGERPRINT` (the pin). When both are set and differ, the sidecar stops. No volume carries a root certificate or a key between host groups.
@@ -121,6 +121,35 @@ docker compose -p webarchi-smoke -f infra/docker/docker-compose.test.yml exec -T
 ```
 
 `pnpm stack:test:down`, `stack:preview:destroy` and `stack:preview:reset` forget the CA with its volume: they remove `.cache/pki/<stack>/` and, for the preview, the pin. The preview's password stays and initialises the next CA.
+
+### A lost file of a stack
+
+`scripts/stack.mjs` writes the generated files of the preview, the production stack, and the demo at the stack's first start, when the stack has neither the file nor the Docker volume that depends on it. While that volume is there, the file is never written anew (#321): a missing or empty file stops every action that reads it (`up`, `update`, `stop`, `down`, `destroy`, `reset`, `certificate`) before the stack changes, with a message that names the file and the way out below. `status` and `backup` read none of these files and go on. Docker is asked for the volume only when the file is missing; an answer other than "there" or "not there" stops the action too. The smoke stack's values are fixed and never generated.
+
+| File, `.cache/<stack>-…` | The volume that depends on it | When the file is lost |
+| --- | --- | --- |
+| `ca-password` | `ca_data`: the CA's keys, encrypted under the password it was initialised with | Restore it from a copy, or take it again from the CA's volume, which keeps that password (below). No flag writes a new one: it would open nothing. |
+| `ca-fingerprint` | `ca_data`, when it was there before the start | The start stops once the CA alone runs, and names the fingerprint that the CA serves. Restore the file from a copy; or compare that fingerprint with the root that the installation trusts (the copy that the reverse proxy or a device holds; "To compute a fingerprint by hand" above), and write it into the file. |
+| `session-key` | `healthydata_postgres_data`: the users whose sessions the key signs (no volume holds the key itself) | Restore it from a copy; or `--new-secret session-key` with the stack's update, which signs every user out, nothing more. |
+| `admin-password` | `healthydata_postgres_data` | Restore it from a copy; or `--new-secret admin-password` with the stack's update. Only a stack without users and the break-glass use it. |
+| `postgres-password` | `healthydata_postgres_data`: initdb set the superuser's password once | Restore it from a copy; or `--new-secret postgres-password` with the stack's update, which recreates PostgreSQL with the new value in its environment. The volume keeps the earlier password until step 6 of "Moving an existing volume to the database roles (W6)" sets it; no `pg_hba.conf` line over TCP takes either. |
+
+```bash
+# A lost secret that may be written anew, for the preview (production: pnpm stack:prod:update,
+# the demo: pnpm stack:demo:update, both without a session on their host):
+pnpm stack:session pnpm stack:preview:update -- --new-secret session-key
+
+# The CA's provisioner password, from the CA's volume, running or stopped (the image of
+# ca.Dockerfile; <project> is webarchi-preview, webarchi-production or webarchi-demo, <stack>
+# preview, production or demo). It prints nothing.
+(umask 077; docker run --rm --network none --volume <project>_ca_data:/home/step:ro \
+  --entrypoint cat smallstep/step-ca:0.30.2 /home/step/secrets/password > .cache/<stack>-ca-password)
+```
+
+- `--new-secret <name>` is taken by `up` and `update` of the three stacks alone, for `session-key`, `admin-password`, and `postgres-password`. It replaces a missing or empty file; a file with a value is refused, not overwritten. Rotating the session key is therefore: remove the file, then update with `--new-secret session-key`.
+- A CA that was replaced deliberately (its volume removed by hand) gets its pin the same way: the update stops, names both fingerprints, and the new one is written into `.cache/<stack>-ca-fingerprint` by hand. Removing the pin no longer makes the next start pin whatever answers. The same step ends a first start that stopped between the CA's start and the pin.
+- A deliberate removal needs none of this: `destroy` and `reset` of the preview and `reset` of the demo remove the volume first, so the start after them is a first start for what that volume held.
+- A stack that gets a new generated file with a later version of the scripts has its volumes already; the change that adds the file says how it is first written.
 
 ### The sidecars
 
@@ -204,7 +233,7 @@ For a volume that was initialised before W6 (the preview; a smoke stack that was
 
 ```bash
 PG=webarchi-smoke-healthydata-postgres-1
-pnpm healthydata:sync && ls .cache/healthydata/sql/'OneDB Owner Role.sql' .cache/healthydata/sql/'OneDB API Role.sql'
+pnpm stack:session pnpm healthydata:sync && ls .cache/healthydata/sql/'OneDB Owner Role.sql' .cache/healthydata/sql/'OneDB API Role.sql'
 # 1. The roles, by the bootstrap superuser over the local socket, in HealthyData's order;
 #    idempotent. HealthyData and the schema service, still the superuser onedb, keep every right.
 docker exec -i "$PG" psql -X -q -v ON_ERROR_STOP=1 -U onedb -d onedb < ".cache/healthydata/sql/OneDB Owner Role.sql" &&
@@ -338,7 +367,7 @@ curl --cacert .cache/pki/smoke/root_ca.crt https://localhost:3011/health
 
 ## The app-api's secrets (ADR-0016)
 
-The app-api gets two Compose secrets, `session_key` (`WEBARCHI_SESSION_KEY_FILE=/run/secrets/session_key`) and `bootstrap_admin_password` (`WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE=/run/secrets/bootstrap_admin_password`), from the variables `WEBARCHI_SESSION_KEY` and `WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD` that `scripts/stack.mjs` sets (`scripts/lib/app-api-secrets.mjs`): fixed and not secret for the smoke stack (the key marked `not-secret:`, which the app-api takes only with `WEBARCHI_ALLOW_NOT_SECRET_KEYS=true`), generated once into `.cache/preview-session-key` and `.cache/preview-admin-password` for the preview. The cookie's name differs per stack (`WEBARCHI_SESSION_COOKIE_NAME`), and the smoke stack sets `WEBARCHI_BOOTSTRAP_ADMIN_MUST_CHANGE=false` for its suites. `WEBARCHI_BOOTSTRAP_ADMIN_RESET=true` in the environment of `pnpm stack:<stack>:update` passes through to the app-api for that start: the break-glass of `docs/testing.md`, "The app-api's end users".
+The app-api gets two Compose secrets, `session_key` (`WEBARCHI_SESSION_KEY_FILE=/run/secrets/session_key`) and `bootstrap_admin_password` (`WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE=/run/secrets/bootstrap_admin_password`), from the variables `WEBARCHI_SESSION_KEY` and `WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD` that `scripts/stack.mjs` sets (`scripts/lib/app-api-secrets.mjs`): fixed and not secret for the smoke stack (the key marked `not-secret:`, which the app-api takes only with `WEBARCHI_ALLOW_NOT_SECRET_KEYS=true`), generated once into `.cache/preview-session-key` and `.cache/preview-admin-password` for the preview, and never anew while OneDB's volume is there ("A lost file of a stack"). The cookie's name differs per stack (`WEBARCHI_SESSION_COOKIE_NAME`), and the smoke stack sets `WEBARCHI_BOOTSTRAP_ADMIN_MUST_CHANGE=false` for its suites. `WEBARCHI_BOOTSTRAP_ADMIN_RESET=true` in the environment of `pnpm stack:<stack>:update` passes through to the app-api for that start: the break-glass of `docs/testing.md`, "The app-api's end users".
 
 ## The production stack
 

@@ -8,9 +8,21 @@
 //   node scripts/stack.mjs production <stop|status|backup>
 //   node scripts/stack.mjs demo <up|update|reset> [--allow-unmerged]
 //   node scripts/stack.mjs demo <stop|status>
+//   `up` and `update` of the preview, production and the demo also take --new-secret <name>.
 //
-// `up` and `update` first move HealthyData to origin/main and verify it afterwards.
+// `up` and `update` are one action under two names, kept as the package scripts and the documents
+// use both: either starts a stack that is not there and updates one that is. They first move
+// HealthyData to origin/main and verify it afterwards.
+// The stack `test` is the smoke stack: the command and its package scripts say `test`
+// (`stack:test:*`), its Compose project, its folders under .cache/pki and the documents `smoke`.
 // `destroy` and `reset` delete preview data and require --confirm.
+// A secret that this script generates for the preview, production or the demo (the CA's
+// provisioner password, PostgreSQL's bootstrap password, the session key, the first admin's
+// password) is written at the stack's first start and never anew while the stack has the volume
+// that depends on it: every action then stops and names the missing file (issue #321;
+// scripts/lib/secret-file.mjs). `--new-secret <name>` writes a lost session-key, admin-password or
+// postgres-password anew, deliberately; the CA's password is taken from the CA's volume instead,
+// and a lost pin of its root is written by hand (infra/docker/README.md, "A lost file of a stack").
 // `--profile` chooses the install variant of the preview (scripts/lib/install-profile.mjs): the
 // preview keeps it for later updates; the smoke stack always installs `demo`.
 // `up` starts the stack's CA first, checks its root against the fingerprint the preview pinned
@@ -81,6 +93,7 @@ import {
 } from './lib/healthydata-database.mjs';
 import {
   CA_ROOT_PATH,
+  caDataVolume,
   caProvisionerPassword,
   compareFingerprints,
   exportRoot,
@@ -95,8 +108,10 @@ import { previewWebEnv } from './lib/preview-web.mjs';
 import { hostedStack, isHostedStack } from './lib/hosted-stacks.mjs';
 import {
   ALLOW_UNMERGED_FLAG,
+  BACKUP_DIR_VARIABLE,
   backupDirectory,
   checkoutProblem,
+  defaultBackupDirectory,
   hostedStatus,
   hostedWeb,
   readHostedRoot,
@@ -105,6 +120,7 @@ import {
   writeBackup,
 } from './lib/production.mjs';
 import { productionSettings } from './lib/production-settings.mjs';
+import { NEW_SECRET_FLAG, newSecretFlags } from './lib/secret-file.mjs';
 import { requireStackLock } from './lib/stack-lock.mjs';
 import { SCRIPTS_SIDECAR, exportScriptsCertificate } from './lib/scripts-certificate.mjs';
 
@@ -129,6 +145,9 @@ if (!stackName || !(stackName in ACTIONS) || !ACTIONS[stackName].includes(action
   console.error('       node scripts/stack.mjs production <stop|status|backup>');
   console.error(`       node scripts/stack.mjs demo <up|update|reset> [${ALLOW_UNMERGED_FLAG}]`);
   console.error('       node scripts/stack.mjs demo <stop|status>');
+  console.error(
+    `       up and update of preview, production and demo also take ${NEW_SECRET_FLAG} <name>`,
+  );
   process.exit(2);
 }
 
@@ -138,6 +157,8 @@ const confirmed = flags.includes('--confirm');
 const hosted = isHostedStack(stackName);
 /** The stacks that pin their CA's root and keep their secrets in generated files. */
 const persistent = stackName === 'preview' || hosted;
+/** The lost generated secrets that this action was asked to write anew (--new-secret), set below. */
+let newSecrets = [];
 
 function webarchiRevision() {
   const revision = git(['rev-parse', '--short', 'HEAD']);
@@ -146,9 +167,11 @@ function webarchiRevision() {
 }
 
 /**
- * The variables of a compose file. `generate`: the action starts the stack, so a secret the preview
- * does not have yet is generated (the PostgreSQL superuser's password; W6); the other actions need
- * the variable only.
+ * The variables of a compose file. `generate`: the action starts the stack, so a secret that the
+ * preview, the production stack or the demo does not have yet is generated, at its first start;
+ * the other actions need the variable only and write nothing. Whatever the action, a generated
+ * secret that is missing while the stack has the volume that depends on it stops it here, before
+ * anything changes (issue #321; scripts/lib/secret-file.mjs).
  */
 function composeEnv(state, profile, { generate = false, check = false } = {}) {
   // `check`: refuse as a start would, without generating anything (before a reset deletes).
@@ -166,12 +189,31 @@ function composeEnv(state, profile, { generate = false, check = false } = {}) {
     HEALTHYDATA_REVISION: state?.revision ?? 'unknown',
     HEALTHYDATA_NODE_IMAGE: state?.nodeImage ?? 'node:22-bookworm-slim',
     WEBARCHI_REVISION: webarchiRevision(),
-    WEBARCHI_CA_PROVISIONER_PASSWORD: caProvisionerPassword({ cacheDir: CACHE_DIR, stackName }),
-    WEBARCHI_POSTGRES_PASSWORD: postgresPassword({ cacheDir: CACHE_DIR, stackName, generate }),
+    WEBARCHI_CA_PROVISIONER_PASSWORD: caProvisionerPassword({
+      cacheDir: CACHE_DIR,
+      stackName,
+      generate,
+    }),
+    WEBARCHI_POSTGRES_PASSWORD: postgresPassword({
+      cacheDir: CACHE_DIR,
+      stackName,
+      generate,
+      renew: newSecrets.includes('postgres-password'),
+    }),
     // The app-api's end users (ADR-0016): the key of the session tokens and the first admin's
     // password, fixed for the smoke stack, generated once for the preview (scripts/lib/app-api-secrets.mjs).
-    WEBARCHI_SESSION_KEY: sessionKey({ cacheDir: CACHE_DIR, stackName }),
-    WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD: bootstrapAdminPassword({ cacheDir: CACHE_DIR, stackName }),
+    WEBARCHI_SESSION_KEY: sessionKey({
+      cacheDir: CACHE_DIR,
+      stackName,
+      generate,
+      renew: newSecrets.includes('session-key'),
+    }),
+    WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD: bootstrapAdminPassword({
+      cacheDir: CACHE_DIR,
+      stackName,
+      generate,
+      renew: newSecrets.includes('admin-password'),
+    }),
     // The smoke stack's mock provider (iteration 20b, workset O3): the app-api's client secret at
     // it, fixed and documented, a Compose secret of the smoke stack's compose file alone; the
     // preview's provider comes with its credentials file (workset O5).
@@ -229,11 +271,14 @@ function composeOutput(args, env) {
 /**
  * Starts the stack's CA alone and checks its root before any sidecar trusts it: the preview's, the
  * production stack's and the demo's against the pinned fingerprint (pinned at the CA's first
- * start), so that a replaced CA stops the update before anything else changes. Exports the root for
- * the scripts on this machine (and the reverse proxy in front of the production stack and the
- * demo), as an operator hands a root certificate on, and returns its fingerprint.
+ * start), so that a replaced CA stops the update before anything else changes. A CA whose volume was
+ * there before this start is no first start: without a pin it stops as well, instead of pinning
+ * whatever answers (issue #321). Exports the root for the scripts on this machine (and the reverse
+ * proxy in front of the production stack and the demo), as an operator hands a root certificate on,
+ * and returns its fingerprint.
  */
 function startCa(env, build = '--build') {
+  const established = persistent && inspectVolume(caDataVolume(stackName)) === 'present';
   // --build: the CA's image is WebArchi's own (infra/docker/ca.Dockerfile) since W5c, so that a
   // changed entrypoint takes effect here, before the sidecars, and not in the middle of the update.
   compose(['up', build, '--detach', '--wait', 'ca'], env);
@@ -244,6 +289,7 @@ function startCa(env, build = '--build') {
       stack: stackName,
       pinned: readPinnedFingerprint(CACHE_DIR, stackName),
       actual: fingerprint,
+      established,
     });
     if (!check.ok) {
       throw new Error(check.message);
@@ -545,6 +591,7 @@ async function resetDemo() {
       }
     },
     newFirstPassword: () => {
+      // OneDB's volume is gone, so this is the first password of a new stack, not a lost one's.
       rmSync(passwordFile, { force: true });
       bootstrapAdminPassword({ cacheDir: CACHE_DIR, stackName });
       console.log(
@@ -592,6 +639,14 @@ async function backup() {
     `${stackName}: wrote ${written.path} (${written.bytes} bytes, ${written.tables} tables' ` +
       `rows, sha256 ${written.sha256}), with its description in ${written.path}.json`,
   );
+  if (dir === defaultBackupDirectory(CACHE_DIR)) {
+    // The default folder is in the checkout, under a folder that Git ignores (issue #321).
+    console.log(
+      `${stackName}: ${relative(REPO_ROOT, dir)} is in this checkout and ignored by Git, so a ` +
+        'clean of ignored files (git clean -x) removes the backups with it: copy them off this ' +
+        `checkout, or name another folder with ${BACKUP_DIR_VARIABLE}`,
+    );
+  }
 }
 
 /** The revision label of the running HealthyData, or `unknown`. */
@@ -619,13 +674,24 @@ function downWithVolumes() {
 }
 
 try {
-  // Before anything changes: the development stacks share fixed ports and the checkout of
-  // HealthyData. The production stack and the demo run on a host without them, where
+  // Before anything changes: the development stacks share fixed ports and the clone of
+  // HealthyData, which `up`, `update` and `reset` sync; and `down` and `destroy` remove a stack
+  // that a session may be using (scripts/stack-lock.sh says what the lock covers). `stop`, which
+  // removes nothing, and `certificate`, `status` and `backup`, which only read, need no lock. The
+  // production stack and the demo run on a host without the development stacks, where
   // STACK_LOCK_DIR is not set, and need no lock there; on a machine that has the lock, a test run
   // of either takes the lock as well, as its update syncs the same clone of HealthyData.
   const needsLock = !hosted || (process.env.STACK_LOCK_DIR ?? '') !== '';
-  if (needsLock && ['up', 'update', 'reset'].includes(action)) {
+  if (needsLock && ['up', 'update', 'reset', 'down', 'destroy'].includes(action)) {
     requireStackLock();
+  }
+  // A lost generated secret is written anew only where a start hands it to the stack.
+  newSecrets = newSecretFlags(flags);
+  if (newSecrets.length > 0 && !(persistent && ['up', 'update'].includes(action))) {
+    throw new Error(
+      `${NEW_SECRET_FLAG} applies to up and update of the preview, the production stack and the ` +
+        `demo, not to ${stackName} ${action}. Nothing has been changed.`,
+    );
   }
   // The preview, the production stack and the demo always follow main; refuse before anything
   // changes.

@@ -4,8 +4,9 @@
 // loopback interface (scripts/lib/hosted-stacks.mjs); production has no reset, destroy or down,
 // and the demo a reset but no backup:
 //
-//   - the checkout it builds from: clean, and a commit of origin/main (a rollback to an earlier one
-//     included) unless --allow-unmerged asks for a test run of the stack itself;
+//   - the checkout it builds from: clean, without a file that Git ignores and an image's build
+//     would take all the same, and a commit of origin/main (a rollback to an earlier one included)
+//     unless --allow-unmerged asks for a test run of the stack itself;
 //   - the health check (`status`): every service in its state, the web's answer, and the app-api's
 //     answer through the web, over TLS verified against the stack's root by the name the reverse
 //     proxy uses; non-zero when anything fails, for a rollout to decide by;
@@ -34,7 +35,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { BOOTSTRAP_ROLE } from './healthydata-database.mjs';
-import { STACKS, git, serviceContainer } from './healthydata.mjs';
+import { REPO_ROOT, STACKS, git, serviceContainer } from './healthydata.mjs';
 import { hostedStack } from './hosted-stacks.mjs';
 import { pkiDir } from './pki.mjs';
 
@@ -76,27 +77,114 @@ export const ONE_SHOT_SERVICES = Object.freeze([
   'semantic-install',
 ]);
 
-/** The variable that names another folder for the backups than .cache/production-backups. */
+/**
+ * The variable that names another folder for the backups than .cache/production-backups, which is
+ * in the checkout under a folder that Git ignores: a clean of ignored files removes it.
+ */
 export const BACKUP_DIR_VARIABLE = 'WEBARCHI_PRODUCTION_BACKUP_DIR';
 
 /** The flag that lets a test run build a commit that is not on origin/main. */
 export const ALLOW_UNMERGED_FLAG = '--allow-unmerged';
 
+/** The patterns of a `.dockerignore`, without its comments and empty lines. */
+export function dockerignorePatterns(text) {
+  const patterns = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !line.startsWith('#'));
+  const exception = patterns.find((pattern) => pattern.startsWith('!'));
+  if (exception !== undefined) {
+    // An exception would bring back what an earlier pattern left out; this reader has none.
+    throw new Error(
+      `.dockerignore has the exception ${exception}, which the checkout rule cannot read`,
+    );
+  }
+  return patterns;
+}
+
+/** A `.dockerignore` pattern as an expression over a path from the build context's root. */
+function patternExpression(pattern) {
+  const segments = pattern.replace(/^\/+|\/+$/g, '').split('/');
+  const body = segments.map((segment, index) => {
+    const last = index === segments.length - 1;
+    if (segment === '**') {
+      // Any number of folders, none included.
+      return last ? '.*' : '(?:[^/]+/)*';
+    }
+    const one = segment
+      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+      .replace(/\*+/g, '[^/]*')
+      .replace(/\?/g, '[^/]');
+    return last ? one : `${one}/`;
+  });
+  return new RegExp(`^${body.join('')}$`);
+}
+
+/**
+ * Whether the patterns of a `.dockerignore` leave a path out of the build context: the path itself
+ * or a folder above it matches, as Docker matches them, from the context's root (`.env` is the
+ * root's only, a pattern needs a leading double star and slash for any depth).
+ * @param {string} path a path from the repository's root, with forward slashes
+ * @param {readonly string[]} patterns {@link dockerignorePatterns}
+ */
+export function leftOutOfBuild(path, patterns) {
+  const segments = path.replace(/\/+$/, '').split('/');
+  const expressions = patterns.map(patternExpression);
+  return segments.some((_, index) => {
+    const prefix = segments.slice(0, index + 1).join('/');
+    return expressions.some((expression) => expression.test(prefix));
+  });
+}
+
+/** The root `.dockerignore`: of the build context that the app-api's and the web's images take. */
+function readDockerignore() {
+  return readFileSync(join(REPO_ROOT, '.dockerignore'), 'utf8');
+}
+
+/**
+ * The files and folders that Git ignores and an image's build would take all the same, of
+ * `git status --porcelain --ignored`: the app-api's and the web's images copy whole folders of the
+ * working tree, so an ignored file in one, such as a `.env.local` that the web's build reads,
+ * would ship without `git status` showing it (issue #321). A path that Git quotes is counted too.
+ * @param {string} status
+ * @param {readonly string[]} patterns
+ * @returns {string[]}
+ */
+export function ignoredInBuild(status, patterns) {
+  return status
+    .split('\n')
+    .filter((line) => line.startsWith('!! '))
+    .map((line) => line.slice(3))
+    .filter((path) => path.startsWith('"') || !leftOutOfBuild(path, patterns));
+}
+
 /**
  * Why the checkout may not be built into the production stack or the demo, or null. Every image is
  * built from the working tree (the compose files' build contexts), so a change that is not
- * committed, or a file Git does not ignore, would ship unseen; and both take main only, an earlier
- * commit of it included (a rollback), unless the flag asks for a test run of the stack.
- * @param {{ allowUnmerged: boolean, run?: (args: string[]) => string }} options
+ * committed, a file Git does not ignore, or an ignored file that `.dockerignore` does not leave out
+ * would ship unseen; and both take main only, an earlier commit of it included (a rollback), unless
+ * the flag asks for a test run of the stack.
+ * @param {{ allowUnmerged: boolean, run?: (args: string[]) => string, dockerignore?: string }} options
  */
-export function checkoutProblem({ allowUnmerged, run = git }) {
-  const changes = run(['status', '--porcelain']);
-  if (changes !== '') {
-    const count = changes.split('\n').length;
+export function checkoutProblem({ allowUnmerged, run = git, dockerignore = readDockerignore() }) {
+  const status = run(['status', '--porcelain', '--ignored']);
+  const changes = status === '' ? [] : status.split('\n').filter((line) => !line.startsWith('!! '));
+  if (changes.length > 0) {
+    const count = changes.length;
     return (
       `The checkout has ${count} change${count === 1 ? '' : 's'} that ${count === 1 ? 'is' : 'are'} ` +
       'not committed, or files Git does not ignore (git status): the images are built from the ' +
       'working tree, so the stack builds a clean checkout only. Nothing has been changed.'
+    );
+  }
+  const taken = ignoredInBuild(status, dockerignorePatterns(dockerignore));
+  if (taken.length > 0) {
+    const shown = taken.slice(0, 5).join(', ') + (taken.length > 5 ? ', ...' : '');
+    return (
+      `The checkout has ${taken.length} path${taken.length === 1 ? '' : 's'} that Git ignores and ` +
+      `an image's build would take all the same (${shown}; git status --ignored): the images ` +
+      'copy folders of the working tree as they are. Remove them, or have .dockerignore leave ' +
+      'them out. Nothing has been changed.'
     );
   }
   if (allowUnmerged) {
@@ -353,10 +441,15 @@ export function runningWebArchiRevision(stackName = PRODUCTION) {
   return entry?.slice('WEBARCHI_REVISION='.length) || 'unknown';
 }
 
-/** The folder of the backups: WEBARCHI_PRODUCTION_BACKUP_DIR, or .cache/production-backups. */
+/** The folder of the backups when none is named: `.cache/production-backups`, in the checkout. */
+export function defaultBackupDirectory(cacheDir) {
+  return join(cacheDir, 'production-backups');
+}
+
+/** The folder of the backups: WEBARCHI_PRODUCTION_BACKUP_DIR, or {@link defaultBackupDirectory}. */
 export function backupDirectory({ cacheDir, env = process.env }) {
   const asked = (env[BACKUP_DIR_VARIABLE] ?? '').trim();
-  return asked === '' ? join(cacheDir, 'production-backups') : asked;
+  return asked === '' ? defaultBackupDirectory(cacheDir) : asked;
 }
 
 /** The name of a backup taken at `date`, in UTC, which sorts by time. */
