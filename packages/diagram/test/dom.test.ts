@@ -818,7 +818,8 @@ describe('the own engine, read-only with the selection tool (#300)', () => {
     press(diagram.svg, 560, 60, { ctrlKey: true });
     expect(diagram.selection()).toEqual({ ids: ['a', 'r2'], primary: 'r2' });
     // A drag on the background draws a marquee, as for an editor. That it does not move the view
-    // is the next test's, with the mouse events that the view's moving listens to.
+    // is the test's below, "moves its view by the middle button and with the space bar held, not by
+    // a plain drag", with the mouse events that the view's moving listens to.
     fire(diagram.svg, 'pointerdown', 480, 280);
     fire(diagram.svg, 'pointermove', 650, 400);
     const feedback = diagram.svg.firstElementChild?.children[2];
