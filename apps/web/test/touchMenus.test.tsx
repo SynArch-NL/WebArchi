@@ -434,6 +434,54 @@ describe("the rest of the touch shell's menus", () => {
     expect(sent).toEqual([]);
   });
 
+  it("moves nothing by a reader's drag, and answers a double click on an empty spot with the reader's message", async () => {
+    withRole('reader');
+    const sent = recordOperations();
+    const svg = await showLayered();
+    const client = pointOf(svg, CLIENT);
+    const place = () => svg.querySelector(`[data-id="${CLIENT}"]`)?.getAttribute('transform');
+    const before = place();
+    expect(before).toBeTruthy();
+    const mouse = (type: string, at: { clientX: number; clientY: number }) => {
+      svg.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          button: 0,
+          pointerId: 1,
+          pointerType: 'mouse',
+          ...at,
+        }),
+      );
+    };
+    const doubleClick = (at: { clientX: number; clientY: number }) => {
+      mouse('pointerdown', at);
+      mouse('pointerup', at);
+      svg.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, button: 0, ...at }));
+    };
+    act(() => {
+      mouse('pointerdown', client);
+      mouse('pointermove', { clientX: client.clientX + 40, clientY: client.clientY + 20 });
+      mouse('pointerup', { clientX: client.clientX + 40, clientY: client.clientY + 20 });
+    });
+    expect(place()).toBe(before);
+    // A double click on an object renames nothing in place (#300).
+    act(() => {
+      doubleClick(client);
+    });
+    expect(screen.queryByRole('textbox', { name: 'Label' })).toBeNull();
+    expect(screen.queryByText('You may read this model, not change it.')).toBeNull();
+    // On an empty spot, far outside the drawing, it is the shell's: the picker for an editor, and
+    // the reader's message for a reader, as a finger's double tap gives it.
+    act(() => {
+      doubleClick({ clientX: -5000, clientY: -5000 });
+    });
+    expect(
+      (await screen.findAllByText('You may read this model, not change it.')).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
   it('opens the menu at the menu key, which the browser menu after it does not move', async () => {
     withRole('editor');
     const svg = await showLayered();

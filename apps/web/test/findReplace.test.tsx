@@ -10,6 +10,7 @@ import type { FindResponse, OperationRequest, OperationResult } from '@webarchi/
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { keepContentOf } from '../src/browserStorage.ts';
 import { closeFindReplace } from '../src/model/findReplace.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
@@ -462,6 +463,49 @@ describe('Find/Replace in the model tree', { timeout: 30_000 }, () => {
       expect(row('Client').getAttribute('aria-selected')).toBe('true');
     });
     expect(document.activeElement).toBe(replaceField);
+  });
+
+  it('offers the texts of the session again, and forgets them when the session ends (#301)', async () => {
+    await openWorkbench();
+    findRoute();
+    fireEvent.click(row('Layered View'));
+    fireEvent.keyDown(row('Layered View'), { key: 'f', ctrlKey: true });
+    await screen.findByRole('dialog', { name: 'Find/Replace' });
+    fill('Find:', 'Client');
+    fill('Replace With:', 'Patron');
+    press('Find');
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+    const texts = () =>
+      (['Find:', 'Replace With:'] as const).map(
+        (field) => within(dialog()).getByRole<HTMLInputElement>('combobox', { name: field }).value,
+      );
+    const offered = () =>
+      [...dialog().querySelectorAll('datalist option')].map((option) =>
+        option.getAttribute('value'),
+      );
+    expect(offered()).toEqual(expect.arrayContaining(['Client', 'Patron']));
+
+    // The workbench of the same session opens the dialog with the texts used last.
+    cleanup();
+    closeFindReplace();
+    await openWorkbench();
+    fireEvent.click(row('Layered View'));
+    fireEvent.keyDown(row('Layered View'), { key: 'f', ctrlKey: true });
+    await screen.findByRole('dialog', { name: 'Find/Replace' });
+    expect(texts()).toEqual(['Client', 'Patron']);
+
+    // The session ends: the next user of the page finds none of them.
+    cleanup();
+    closeFindReplace();
+    keepContentOf(undefined);
+    await openWorkbench();
+    fireEvent.click(row('Layered View'));
+    fireEvent.keyDown(row('Layered View'), { key: 'f', ctrlKey: true });
+    await screen.findByRole('dialog', { name: 'Find/Replace' });
+    expect(texts()).toEqual(['', '']);
+    expect(offered()).toEqual([]);
   });
 
   it('says so when Find All selects only part of the matches', async () => {

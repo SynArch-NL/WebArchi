@@ -10,11 +10,10 @@
 
 import { useSyncExternalStore } from 'react';
 
+import { forgetAtSessionEnd, readStored, writeStored } from '../browserStorage.ts';
 import { navigate } from '../routing.ts';
 
 export type Shell = 'classic' | 'touch';
-
-const SHELL_KEY = 'webarchi.shell';
 
 /** What a switch hands over: the open model, its view, and the components selected in it. */
 export interface Handover {
@@ -34,13 +33,15 @@ let pending: Handover | undefined;
 const FIRST_CHOICE: Shell = 'touch';
 
 function stored(): Shell {
-  try {
-    const remembered = window.localStorage.getItem(SHELL_KEY);
-    return remembered === 'touch' || remembered === 'classic' ? remembered : FIRST_CHOICE;
-  } catch {
-    return FIRST_CHOICE;
-  }
+  const remembered = readStored('shell');
+  return remembered === 'touch' || remembered === 'classic' ? remembered : FIRST_CHOICE;
 }
+
+// A handover that no shell took names a model, its view, and components of it: the next user of
+// the page gets none of it (#301).
+forgetAtSessionEnd(() => {
+  pending = undefined;
+});
 
 /** The shell that the browser shows. */
 export function currentShell(): Shell {
@@ -82,11 +83,8 @@ export function switchShell(next: Shell): void {
   const handover = source?.();
   pending = handover;
   current = next;
-  try {
-    window.localStorage.setItem(SHELL_KEY, next);
-  } catch {
-    // Without storage the choice holds until the page is loaded again.
-  }
+  // Without storage the choice holds until the page is loaded again.
+  writeStored('shell', next);
   if (handover !== undefined) {
     // The route names the handed-over view, or none, so that a view that the shell no longer
     // shows does not come back from an earlier route.

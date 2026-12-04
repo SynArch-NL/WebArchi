@@ -1855,7 +1855,10 @@ await step('web sends no Strict-Transport-Security from localhost', async () => 
 // then the rightmost address that is none of them. The smoke stack trusts the web container's own
 // loopback; the host's connections come from net-web's gateway, as a LAN client's would on the
 // preview. What the app-api saw is in its request log (Fastify's `req.remoteAddress`, the address
-// that its trusted proxy, nginx, handed on).
+// that its trusted proxy, nginx, handed on). Both logs hold a request by its path without its
+// query (#299; nginx's access log since #113), so the probe names itself in the path, of a route
+// that does not exist and that the app-api answers 404 to anyone; the query beside it is the one
+// that neither log may hold.
 await step(
   'web takes the client address from the X-Forwarded-For of a trusted proxy only',
   async () => {
@@ -1864,11 +1867,16 @@ await step(
     assert(web !== null && appApi !== null, 'the smoke stack runs no web or no app-api');
     const since = new Date(Date.now() - 2_000).toISOString();
     const probe = `xff-${Date.now().toString(36)}`;
-    const outside = await fetch(`${WEB_URL}/api/health?probe=${probe}-outside`, {
+    const pathOf = (suffix) => `/api/no-such-route/${probe}-${suffix}`;
+    const query = `text=${probe}-query`;
+    const outside = await fetch(`${WEB_URL}${pathOf('outside')}?${query}`, {
       headers: { 'x-forwarded-for': '203.0.113.9' },
       signal: AbortSignal.timeout(READ_BUDGET_MS),
     });
-    assert(outside.ok, `the request from the host answered HTTP ${outside.status}`);
+    assert(
+      outside.status === 404 && (await outside.json()).code === 'NotFound',
+      `the request from the host answered HTTP ${outside.status}, not the app-api's 404`,
+    );
     /** A request from inside the web container, through its loopback, the trusted proxy. */
     const throughLoopback = (forwarded, suffix) =>
       execFileSync(
@@ -1885,31 +1893,34 @@ await step(
           '%{http_code}',
           '--header',
           `X-Forwarded-For: ${forwarded}`,
-          `https://127.0.0.1/api/health?probe=${probe}-${suffix}`,
+          `https://127.0.0.1${pathOf(suffix)}?${query}`,
         ],
         { encoding: 'utf8', timeout: 30_000 },
       ).trim();
     // An address put in front of the client's counts for nothing.
     const inside = throughLoopback('198.51.100.7, 203.0.113.10', 'inside');
-    assert(inside === '200', `the request through the web's loopback answered HTTP ${inside}`);
+    assert(inside === '404', `the request through the web's loopback answered HTTP ${inside}`);
     // A trusted hop at the right end is passed over (real_ip_recursive): without it, 127.0.0.1.
     const hops = throughLoopback('203.0.113.11, 127.0.0.1', 'hops');
-    assert(hops === '200', `the request with a trusted hop answered HTTP ${hops}`);
+    assert(hops === '404', `the request with a trusted hop answered HTTP ${hops}`);
+    /** What a container logged since the probe began, on its standard output. */
+    const logOf = (container) =>
+      execFileSync('docker', ['logs', '--since', since, container], {
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
     /** The address the app-api logged for the probe's request, once its log has it. */
     const seen = async (suffix) => {
       const deadline = Date.now() + 10_000;
       for (;;) {
-        const log = execFileSync('docker', ['logs', '--since', since, appApi], {
-          encoding: 'utf8',
-          maxBuffer: 64 * 1024 * 1024,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        for (const line of log.split('\n')) {
-          if (line.includes(`probe=${probe}-${suffix}`)) {
+        for (const line of logOf(appApi).split('\n')) {
+          if (line.includes(`${probe}-${suffix}`)) {
             try {
-              const address = JSON.parse(line).req?.remoteAddress;
-              if (typeof address === 'string') {
-                return address;
+              const logged = JSON.parse(line).req;
+              // The path alone: the line of the request holds nothing of its query.
+              if (logged?.url === pathOf(suffix) && typeof logged.remoteAddress === 'string') {
+                return logged.remoteAddress;
               }
             } catch {
               // Not a JSON line of the request.
@@ -1937,7 +1948,22 @@ await step(
       pastHop === '203.0.113.11',
       `past a trusted hop the app-api saw ${pastHop}, not 203.0.113.11`,
     );
-    return `from the host ${fromHost}, the forged 203.0.113.9 ignored; through the trusted loopback 203.0.113.10, the 198.51.100.7 before it ignored; past the trusted hop 203.0.113.11`;
+    // The probes are in both logs by their paths, and their query is in neither (#299): not in a
+    // line of the app-api, and not in nginx's access log, which has a request once it has ended.
+    const inWebLog = (suffix) => logOf(web).includes(` ${pathOf(suffix)} `);
+    for (const suffix of ['outside', 'inside', 'hops']) {
+      const deadline = Date.now() + 10_000;
+      while (!inWebLog(suffix)) {
+        assert(Date.now() < deadline, `the web's log has no request of ${probe}-${suffix}`);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    }
+    assert(!logOf(web).includes(`${probe}-query`), "the web's log holds the query of a request");
+    assert(
+      !logOf(appApi).includes(`${probe}-query`),
+      "the app-api's log holds the query of a request",
+    );
+    return `from the host ${fromHost}, the forged 203.0.113.9 ignored; through the trusted loopback 203.0.113.10, the 198.51.100.7 before it ignored; past the trusted hop 203.0.113.11; both logs hold the three requests by their paths, without the query`;
   },
 );
 

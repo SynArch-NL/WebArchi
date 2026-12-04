@@ -20,9 +20,11 @@ import { UserMenu } from '../session/UserMenu.tsx';
 import { peekHandover, provideHandover, takeHandover } from '../shells/shell.ts';
 import {
   defaultLayout,
+  editorAreaPosition,
   forgetLayout,
   restorePanel,
   isPanelId,
+  keepEditorArea,
   saveLayout,
   savedLayout,
   viewInFront,
@@ -76,7 +78,9 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
   const title = (id: PanelId) => t(`workbench.panels.${id}`);
 
   // A view opens as a tab in the editor area, next to the other views; an open view comes to the
-  // front, and selects the concept it was opened for.
+  // front, and selects the concept it was opened for. In a layout without an editor area, as after
+  // the user closed its placeholder tab and its last view, the view opens in an area of its own
+  // where the default layout has the editor area, and not among the tabs of the active panel.
   const openView = useCallback(
     (view: OpenView) => {
       const api = dockview.current;
@@ -107,12 +111,14 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
         ) ??
         api.panels.find((panel) => panel.id.startsWith('view:')) ??
         api.getPanel('welcome');
+      const position =
+        editor === undefined ? editorAreaPosition(api) : { referencePanel: editor.id };
       api.addPanel({
         id,
         component: 'view',
         title: view.label,
         params,
-        ...(editor === undefined ? {} : { position: { referencePanel: editor.id } }),
+        ...(position === undefined ? {} : { position }),
         ...(view.inactive === true ? { inactive: true } : {}),
       });
     },
@@ -248,13 +254,19 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
                     throw new Error('No saved layout');
                   }
                   api.fromJSON(saved);
+                  // The views of another model stay closed, as do the tabs that the end of a
+                  // session closed in the kept layout; their editor area stays.
+                  const closing = api.panels.filter(
+                    (panel) => !isPanelId(panel.id) && panel.params?.modelId !== modelId,
+                  );
+                  keepEditorArea(api, closing, title);
+                  for (const panel of closing) {
+                    panel.api.close();
+                  }
                   for (const panel of api.panels) {
-                    // The titles come from the catalogue, not from the saved layout; the views of
-                    // another model stay closed.
+                    // The titles come from the catalogue, not from the saved layout.
                     if (isPanelId(panel.id)) {
                       panel.api.setTitle(title(panel.id));
-                    } else if (panel.params?.modelId !== modelId) {
-                      panel.api.close();
                     }
                   }
                 } catch {

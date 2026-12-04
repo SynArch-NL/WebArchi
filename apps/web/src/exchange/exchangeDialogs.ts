@@ -1,8 +1,13 @@
 // The dialogs of exchange (iteration 17), which Archi has in its File menu's Import and Export: one
 // of them is open at a time, as a modal dialog over the library or the workbench; the library's
-// Export menu and the model tree's Export ▸ open them.
+// Export menu and the model tree's Export ▸ open them. The dialog that is open names a model, by
+// its ID and its name, so it closes when the user's session ends (#301, browserStorage.ts): a
+// session that ends under an open dialog, by a sign-out in another tab or by its expiry, leaves
+// none for the next user of the page.
 
 import { useSyncExternalStore } from 'react';
+
+import { forgetAtSessionEnd } from '../browserStorage.ts';
 
 export type ExchangeDialogState =
   | { readonly open: 'none' }
@@ -75,6 +80,8 @@ export function openSaveAsTemplate(modelId: string, modelName: string): void {
 export function closeExchangeDialog(): void {
   set({ open: 'none' });
 }
+
+forgetAtSessionEnd(closeExchangeDialog);
 
 export function useExchangeDialog(): ExchangeDialogState {
   return useSyncExternalStore(

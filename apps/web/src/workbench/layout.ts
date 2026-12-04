@@ -4,9 +4,17 @@
 // editor area in the middle with the properties below it. Unlike Archi, which opens its hints on
 // request, the hints are visible on the right from the start. The Validator is not in the default
 // layout: it opens when the user validates, as a tab next to the properties, where Archi stacks its
-// view (plugin.xml of com.archimatetool.hammer). The user's own layout is kept per browser.
+// view (plugin.xml of com.archimatetool.hammer). The user's own layout is kept per browser; the
+// tabs of the views in it are a model's and are closed in the kept layout when the user's session
+// ends (#301, browserStorage.ts), so that the arrangement stays and the views' names do not. The
+// editor area stays too: dockview removes an area with its last tab, so the placeholder tab comes
+// back in an area whose tabs all close when the workbench opens (`keepEditorArea`), and a view
+// that opens in a layout without an editor area gets one of its own, docked, also when a panel
+// floats (`editorAreaPosition`).
 
 import type { DockviewApi } from 'dockview-react';
+
+import { readStoredJson, removeStored, writeStoredJson } from '../browserStorage.ts';
 
 export const PANEL_IDS = [
   'welcome',
@@ -56,8 +64,6 @@ export function viewInFront(
   return typeof viewId === 'string' ? viewId : undefined;
 }
 
-const STORAGE_KEY = 'webarchi.workbench.layout.v1';
-
 export function defaultLayout(api: DockviewApi, title: (id: PanelId) => string): void {
   api.addPanel({ id: 'welcome', component: 'welcome', title: title('welcome') });
   api.addPanel({
@@ -88,6 +94,63 @@ export function defaultLayout(api: DockviewApi, title: (id: PanelId) => string):
     position: { referencePanel: 'welcome', direction: 'right' },
     initialWidth: 300,
   });
+}
+
+/** Whether a panel is of the editor area: the placeholder tab, or the tab of a view. */
+const isEditorPanel = (id: string) => id === 'welcome' || id.startsWith('view:');
+
+/**
+ * Keeps the editor area of a kept layout whose tabs are about to close: the tabs of the views of
+ * another model, or the tabs that the end of a session closed. When no other tab of the editor
+ * area stays, the placeholder tab comes back among the closing ones, so that their area stays
+ * where the user had it, with its size.
+ */
+export function keepEditorArea(
+  api: DockviewApi,
+  closing: readonly { readonly id: string }[],
+  title: (id: PanelId) => string,
+): void {
+  const first = closing[0];
+  if (
+    first === undefined ||
+    api.panels.some((panel) => isEditorPanel(panel.id) && !closing.includes(panel))
+  ) {
+    return;
+  }
+  api.addPanel({
+    id: 'welcome',
+    component: 'welcome',
+    title: title('welcome'),
+    position: { referencePanel: first.id, direction: 'within' },
+  });
+}
+
+/**
+ * Where the editor area comes back in a layout that has none, as after the user closed the
+ * placeholder tab and the last view: beside the panel that the default layout has next to it. A
+ * panel that is not docked, as one that the user made float, is passed over: beside it the view
+ * would open inside its floating window. With panels but none of them docked, the view opens
+ * docked by itself; nothing when no panel is left, and the view is the layout.
+ */
+export function editorAreaPosition(
+  api: DockviewApi,
+):
+  | { readonly referencePanel: string; readonly direction: 'left' | 'right' | 'above' }
+  | { readonly direction: 'left' }
+  | undefined {
+  const beside = [
+    ['hints', 'left'],
+    ['properties', 'above'],
+    ['validator', 'above'],
+    ['tree', 'right'],
+    ['outline', 'right'],
+  ] as const satisfies readonly (readonly [PanelId, 'left' | 'right' | 'above'])[];
+  for (const [id, direction] of beside) {
+    if (api.getPanel(id)?.api.location.type === 'grid') {
+      return { referencePanel: id, direction };
+    }
+  }
+  return api.panels.length === 0 ? undefined : { direction: 'left' };
 }
 
 /**
@@ -139,12 +202,10 @@ export function restorePanel(api: DockviewApi, id: PanelId, title: (id: PanelId)
 
 /** The saved layout, if this browser has one that still fits the panels. */
 export function savedLayout(): ReturnType<DockviewApi['toJSON']> | undefined {
-  try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    return saved === null ? undefined : (JSON.parse(saved) as ReturnType<DockviewApi['toJSON']>);
-  } catch {
-    return undefined;
-  }
+  const saved = readStoredJson('layout');
+  return typeof saved === 'object' && saved !== null
+    ? (saved as ReturnType<DockviewApi['toJSON']>)
+    : undefined;
 }
 
 /** The parameters of a view's tab that belong to the moment it opened, not to the layout. */
@@ -166,16 +227,12 @@ export function saveLayout(api: DockviewApi): void {
             },
       ]),
     );
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...layout, panels }));
+    writeStoredJson('layout', { ...layout, panels });
   } catch {
     // Without storage the layout is simply not kept.
   }
 }
 
 export function forgetLayout(): void {
-  try {
-    window.localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Nothing to forget.
-  }
+  removeStored('layout');
 }

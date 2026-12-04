@@ -22,6 +22,7 @@ import { componentIn } from '@webarchi/editing';
 import { defaultFillColour, defaultLineColour } from '@webarchi/notation';
 import { useSyncExternalStore } from 'react';
 
+import { forgetAtSessionEnd } from '../browserStorage.ts';
 import { iconUrl } from '../icons.tsx';
 
 /** The component whose format the Format Painter took, in its model. */
@@ -46,6 +47,12 @@ export function setPainterSource(next: PainterSource | undefined): void {
     listener();
   }
 }
+
+// The format that the painter took is a component's of a model: the next user of the page paints
+// nothing with it (#301).
+forgetAtSessionEnd(() => {
+  setPainterSource(undefined);
+});
 
 /** The Format Painter's source, for a component that shows it. */
 export function usePainterSource(): PainterSource | undefined {
