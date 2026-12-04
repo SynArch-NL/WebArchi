@@ -10,6 +10,7 @@ import '../../scripts/lib/require-stack-lock.mjs';
 
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 
 import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
@@ -206,6 +207,36 @@ async function postSession(url, body, headers = {}) {
     signal: AbortSignal.timeout(READ_BUDGET_MS),
   });
   return { response, json: response.status === 204 ? undefined : await response.json() };
+}
+
+/**
+ * The status and the `Connection` header of the answer to a POST of JSON to the app-api, over plain
+ * HTTP as it listens, that announces `length` bytes and sends 14 of them, without a credential: it
+ * rejects when no answer comes within the read budget, as when the app-api waits for the rest. The
+ * rest is never sent.
+ */
+function answerBeforeBody(url, length) {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(new URL(url), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'content-length': String(length),
+        accept: 'application/json',
+      },
+      timeout: READ_BUDGET_MS,
+    });
+    request.on('response', (response) => {
+      response.resume();
+      resolve({ status: response.statusCode, connection: response.headers.connection });
+      request.destroy();
+    });
+    request.on('timeout', () => {
+      request.destroy(new Error(`no answer within ${READ_BUDGET_MS} ms before the body came`));
+    });
+    request.on('error', reject);
+    request.write('{"operation": ');
+  });
 }
 
 /**
@@ -2090,10 +2121,64 @@ await step(
   },
 );
 
+// The authentication needs only the headers and runs before the body is read (ADR-0016, #298): a
+// request without a session answers 401 whatever its body, before the body has even arrived, and
+// the app-api closes the connection rather than read and discard the rest.
+await step(
+  'app-api refuses a request without a session before it reads the body, and the sign-in still validates its body',
+  async () => {
+    const url = `${APP_API_URL}/api/models/smoke-no-model/operations`;
+    for (const [kind, type, body] of [
+      ['broken JSON', 'application/json', '{"operation": '],
+      ['a body of a type the route does not take', 'application/x-not-supported', 'x'],
+    ]) {
+      const response = await fetch(
+        url,
+        anonymous({
+          method: 'POST',
+          headers: { 'content-type': type, accept: 'application/json' },
+          body,
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        }),
+      );
+      const json = await response.json();
+      assert(
+        response.status === 401 && json.code === 'Unauthenticated',
+        `${kind} without a session answered HTTP ${response.status} ${json.code ?? ''}`,
+      );
+    }
+    const announced = 24 * 1024 * 1024;
+    const started = performance.now();
+    const early = await answerBeforeBody(url, announced);
+    const earlyMs = Math.round(performance.now() - started);
+    assert(
+      early.status === 401 && early.connection === 'close',
+      `a body that had not arrived answered HTTP ${early.status} with connection ${early.connection}`,
+    );
+    const signIn = await fetch(
+      `${APP_API_URL}/api/session`,
+      anonymous({
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: '{"email": ',
+        signal: AbortSignal.timeout(READ_BUDGET_MS),
+      }),
+    );
+    const signInJson = await signIn.json();
+    assert(
+      signIn.status === 400 && signInJson.code === 'InvalidRequest',
+      `broken JSON to the sign-in answered HTTP ${signIn.status} ${signInJson.code ?? ''}`,
+    );
+    return `401 twice; 401 with connection close in ${earlyMs} ms for 24 MiB announced and 14 bytes sent; the sign-in 400`;
+  },
+);
+
 await step(
   'app-api answers a request for which no route exists 404 NotFound, without a session and signed in',
   async () => {
-    // Under /api and outside it, and a route's path with a method it does not have (#295).
+    // Under /api and outside it, and a route's path with a method it does not have (#295). A body
+    // that does not parse: the answer comes at the headers, before the body (#298), which would
+    // otherwise answer 400.
     const requests = [
       ['GET', '/api/no-such-route'],
       ['POST', '/api/no-such-route'],
@@ -2118,7 +2203,7 @@ await step(
         const init = {
           method,
           headers: signedIn ? { ...headers, ...bearer } : headers,
-          ...(method === 'GET' ? {} : { body: '{}' }),
+          ...(method === 'GET' ? {} : { body: '{"broken' }),
           signal: AbortSignal.timeout(READ_BUDGET_MS),
         };
         const response = await fetch(`${APP_API_URL}${path}`, signedIn ? init : anonymous(init));

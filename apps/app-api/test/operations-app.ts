@@ -85,6 +85,9 @@ export interface OperationsApp {
 /** The system actor of the test app, as the server names it. */
 export const SYSTEM_ACTOR = `${BASE_IRI}actor/system`;
 
+/** The largest body of the routes that take a file (`importMaxBytes`), as the server's default. */
+export const IMPORT_MAX_BYTES = 32 * 1024 * 1024;
+
 /** The app over the given models, by their WebArchi ID. */
 let created = 0;
 
@@ -104,6 +107,8 @@ export async function operationsApp(
       readonly recheckMs?: number;
       readonly maxStreamsPerUser?: number;
     };
+    /** The origins of other shells (`WEBARCHI_APP_API_CORS_ORIGINS`); none by default. */
+    readonly corsOrigins?: readonly string[];
     /**
      * The end users: the authentication of every request and the session routes, over the same
      * HealthyData; `nowSeconds` is the clock of the tokens.
@@ -146,6 +151,7 @@ export async function operationsApp(
     images,
     access: accessOption,
     events,
+    corsOrigins,
     ...memoryOptions
   } = options;
   const healthyData = memoryHealthyData(
@@ -280,7 +286,12 @@ export async function operationsApp(
           return actor === SYSTEM_ACTOR ? [] : access.grants.ownerGrantTriples(modelIri, actor, at);
         };
   const app = await buildApp({
-    config: { logLevel: 'silent', revision: 'test', importMaxBytes: 32 * 1024 * 1024 },
+    config: {
+      logLevel: 'silent',
+      revision: 'test',
+      importMaxBytes: IMPORT_MAX_BYTES,
+      ...(corsOrigins === undefined ? {} : { corsOrigins }),
+    },
     healthyData: client,
     events: { ...events, changes, baseIri: BASE_IRI },
     ...(access === undefined

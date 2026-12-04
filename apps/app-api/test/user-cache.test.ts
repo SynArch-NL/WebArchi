@@ -2,8 +2,13 @@
 // arrive together share one lookup; a user is kept for USER_CACHE_SECONDS from when it was asked
 // for; a lookup under way when the instance's own write forgets the user keeps nothing, so the
 // user of before the write does not come back; and after a write of users and grants that failed,
-// which HealthyData may still commit, no user is kept until its time limit has passed (#256).
+// which HealthyData may still commit, no user is kept until its time limit has passed (#256). And
+// the confirmation of a request once its body has come (#298): a user forgotten while the lookup at
+// its headers was under way is read again, as is one whose entry in the cache expired while the
+// body arrived; within the time limit of a write that failed, the user of a request with a body is
+// read only once the body has come, and so is that of one that shares a lookup asked for within it.
 
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createAccessData, type AccessData } from '../src/access/access-data.ts';
@@ -12,7 +17,7 @@ import {
   USER_CACHE_SECONDS,
   type Session,
 } from '../src/access/authentication.ts';
-import { randomSessionKeys } from '../src/access/session-token.ts';
+import { issueToken, randomSessionKeys } from '../src/access/session-token.ts';
 import type { Credential, User } from '../src/access/store.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
 import { createModelStore } from '../src/models/model-store.ts';
@@ -384,5 +389,208 @@ describe('after a write of users and grants that failed (#256)', () => {
     await expect(write(data)).rejects.toThrow();
     expect(await authentication.holds(session)).toBe(true);
     expect(reads).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the confirmation of a request once its body has come (#298)', () => {
+  /** A request with a bearer token to a route that needs a session, with a body or without. */
+  function requestOf(token: string, body: boolean): FastifyRequest {
+    return {
+      method: 'POST',
+      url: '/api/models/m1/operations',
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(body ? { 'content-type': 'application/json', 'content-length': '2' } : {}),
+      },
+      routeOptions: { schema: { 'x-access': { signedIn: true } } },
+      protocol: 'https',
+      host: 'webarchi.example.org',
+      session: undefined,
+    } as unknown as FastifyRequest;
+  }
+
+  /** A reply that notes what was sent. */
+  function recordingReply(): { reply: FastifyReply; sent: { status?: number; body?: unknown } } {
+    const sent: { status?: number; body?: unknown } = {};
+    const reply = {
+      code(status: number) {
+        sent.status = status;
+        return reply;
+      },
+      header() {
+        return reply;
+      },
+      send(body: unknown) {
+        sent.body = body;
+        return reply;
+      },
+    };
+    return { reply: reply as unknown as FastifyReply, sent };
+  }
+
+  it('reads the user again when it was forgotten while the lookup at the headers was under way', async () => {
+    const { asked, store } = controlledStore();
+    const keys = randomSessionKeys();
+    const authentication = createAuthentication({
+      store,
+      writes: NO_FAILED_WRITES,
+      keys,
+      cookie: { name: 'test', secure: true },
+      now: () => 1_000,
+    });
+    const request = requestOf(
+      issueToken(keys, { userId: USER_ID, credentialVersion: 0 }, 1_000).token,
+      true,
+    );
+    const { reply, sent } = recordingReply();
+    // The lookup at the headers begins; this instance disables the user meanwhile, and its write
+    // forgets the user; the lookup then answers the user as it read it before the write.
+    const atHeaders = authentication.authenticate(request, reply);
+    expect(asked).toHaveLength(1);
+    authentication.forget(USER_ID);
+    asked[0]?.answer(user(0));
+    await atHeaders;
+    expect(request.session?.user.id).toBe(USER_ID);
+    // Once the body has come, the user is read again, and the request is refused.
+    const confirmed = authentication.confirm(request, reply);
+    expect(asked).toHaveLength(2);
+    asked[1]?.answer({ ...user(1), enabled: false });
+    await confirmed;
+    expect(request.session).toBeUndefined();
+    expect(sent).toMatchObject({ status: 401, body: { message: 'The session has ended' } });
+  });
+
+  it('reads the user of a request with a body once its body has come, within the time limit of a write that failed', async () => {
+    const { asked, store } = controlledStore();
+    const keys = randomSessionKeys();
+    let failed: (holdMs: number) => void = () => undefined;
+    let clock = 1_000;
+    const authentication = createAuthentication({
+      store,
+      writes: {
+        onFailedWrite: (listener) => {
+          failed = listener;
+        },
+      },
+      keys,
+      cookie: { name: 'test', secure: true },
+      now: () => clock,
+    });
+    const { token } = issueToken(keys, { userId: USER_ID, credentialVersion: 0 }, 1_000);
+    failed(120_000);
+    clock += 1;
+    // A request with a body has only its token checked at the headers: no user is read, and no
+    // session is set.
+    const withBody = requestOf(token, true);
+    const { reply, sent } = recordingReply();
+    await authentication.authenticate(withBody, reply);
+    expect(asked).toHaveLength(0);
+    expect(withBody.session).toBeUndefined();
+    expect(sent).toEqual({});
+    // Its user is read once the body has come, once.
+    const confirmed = authentication.confirm(withBody, reply);
+    expect(asked).toHaveLength(1);
+    asked[0]?.answer(user(0));
+    await confirmed;
+    expect(withBody.session?.user.id).toBe(USER_ID);
+    expect(sent).toEqual({});
+    // A request without a body reads its user at the headers, and once.
+    const withoutBody = requestOf(token, false);
+    const atHeaders = authentication.authenticate(withoutBody, reply);
+    expect(asked).toHaveLength(2);
+    asked[1]?.answer(user(0));
+    await atHeaders;
+    await authentication.confirm(withoutBody, reply);
+    expect(asked).toHaveLength(2);
+    expect(withoutBody.session?.user.id).toBe(USER_ID);
+    // A token that is not valid is still refused at the headers.
+    const forged = requestOf(`${token}x`, true);
+    await authentication.authenticate(forged, reply);
+    expect(sent).toMatchObject({
+      status: 401,
+      body: { message: 'The session token is not valid' },
+    });
+    expect(asked).toHaveLength(2);
+  });
+
+  it('reads the user of a request with a body once its body has come when it shares a lookup asked for within the time limit of a write that failed', async () => {
+    const { asked, store } = controlledStore();
+    const keys = randomSessionKeys();
+    let failed: (holdMs: number) => void = () => undefined;
+    let clock = 1_000;
+    const authentication = createAuthentication({
+      store,
+      writes: {
+        onFailedWrite: (listener) => {
+          failed = listener;
+        },
+      },
+      keys,
+      cookie: { name: 'test', secure: true },
+      now: () => clock,
+    });
+    const { token } = issueToken(keys, { userId: USER_ID, credentialVersion: 0 }, 1_000);
+    // The time limit ends at 1_006.
+    failed(5_000);
+    // In its last second, a request without a body begins a lookup of the user.
+    clock = 1_005;
+    const { reply, sent } = recordingReply();
+    const withoutBody = requestOf(token, false);
+    const first = authentication.authenticate(withoutBody, reply);
+    expect(asked).toHaveLength(1);
+    // The limit has passed when the headers of a request with a body come; it shares that lookup,
+    // which read the user before a write that failed was committed after all.
+    clock = 1_006;
+    const withBody = requestOf(token, true);
+    const second = authentication.authenticate(withBody, reply);
+    expect(asked).toHaveLength(1);
+    asked[0]?.answer(user(0));
+    await Promise.all([first, second]);
+    expect(withoutBody.session?.user.id).toBe(USER_ID);
+    // The request with a body does not keep the user that lookup read while its body arrives.
+    expect(withBody.session).toBeUndefined();
+    expect(sent).toEqual({});
+    // Once the body has come, its user is read again, and the request is refused.
+    clock = 1_026;
+    const confirmed = authentication.confirm(withBody, reply);
+    expect(asked).toHaveLength(2);
+    asked[1]?.answer({ ...user(0), enabled: false });
+    await confirmed;
+    expect(withBody.session).toBeUndefined();
+    expect(sent).toMatchObject({ status: 401, body: { message: 'The session has ended' } });
+  });
+
+  it('reads the user again once its entry in the cache has expired, whenever the headers came', async () => {
+    const { asked, store } = controlledStore();
+    const keys = randomSessionKeys();
+    let clock = 1_000;
+    const authentication = createAuthentication({
+      store,
+      writes: NO_FAILED_WRITES,
+      keys,
+      cookie: { name: 'test', secure: true },
+      now: () => clock,
+    });
+    const { token } = issueToken(keys, { userId: USER_ID, credentialVersion: 0 }, 1_000);
+    // The user is put in the cache at 1_000, kept until 1_030.
+    const kept = authentication.holds(sessionOf(0, 1_000));
+    asked[0]?.answer(user(0));
+    expect(await kept).toBe(true);
+    // The headers of a request with a body come at 1_020 and take the user from the cache.
+    clock = 1_020;
+    const request = requestOf(token, true);
+    const { reply, sent } = recordingReply();
+    await authentication.authenticate(request, reply);
+    expect(asked).toHaveLength(1);
+    expect(request.session?.user.id).toBe(USER_ID);
+    // Its body comes at 1_035, after the entry expired though within 30 s of the headers: the user
+    // is read again.
+    clock = 1_035;
+    const confirmed = authentication.confirm(request, reply);
+    expect(asked).toHaveLength(2);
+    asked[1]?.answer({ ...user(0), enabled: false });
+    await confirmed;
+    expect(request.session).toBeUndefined();
+    expect(sent).toMatchObject({ status: 401, body: { message: 'The session has ended' } });
   });
 });

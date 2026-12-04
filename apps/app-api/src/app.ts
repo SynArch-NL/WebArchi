@@ -4,9 +4,9 @@ import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { modelIri } from '@webarchi/model-rdf';
-import Fastify, { type FastifyError } from 'fastify';
+import Fastify, { type FastifyError, type FastifyReply, type FastifyRequest } from 'fastify';
 
-import type { Authentication } from './access/authentication.ts';
+import { announcesBody, type Authentication } from './access/authentication.ts';
 import { withActorHolder } from './access/actor-context.ts';
 import type { Authorization } from './access/authorization.ts';
 import type { GrantStore } from './access/grants.ts';
@@ -138,12 +138,55 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     });
   });
   if (deps.access !== undefined) {
-    // Before the validation of the body and the parameters: a caller without the right to a route
-    // is refused before anything of its request is looked at, and the 401/403 matrix of the smoke
-    // suite can call every route without a body (ADR-0016).
     const { authentication, authorization } = deps.access;
-    app.addHook('preValidation', async (request, reply) => {
+    // The authentication needs only the headers (the cookie or the bearer token) and the route's
+    // declaration, so it runs before the body is read (ADR-0016, #298): a request without a
+    // session, or with one that no longer holds, is refused with 401 on every route that is not
+    // public before anything of its body is read, parsed, or validated, whatever its size or media
+    // type, and so are the authentication's other refusals (403 for a cookie mutation from another
+    // origin and for a required password change). A request for which no route exists is answered
+    // here too, with the not-found handler's 404, for every caller whatever its token (#295), so
+    // that its body is not read either. Only within the time limit of a write of users and grants
+    // that failed (#256), as HealthyData may still commit that write while the body arrives, is the
+    // user of a request with a body read once the body has come, by `confirm` below, and so is that
+    // of one whose user would come from a lookup asked for within that limit: its token is checked
+    // here, so a request without a session or with a token that is not valid or has expired is
+    // still refused before its body, but a session whose user no longer holds (401), a cookie
+    // mutation from another origin, and a required password change (403) are refused after the
+    // body. It runs after the hook above, inside the request's call log and actor holder, which it
+    // fills in, and after the CORS hook, which answers a preflight itself and gives a refusal its
+    // headers.
+    app.addHook('onRequest', async (request, reply) => {
+      if (request.is404) {
+        await notFound(request, reply);
+        return;
+      }
       await authentication.authenticate(request, reply);
+    });
+    // A reply that goes out before the request's body has been read to its end, as the
+    // authentication's refusals do, closes the connection, as Fastify's own refusal of a body
+    // does: Node's server would otherwise read and discard the rest of the body to keep the
+    // connection, with no limit of size or time (#298). A request whose body was read keeps it.
+    app.addHook('onSend', (request, reply, payload, done) => {
+      if (announcesBody(request) && !request.raw.readableEnded) {
+        void reply.header('connection', 'close');
+      }
+      done(null, payload);
+    });
+    // The authorization runs once the body is parsed, as a declaration may name the model in the
+    // body (`body.modelId`), and before the body and the parameters are validated: a signed-in
+    // caller without the right is refused before the schema looks at the request, so the 401/403
+    // matrix of the smoke suite can call every route without a body. Such a caller's body is read
+    // and parsed first, within the route's limit; a malformed one answers 400. A body may take a
+    // while to arrive, so the session is confirmed first. A request whose user the authentication
+    // left for after the body is authenticated now. Any other is authenticated again when its token
+    // has expired, the user read at the headers is older than the cache keeps one, or the
+    // authentication has forgotten a user (after a change such as signing out everywhere or a
+    // disabled user) or seen a write of users and grants fail meanwhile, so that a session that
+    // ended still stops it, as when the authentication ran here alone. Otherwise no user is looked
+    // up a second time.
+    app.addHook('preValidation', async (request, reply) => {
+      await authentication.confirm(request, reply);
       if (!reply.sent) {
         await authorization.authorize(request, reply);
       }
@@ -273,11 +316,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     const message = status >= 500 ? 'Internal server error' : error.message;
     return reply.code(status).send(errorBody(request, status, message, code));
   });
-  app.setNotFoundHandler((request, reply) =>
-    reply
-      .code(404)
-      .send(errorBody(request, 404, `No route ${request.method} ${request.url}`, 'NotFound')),
-  );
+  app.setNotFoundHandler(notFound);
   app.addHook('onClose', () => {
     deps.metamodel.stop();
   });
@@ -292,4 +331,15 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
 /** Whether a route is one of the session routes, which issue, reissue, and clear their own token. */
 function isSessionRoute(url: string | undefined): boolean {
   return url === '/api/session' || (url?.startsWith('/api/session/') ?? false);
+}
+
+/**
+ * The answer to a request for which no route exists (§7): 404 in the error shape. The not-found
+ * handler gives it, and with end users the authentication's hook gives it at the headers, before
+ * the body (#295, #298).
+ */
+function notFound(request: FastifyRequest, reply: FastifyReply): FastifyReply {
+  return reply
+    .code(404)
+    .send(errorBody(request, 404, `No route ${request.method} ${request.url}`, 'NotFound'));
 }
