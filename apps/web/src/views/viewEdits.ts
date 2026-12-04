@@ -8,6 +8,10 @@
 // - the engine shows the reads that may be shown, keeps the scene of a gesture until it ends,
 //   freezes after an edit whose outcome is not known, and asks for a failed read again; the
 //   versions of the read it shows are what the edits expect;
+// - the engine is read-only for a user who may not change the model, as the app-api's `access`
+//   on the model says, and follows that answer when it changes while the view is open (#300): no
+//   gesture changes the scene on the screen, so the screen shows nothing that an edit of a reader
+//   would have to take back; Archi has no read-only editor;
 // - a move, a resize, a new container, and bendpoints, as the engine reports them, are one edit
 //   (the layout policy's AddObjectCommand and SetConstraintObjectCommand, CreateBendpointCommand,
 //   MoveBendpointCommand, DeleteBendpointCommand);
@@ -96,6 +100,7 @@ import {
 } from '../api/queries.ts';
 import { prepareDelete, runDelete, type DeleteQuestion } from '../editing/deletes.ts';
 import { invalidateModel, type EditingActions } from '../editing/EditingContext.tsx';
+import { canEditWith } from '../model/access.ts';
 import { OperationFailure } from '../editing/operations.ts';
 import { EDIT_ANSWER_MEASURE, EDIT_SHOWN_MEASURE, measuredSince } from './timeline.ts';
 import type { ViewScene } from './viewScene.ts';
@@ -135,9 +140,13 @@ export interface Guard {
   readonly release: () => void;
 }
 
-/** The engine's callbacks of the view's edits, which a shell puts among the engine's options. */
+/**
+ * The engine's options of the view's edits, which a shell puts among the engine's options: the
+ * callbacks of the edits, and whether the engine is read-only to begin with, which the user's
+ * access to the model decides for both shells (#300).
+ */
 export type ViewEngineEdits = Required<
-  Pick<DiagramOptions, 'onChange' | 'onSceneShown' | 'onGesture'>
+  Pick<DiagramOptions, 'onChange' | 'onSceneShown' | 'onGesture' | 'readOnly'>
 >;
 
 /** What a new object shows: a new element of a class, or a note, a legend, or a group. */
@@ -189,8 +198,8 @@ export interface ViewEditsInput {
   /** The view's engine: mounted on the first scene shown, and destroyed when the view closes. */
   readonly diagram: RefObject<Diagram | undefined>;
   /**
-   * Mounts the engine on the first scene shown, with the shell's own options and the callbacks of
-   * the view's edits (`edits`) among them.
+   * Mounts the engine on the first scene shown, with the shell's own options and the options of
+   * the view's edits (`edits`) among them: their callbacks, and `readOnly` for a reader.
    */
   readonly mount: (element: HTMLElement, scene: Scene, edits: ViewEngineEdits) => Diagram;
   /** Gives the shell the engine's selection, as a selection by the user does. */
@@ -1402,6 +1411,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
 
   /** The reads asked for again since the last one shown, for the growing wait between them. */
   const retries = useRef(0);
+  // A reader's engine is read-only (#300): the app-api's `access` on the model decides, as it does
+  // for what the shells show and hide, and the web only follows it. The scene waits for the read
+  // of the model, so the answer is there when the engine is mounted.
+  const readOnly = !canEditWith(model.data?.access);
   // The engine, mounted once the scene is there and kept while the view is read again.
   useEffect(() => {
     const element = host.current;
@@ -1447,6 +1460,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       return;
     }
     diagram.current = mount(element, scene, {
+      readOnly,
       onChange: (changed, before, endedAt) => {
         edit.current(changed, before, endedAt);
       },
@@ -1464,6 +1478,11 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     // engine's callbacks through their refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene, content.dataUpdatedAt]);
+  // The access may change while the view is open, as when an owner changes the user's role, which
+  // the model's event stream tells (ADR-0019): the engine follows, and ends a gesture under way.
+  useEffect(() => {
+    diagram.current?.setReadOnly(readOnly);
+  }, [diagram, readOnly]);
   useEffect(
     () => () => {
       diagram.current?.destroy();

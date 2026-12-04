@@ -328,7 +328,8 @@ function ViewEditor({
           onSelectionChange: (chosen) => {
             apply.current(chosen);
           },
-          // A move, a resize, and bendpoints; the scene shown; a gesture under way.
+          // A move, a resize, and bendpoints; the scene shown; a gesture under way; and `readOnly`
+          // for a reader, whose engine keeps the selection tool and changes nothing (#300).
           ...viewEdits,
           // A scene shown also shows in the outline, while this view is the active one: the view's
           // activation no longer follows its scenes (performance plan D3).

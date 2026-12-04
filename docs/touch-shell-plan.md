@@ -91,6 +91,7 @@ Written on 2026-11-22, on `main` at `479a452`, for issue [#83](https://github.co
 - **Only a selected object moves on touch** (the user's decision): a drag that starts on an object that is not selected moves the view. No edit mode is needed, and moving the view on a phone does not move objects by accident. With a mouse, a press on an object selects it and a drag moves it, as in the classic shell.
 - **A long press** is 500 ms without moving more than 10 px; **a double tap** is two taps within 300 ms and 30 px. Both are the agent's choices and may be tuned in the slice.
 - **A pen** works as a finger.
+- **A reader's view** is read-only in the engine, as the app-api's `access` on the model says (#300): nothing moves, resizes, or connects. A tap or a click selects one object, and a drag on an empty spot moves the view, with a finger and with the mouse. A double tap or double click opens the view of a view reference and renames nothing; on an empty spot, where an editor gets the picker, it gives the reader's message. A double click never zooms, for a reader or an editor: the zoom has the pinch, the wheel, and `Zoom` in the canvas's menu.
 
 ### 2.4 The picker
 

@@ -347,11 +347,13 @@ export function TouchView({
     mount: (element, shownScene, viewEdits) => {
       const mounted = timed('webarchi:draw', () =>
         mountDiagram(element, shownScene, {
+          // The edits of the view, and `readOnly` for a reader, as the view's edits give them to
+          // both shells (#300).
           ...viewEdits,
-          readOnly: !canEdit,
           // The grid and snapping of this browser, as the classic shell keeps them.
           grid: storedGrid(),
-          // A reader's tap: the engine reports it, and the selection comes back as the prop.
+          // A reader's tap: the engine reports it, and the selection comes back as the prop. With
+          // it, a read-only engine is a viewer, whose drag on an empty spot moves the view.
           onSelect: (target) => {
             const next = target === undefined ? [] : [target.id];
             tapped.current = next;

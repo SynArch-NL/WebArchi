@@ -11,8 +11,8 @@
 // - a drag on the background draws a marquee, which selects the objects wholly within it, or with
 //   the marquee tool the connections within it too; Shift adds, Ctrl toggles;
 // - a click on the background selects nothing;
-// - the background pans with the space bar held, the middle button, or in read-only mode, and the
-//   wheel zooms;
+// - the background pans with the space bar held, the middle button, or for a viewer, and the wheel
+//   zooms; a double click never zooms (#300);
 // - `onSelectionChange` reports what the user selected; `select` shows a selection from outside.
 // Moving and resizing, rebuilt from GEF's drag and resize trackers, SnapToGrid, and SnapToGeometry
 // (EPL), and Archi's SetConstraintObjectCommand (MIT):
@@ -40,8 +40,19 @@
 // connection, a component where it may end shows the highlight of a drop target, and the pointer
 // is "not allowed" elsewhere; a click elsewhere ends the gesture without a connection, and
 // `onConnect` reports either.
-// Read-only, a press reports the object or connection under the pointer to `onSelect`, or nothing
-// for a click on the background, which a drag pans.
+// Read-only (`readOnly`, `setReadOnly`), no gesture and no key changes the scene, whatever the
+// mode: nothing moves, resizes, bends, reconnects, or is created or connected, and no label is
+// asked to be edited. Archi has no read-only editor; the nearest it has is a locked object, which
+// is selected and neither moved nor resized (DiagramLayoutPolicy's LockedResizableEditPolicy). What
+// selects is the host's choice (#300):
+// - without `onSelect`, the selection tool stays as in an editable diagram: a press, Ctrl, Shift,
+//   and the marquee select, the background pans with the space bar held or the middle button, and
+//   a double click on an object or connection opens it (`onOpen`), also on its label;
+// - with `onSelect`, the diagram is a viewer: a press reports the object or connection under the
+//   pointer to `onSelect`, or nothing for a click on the background, which a drag pans; a double
+//   click opens as above.
+// A double click on the background is reported as in an editable diagram (`onOpenBackground`, in
+// the select mode), for the host to answer.
 // Touch (touch-shell-plan §2.9, `touch.ts`), each part an option of `TouchOptions` that a shell
 // turns on; without them, a finger works as the left mouse button, as before:
 // - `pinch`: a second finger cancels what the first began, and the two zoom around their centre
@@ -312,9 +323,17 @@ export interface DiagramOptions {
    * the editor can hold the reads after its edits meanwhile (performance plan, phase C).
    */
   readonly onGesture?: (underWay: boolean) => void;
-  /** No gestures change the scene: a press selects what is under the pointer. */
+  /**
+   * No gesture and no key changes the scene, in any mode, to begin with (`setReadOnly`). The
+   * selection tool stays, a double click opens (`onOpen`, `onOpenBackground`), and no label is
+   * asked to be edited (`onEdit`).
+   */
   readonly readOnly?: boolean;
-  /** Called on a press in read-only mode, with the target, or nothing on the background. */
+  /**
+   * Makes a read-only diagram a viewer: called on a press with the target, or with nothing for a
+   * click on the background, whose drag moves the view. The host shows the selection (`select`);
+   * the diagram's own selection tool, with its modifiers and its marquee, is off meanwhile.
+   */
   readonly onSelect?: (target: DiagramTarget | undefined) => void;
   /** Called when the user changed the selection, with a press or a marquee. */
   readonly onSelectionChange?: (selection: Selection) => void;
@@ -323,11 +342,15 @@ export interface DiagramOptions {
   /**
    * Called when the user asks to edit a label: a click on the label of an object that was selected
    * already, or a double click on it (GEF's SelectEditPartTracker, Archi's `didClickTextControl`).
+   * Never in read-only mode, where a double click on a label opens the object.
    */
   readonly onEdit?: (target: DiagramTarget) => void;
   /** Called on a double click elsewhere on an object or connection (GEF's REQ_OPEN). */
   readonly onOpen?: (target: DiagramTarget) => void;
-  /** Called on a double click of the mouse on the background, in the select mode. */
+  /**
+   * Called on a double click of the mouse on the background, in the select mode, also in
+   * read-only mode. Nothing else follows a double click there: it never zooms (#300).
+   */
   readonly onOpenBackground?: (press: DiagramPress) => void;
   /**
    * Called whenever the viewport changes: by panning, zooming, or fitting, and with each view that
@@ -374,6 +397,12 @@ export interface Diagram {
    * after an edit whose outcome is not known, until a read shows what is stored (ADR-0008).
    */
   setFrozen(frozen: boolean): void;
+  /**
+   * Read-only or not from now on (`DiagramOptions.readOnly`), as the user's access to what the
+   * diagram shows changes. Turning read-only ends a gesture under way without its result, and
+   * drops the moves by the keys that were not reported yet.
+   */
+  setReadOnly(readOnly: boolean): void;
   /** The grid and snapping. */
   grid(): GridSettings;
   setGrid(settings: GridSettings): void;
@@ -564,6 +593,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let scene = initial;
   let viewport: Viewport = IDENTITY;
   let mode: DiagramMode = 'select';
+  /** The mode that the host set, which `mode` follows as far as a read-only diagram may. */
+  let modeSet: DiagramMode = 'select';
   let gridSettings: GridSettings = options.grid ?? DEFAULT_GRID;
   /**
    * A drag of the selection: the objects it moves, where it began, and the scene it moves from;
@@ -766,8 +797,16 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     canStart: () => false,
     canConnect: () => false,
   };
-  const readOnly = options.readOnly === true;
-  const editable = !readOnly && options.onChange !== undefined;
+  let readOnly = options.readOnly === true;
+  let editable = !readOnly && options.onChange !== undefined;
+  /** Whether the diagram is a viewer: read-only, with the host taking the presses (`onSelect`). */
+  const viewer = () => readOnly && options.onSelect !== undefined;
+  /**
+   * The mode that the gestures follow for the mode that the host set: read-only, a tool that
+   * creates or connects selects, and is in hand again once the diagram is editable.
+   */
+  const modeFor = (set: DiagramMode): DiagramMode =>
+    readOnly && (set === 'create' || set === 'connect') ? 'select' : set;
 
   const placeObject = (node: SVGElement, object: SceneObject) => {
     node.setAttribute('transform', `translate(${object.bounds.x} ${object.bounds.y})`);
@@ -1420,8 +1459,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
   };
 
-  // Pan on the background: in read-only mode with a drag, else with the space bar held or the
-  // middle button; the wheel zooms. Objects, connections, and the marquee take their own gestures.
+  // Pan on the background: for a viewer with a drag, else with the space bar held or the middle
+  // button; the wheel zooms. Objects, connections, and the marquee take their own gestures.
   const zoomBehaviour = zoom<SVGSVGElement, unknown>()
     .scaleExtent([MIN_SCALE, MAX_SCALE])
     // The area is the host's, which the SVG fills.
@@ -1437,12 +1476,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         return false;
       }
       if (event.button === 1) {
-        return !readOnly;
+        return !viewer();
       }
       if (event.button !== 0) {
         return false;
       }
-      if (!readOnly && !spaceDown) {
+      if (!viewer() && !spaceDown) {
         return false;
       }
       return targetAt({ x: event.clientX, y: event.clientY }) === undefined;
@@ -1464,6 +1503,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     });
   const selection = select(svg);
   selection.call(zoomBehaviour);
+  // d3's zoom also zooms in on a double click that its filter lets through, as a viewer's on the
+  // background and anyone's with the space bar held: a default of the library that no gesture of
+  // the diagram asks for. A double click is the diagram's own (`onDoubleClick`), and never zooms
+  // (#300).
+  selection.on('dblclick.zoom', null);
   const setViewport = (next: Viewport) => {
     zoomBehaviour.transform(selection, zoomIdentity.translate(next.x, next.y).scale(next.k));
   };
@@ -1640,7 +1684,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if (first === undefined) {
       return;
     }
-    if (!readOnly) {
+    if (!viewer()) {
       changeSelection(keptSelection(scene, first.before));
     } else if (first.reported) {
       const id = first.before.primary;
@@ -1699,7 +1743,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     lastPointerType = event.pointerType;
     backgroundPress = undefined;
     pendingPress = undefined;
-    if (event.button !== 0 || (spaceDown && !readOnly)) {
+    if (event.button !== 0 || (spaceDown && !viewer())) {
       return;
     }
     const coarse = coarseOf(event);
@@ -1712,7 +1756,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     const panning = coarse && touchOptions.panOnDrag === true && mode === 'select';
     // Selecting several: taps add and take out, and the background draws a marquee that adds.
     const severally = selectsSeverally(event);
-    if (readOnly) {
+    if (viewer()) {
       if (panning) {
         startPan(event, client, target);
         return;
@@ -2445,7 +2489,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         )
           ? target
           : undefined;
-        if (readOnly) {
+        if (viewer()) {
           options.onSelect?.(tapped);
         } else {
           changeSelection(
@@ -2538,8 +2582,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       // click once more; the editor keeps the edit it has.
       // A shell that takes a finger's double tap decides itself what a tap on a label does.
       const object = scene.objects.find((each) => each.id === id);
+      // Read-only, no label is asked to be edited.
       if (
         object !== undefined &&
+        !readOnly &&
         !severally &&
         !(coarseOf(event) && touchOptions.onDoubleTap !== undefined) &&
         clickedLabel(scene, object, modelPoint({ x: event.clientX, y: event.clientY }))
@@ -2615,10 +2661,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       svg.style.cursor = '';
     }
   };
-  /** A double click edits the label under it, or opens the object or connection (REQ_OPEN). */
+  /**
+   * A double click edits the label under it, or opens the object or connection (REQ_OPEN); on the
+   * background it is the host's, in the select mode, and nothing otherwise, as in Archi, whose
+   * diagram takes no REQ_OPEN. Read-only, it opens what is under it, also on a label, and is the
+   * host's on the background all the same (#300).
+   */
   const onDoubleClick = (event: MouseEvent) => {
     handleMoves();
-    if (readOnly || event.button !== 0 || mode === 'create' || mode === 'connect') {
+    if (event.button !== 0 || mode === 'create' || mode === 'connect') {
       return;
     }
     // A finger's or pen's double tap is reported as such, not as its double click as well.
@@ -2634,7 +2685,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return;
     }
     const object = scene.objects.find((each) => each.id === target.id);
-    if (object !== undefined && clickedLabel(scene, object, modelPoint(client))) {
+    if (!readOnly && object !== undefined && clickedLabel(scene, object, modelPoint(client))) {
       options.onEdit?.(target);
     } else {
       options.onOpen?.(target);
@@ -2754,6 +2805,31 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       showSelection();
     },
+    setReadOnly(next) {
+      handleMoves();
+      if (next === readOnly) {
+        return;
+      }
+      // What is under way was begun under the other rule: the moves by the keys that were not
+      // reported yet go back, which a reader's diagram would otherwise show without their edit,
+      // and a gesture ends without its result; a scene held meanwhile is taken into use.
+      if (nudgeTimer !== undefined) {
+        clearTimeout(nudgeTimer);
+        nudgeTimer = undefined;
+      }
+      if (nudgeBase !== undefined) {
+        scene = nudgeBase;
+        nudgeBase = undefined;
+        render();
+      }
+      cancelGesture();
+      readOnly = next;
+      editable = !readOnly && options.onChange !== undefined;
+      // A tool that creates or connects shows its cursor only while it is in hand.
+      mode = modeFor(modeSet);
+      svg.style.cursor = mode === 'create' || mode === 'connect' ? 'crosshair' : '';
+      showSelection();
+    },
     grid: () => gridSettings,
     setGrid(settings) {
       handleMoves();
@@ -2834,7 +2910,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     setMode(nextMode) {
       handleMoves();
       cancelGesture();
-      mode = nextMode;
+      modeSet = nextMode;
+      mode = modeFor(modeSet);
       svg.style.cursor = mode === 'create' || mode === 'connect' ? 'crosshair' : '';
       showSelection();
     },
