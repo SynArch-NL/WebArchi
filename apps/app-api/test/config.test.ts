@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { userIri } from '@webarchi/core';
+import { ON_BEHALF_OF_MAX_LENGTH } from '@webarchi/healthydata-client';
+
 import { ConfigError, loadConfig } from '../src/config.ts';
 
 describe('loadConfig', () => {
@@ -196,6 +199,44 @@ describe('loadConfig', () => {
       expect(
         loadConfig({ WEBARCHI_SEMANTIC_BASE_IRI: 'https://example.org/dätä/' }).systemActor,
       ).toBe('https://example.org/d%C3%A4t%C3%A4/actor/system');
+    });
+  });
+
+  describe("the length of an actor's IRI under the base IRI (#327)", () => {
+    const USER_ID = '0f8fad5b-d9cb-469f-a165-708677289501';
+    const baseOf = (length: number) => {
+      const base = `https://example.org/${'x'.repeat(length - 21)}/`;
+      expect(base).toHaveLength(length);
+      return base;
+    };
+
+    it("takes the longest base IRI whose user's IRI still fits x-on-behalf-of, and no longer one", () => {
+      const longest = loadConfig({ WEBARCHI_SEMANTIC_BASE_IRI: baseOf(215) });
+      expect(userIri(longest.semanticBaseIri, USER_ID)).toHaveLength(ON_BEHALF_OF_MAX_LENGTH);
+      // 216 to 244 characters fit the system actor's IRI and not a user's: every HealthyData call
+      // of a signed-in request would fail, so the app-api does not start.
+      for (const length of [216, 230, 244]) {
+        const load = () => loadConfig({ WEBARCHI_SEMANTIC_BASE_IRI: baseOf(length) });
+        expect(load, String(length)).toThrow(ConfigError);
+        expect(load, String(length)).toThrow(
+          new RegExp(
+            `^WEBARCHI_SEMANTIC_BASE_IRI gives a user's actor IRI of ${String(length + 41)} characters, ` +
+              "more than the 256 of HealthyData's x-on-behalf-of: the base IRI is at most 215 " +
+              'characters, in its URI form$',
+          ),
+        );
+      }
+    });
+
+    it('measures the URI form, which is what is sent', () => {
+      // Each "ä" is six characters in the URI form: 20 + 6 × 33 + 1 = 219 characters.
+      const load = () =>
+        loadConfig({ WEBARCHI_SEMANTIC_BASE_IRI: `https://example.org/${'ä'.repeat(33)}/` });
+      expect(load).toThrow(/WEBARCHI_SEMANTIC_BASE_IRI gives a user's actor IRI of 260 characters/);
+      expect(
+        loadConfig({ WEBARCHI_SEMANTIC_BASE_IRI: `https://example.org/${'ä'.repeat(32)}/` })
+          .systemActor,
+      ).toHaveLength(20 + 6 * 32 + 1 + 'actor/system'.length);
     });
   });
 

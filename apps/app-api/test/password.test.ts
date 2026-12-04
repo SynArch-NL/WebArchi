@@ -22,7 +22,7 @@ describe('the password policy', () => {
 
   it('refuses the username as the password, in any case', () => {
     expect(checkPassword('Administrator', 'administrator')).toBe('EqualsLogin');
-    expect(checkPassword('Jip@Example.org', 'jip@example.org', undefined)).toBe('EqualsLogin');
+    expect(checkPassword('Kim@Example.org', 'kim@example.org', undefined)).toBe('EqualsLogin');
     expect(checkPassword('a long enough password', undefined)).toBeUndefined();
     expect(checkPassword('Administrator!', 'administrator')).toBeUndefined();
   });

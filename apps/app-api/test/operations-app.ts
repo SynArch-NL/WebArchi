@@ -344,6 +344,7 @@ export async function operationsApp(
               store: access.store,
               authentication: access.authentication,
               mailer: access.mailer,
+              ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
             },
             oidc: {
               client: access.oidc?.client,
