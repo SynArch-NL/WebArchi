@@ -7,7 +7,8 @@
 // or an imported file's. So only the tags and attributes listed below reach the page (ADR-0022,
 // issue #302): what Markdown writes and the HTML that formats text. Nothing that takes a style of
 // the application, loads from a host, names itself to the page, or opens over it; an image shows as
-// a link, and a link names a web or mail address in full and opens in a new tab.
+// a link, and a link names a web or mail address in full, holds text and no block or other link,
+// and opens in a new tab.
 
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
@@ -104,16 +105,19 @@ const BLOCKS = new Set([
 
 /**
  * The addresses that a link may name: a web address or a mail address, in full. An address without
- * a host of its own would be one of the application.
+ * a host of its own is never a link: a browser would resolve it against the page, so into the
+ * application, whatever the author meant by it. An address in full is a link to the host that it
+ * names, the application's own included: documentation may point at a model or a view.
  */
 const LINK = /^(?:https?:\/\/|mailto:)/i;
 
 /**
- * Whether a link may name the address: as it is written it starts with the scheme and, for a web
- * address, the two slashes, and the browser reads it as an address by itself, without a page to
- * resolve it against. The value is tested as written because a browser reads an address with
- * anything in or after its scheme, such as a space or a control character, as a relative one: an
- * address of the application.
+ * Whether a link may name the address: it starts with the scheme and, for a web address, the two
+ * slashes, and the browser reads it as an address by itself, without a page to resolve it against.
+ * The value is tested as it is written, but for the white space around it, which DOMPurify takes
+ * away before it hands the value over; what is tested is what stays in the page. It is not read as
+ * a browser reads an address first, because a browser reads an address with anything in or right
+ * after its scheme, such as a space or a control character, as one without a host of its own.
  */
 function isLinkAddress(value: string): boolean {
   if (!LINK.test(value)) {
@@ -130,15 +134,22 @@ function isLinkAddress(value: string): boolean {
 type Check = (value: string) => boolean;
 const isText: Check = () => true;
 const isNumber: Check = (value) => /^-?\d+$/.test(value);
-const isCount: Check = (value) => /^\d+$/.test(value);
+/**
+ * The most cells that a cell of a table spans, each way: the months of a year under one heading. A
+ * browser lays out every cell of the grid that the spans make, so a short text with large spans
+ * holds the page for seconds or ends it; with this bound it does not (ADR-0022 has the
+ * measurement). A span of 0 is none either: for the rows it means every row that follows.
+ */
+const SPAN = 12;
+const isSpan: Check = (value) => /^[1-9]\d?$/.test(value) && Number(value) <= SPAN;
 const TITLE = ['title', isText] as const;
-const CELL = new Map([['colspan', isCount], ['rowspan', isCount], TITLE]);
+const CELL = new Map([['colspan', isSpan], ['rowspan', isSpan], TITLE]);
 
 /**
  * The attributes of rendered documentation, per tag, each with what its value may be: the address
  * of a link, the numbering of an ordered list and of its items, the cells that a cell of a table
- * spans, and a title on any text. No `class`, `style`, `id`, or `name`, and nothing that names an
- * address but a link's `href`.
+ * spans (at most twelve), and a title on any text. No `class`, `style`, `id`, or `name`, and
+ * nothing that names an address but a link's `href`.
  */
 const ATTRIBUTES: ReadonlyMap<string, ReadonlyMap<string, Check>> = new Map([
   ['a', new Map([['href', isLinkAddress], TITLE])],
@@ -157,6 +168,51 @@ const ATTRIBUTES: ReadonlyMap<string, ReadonlyMap<string, Check>> = new Map([
 ]);
 const ELSEWHERE: ReadonlyMap<string, Check> = new Map([TITLE]);
 
+/**
+ * The tags that a link may hold: text, and what formats text. Every other tag of the list is a
+ * block or a link.
+ */
+const IN_A_LINK = new Set([
+  'br',
+  'em',
+  'strong',
+  's',
+  'ins',
+  'code',
+  'b',
+  'i',
+  'u',
+  'del',
+  'sub',
+  'sup',
+  'small',
+  'mark',
+  'kbd',
+  'samp',
+  'var',
+  'cite',
+  'q',
+  'abbr',
+  'dfn',
+  'span',
+]);
+
+/**
+ * What a link does not hold: another link, a block of the list, or a block that becomes a `div`.
+ * The page reads the sanitised HTML again, and its parser ends a link at the next link and moves
+ * a block out of a paragraph, with what the link held: either leaves a link with nothing to see.
+ * Such content reaches a link through an element that is removed, as an `object`, or as a table in
+ * a paragraph, which the sanitiser's own document allows.
+ */
+const NOT_IN_A_LINK = [...ALLOWED_TAGS.filter((tag) => !IN_A_LINK.has(tag)), ...BLOCKS].join(',');
+
+/**
+ * The characters that show nothing: white space, control characters, those that a browser draws
+ * no glyph for, such as the zero width space, the soft hyphen, and the Hangul fillers, and the
+ * blank Braille pattern.
+ */
+const UNSEEN = /[\s\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
 /** Every listed attribute's name: DOMPurify's own list is not per tag, the hook below is. */
 const ALLOWED_ATTR = [
   ...new Set([...ATTRIBUTES.values(), ELSEWHERE].flatMap((attributes) => [...attributes.keys()])),
@@ -169,7 +225,7 @@ const purifier = DOMPurify(window);
  * What stands in for an image, which is never loaded: a link to it with its description, or with
  * its address when it has none, for the user to follow. An image inside a link, or one whose
  * address is not a web address, is its description alone. Every `a` around an image is a link: one
- * without an address is gone before the image is looked at (below).
+ * that is no link is gone before the image is looked at (below).
  */
 function insteadOfImage(image: Element): Node | undefined {
   const source = image.getAttribute('src')?.trim() ?? '';
@@ -229,15 +285,20 @@ purifier.addHook('afterSanitizeAttributes', (node) => {
   if (node.nodeName.toLowerCase() !== 'a') {
     return;
   }
-  if (node.hasAttribute('href')) {
+  // Its content is not sanitised yet, so this also finds what is still inside an element that
+  // will be removed: more than what stays, never less.
+  if (node.hasAttribute('href') && node.querySelector(NOT_IN_A_LINK) === null) {
     node.setAttribute('target', '_blank');
     node.setAttribute('rel', 'noopener noreferrer');
-  } else {
-    // An `a` without an address that a link may name is no link: its content stays, put behind
-    // it, where it is sanitised next, and the `a` goes.
-    node.after(contentOf(node));
-    node.remove();
+    return;
   }
+  // An `a` without an address that a link may name, or with content that a link does not hold, is
+  // no link. A `span` takes its place and its content, where it is sanitised next. A `span` and
+  // not the bare content: a browser takes time that grows with the square of their number to put
+  // text beside text, and a paragraph can hold many such `a`.
+  const plain = node.ownerDocument.createElement('span');
+  plain.append(contentOf(node));
+  node.replaceWith(plain);
 });
 
 const SANITISE = {
@@ -262,10 +323,12 @@ export function renderMarkdown(text: string): string {
   if (rendered === null) {
     return '';
   }
-  // A link without a text of its own, as one around an image without a description, shows its
-  // address: nothing that can be followed is left unseen.
+  // A link that shows no text of its own, as one around an image without a description, shows its
+  // address: nothing that can be followed is left unseen. A link holds only text and what formats
+  // it (above), so the page reads every link from the HTML as it is here. The address is written
+  // as text: this is behind the sanitiser.
   for (const link of rendered.querySelectorAll('a')) {
-    if (link.textContent.trim() === '') {
+    if (link.textContent.replace(UNSEEN, '') === '') {
       link.textContent = link.getAttribute('href');
     }
   }

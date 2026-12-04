@@ -135,8 +135,10 @@ const links = (rendered: Element) =>
 const PAGES = ['https://app.example.org/models/m1/views/v1', 'http://app.example.org/'];
 
 /**
- * The links that a browser would resolve to something else than a web or mail address of another
- * host: every link has an `href`, and no page of the application makes it an address of its own.
+ * The links whose address has no host of its own: a browser resolves such an address against the
+ * page, so into the application. Every link has an `href`, and on no page of the application does
+ * it resolve to that page's own origin. No text of the tests that ask this names the application's
+ * host: an address in full that does is a link, as any address in full (the test of it is below).
  */
 function linksIntoTheApplication(rendered: Element): string[] {
   const found: string[] = [];
@@ -347,6 +349,31 @@ describe('documentation as Markdown', () => {
     ]);
     expect(outsideTheList(rendered)).toEqual([]);
     expect(addresses(rendered)).toEqual([]);
+  });
+
+  it('keeps a span of a cell from 1 to 12 only, so that a short text makes no grid that holds the page', () => {
+    // A browser lays out every cell of the grid that the spans make: 400 rows of one cell that
+    // spans 1000 columns and 400 rows end the page (ADR-0022 has the measurement). A span of 0
+    // means, for the rows, every row that follows.
+    const spans = ['1', '2', '12', '13', '0', '012', '99', '100', '1000', '65534', '+2', '1.0'];
+    const rendered = html(
+      `<table><tr>${spans.map((span) => `<td colspan="${span}" rowspan="${span}">c</td>`).join('')}</tr>` +
+        '<tr><th colspan="12" rowspan="13">h</th><th colspan="1000" rowspan="12">h</th></tr></table>',
+    );
+    expect(
+      [...rendered.querySelectorAll('td, th')].map((cell) => [
+        cell.getAttribute('colspan'),
+        cell.getAttribute('rowspan'),
+      ]),
+    ).toEqual([
+      ['1', '1'],
+      ['2', '2'],
+      ['12', '12'],
+      ...spans.slice(3).map(() => [null, null]),
+      ['12', null],
+      [null, '12'],
+    ]);
+    expect(outsideTheList(rendered)).toEqual([]);
   });
 
   it('keeps an attribute only on its own tag: an address on a link, a start on an ordered list', () => {
@@ -587,7 +614,8 @@ describe('documentation as Markdown', () => {
       ['a line end in the scheme', 'ht\ntps://example.org/x'],
     ])('is no link with %s in its address', (_name, address) => {
       const rendered = html(`<a href="${address}" title="t">Sign in again</a>`);
-      expect(rendered.innerHTML).toBe('<p>Sign in again</p>\n');
+      // No `a` is left: a `span` holds the text, which reads as plain text.
+      expect(rendered.innerHTML).toBe('<p><span>Sign in again</span></p>\n');
     });
 
     it('is no link either when Markdown writes such an address, or an image has it', () => {
@@ -596,7 +624,7 @@ describe('documentation as Markdown', () => {
           '<img src="https:/ /../../api/z" alt="html image"> <img src="https://"> ' +
           '<img src="mailto:mail@example.org" alt="mail">',
       );
-      expect(rendered.innerHTML).toBe('<p>md image html image  mail</p>\n');
+      expect(rendered.innerHTML).toBe('<p><span>md</span> image html image  mail</p>\n');
     });
 
     it('resolves to no address of the application, whatever stands in or around its scheme', () => {
@@ -633,6 +661,20 @@ describe('documentation as Markdown', () => {
       expect(kept).toBeGreaterThan(50);
     });
 
+    it("stays a link when it names a host in full, the application's own included", () => {
+      // Documentation may point at a model or a view. What is no link is an address without a
+      // host of its own, which a browser would resolve into the application whatever was meant.
+      const rendered = html(
+        '[The view](https://app.example.org/models/m1/views/v1) [Relative](/models/m1/views/v1) ' +
+          '[Other](https://example.org/models/m1)',
+      );
+      expect(links(rendered)).toEqual([
+        ['The view', 'https://app.example.org/models/m1/views/v1'],
+        ['Other', 'https://example.org/models/m1'],
+      ]);
+      expect(rendered.textContent).toBe('The view Relative Other\n');
+    });
+
     it('shows its address when it has no text of its own, so that none is followed unseen', () => {
       const rendered = html(
         '[![](https://example.org/b.svg)](https://example.org/p) ' +
@@ -652,13 +694,185 @@ describe('documentation as Markdown', () => {
       expect(outsideTheList(rendered)).toEqual([]);
     });
 
+    it.each([
+      ['a zero width space', '\u200b'],
+      ['a zero width non-joiner', '\u200c'],
+      ['a zero width joiner', '\u200d'],
+      ['a left-to-right mark', '\u200e'],
+      ['a word joiner', '\u2060'],
+      ['a soft hyphen', '\u00ad'],
+      ['a combining grapheme joiner', '\u034f'],
+      ['a Mongolian vowel separator', '\u180e'],
+      ['a Hangul filler', '\u3164'],
+      ['a Hangul choseong filler', '\u115f'],
+      ['a halfwidth Hangul filler', '\uffa0'],
+      ['a blank Braille pattern', '\u2800'],
+      ['a variation selector', '\ufe0f'],
+      ['a control character', '\u0085'],
+      ['a no-break space', '\u00a0'],
+      ['a byte order mark', '\ufeff'],
+      ['an ideographic space', '\u3000'],
+    ])('shows its address when its text is only %s, which shows nothing', (_name, unseen) => {
+      const text = unseen.repeat(3);
+      const rendered = html(
+        `[${text}](https://example.org/md) <a href="https://example.org/html"><b>${text}</b> ${unseen}</a> ` +
+          `[${unseen}x${unseen}](https://example.org/seen)`,
+      );
+      expect(links(rendered)).toEqual([
+        ['https://example.org/md', 'https://example.org/md'],
+        ['https://example.org/html', 'https://example.org/html'],
+        // With anything to see, the text stays as it was written.
+        [`${unseen}x${unseen}`, 'https://example.org/seen'],
+      ]);
+    });
+
+    it('writes the address that it shows, and the description of an image, as text', () => {
+      // The address is given behind the sanitiser, so nothing would take markup out of it.
+      const address = 'https://example.org/?<img src=x onerror=alert(1)><b>bold</b>&amp;"';
+      const escaped = address.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+      const description = '<img src=x onerror=alert(2)><i>italic</i>';
+      const rendered = html(
+        `<a href="${escaped}"></a> <a href="${escaped}"><br></a> ` +
+          `<img src="${escaped}"> <img src="${escaped}" alt="${description}"> ` +
+          `<img src="/relative.png" alt="${description}">`,
+      );
+      expect(rendered.querySelectorAll('img, b, i')).toHaveLength(0);
+      expect(links(rendered)).toEqual([
+        [address, address],
+        [address, address],
+        [address, address],
+        [description, address],
+      ]);
+      for (const link of rendered.querySelectorAll('a')) {
+        expect(link.children).toHaveLength(0);
+      }
+      expect(rendered.textContent).toBe(
+        `${address} ${address} ${address} ${description} ${description}\n`,
+      );
+      expect(outsideTheList(rendered)).toEqual([]);
+    });
+
+    it.each(['object', 'marquee', 'applet'])(
+      'is no link when it holds a link, as through an %s, which is removed: the link inside stays',
+      (tag) => {
+        // The parser lets a link stand in a link inside such an element. With the element gone, the
+        // page would read one link after the other, and the first with nothing to see.
+        const text =
+          `See <a href="https://example.org/unseen"><${tag}>` +
+          `<a href="https://example.org/seen">the manual</a></${tag}></a>.`;
+        expect(renderMarkdown(text)).toBe(
+          '<p>See <span><a href="https://example.org/seen" target="_blank" rel="noopener noreferrer">' +
+            'the manual</a></span>.</p>\n',
+        );
+        expect(links(html(text))).toEqual([['the manual', 'https://example.org/seen']]);
+      },
+    );
+
+    it.each([
+      [
+        'a table, in a paragraph',
+        'Numbers: <a href="https://example.org/report"><table><tr><td>Q1</td></tr></table></a>',
+        [],
+        'Numbers: Q1',
+      ],
+      [
+        'a table with a link in a cell, in a paragraph',
+        'Numbers: <a href="https://example.org/1"><table><tr><td><a href="https://example.org/2">in</a>' +
+          '</td></tr></table></a>',
+        [['in', 'https://example.org/2']],
+        'Numbers: in',
+      ],
+      [
+        'a block that reached a paragraph through a button',
+        '<p>One <a href="https://example.org/1"><button><div>two</div></button> three</a></p>',
+        [],
+        'One two three',
+      ],
+      [
+        'a block that becomes a div',
+        '<p>One <a href="https://example.org/1"><object><section>two</section></object></a></p>',
+        [],
+        'One two',
+      ],
+      [
+        'a paragraph in a paragraph',
+        '<p>One <a href="https://example.org/1"><object><p>two</p></object></a></p>',
+        [],
+        'One two',
+      ],
+      [
+        'an item of a list in an item',
+        '<ul><li><a href="https://example.org/1"><object><li>two</li></object></a></li></ul>',
+        [],
+        'two',
+      ],
+      [
+        'a block, in a block',
+        '<div><a href="https://example.org/1"><h3>Title</h3></a></div>',
+        [],
+        'Title',
+      ],
+      [
+        'a block beside an image, which then shows as a link of its own',
+        '<div><a href="https://example.org/1"><img src="https://example.org/i.png" alt="image">' +
+          '<h3>Title</h3></a></div>',
+        [['image', 'https://example.org/i.png']],
+        'imageTitle',
+      ],
+      [
+        'text and what formats it, beside a link with a block',
+        '<div><a href="https://example.org/1"><b>bold</b> <span><code>code</code></span><br></a>' +
+          '<a href="https://example.org/2"><hr></a></div>',
+        [['bold code', 'https://example.org/1']],
+        'bold code',
+      ],
+    ])(
+      'holds text and no block, so that the page reads it as it is: %s',
+      (_name, text, expected, shown) => {
+        // The page has a doctype, where a table ends a paragraph; the sanitiser's document has none.
+        expect(document.compatMode).toBe('CSS1Compat');
+        const rendered = html(text);
+        expect(links(rendered)).toEqual(expected);
+        expect(rendered.textContent.trim()).toBe(shown);
+        expect(outsideTheList(rendered)).toEqual([]);
+        // The links are those of the HTML that the rendering returned: none came of the reading.
+        expect([...renderMarkdown(text).matchAll(/<a /gu)]).toHaveLength(expected.length);
+      },
+    );
+
+    it('holds every tag of the list that formats text, and no other tag of the list', () => {
+      // The test's own list of what a link holds. An `object` keeps the tag inside the link for
+      // the parser, and is removed.
+      const text = new Set(
+        'br em strong s ins code b i u del sub sup small mark kbd samp var cite q abbr dfn span'.split(
+          ' ',
+        ),
+      );
+      const held: string[] = [];
+      for (const tag of TAGS) {
+        const rendered = html(
+          `<div><a href="https://example.org/x">t<object><${tag} href="https://example.org/y">x</${tag}></object></a></div>`,
+        );
+        expect(rendered.textContent, tag).toContain('t');
+        if (rendered.querySelector(`a ${tag}`) !== null) {
+          held.push(tag);
+        } else if (rendered.querySelector(tag) !== null) {
+          // What a link does not hold stays, and the `a` around it is no link.
+          expect(links(rendered), tag).toEqual(tag === 'a' ? [['x', 'https://example.org/y']] : []);
+        }
+      }
+      expect(held.sort()).toEqual([...text].sort());
+    });
+
     it('leaves its content sanitised when it is no link', () => {
       const rendered = html(
         '<a href="/x"><img src="x" onerror="alert(1)" alt="alt"><script>alert(2)</script>' +
           '<b onclick="alert(3)" class="c">bold</b><svg><a href="https://example.org/">s</a></svg>' +
           '<a href="javascript:alert(4)">inner</a><i id="i">i</i></a> after',
       );
-      expect(rendered.innerHTML).toBe('<p>alt<b>bold</b>inner<i>i</i> after</p>\n');
+      expect(rendered.innerHTML).toBe(
+        '<p><span>alt<b>bold</b></span><span>inner</span><i>i</i> after</p>\n',
+      );
     });
   });
 
@@ -692,7 +906,7 @@ describe('documentation as Markdown', () => {
           '<b onclick="alert(4)">bold</b><svg><a href="https://example.org/">s</a></svg>' +
           '<nav><a href="/api/models">relative</a></nav></section>',
       );
-      expect(rendered.innerHTML).toBe('<div>alt<b>bold</b><div>relative</div></div>');
+      expect(rendered.innerHTML).toBe('<div>alt<b>bold</b><div><span>relative</span></div></div>');
     });
 
     it('is left alone when it is a form, whose fields can stand in for its own properties', () => {
@@ -715,17 +929,31 @@ describe('documentation as Markdown', () => {
         '<audio>audio text</audio><iframe>frame text</iframe><noscript>noscript text</noscript>' +
         '<noembed>noembed text</noembed><noframes>noframes text</noframes>' +
         '<template>template text</template><style>style text</style><script>script text</script>' +
-        '<xmp>xmp text</xmp>c',
+        '<xmp>xmp text</xmp><selectedcontent>selected text</selectedcontent>c',
     );
     expect(rendered.textContent.trim()).toBe('abc');
     expect(outsideTheList(rendered)).toEqual([]);
   });
 
-  it('drops an element that asks to be a custom one, with what it holds', () => {
+  it('drops a listed element that asks to be a custom one, with what it holds', () => {
     // The browser writes the name that an element was made with into its HTML again, also when
     // the attribute is gone, so DOMPurify takes the element away.
     const rendered = html('Before <b is="x-y">custom</b> <span IS="">empty</span> after');
     expect(rendered.innerHTML).toBe('<p>Before   after</p>\n');
+  });
+
+  it('treats a tag that is not listed as any such tag, also when it asks to be a custom one', () => {
+    // Such a tag goes before its attributes are looked at: its text stays, a block becomes a
+    // `div`, and an image a link. No `is` is left in either case.
+    const rendered = html(
+      'Before <font is="x-y">font</font> <label is="x-y">label</label> after\n\n' +
+        '<section is="x-y">section</section>\n\n' +
+        'An <img is="x-y" src="https://example.org/i.png" alt="image">',
+    );
+    expect(rendered.innerHTML).toBe(
+      '<p>Before font label after</p>\n<div>section</div>\n' +
+        '<p>An <a href="https://example.org/i.png" target="_blank" rel="noopener noreferrer">image</a></p>\n',
+    );
   });
 
   it.each([
@@ -748,12 +976,35 @@ describe('documentation as Markdown', () => {
       '<form><math><mtext></form><form><mglyph><style></math><img src onerror=1>',
     ],
     ['a table that moves its content', '<table><a href="https://example.org/"><tr><td>x</td></tr>'],
+    [
+      'a link in a link through an element that is removed',
+      '<a href="https://example.org/1"><marquee><a href="https://example.org/2">in</a></marquee></a>',
+    ],
+    [
+      'a link around a table in a paragraph',
+      'Numbers: <a href="https://example.org/report"><table><tr><td>Q1</td></tr></table></a>',
+    ],
+    [
+      'links in links in cells',
+      '<p><a href="https://example.org/1">a<table><caption><a href="https://example.org/2">b' +
+        '<table><tr><th><a href="https://example.org/3">c</a></th></tr></table></a></caption></table></a></p>',
+    ],
+    [
+      'a block in a link through a select',
+      '<p><a href="https://example.org/1"><select><option><div><a href="https://example.org/2">x</a>' +
+        '</div></option></select></a></p>',
+    ],
   ])('survives text built to come out of a sanitiser changed: %s', (_name, hostile) => {
     // Nesting that the browser's parser rearranges, and markup hidden in what looks like text.
     const rendered = html(hostile);
     expect(outsideTheList(rendered)).toEqual([]);
     expect(addresses(rendered).filter((address) => address !== 'a href')).toEqual([]);
     expect(rendered.innerHTML).not.toMatch(/<[^>]*\bonerror/u);
+    // Every link of the page has something to see, and holds no link and no block.
+    for (const link of rendered.querySelectorAll('a')) {
+      expect(link.textContent.trim()).not.toBe('');
+      expect([...link.querySelectorAll('*')].map((element) => element.localName)).toEqual([]);
+    }
     // Read again from its own HTML, it is the same: nothing waits for a second reading.
     const again = document.createElement('div');
     again.innerHTML = rendered.innerHTML;
