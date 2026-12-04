@@ -561,6 +561,22 @@ await step('the installation profile demo is current', async () => {
     'demo',
   );
   assert(isCurrent(state), describeState(state).join(' '));
+  // What that verdict rests on, each by itself (#325): a verdict that said yes too easily would
+  // pass the line above, as this step and the installer ask the same function.
+  for (const [name, part] of [
+    ['assets', state.assets],
+    ['demo model', state.demoModel],
+  ]) {
+    assert(part !== undefined, `the profile demo has no ${name}`);
+    assert(
+      part.expected > 0 && part.installed === part.expected,
+      `${name}: ${part.installed} of ${part.expected} triples installed`,
+    );
+    assert(
+      part.missing.length === 0 && part.stale.length === 0,
+      `${name}: ${part.missing.length} triples missing, ${part.stale.length} stale`,
+    );
+  }
   return `${state.assets.expected} asset triples, ${state.demoModel?.expected} demo model triples`;
 });
 
