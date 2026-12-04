@@ -5,7 +5,8 @@
 // `detail` of a dependency is not read; a read that fails and an answer that is no health answer
 // say "Unavailable", whatever was read before.
 
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { HealthResponse } from '@webarchi/app-api-client';
 import { http, HttpResponse, type JsonBodyType } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -129,6 +130,32 @@ describe('the system status', () => {
     );
     renderWithProviders(<StatusPanel />);
     expect(await rowsWith('Unavailable')).toEqual(UNAVAILABLE('The app-api is starting'));
+  });
+
+  it('asks once: a read that fails is not read again before the panel says so', async () => {
+    expect(healthQuery().retry).toBe(false);
+    // With a client that reads a failed query again, as the page's does (main.tsx): the test's
+    // own client reads none again, which would hide the query's own choice.
+    let asked = 0;
+    server.use(
+      http.get('*/api/health', () => {
+        asked += 1;
+        return refused(503, 'Unavailable', 'The app-api is starting');
+      }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 1 } } });
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <StatusPanel />
+        </QueryClientProvider>,
+      );
+      expect(await rowsWith('Unavailable')).toEqual(UNAVAILABLE('The app-api is starting'));
+      expect(asked).toBe(1);
+    } finally {
+      await client.cancelQueries();
+      client.clear();
+    }
   });
 
   it('says so when a later read fails, and shows nothing of the answer before it', async () => {
