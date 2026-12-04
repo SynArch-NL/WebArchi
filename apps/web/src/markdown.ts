@@ -137,8 +137,9 @@ const isNumber: Check = (value) => /^-?\d+$/.test(value);
 /**
  * The most cells that a cell of a table spans, each way: the months of a year under one heading. A
  * browser lays out every cell of the grid that the spans make, so a short text with large spans
- * holds the page for seconds or ends it; with this bound it does not (ADR-0022 has the
- * measurement). A span of 0 is none either: for the rows it means every row that follows.
+ * holds the page for seconds or ends it. With this bound a table costs what the length of its
+ * text costs, which has no bound yet (ADR-0022 has the measurements, issue #354 the bound). A span
+ * of 0 is none either: for the rows it means every row that follows.
  */
 const SPAN = 12;
 const isSpan: Check = (value) => /^[1-9]\d?$/.test(value) && Number(value) <= SPAN;
@@ -208,10 +209,11 @@ const NOT_IN_A_LINK = [...ALLOWED_TAGS.filter((tag) => !IN_A_LINK.has(tag)), ...
 
 /**
  * The characters that show nothing: white space, control characters, those that a browser draws
- * no glyph for, such as the zero width space, the soft hyphen, and the Hangul fillers, and the
- * blank Braille pattern.
+ * no glyph for, such as the zero width space, the soft hyphen, and the Hangul fillers, the marks
+ * of an interlinear annotation, and the blank Braille pattern. No list of them is complete for
+ * every font: these are the ones found by measuring every character in a browser.
  */
-const UNSEEN = /[\s\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+const UNSEEN = /[\s\p{Cc}\p{Default_Ignorable_Code_Point}\u2800\ufff9-\ufffb]/gu;
 
 /** Every listed attribute's name: DOMPurify's own list is not per tag, the hook below is. */
 const ALLOWED_ATTR = [
