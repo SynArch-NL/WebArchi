@@ -269,6 +269,38 @@ Line 2 &lt;b&gt; <![CDATA[<raw> & text]]></documentation>
       ]);
     });
 
+    it('reports text directly in the element of an object, which is left out (issue #326)', () => {
+      // EMF, and so Archi, drops it without a word.
+      const xml = folderXml(
+        `lost
+         <element xsi:type="archimate:Node" id="n1" name="N">also <![CDATA[lost]]> here
+           <documentation>kept</documentation> and <property key="k">in a property</property>
+         </element>`,
+      );
+      expect(warningsOf(xml)).toEqual([
+        ['UnexpectedText', "Text directly in 'folder' is left out."],
+        // Once for an element, however many pieces its text comes in.
+        ['UnexpectedText', "Text directly in 'element' is left out."],
+        ['UnexpectedText', "Text directly in 'property' is left out."],
+      ]);
+      expect(objectById(xml, 'n1')).toMatchObject({ name: 'N', documentation: 'kept' });
+      const [warning] = parseArchimateXml(xml).warnings;
+      expect(warning).toMatchObject({ severity: 'warning' });
+      expect(warning?.line).toBeGreaterThan(0);
+    });
+
+    it('reports no text for the white space between elements, nor for the text of a feature', () => {
+      const xml = folderXml(
+        `
+         <element xsi:type="archimate:Node" id="n1">\t\r\n
+           <documentation> text of a feature </documentation>
+         </element>
+        `,
+      );
+      expect(warningsOf(xml)).toEqual([]);
+      expect(warningsOf(modelXml('<purpose>p</purpose>'))).toEqual([]);
+    });
+
     it('reports the line and column of a problem', () => {
       const [warning] = parseArchimateXml(
         folderXml('\n<element xsi:type="archimate:Node" id="n1" bogus="1"/>'),

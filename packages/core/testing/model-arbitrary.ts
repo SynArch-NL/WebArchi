@@ -4,6 +4,10 @@
 // ends, profiles, properties, features, and metadata. Every attribute gets random values of its
 // type, and text includes the characters that XML has to escape.
 //
+// What a model of Archi may hold and a round trip may trip over is drawn too (issue #326): IDs
+// with the characters that an IRI, an address, and XML have to escape; lists of properties that
+// repeat a key, which Archi allows; and folders within folders, some levels deep.
+//
 // The models pass checkModel, so they can be written as .archimate files and stored.
 
 import fc from 'fast-check';
@@ -11,9 +15,11 @@ import fc from 'fast-check';
 import {
   ARCHI_MODEL_VERSION,
   ELEMENT_TYPES,
+  MAX_ARCHI_ID_LENGTH,
   METAMODEL_ENUMS,
   RELATIONSHIP_TYPES,
   allFeatures,
+  archiIdProblem,
   createModel,
   createObject,
   defaultFolderType,
@@ -121,18 +127,109 @@ export function attributeValues(className: string): fc.Arbitrary<Record<string, 
 const property = fc
   .record({ key: xmlText(), value: xmlText() })
   .map((values) => createObject('Property', values));
+/**
+ * The properties of an object. One time in three the first key comes back at the end with a value
+ * of its own: Archi lets a key repeat, and keeps the order.
+ */
+const properties = fc
+  .tuple(
+    fc.array(property, { maxLength: 2 }),
+    fc.oneof({ arbitrary: fc.constant(undefined), weight: 2 }, { arbitrary: xmlText(), weight: 1 }),
+  )
+  .map(([list, again]) => {
+    const [first] = list;
+    return first === undefined || again === undefined
+      ? list
+      : [...list, createObject('Property', { key: first.key, value: again })];
+  });
 const feature = fc
   .record({ name: xmlText(), value: xmlText() })
   .map((values) => createObject('Feature', values));
-const properties = fc.array(property, { maxLength: 2 });
 const features = fc.array(feature, { maxLength: 2 });
+
+/** The deepest folder that the generator nests: far within what a file may nest (xml-limits). */
+const MAX_FOLDER_DEPTH = 6;
+
+/**
+ * How deep in the folders of its top-level folder an object lies: 0 for the top-level folder
+ * itself, mostly there or one folder down, as in the models of Archi, and now and then deeper.
+ */
+const folderDepth = fc.oneof(
+  { arbitrary: fc.constant(0), weight: 3 },
+  { arbitrary: fc.constant(1), weight: 3 },
+  { arbitrary: fc.integer({ min: 2, max: MAX_FOLDER_DEPTH }), weight: 2 },
+);
+
+/** Text that an ID has to be escaped for: in an IRI, in an address, or in XML. */
+const ID_SPECIALS = [
+  '/',
+  '%',
+  '%2E',
+  '%2F',
+  '#',
+  '?',
+  '&',
+  '=',
+  '+',
+  ':',
+  '@',
+  '.',
+  '..',
+  '~',
+  '\\',
+  '<',
+  '>',
+  '"',
+  "'",
+  '(',
+  ')',
+  '*',
+  '!',
+  '$',
+  ',',
+  ';',
+  '[',
+  ']',
+  '{',
+  '}',
+  '|',
+  '^',
+  '`',
+  'é',
+  '😀',
+  '0',
+] as const;
+
+/**
+ * The start of an ID; the generator ends each ID with `-` and a number of its own, which keeps the
+ * IDs of a model apart whatever their starts are. Half of the starts are Archi's own `id`, the
+ * others any text that an ID may hold: no white space, and short enough for the longest number.
+ */
+const idStart = fc.oneof(
+  fc.constant('id'),
+  fc
+    .string({
+      unit: fc.oneof(
+        fc.constantFrom(...ID_SPECIALS),
+        fc.string({ unit: 'grapheme', minLength: 1, maxLength: 1 }),
+      ),
+      maxLength: 6,
+    })
+    .filter(
+      (text) =>
+        !NOT_XML.test(text) &&
+        text.length <= MAX_ARCHI_ID_LENGTH / 2 &&
+        archiIdProblem(`${text}-1`) === undefined,
+    ),
+);
 
 interface ConceptPlan {
   readonly eClass: string;
   readonly values: Record<string, unknown>;
   /** For a relationship: indexes of its source and target among the concepts before it. */
   readonly ends: readonly [number, number];
-  readonly inSubfolder: boolean;
+  /** How many folders below the top-level folder of its type the concept lies. */
+  readonly folderDepth: number;
   readonly profiled: boolean;
   readonly properties: readonly ModelObject[];
   readonly features: readonly ModelObject[];
@@ -144,7 +241,7 @@ const conceptPlan = (types: readonly string[]): fc.Arbitrary<ConceptPlan> =>
       eClass: fc.constant(eClass),
       values: attributeValues(eClass),
       ends: fc.tuple(fc.nat(), fc.nat()),
-      inSubfolder: fc.boolean(),
+      folderDepth,
       profiled: fc.boolean(),
       properties,
       features,
@@ -203,7 +300,8 @@ interface ViewPlan {
   readonly connectionValues: readonly Record<string, unknown>[];
   readonly bendpoints: readonly (readonly Record<string, unknown>[])[];
   readonly plainConnections: readonly (readonly [number, number])[];
-  readonly inSubfolder: boolean;
+  /** How many folders below the top-level folder of the views the view lies. */
+  readonly folderDepth: number;
 }
 
 const viewPlan: fc.Arbitrary<ViewPlan> = fc.record({
@@ -215,11 +313,13 @@ const viewPlan: fc.Arbitrary<ViewPlan> = fc.record({
     maxLength: 8,
   }),
   plainConnections: fc.array(fc.tuple(fc.nat(), fc.nat()), { maxLength: 2 }),
-  inSubfolder: fc.boolean(),
+  folderDepth,
 });
 
 export interface ModelPlan {
   readonly values: Record<string, unknown>;
+  /** The starts of the IDs, taken in turn; at least one. */
+  readonly idStarts: readonly string[];
   readonly elements: readonly ConceptPlan[];
   readonly relationships: readonly ConceptPlan[];
   readonly views: readonly ViewPlan[];
@@ -232,6 +332,7 @@ export interface ModelPlan {
 /** A plan of a model; {@link buildModel} turns it into the model. */
 export const modelPlan: fc.Arbitrary<ModelPlan> = fc.record({
   values: attributeValues('ArchimateModel'),
+  idStarts: fc.array(idStart, { minLength: 1, maxLength: 4 }),
   elements: fc.array(conceptPlan(ELEMENT_TYPES), { maxLength: 8 }),
   relationships: fc.array(conceptPlan(RELATIONSHIP_TYPES), { maxLength: 8 }),
   views: fc.array(viewPlan, { maxLength: 3 }),
@@ -241,19 +342,26 @@ export const modelPlan: fc.Arbitrary<ModelPlan> = fc.record({
   features,
 });
 
-/** Builds the model of a plan, with IDs `id-1`, `id-2`, … in the order of creation. */
+/**
+ * Builds the model of a plan, with IDs `<start>-1`, `<start>-2`, … in the order of creation, the
+ * starts of the plan taken in turn. The number after the last `-` keeps the IDs apart.
+ */
 export function buildModel(plan: ModelPlan): ArchimateModel {
   let next = 0;
-  const newId = () => `id-${String(++next)}`;
+  const newId = () => {
+    const start = plan.idStarts[next % plan.idStarts.length] ?? 'id';
+    return `${start}-${String(++next)}`;
+  };
   const options = { newId };
   const model = createModel('', options);
-  const folders = new Map<string, { folder: Folder; contents: ModelObject[]; sub: ModelObject[] }>(
-    model.folders.map((folder) => [folder.type, { folder, contents: [], sub: [] }]),
+  /** Per top-level folder, what lies at each depth below it: `levels[0]` in the folder itself. */
+  const folders = new Map<string, { folder: Folder; levels: ModelObject[][] }>(
+    model.folders.map((folder) => [folder.type, { folder, levels: [[]] }]),
   );
-  const place = (object: ModelObject, type: string, inSubfolder: boolean) => {
+  const place = (object: ModelObject, type: string, depth: number) => {
     const entry = folders.get(type);
     if (entry !== undefined) {
-      (inSubfolder ? entry.sub : entry.contents).push(object);
+      (entry.levels[depth] ??= []).push(object);
     }
   };
 
@@ -297,7 +405,7 @@ export function buildModel(plan: ModelPlan): ArchimateModel {
     ) as AnyArchimateConcept;
     concepts.push({ id, eClass: concept.eClass });
     conceptObjects.push(object);
-    place(object, defaultFolderType(concept.eClass) ?? 'other', concept.inSubfolder);
+    place(object, defaultFolderType(concept.eClass) ?? 'other', concept.folderDepth);
   };
 
   for (const element of plan.elements) {
@@ -425,7 +533,7 @@ export function buildModel(plan: ModelPlan): ArchimateModel {
       id: viewIds[viewIndex] ?? newId(),
       children: children.map(withConnections),
     }) as AnyDiagramModel;
-    place(diagram, 'diagrams', view.inSubfolder);
+    place(diagram, 'diagrams', view.folderDepth);
   });
 
   const topFolders = model.folders.map((folder) => {
@@ -433,17 +541,20 @@ export function buildModel(plan: ModelPlan): ArchimateModel {
     if (entry === undefined) {
       return folder;
     }
-    const subfolders =
-      entry.sub.length === 0
-        ? []
-        : [
-            createObject('Folder', {
-              id: newId(),
-              name: `Sub ${folderTypeLabel(folder.type)}`,
-              elements: entry.sub as never,
-            }),
-          ];
-    return { ...folder, folders: subfolders, elements: entry.contents as never };
+    // One folder per level down to the deepest object, each in the one above it; a level that
+    // holds nothing is an empty folder on the way down.
+    let below: Folder[] = [];
+    for (let depth = entry.levels.length - 1; depth >= 1; depth--) {
+      below = [
+        createObject('Folder', {
+          id: newId(),
+          name: `Sub ${folderTypeLabel(folder.type)} ${String(depth)}`,
+          folders: below,
+          elements: (entry.levels[depth] ?? []) as never,
+        }),
+      ];
+    }
+    return { ...folder, folders: below, elements: (entry.levels[0] ?? []) as never };
   });
 
   return createObject('ArchimateModel', {

@@ -33,6 +33,11 @@ export const ARCHIMATE_ERROR_CODES = [
 export const ARCHIMATE_WARNING_CODES = [
   /** An attribute or element that the class does not have; it is left out. */
   'UnknownFeature',
+  /**
+   * Text directly in the element of an object, other than white space; it is left out. Archi
+   * leaves it out without a word (issue #326).
+   */
+  'UnexpectedText',
   /** A value that cannot be read, or an object or reference of the wrong class; it is left out. */
   'IllegalValue',
   /** The model was saved by a later version of Archi than the one WebArchi follows. */

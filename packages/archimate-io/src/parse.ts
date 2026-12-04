@@ -10,6 +10,8 @@
 //   (xml-limits.ts);
 // - an unknown attribute or element is left out, a value that cannot be read keeps its default,
 //   and an object or reference of the wrong class is left out; all are reported as warnings;
+// - text directly in the element of an object, which is no feature of its class, is left out as
+//   EMF leaves it out, and reported as a warning, where Archi says nothing (issue #326);
 // - a model saved by a later version of Archi is read, with a warning.
 // The compatibility handlers and the model checker run on the result (iteration 3, worksets 6
 // and 7).
@@ -86,7 +88,15 @@ type MutableObject = Record<string, unknown> & { readonly eClass: string };
 
 /** The open XML elements, innermost last. */
 type Frame =
-  | { readonly kind: 'object'; readonly object: MutableObject; readonly features: XmlFeatures }
+  | {
+      readonly kind: 'object';
+      readonly object: MutableObject;
+      readonly features: XmlFeatures;
+      /** The name of the element in the file, for a warning about it. */
+      readonly name: string;
+      /** Whether the text directly in the element has had its warning. */
+      textReported: boolean;
+    }
   | {
       readonly kind: 'text';
       readonly object: MutableObject;
@@ -350,7 +360,7 @@ class ArchimateXmlReader {
         });
       }
     }
-    this.#stack.push({ kind: 'object', object, features });
+    this.#stack.push({ kind: 'object', object, features, name: tag.name, textReported: false });
     return object;
   }
 
@@ -378,6 +388,12 @@ class ArchimateXmlReader {
     const frame = this.#stack.at(-1);
     if (frame?.kind === 'text') {
       frame.text += text;
+    } else if (frame?.kind === 'object' && !frame.textReported && /[^ \t\n\r]/.test(text)) {
+      // EMF drops the text of an element that holds an object, as it is no feature of the class.
+      // It is a loss like any other, so it gets its warning: once for an element, however many
+      // pieces the text comes in.
+      frame.textReported = true;
+      this.#report('UnexpectedText', `Text directly in '${frame.name}' is left out.`);
     }
   }
 

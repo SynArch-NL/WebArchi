@@ -935,6 +935,114 @@ await step('app-api refuses an exchange file that fails the XSDs', async () => {
   return json.issues[0].message;
 });
 
+await step(
+  'app-api refuses an exchange file with a DOCTYPE and an entity as a file, not as a failure',
+  async () => {
+    // The XML library cannot validate such a document and raises its base error class, which was
+    // answered as HTTP 500 (issue #326).
+    const sample = readFileSync(
+      join(ARCHI_TESTS, 'org.opengroup.archimate.xmlexchange.tests/testdata/Sample1.xml'),
+      'utf8',
+    )
+      .replace('<model ', '<!DOCTYPE model [<!ENTITY a "x">]>\n<model ')
+      .replace('>Test</name>', '>&a;</name>');
+    assert(sample.includes('&a;') && sample.includes('<!DOCTYPE'), 'the sample was not changed');
+    // Named as an exchange file: by its content, a file with a DOCTYPE is taken for a model file,
+    // whose reader refuses the DOCTYPE itself.
+    const response = await fetch(
+      `${APP_API_URL}/api/models/import?fileName=Entity.xml&format=exchange`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+        body: new TextEncoder().encode(sample),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      },
+    );
+    const json = await response.json();
+    assert(response.status === 400, `import answered HTTP ${response.status}`);
+    assert(json.code === 'InvalidFile', `import answered ${json.code}`);
+    assert(
+      json.issues?.[0]?.code === 'SchemaViolation',
+      `import reported ${JSON.stringify(json.issues).slice(0, 300)}`,
+    );
+    return json.issues[0].message;
+  },
+);
+
+await step(
+  'app-api refuses an ID that no address can name, and carries one that needs escaping',
+  async () => {
+    const modelFile = (id) =>
+      new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8"?>
+<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="Smoke IDs" id="id-smoke-ids" version="${ARCHI_MODEL_VERSION}">
+  <folder name="Business" id="id-smoke-ids-business" type="business">
+    <element xsi:type="archimate:BusinessActor" name="Actor" id="${id}"/>
+  </folder>
+</archimate:model>`);
+    // Issue #326: such an object was stored, and no route could reach it.
+    for (const id of ['.', '..', 'a'.repeat(201)]) {
+      const { response, json } = await importModel(modelFile(id), 'Ids.archimate');
+      assert(
+        response.status === 400,
+        `import of ${id.slice(0, 5)} answered HTTP ${response.status}`,
+      );
+      assert(json.code === 'ModelCheckFailed', `import answered ${json.code}`);
+      assert(
+        json.issues?.length === 1 && json.issues[0].code === 'InvalidIdentifier',
+        `import reported ${JSON.stringify(json.issues).slice(0, 300)}`,
+      );
+    }
+    // As long as an ID may be, of characters that an address and an IRI escape, some of them two
+    // code units long: through HealthyData and back, and reached by its address.
+    const start = 'a/b%2E#?é.';
+    const id = `${start}${'😀'.repeat(200 - start.length)}`;
+    const { response, json } = await importModel(modelFile(id), 'Ids.archimate');
+    assert(response.status === 201, `import answered HTTP ${response.status}: ${json.code}`);
+    const concept = await fetch(
+      `${APP_API_URL}/api/models/${json.id}/concepts/${encodeURIComponent(id)}`,
+      { signal: AbortSignal.timeout(READ_BUDGET_MS) },
+    );
+    assert(concept.status === 200, `the concept answered HTTP ${concept.status}`);
+    assert((await concept.json()).id === id, 'the concept has another ID');
+    const { bytes } = await exportModel(json.id);
+    assert(
+      new TextDecoder().decode(bytes).includes(`id="${id}"`),
+      'the export does not hold the ID',
+    );
+    // Half of a surrogate pair names no object: the request finds nothing, where building the
+    // IRI failed before.
+    const operate = async (operation) => {
+      const answer = await fetch(`${APP_API_URL}/api/models/${json.id}/operations`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ dryRun: true, operation }),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      return { status: answer.status, code: (await answer.json()).code };
+    };
+    const half = await operate({
+      type: 'createElement',
+      folder: 'a\ud800',
+      elementType: 'BusinessActor',
+    });
+    assert(
+      half.status === 404 && half.code === 'ObjectNotFound',
+      `an operation in a folder of half a character answered HTTP ${half.status} ${half.code}`,
+    );
+    const dot = await operate({
+      type: 'createElement',
+      folder: 'id-smoke-ids-business',
+      elementType: 'BusinessActor',
+      id: '..',
+    });
+    assert(
+      dot.status === 400 && dot.code === 'InvalidObject',
+      `creating an element with the ID .. answered HTTP ${dot.status} ${dot.code}`,
+    );
+    return `three IDs refused, one of 200 characters carried, ${half.code}, ${dot.code}`;
+  },
+);
+
 await step("app-api refuses a model that Archi's model checker refuses", async () => {
   const file = MODEL_FILES.edgeCases;
   const { response, json } = await importModel(readFileSync(file.path), file.name);

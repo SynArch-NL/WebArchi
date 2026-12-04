@@ -4,7 +4,13 @@
 // and with the access IRIs of core (`packages/core/src/access.ts`); its lint refuses slicing or
 // building an IRI by hand elsewhere (development agreements §6).
 
-import { RDF_FEATURES, isSemanticBaseIri, type RdfIriKind } from '@webarchi/core';
+import {
+  MAX_ARCHI_ID_LENGTH,
+  RDF_FEATURES,
+  hasUnpairedSurrogate,
+  isSemanticBaseIri,
+  type RdfIriKind,
+} from '@webarchi/core';
 
 import { ModelRdfError } from './errors.ts';
 
@@ -12,17 +18,52 @@ import { ModelRdfError } from './errors.ts';
 const MODEL_ID = /^[A-Za-z0-9._~-]+$/;
 
 /**
- * Percent-encodes everything but the unreserved characters of RFC 3986, so that any Archi ID or
- * image path is one segment of an IRI.
+ * Whether a text can be a model ID: unreserved characters only, at most as many as the contracts
+ * of the app-api take, and not `.` or `..`, which an address reads as a step in its path and so
+ * can never name (issue #326).
  */
-export function encodeIriSegment(text: string): string {
+export function isModelId(text: string): boolean {
+  return text.length <= MAX_ARCHI_ID_LENGTH && text !== '.' && text !== '..' && MODEL_ID.test(text);
+}
+
+/** Percent-encodes everything but the unreserved characters of RFC 3986. */
+function encodeWellFormed(text: string): string {
   return encodeURIComponent(text).replace(
     /[!'()*]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 }
 
-/** The inverse of {@link encodeIriSegment}. */
+/** An unpaired surrogate as the three bytes that UTF-8 would give it if it were a character. */
+function encodeSurrogate(surrogate: string): string {
+  const code = surrogate.charCodeAt(0);
+  return [0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f)]
+    .map((byte) => `%${byte.toString(16).toUpperCase()}`)
+    .join('');
+}
+
+/**
+ * Percent-encodes everything but the unreserved characters of RFC 3986, so that any Archi ID or
+ * image path is one segment of an IRI.
+ *
+ * It answers for every text. An unpaired surrogate, which is no character and which
+ * `encodeURIComponent` throws on, becomes bytes that no character's encoding gives, so the
+ * segment is that of no other text and {@link decodeIriSegment} refuses it. No stored object has
+ * such an ID (ADR-0007), so a request that names one finds nothing, as for any unknown ID.
+ */
+export function encodeIriSegment(text: string): string {
+  if (!hasUnpairedSurrogate(text)) {
+    return encodeWellFormed(text);
+  }
+  // With the Unicode flag a surrogate pair is one character, so the parts at odd places are the
+  // unpaired surrogates.
+  return text
+    .split(/(\p{Cs})/u)
+    .map((part, index) => (index % 2 === 1 ? encodeSurrogate(part) : encodeWellFormed(part)))
+    .join('');
+}
+
+/** The inverse of {@link encodeIriSegment}; throws `URIError` for a segment that is no text. */
 export function decodeIriSegment(segment: string): string {
   return decodeURIComponent(segment);
 }
@@ -35,10 +76,10 @@ export function modelIri(baseIri: string, modelId: string): string {
       `The base IRI must be an absolute IRI that ends with a slash: ${baseIri}`,
     );
   }
-  if (!MODEL_ID.test(modelId)) {
+  if (!isModelId(modelId)) {
     throw new ModelRdfError(
       'InvalidModelIri',
-      `A model ID may hold only letters, digits, and "-._~": ${modelId}`,
+      `A model ID holds at most ${String(MAX_ARCHI_ID_LENGTH)} letters, digits, and "-._~", and is not "." or "..": ${modelId.slice(0, MAX_ARCHI_ID_LENGTH)}`,
     );
   }
   return `${baseIri}model/${modelId}`;
@@ -51,12 +92,7 @@ export function modelIdOf(baseIri: string, iri: string): string | undefined {
     return undefined;
   }
   const id = iri.slice(prefix.length);
-  return MODEL_ID.test(id) ? id : undefined;
-}
-
-/** Whether a text can be a model ID: unreserved characters only. */
-export function isModelId(text: string): boolean {
-  return MODEL_ID.test(text);
+  return isModelId(id) ? id : undefined;
 }
 
 /** The IRI of an object with an Archi ID. */
