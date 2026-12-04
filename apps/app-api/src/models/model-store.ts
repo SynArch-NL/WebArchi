@@ -58,8 +58,9 @@ export class ModelStoreError extends Error {
     code: ModelStoreErrorCode,
     message: string,
     violations: readonly HealthyDataViolation[] = [],
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.code = code;
     this.violations = violations;
   }
@@ -146,11 +147,28 @@ export function toTripleInput(triple: RdfTriple): TripleInput {
   };
 }
 
+/** What the client reads for a refusal of HealthyData that it can act on (#308, ADR-0015). */
+export const STORE_REFUSAL_MESSAGES = {
+  RequestTooLarge: 'The change is larger than the storage takes in one request',
+  ConflictingChange: 'Another change of the same objects came in between; try again',
+  ValidationFailed: 'The change does not conform to the shapes',
+  DatasetFull:
+    'The dataset has no room for the change: validating it would take more than the storage allows',
+  ValidationTimeout:
+    'The storage did not finish validating the dataset with the change in time; try again later',
+} as const;
+
 /**
  * The store's error for a failure of HealthyData. A refusal of the app-api's access (401 for the
  * client certificate, 403 for a scope) stops a write as `WritesDisabled`; on a read it is
- * `StorageUnavailable`, which says that the reads fail, not the writes. Its message names the
- * client's scope or certificate problem as HealthyData gave it.
+ * `StorageUnavailable`, which says that the reads fail, not the writes.
+ *
+ * HealthyData's own text reaches no client (#308, ADR-0015). A refusal that the client can act on
+ * has the store's message ({@link STORE_REFUSAL_MESSAGES}) and HealthyData's error as its cause,
+ * for the log; the violations of a refused validation are the contract and stay. The message of
+ * a failure of the storage itself (`StorageUnavailable`, `WritesDisabled`, `StorageRejected`) is
+ * internal: HealthyData's text, as the client's scope or certificate problem, or the network
+ * error. The routes log it and answer a fixed message in its place (`sendDomainError`).
  */
 function storeError(error: unknown, access: 'read' | 'write'): ModelStoreError {
   if (!(error instanceof HealthyDataError)) {
@@ -159,11 +177,18 @@ function storeError(error: unknown, access: 'read' | 'write'): ModelStoreError {
       error instanceof Error ? error.message : String(error),
     );
   }
+  const refusal = (code: keyof typeof STORE_REFUSAL_MESSAGES): ModelStoreError =>
+    new ModelStoreError(
+      code,
+      STORE_REFUSAL_MESSAGES[code],
+      code === 'ValidationFailed' ? error.violations : [],
+      { cause: error },
+    );
   if (error.status === 413) {
-    return new ModelStoreError('RequestTooLarge', error.message);
+    return refusal('RequestTooLarge');
   }
   if (error.status === 409) {
-    return new ModelStoreError('ConflictingChange', error.message);
+    return refusal('ConflictingChange');
   }
   if (error.status === UNAUTHORIZED || error.status === FORBIDDEN) {
     return new ModelStoreError(
@@ -173,14 +198,14 @@ function storeError(error: unknown, access: 'read' | 'write'): ModelStoreError {
   }
   if (error.status === 400) {
     return error.violations.length > 0
-      ? new ModelStoreError('ValidationFailed', error.message, error.violations)
+      ? refusal('ValidationFailed')
       : new ModelStoreError('StorageRejected', error.message);
   }
   if (error.code === 'ValidationResourceLimit') {
-    return new ModelStoreError('DatasetFull', error.message);
+    return refusal('DatasetFull');
   }
   if (error.code === 'ValidationTimeout') {
-    return new ModelStoreError('ValidationTimeout', error.message);
+    return refusal('ValidationTimeout');
   }
   return new ModelStoreError('StorageUnavailable', error.message);
 }
@@ -263,7 +288,7 @@ export function createModelStore(
           if (!dryRun.valid) {
             throw new ModelStoreError(
               'ValidationFailed',
-              'The change does not conform to the shapes',
+              STORE_REFUSAL_MESSAGES.ValidationFailed,
               dryRun.violations,
             );
           }

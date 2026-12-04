@@ -696,7 +696,9 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         const holders = await readUsersByEmail(email);
         return holders.length === 1 ? holders[0] : undefined;
       } catch (error: unknown) {
-        throw accessFailureOf(error, `the user of ${email}`);
+        // Without the address: the message of a failure of the storage goes to the log (#308),
+        // which names a user by the ID and holds no text that a sign-in sent.
+        throw accessFailureOf(error, 'the user of an address');
       }
     },
 
@@ -825,10 +827,10 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           return mergeChanges(lock, { deleteTripleIds: [], insert: inserts.map(toTripleInput) });
         });
       } catch (error: unknown) {
-        throw accessFailureOf(error, `the user of ${email}`, 'the users');
+        throw accessFailureOf(error, 'the new user', 'the users');
       }
       if (created === undefined) {
-        throw new AccessError('StorageUnavailable', `the user of ${email} was not written`);
+        throw new AccessError('StorageUnavailable', 'the new user was not written');
       }
       return created;
     },

@@ -293,9 +293,11 @@ export class OperationError extends Error {
       readonly conflicts?: readonly Conflict[];
       readonly violations?: readonly HealthyDataViolation[];
       readonly issues?: readonly ImportProblem[];
+      /** The error behind this one, for the log (#308). */
+      readonly cause?: unknown;
     } = {},
   ) {
-    super(message);
+    super(message, details.cause === undefined ? undefined : { cause: details.cause });
     this.code = code;
     this.conflicts = details.conflicts ?? [];
     this.violations = details.violations ?? [];
@@ -6103,7 +6105,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
 
   function storeFailure(error: unknown): unknown {
     return error instanceof ModelStoreError
-      ? new OperationError(error.code, error.message, { violations: error.violations })
+      ? new OperationError(error.code, error.message, {
+          violations: error.violations,
+          cause: error.cause,
+        })
       : error;
   }
 

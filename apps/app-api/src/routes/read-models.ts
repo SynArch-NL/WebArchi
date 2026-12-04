@@ -9,7 +9,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { accessResponse } from '../access/authorization.ts';
 import { COPY_SOURCE_ROLE } from '../access/requirement.ts';
 import type { AppInstance } from '../app-instance.ts';
-import { ErrorResponse, errorBody } from '../errors.ts';
+import { ErrorResponse, sendDomainError } from '../errors.ts';
 import { imageContentType } from '../models/image-types.ts';
 import { CopySnapshot, SnapshotRequest } from '../models/operations-contract.ts';
 import {
@@ -195,11 +195,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       if (!(error instanceof ModelReadError)) {
         throw error;
       }
-      const statusCode = READ_ERROR_STATUS[error.code];
-      if (statusCode === 500) {
-        request.log.error({ err: error }, 'stored model not readable');
-      }
-      await reply.code(statusCode).send(errorBody(request, statusCode, error.message, error.code));
+      await sendDomainError(request, reply, error, READ_ERROR_STATUS);
       return undefined;
     }
   }

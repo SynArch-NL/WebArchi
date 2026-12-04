@@ -31,7 +31,7 @@ import {
   type User,
 } from '../access/store.ts';
 import type { AppInstance } from '../app-instance.ts';
-import { errorBody } from '../errors.ts';
+import { errorBody, sendFailure } from '../errors.ts';
 import { DISPLAY_NAME_PROBLEM, oneLineName } from '../access/display-name.ts';
 import type { Mailer } from '../mail/mailer.ts';
 import type { ModelCatalog } from '../models/catalog.ts';
@@ -465,9 +465,11 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
       // A user with an identity signs in through the provider: only a user who must verify the
       // address by mail needs the mail.
       if (!deps.mailer.available && request.body.identity === undefined) {
-        return reply
-          .code(503)
-          .send(errorBody(request, 503, NO_MAIL_FOR_ADDRESSES, 'MailUnavailable'));
+        return sendFailure(request, reply, {
+          statusCode: 503,
+          code: 'MailUnavailable',
+          message: NO_MAIL_FOR_ADDRESSES,
+        });
       }
       if (request.body.password !== undefined && request.body.generatePassword === true) {
         return reply
@@ -661,9 +663,11 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
         if (changes.email !== undefined && !deps.mailer.available) {
           const stored = await storedUser(userId);
           if (stored.email !== changes.email.trim().toLowerCase()) {
-            return await reply
-              .code(503)
-              .send(errorBody(request, 503, NO_MAIL_FOR_ADDRESSES, 'MailUnavailable'));
+            return await sendFailure(request, reply, {
+              statusCode: 503,
+              code: 'MailUnavailable',
+              message: NO_MAIL_FOR_ADDRESSES,
+            });
           }
         }
         const user = await deps.store.updateUser(userId, changes, session.user.iri);

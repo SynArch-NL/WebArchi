@@ -12,7 +12,7 @@ import type { Authorization } from './access/authorization.ts';
 import type { GrantStore } from './access/grants.ts';
 import type { AppInstance } from './app-instance.ts';
 import type { AppConfig } from './config.ts';
-import { errorBody } from './errors.ts';
+import { errorBody, sendFailure } from './errors.ts';
 import { currentCallLog, serverTiming, withCallLog } from './healthydata/call-log.ts';
 import type { HealthyDataClient } from './healthydata/client.ts';
 import type { MetamodelService } from './metamodel/service.ts';
@@ -309,15 +309,13 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
       typeof error.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 600
         ? error.statusCode
         : 500;
-    if (status >= 500) {
-      request.log.error({ err: error }, 'request failed');
-    }
     const code =
       error.validation !== undefined
         ? 'InvalidRequest'
         : (FASTIFY_ERROR_CODES[error.code] ?? (status >= 500 ? 'InternalError' : error.code));
+    // From 500 up the message stays in the log, with the error (`sendFailure`).
     const message = status >= 500 ? 'Internal server error' : error.message;
-    return reply.code(status).send(errorBody(request, status, message, code));
+    return sendFailure(request, reply, { statusCode: status, code, message, error });
   });
   app.setNotFoundHandler(notFound);
   app.addHook('onClose', () => {

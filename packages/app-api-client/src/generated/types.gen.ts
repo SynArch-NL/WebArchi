@@ -130,13 +130,14 @@ export type GetApiHealthResponses = {
   200: {
     dependencies: {
       healthyData: {
-        detail?: string;
         durationMs: number;
         status: 'up' | 'down';
       };
       metamodel: {
+        /**
+         * The reason of a failed load: MetamodelNotInstalled, MetamodelMismatch, or MetamodelUnavailable.
+         */
         code?: string;
-        detail?: string;
         durationMs?: number;
         status: 'idle' | 'loading' | 'loaded' | 'failed';
       };

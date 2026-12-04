@@ -1,10 +1,10 @@
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Type } from 'typebox';
 
 import { isGrantAdministrator, type ModelAccess } from '../access/authorization.ts';
 import type { GrantStore } from '../access/grants.ts';
 import type { AppInstance } from '../app-instance.ts';
-import { errorBody } from '../errors.ts';
+import { sendDomainError } from '../errors.ts';
 import {
   SaveAsTemplateRequest,
   TemplateErrorResponse,
@@ -22,6 +22,7 @@ import {
   type TemplateService,
 } from '../models/templates.ts';
 import { attachment } from './attachment.ts';
+import { fileBody } from './file-body.ts';
 
 export interface TemplateRouteDependencies {
   readonly templates: TemplateService;
@@ -82,26 +83,16 @@ function base64Bytes(text: string): Uint8Array {
   return new Uint8Array(Buffer.from(text, 'base64'));
 }
 
-/** The status and body of a refused template request, in the error shape of the app-api. */
-function failure(
-  request: FastifyRequest,
-  error: unknown,
-): { status: (typeof TEMPLATE_ERROR_STATUS)[TemplateErrorCode]; body: TemplateErrorResponse } {
+/** Answers a refused or failed template request; rethrows what is no error of the templates. */
+function failure(request: FastifyRequest, reply: FastifyReply, error: unknown): FastifyReply {
   if (!(error instanceof TemplateError)) {
     throw error;
   }
-  const status = TEMPLATE_ERROR_STATUS[error.code];
-  if (status === 500) {
-    request.log.error({ err: error }, 'template not readable or refused by HealthyData');
-  }
-  return {
-    status,
-    body: {
-      ...errorBody(request, status, error.message, error.code),
-      ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
-      ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
-    },
+  const refusal: Pick<TemplateErrorResponse, 'issues' | 'violations'> = {
+    ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
+    ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
   };
+  return sendDomainError(request, reply, error, TEMPLATE_ERROR_STATUS, refusal);
 }
 
 export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDependencies): void {
@@ -145,8 +136,7 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
         };
         return response;
       } catch (error: unknown) {
-        const { status, body } = failure(request, error);
-        return reply.code(status).send(body);
+        return failure(request, reply, error);
       }
     },
   );
@@ -167,8 +157,7 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
         const summary = await deps.templates.get(request.params.templateId);
         return withAccess(summary, request.modelAccess);
       } catch (error: unknown) {
-        const { status, body } = failure(request, error);
-        return reply.code(status).send(body);
+        return failure(request, reply, error);
       }
     },
   );
@@ -194,8 +183,7 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
       try {
         bytes = await deps.templates.thumbnail(request.params.templateId, request.params.number);
       } catch (error: unknown) {
-        const { status, body } = failure(request, error);
-        return reply.code(status).send(body);
+        return failure(request, reply, error);
       }
       return reply
         .code(200)
@@ -225,8 +213,7 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
       try {
         file = await deps.templates.exportFile(request.params.templateId);
       } catch (error: unknown) {
-        const { status, body } = failure(request, error);
-        return reply.code(status).send(body);
+        return failure(request, reply, error);
       }
       return reply
         .code(200)
@@ -266,8 +253,7 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
           })),
         });
       } catch (error: unknown) {
-        const { status, body } = failure(request, error);
-        return reply.code(status).send(body);
+        return failure(request, reply, error);
       }
       request.log.info({ templateId: summary.id }, 'template saved');
       // The creator is the template's owner (decision 5.16).
@@ -296,23 +282,9 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
       },
     },
     async (request, reply) => {
-      if (!request.headers['content-type']?.startsWith('application/octet-stream')) {
-        return reply
-          .code(415)
-          .send(
-            errorBody(
-              request,
-              415,
-              'Send the file as application/octet-stream',
-              'UnsupportedMediaType',
-            ),
-          );
-      }
-      const body: unknown = request.body;
-      if (!(body instanceof Uint8Array) || body.length === 0) {
-        return reply
-          .code(400)
-          .send(errorBody(request, 400, 'The request holds no file', 'InvalidFile'));
+      const body = await fileBody(request, reply);
+      if (body === undefined) {
+        return reply;
       }
       let summary;
       try {
@@ -321,8 +293,7 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
           request.query.fileName === undefined ? {} : { fileName: request.query.fileName },
         );
       } catch (error: unknown) {
-        const { status, body } = failure(request, error);
-        return reply.code(status).send(body);
+        return failure(request, reply, error);
       }
       request.log.info({ templateId: summary.id }, 'template added');
       return reply
@@ -355,8 +326,7 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
         });
         return withAccess(summary, request.modelAccess);
       } catch (error: unknown) {
-        const { status, body } = failure(request, error);
-        return reply.code(status).send(body);
+        return failure(request, reply, error);
       }
     },
   );
@@ -377,8 +347,7 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
       try {
         await deps.templates.delete(request.params.templateId);
       } catch (error: unknown) {
-        const { status, body } = failure(request, error);
-        return reply.code(status).send(body);
+        return failure(request, reply, error);
       }
       request.log.info({ templateId: request.params.templateId }, 'template deleted');
       return reply.code(204).send(null);

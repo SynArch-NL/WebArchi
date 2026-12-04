@@ -198,6 +198,8 @@ Specific to Archi:
 
   The error shape matches that of HealthyData (`statusCode`, `message`, `method`, `path`, `timestamp`, optionally `errors`). Every route answers in it, also for errors of Fastify itself and for an unknown route.
 
+  A route sends an error with a reason code through one function (`sendDomainError`, `apps/app-api/src/errors.ts`): the status of the code from the table of its kind, the body, and from 500 up a line in the log with the code, the status, and the error (issue #308). The message is the app-api's own, written for the user. What HealthyData said, a network error with its cause, and a path of a file reach no answer: a failure of the storage (`StorageUnavailable`, `WritesDisabled`, `StorageRejected`) answers a fixed message, and its detail is in the log ([ADR-0015](adr/0015-access-to-healthydata.md)). A route that answers from 500 up without such an error uses `sendFailure`, which logs the same line; no route file writes such an answer by hand (`apps/app-api/test/failure-answers.test.ts`).
+
 ## 8. Archi as reference source
 
 - `archi-master/` is read-only. The source code is never changed and is not part of the build.

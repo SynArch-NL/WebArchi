@@ -76,8 +76,10 @@ describe('GET /api/health', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
       status: 'degraded',
-      dependencies: { metamodel: { status: 'failed', detail: 'HealthyData answered HTTP 500' } },
+      dependencies: { metamodel: { status: 'failed', durationMs: 2 } },
     });
+    // The reason is in the log, not in the answer of a public route (#308).
+    expect(response.body).not.toContain('HTTP 500');
     metamodel = { status: 'loaded', durationMs: 4 };
   });
 
@@ -89,8 +91,9 @@ describe('GET /api/health', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
       status: 'degraded',
-      dependencies: { healthyData: { status: 'down', detail: 'HTTP 503' } },
+      dependencies: { healthyData: { status: 'down', durationMs: 5 } },
     });
+    expect(response.body).not.toContain('HTTP 503');
   });
 });
 

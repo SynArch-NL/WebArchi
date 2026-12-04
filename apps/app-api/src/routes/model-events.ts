@@ -13,10 +13,11 @@ import { Type, type Static } from 'typebox';
 import { modelIri } from '@webarchi/model-rdf';
 
 import type { AppInstance } from '../app-instance.ts';
-import { ErrorResponse, errorBody } from '../errors.ts';
+import { ErrorResponse, errorBody, sendDomainError } from '../errors.ts';
 import type { ModelChange, ModelChanges } from '../models/changes.ts';
 import { LastChange, ModelParams } from '../models/read-contract.ts';
 import { ModelReadError, type ModelReader } from '../models/reader.ts';
+import { READ_ERROR_STATUS } from './read-models.ts';
 
 /** A comment line this often keeps the connection alive through proxies with an idle timeout. */
 export const HEARTBEAT_MS = 25_000;
@@ -222,9 +223,7 @@ export function registerModelEventRoutes(
         }
         // The read of the model's own triples fails for a missing model, a stored model that
         // cannot be read, or HealthyData that cannot answer.
-        const status =
-          error.code === 'ModelNotFound' ? 404 : error.code === 'StorageUnavailable' ? 503 : 500;
-        return reply.code(status).send(errorBody(request, status, error.message, error.code));
+        return sendDomainError(request, reply, error, READ_ERROR_STATUS);
       }
       // A change of the grant heard while the stream opened may have come after that check: the
       // stream checks again before it tells the caller anything of the model.
