@@ -370,7 +370,7 @@ export function Browse({
   };
 
   return (
-    <div ref={root} className={cls('browse')}>
+    <div ref={root}>
       <div className={cls('browseHead')}>
         <nav className={cls('crumbs')} aria-label={t('touch.browse.path')}>
           <button

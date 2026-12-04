@@ -30,7 +30,7 @@ import {
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 const i18n = startI18n();
@@ -207,7 +207,7 @@ function SelectionProbe() {
 
 function renderTree(openView = vi.fn<(view: OpenView) => void>()) {
   renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID} openView={openView}>
+    <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID} openView={openView}>
       <UndoRedo />
       <Notices />
       <ModelTree />

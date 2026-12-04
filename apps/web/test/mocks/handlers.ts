@@ -1,6 +1,7 @@
 // MSW handlers that answer the read routes of the app-api from the recorded fixtures, in the same
 // shape as the app-api, with its error shape for what the fixtures do not hold.
 
+import type { HealthResponse } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 
 import { directory, grants } from '../fixtures/access.ts';
@@ -128,8 +129,11 @@ export const handlers = [
       status: 'ok',
       service: 'webarchi-app-api',
       revision: 'test',
-      dependencies: { healthyData: { status: 'up', durationMs: 3 } },
-    }),
+      dependencies: {
+        healthyData: { status: 'up', durationMs: 3 },
+        metamodel: { status: 'loaded' },
+      },
+    } satisfies HealthResponse),
   ),
   http.get('*/api/metamodel', () => HttpResponse.json(metamodel)),
   http.get('*/api/models', () => HttpResponse.json(fixtures.models)),

@@ -14,7 +14,7 @@ import { modelImportOptions } from '../src/exchange/importModel.ts';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
 beforeEach(() => {
@@ -50,7 +50,7 @@ function routes(answer: () => Response) {
 
 function open() {
   renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+    <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
       <ExchangeDialogs modelId={fixtures.MODEL_ID} />
     </WorkbenchProvider>,
   );

@@ -99,10 +99,11 @@ test('creates a model, names it in its sheet, and deletes it from the library', 
 }) => {
   const name = `Touch model ${String(Date.now())}`;
   await page.goto('/');
-  // The system status of the app-api and HealthyData, below the list.
+  // The system status, below the list: the app-api runs, with all it depends on.
   const status = page.getByRole('region', { name: 'System status' });
   await expect(status).toContainText('App API');
-  await expect(status).toContainText('HealthyData');
+  await expect(status.getByText('Running', { exact: true })).toBeVisible();
+  await expect(status).toContainText('webarchi-app-api, revision ');
   await page.getByRole('button', { name: 'New Model', exact: true }).tap();
   await menuItem(page, 'New Empty Model').tap();
   // The new model opens at its view, with its name chosen in its sheet to type over.

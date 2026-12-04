@@ -18,7 +18,7 @@ import { managerOperations } from '../src/dialog/SpecializationsManager.tsx';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
 afterEach(() => {
@@ -78,7 +78,7 @@ let client: QueryClient | undefined;
 
 async function open(conceptType?: string) {
   ({ client } = renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+    <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
       <ManagerDialogs modelId={fixtures.MODEL_ID} />
     </WorkbenchProvider>,
   ));

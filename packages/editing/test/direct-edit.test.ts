@@ -106,7 +106,7 @@ describe('what a direct edit changes', () => {
     expect(labelEditOf(scene, 'missing', texts)).toBeUndefined();
   });
 
-  it("edits the name of a connection's relationship, around the middle of its route", () => {
+  it("edits the name of a connection's relationship", () => {
     const connection = scene.connections.find((each) => each.relationshipId !== undefined);
     if (connection?.relationshipId === undefined) {
       throw new Error('No connection of a relationship');
@@ -118,13 +118,76 @@ describe('what a direct edit changes', () => {
       field: 'name',
       multiLine: false,
     });
-    const middle = connection.points[Math.floor(connection.points.length / 2)];
-    expect(edit?.bounds).toEqual({
-      x: (middle?.x ?? 0) - 60,
-      y: (middle?.y ?? 0) - 10,
-      width: 120,
-      height: 20,
+  });
+
+  // Two notes side by side, 200 apart, joined by a plain connection whose route runs along y 25
+  // from x 100 to x 300: the places below are read from that drawing, not computed as the code
+  // computes them (#328).
+  const between = (connection: Record<string, unknown>) =>
+    buildScene(
+      {
+        ...stored,
+        children: [
+          {
+            eClass: 'DiagramModelNote',
+            id: 'left',
+            bounds: { x: 0, y: 0, width: 100, height: 50 },
+            sourceConnections: [
+              {
+                eClass: 'DiagramModelConnection',
+                id: 'line',
+                source: 'left',
+                target: 'right',
+                ...connection,
+              },
+            ],
+          },
+          {
+            eClass: 'DiagramModelNote',
+            id: 'right',
+            bounds: { x: 300, y: 0, width: 100, height: 50 },
+          },
+        ],
+      },
+      concepts,
+      MONO,
+    );
+  const centreOf = (built: ReturnType<typeof buildScene>) => {
+    const bounds = labelEditOf(built, 'line', texts)?.bounds;
+    if (bounds === undefined) {
+      throw new Error('No edit of the connection');
+    }
+    expect(bounds).toMatchObject({ width: 120, height: 20 });
+    return { x: bounds.x + 60, y: bounds.y + 10 };
+  };
+
+  it('puts the editor of a connection without bendpoints on its middle, not on an end', () => {
+    const centre = centreOf(between({}));
+    expect(Math.abs(centre.x - 200)).toBeLessThanOrEqual(1);
+    expect(centre.y).toBe(25);
+  });
+
+  it('puts the editor of a connection with one bendpoint on that bendpoint', () => {
+    // 100 below the middle between the two centres.
+    const built = between({
+      bendpoints: [{ startX: 150, startY: 100, endX: -150, endY: 100 }],
     });
+    expect(centreOf(built)).toEqual({ x: 200, y: 125 });
+  });
+
+  it('puts the editor of a connection on its label, also at an end of the route', () => {
+    // In the middle the label is centred on the route's middle.
+    const middle = centreOf(between({ name: 'flows' }));
+    expect(Math.abs(middle.x - 200)).toBeLessThanOrEqual(1);
+    expect(Math.abs(middle.y - 25)).toBeLessThanOrEqual(1);
+    // At the source the label begins just past the left note, at the target it ends just before
+    // the right one: the editor is in that half of the gap.
+    const atSource = centreOf(between({ name: 'flows', textPosition: 0 }));
+    expect(atSource.x).toBeGreaterThan(100);
+    expect(atSource.x).toBeLessThan(150);
+    const atTarget = centreOf(between({ name: 'flows', textPosition: 2 }));
+    expect(atTarget.x).toBeGreaterThan(250);
+    expect(atTarget.x).toBeLessThan(300);
   });
 
   it('commits a name as a rename and a content as a setContent, at the expected version', () => {

@@ -29,7 +29,7 @@ import { TemplateManagerDialog } from '../src/templates/TemplateManagerDialog.ts
 import { thumbnailNumbers, thumbnailScale } from '../src/templates/thumbnails.ts';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
 afterEach(() => {
@@ -366,7 +366,7 @@ describe('Manage Templates', () => {
 describe('Save As Template', () => {
   function renderSave() {
     renderWithProviders(
-      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
         <ExchangeDialogs modelId={fixtures.MODEL_ID} />
       </WorkbenchProvider>,
     );

@@ -25,7 +25,7 @@ function messageOf(error: unknown): string {
 }
 
 export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const findId = useId();
@@ -39,7 +39,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
   const [role, setRole] = useState<GrantRole>('reader');
   const query = search.trim();
   const directory = useDirectory(query, query.length > 0);
-  const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+  const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
 
   useModalDialog(dialog);
 

@@ -436,6 +436,10 @@ describe('the DOM of the own engine', () => {
     diagram.setMode('connect');
     fire(diagram.svg, 'pointerdown', 560, 320);
     fire(diagram.svg, 'pointerup', 560, 320);
+    // The capture that the browser reports as lost after the release ends nothing (#328).
+    diagram.svg.dispatchEvent(
+      new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }),
+    );
     fire(diagram.svg, 'pointermove', 560, 60);
     expect(
       feedback?.querySelector('[data-connect-target]')?.getAttribute('data-connect-target'),
@@ -955,6 +959,86 @@ describe('the own engine, read-only with the selection tool (#300)', () => {
     host.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }));
     expect(diagram.selection().ids).toEqual([]);
     expect(changes).toEqual([]);
+  });
+
+  it('takes the space bar as released once the focus leaves the diagram (#328)', () => {
+    // Each way the release of the key can go elsewhere: the focus moves out of the diagram, the
+    // window loses it, or the tab is hidden.
+    const leaves: ((host: HTMLElement) => void)[] = [
+      (host) => host.dispatchEvent(new FocusEvent('focusout', { bubbles: true })),
+      () => window.dispatchEvent(new Event('blur')),
+      () => {
+        const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        state.mockRestore();
+      },
+    ];
+    for (const leave of leaves) {
+      const { diagram, host } = mountWith(false);
+      withoutSvgPoints(diagram);
+      Object.defineProperty(diagram.svg, 'clientLeft', { value: 0 });
+      Object.defineProperty(diagram.svg, 'clientTop', { value: 0 });
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      expect(diagram.svg.style.cursor).toBe('grab');
+      leave(host);
+      expect(diagram.svg.style.cursor).toBe('');
+      // The drag on the background is the marquee's again, and the view stays.
+      expect(mouseDrag(diagram.svg, 0, [700, 500], [650, 460])).toEqual({ marquee: true });
+      expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
+      // A press selects again.
+      press(diagram.svg, 200, 150);
+      expect(diagram.selection().ids).toEqual(['a']);
+      diagram.destroy();
+      mounted = undefined;
+    }
+  });
+
+  it('keeps the space bar held while the focus moves within the diagram', () => {
+    const { diagram, host } = mountWith(false);
+    const inside = document.createElement('textarea');
+    host.append(inside);
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    host.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: inside }));
+    expect(diagram.svg.style.cursor).toBe('grab');
+    // A tab that shows again is no release either.
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(diagram.svg.style.cursor).toBe('grab');
+  });
+
+  it('listens to the window and the document no longer once it is destroyed', () => {
+    const { diagram, host } = mountWith(false);
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    diagram.destroy();
+    mounted = undefined;
+    window.dispatchEvent(new Event('blur'));
+    expect(diagram.svg.style.cursor).toBe('grab');
+  });
+
+  it("ends a mouse's drag without its result when its capture is lost (#328)", () => {
+    const { diagram, changes, gestures } = mountWith(false);
+    const objects = diagram.svg.firstElementChild?.children[0];
+    const lose = () =>
+      diagram.svg.dispatchEvent(
+        new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }),
+      );
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(60 40)');
+    lose();
+    expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(0 0)');
+    expect(gestures).toEqual([true, false]);
+    // The pointer moves on without a button: nothing follows it.
+    fire(diagram.svg, 'pointermove', 320, 230);
+    diagram.flush();
+    expect(diagram.scene()).toBe(scene);
+    expect(changes).toEqual([]);
+    // After a release the browser reports the capture as lost too: the drag keeps its result.
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    fire(diagram.svg, 'pointerup', 260, 190);
+    lose();
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.objects[0]?.bounds).toEqual(at(60, 40, 300, 200));
   });
 
   it('turns read-only while a drag is under way, which ends without its result', () => {

@@ -1,29 +1,32 @@
-// The system status of the installation: the app-api and HealthyData behind it.
+// The system status of the installation, below the model library of both shells: whether the
+// app-api answers, whether it says that all is well, and which revision runs.
 
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
-import { fetchHealth, toStatusItems, type HealthResult } from './health.ts';
+import { messageOf } from './api/queries.ts';
+import { healthQuery, stateOf } from './health.ts';
 
 export function StatusPanel() {
   const { t } = useTranslation();
-  const health = useQuery({
-    queryKey: ['health'],
-    queryFn: ({ signal }) => fetchHealth(signal),
-  });
-  const result: HealthResult = health.data ?? { kind: 'loading' };
+  const health = useQuery(healthQuery());
+  const state = stateOf(health.data, health.isError);
+  const detail =
+    health.data !== undefined
+      ? t('status.revision', { service: health.data.service, revision: health.data.revision })
+      : health.isError
+        ? messageOf(health.error)
+        : undefined;
   return (
     <section className="status-panel" aria-labelledby="status-heading">
       <h2 id="status-heading">{t('status.heading')}</h2>
       <ul className="status-list">
-        {toStatusItems(result).map((item) => (
-          <li key={item.id} className={`status status--${item.state}`}>
-            <span className="status__dot" aria-hidden="true" />
-            <span className="status__label">{item.label}</span>
-            <span className="status__summary">{item.summary}</span>
-            {item.detail ? <span className="status__detail">{item.detail}</span> : null}
-          </li>
-        ))}
+        <li className={`status status--${state}`}>
+          <span className="status__dot" aria-hidden="true" />
+          <span className="status__label">{t('status.appApi')}</span>
+          <span className="status__summary">{t(`status.states.${state}`)}</span>
+          {detail === undefined ? null : <span className="status__detail">{detail}</span>}
+        </li>
       </ul>
     </section>
   );
