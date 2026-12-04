@@ -333,8 +333,8 @@ describe('loadConfig', () => {
         publicWebUrl: new URL('https://web.example:5273'),
       });
       expect(
-        loadConfig({ ...graph, WEBARCHI_MAIL_GRAPH_TENANT_ID: 'contoso.onmicrosoft.com' }).mail,
-      ).toMatchObject({ transport: 'graph', tenantId: 'contoso.onmicrosoft.com' });
+        loadConfig({ ...graph, WEBARCHI_MAIL_GRAPH_TENANT_ID: 'tenant.example.org' }).mail,
+      ).toMatchObject({ transport: 'graph', tenantId: 'tenant.example.org' });
     });
 
     it('refuses Microsoft Graph incomplete, malformed, or beside SMTP', () => {

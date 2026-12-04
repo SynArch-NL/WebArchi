@@ -171,7 +171,7 @@ describe("the preview's mail credentials (ADR-0017)", () => {
 
   it('names the web the mail names: :5273 by default, or the address on 443 once Caddy serves it', () => {
     const graph =
-      'ADMIN_EMAIL=a@example.org\nGRAPH_TENANT_ID=contoso.onmicrosoft.com\n' +
+      'ADMIN_EMAIL=a@example.org\nGRAPH_TENANT_ID=tenant.example.org\n' +
       'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET=s\nMAIL_FROM=w@example.org\n';
     write(graph);
     expect(env().WEBARCHI_PUBLIC_WEB_URL).toBe('https://preview.example.org:5273');
@@ -183,10 +183,10 @@ describe("the preview's mail credentials (ADR-0017)", () => {
 
   it('refuses Microsoft Graph incomplete, malformed, or beside a relay', () => {
     const graph =
-      'ADMIN_EMAIL=a@example.org\nGRAPH_TENANT_ID=contoso.onmicrosoft.com\n' +
+      'ADMIN_EMAIL=a@example.org\nGRAPH_TENANT_ID=tenant.example.org\n' +
       'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET=s\nMAIL_FROM=w@example.org\n';
     write(graph);
-    expect(env().WEBARCHI_MAIL_GRAPH_TENANT_ID).toBe('contoso.onmicrosoft.com');
+    expect(env().WEBARCHI_MAIL_GRAPH_TENANT_ID).toBe('tenant.example.org');
     const refused = (text, message) => {
       write(text);
       expect(() => env()).toThrow(message);
@@ -255,7 +255,7 @@ describe("the preview's mail credentials (ADR-0017)", () => {
     expect(() => env()).toThrow(/mode 0640/);
     // A placeholder further down never replaces the secret written before it.
     write(
-      'ADMIN_EMAIL=a@example.org\nGRAPH_TENANT_ID=contoso.onmicrosoft.com\n' +
+      'ADMIN_EMAIL=a@example.org\nGRAPH_TENANT_ID=tenant.example.org\n' +
         'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET=s\n' +
         'MAIL_FROM=w@example.org\nGRAPH_CLIENT_SECRET=<client-secret-value>\n',
     );

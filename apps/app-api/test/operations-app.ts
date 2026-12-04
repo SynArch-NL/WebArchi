@@ -24,7 +24,7 @@ import { createModelImporter } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
 import { OperationResult, type Operation, type Target } from '../src/models/operations-contract.ts';
 import { createModelEditor } from '../src/models/operations.ts';
-import { requestActor } from '../src/models/actor.ts';
+import { onBehalfOfActor, requestActor, systemActor, uriFormOf } from '../src/models/actor.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { createTemplateService } from '../src/models/templates.ts';
 import { createAuthentication, type Authentication } from '../src/access/authentication.ts';
@@ -97,6 +97,8 @@ export async function operationsApp(
   options: {
     /** The app-api's client certificate: {@link APP_API_CLIENT}'s by default, none with `null`. */
     readonly clientCertificate?: null;
+    /** The installation's base IRI; {@link BASE_IRI} by default. */
+    readonly baseIri?: string;
     readonly now?: () => Date;
     /** The installed relationship rules; core's generated matrix by default. */
     readonly rules?: () => Promise<RelationshipsMatrix>;
@@ -160,6 +162,7 @@ export async function operationsApp(
 ): Promise<OperationsApp> {
   const {
     clientCertificate: certificateOption,
+    baseIri = BASE_IRI,
     now,
     rules,
     viewpoints,
@@ -177,7 +180,7 @@ export async function operationsApp(
       ...models.flatMap(([modelId, model]) => {
         const modelImages = images?.[modelId];
         return modelToTriples(model, {
-          baseIri: BASE_IRI,
+          baseIri,
           modelId,
           ...(modelImages === undefined ? {} : { images: modelImages }),
         });
@@ -193,8 +196,8 @@ export async function operationsApp(
     ...(certificateOption === null
       ? {}
       : { clientCertificate: memoryCertificate(APP_API_CLIENT.id) }),
-    // The request's actor, or the system actor, as the server does (ADR-0016).
-    onBehalfOf: () => requestActor(BASE_IRI),
+    // The request's actor, or the system actor, in its URI form, as the server does (ADR-0016).
+    onBehalfOf: () => onBehalfOfActor(baseIri),
   });
   const changes = createModelChanges();
   const store = createModelStore(client, {
@@ -205,7 +208,7 @@ export async function operationsApp(
   const catalog = createModelCatalog({
     client,
     store,
-    baseIri: BASE_IRI,
+    baseIri,
     ...(rules === undefined ? {} : { rules }),
     ...(now === undefined ? {} : { now }),
   });
@@ -217,7 +220,7 @@ export async function operationsApp(
           const accessData = createAccessData({
             client,
             store,
-            baseIri: BASE_IRI,
+            baseIri,
             changes,
             ...(now === undefined ? {} : { now }),
           });
@@ -252,7 +255,7 @@ export async function operationsApp(
             authorization: createAuthorization({
               grants: accessData.authority,
               client,
-              baseIri: BASE_IRI,
+              baseIri,
             }),
             cookieName,
             cookieSecure,
@@ -305,8 +308,10 @@ export async function operationsApp(
     access === undefined
       ? undefined
       : (modelIri: string, at: string) => {
-          const actor = requestActor(BASE_IRI);
-          return actor === SYSTEM_ACTOR ? [] : access.grants.ownerGrantTriples(modelIri, actor, at);
+          const actor = requestActor(baseIri);
+          return actor === systemActor(baseIri)
+            ? []
+            : access.grants.ownerGrantTriples(modelIri, actor, at);
         };
   const app = await buildApp({
     config: {
@@ -317,7 +322,7 @@ export async function operationsApp(
     },
     ...(log === undefined ? {} : { logStream: log.stream }),
     healthyData: client,
-    events: { ...events, changes, baseIri: BASE_IRI },
+    events: { ...events, changes, baseIri },
     ...(access === undefined
       ? {}
       : {
@@ -325,7 +330,7 @@ export async function operationsApp(
             authentication: access.authentication,
             authorization: access.authorization,
             grants: access.grants,
-            baseIri: BASE_IRI,
+            baseIri,
             session: {
               store: access.store,
               authentication: access.authentication,
@@ -359,7 +364,7 @@ export async function operationsApp(
                 access.oidc?.callbackLimit ?? STARTS_PER_CLIENT,
                 STARTS_WINDOW_SECONDS,
               ),
-              systemActor: SYSTEM_ACTOR,
+              systemActor: uriFormOf(systemActor(baseIri)),
               ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
             },
           },
@@ -367,17 +372,17 @@ export async function operationsApp(
     metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
     models: createModelImporter({
       store,
-      baseIri: BASE_IRI,
+      baseIri,
       newModelId: () => `created-${String(++created)}`,
       maxUnpackedBytes: IMPORT_MAX_BYTES,
       ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
     }),
     catalog,
-    reader: createModelReader({ client, baseIri: BASE_IRI }),
+    reader: createModelReader({ client, baseIri }),
     editor: createModelEditor({
       client,
       store,
-      baseIri: BASE_IRI,
+      baseIri,
       maxUnpackedBytes: IMPORT_MAX_BYTES,
       ...(layoutLimits === undefined ? {} : { layoutLimits }),
       rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
@@ -393,7 +398,7 @@ export async function operationsApp(
       client,
       store,
       catalog,
-      baseIri: BASE_IRI,
+      baseIri,
       newTemplateId: () => `template-${String(++created)}`,
       maxUnpackedBytes: IMPORT_MAX_BYTES,
       changes: access?.changes ?? changes,

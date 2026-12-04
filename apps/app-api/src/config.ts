@@ -7,7 +7,7 @@ import {
   type ClientCertificateFiles,
 } from '@webarchi/healthydata-client';
 
-import { systemActor } from './models/actor.ts';
+import { systemActor, uriFormOf } from './models/actor.ts';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -187,7 +187,7 @@ export interface GraphMailConfig {
 
 /** A GUID, as Entra writes a tenant ID or an application ID. */
 const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** A tenant's domain, such as `contoso.onmicrosoft.com`, which Entra takes instead of its ID. */
+/** A tenant's domain, such as `tenant.example.org`, which Entra takes instead of its ID. */
 const TENANT_DOMAIN_PATTERN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i;
 
 /** An e-mail address as the app-api takes it: one `@` with something on either side, at most 320. */
@@ -360,19 +360,6 @@ function parseClientCertificate(
   return { certFile, keyFile };
 }
 
-/**
- * The URI form of an IRI (RFC 3987 §3.1), with every character beyond printable ASCII
- * percent-encoded as UTF-8, as a header of `fetch` is a byte string. An ASCII IRI, such as the
- * default, stays as it is.
- */
-function uriFormOf(iri: string): string {
-  return iri.replace(/[^\x21-\x7e]/gu, (character) =>
-    [...Buffer.from(character, 'utf8')]
-      .map((byte) => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`)
-      .join(''),
-  );
-}
-
 /** An ID as the access store gives one to a user: every user's IRI is as long as this one's. */
 const ANY_USER_ID = '00000000-0000-0000-0000-000000000000';
 
@@ -381,7 +368,8 @@ const ANY_USER_ID = '00000000-0000-0000-0000-000000000000';
  * `x-on-behalf-of` (#327). It is the actor of every HealthyData call of a signed-in request and
  * the longest actor the app-api sends, 29 characters longer than the system actor's: with only
  * the system actor measured, such a base started and then failed every call of a signed-in
- * request. The URI form is measured, as for the system actor.
+ * request. The URI form is measured, which is what is sent for a user as for the system actor
+ * (`onBehalfOfActor`, models/actor.ts).
  */
 function checkUserActor(baseIri: string): void {
   const length = uriFormOf(userIri(baseIri, ANY_USER_ID)).length;

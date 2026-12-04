@@ -14,7 +14,7 @@ Reproduced: with the token of a user whose password change is required, `GET /ap
 
 - **`apps/app-api/src/access/authentication.ts`:** a public route refuses no caller for the state of a session it does not need; the refusal stays on every route that needs a session, but the read and the end of the session and the change of the password. The check of the `Origin` of a cookie-carrying mutation is unchanged, on public routes too.
 - **`apps/app-api/src/routes/session.ts`:** the description of `mustChangePassword` in the contract says so; the generated client follows (`packages/app-api-client`).
-- **Decision:** ADR-0016, with the plan's section 2.5.
+- **Decision:** ADR-0016, with the plan's section 2.4.
 
 ### 2. Unlinking an external identity
 
@@ -59,7 +59,7 @@ Found: `a@b.nl` and `w@b.nl` in `scripts/lib/preview-mail.test.mjs`, the only ad
 
 - The addresses are `a@example.org` and `w@example.org`.
 - The name is replaced by the made-up `Kim` (with `Kim K.`, `kim@example.org`, `sub-kim`), of the same length, in the tests of `apps/app-api`, `packages/oidc-mock`, and `packages/semantic-install`. Nothing else in those tests changed.
-- Not changed: the commit summaries of earlier worksets, which are records; and the tenant domain `contoso.onmicrosoft.com` in three tests, the provider's own documented example of a tenant, which is no address.
+- Not changed: the commit summaries of earlier worksets, which are records.
 
 ## Comparable places checked
 
@@ -81,5 +81,4 @@ Found: `a@b.nl` and `w@b.nl` in `scripts/lib/preview-mail.test.mjs`, the only ad
 ## Known limitations and follow-up
 
 - Unlinking ends every session of the user, not only the ones that began through the identity: a token does not name its identity. Telling them apart would need the identity in the token and a read of the identities with every request.
-- A base IRI with characters beyond ASCII is measured in its URI form at start, but a signed-in request sends the user's IRI as it is stored, which the HealthyData client refuses for such a base. That is another defect than the length, found while reading for item 4 and not changed here; it is reported with the pull request.
-- `OidcRouteDependencies` still names `setEnabled` of the store, which the routes do not call.
+- Corrected with the review fixes (`commit-summary-327-review-fixes.md`): this section named two more limitations, the actor of a signed-in request under a base IRI beyond ASCII and a name left in a type of the single sign-on routes; both are fixed there. Item 1 named the plan's section 2.5 for 2.4, and item 7 kept a tenant's domain in the test data, which is now a reserved name.
