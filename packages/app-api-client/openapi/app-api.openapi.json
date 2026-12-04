@@ -26429,7 +26429,7 @@
         "x-access": { "signedIn": true }
       },
       "post": {
-        "description": "Verifies the password and answers the session: a Secure, HttpOnly, SameSite=Strict cookie for the web, or the token in the body for a bearer client. Every refusal answers 401 InvalidCredentials and takes as long; five failures in fifteen minutes refuse the address for a minute (429). With the right password and an address that is not verified yet, a code is mailed to it and the answer is 403 EmailNotVerified: the code then signs in (POST /api/session/code/verify) and verifies the address (ADR-0017); without mail, 503 MailUnavailable. With the local login off (WEBARCHI_LOCAL_LOGIN=false, iteration 20b) every address but the first admin's is refused with 403 LocalLoginOff before any lookup, and the first admin's only while an enabled admin holds it.",
+        "description": "Verifies the password and answers the session: a Secure, HttpOnly, SameSite=Strict cookie for the web, or the token in the body for a bearer client. Every refusal answers 401 InvalidCredentials and takes as long; five failures in fifteen minutes refuse the address for a minute (429). With the right password and an address that is not verified yet, a code is mailed to it and the answer is 403 EmailNotVerified: the code then signs in (POST /api/session/code/verify) and verifies the address (ADR-0017). These mails take the per-address limits of POST /api/session/code in a count of their own, so that code requests do not refuse them: beyond three in fifteen minutes or ten a day no code is mailed, and the answer is 403 EmailNotVerified all the same, for the code step: the last code mailed signs in while it is valid, else another one is asked for (POST /api/session/code). Without mail, 503 MailUnavailable. With the local login off (WEBARCHI_LOCAL_LOGIN=false, iteration 20b) every address but the first admin's is refused with 403 LocalLoginOff before any lookup, and the first admin's only while an enabled admin holds it.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -27420,7 +27420,7 @@
     },
     "/api/session/password": {
       "post": {
-        "description": "Needs the current password when the user has one, unless the session began with a one-time code, which proves the address as a reset link by mail would: a user who forgot the password, or never got a given one, signs in by code and sets a new one; a user who signs in by code only sets a first one (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token. Refused with 403 LocalLoginOff for a user whom the password does not take: the local login off and the user not the first admin's break-glass (iteration 20b).",
+        "description": "Needs the current password when the user has one, unless the session began with a one-time code, which proves the address as a reset link by mail would: a user who forgot the password, or never got a given one, signs in by code and sets a new one; a user who signs in by code only sets a first one (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token. A wrong current password answers 401 InvalidCredentials and counts as a failed sign-in of the user's address: while the address is refused, the change answers 429 with Retry-After before the password is verified; five wrong current passwords of the user in fifteen minutes end every session of the user, this one included (401 Unauthenticated), and the user's changes under way count towards the five (429 while they would exceed them, and for the ones of the sessions that ended so). Refused with 403 LocalLoginOff for a user whom the password does not take: the local login off and the user not the first admin's break-glass (iteration 20b).",
         "requestBody": {
           "content": {
             "application/json": {
@@ -27581,6 +27581,33 @@
             "description": "Default Response"
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {

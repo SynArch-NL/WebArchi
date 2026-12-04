@@ -11,8 +11,10 @@ import {
   CODE_REQUESTS_PER_ADDRESS_PER_DAY,
   CODE_REQUESTS_PER_CLIENT,
   CODE_REQUEST_WINDOW_SECONDS,
+  createAddressCodeLimits,
   createCodeRequestLimits,
   createRequestLimiter,
+  takeAddressCode,
   takeCodeRequest,
 } from '../src/access/rate-limit.ts';
 
@@ -161,6 +163,34 @@ describe('the limits on code requests', () => {
       expect(takeCodeRequest(limits, 'Victim@Example.org', '10.0.0.2', NOW)).toBe(0);
     }
     expect(takeCodeRequest(limits, 'victim@example.org', '10.0.0.2', NOW)).toBeGreaterThan(0);
+  });
+
+  it("give the verification mail of a password sign-in the address's limits in a count of its own, which counts no client (#297)", () => {
+    const requests = createCodeRequestLimits();
+    const mails = createAddressCodeLimits();
+    // A stranger's code requests fill the requests' count of the address, not the mail's.
+    for (let request = 0; request < CODE_REQUESTS_PER_ADDRESS; request++) {
+      expect(
+        takeCodeRequest(requests, 'pending@example.org', `10.0.0.${String(request)}`, NOW),
+      ).toBe(0);
+    }
+    expect(takeCodeRequest(requests, 'pending@example.org', '10.0.0.9', NOW)).toBeGreaterThan(0);
+    for (let mail = 0; mail < CODE_REQUESTS_PER_ADDRESS; mail++) {
+      expect(takeAddressCode(mails, 'Pending@Example.org', NOW)).toBe(0);
+    }
+    expect(takeAddressCode(mails, 'pending@example.org', NOW + 10)).toBe(
+      CODE_REQUEST_WINDOW_SECONDS - 10,
+    );
+    // Ten a day, as the requests.
+    let at = NOW + CODE_REQUEST_WINDOW_SECONDS;
+    let granted = CODE_REQUESTS_PER_ADDRESS;
+    while (at < NOW + 24 * 60 * 60) {
+      if (takeAddressCode(mails, 'pending@example.org', at) === 0) {
+        granted += 1;
+      }
+      at += CODE_REQUEST_WINDOW_SECONDS / CODE_REQUESTS_PER_ADDRESS;
+    }
+    expect(granted).toBe(CODE_REQUESTS_PER_ADDRESS_PER_DAY);
   });
 
   it('allow ten codes per address a day, which bounds the guesses at its codes to fifty', () => {
