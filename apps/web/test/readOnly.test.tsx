@@ -2,17 +2,23 @@
 
 // The workbench of a reader (ADR-0016, the slice `model-access`): no palette, no edits in the
 // menus, the fields of the Properties panel disabled, and the edit keys refused with a message;
+// a view whose engine is read-only (#300): no drag moves, resizes, or adds anything on the screen,
+// the selection tool stays, the engine follows a role that changes while the view is open, and
+// the Format Painter in hand at such a change takes no press of a reader;
 // Save As Template... for an owner only; and the way back to the library when the model can no
 // longer be read.
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { TREE_DRAG_FORMAT } from '@webarchi/editing';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App.tsx';
 import { takeLostAccess } from '../src/model/lostAccess.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
+import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
+import * as recorded from './fixtures/operations.ts';
 import { refused } from './mocks/handlers.ts';
 import { renderWithProviders, server, useClassicShell, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
@@ -26,6 +32,7 @@ beforeEach(() => {
 useClassicShell();
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   window.location.hash = '';
   takeLostAccess();
 });
@@ -58,6 +65,85 @@ async function openWorkbench() {
     },
     { timeout: 5000 },
   );
+}
+
+const LAYERED = '4056';
+const canvas = () => document.querySelector(`[data-view="${LAYERED}"] svg`);
+/** The layers of the drawing: objects, connections, feedback, and the selection. */
+const layer = (index: number) => [
+  ...(canvas()?.firstElementChild?.children[index]?.children ?? []),
+];
+/** The figure with this text as it is drawn, with its place. */
+const drawn = (text: string) => layer(0).find((node) => node.textContent === text)?.outerHTML;
+/** Where the figure with this text is drawn; in happy-dom the view is at (0, 0), not zoomed. */
+function placeOf(text: string) {
+  const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(drawn(text) ?? '');
+  if (match === null) {
+    throw new Error(`No figure ${text}`);
+  }
+  return { x: Number(match[1]), y: Number(match[2]) };
+}
+/** The stored size of the object of the Layered View that shows a concept. */
+function sizeOf(conceptId: string) {
+  let found: { width: number; height: number } | undefined;
+  const visit = (object: Record<string, unknown>) => {
+    for (const child of (object.children as Record<string, unknown>[] | undefined) ?? []) {
+      if (child.archimateElement === conceptId) {
+        found = child.bounds as { width: number; height: number };
+      }
+      visit(child);
+    }
+  };
+  visit(fixtures.views[LAYERED]?.view ?? {});
+  if (found === undefined) {
+    throw new Error(`No component shows ${conceptId}`);
+  }
+  return found;
+}
+function pointer(type: string, x: number, y: number, init: PointerEventInit = {}) {
+  canvas()?.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      button: 0,
+      pointerId: 1,
+      clientX: x,
+      clientY: y,
+      ...init,
+    }),
+  );
+}
+/** Drags from a point by (dx, dy). */
+function drag(from: { x: number; y: number }, dx: number, dy: number) {
+  pointer('pointerdown', from.x, from.y);
+  pointer('pointermove', from.x + dx, from.y + dy);
+  pointer('pointerup', from.x + dx, from.y + dy);
+}
+/** The title of the properties panel; the hints panel has a heading of its own. */
+const heading = () =>
+  [...document.querySelectorAll('h2')].find((each) => each.closest('article') === null)
+    ?.textContent;
+/** The Client (1337) of the Layered View, the business actor that the tests drag. */
+const CLIENT = '1337';
+
+async function openLayeredView() {
+  await openWorkbench();
+  fireEvent.click(row('Layered View'));
+  fireEvent.doubleClick(row('Layered View'));
+  await waitFor(() => {
+    expect(layer(0).length).toBeGreaterThan(0);
+  });
+}
+
+/** Keeps the operations sent, and answers them as the app-api answers a reader. */
+function refusedOperations() {
+  const sent: unknown[] = [];
+  server.use(
+    http.post('*/api/models/:modelId/operations', async ({ request }) => {
+      sent.push(await request.json());
+      return refused(403, 'Forbidden', 'You may not change this model');
+    }),
+  );
+  return sent;
 }
 
 function menuItems(): string[] {
@@ -105,6 +191,215 @@ describe("a reader's workbench", () => {
     // Delete does nothing but say why.
     fireEvent.keyDown(row('Layered View'), { key: 'Delete' });
     expect((await screen.findByText(READ_ONLY)).textContent).toBe(READ_ONLY);
+  }, 30_000);
+
+  it('moves and resizes nothing in a view, by a drag or by the keys', async () => {
+    withRole('reader');
+    const sent = refusedOperations();
+    await openLayeredView();
+    const before = placeOf('Client');
+    const figure = drawn('Client');
+    drag({ x: before.x + 20, y: before.y + 20 }, 30, 10);
+    // The object stays where the model has it: the screen shows nothing that is not stored.
+    expect(placeOf('Client')).toEqual(before);
+    // The press selected it, as it does for an editor.
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    // The handle at its bottom right corner resizes nothing.
+    const size = sizeOf(CLIENT);
+    drag({ x: before.x + size.width, y: before.y + size.height }, 24, 24);
+    expect(drawn('Client')).toBe(figure);
+    // The arrow keys move nothing either, and say why.
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    fireEvent.keyDown(host, { key: 'ArrowRight' });
+    expect(drawn('Client')).toBe(figure);
+    expect((await screen.findByText(READ_ONLY)).textContent).toBe(READ_ONLY);
+    expect(sent).toEqual([]);
+  }, 30_000);
+
+  it('keeps the selection tool in a view, Ctrl and the marquee, and edits no name in place', async () => {
+    withRole('reader');
+    const sent = refusedOperations();
+    await openLayeredView();
+    const client = placeOf('Client');
+    pointer('pointerdown', client.x + 20, client.y + 20);
+    pointer('pointerup', client.x + 20, client.y + 20);
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    // A click on the selected object, on its name or beside it, and a double click there edit no
+    // name in place: the double click opens the object, which shows its properties.
+    const size = sizeOf(CLIENT);
+    for (const point of [
+      { x: client.x + 20, y: client.y + 20 },
+      { x: client.x + size.width / 2, y: client.y + size.height / 2 },
+    ]) {
+      pointer('pointerdown', point.x, point.y);
+      pointer('pointerup', point.x, point.y);
+      canvas()?.dispatchEvent(
+        new MouseEvent('dblclick', {
+          bubbles: true,
+          button: 0,
+          clientX: point.x,
+          clientY: point.y,
+        }),
+      );
+    }
+    expect(screen.queryByRole('textbox', { name: 'Label' })).toBeNull();
+    expect(heading()).toBe('Client (Business Actor)');
+    // A marquee over the whole view, drawn from its background, selects its objects.
+    pointer('pointerdown', -50, -50);
+    pointer('pointermove', 5000, 5000);
+    pointer('pointerup', 5000, 5000);
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    // A click on the background selects the view; Ctrl adds a second object to the first.
+    pointer('pointerdown', -50, -50);
+    pointer('pointerup', -50, -50);
+    await waitFor(() => {
+      expect(heading()).toBe('Layered View');
+    });
+    const insurer = placeOf('Insurer');
+    pointer('pointerdown', client.x + 20, client.y + 20);
+    pointer('pointerup', client.x + 20, client.y + 20);
+    pointer('pointerdown', insurer.x + 20, insurer.y + 20, { ctrlKey: true });
+    pointer('pointerup', insurer.x + 20, insurer.y + 20, { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    expect(sent).toEqual([]);
+  }, 30_000);
+
+  it('adds nothing to a view by a drop from the model tree, and says why', async () => {
+    withRole('reader');
+    const sent = refusedOperations();
+    await openLayeredView();
+    const objects = layer(0).length;
+    const host = document.querySelector(`[data-view="${LAYERED}"]`);
+    // Customer (521) is not in the view.
+    const dataTransfer = {
+      types: [TREE_DRAG_FORMAT],
+      dropEffect: 'move',
+      getData: () =>
+        JSON.stringify({
+          modelId: fixtures.MODEL_ID,
+          items: [{ id: '521', kind: 'element', type: 'BusinessRole' }],
+        }),
+    };
+    for (const type of ['dragover', 'drop']) {
+      const event = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: -50,
+        clientY: -50,
+      });
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+      host?.dispatchEvent(event);
+    }
+    expect((await screen.findByText(READ_ONLY)).textContent).toBe(READ_ONLY);
+    expect(layer(0)).toHaveLength(objects);
+    expect(sent).toEqual([]);
+  }, 30_000);
+
+  it('follows in a view a role that changes while it is open', async () => {
+    // Without snapping, so that the drag lands where the pointer went.
+    window.localStorage.setItem(
+      'webarchi.diagram.grid.v1',
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    FakeEventSource.opened.length = 0;
+    vi.stubGlobal('EventSource', FakeEventSource);
+    withRole('reader');
+    await openLayeredView();
+    const before = placeOf('Client');
+    drag({ x: before.x + 20, y: before.y + 20 }, 36, 12);
+    expect(placeOf('Client')).toEqual(before);
+
+    // An owner makes the reader an editor: the model's event stream says that the grant changed,
+    // the model is read again with its access, and the engine takes the drag (ADR-0019).
+    withRole('editor');
+    const sent: unknown[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json(recorded.renameResult);
+      }),
+    );
+    FakeEventSource.opened.at(-1)?.emit('access', {});
+    await screen.findByRole('complementary', { name: 'Palette' });
+    drag({ x: before.x + 20, y: before.y + 20 }, 36, 12);
+    expect(placeOf('Client')).toEqual({ x: before.x + 36, y: before.y + 12 });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+
+    // The view is read again after the edit, which the fixtures answer as it was.
+    await waitFor(() => {
+      expect(placeOf('Client')).toEqual(before);
+    });
+
+    // And a reader again: the engine takes no drag any more.
+    withRole('reader');
+    FakeEventSource.opened.at(-1)?.emit('access', {});
+    await waitFor(() => {
+      expect(screen.queryByRole('complementary', { name: 'Palette' })).toBeNull();
+    });
+    drag({ x: before.x + 20, y: before.y + 20 }, 36, 12);
+    expect(placeOf('Client')).toEqual(before);
+    expect(sent).toHaveLength(1);
+  }, 30_000);
+
+  it('selects with a press when the role becomes reader with the Format Painter in hand', async () => {
+    FakeEventSource.opened.length = 0;
+    vi.stubGlobal('EventSource', FakeEventSource);
+    withRole('editor');
+    const sent = refusedOperations();
+    await openLayeredView();
+    fireEvent.click(await screen.findByRole('button', { name: 'Format Painter (empty)' }));
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    await waitFor(() => {
+      expect(host?.style.cursor).not.toBe('');
+    });
+
+    // An owner makes the editor a reader. The painter takes an editor's presses before the engine
+    // does, and a reader has no palette to put it down: the presses are the engine's now.
+    withRole('reader');
+    FakeEventSource.opened.at(-1)?.emit('access', {});
+    await waitFor(() => {
+      expect(screen.queryByRole('complementary', { name: 'Palette' })).toBeNull();
+    });
+    expect(host?.style.cursor).toBe('');
+    const client = placeOf('Client');
+    pointer('pointerdown', client.x + 20, client.y + 20);
+    pointer('pointerup', client.x + 20, client.y + 20);
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    expect(layer(3).length).toBeGreaterThan(0);
+
+    // An editor again: the painter is in hand as it was, empty, and takes the press, which
+    // selects nothing more.
+    withRole('editor');
+    FakeEventSource.opened.at(-1)?.emit('access', {});
+    const painter = await screen.findByRole('button', { name: 'Format Painter (empty)' });
+    expect(painter.getAttribute('aria-pressed')).toBe('true');
+    const insurer = placeOf('Insurer');
+    pointer('pointerdown', insurer.x + 20, insurer.y + 20);
+    pointer('pointerup', insurer.x + 20, insurer.y + 20);
+    expect(
+      (await screen.findByRole('button', { name: 'Format Painter (primed)' })).getAttribute(
+        'aria-pressed',
+      ),
+    ).toBe('true');
+    expect(heading()).toBe('Client (Business Actor)');
+    // Put down and emptied, for the tests after this one.
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Format Painter (primed)' }));
+    expect(sent).toEqual([]);
   }, 30_000);
 
   it('offers Save As Template... to an owner and not to an editor, who edits', async () => {
