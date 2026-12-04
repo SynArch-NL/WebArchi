@@ -17,8 +17,9 @@
 //   every list below by their two names;
 // - `runs-on`, `permissions`, `concurrency`, and an `env` of the workflow or of a job: held out of
 //   the lists of keys by name, and not read;
-// - the steps that set up Node and pnpm: which they are, how many, and in which order; only that
-//   the checkout is first and the installation precedes the commands;
+// - the steps that set up Node and pnpm: which they are, how many, in which order, and what they
+//   are named (they are told by their action); only that the checkout is first and the
+//   installation precedes the commands;
 // - the secrets: the `env` of the step that validates them, the `with` of the step that makes the
 //   token, and the `token` of the checkout of HealthyData.
 // A line of those kinds can therefore weaken a run without a failing test here; it is reviewed as
@@ -59,30 +60,50 @@ function jobOf(name) {
   return found;
 }
 
-/**
- * What a step is called in the lists below: its name, else its command, else its action without
- * the commit it is pinned by.
- * @param {Step} step
- * @returns {string}
- */
-function stepKey(step) {
-  return step.name ?? step.run ?? String(step.uses).split('@')[0] ?? '';
-}
-
 /** The two steps of the lock, which the lists below leave out (see the header). */
 const WAIT = "Wait for the repository's lock";
 const RELEASE = "Release the repository's lock";
 /** The actions that set up Node and pnpm, whose steps the lists below leave out too. */
 const SETUP_ACTIONS = ['actions/setup-node', 'pnpm/action-setup'];
 
+/**
+ * The action of a step, without the commit it is pinned by; nothing for a command.
+ * @param {Step} step
+ * @returns {string | undefined}
+ */
+function actionOf(step) {
+  return step.uses === undefined ? undefined : String(step.uses).split('@')[0];
+}
+
 /** @param {Step} step */
 function isLockStep(step) {
   return step.name === WAIT || step.name === RELEASE;
 }
 
-/** @param {Step} step */
+/**
+ * A step that sets up Node or pnpm: told by the action it uses, whatever it is named, since a name
+ * on such a step is the setup's to give (see the header). A step with a command is never one, so
+ * that a command cannot hide behind the action of a setup, and a step under one of the lock's two
+ * names is a step of the lock.
+ * @param {Step} step
+ */
 function isSetupStep(step) {
-  return step.uses !== undefined && SETUP_ACTIONS.includes(stepKey(step));
+  return (
+    step.run === undefined && !isLockStep(step) && SETUP_ACTIONS.includes(actionOf(step) ?? '')
+  );
+}
+
+/**
+ * What a step is called in the lists below: a setup step by its action, whatever it is named; any
+ * other step by its name, else its command, else its action.
+ * @param {Step} step
+ * @returns {string}
+ */
+function stepKey(step) {
+  if (isSetupStep(step)) {
+    return actionOf(step) ?? '';
+  }
+  return step.name ?? step.run ?? actionOf(step) ?? '';
 }
 
 /**
@@ -188,6 +209,43 @@ describe('the lock of the jobs', () => {
     const smoke = order('integration-smoke');
     expect(smoke.indexOf(WAIT)).toBeLessThan(smoke.indexOf('Start smoke stack'));
     expect(smoke.indexOf('Stop smoke stack')).toBeLessThan(smoke.indexOf(RELEASE));
+  });
+});
+
+describe('how the lists tell a setup step', () => {
+  const PNPM = 'pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115';
+  const NODE = 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce';
+
+  it('by the action it uses, whatever it is named', () => {
+    // A name on a setup step is free (see the header): the step stays a setup step, under the
+    // same key in every list, so that its `with:`, `env:`, and `if:` are held as before.
+    /** @type {[string, string][]} */
+    const setups = [
+      [PNPM, 'pnpm/action-setup'],
+      [NODE, 'actions/setup-node'],
+    ];
+    for (const [uses, action] of setups) {
+      expect(isSetupStep({ uses })).toBe(true);
+      expect(isSetupStep({ name: 'Set up the tools', uses })).toBe(true);
+      expect(stepKey({ name: 'Set up the tools', uses })).toBe(action);
+      expect(stepKey({ uses })).toBe(action);
+    }
+  });
+
+  it('never a step with a command, another action, or a name of the lock', () => {
+    // A command behind the action of a setup is a project step, under the name it hides behind,
+    // so the lists of the steps and of the forgiven lines see it.
+    const hidden = { name: 'Set up pnpm', uses: PNPM, run: 'pnpm lint || true' };
+    expect(isSetupStep(hidden)).toBe(false);
+    expect(stepKey(hidden)).toBe('Set up pnpm');
+    expect(isSetupStep({ uses: PNPM, run: 'true' })).toBe(false);
+    expect(isSetupStep({ name: 'actions/setup-node', run: 'true' })).toBe(false);
+    expect(isSetupStep({ name: 'pnpm/action-setup', uses: 'another/action-setup@v1' })).toBe(false);
+    expect(isSetupStep({ uses: 'actions/setup-node-of-another@v1' })).toBe(false);
+    expect(isSetupStep({ uses: 'actions/checkout@v7' })).toBe(false);
+    // The lock's two names stay the lock's: the count of the lock's steps refuses such a step.
+    expect(isSetupStep({ name: WAIT, uses: PNPM })).toBe(false);
+    expect(isLockStep({ name: WAIT, uses: PNPM })).toBe(true);
   });
 });
 
@@ -538,8 +596,8 @@ describe('what the workflow, a job, and a step may hold', () => {
         expect(
           Object.keys(step.with ?? {}).filter((name) => name !== 'cache'),
           key,
-        ).toEqual(stepKey(step) === 'actions/setup-node' ? ['node-version-file'] : []);
-        if (stepKey(step) === 'actions/setup-node') {
+        ).toEqual(actionOf(step) === 'actions/setup-node' ? ['node-version-file'] : []);
+        if (actionOf(step) === 'actions/setup-node') {
           expect(step.with?.['node-version-file'], key).toBe('.nvmrc');
         }
       } else if (step.with !== undefined) {
