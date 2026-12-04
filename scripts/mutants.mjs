@@ -273,6 +273,12 @@ async function main() {
     }
     return 0;
   }
+  if (process.platform === 'win32') {
+    // The tests of a mutant run in a process group of their own, which an interrupt or the time
+    // limit ends as a whole; Windows has no such group, so neither would end anything there.
+    console.error('pnpm mutants runs on Linux and macOS only: Windows cannot end its tests.');
+    return 2;
+  }
 
   const pathsOf = (mutant) => (flags.has('--packages') ? mutant.packages : mutant.tests);
   copy = disposableCopy();
