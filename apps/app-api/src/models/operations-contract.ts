@@ -1298,7 +1298,9 @@ export const GenerateViewOperation = Type.Object(
       'UnknownViewpoint. The layouts run one at a time, each in its turn. A view is not ' +
       `generated when its layout does not finish within ${String(LAYOUT_BUDGET_MS / 1000)} s ` +
       `(503 LayoutTimeout), takes more than ${String(LAYOUT_MEMORY_MB)} MiB of memory (503 ` +
-      'LayoutOutOfMemory), or has not begun ' +
+      'LayoutOutOfMemory), meets a graph in which so many objects follow one another along the ' +
+      'relationships, some thousands, that it runs out of its stack (503 LayoutTooDeep), or has ' +
+      'not begun ' +
       `${String(LAYOUT_WAIT_MS / 1000)} s after it was asked for, behind other layouts (503 ` +
       'LayoutBusy). The inverse deletes the view.',
   },

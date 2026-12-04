@@ -1,6 +1,8 @@
 // The layout of a generated view (layout.ts): ELK's layered algorithm with the places on the
 // grid, no two objects overlapping, whatever the objects and relationships.
 
+import type { ChildProcess } from 'node:child_process';
+
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -8,11 +10,14 @@ import {
   LAYOUT_BUDGET_MS,
   LAYOUT_GRID,
   LAYOUT_MEMORY_MB,
+  LAYOUT_START_MS,
   LAYOUT_WAIT_MS,
   LayoutBusy,
   LayoutOutOfMemory,
   LayoutTimeout,
+  LayoutTooDeep,
   layeredLayout,
+  layoutProcess,
   type LayoutLimits,
   type LayoutNode,
 } from '../src/models/layout.ts';
@@ -116,13 +121,36 @@ describe('the layout of a generated view', () => {
         limits,
       );
 
+    /** Whether a process has ended, now or within the time given. */
+    const ended = (child: ChildProcess | undefined, withinMs: number) =>
+      new Promise<boolean>((resolve) => {
+        if (child === undefined) {
+          resolve(false);
+          return;
+        }
+        if (child.exitCode !== null || child.signalCode !== null) {
+          resolve(true);
+          return;
+        }
+        const timer = setTimeout(() => {
+          resolve(false);
+        }, withinMs);
+        child.once('exit', () => {
+          clearTimeout(timer);
+          resolve(true);
+        });
+      });
+
     it('has the limits that the documents record', () => {
       // ADR-0014 and the description of generateView in the contract, which is built from them.
-      expect([LAYOUT_BUDGET_MS, LAYOUT_WAIT_MS, LAYOUT_MEMORY_MB]).toEqual([5_000, 10_000, 512]);
+      expect([LAYOUT_BUDGET_MS, LAYOUT_WAIT_MS, LAYOUT_MEMORY_MB, LAYOUT_START_MS]).toEqual([
+        5_000, 10_000, 512, 5_000,
+      ]);
     });
 
     it('stops a layout that takes longer, while the thread of the requests goes on', async () => {
       await small();
+      const running = layoutProcess();
       const { nodes, edges } = slowGraph();
       // The longest that this thread did not come round to a timer of 10 ms.
       let last = performance.now();
@@ -147,8 +175,13 @@ describe('the layout of a generated view', () => {
       expect(took).toBeLessThan(3000);
       // On this thread the layout would have held every timer for as long as it took.
       expect(longest).toBeLessThan(1000);
+      // The process that had the layout is stopped: left alone it would lay out to its end, on a
+      // second processor beside the next layout, and stay.
+      expect(await ended(running, 2000)).toBe(true);
+      expect(running?.signalCode).toBe('SIGKILL');
       // The next layout is made, by a new process.
       expect((await small()).size).toBe(2);
+      expect(layoutProcess()).not.toBe(running);
     });
 
     it('gives a layout that waited its own budget, from when it begins', async () => {
@@ -179,6 +212,86 @@ describe('the layout of a generated view', () => {
       expect((await third).size).toBe(2);
     });
 
+    it('makes the layouts that wait in the order they were asked for', async () => {
+      await small();
+      const made: string[] = [];
+      // The first has the turn at once; the three behind it wait, and are made one by one.
+      await Promise.all(
+        ['first', 'second', 'third', 'fourth'].map((name) =>
+          small().then(() => {
+            made.push(name);
+          }),
+        ),
+      );
+
+      expect(made).toEqual(['first', 'second', 'third', 'fourth']);
+    });
+
+    it('refuses the layout that has the turn as busy while its process still starts', async () => {
+      // Another memory limit than the process has: a process of its own, which takes longer to
+      // start than this layout may wait.
+      await expect(small({ memoryMb: 96, waitMs: 1 })).rejects.toBeInstanceOf(LayoutBusy);
+      // The process goes on starting, and makes the next layout.
+      const starting = layoutProcess();
+      expect((await small({ memoryMb: 96 })).size).toBe(2);
+      expect(layoutProcess()).toBe(starting);
+    });
+
+    // A process is made to hang by a signal that stops it, which Windows does not have.
+    it.skipIf(process.platform === 'win32')(
+      'stops a layout process that is not ready in time, and replaces it for a layout that waits',
+      async () => {
+        // A process of its own, by another memory limit, stopped before it has loaded ELK.
+        const layout = small({ memoryMb: 80, startMs: 1500 });
+        const hung = layoutProcess();
+        hung?.kill('SIGSTOP');
+
+        // Without a bound on the start, this layout waited its 10 s and was refused as busy, and
+        // so was every layout after it. With it, the process that replaces the first makes it.
+        expect((await layout).size).toBe(2);
+        expect(await ended(hung, 2000)).toBe(true);
+        expect(layoutProcess()).not.toBe(hung);
+
+        // The process that replaces one stopped for its budget hangs, with no layout waiting:
+        // it is stopped at the bound and not replaced, so nothing starts processes in a circle.
+        const { nodes, edges } = slowGraph();
+        await expect(
+          layeredLayout(nodes, edges, { budgetMs: 300, startMs: 1500 }),
+        ).rejects.toBeInstanceOf(LayoutTimeout);
+        const replacement = layoutProcess();
+        replacement?.kill('SIGSTOP');
+        expect(await ended(replacement, 4000)).toBe(true);
+        expect(layoutProcess()).toBeUndefined();
+        // The next layout starts a process.
+        expect((await small()).size).toBe(2);
+      },
+    );
+
+    it('refuses a graph that is too deep for the stack of its layout, and makes the next one', async () => {
+      // ELK follows the edges by recursion: a chain of 20,000 objects, each related to the next,
+      // is more than twice as deep as the stack of the layout process takes (between 7,000 and
+      // 8,000, measured). Before, this was a failure of ELK like any other: an error of the
+      // app-api, 500.
+      const count = 20_000;
+      const id = (index: number) => `n${String(index)}`;
+      const running = layoutProcess();
+
+      await expect(
+        layeredLayout(
+          Array.from({ length: count }, (_, index) => ({ id: id(index), width: 120, height: 55 })),
+          Array.from({ length: count - 1 }, (_, index) => ({
+            id: `e${String(index)}`,
+            source: id(index),
+            target: id(index + 1),
+          })),
+        ),
+      ).rejects.toBeInstanceOf(LayoutTooDeep);
+
+      // The engine that was stopped by its stack is not given the next graph.
+      expect(await ended(running, 2000)).toBe(true);
+      expect((await small()).size).toBe(2);
+    });
+
     it('refuses a layout that takes more memory than it may, and makes the next one', async () => {
       const { nodes, edges } = slowGraph();
       // With a quarter of what the slow graph takes, and the time to take it.
@@ -187,6 +300,17 @@ describe('the layout of a generated view', () => {
       ).rejects.toBeInstanceOf(LayoutOutOfMemory);
       // The process that serves the requests goes on, and the next layout is made.
       expect((await small({ memoryMb: 64 })).size).toBe(2);
+      expect((await small()).size).toBe(2);
+    });
+
+    it('counts a layout process that is killed during a layout as out of memory', async () => {
+      await small();
+      const { nodes, edges } = slowGraph();
+      const layout = layeredLayout(nodes, edges, { budgetMs: 50_000 });
+      // As a system that is out of memory kills the process that takes the most.
+      layoutProcess()?.kill('SIGKILL');
+
+      await expect(layout).rejects.toBeInstanceOf(LayoutOutOfMemory);
       expect((await small()).size).toBe(2);
     });
   });

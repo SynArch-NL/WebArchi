@@ -190,6 +190,7 @@ import {
   LayoutBusy,
   LayoutOutOfMemory,
   LayoutTimeout,
+  LayoutTooDeep,
   layeredLayout,
   type LayoutLimits,
 } from './layout.ts';
@@ -244,6 +245,8 @@ export type OperationErrorCode =
   | 'LayoutTimeout'
   /** generateView: the layout of the view took more memory than it may (issue #294). */
   | 'LayoutOutOfMemory'
+  /** generateView: the graph of the view is too deep for the stack of its layout (issue #294). */
+  | 'LayoutTooDeep'
   /** generateView: the layout of the view was not begun in time, behind other layouts. */
   | 'LayoutBusy'
   /** A value that a format does not take, such as a colour that is not #rrggbb. */
@@ -435,7 +438,7 @@ export interface ModelEditorOptions {
   readonly maxUnpackedBytes: number;
   /**
    * The limits of the layout of a generated view, where a test sets others than the constants of
-   * layout.ts: its time, its wait for its turn, and its memory.
+   * layout.ts: its time, its wait for its turn, its memory, and the start of its process.
    */
   readonly layoutLimits?: Partial<LayoutLimits>;
   /** The time of a change; the clock by default. */
@@ -4666,8 +4669,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
       // In a process of its own, in its turn, and within a budget of time and memory (layout.ts):
       // a layout that takes more is stopped, and the view is not generated. A layout that ran
-      // out its budget is refused with the size of the view and the advice to take fewer
-      // elements; one that never began, behind other layouts, with neither.
+      // out its budget or its stack is refused with the size of the view and the advice to take
+      // fewer elements; one that never began, behind other layouts, with neither.
       const places = await layeredLayout(
         nodes,
         connections.map(({ relationship, id }) => ({
@@ -4692,6 +4695,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             'LayoutOutOfMemory',
             `${size}, and its layout took more memory than the ` +
               `${String(error.memoryMb)} MiB it may; generate the view for fewer elements`,
+          );
+        }
+        if (error instanceof LayoutTooDeep) {
+          throw new OperationError(
+            'LayoutTooDeep',
+            `${size}, and too many of the objects follow one another along the ` +
+              'relationships for its layout; generate the view for fewer elements',
           );
         }
         if (error instanceof LayoutBusy) {

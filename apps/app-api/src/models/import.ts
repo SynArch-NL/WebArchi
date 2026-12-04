@@ -186,8 +186,9 @@ export interface ModelImporterOptions {
   /**
    * The most bytes that an uploaded archive may unpack to: its model and its images, or the
    * entries of a template and then the model file inside it, each archive on its own. The server
-   * passes its limit on the file itself (`WEBARCHI_IMPORT_MAX_BYTES`), so that a file costs no
-   * more unpacked than the largest plain file may (ADR-0010, issue #294).
+   * passes its limit on the file itself (`WEBARCHI_IMPORT_MAX_BYTES`), so that no more bytes of
+   * an archive are kept than the largest plain file has. The limit is on those bytes, not on the
+   * time of the unpacking (ADR-0010, issue #294).
    */
   readonly maxUnpackedBytes: number;
   readonly now?: () => Date;
