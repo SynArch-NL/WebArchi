@@ -4,8 +4,10 @@
 // Fastify's own serialiser of the request writes the address with its query, which may hold a
 // sign-in's code and state, a search's text, or the route to return to. The log holds the path
 // alone, as the web's nginx logs it (`apps/web/nginx.conf`, `log_format webarchi`), so the two
-// logs of a stack follow one rule. No header but the host is logged: no cookie, no token, and not
-// the page the request came from.
+// logs of a stack follow one rule. No header is logged but the host that the request names (its
+// `Host`, or `X-Forwarded-Host` from the trusted proxy): no cookie, no token, not the page the
+// request came from, and not `accept-version`, which Fastify's serialiser logs as `version` and no
+// route of the app-api reads.
 
 import type { LogLevel } from './config.ts';
 
@@ -18,7 +20,6 @@ export interface LogStream {
 interface LoggedRequest {
   readonly method?: string | undefined;
   readonly url?: string | undefined;
-  readonly headers?: Readonly<Record<string, string | string[] | undefined>> | undefined;
   readonly host?: string | undefined;
   readonly ip?: string | undefined;
   readonly socket?: { readonly remotePort?: number | undefined } | null | undefined;
@@ -35,15 +36,14 @@ export function pathOf(url: string): string {
 
 /**
  * A request in the log: the fields of Fastify's own serialiser, with the path where that one has
- * the address with its query.
+ * the address with its query, and without its `version`, which is the text of a header that the
+ * client chooses and the app-api has no use for (it has no versioned routes).
  */
 export function loggedRequest(request: LoggedRequest) {
-  const version = request.headers?.['accept-version'];
   const remotePort = request.socket?.remotePort;
   return {
     ...(request.method === undefined ? {} : { method: request.method }),
     ...(request.url === undefined ? {} : { url: pathOf(request.url) }),
-    ...(typeof version === 'string' ? { version } : {}),
     ...(request.host === undefined ? {} : { host: request.host }),
     ...(request.ip === undefined ? {} : { remoteAddress: request.ip }),
     ...(remotePort === undefined ? {} : { remotePort }),

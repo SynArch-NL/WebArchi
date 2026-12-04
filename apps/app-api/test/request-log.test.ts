@@ -3,7 +3,9 @@
 // lines are the ones a running stack writes: Fastify's own line of every request, the lines of the
 // routes, the error handler's, and the line that ends a request. The requests carry what a query
 // may hold: the code and the state of a sign-in through the provider (against the mock provider in
-// process), the text of a search of the users and of a model, and the route to return to.
+// process), the text of a search of the users and of a model, and the route to return to. Every
+// line written while a request runs is read, also one that carries no `reqId` because the
+// instance's logger wrote it.
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +16,7 @@ import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
-import { pathOf } from '../src/request-log.ts';
+import { loggedRequest, pathOf } from '../src/request-log.ts';
 import { SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
 
 const PASSWORD = 'a password of twelve or more';
@@ -45,6 +47,20 @@ let dir: string;
 let built: (OperationsApp & { access: NonNullable<OperationsApp['access']> }) | undefined;
 let token = '';
 const lines: LogLine[] = [];
+/** The requests whose first line is written and whose last line is not: none between requests. */
+const open = new Set<string>();
+
+/** Takes a line of the logger: keeps it, and keeps count of the requests that have not ended. */
+function take(raw: string): void {
+  const line = { ...(JSON.parse(raw) as LogLine), raw };
+  if (line.reqId !== undefined && line.msg === 'incoming request') {
+    open.add(line.reqId);
+  }
+  if (line.reqId !== undefined && line.msg === 'request completed') {
+    open.delete(line.reqId);
+  }
+  lines.push(line);
+}
 
 function appOf() {
   if (built === undefined) {
@@ -54,26 +70,35 @@ function appOf() {
 }
 
 /**
- * Sends a request and returns it with every line the log holds of it: Fastify's line of the
- * request, whatever the route and the error handler logged, and the line that ends it, which
- * Fastify writes once the response is out.
+ * Sends a request and returns its answer with every line that the log got from the moment it was
+ * sent until Fastify's line that ends it, which is written once the response is out: Fastify's
+ * line of the request, whatever the route and the error handler logged, and also a line without
+ * the request's `reqId`, as the instance's logger writes it. The requests go one after another,
+ * and every earlier one has ended before the next is sent, so the lines are of this request alone.
  */
-async function logged(
+async function loggedOf<T>(
   url: string,
-  headers: Record<string, string> = {},
-): Promise<{ response: LightMyRequestResponse; of: LogLine[]; incoming: LogLine }> {
+  send: () => Promise<T>,
+): Promise<{ response: T; of: LogLine[]; incoming: LogLine }> {
+  await vi.waitFor(() => {
+    expect([...open]).toEqual([]);
+  });
   const from = lines.length;
-  const response = await appOf().app.inject({ method: 'GET', url, headers });
-  const sent = () => lines.slice(from);
-  const incoming = sent().find((line) => line.msg === 'incoming request');
+  const response = await send();
+  await vi.waitFor(() => {
+    expect(lines.slice(from).map((line) => line.msg)).toContain('request completed');
+  });
+  const of = lines.slice(from);
+  const incoming = of.find((line) => line.msg === 'incoming request');
   if (incoming?.reqId === undefined) {
     throw new Error(`the log holds no line of the request ${url}`);
   }
-  const of = () => sent().filter((line) => line.reqId === incoming.reqId);
-  await vi.waitFor(() => {
-    expect(of().map((line) => line.msg)).toContain('request completed');
-  });
-  return { response, of: of(), incoming };
+  return { response, of, incoming };
+}
+
+/** A GET in process, as most of the tests send it, with the lines of the log it left. */
+function logged(url: string, headers: Record<string, string> = {}) {
+  return loggedOf(url, () => appOf().app.inject({ method: 'GET', url, headers }));
 }
 
 /** Expects that no line holds any of the texts, in the form it was sent or decoded. */
@@ -119,11 +144,7 @@ beforeAll(async () => {
   const app = await operationsApp([], {
     log: {
       level: 'info',
-      stream: {
-        write: (line) => {
-          lines.push({ ...(JSON.parse(line) as LogLine), raw: line });
-        },
-      },
+      stream: { write: take },
     },
     access: {
       oidc: {
@@ -143,6 +164,11 @@ beforeAll(async () => {
   // A route of the test only, which fails as a route does when HealthyData cannot be reached.
   app.app.get('/test/fails', { schema: { 'x-access': { public: true } } }, () => {
     throw new Error('the route failed');
+  });
+  // And one that logs through the instance's logger, whose lines carry no `reqId`.
+  app.app.get('/test/instance', { schema: { 'x-access': { public: true } } }, (request) => {
+    app.app.log.info({ query: request.query }, 'a line of the instance');
+    return { done: true };
   });
   await bootstrapAccess({
     store: app.access.store,
@@ -201,7 +227,8 @@ describe("the app-api's log of a request", { timeout: 60_000 }, () => {
       authorization: `Bearer ${token}`,
     });
     expect(users.response.statusCode).toBe(200);
-    // Fastify's fields of a request, with the path where it has the address with its query.
+    // Fastify's fields of a request, with the path where it has the address with its query; a
+    // request in process has no port.
     expect(users.incoming.req).toEqual({
       method: 'GET',
       url: '/api/users',
@@ -322,5 +349,89 @@ describe("the app-api's log of a request", { timeout: 60_000 }, () => {
     expect(unknown.of.map((line) => line.msg)).toEqual(['incoming request', 'request completed']);
     expect(unknown.incoming.req?.url).toBe('/api/no-such-route');
     expectNoneHolds(unknown.of, ['Text-of-the-unknown', token]);
+  });
+
+  it('holds of a request over a connection five fields, and no header but the host', async () => {
+    const address = await appOf().app.listen({ host: '127.0.0.1', port: 0 });
+    const sent = await loggedOf('/api/health', () =>
+      fetch(`${address}/api/health?probe=Text-of-the-probe`, {
+        headers: {
+          // Fastify's own serialiser logs this header as `version`; no route reads it.
+          'accept-version': 'Text-of-the-version',
+          // Not taken for the host: the app trusts no proxy here.
+          'x-forwarded-host': 'text-of-the-forwarded-host.example.org',
+          'x-forwarded-for': '203.0.113.10',
+          authorization: `Bearer ${token}`,
+          cookie: 'webarchi_session_test=Text-of-the-cookie',
+          referer: `${WEB}/?from=Text-of-the-referer`,
+          'user-agent': 'Text-of-the-user-agent',
+        },
+      }),
+    );
+    expect(sent.response.status).toBe(200);
+    await sent.response.arrayBuffer();
+    expect(sent.incoming.req).toEqual({
+      method: 'GET',
+      url: '/api/health',
+      host: new URL(address).host,
+      remoteAddress: '127.0.0.1',
+      remotePort: expect.any(Number) as number,
+    });
+    expect(sent.incoming.req?.remotePort).toBeGreaterThan(0);
+    expect(sent.of.map((line) => line.msg)).toEqual(['incoming request', 'request completed']);
+    expectNoneHolds(sent.of, [
+      'Text-of-the-probe',
+      'Text-of-the-version',
+      'text-of-the-forwarded-host',
+      '203.0.113.10',
+      'Text-of-the-cookie',
+      'Text-of-the-referer',
+      'Text-of-the-user-agent',
+      token,
+    ]);
+  });
+
+  it('reads a line that the instance wrote during a request, which has no `reqId`', async () => {
+    // The net of the tests above: a line outside the request's own logger is read as well, so a
+    // route that logged a query that way would not pass them.
+    const sent = await logged('/test/instance?secret=Text-of-the-instance');
+    expect(sent.response.statusCode).toBe(200);
+    expect(sent.of.map((line) => line.msg)).toEqual([
+      'incoming request',
+      'a line of the instance',
+      'request completed',
+    ]);
+    expect(sent.of[1]?.reqId).toBeUndefined();
+    expect(sent.of[1]?.raw).toContain('Text-of-the-instance');
+    expect(() => {
+      expectNoneHolds(sent.of, ['Text-of-the-instance']);
+    }).toThrow();
+  });
+});
+
+describe('the serialiser of a request', () => {
+  it('writes the fields it has, and nothing of the headers', () => {
+    // As Fastify's request has them, with the headers, of which the serialiser reads none.
+    const request = {
+      method: 'GET',
+      url: '/api/users?query=Text-of-the-search#fragment',
+      host: 'web.test',
+      ip: '203.0.113.10',
+      socket: { remotePort: 40_000 },
+      headers: { 'accept-version': 'Text-of-the-version', cookie: 'a=b' },
+    };
+    expect(loggedRequest(request)).toEqual({
+      method: 'GET',
+      url: '/api/users',
+      host: 'web.test',
+      remoteAddress: '203.0.113.10',
+      remotePort: 40_000,
+    });
+    // Node's own request in a line of Fastify's has no host or address of the client.
+    expect(loggedRequest({ method: 'GET', url: '/a?b', socket: null })).toEqual({
+      method: 'GET',
+      url: '/a',
+    });
+    expect(loggedRequest({})).toEqual({});
   });
 });
