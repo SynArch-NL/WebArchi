@@ -817,7 +817,8 @@ describe('the own engine, read-only with the selection tool (#300)', () => {
     press(diagram.svg, 200, 150);
     press(diagram.svg, 560, 60, { ctrlKey: true });
     expect(diagram.selection()).toEqual({ ids: ['a', 'r2'], primary: 'r2' });
-    // A drag on the background draws a marquee, as for an editor: it does not move the view.
+    // A drag on the background draws a marquee, as for an editor. That it does not move the view
+    // is the next test's, with the mouse events that the view's moving listens to.
     fire(diagram.svg, 'pointerdown', 480, 280);
     fire(diagram.svg, 'pointermove', 650, 400);
     const feedback = diagram.svg.firstElementChild?.children[2];
@@ -903,6 +904,56 @@ describe('the own engine, read-only with the selection tool (#300)', () => {
     await afterZoom();
     expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
     expect(backgrounds).toEqual([undefined]);
+  });
+
+  /**
+   * A drag with a button of the mouse, as the library that moves the view hears it: mouse events,
+   * the press on the diagram and the rest on the window. The pointer events of the same drag go
+   * first, as in a browser, so that the engine's own gestures see it too.
+   */
+  const mouseDrag = (
+    svg: Element,
+    button: number,
+    from: [number, number],
+    to: [number, number],
+  ) => {
+    const init = (x: number, y: number) => ({
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      button,
+      clientX: x,
+      clientY: y,
+    });
+    const feedback = svg.firstElementChild?.children[2];
+    svg.dispatchEvent(new PointerEvent('pointerdown', { ...init(...from), pointerId: 1 }));
+    svg.dispatchEvent(new MouseEvent('mousedown', init(...from)));
+    svg.dispatchEvent(new PointerEvent('pointermove', { ...init(...to), pointerId: 1 }));
+    window.dispatchEvent(new MouseEvent('mousemove', init(...to)));
+    const marquee = feedback?.querySelector('[data-marquee]') !== null;
+    svg.dispatchEvent(new PointerEvent('pointerup', { ...init(...to), pointerId: 1 }));
+    window.dispatchEvent(new MouseEvent('mouseup', init(...to)));
+    return { marquee };
+  };
+
+  it('moves its view by the middle button and with the space bar held, not by a plain drag', () => {
+    const { diagram, host, changes } = mountWith(true);
+    withoutSvgPoints(diagram);
+    Object.defineProperty(diagram.svg, 'clientLeft', { value: 0 });
+    Object.defineProperty(diagram.svg, 'clientTop', { value: 0 });
+    // The middle button moves the view by the drag, and draws no marquee.
+    expect(mouseDrag(diagram.svg, 1, [700, 500], [650, 460])).toEqual({ marquee: false });
+    expect(diagram.viewport()).toEqual({ x: -50, y: -40, k: 1 });
+    // A plain drag on the background is the marquee's, as for an editor: the view stays.
+    expect(mouseDrag(diagram.svg, 0, [700, 500], [650, 460])).toEqual({ marquee: true });
+    expect(diagram.viewport()).toEqual({ x: -50, y: -40, k: 1 });
+    // With the space bar held the same drag moves the view, and draws no marquee.
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    expect(mouseDrag(diagram.svg, 0, [700, 500], [650, 460])).toEqual({ marquee: false });
+    expect(diagram.viewport()).toEqual({ x: -100, y: -80, k: 1 });
+    host.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }));
+    expect(diagram.selection().ids).toEqual([]);
+    expect(changes).toEqual([]);
   });
 
   it('turns read-only while a drag is under way, which ends without its result', () => {

@@ -818,7 +818,9 @@ function ViewEditor({
    * connection takes its format when the painter is empty, and paints it on the component
    * otherwise, as one "Format Painter" with the formats that core's `paintedFormats` gives; a
    * junction and an image object take part in neither. A double click on the background clears
-   * the painter. The clicks do not reach the engine, so they select nothing.
+   * the painter. The clicks do not reach the engine, so they select nothing. A user who may not
+   * edit paints nothing: with the painter in hand when the role becomes reader, the clicks are
+   * the engine's, which selects (#300), and the painter is in hand again once the user may edit.
    */
   const paintAt = useRef<(client: Point) => void>(() => undefined);
   paintAt.current = (client) => {
@@ -851,7 +853,7 @@ function ViewEditor({
   };
   useEffect(() => {
     const element = host.current;
-    if (element === null || tool.kind !== 'formatPainter') {
+    if (element === null || tool.kind !== 'formatPainter' || !workbench.canEdit) {
       return undefined;
     }
     let pressed = false;
@@ -889,12 +891,12 @@ function ViewEditor({
       element.removeEventListener('pointerup', up, true);
       element.removeEventListener('dblclick', twice, true);
     };
-  }, [tool]);
+  }, [tool, workbench.canEdit]);
   // The cursor of the Format Painter, in the colour of what it holds (FormatPainterInfo).
   const painter = usePainterSource();
   const [painterCursorStyle, setPainterCursorStyle] = useState<string | undefined>(undefined);
   useEffect(() => {
-    if (tool.kind !== 'formatPainter') {
+    if (tool.kind !== 'formatPainter' || !workbench.canEdit) {
       setPainterCursorStyle(undefined);
       return undefined;
     }
@@ -907,7 +909,7 @@ function ViewEditor({
     return () => {
       live = false;
     };
-  }, [tool, painter]);
+  }, [tool, painter, workbench.canEdit]);
   useEffect(() => {
     diagram.current?.setGrid(grid);
     storeGrid(grid);

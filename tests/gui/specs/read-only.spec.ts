@@ -81,17 +81,28 @@ test('shows a reader the model without the palette and the edits, and sends them
     await expect(
       theirs.getByRole('heading', { level: 2, name: 'Client (Business Actor)' }),
     ).toBeVisible();
-    const handles = viewCanvas(theirs, LAYERED).locator(':scope > g > g:nth-child(4) > rect');
-    await expect(handles).toHaveCount(9);
+    // The selection's marks: its border and the eight handles.
+    const marks = viewCanvas(theirs, LAYERED).locator(':scope > g > g:nth-child(4) > rect');
+    await expect(marks).toHaveCount(9);
     await expect(client).toHaveAttribute('transform', place ?? '');
-    // The handle at its bottom right corner resizes nothing.
-    await drag(
-      theirs,
-      { x: box.x + box.width, y: box.y + box.height },
-      { x: box.x + box.width + 36, y: box.y + box.height + 24 },
-    );
+    // The handle at its bottom right corner resizes nothing. The handle is measured as an
+    // editor's flows measure theirs; the south-east one is the fifth. Its middle is the object's
+    // corner, where the object ends, so the press is one pixel inside both: on the handle, which
+    // a read-only engine does not take, and on the object, which stays selected.
+    const handles = viewCanvas(theirs, LAYERED).locator('[data-handle="primary"]');
+    await expect(handles).toHaveCount(8);
+    const handle = await boxOf(handles.nth(4));
+    expect(handle.width).toBeGreaterThan(4);
+    expect(handle.height).toBeGreaterThan(4);
+    const grip = { x: handle.x + handle.width / 2 - 1, y: handle.y + handle.height / 2 - 1 };
+    await drag(theirs, grip, { x: grip.x + 36, y: grip.y + 24 });
     await expect(client).toHaveAttribute('transform', place ?? '');
     expect(await boxOf(client)).toEqual(box);
+    await expect(marks).toHaveCount(9);
+    expect(await boxOf(handles.nth(4))).toEqual(handle);
+    await expect(
+      theirs.getByRole('heading', { level: 2, name: 'Client (Business Actor)' }),
+    ).toBeVisible();
     await expect(theirs.getByText(READ_ONLY)).toHaveCount(0);
     // The selection tool stays. At 10% the view is small in the middle of the area, so its corner
     // is background: a double click there does not zoom, and a click selects the view.
@@ -117,7 +128,7 @@ test('shows a reader the model without the palette and the edits, and sends them
     await expect(
       theirs.getByRole('heading', { level: 2, name: '(Multiple Selection)' }),
     ).toBeVisible();
-    await expect.poll(() => handles.count()).toBeGreaterThan(18);
+    await expect.poll(() => marks.count()).toBeGreaterThan(18);
     await expect(viewRoot(theirs, LAYERED)).toHaveAttribute('transform', shown ?? '');
     await expect(client).toHaveAttribute('transform', place ?? '');
 

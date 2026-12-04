@@ -609,6 +609,17 @@ describe('the touch gestures after the review of #181', () => {
       { id: 'r', kind: 'object' },
       { id: 's', kind: 'object' },
     ]);
+    fire(reader.diagram, 'pointerup', 560, 60, 'touch', 1);
+    fire(reader.diagram, 'pointerup', 700, 500, 'touch', 2);
+    mounted?.destroy();
+    // Read-only without `onSelect`, the selection tool stays (#300): the first finger selected by
+    // it, and the pinch puts the selection back as for an editor.
+    const withTool = mount({ pinch: true }, { readOnly: true });
+    withTool.diagram.select(['s']);
+    fire(withTool.diagram, 'pointerdown', 560, 60, 'touch', 1);
+    expect(withTool.diagram.selection().ids).toEqual(['r']);
+    fire(withTool.diagram, 'pointerdown', 700, 500, 'touch', 2);
+    expect(withTool.diagram.selection().ids).toEqual(['s']);
   });
 
   it('takes a new gesture of a pointer after its long press and a pinch', () => {

@@ -3,7 +3,8 @@
 // The workbench of a reader (ADR-0016, the slice `model-access`): no palette, no edits in the
 // menus, the fields of the Properties panel disabled, and the edit keys refused with a message;
 // a view whose engine is read-only (#300): no drag moves, resizes, or adds anything on the screen,
-// the selection tool stays, and the engine follows a role that changes while the view is open;
+// the selection tool stays, the engine follows a role that changes while the view is open, and
+// the Format Painter in hand at such a change takes no press of a reader;
 // Save As Template... for an owner only; and the way back to the library when the model can no
 // longer be read.
 
@@ -351,6 +352,54 @@ describe("a reader's workbench", () => {
     drag({ x: before.x + 20, y: before.y + 20 }, 36, 12);
     expect(placeOf('Client')).toEqual(before);
     expect(sent).toHaveLength(1);
+  }, 30_000);
+
+  it('selects with a press when the role becomes reader with the Format Painter in hand', async () => {
+    FakeEventSource.opened.length = 0;
+    vi.stubGlobal('EventSource', FakeEventSource);
+    withRole('editor');
+    const sent = refusedOperations();
+    await openLayeredView();
+    fireEvent.click(await screen.findByRole('button', { name: 'Format Painter (empty)' }));
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    await waitFor(() => {
+      expect(host?.style.cursor).not.toBe('');
+    });
+
+    // An owner makes the editor a reader. The painter takes an editor's presses before the engine
+    // does, and a reader has no palette to put it down: the presses are the engine's now.
+    withRole('reader');
+    FakeEventSource.opened.at(-1)?.emit('access', {});
+    await waitFor(() => {
+      expect(screen.queryByRole('complementary', { name: 'Palette' })).toBeNull();
+    });
+    expect(host?.style.cursor).toBe('');
+    const client = placeOf('Client');
+    pointer('pointerdown', client.x + 20, client.y + 20);
+    pointer('pointerup', client.x + 20, client.y + 20);
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    expect(layer(3).length).toBeGreaterThan(0);
+
+    // An editor again: the painter is in hand as it was, empty, and takes the press, which
+    // selects nothing more.
+    withRole('editor');
+    FakeEventSource.opened.at(-1)?.emit('access', {});
+    const painter = await screen.findByRole('button', { name: 'Format Painter (empty)' });
+    expect(painter.getAttribute('aria-pressed')).toBe('true');
+    const insurer = placeOf('Insurer');
+    pointer('pointerdown', insurer.x + 20, insurer.y + 20);
+    pointer('pointerup', insurer.x + 20, insurer.y + 20);
+    expect(
+      (await screen.findByRole('button', { name: 'Format Painter (primed)' })).getAttribute(
+        'aria-pressed',
+      ),
+    ).toBe('true');
+    expect(heading()).toBe('Client (Business Actor)');
+    // Put down and emptied, for the tests after this one.
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Format Painter (primed)' }));
+    expect(sent).toEqual([]);
   }, 30_000);
 
   it('offers Save As Template... to an owner and not to an editor, who edits', async () => {

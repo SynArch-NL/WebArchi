@@ -753,7 +753,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let touchSpent = false;
   /**
    * What the first finger of a touch found: the selection before its press, and whether its press
-   * reported a target in read-only mode, so that a pinch can undo what that press selected.
+   * reported a target for a viewer, so that a pinch can undo what that press selected.
    */
   let firstTouch: { readonly before: Selection; reported: boolean } | undefined;
   /** The press of a finger or pen, for its tap. */
@@ -1308,7 +1308,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     );
   };
 
-  /** Where a press on the background began, read-only, until it ends. */
+  /** Where a press on the background began, for a viewer, until it ends. */
   let backgroundPress: { x: number; y: number } | undefined;
 
   /** A point of the window from the top left of a rectangle on the screen. */
