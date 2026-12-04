@@ -89,7 +89,7 @@ Small helper libraries for an own engine:
 | Server state | TanStack Query | Caching and invalidation of read models. |
 | Editor state and undo | An own command stack (adopting the GEF `Command` pattern) on an immutable model; Immer `produceWithPatches` provides inverse patches. | Undo/redo without a database rollback. The app-api operations remain authoritative. |
 | i18n | Lingui or i18next | Archi's `messages.properties` can be converted. |
-| Markdown in documentation | `markdown-it` with DOMPurify | Archi supports Markdown in documentation fields. |
+| Markdown in documentation | `markdown-it` with DOMPurify | Archi supports Markdown in documentation fields. The rendered text holds a closed list of tags and attributes and loads no image ([ADR-0022](adr/0022-rendered-documentation.md)). |
 | Styling | CSS Modules with CSS custom properties | Themes and a dark theme, like the Archi themes, without a heavy CSS framework. |
 
 A generic form layer such as JSON Forms adds little here. Properties panels follow directly from the metamodel metadata per concept type.
