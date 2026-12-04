@@ -6,8 +6,13 @@
 // (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/model/ModelChecker.java
 // and messages.properties). In Archi references are objects, which can be "orphaned" from the
 // model; here they are IDs, and an ID that no object of the model has counts as orphaned.
+//
+// Deviation from Archi (ADR-0007, issue #326): Archi's checkHasIdentifier asks only that an ID is
+// set. Here an ID is also refused (InvalidIdentifier) when a file, an IRI, or an address cannot
+// hold it (archiIdProblem in ids.ts); Archi makes no such ID itself.
 
 import { DEFAULT_NAMES } from './generated/metamodel.ts';
+import { ARCHI_ID_PROBLEM_TEXT, archiIdProblem, shownArchiId } from './ids.ts';
 import type {
   AnyDiagramModel,
   ArchimateModel,
@@ -142,14 +147,22 @@ class ModelChecker {
     }
     if (object.id === '') {
       this.#add('MissingIdentifier', `No identifier set on '${label(object)}'`);
-    } else if (/\s/.test(object.id)) {
-      // References are written as IDs separated by white space, so such an ID breaks them.
-      this.#add(
-        'InvalidIdentifier',
-        `Identifier '${object.id}' of '${label(object)}' contains white space`,
-        object.id,
-      );
+      return;
     }
+    const problem = archiIdProblem(object.id);
+    // The model is not named by its own ID: its address and its IRI hold the ID of its storage
+    // (ADR-0007), so what only an address cannot hold is no problem of the model's ID.
+    if (
+      problem === undefined ||
+      (object.eClass === 'ArchimateModel' && (problem === 'DotSegment' || problem === 'TooLong'))
+    ) {
+      return;
+    }
+    this.#add(
+      'InvalidIdentifier',
+      `Identifier '${shownArchiId(object.id)}' of '${label(object)}' ${ARCHI_ID_PROBLEM_TEXT[problem]}`,
+      object.id,
+    );
   }
 
   #checkRelationship(relationship: ModelObject, id: string) {
@@ -342,8 +355,9 @@ class ModelChecker {
 
 /**
  * The integrity problems of a model, as Archi's ModelChecker finds them, plus identifiers that
- * more than one object uses or that contain white space. Archi refuses to save a model with any
- * of them.
+ * more than one object uses or that a file, an IRI, or an address cannot hold (white space, half
+ * of a surrogate pair, `.` and `..`, more than 200 characters). Archi refuses to save a model with
+ * any of the problems that it finds itself.
  */
 export function checkModel(model: ArchimateModel): readonly ModelCheckIssue[] {
   return new ModelChecker(model).check();

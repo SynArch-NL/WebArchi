@@ -6,9 +6,14 @@ import { createModel, createObject } from '@webarchi/core';
 import { describe, expect, it } from 'vitest';
 
 import {
+  ModelRdfError,
   archiIdOwnerOf,
+  decodeIriSegment,
+  encodeIriSegment,
   imageIri,
   isIriOfKind,
+  isModelId,
+  modelIdOf,
   isPropertyOf,
   metadataIri,
   modelIri,
@@ -105,5 +110,85 @@ describe('the IRIs of owned objects and images', () => {
     expect(modelOfImage(imageIri(M, 'images/a b.png'))).toBe(M);
     expect(modelOfImage(imageIri(M, 'image/x.png'))).toBe(M);
     expect(modelOfImage(resourceIri(M, 'concept', 'a'))).toBeUndefined();
+  });
+});
+
+describe('an ID that needs escaping (issue #326)', () => {
+  const IDS = ['a/b', '%2E', '%2F..%2F', '...', '.a', 'é😀', '<&">', '#?=+ :@', "!'()*", '~_-.'];
+
+  it('is one segment of the IRI, and read back from it as it was', () => {
+    for (const id of IDS) {
+      const iri = resourceIri(M, 'concept', id);
+      expect(iri.slice(`${M}/concept/`.length), id).toMatch(/^(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+$/);
+      expect(refOf(M, iri), id).toEqual({ kind: 'concept', id });
+    }
+    expect(new Set(IDS.map((id) => resourceIri(M, 'concept', id))).size).toBe(IDS.length);
+  });
+
+  it('keeps an ID that looks like a path within its model and its kind', () => {
+    for (const id of ['../../m2/concept/x', '/x', 'x/property/0', '..%2F..']) {
+      const iri = resourceIri(M, 'concept', id);
+      expect(iri.startsWith(`${M}/concept/`)).toBe(true);
+      expect(iri.slice(`${M}/concept/`.length)).not.toContain('/');
+      expect(archiIdOwnerOf(M, iri)).toBe(iri);
+    }
+  });
+});
+
+describe('an ID with an unpaired surrogate (issue #326)', () => {
+  // encodeURIComponent throws URIError on these; the IRI of a request that names one is still
+  // built, so that the request finds nothing instead of failing.
+  const IDS = ['a\ud800', '\udc00', 'a\ud800b\udfffc', '\ud83d\ud83d\ude00'];
+
+  it('gets an IRI of its own, which is that of no ID of characters', () => {
+    for (const id of IDS) {
+      const segment = encodeIriSegment(id);
+      expect(segment, JSON.stringify(id)).toMatch(/^(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+$/);
+      // Not the segment of the replacement character, which an object may have as its ID.
+      expect(segment).not.toBe(encodeIriSegment(id.replace(/\p{Cs}/gu, '\ufffd')));
+      expect(() => decodeIriSegment(segment)).toThrow(URIError);
+      expect(refOf(M, resourceIri(M, 'concept', id))).toBeUndefined();
+      expect(imageIri(M, id)).toBe(`${M}/image/${segment}`);
+    }
+    expect(encodeIriSegment('a\ud800')).toBe('a%ED%A0%80');
+    expect(encodeIriSegment('\ud83d\ud83d\ude00')).toBe('%ED%A0%BD%F0%9F%98%80');
+    expect(new Set(IDS.map(encodeIriSegment)).size).toBe(IDS.length);
+  });
+});
+
+describe('an ID that an object cannot have (issue #326)', () => {
+  it.each([['.'], ['..'], ['a'.repeat(201)], ['a\ud800'], ['a b']])(
+    'is refused by the mapping of a whole model with a reason code: %j',
+    (id) => {
+      const empty = createModel('M', { newId: () => 'm' });
+      const model = {
+        ...empty,
+        folders: [createObject('Folder', { id, name: 'F', type: 'business' })],
+      };
+      let thrown: unknown;
+      try {
+        modelToTriples(model, { baseIri: BASE, modelId: 'm1' });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(ModelRdfError);
+      expect(thrown).toMatchObject({ code: 'InvalidValue', subject: id });
+    },
+  );
+});
+
+describe('a model ID (issue #326)', () => {
+  it('is not a step in a path, and no longer than the contracts take', () => {
+    for (const id of ['.', '..', 'a'.repeat(201), '', 'a/b', 'a b', 'é']) {
+      expect(isModelId(id), id).toBe(false);
+      expect(modelIdOf(BASE, `${BASE}model/${id}`), id).toBeUndefined();
+      expect(() => modelIri(BASE, id)).toThrow(
+        expect.objectContaining({ code: 'InvalidModelIri' }) as Error,
+      );
+    }
+    for (const id of ['m1', '...', '.a', 'a.b', '~', 'a'.repeat(200), 'demo-archisurance']) {
+      expect(isModelId(id), id).toBe(true);
+      expect(modelIdOf(BASE, modelIri(BASE, id))).toBe(id);
+    }
   });
 });

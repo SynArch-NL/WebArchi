@@ -4,10 +4,13 @@
 // stored, and `targetConnections` stored as `mdl:targetPosition` on each connection.
 
 import {
+  ARCHI_ID_PROBLEM_TEXT,
   MAX_IMAGE_BYTES,
   RDF_CLASSES,
   RDF_TERMS,
+  archiIdProblem,
   isSubtypeOf,
+  shownArchiId,
   visitModel,
   type ArchimateModel,
   type ModelFeature,
@@ -142,9 +145,16 @@ interface Writer {
 
 /**
  * The IRI of every object with an Archi ID in the trees of the given objects. Throws
- * `DuplicateIri` when two objects share an ID or an IRI.
+ * `DuplicateIri` when two objects share an ID or an IRI and, when the objects are a whole model to
+ * store (`checkIds`), `InvalidValue` for an ID that an object cannot have (`archiIdProblem` of
+ * core; issue #326). The objects of a stored model are not asked that again: an edit writes an
+ * object under the ID that it has.
  */
-function collectIris(root: string, objects: readonly ModelObject[]): Map<string, string> {
+function collectIris(
+  root: string,
+  objects: readonly ModelObject[],
+  checkIds = false,
+): Map<string, string> {
   const iris = new Map<string, string>();
   const seen = new Set<string>();
   for (const top of objects) {
@@ -156,6 +166,14 @@ function collectIris(root: string, objects: readonly ModelObject[]): Map<string,
       const { iriKind } = classMapping(object.eClass);
       if (iriKind === undefined) {
         throw new Error(`${object.eClass} has an Archi ID but no IRI kind`);
+      }
+      const problem = checkIds && iriKind !== 'model' ? archiIdProblem(id) : undefined;
+      if (problem !== undefined) {
+        throw new ModelRdfError(
+          'InvalidValue',
+          `The ID '${shownArchiId(id)}' ${ARCHI_ID_PROBLEM_TEXT[problem]}`,
+          id,
+        );
       }
       const objectIri = iriKind === 'model' ? root : resourceIri(root, iriKind, id);
       if (iris.has(id) || seen.has(objectIri)) {
@@ -308,8 +326,9 @@ function createWriter(
 /**
  * The triples of a model and its images, in a fixed order: each object before what it contains,
  * features in the order of Archi's files. Throws {@link ModelRdfError} when the model cannot be
- * stored: a duplicate Archi ID, a reference to an object that the model lacks, a value outside
- * its value list or datatype, or an image above {@link MAX_IMAGE_BYTES}.
+ * stored: a duplicate Archi ID, an ID that no object can have, a reference to an object that the
+ * model lacks, a value outside its value list or datatype, or an image above
+ * {@link MAX_IMAGE_BYTES}.
  */
 export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOptions): RdfTriple[] {
   const root = modelIriOf(options.baseIri, options.modelId);
@@ -318,7 +337,7 @@ export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOpt
     triples.push({ subject, predicate, object });
   };
   // The IRI of every object with an Archi ID, so that references can be written in one pass.
-  const iris = collectIris(root, [model]);
+  const iris = collectIris(root, [model], true);
   createWriter(root, iris, targetPositions([model]), undefined, add).write(model, root, undefined);
 
   // Images by path, so that the triples do not depend on the order of the archive.

@@ -40,3 +40,77 @@ export function randomUuid(): string {
 export function createArchiId(uuid: () => string = randomUuid): string {
   return ARCHI_ID_PREFIX + uuid().replaceAll('-', '');
 }
+
+// The IDs that a model may hold. These rules are WebArchi's own (ADR-0007, issue #326): Archi
+// reads any text as an ID (EMF's ID attribute; ModelChecker.checkHasIdentifier asks only that it
+// is set) and makes none of the IDs refused here itself.
+
+/** The most characters (code points) of an Archi ID, as the contracts of the app-api take. */
+export const MAX_ARCHI_ID_LENGTH = 200;
+
+/**
+ * Why an ID cannot be the ID of an object:
+ * - `WhiteSpace`: a file writes references as IDs separated by white space, so it breaks them;
+ * - `UnpairedSurrogate`: half of a character, which no file, IRI, or address can hold;
+ * - `DotSegment`: `.` or `..`, which every address reads as a step in its path, also when it is
+ *   percent-encoded, so that no address can name the object;
+ * - `TooLong`: more than {@link MAX_ARCHI_ID_LENGTH} characters, which no contract takes.
+ */
+export type ArchiIdProblem = 'WhiteSpace' | 'UnpairedSurrogate' | 'DotSegment' | 'TooLong';
+
+/** With the Unicode flag a surrogate pair is one character, so this finds unpaired ones only. */
+const UNPAIRED_SURROGATE = /\p{Cs}/u;
+
+/** Whether a text holds half of a surrogate pair without its other half. */
+export function hasUnpairedSurrogate(text: string): boolean {
+  return UNPAIRED_SURROGATE.test(text);
+}
+
+/** The characters (code points) of a text. */
+function characters(text: string): string[] {
+  return Array.from(text);
+}
+
+/** Whether a text is longer than a number of characters, counted as code points. */
+function isLongerThan(text: string, limit: number): boolean {
+  if (text.length <= limit) {
+    return false;
+  }
+  // A character takes at most two code units, so only a text up to twice the limit is counted.
+  return text.length > limit * 2 || characters(text).length > limit;
+}
+
+/**
+ * Why a text cannot be the ID of an object of a model, or `undefined` when it can. An empty ID is
+ * no ID at all, which is not this function's question.
+ */
+export function archiIdProblem(id: string): ArchiIdProblem | undefined {
+  if (/\s/.test(id)) {
+    return 'WhiteSpace';
+  }
+  if (hasUnpairedSurrogate(id)) {
+    return 'UnpairedSurrogate';
+  }
+  if (id === '.' || id === '..') {
+    return 'DotSegment';
+  }
+  return isLongerThan(id, MAX_ARCHI_ID_LENGTH) ? 'TooLong' : undefined;
+}
+
+/** A sentence part for each problem, to follow the ID: "Identifier 'a b' contains white space". */
+export const ARCHI_ID_PROBLEM_TEXT: Readonly<Record<ArchiIdProblem, string>> = {
+  WhiteSpace: 'contains white space',
+  UnpairedSurrogate: 'holds half of a surrogate pair, which is no character',
+  DotSegment: 'is a step in a path, which no address can name',
+  TooLong: `is longer than ${String(MAX_ARCHI_ID_LENGTH)} characters`,
+};
+
+/** The most characters of an ID that a message shows. */
+const SHOWN_ID_LENGTH = 60;
+
+/** An ID as a message shows it: a long one cut off, since a person reads the message. */
+export function shownArchiId(id: string): string {
+  // Twice the characters in code units, and one more, tells whether there are more characters.
+  const start = characters(id.slice(0, 2 * SHOWN_ID_LENGTH + 2));
+  return start.length > SHOWN_ID_LENGTH ? `${start.slice(0, SHOWN_ID_LENGTH).join('')}…` : id;
+}

@@ -15,11 +15,18 @@
 // and when that is the error of the strict wildcard, which Archi tolerates, nothing after it is
 // validated. libxml2 reports every error, and only the wildcard's are tolerated, so a file with
 // such an element and a later error is refused here where Archi accepts it.
+//
+// Whatever libxml2 raises is a verdict on the file, never a failure of the caller (issue #326):
+// it raises its base error class, without details, for a document that it cannot validate at all,
+// such as one whose DOCTYPE declares an entity that the text uses. Archi refuses every DOCTYPE
+// before it validates (JDOMUtils, `disallow-doctype-decl`); here the reader does, after the
+// validation (xml/read.ts), so a DOCTYPE that libxml2 can validate past is refused there.
 
 import {
   ParseOption,
   XmlBufferInputProvider,
   XmlDocument,
+  XmlError,
   XmlLibError,
   XsdValidator,
   xmlRegisterInputProvider,
@@ -98,6 +105,17 @@ function issuesOf(details: readonly ErrorDetail[]): ExchangeValidationIssue[] {
     });
 }
 
+/**
+ * The verdict when libxml2 raises its base error class: it could not process the document at all
+ * and names no line, as for a DOCTYPE with an entity that the text uses.
+ */
+function unprocessable(error: XmlError): ExchangeValidation {
+  return {
+    valid: false,
+    issues: [{ message: `The file cannot be validated: ${error.message.trim()}` }],
+  };
+}
+
 /** Whether the text of an exchange file is valid against the XSDs of the format. */
 export function validateExchangeXml(text: string): ExchangeValidation {
   const schema = compiledSchema();
@@ -116,6 +134,9 @@ export function validateExchangeXml(text: string): ExchangeValidation {
         issues: issues.length > 0 ? issues : [{ message: error.message.trim() }],
       };
     }
+    if (error instanceof XmlError) {
+      return unprocessable(error);
+    }
     throw error;
   }
   try {
@@ -125,6 +146,9 @@ export function validateExchangeXml(text: string): ExchangeValidation {
     if (error instanceof XmlLibError) {
       const issues = issuesOf(error.details);
       return issues.length === 0 ? { valid: true, issues: [] } : { valid: false, issues };
+    }
+    if (error instanceof XmlError) {
+      return unprocessable(error);
     }
     throw error;
   } finally {

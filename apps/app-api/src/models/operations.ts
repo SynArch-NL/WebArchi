@@ -26,9 +26,11 @@ import {
   RDF_CLASSES,
   RDF_FEATURES,
   RDF_TERMS,
+  ARCHI_ID_PROBLEM_TEXT,
   allFeatures,
   appearanceDefaultsOf,
   appearanceDefaultsProblem,
+  archiIdProblem,
   armSettingsOf,
   canHaveProfileImage,
   canPaste,
@@ -58,6 +60,7 @@ import {
   isValidPlainConnection,
   isValidProfileName,
   MAX_IMAGE_BYTES,
+  shownArchiId,
   PROFILE_CONCEPT_TYPES,
   matchingProfile,
   newComponent,
@@ -5955,12 +5958,40 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         new OperationError(code, message, issues === undefined ? {} : { issues }),
     });
 
-    function build(
+    /**
+     * Builds an operation, and refuses one that gives an object an ID that no object can have
+     * (`archiIdProblem` of core; ADR-0007, issue #326). Every way in which an operation makes an
+     * object writes the object's ID, from the client or from a snapshot, as its `mdl:archiId`, so
+     * the check is made here once, on what the operation adds. An object that is stored keeps its
+     * ID through an edit, which adds no `mdl:archiId`.
+     */
+    async function build(
       model: string,
       modelId: string,
       operation: SingleOperation,
       at: string,
       copyRights: CopyRights = NO_COPY_RIGHTS,
+    ): Promise<Built> {
+      const built = await dispatch(model, modelId, operation, at, copyRights);
+      for (const triple of built.change?.insert ?? []) {
+        const problem =
+          triple.predicate.value === ARCHI_ID ? archiIdProblem(triple.object.value) : undefined;
+        if (problem !== undefined) {
+          throw new OperationError(
+            'InvalidObject',
+            `The ID '${shownArchiId(triple.object.value)}' ${ARCHI_ID_PROBLEM_TEXT[problem]}`,
+          );
+        }
+      }
+      return built;
+    }
+
+    function dispatch(
+      model: string,
+      modelId: string,
+      operation: SingleOperation,
+      at: string,
+      copyRights: CopyRights,
     ): Promise<Built> {
       switch (operation.type) {
         case 'importModel':

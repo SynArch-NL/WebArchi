@@ -81,6 +81,43 @@ describe('checkModel (ModelCheckerTests)', () => {
     ]);
   });
 
+  it.each([
+    ['.', "Identifier '.' of 'Actor' is a step in a path, which no address can name"],
+    ['..', "Identifier '..' of 'Actor' is a step in a path, which no address can name"],
+    ['a'.repeat(201), `Identifier '${'a'.repeat(60)}…' of 'Actor' is longer than 200 characters`],
+    [
+      'a\ud800',
+      "Identifier 'a\ud800' of 'Actor' holds half of a surrogate pair, which is no character",
+    ],
+  ])('reports the identifier %j, which no address or file can hold (issue #326)', (id, message) => {
+    const model = addElements(
+      newModel(),
+      'business',
+      createObject('BusinessActor', { id, name: 'Actor' }),
+    );
+    expect(checkModel(model)).toEqual([{ code: 'InvalidIdentifier', message, objectId: id }]);
+  });
+
+  it('accepts identifiers that only need escaping, and 200 characters (issue #326)', () => {
+    const model = addElements(
+      newModel(),
+      'business',
+      ...['a/b', '%2E', '...', 'é😀', '<&">', 'a'.repeat(200), '😀'.repeat(200)].map((id) =>
+        createObject('BusinessActor', { id }),
+      ),
+    );
+    expect(checkModel(model)).toEqual([]);
+  });
+
+  it('accepts a model whose own identifier an address could not hold: no address holds it', () => {
+    // The address and the IRI of a stored model hold the ID of its storage (ADR-0007).
+    expect(checkModel({ ...newModel(), id: '.' })).toEqual([]);
+    expect(checkModel({ ...newModel(), id: 'a'.repeat(201) })).toEqual([]);
+    // What a file cannot hold either is refused for the model too.
+    expect(codes({ ...newModel(), id: 'a model' })).toEqual(['InvalidIdentifier']);
+    expect(codes({ ...newModel(), id: 'a\ud800' })).toEqual(['InvalidIdentifier']);
+  });
+
   it('reports identifiers that more than one object uses', () => {
     const model = addElements(
       newModel(),
