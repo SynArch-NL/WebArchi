@@ -20,6 +20,7 @@
     "depcruise": "depcruise --config .dependency-cruiser.cjs apps packages scripts tests",
     "test": "vitest run --maxWorkers=50%",
     "test:performance": "vitest run --config vitest.performance.config.mjs",
+    "mutants": "node scripts/mutants.mjs",
     "test:gui": "pnpm --filter @webarchi/gui-tests test:gui",
     "test:gui:webkit": "pnpm --filter @webarchi/gui-tests test:gui:webkit",
     "compare:archi": "pnpm --filter @webarchi/gui-tests compare:archi",

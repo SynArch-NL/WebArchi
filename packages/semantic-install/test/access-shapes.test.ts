@@ -34,7 +34,7 @@ const VALID_ACCESS = `
 <${ADMIN}/credential> a acc:LocalCredential ; acc:user <${ADMIN}> ;
     acc:passwordHash "scrypt$131072$8$1$c2FsdA$aGFzaA" ; acc:mustChangePassword false ;
     acc:passwordChangedAt "2026-10-30T12:05:00Z"^^xsd:dateTime .
-<${USER}> a acc:User ; acc:username "jip" ; acc:displayName "Jip" ; acc:email "jip@example.org" ;
+<${USER}> a acc:User ; acc:username "kim" ; acc:displayName "Kim" ; acc:email "kim@example.org" ;
     acc:emailVerifiedAt "2026-11-02T08:00:00Z"^^xsd:dateTime ; acc:level acc:Level-user ; acc:enabled true ; acc:credentialVersion 0 ;
     acc:createdAt "2026-10-30T12:10:00Z"^^xsd:dateTime ; acc:createdBy <${ADMIN}> .
 <${USER}/identity/0> a acc:ExternalIdentity ; acc:user <${USER}> ;

@@ -19,49 +19,49 @@ import {
 } from '../src/access/rate-limit.ts';
 
 const NOW = 1_800_000_000;
-const JIP = 'jip@example.org';
+const KIM = 'kim@example.org';
 /** The user a mail is written to. */
-const user = (displayName: string) => ({ displayName, email: JIP });
+const user = (displayName: string) => ({ displayName, email: KIM });
 const other = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
 
 describe('the one-time codes', () => {
   it('are six digits, accepted once, and only for their user', () => {
     const codes = createCodeStore({ key: randomBytes(32) });
-    const code = codes.issue('jip', JIP, NOW);
+    const code = codes.issue('kim', KIM, NOW);
     expect(code).toMatch(/^\d{6}$/);
-    expect(codes.check('noor', JIP, code, NOW)).toBe('none');
-    expect(codes.check('jip', JIP, ` ${code} `, NOW + 1)).toBe('accepted');
-    expect(codes.check('jip', JIP, code, NOW + 2)).toBe('none');
+    expect(codes.check('noor', KIM, code, NOW)).toBe('none');
+    expect(codes.check('kim', KIM, ` ${code} `, NOW + 1)).toBe('accepted');
+    expect(codes.check('kim', KIM, code, NOW + 2)).toBe('none');
   });
 
   it('count for the address they were mailed to only, in any case', () => {
     const codes = createCodeStore({ key: randomBytes(32) });
-    const code = codes.issue('jip', JIP, NOW);
+    const code = codes.issue('kim', KIM, NOW);
     // The address changed after the mail: the code neither signs in nor verifies the new one.
-    expect(codes.check('jip', 'jip@elsewhere.example', code, NOW)).toBe('wrong');
-    expect(codes.check('jip', ' JIP@Example.org ', code, NOW)).toBe('accepted');
+    expect(codes.check('kim', 'kim@elsewhere.example', code, NOW)).toBe('wrong');
+    expect(codes.check('kim', ' KIM@Example.org ', code, NOW)).toBe('accepted');
   });
 
   it('expire after ten minutes', () => {
     const codes = createCodeStore({ key: randomBytes(32) });
-    const code = codes.issue('jip', JIP, NOW);
-    expect(codes.check('jip', JIP, code, NOW + CODE_TTL_SECONDS)).toBe('none');
+    const code = codes.issue('kim', KIM, NOW);
+    expect(codes.check('kim', KIM, code, NOW + CODE_TTL_SECONDS)).toBe('none');
   });
 
   it('are void after five wrong entries, and replaced by a new one', () => {
     const codes = createCodeStore({ key: randomBytes(32) });
-    const code = codes.issue('jip', JIP, NOW);
+    const code = codes.issue('kim', KIM, NOW);
     for (let attempt = 0; attempt < CODE_TRIES; attempt++) {
-      expect(codes.check('jip', JIP, other(code), NOW)).toBe('wrong');
+      expect(codes.check('kim', KIM, other(code), NOW)).toBe('wrong');
     }
-    expect(codes.check('jip', JIP, code, NOW)).toBe('none');
-    const first = codes.issue('jip', JIP, NOW);
-    let second = codes.issue('jip', JIP, NOW);
+    expect(codes.check('kim', KIM, code, NOW)).toBe('none');
+    const first = codes.issue('kim', KIM, NOW);
+    let second = codes.issue('kim', KIM, NOW);
     while (second === first) {
-      second = codes.issue('jip', JIP, NOW);
+      second = codes.issue('kim', KIM, NOW);
     }
-    expect(codes.check('jip', JIP, first, NOW)).toBe('wrong');
-    expect(codes.check('jip', JIP, second, NOW)).toBe('accepted');
+    expect(codes.check('kim', KIM, first, NOW)).toBe('wrong');
+    expect(codes.check('kim', KIM, second, NOW)).toBe('accepted');
   });
 
   it('are mailed as a Dutch letter to the user with its English translation below, with their validity and the web, and no link that signs in', () => {
@@ -133,8 +133,8 @@ describe('the one-time codes', () => {
     ]);
     for (const empty of [' \n ', '\u200B']) {
       const unnamed = codeMail('012345', user(empty), undefined).text.split('\n');
-      expect(unnamed[0]).toBe('Beste jip@example.org,');
-      expect(unnamed).toContain('Dear jip@example.org,');
+      expect(unnamed[0]).toBe('Beste kim@example.org,');
+      expect(unnamed).toContain('Dear kim@example.org,');
     }
   });
 });
@@ -143,11 +143,11 @@ describe('the limits on code requests', () => {
   it('let a number of requests through per key in the window, then tell the wait', () => {
     const limiter = createRequestLimiter(3, 900);
     for (let request = 0; request < 3; request++) {
-      expect(limiter.take('jip@example.org', NOW + request)).toBe(0);
+      expect(limiter.take('kim@example.org', NOW + request)).toBe(0);
     }
-    expect(limiter.take('jip@example.org', NOW + 10)).toBe(890);
+    expect(limiter.take('kim@example.org', NOW + 10)).toBe(890);
     expect(limiter.take('noor@example.org', NOW + 10)).toBe(0);
-    expect(limiter.take('jip@example.org', NOW + 900)).toBe(0);
+    expect(limiter.take('kim@example.org', NOW + 900)).toBe(0);
   });
 
   it('refuse a client beyond its limit before an address is counted', () => {
@@ -199,12 +199,12 @@ describe('the limits on code requests', () => {
     let granted = 0;
     // Three per window, a window after another, from changing clients.
     while (at < NOW + 24 * 60 * 60) {
-      if (takeCodeRequest(limits, 'jip@example.org', `10.0.${String(at % 250)}.1`, at) === 0) {
+      if (takeCodeRequest(limits, 'kim@example.org', `10.0.${String(at % 250)}.1`, at) === 0) {
         granted += 1;
       }
       at += CODE_REQUEST_WINDOW_SECONDS / CODE_REQUESTS_PER_ADDRESS;
     }
     expect(granted).toBe(CODE_REQUESTS_PER_ADDRESS_PER_DAY);
-    expect(takeCodeRequest(limits, 'jip@example.org', '10.9.9.9', NOW + 24 * 60 * 60)).toBe(0);
+    expect(takeCodeRequest(limits, 'kim@example.org', '10.9.9.9', NOW + 24 * 60 * 60)).toBe(0);
   });
 });

@@ -91,7 +91,7 @@ afterEach(async () => {
 });
 
 const message = {
-  to: 'jip@example.org',
+  to: 'kim@example.org',
   subject: 'Uw aangevraagde WebArchi inlogcode.',
   text: 'Uw code is 123456.\nDeze is 10 minuten geldig.',
 };
@@ -121,7 +121,7 @@ describe("the app-api's mail", () => {
     expect(received).toHaveLength(1);
     const [mail] = received;
     expect(mail?.from).toContain('<webarchi@example.org>');
-    expect(mail?.to).toEqual([expect.stringContaining('<jip@example.org>')]);
+    expect(mail?.to).toEqual([expect.stringContaining('<kim@example.org>')]);
     expect(mail?.data).toContain('Subject: Uw aangevraagde WebArchi inlogcode.');
     expect(mail?.data).toContain('Uw code is 123456.');
     expect(mail?.data).toMatch(/Content-Type: text\/plain/);
@@ -253,9 +253,9 @@ describe("the app-api's mail", () => {
     // The forms in which a server may quote the recipient: as it is stored, and as the transport
     // sends it when that differs (the ASCII form of a domain, a local part without its quotes).
     const FORMS: readonly (readonly [string, readonly string[]])[] = [
-      ['Jip.Typed@example.org', ['jip.typed']],
-      ['jip.typed@bücher.example', ['jip.typed', 'bücher', 'xn--bcher']],
-      ['"jip.quoted"@example.org', ['jip.quoted']],
+      ['Kim.Typed@example.org', ['kim.typed']],
+      ['kim.typed@bücher.example', ['kim.typed', 'bücher', 'xn--bcher']],
+      ['"kim.quoted"@example.org', ['kim.quoted']],
     ];
     const STEPS = [
       ['MAIL', 'EENVELOPE', 'MAIL FROM', 451, '4.7.1'],
@@ -319,10 +319,10 @@ describe("the app-api's mail", () => {
 
     it('keeps no field of an error that is not in the form of its kind', () => {
       // An error whose every field holds an address, a code of a mail, or a token: none is kept.
-      const secret = 'jip@example.org 123456 eyJ0eXAi';
+      const secret = 'kim@example.org 123456 eyJ0eXAi';
       const hostile = Object.assign(new Error(`failed for ${secret}`, { cause: secret }), {
         name: secret,
-        code: 'jip@example.org',
+        code: 'kim@example.org',
         originalCode: 'EYJ0EXAI.TOKEN',
         command: `RCPT TO:<${secret}>`,
         responseCode: 550.5,
@@ -339,7 +339,7 @@ describe("the app-api's mail", () => {
       });
       expect(Object.keys(reduced)).toEqual(['name']);
       const line = logged(reduced).toLowerCase();
-      for (const part of ['jip@', '123456', 'eyj0', '550', 'failed for']) {
+      for (const part of ['kim@', '123456', 'eyj0', '550', 'failed for']) {
         expect(line).not.toContain(part);
       }
       // A cause is built the same way, to a depth of three.
