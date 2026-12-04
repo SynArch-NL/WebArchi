@@ -12,7 +12,7 @@ Pull request #375 (issue #320) makes `pnpm typecheck` check every script and sui
 
 ## Validation
 
-- `pnpm typecheck` on the merge: the scripts' type check passes, 74 of 125 files checked and 51 waiting, as on the branch before (the three new files are checked, none was added to the list).
+- `pnpm typecheck` on the merge: the scripts' type check passes, 74 of 125 files checked (71 of 122 before the merge, so the three new files are checked) and 51 waiting, as before: none was added to the list.
 - ESLint, now with the rule against a promise that nothing awaits on the three files, and the formatter pass on them; `scripts/lib/mutants.test.mjs`: 65 tests passed.
 - `node scripts/mutants.mjs --list`, and `node scripts/mutants.mjs installer-current-either`: the mutant is killed, as on `main`.
 - `pnpm check` on the merge after the change: green (342 test files, 4,864 tests passed, 2 skipped; 6 performance files, 20 tests). After it only this summary changed.
