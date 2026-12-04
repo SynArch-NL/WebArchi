@@ -55,7 +55,7 @@ Reproduced: after `demo`, a grant on the demo model, and `empty`, the grant was 
 
 ### 7. Test data
 
-Found: `a@b.nl` and `w@b.nl` in `scripts/lib/preview-mail.test.mjs`, the only addresses in the repository outside the reserved names, and the first name of a person of the project as the user of eleven test files.
+Found: two addresses under the top-level name `.nl` (local parts `a` and `w`) in `scripts/lib/preview-mail.test.mjs`, the only addresses in the repository outside the reserved names, and the first name of a person of the project as the user of eleven test files.
 
 - The addresses are `a@example.org` and `w@example.org`.
 - The name is replaced by the made-up `Kim` (with `Kim K.`, `kim@example.org`, `sub-kim`), of the same length, in the tests of `apps/app-api`, `packages/oidc-mock`, and `packages/semantic-install`. Nothing else in those tests changed.
@@ -82,3 +82,5 @@ Found: `a@b.nl` and `w@b.nl` in `scripts/lib/preview-mail.test.mjs`, the only ad
 
 - Unlinking ends every session of the user, not only the ones that began through the identity: a token does not name its identity. Telling them apart would need the identity in the token and a read of the identities with every request.
 - Corrected with the review fixes (`commit-summary-327-review-fixes.md`): this section named two more limitations, the actor of a signed-in request under a base IRI beyond ASCII and a name left in a type of the single sign-on routes; both are fixed there. Item 1 named the plan's section 2.5 for 2.4, and item 7 kept a tenant's domain in the test data, which is now a reserved name.
+
+Two test addresses in this summary were described instead of quoted on 2026-12-04 (#291), as the check of #291 refuses an address outside the reserved names in any file.
