@@ -289,4 +289,4 @@ Local development servers (`pnpm dev`: app-api 3202, web 5272) use the HealthyDa
 - `docs/archi-analysis.md`: how Archi works and the adoption strategy per part (generate, port, rebuild, improve, defer, drop); read it before porting or rebuilding an Archi feature
 - `docs/testing.md`: test layers, commands, stacks, and CI
 - `docs/adr/README.md`: the index of every decision taken, with the ADRs beside it
-- HealthyData: `README.md`, `docs/architecture/core-api-boundaries.md`, and `docs/api/api-layer.md` on `main`
+- HealthyData: [`README.md`](https://github.com/SynArch-NL/HealthyData/blob/main/README.md), [`docs/architecture/core-api-boundaries.md`](https://github.com/SynArch-NL/HealthyData/blob/main/docs/architecture/core-api-boundaries.md), and [`docs/api/api-layer.md`](https://github.com/SynArch-NL/HealthyData/blob/main/docs/api/api-layer.md) on `main`

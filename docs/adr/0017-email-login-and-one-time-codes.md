@@ -32,7 +32,7 @@ Iteration 20 built local accounts with a username and a password (ADR-0016) and 
 - Whoever holds a session of a user, a stolen one too, can end every session of the user with five wrong current passwords (#297). That session could already do so with "sign out everywhere"; the user signs in again with the password, which the holder lacks, once the address is no longer refused, within a minute.
 - Failed sign-ins at an address, which anyone may cause, also refuse the signed-in user's password change while they refuse the address (#297), since a wrong current password counts in the same limit. The session stays, and an admin can still set the password; whether the limits count per address or per address and client is the open decision of issue #296.
 - The addresses stored before iteration 20c were neither unique nor in lower case. An address that two users share signs neither of them in until an admin gives one of them another; the preview's one stored address was checked to be in lower case on 2026-11-02.
-- The preview's rollout of this addition needs the app registration in the user's Microsoft 365 tenant and its scope to the sender's mailbox (9.8), with SPF, DKIM, and DMARC of the sender's domain pointing at Microsoft 365. Until then the preview runs the previous version.
+- The preview's rollout of this addition needs the app registration in the user's Microsoft 365 tenant and its scope to the sender's mailbox (9.8), with SPF, DKIM, and DMARC of the sender's domain pointing at Microsoft 365. The preview was rolled out with this addition on 2026-11-02 (pull request #48).
 
 ## Alternatives considered
 

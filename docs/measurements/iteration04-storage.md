@@ -145,7 +145,7 @@ After iteration 4, two changes were measured again with the same script and setu
 
 ## Addendum: incremental validation (HealthyData `main` `a896b3c`)
 
-HealthyData pull requests #23 (`94b4380`) and #24 (`a896b3c`) add incremental validation behind `SHACL_INCREMENTAL_VALIDATION`. A write then validates the focus nodes whose verdict it can change, with what their validation reads, instead of the whole dataset (HealthyData `docs/architecture/incrementele-validatie.md`). Both WebArchi stacks now run HealthyData with:
+HealthyData pull requests #23 (`94b4380`) and #24 (`a896b3c`) add incremental validation behind `SHACL_INCREMENTAL_VALIDATION`. A write then validates the focus nodes whose verdict it can change, with what their validation reads, instead of the whole dataset (HealthyData [`docs/architecture/incrementele-validatie.md`](https://github.com/SynArch-NL/HealthyData/blob/a896b3c/docs/architecture/incrementele-validatie.md)). Both WebArchi stacks now run HealthyData with:
 
 - `SHACL_INCREMENTAL_VALIDATION: 'true'`;
 - `SHACL_WORKER_MAX_OLD_GENERATION_MB: 2048`.

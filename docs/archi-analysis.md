@@ -409,7 +409,7 @@ There are two prerequisites: an Archi installation (Java), and on Linux a virtua
 | --- | --- | --- |
 | Archi code, help, hints, icons | MIT (© Phillip Beauvoir, Jean-Baptiste Sarrodie, The Open Group) | Porting and reuse are allowed, with the copyright and licence notice in `THIRD_PARTY_NOTICES.md` |
 | Eclipse draw2d/GEF (dependency, not in the repository) | EPL-2.0 | Do not copy or translate code. Implement the behaviour ourselves (§4.13). |
-| Open Group XSDs (in `xmlexchange/xsd`) | No licence notice in the files | Use for validation. Check The Open Group's terms before redistributing them in WebArchi. |
+| Open Group XSDs (in `xmlexchange/xsd`) | No licence notice in the files | Use for validation. Redistributed under the MIT licence of Archi's plug-in, which names The Open Group as a copyright holder (decided on 2026-10-18; the [ADR index](adr/README.md#other-decisions), "The XSDs of the Open Exchange Format"). |
 | ArchiMate® and Archi® | Registered trademarks | See `AGENTS.md` and [the open issue on the product name](https://github.com/SynArch-NL/WebArchi/issues/81) (decision F) |
 
 ## 10. Overview: adoption per part

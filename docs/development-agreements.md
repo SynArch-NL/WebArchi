@@ -12,7 +12,7 @@ This document records the agreements on architecture, development order, testing
 
 | Source | Role | Authoritative documents |
 | --- | --- | --- |
-| HealthyData — `https://github.com/SynArch-NL/HealthyData`, branch `main` | storage and validation core that WebArchi depends on | `README.md`, `docs/architecture/core-api-boundaries.md`, `docs/api/api-layer.md`, OpenAPI at `/docs/openapi.json` |
+| HealthyData — `https://github.com/SynArch-NL/HealthyData`, branch `main` | storage and validation core that WebArchi depends on | [`README.md`](https://github.com/SynArch-NL/HealthyData/blob/main/README.md), [`docs/architecture/core-api-boundaries.md`](https://github.com/SynArch-NL/HealthyData/blob/main/docs/architecture/core-api-boundaries.md), [`docs/api/api-layer.md`](https://github.com/SynArch-NL/HealthyData/blob/main/docs/api/api-layer.md), OpenAPI at `/docs/openapi.json` |
 | Archi — `archi-master/` (`5.10.0-SNAPSHOT`, MIT) | reference for model, behaviour, and notation | `archimate.ecore`, `relationships.xml` (ArchiMate 3.2 rules), `viewpoints.xml`, test models (including `Archisurance.archimate`) |
 
 What this document says about HealthyData describes the state of `main` at the time of writing. If the current HealthyData documentation on `main` differs, it takes precedence and this document is updated.
@@ -34,7 +34,7 @@ What this document says about HealthyData describes the state of `main` at the t
 | Layer | Responsible for | Not |
 | --- | --- | --- |
 | HealthyData core API | generic triples, typed values, SHACL Core validation, transactions, subject-graph retrieval | no ArchiMate- or WebArchi-specific endpoints, tables, exceptions, or default content |
-| WebArchi `app-api` | ArchiMate semantics, model edits as process actions, enforcing relationship rules, deletion impact, import/export, read models (model tree, view content, properties), audit/provenance; the authentication of end users (local accounts, later OpenID Connect), their stateless sessions, and the authorisation of every route by the user's level and per-model role ([ADR-0016](adr/0016-end-user-authentication-and-https.md)) | no database connection, SQL, or knowledge of OneDB tables (dependency-cruiser refuses a database driver, `app-api-no-database-drivers`); no public proxy of `/triples` or `/validation` |
+| WebArchi `app-api` | ArchiMate semantics, model edits as process actions, enforcing relationship rules, deletion impact, import/export, read models (model tree, view content, properties), audit/provenance; the authentication of end users (local accounts, and single sign-on through OpenID Connect), their stateless sessions, and the authorisation of every route by the user's level and per-model role ([ADR-0016](adr/0016-end-user-authentication-and-https.md)) | no database connection, SQL, or knowledge of OneDB tables (dependency-cruiser refuses a database driver, `app-api-no-database-drivers`); no public proxy of `/triples` or `/validation` |
 | WebArchi `web` | two shells on the same data layer ([ADR-0020](adr/0020-touch-shell.md)): the classic shell (model tree, properties panel, diagram editor, palette) and the touch shell (the view on the whole screen, a picker, menus, and sheets), with a live switch that keeps the open model; rendering of the ArchiMate notation, on the client-side command stack and editing logic of `packages/editing` | no truth of its own about relationship rules, validation, or deletion impact; never writes triples directly; no decision of its own on what a user may do: it shows and hides from the app-api's `access` answers |
 | Shared packages | metamodel, rules, commands, notation, `.archimate` and exchange format I/O; isomorphic, so usable in the browser and the app-api. The client side of editing (`packages/editing`: the operations protocol of ADR-0014, the command stack, the own versions, the plans of the editor's gestures, and the wording of the Validator) and the texts (`packages/texts`: the English catalogue, Archi's included, with a plain interpolation) are framework-independent, so that any shell builds on them | no HTTP calls to HealthyData outside the app-api or the install tooling: the HealthyData client is for server-side code only (dependency-cruiser, `healthydata-client-server-side-only`), and the isomorphic packages compile without the DOM library and Node's types, so that the typecheck refuses `fetch` and the DOM in them; no UI framework, query library, or i18n in the editing package (dependency-cruiser, `editing-framework-free`) |
 
@@ -147,9 +147,12 @@ packages/
   app-api-client/       any client: the typed client of the app-api, generated from its OpenAPI contract
   healthydata-client/   Node: the typed HealthyData client, for server-side code only
   semantic-install/     Node: TTL assets, skolemization, installation profiles, batch writes
-infra/docker/           preview and smoke stacks
+  oidc-mock/            Node: a mock OpenID Connect provider for the smoke stack and the tests, never for an installation
+infra/docker/           the preview, smoke, production, and demo stacks
 scripts/                generators (Archi metamodel → TS tables and TTL), HealthyData sync and check, fixture management
-tests/                  integration, e2e, fixtures
+tests/
+  integration/          the smoke suite, and the measurements of storage and the app-api's routes, against a running stack
+  gui/                  GUI tests, and the measurements in the browser (measure/), with Playwright, against the web of the smoke stack
 docs/                   agreements, plan, analysis, ADRs, commit summaries
 archi-master/           read-only Archi reference source (see §8)
 ```
@@ -223,7 +226,7 @@ Further:
 - **Frozen fixtures:** an Archisurance baseline and a generated large model. A fixture update is deliberate and must be reviewed; the same applies to Archi's reference images (`tests/gui/fixtures/archi-5.5/`).
 - **Reading writes nothing:** a database fingerprint before and after the navigation group proves that opening and navigating do not write.
 - **Minimum checks per change:**
-  - documentation: `git diff --check`;
+  - documentation: `git diff --check` and `pnpm docs:check`;
   - code: typecheck, lint, and unit tests;
   - app-api, install, or storage: additionally the relevant smoke test;
   - visible UI: additionally a visual check on desktop.
@@ -254,7 +257,7 @@ Further:
   - **at most one read after a plain move** (a move, a resize, or a bendpoint drag, with nothing that ARM adds): the view's. Held to from the plan's phase C (issue #71). Measured before it: 7 reads after a plain move, 13 at most, with 55 HealthyData calls beside the write's 6.
 
   Two are times, which hold on the host of those measurements, on which the preview runs as well; a slower host or a network between the browser and the web adds to them, and a measurement on another host says so:
-  - **the screen is settled within 0.5 s of the release** for a view of Archisurance on the smoke stack: the view shown again, and everything the edit causes read. Measured on 2026-11-10: the view shown 0.28 s after the release and everything read after 0.27 s; five drags in a row settled 0.25 s after the last release; on the preview, from the write's start to the end of the view's read, 0.25 s in the median and 0.41 s at the 90th percentile. The time is set for a view of Archisurance; the view of 500 objects (0.65 s measured) gets its own with the plan's phase D. Not met today for the first write of a session: 1.04 s on the preview, 0.79 s of it the write, where the writes after it take 0.1 s; issue #112 finds the cause, and the budget holds for that write as for every other;
+  - **the screen is settled within 0.5 s of the release** for a view of Archisurance on the smoke stack: the view shown again, and everything the edit causes read. Measured on 2026-11-10: the view shown 0.28 s after the release and everything read after 0.27 s; five drags in a row settled 0.25 s after the last release; on the preview, from the write's start to the end of the view's read, 0.25 s in the median and 0.41 s at the 90th percentile. The time is set for a view of Archisurance. The view of 500 objects has none of its own: the plan's phase D made its redraw cheaper without setting one, and measured it shown again 0.59 s after the release (2026-11-27, the plan's section 4.5); whether it gets one is [#347](https://github.com/SynArch-NL/WebArchi/issues/347). The budget holds for the first write of a session as for every other. That write took 1.04 s on the preview, 0.79 s of it the write, where the writes after it took 0.1 s; issues #76 and #112 removed the cause, the first answer of the app-api's serializer, after which the first edit took 202 ms in the app-api on the smoke stack against a median of 115 ms for the next ones ([measurements/performance-first-edit.md](measurements/performance-first-edit.md));
   - **a pointer move during a drag, with the work it causes wherever that runs, within 4 ms at the 95th percentile** in the view of 500 objects. Met since issue #74 (the plan's phase E): 1.5 ms measured on 2026-11-24, 2.5 ms at most, where it was 11.4 ms on 2026-11-10 (0.4 ms in a view of Archisurance; [measurements/performance-phase-e.md](measurements/performance-phase-e.md)). The engine's tests guard what gives it, not the time.
 
 
@@ -338,8 +341,8 @@ Examples of suitable slices: `model-tree`, `properties-panel`, `view-render-read
 ### CI and contracts
 
 - **CI jobs** (`.github/workflows/ci.yml`):
-  - `changes`: classifies the changed files; a pull request against `main` that changes documentation only (`docs/**` and Markdown in the root) skips the two jobs below;
-  - `checks`: checkout with the Archi submodule, install, generator check (`pnpm generate:check`, which also covers the generated HealthyData client), typecheck, lint, formatting, architecture rules (depcruise), unit tests, performance tests, and build;
+  - `changes`: classifies the changed files; a pull request against `main` that changes documentation only (`docs/**` and Markdown in the root) skips the two jobs below, and this job runs the documents' check (`pnpm docs:check`) for it instead;
+  - `checks`: checkout with the Archi submodule, install, generator check (`pnpm generate:check`, which also covers the generated HealthyData client), typecheck, lint, formatting, the documents' check (`pnpm docs:check`), architecture rules (depcruise), unit tests, performance tests, and build;
   - `integration-smoke`: check HealthyData out at `main` (with a token per run from the secrets `HD_READ_APP_ID` and `HD_READ_APP_KEY`), start the smoke stack, run the smoke suite and the GUI tests, and keep `test-results/` as an artifact. The smoke suite includes the HealthyData contract check;
   - `CI result`: the collecting job and the one check that `main` requires. It fails on a draft, and when a job it needs failed, was cancelled, or was skipped, but for the skips of a documentation-only pull request and of the daily run (`scripts/lib/ci-workflow.test.mjs` runs its judgement);
   - the jobs run on a pull request when it is opened, reopened, or marked ready, and by hand, not on pushes: the local runs before a pull request cover a push (testing.md, "CI"), and a run on GitHub adds a build from scratch on Linux, HealthyData `main` at the moment of the merge, and the evidence on the pull request (iteration 11, issue #154);
@@ -356,7 +359,7 @@ Open decisions are GitHub issues with the label `waiting-for-user`, with the opt
 - **Iteration 0, repository setup:** done, see `docs/commit-summaries/commit-summary-iteration00-repo-setup.md`.
 - **Iteration 1, development plan:** done: the analysis of the Archi codebase ([archi-analysis.md](archi-analysis.md)), the development plan ([development-plan.md](development-plan.md)), and the switch to English for all repository documentation.
 
-The iterations from 2 onwards are in [development-plan.md](development-plan.md), with the milestones and the acceptance criteria; open decisions are issues (§12). The plan is updated at the end of every iteration. Which iterations are done and what is still to come is in the roadmap of the [README](../README.md#roadmap).
+The iterations from 2 onwards are in [development-plan.md](development-plan.md), with the milestones and the acceptance criteria; open decisions are issues (§12). The plan is updated at the end of every iteration. Where each iteration stands is in its [milestone](https://github.com/SynArch-NL/WebArchi/milestones) on GitHub, which the roadmap of the [README](../README.md#roadmap) links.
 
 ## 14. Prompts
 

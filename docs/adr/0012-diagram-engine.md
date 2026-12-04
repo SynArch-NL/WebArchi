@@ -71,5 +71,5 @@ The reasons, from the spike:
 
 - WebArchi builds and maintains the engine itself. Its effort was estimated high in technology choices §3. The spike puts it at a few hundred lines for drawing, updating, gestures, and viewport, on top of the notation package that both options need.
 - Every later feature of view editing is built in `packages/diagram` against the scene of the notation, with pure transitions where possible and DOM tests for the binding.
-- `@joint/core` and `apps/web/src/spike/jointjs.ts` are removed at the start of iteration 7, with a commit summary.
+- `@joint/core` and the spike's `2f0fbfa:apps/web/src/spike/jointjs.ts` are removed at the start of iteration 7, with a commit summary.
 - **Open, and not part of this decision:** the comparison with Archi's own pixels. Archi's SVG exports of the three views, which the user may still provide, show where draw2d rounds differently from `DiagramModelUtils` (archi-analysis §4.3). The figures, the label metrics, and the Manhattan router are completed in iteration 8.

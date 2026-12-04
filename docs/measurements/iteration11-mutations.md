@@ -47,7 +47,7 @@ Medians, with the 95th percentile of the operation. "Inverse" is the median of t
 - the restore of a deleted element with its relationships and components on the large model: 1.11 s (the inverse of the delete; 2.02 s in iteration 9);
 - the duplicate of a view of about 40 objects and 40 connections: 1.16 s and 1.25 s (2.15 s and 2.44 s in iteration 9); its undo, a delete of the copy, 0.39 s.
 
-Both are the writes of many resources in one operation; the budget and its exceptions are those of the development agreements §9 and the backlog of `docs/todo.md`.
+Both are the writes of many resources in one operation; the budget and its exceptions are those of the development agreements §9 and of the [ADR index](../adr/README.md#other-decisions) ("The mutation budget").
 
 **Compared with iteration 9:** the operations on the large model are faster across the board (0.23 to 0.54 s against 0.36 to 1.06 s), and the import of the large model took 67 s against 109 s: HealthyData `main` moved from `a323979` to `a7c0f3a` in between, with pages of up to 1000 items and the incremental validation of every write. The operations on Archisurance are about as fast as before, with the dataset of the smoke tests beside it.
 

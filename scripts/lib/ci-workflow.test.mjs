@@ -180,3 +180,41 @@ describe('when the workflow runs', () => {
     );
   });
 });
+
+describe('what the jobs check', () => {
+  const scripts = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).scripts;
+
+  it('runs every command of `pnpm check` in the checks job, in its order, none skipped or allowed to fail', () => {
+    const commands = scripts.check.split(' && ');
+    expect(commands).toContain('pnpm docs:check');
+    const steps = workflow.jobs.checks.steps.filter((step) => commands.includes(step.run));
+    expect(steps.map((step) => step.run)).toEqual(commands);
+    for (const step of steps) {
+      expect(step.if, step.run).toBeUndefined();
+      expect(step['continue-on-error'], step.run).toBeUndefined();
+    }
+  });
+
+  it('checks the documents of a pull request that changes documentation only, without the checks', () => {
+    const steps = workflow.jobs.changes.steps;
+    const docsOnly = "steps.filter.outputs.code == 'false'";
+    const index = (predicate) => steps.findIndex(predicate);
+    const filter = index((step) => step.id === 'filter');
+    const submodule = index(
+      (step) => step.run === 'git submodule update --init --depth 1 archi-master',
+    );
+    const node = index((step) => String(step.uses).startsWith('actions/setup-node@'));
+    const check = index((step) => step.run === scripts['docs:check']);
+    expect(scripts['docs:check']).toBe('node scripts/check-docs.mjs');
+    expect(filter).toBeGreaterThanOrEqual(0);
+    expect([submodule, node, check].every((at) => at > filter)).toBe(true);
+    expect(submodule).toBeLessThan(check);
+    expect(node).toBeLessThan(check);
+    expect(node, 'the step reads .nvmrc').toBeGreaterThan(-1);
+    expect(steps[node].with['node-version-file']).toBe('.nvmrc');
+    for (const at of [submodule, node, check]) {
+      expect(steps[at].if).toBe(docsOnly);
+      expect(steps[at]['continue-on-error']).toBeUndefined();
+    }
+  });
+});

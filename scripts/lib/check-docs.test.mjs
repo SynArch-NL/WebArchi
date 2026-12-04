@@ -1,0 +1,149 @@
+// The script scripts/check-docs.mjs (`pnpm docs:check`, issue #292) as `pnpm check` and CI run it:
+// started with Node in a small repository of its own, judged by its exit status and its output.
+// The rules it applies are tested in doc-paths.test.mjs and repository-layout.test.mjs.
+
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+import { afterAll, describe, expect, it } from 'vitest';
+
+import { REPO_ROOT } from './healthydata.mjs';
+
+const SCRIPTS = [
+  'scripts/check-docs.mjs',
+  'scripts/lib/doc-paths.mjs',
+  'scripts/lib/repository-layout.mjs',
+];
+
+const LAYOUT = ['```text', 'apps/', '  web/', 'packages/', '  core/', '```'].join('\n');
+
+/** The files of a repository whose documents and layout lists match its tree. */
+const BASE = {
+  'README.md': `# A project\n\nSee \`docs/testing.md\`.\n\n## Repository layout\n\n${LAYOUT}\n`,
+  'docs/development-agreements.md': `# Agreements\n\nLayout:\n\n${LAYOUT}\n`,
+  'docs/testing.md': '# Testing\n',
+  'apps/web/package.json': '{}\n',
+  'packages/core/package.json': '{}\n',
+  'tests/gui/a.spec.ts': '\n',
+  '.gitignore': 'dist/\nnode_modules/\n',
+};
+
+const base = mkdtempSync(join(tmpdir(), 'check-docs-'));
+// Git without the user's or the system's configuration, so that no global ignore file counts.
+const env = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: join(base, 'gitconfig'),
+  GIT_CONFIG_NOSYSTEM: '1',
+};
+writeFileSync(env.GIT_CONFIG_GLOBAL, '');
+let count = 0;
+
+afterAll(() => {
+  rmSync(base, { recursive: true, force: true });
+});
+
+/**
+ * Runs the script in a new folder with the files of `BASE`, changed by `files` (a value of
+ * undefined leaves a file out), made a repository unless `repository` is false: untracked files
+ * count, as they do for the script.
+ */
+function check(files = {}, { repository = true } = {}) {
+  count += 1;
+  const root = join(base, `repository-${count}`);
+  for (const [file, text] of Object.entries({ ...BASE, ...files })) {
+    if (text !== undefined) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), text);
+    }
+  }
+  for (const script of SCRIPTS) {
+    mkdirSync(dirname(join(root, script)), { recursive: true });
+    copyFileSync(join(REPO_ROOT, script), join(root, script));
+  }
+  if (repository) {
+    const init = spawnSync('git', ['init', '-q'], { cwd: root, env, encoding: 'utf8' });
+    expect(init.status, init.stderr).toBe(0);
+  }
+  return spawnSync(process.execPath, [join(root, 'scripts/check-docs.mjs')], {
+    cwd: root,
+    // Git looks for a repository no higher than the folder of the test's repositories.
+    env: { ...env, GIT_CEILING_DIRECTORIES: base },
+    encoding: 'utf8',
+  });
+}
+
+describe('pnpm docs:check', () => {
+  it('passes, and says so, when the documents match the tree', () => {
+    const result = check();
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('The paths in backticks of 3 Markdown files exist');
+  });
+
+  it('fails on a path in backticks that does not exist, and names its document and line', () => {
+    const result = check({ 'docs/testing.md': '# Testing\n\nThe plan is in `docs/todo.md:3`.\n' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'docs/testing.md:3: `docs/todo.md:3` is no file or folder of the repository',
+    );
+    expect(result.stdout).toBe('');
+  });
+
+  it('fails on a layout list that misses a folder, also when every path exists', () => {
+    const result = check({ 'packages/oidc-mock/package.json': '{}\n' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'README.md: the layout list under packages/, not listed: oidc-mock',
+    );
+    expect(result.stdout).toBe('');
+  });
+
+  it('fails on a top-level folder that was renamed or removed, alone or with a path below it', () => {
+    const result = check({
+      'tests/gui/a.spec.ts': undefined,
+      'docs/testing.md':
+        '# Testing\n\nThe GUI flows are in `tests/gui/`.\n\nThe tests: `tests/`.\n',
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('docs/testing.md:3: `tests/gui/`');
+    expect(result.stderr).toContain('docs/testing.md:5: `tests/` is no file or folder');
+  });
+
+  it('fails on a path relative to its document that does not exist, and names it as read', () => {
+    const result = check({
+      'infra/docker/pki/here.sh': '\n',
+      'infra/docker/README.md': '# Stacks\n\nThe scripts `pki/here.sh` and `pki/gone.sh`.\n',
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'infra/docker/README.md:3: `pki/gone.sh` (infra/docker/pki/gone.sh) is no file or folder of the repository',
+    );
+    expect(result.stderr).not.toContain('here.sh');
+  });
+
+  it('fails, and says why, when Git cannot read the repository', () => {
+    const result = check({}, { repository: false });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('git ls-files -z --cached --others --exclude-standard failed:');
+    expect(result.stdout).toBe('');
+  });
+
+  it('passes a build folder that Git ignores, named with or without its slash, before a build', () => {
+    const result = check({
+      'docs/testing.md':
+        '# Testing\n\nThe build writes `apps/web/dist` and `apps/web/dist/index.html`.\n',
+    });
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+  });
+
+  it('reads no commit summary', () => {
+    const result = check({
+      'docs/commit-summaries/commit-summary-x.md': 'Removed `docs/todo.md`.\n',
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('of 3 Markdown files');
+  });
+});
