@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   SMOKE_ADMIN_PASSWORD,
@@ -37,7 +37,13 @@ import {
   pinFingerprint,
 } from './pki.mjs';
 import { GENERATED_SECRET_STACKS, UNUSED_SECRET_PLACEHOLDER } from './secret-file.mjs';
-import { SECRET_KINDS, generatedSecretsEnv } from './stack-secrets.mjs';
+import { REPO_ROOT, STACKS } from './healthydata.mjs';
+import {
+  SECRET_KINDS,
+  generatedSecretsEnv,
+  haltVariables,
+  startVariables,
+} from './stack-secrets.mjs';
 
 const FILES = {
   WEBARCHI_CA_PROVISIONER_PASSWORD: caPasswordFile,
@@ -304,5 +310,95 @@ describe('the generated secrets of a stack by the kind of the call (#321)', () =
       secrets({ stackName: 'test', kind: 'start', newSecrets: ['session-key'] }),
     ).toThrow('--new-secret writes a lost secret anew at a start');
     expect(readdirSync(cacheDir)).toEqual([]);
+  });
+});
+
+describe('the variables of stop, down and destroy (#321)', () => {
+  const composeDir = join(REPO_ROOT, 'infra', 'docker');
+  /** The variables that a compose file requires: written `${NAME:?...}` or `${NAME?...}`. */
+  const required = (composeFile) => [
+    ...new Set(
+      [...readFileSync(composeFile, 'utf8').matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*):?\?/g)].map(
+        (match) => match[1],
+      ),
+    ),
+  ];
+
+  it('are held against every compose file of a stack', () => {
+    const files = readdirSync(composeDir)
+      .filter((name) => /^docker-compose\..*\.yml$/.test(name))
+      .map((name) => join(composeDir, name));
+    expect(files.length).toBeGreaterThan(0);
+    expect(
+      Object.values(STACKS)
+        .map((stack) => stack.composeFile)
+        .sort(),
+    ).toEqual(files.sort());
+  });
+
+  it.each(Object.keys(STACKS))(
+    'give %s a value for every variable that its compose file requires, read from no file',
+    (stackName) => {
+      const names = required(STACKS[stackName].composeFile);
+      // The parse finds something: every compose file requires at least PostgreSQL's password.
+      expect(names).toContain('WEBARCHI_POSTGRES_PASSWORD');
+      const variables = haltVariables(stackName);
+      for (const name of names) {
+        expect(variables[name], `${name} of ${stackName}`).toEqual(expect.any(String));
+        expect(variables[name].trim(), `${name} of ${stackName}`).not.toBe('');
+      }
+    },
+  );
+
+  it.each(GENERATED_SECRET_STACKS)('give %s no secret, setting or address of its own', (stack) => {
+    const variables = haltVariables(stack);
+    expect(variables.WEBARCHI_POSTGRES_PASSWORD).toBe(UNUSED_SECRET_PLACEHOLDER);
+    for (const name of [
+      'WEBARCHI_CA_PROVISIONER_PASSWORD',
+      'WEBARCHI_SESSION_KEY',
+      'WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD',
+      'WEBARCHI_CA_FINGERPRINT',
+    ]) {
+      expect(variables, name).not.toHaveProperty(name);
+    }
+    const names = Object.entries(variables).filter(([name]) => name.endsWith('_WEB_NAME'));
+    expect(names).toHaveLength(1);
+    expect(names[0][1]).toBe(`${stack}.invalid`);
+  });
+});
+
+describe('the variables of a start, and the write of its secrets (#321)', () => {
+  it('writes once the variables are read and every other refusal has passed', () => {
+    const order = [];
+    const env = startVariables({
+      variables: () => {
+        order.push('variables');
+        return { env: { NAME: 'value' }, write: () => order.push('write') };
+      },
+      refuse: (variables) => order.push(`refuse ${variables.NAME}`),
+    });
+    expect(env).toEqual({ NAME: 'value' });
+    expect(order).toEqual(['variables', 'refuse value', 'write']);
+  });
+
+  it('writes nothing when a refusal stops the start', () => {
+    const write = vi.fn();
+    expect(() =>
+      startVariables({
+        variables: () => ({ env: {}, write }),
+        refuse: () => {
+          throw new Error('the checkout changed after it was checked');
+        },
+      }),
+    ).toThrow('the checkout changed');
+    expect(write).not.toHaveBeenCalled();
+    expect(() =>
+      startVariables({
+        variables: () => {
+          throw new Error('a file is missing');
+        },
+        refuse: () => {},
+      }),
+    ).toThrow('a file is missing');
   });
 });

@@ -5,26 +5,39 @@
 //
 //   start   `up` and `update`: a secret that the stack has neither the file nor the volume of is
 //           generated, a lost one is refused or, with `--new-secret <name>`, written anew. Nothing
-//           is written here: the caller runs `write` once every other refusal of the action has
-//           passed, so that a stopped start has changed no file.
+//           is written here: `write` runs once every refusal that comes before the stack changes
+//           has passed (startVariables below), so that a start that stops before it has changed
+//           anything has written no file either. The files are written before the CA starts, as
+//           its volume must never exist without its password on file; the check of the pin of the
+//           CA's root needs the running CA and so comes after the write.
 //   check   before a reset removes anything: refuses what the start after it would refuse, and
 //           writes nothing. With `keepsCa` (the demo's reset, which keeps the CA's volume) a lost
 //           pin of the CA's root is refused here too, which a start refuses only once its CA runs.
 //   read    `certificate`, which reads the stack: refuses a lost file as a start does, and writes
 //           nothing.
 //   halt    `stop`, `down` and `destroy`: they stop or remove what is there and use no secret's
-//           value, so they read no generated file, ask Docker for no volume, and refuse nothing: a
-//           stack with a lost file can still be stopped and removed. Compose needs one variable to
-//           read the compose file for them, PostgreSQL's password, which the file requires
-//           (`${WEBARCHI_POSTGRES_PASSWORD:?}`); it gets the placeholder. The three Compose secrets
-//           (the CA's password, the session key, the first admin's password) need no variable for
-//           these actions and get none.
+//           value, so they read no file of the stack at all (no generated file, no pin, no
+//           setting or credential, no state of HealthyData's sync), ask Docker for no volume, and
+//           refuse nothing: a stack whose files are lost or damaged can still be stopped and
+//           removed. Compose refuses a compose file while a variable that the file requires
+//           (written `${NAME:?...}`) has no value, so each of those gets a placeholder that no
+//           container takes (haltVariables below; scripts/lib/stack-secrets.test.mjs holds them
+//           against the compose files). The Compose secrets (the CA's password, the session key,
+//           the first admin's password) need no variable for these actions and get none.
 //
 // The smoke stack's values are fixed and documented, whatever the kind.
 
-import { bootstrapAdminPassword, sessionKey } from './app-api-secrets.mjs';
+import {
+  SMOKE_OIDC_CLIENT_SECRET,
+  bootstrapAdminPassword,
+  sessionKey,
+} from './app-api-secrets.mjs';
 import { postgresPassword } from './healthydata-database.mjs';
+import { hostedStack, isHostedStack } from './hosted-stacks.mjs';
 import { caProvisionerPassword, lostPinProblem } from './pki.mjs';
+import { PREVIEW_WEB_VARIABLES } from './preview-web.mjs';
+import { NO_PREVIEW_WEB_NAME } from './preview-settings.mjs';
+import { noWebName } from './production-settings.mjs';
 import { NEW_SECRET_FLAG, UNUSED_SECRET_PLACEHOLDER } from './secret-file.mjs';
 
 /** The kinds of a call for a stack's generated secrets (this file's header). */
@@ -115,4 +128,57 @@ export function generatedSecretsEnv({
       }
     },
   };
+}
+
+/**
+ * The HealthyData revision and Node image that a compose file gets when no sync has said them: the
+ * image of a stack is then tagged `unknown`, and an action that starts nothing uses neither.
+ */
+export const UNKNOWN_HEALTHYDATA_REVISION = 'unknown';
+export const DEFAULT_HEALTHYDATA_NODE_IMAGE = 'node:22-bookworm-slim';
+
+/**
+ * Every compose variable that `stop`, `down` and `destroy` hand to Compose beside the caller's own
+ * environment, read from no file (this file's header, `halt`): a value for each variable that the
+ * stack's compose file requires, which Compose asks for whatever the command, and nothing that a
+ * container could take for a setting or a secret. The smoke stack gets its fixed, documented
+ * values, as for every other action.
+ * @param {string} stackName
+ * @returns {Record<string, string>}
+ */
+export function haltVariables(stackName) {
+  const common = {
+    HEALTHYDATA_REVISION: UNKNOWN_HEALTHYDATA_REVISION,
+    HEALTHYDATA_NODE_IMAGE: DEFAULT_HEALTHYDATA_NODE_IMAGE,
+    // No file is read for it: the cache folder is not used by this kind.
+    ...generatedSecretsEnv({ cacheDir: '', stackName, kind: 'halt' }).values,
+  };
+  if (stackName === 'test') {
+    return { ...common, WEBARCHI_OIDC_CLIENT_SECRET: SMOKE_OIDC_CLIENT_SECRET };
+  }
+  if (isHostedStack(stackName)) {
+    return { ...common, [hostedStack(stackName).webNameVariable]: noWebName(stackName) };
+  }
+  return {
+    ...common,
+    [PREVIEW_WEB_VARIABLES.name]: NO_PREVIEW_WEB_NAME,
+    [PREVIEW_WEB_VARIABLES.email]: UNUSED_SECRET_PLACEHOLDER,
+  };
+}
+
+/**
+ * The variables of a start, in the order that keeps a stopped start from writing a secret: the
+ * variables are read (which refuses a lost file, a setting or a credential), then `refuse` runs
+ * every other refusal that comes before the stack changes, with those variables, and only then are
+ * the secrets of a first start, and a lost one asked for with `--new-secret`, written. The caller
+ * starts the stack after it, the CA first.
+ * @template {Record<string, string | undefined>} E
+ * @param {{ variables: () => { env: E, write: () => void }, refuse: (env: E) => void }} steps
+ * @returns {E}
+ */
+export function startVariables({ variables, refuse }) {
+  const { env, write } = variables();
+  refuse(env);
+  write();
+  return env;
 }

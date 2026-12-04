@@ -21,11 +21,12 @@
 // password) is written at the stack's first start and never anew while the stack has the volume
 // that depends on it: every action that starts, changes or reads the stack then stops and names
 // the missing file (issue #321; scripts/lib/secret-file.mjs). `stop`, `down` and `destroy` read no
-// generated file and go on, so that such a stack can still be stopped and removed
+// file of the stack at all and go on, so that such a stack can still be stopped and removed
 // (scripts/lib/stack-secrets.mjs). `--new-secret <name>` writes a lost session-key, admin-password
-// or postgres-password anew, deliberately, once every other refusal of the start has passed; the
-// CA's password is taken from the CA's volume instead, and a lost pin of its root is written by
-// hand (infra/docker/README.md, "A lost file of a stack").
+// or postgres-password anew, deliberately, once every refusal that comes before the stack changes
+// has passed and before the CA starts; the check of the pin of the CA's root, which needs the
+// running CA, comes after that write. The CA's password is taken from the CA's volume instead, and
+// a lost pin of its root is written by hand (infra/docker/README.md, "A lost file of a stack").
 // `--profile` chooses the install variant of the preview (scripts/lib/install-profile.mjs): the
 // preview keeps it for later updates; the smoke stack always installs `demo`.
 // `up` starts the stack's CA first, checks its root against the fingerprint the preview pinned
@@ -123,7 +124,13 @@ import {
 import { productionSettings } from './lib/production-settings.mjs';
 import { NEW_SECRET_FLAG, newSecretFlags } from './lib/secret-file.mjs';
 import { requireStackLock } from './lib/stack-lock.mjs';
-import { generatedSecretsEnv } from './lib/stack-secrets.mjs';
+import {
+  DEFAULT_HEALTHYDATA_NODE_IMAGE,
+  UNKNOWN_HEALTHYDATA_REVISION,
+  generatedSecretsEnv,
+  haltVariables,
+  startVariables,
+} from './lib/stack-secrets.mjs';
 import { SCRIPTS_SIDECAR, exportScriptsCertificate } from './lib/scripts-certificate.mjs';
 
 // The production stack has no down, destroy or reset: no script removes its data (issue #137). The
@@ -175,19 +182,23 @@ function webarchiRevision() {
  *   - `start`: the action starts the stack, so a secret that the preview, the production stack or
  *     the demo does not have yet is generated, at its first start, and a lost one asked for with
  *     --new-secret is written anew; the settings and credentials of a start are required. The files
- *     are written by `write`, which the start calls once its other refusals have passed.
+ *     are written by `write`, which the start runs once every refusal that comes before the stack
+ *     changes has passed (`startVariables`).
  *   - `check`: refuses as a start would, and writes nothing (before a reset removes anything).
  *     `keepsCa`: the reset keeps the CA's volume, so a lost pin of its root is refused too.
  *   - `read`: the action reads the stack; a lost generated secret stops it, nothing else is required.
- *   - `halt`: the action stops or removes what is there; it reads no generated file and refuses
- *     none, and nothing is required.
  *
- * Whatever the kind but `halt`, a generated secret that is missing while the stack has the volume
+ * `stop`, `down` and `destroy` do not come here: they read no file ({@link haltEnv}).
+ *
+ * Whatever the kind, a generated secret that is missing while the stack has the volume
  * that depends on it stops the action here, before anything changes (issue #321). The generated
  * secrets come first, so that a lost file is named before a setting that is missing with it.
  * @returns {{ env: Record<string, string | undefined>, write: () => void }}
  */
 function composeVariables(state, profile, kind, { keepsCa = false } = {}) {
+  if (kind === 'halt') {
+    throw new Error('An action that stops or removes the stack reads no file: haltEnv');
+  }
   const secrets = generatedSecretsEnv({
     cacheDir: CACHE_DIR,
     stackName,
@@ -206,8 +217,8 @@ function composeVariables(state, profile, kind, { keepsCa = false } = {}) {
   const env = {
     ...process.env,
     ...(profile === undefined ? {} : { WEBARCHI_INSTALL_PROFILE: profile }),
-    HEALTHYDATA_REVISION: state?.revision ?? 'unknown',
-    HEALTHYDATA_NODE_IMAGE: state?.nodeImage ?? 'node:22-bookworm-slim',
+    HEALTHYDATA_REVISION: state?.revision ?? UNKNOWN_HEALTHYDATA_REVISION,
+    HEALTHYDATA_NODE_IMAGE: state?.nodeImage ?? DEFAULT_HEALTHYDATA_NODE_IMAGE,
     WEBARCHI_REVISION: webarchiRevision(),
     // The CA's provisioner password and PostgreSQL's bootstrap password; and the app-api's end
     // users (ADR-0016): the key of the session tokens and the first admin's password. Fixed for
@@ -254,6 +265,17 @@ function composeEnv(state, profile, kind, options) {
     throw new Error('A start takes its variables with the write of its secrets');
   }
   return composeVariables(state, profile, kind, options).env;
+}
+
+/**
+ * The environment of `stop`, `down` and `destroy`, which stop or remove what is there: the caller's
+ * own, and a value read from no file for every variable that the stack's compose file requires
+ * (scripts/lib/stack-secrets.mjs, `halt`). No generated file, pin, setting, credential or state of
+ * HealthyData's sync is read, so that a stack whose files are lost or damaged can still be stopped
+ * and removed.
+ */
+function haltEnv() {
+  return { ...process.env, ...haltVariables(stackName) };
 }
 
 function composeArgs(args) {
@@ -431,20 +453,23 @@ function prepareStart({ checkRoles = true } = {}) {
  */
 async function up(prepared = prepareStart()) {
   const { profile, source, branch, state } = prepared;
-  const { env, write: writeSecrets } = composeVariables(state, profile, 'start');
-  // The checkout that the images are labelled and built with is still the vetted commit; a change
-  // during HealthyData's sync is refused before any container changes.
-  if (prepared.revision !== undefined && env.WEBARCHI_REVISION !== prepared.revision) {
-    throw new Error(
-      `${stackName}: the checkout changed after it was checked (${prepared.revision} then, ` +
-        `${env.WEBARCHI_REVISION} now). Restore it and run the action again. No container has ` +
-        'been changed.',
-    );
-  }
-  // Every refusal that comes before the stack changes has passed: the secrets of a first start,
-  // and a lost one asked for with --new-secret, get their files now, before the CA starts with its
-  // password.
-  writeSecrets();
+  // The secrets of a first start, and a lost one asked for with --new-secret, get their files once
+  // every refusal that comes before the stack changes has passed, and before the CA starts with
+  // its password (scripts/lib/stack-secrets.mjs, `startVariables`).
+  const env = startVariables({
+    variables: () => composeVariables(state, profile, 'start'),
+    refuse: (variables) => {
+      // The checkout that the images are labelled and built with is still the vetted commit; a
+      // change during HealthyData's sync is refused before any container changes.
+      if (prepared.revision !== undefined && variables.WEBARCHI_REVISION !== prepared.revision) {
+        throw new Error(
+          `${stackName}: the checkout changed after it was checked (${prepared.revision} then, ` +
+            `${variables.WEBARCHI_REVISION} now). Restore it and run the action again. No ` +
+            'container has been changed.',
+        );
+      }
+    },
+  });
   const build = prepared.built ? '--no-build' : '--build';
   const fingerprint = startCa(env, build);
   if (persistent) {
@@ -566,12 +591,34 @@ async function upHosted(env) {
 }
 
 /**
+ * Refuses, before the demo's reset removes anything, a pin that names another root than the CA
+ * serves: the reset keeps the CA, and the start after the removal would stop at that pin with
+ * OneDB's volume gone. Only a CA that runs can be asked; of a stopped one, the start compares the
+ * root, after the removal. Nothing is started or written here.
+ */
+function requirePinOfRunningCa(env) {
+  const pinned = readPinnedFingerprint(CACHE_DIR, stackName);
+  if (pinned === null || serviceContainer(stackName, 'ca') === null) {
+    return;
+  }
+  const actual = rootFingerprint(composeOutput(['exec', '-T', 'ca', 'cat', CA_ROOT_PATH], env));
+  if (actual !== pinned) {
+    throw new Error(
+      `${stackName}: the CA's root has the fingerprint ${actual}, but ` +
+        `.cache/${stackName}-ca-fingerprint pins ${pinned}, so the start after this reset would ` +
+        'stop. Restore the file from a copy; or, only when the CA was replaced deliberately, ' +
+        'write that fingerprint into the file. The stack has not been changed.',
+    );
+  }
+}
+
+/**
  * The demo's reset (issue #286), in the order of scripts/lib/demo-reset.mjs: everything that a
  * start would refuse or could fail at (the profile, a lost generated secret or pin of the CA's
- * root, the settings and the mail, the checkout, then HealthyData's sync and role files, and the
- * build of every image) while the demo still runs; then
- * the containers and OneDB's volume, with the models and the users in it; then a new first password in
- * .cache/demo-admin-password, so that a first password known from before does not come back; then
+ * root, the settings and the mail, a pin of another root than the running CA serves, the checkout,
+ * then HealthyData's sync and role files, and the build of every image) while the demo still runs;
+ * then the containers and OneDB's volume, with the models and the users in it; then a new first
+ * password in .cache/demo-admin-password, so that a first password known from before does not come back; then
  * the start, as `update` does it, ending with the health check. It keeps the CA's volume with its
  * pinned root, which the reverse proxy trusts, and the other .cache/demo-* files. No --confirm: the
  * environment that calls it has asked already.
@@ -584,9 +631,10 @@ async function resetDemo() {
     volume,
     check: () => {
       chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
-      // The reset keeps the CA's volume, so a lost pin of its root is refused here, as the start
-      // after the removal would refuse it (issue #321).
-      composeEnv(readSyncState(), undefined, 'check', { keepsCa: true });
+      // The reset keeps the CA's volume, so a lost pin of its root is refused here, and a pin of
+      // another root than the running CA serves, as the start after the removal would refuse
+      // them (issue #321).
+      requirePinOfRunningCa(composeEnv(readSyncState(), undefined, 'check', { keepsCa: true }));
       requireBuildableCheckout();
     },
     prepare: () => prepareStart({ checkRoles: false }),
@@ -595,8 +643,7 @@ async function resetDemo() {
       compose(['build'], env);
     },
     requireVetted: (prepared) => requireUnchangedCheckout(prepared.revision),
-    down: () =>
-      compose(['down', '--remove-orphans'], env ?? composeEnv(readSyncState(), undefined, 'halt')),
+    down: () => compose(['down', '--remove-orphans'], env ?? haltEnv()),
     volumePresence: () => inspectVolume(volume),
     removeVolume: () => {
       const removed = spawnSync('docker', ['volume', 'rm', volume], {
@@ -689,10 +736,7 @@ function requireConfirmation() {
 
 /** Removes the stack with its volumes, the CA's included, and forgets that CA. */
 function downWithVolumes() {
-  compose(
-    ['down', '--volumes', '--remove-orphans'],
-    composeEnv(readSyncState(), undefined, 'halt'),
-  );
+  compose(['down', '--volumes', '--remove-orphans'], haltEnv());
   forgetCa({ cacheDir: CACHE_DIR, stackName });
 }
 
@@ -738,15 +782,16 @@ try {
       await up();
       break;
     // `stop`, `down` and `destroy` stop or remove what is there and use no secret's value: they
-    // read no generated file, so a stack with a lost one can still be stopped and removed.
+    // read no file of the stack, so one whose files are lost or damaged can still be stopped and
+    // removed.
     case 'stop':
-      compose(['stop'], composeEnv(readSyncState(), undefined, 'halt'));
+      compose(['stop'], haltEnv());
       break;
     case 'down':
       if (stackName === 'test') {
         downWithVolumes();
       } else {
-        compose(['down', '--remove-orphans'], composeEnv(readSyncState(), undefined, 'halt'));
+        compose(['down', '--remove-orphans'], haltEnv());
       }
       break;
     case 'destroy':

@@ -58,8 +58,8 @@ export function stackFile(cacheDir, stackName, name) {
  * What an action that starts nothing passes for a generated secret that it does not have: Compose
  * needs the variable, not its value, and such an action writes no file. `certificate` and the
  * checks before a reset get it for a stack that has neither the file nor the volume; `stop`,
- * `down` and `destroy` get it always, as they read no generated file
- * (scripts/lib/stack-secrets.mjs). No start takes it for a secret.
+ * `down` and `destroy` get it always, for every variable that their compose file requires, as they
+ * read no file (scripts/lib/stack-secrets.mjs). No start takes it for a secret.
  */
 export const UNUSED_SECRET_PLACEHOLDER = 'not-used-by-this-action';
 

@@ -3,7 +3,10 @@
 // generated secrets of a stack (issue #321), which no test of the script's text can hold. The
 // stand-in answers `docker volume inspect` from a list, notes every call and the secrets it was
 // handed, and fails every `compose up`, so that a start ends where its CA would start; with a root
-// certificate to serve, the CA alone starts, so that a start ends after the check of its pin.
+// certificate to serve, the CA alone starts (and `docker ps` names its container), so that a start
+// ends after the check of its pin. As Compose does for every command, it refuses a `compose` call
+// while a variable that the compose file it is given requires (written `${NAME:?...}`) is unset or
+// empty; Compose itself is never run here.
 //
 // No test here may reach a real Docker: the stand-in is first on the PATH and is asked before
 // anything runs, and DOCKER_HOST names a socket that does not exist.
@@ -46,9 +49,33 @@ if [ "$1 $2" = "volume inspect" ]; then
   exit 1
 fi
 if [ "$1" = ps ]; then
+  for argument in "$@"; do
+    if [ "$argument" = label=com.docker.compose.service=ca ] && [ -f "$dir/root.pem" ]; then
+      echo stand-in-ca
+    fi
+  done
   exit 0
 fi
 if [ "$1" = compose ]; then
+  file=
+  previous=
+  for argument in "$@"; do
+    if [ "$previous" = --file ]; then
+      file=$argument
+    fi
+    previous=$argument
+  done
+  if [ ! -f "$file" ]; then
+    echo "stand-in docker: no compose file" >&2
+    exit 96
+  fi
+  for name in $(grep -oE '[$][{][A-Za-z_][A-Za-z0-9_]*:?[?]' "$file" | tr -d '\${:?' | sort -u); do
+    eval "value=\\\${$name-}"
+    if [ -z "$value" ]; then
+      echo "required variable $name is missing a value" >&2
+      exit 15
+    fi
+  done
   {
     echo "WEBARCHI_CA_PROVISIONER_PASSWORD=\${WEBARCHI_CA_PROVISIONER_PASSWORD-<unset>}"
     echo "WEBARCHI_POSTGRES_PASSWORD=\${WEBARCHI_POSTGRES_PASSWORD-<unset>}"
@@ -263,7 +290,7 @@ describe.runIf(process.platform === 'linux')(
           expect(composeCalls()).toHaveLength(1);
           expect(composeCalls()[0]).toMatch(new RegExp(` ${composed}$`));
           expect(calls().filter((call) => call.startsWith('volume '))).toEqual([]);
-          // Compose reads the file with PostgreSQL's variable alone; no secret is handed on.
+          // Of the four secrets, PostgreSQL's variable alone has a value, a placeholder.
           expect(handed()).toEqual({
             WEBARCHI_CA_PROVISIONER_PASSWORD: '<unset>',
             WEBARCHI_POSTGRES_PASSWORD: UNUSED_SECRET_PLACEHOLDER,
@@ -296,6 +323,55 @@ describe.runIf(process.platform === 'linux')(
         }
       });
 
+      it.each([
+        ['preview', 'stop'],
+        ['preview', 'down'],
+        ['preview', 'destroy', '--confirm'],
+        ['production', 'stop'],
+        ['demo', 'stop'],
+        ['test', 'down'],
+      ])('%s %s reads no file of the stack: damaged ones do not stop it', (stackName, ...args) => {
+        volumes(stackName);
+        // A pin that is empty, and settings, credentials and a sync state that do not parse.
+        writeFileSync(file(stackName, 'ca-fingerprint'), '');
+        for (const name of ['settings', 'dns-credentials', 'mail-credentials']) {
+          writeFileSync(file(stackName, name), 'not a line of this file\n');
+        }
+        writeFileSync(join(cache, 'healthydata.json'), '{');
+        for (const name of GENERATED) {
+          writeFileSync(file(stackName, name), '', { mode: 0o644 });
+        }
+        const result = stack([stackName, ...args], { lock: stackName === 'preview' });
+        expect(result.stderr).not.toContain('fingerprint');
+        expect(result.stderr).not.toContain('could not be read');
+        expect(result.status, result.stderr).toBe(0);
+        expect(composeCalls()).toHaveLength(1);
+      });
+
+      it('the stand-in refuses, as Compose does, a call without a variable that the file requires', () => {
+        const composeFile = join(REPO_ROOT, 'infra', 'docker', 'docker-compose.preview.yml');
+        const given = {
+          WEBARCHI_POSTGRES_PASSWORD: 'x',
+          HEALTHYDATA_REVISION: 'x',
+          HEALTHYDATA_NODE_IMAGE: 'x',
+          WEBARCHI_PREVIEW_WEB_NAME: 'x',
+          WEBARCHI_ACME_EMAIL: 'x',
+        };
+        const run = (env) =>
+          spawnSync('docker', ['compose', '--file', composeFile, 'stop'], {
+            encoding: 'utf8',
+            env: environment(env),
+          });
+        expect(run(given).status).toBe(0);
+        for (const name of Object.keys(given)) {
+          for (const value of ['', undefined]) {
+            const result = run({ ...given, [name]: value });
+            expect(result.status, name).toBe(15);
+            expect(result.stderr).toContain(`required variable ${name} is missing a value`);
+          }
+        }
+      });
+
       it('destroy still asks for --confirm first', () => {
         volumes('preview');
         const result = stack(['preview', 'destroy']);
@@ -322,6 +398,20 @@ describe.runIf(process.platform === 'linux')(
         expect(composeCalls()).toEqual([]);
         expect(existsSync(file('preview', 'session-key'))).toBe(false);
       });
+
+      it.each(['preview-settings', 'preview-dns-credentials', 'preview-mail-credentials'])(
+        'reset --confirm stops for a missing %s, which the start after it needs, before any change',
+        (name) => {
+          volumes('preview');
+          previewFiles();
+          generatedFiles('preview');
+          rmSync(join(cache, name));
+          const result = stack(['preview', 'reset', '--confirm']);
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain('Nothing has been changed.');
+          expect(calls()).toEqual([]);
+        },
+      );
 
       it('names every lost file in one refusal', () => {
         volumes('preview');
@@ -514,6 +604,21 @@ describe.runIf(process.platform === 'linux')(
         expect(composeCalls().every(untilTheCa)).toBe(true);
       });
 
+      it('is checked once the CA runs, after the secrets of the start were written', () => {
+        volumes('preview');
+        previewFiles();
+        generatedFiles('preview', { lost: ['ca-fingerprint', 'session-key'] });
+        startsCa();
+        const result = stack(['preview', 'update', '--new-secret', 'session-key']);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('.cache/preview-ca-fingerprint is missing');
+        // The CA never starts on a secret that is not on file: the write comes before its start.
+        expect(readFileSync(file('preview', 'session-key'), 'utf8').trim()).toBe(
+          handed().WEBARCHI_SESSION_KEY,
+        );
+        expect(existsSync(file('preview', 'ca-fingerprint'))).toBe(false);
+      });
+
       it.each([['stop'], ['down'], ['certificate']])(
         'is not asked for by %s, which goes on without it',
         (action) => {
@@ -583,6 +688,50 @@ describe.runIf(process.platform === 'linux')(
         expect(result.status).toBe(1);
         expect(result.stderr).toContain('The public name of the demo stack is missing');
         expect(calls()).toEqual([]);
+      });
+
+      /** What a start of the demo needs of its operator: the settings and the mail. */
+      const demoFiles = () => {
+        writeFileSync(join(cache, 'demo-settings'), 'WEB_NAME=demo.example.org\n');
+        writeFileSync(join(cache, 'demo-mail-credentials'), 'ADMIN_EMAIL=admin@example.org\n', {
+          mode: 0o600,
+        });
+      };
+      const readsTheRoot = (call) => / exec -T ca cat /.test(call);
+
+      it('refuses a pin of another root than the running CA serves, before it builds or removes anything', () => {
+        volumes('demo');
+        generatedFiles('demo');
+        demoFiles();
+        writeFileSync(join(bin, 'root.pem'), ROOT_PEM);
+        const result = stack(['demo', 'reset'], { lock: false });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(
+          `the CA's root has the fingerprint ${ROOT_FINGERPRINT}, but ` +
+            `.cache/demo-ca-fingerprint pins ${'ab'.repeat(32)}`,
+        );
+        expect(result.stderr).toContain('The stack has not been changed.');
+        // Docker was asked whether the CA runs and for its root, and nothing else.
+        expect(composeCalls()).toHaveLength(1);
+        expect(composeCalls().every(readsTheRoot)).toBe(true);
+        expect(calls().filter((call) => !/^(ps|compose) /.test(call))).toEqual([]);
+        expect(readFileSync(file('demo', 'ca-fingerprint'), 'utf8').trim()).toBe('ab'.repeat(32));
+      });
+
+      it('goes on with the pin of the root that the running CA serves, and with a CA that does not run', () => {
+        volumes('demo');
+        generatedFiles('demo');
+        demoFiles();
+        // No CA runs: its root cannot be asked for, and the reset goes on to the checkout.
+        let result = stack(['demo', 'reset'], { lock: false });
+        expect(result.stderr).not.toContain('pins');
+        expect(composeCalls().filter(readsTheRoot)).toEqual([]);
+        // The CA runs and serves the pinned root.
+        writeFileSync(join(bin, 'root.pem'), ROOT_PEM);
+        writeFileSync(file('demo', 'ca-fingerprint'), `${ROOT_FINGERPRINT}\n`);
+        result = stack(['demo', 'reset'], { lock: false });
+        expect(result.stderr).not.toContain('pins');
+        expect(composeCalls().filter(readsTheRoot)).toHaveLength(1);
       });
     });
   },
