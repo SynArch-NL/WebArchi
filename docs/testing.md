@@ -18,7 +18,7 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 | Layer | Where | Command | Requires |
 | --- | --- | --- | --- |
 | Generated code | `packages/core/src/generated/`, `packages/semantic-install/assets/generated/`, `packages/healthydata-client/src/generated/`, `packages/app-api-client/src/generated/`, `apps/web/src/generated/`, `apps/web/public/icons/` | `pnpm generate:check` | the Archi submodule |
-| Unit | `apps/*/test`, `packages/*/test`, `scripts/**/*.test.mjs` | `pnpm test` | the Archi submodule |
+| Unit | `apps/*/test`, `packages/*/test`, `scripts/**/*.test.mjs`; among them the frozen drawings of the notation (below) | `pnpm test` | the Archi submodule |
 | Typecheck | all TypeScript workspaces | `pnpm typecheck` | nothing beyond Node |
 | Lint and formatting | whole repository | `pnpm lint`, `pnpm format:check` | nothing beyond Node |
 | Architecture rules | `.dependency-cruiser.cjs` | `pnpm depcruise` | nothing beyond Node |
@@ -631,6 +631,27 @@ The development app-api shares the smoke stack's HealthyData, and so its users: 
 
 In the Claude Code app, the preview starts through `.claude/launch.json`. It calls pnpm through `corepack`, so nothing is missing even without `corepack enable pnpm`.
 
+## The frozen drawings
+
+`packages/notation/test/drawn.test.ts` (issue #293) draws, and compares with a frozen file each, in `pnpm test`:
+
+- both figures and the filled icon of every element class at 120 by 55, and the junction's two types;
+- a group, a note, a view reference, and a legend;
+- a connection of every relationship (the access relationship in its four types, the association plain and directed) and of the plain connection in its line styles and arrows, with their ends;
+- every view of the demo model (Archisurance), as `drawScene` draws it in the area that Archi exports.
+
+The files are standalone SVG documents in `packages/notation/test/fixtures/drawn/`, one element on a line, 84 files of 355 KiB together. They hold no font of the machine (text is measured with the notation's `ESTIMATED_MEASURE`), no number beyond three decimals, and no ID of a run, so the test gives the same on every machine. The README beside them is their index: what each holds, and what its review against Archi 5.5's images found. `drawn.test.ts` also fails when a file has no row there, and when exchanging two parts of a view's drawing would go unnoticed.
+
+A change that fails there either was not meant, or changes the drawing on purpose. Then:
+
+```bash
+node packages/notation/test/drawn/freeze-drawings.ts
+```
+
+It writes the files that differ and names them. Look at each (a browser and a pull request show them as images), compare a changed figure with Archi's image where one exists, and update the index in the same commit. No test run writes these files, and no option of the test runner does.
+
+The test says that a drawing is what it was, not that it is Archi's: that is the index's column, as of its review, and the comparison with Archi's images below.
+
 ## Visual check
 
 Every change that affects visible UI is checked in the browser and recorded in the commit summary:
@@ -737,7 +758,7 @@ Playwright's Chromium is installed once with `pnpm --filter @webarchi/gui-tests 
 pnpm stack:session bash -c 'trap "pnpm stack:test:down" EXIT; pnpm stack:test:up && pnpm compare:archi'
 ```
 
-The comparison is meaningful on Windows with Segoe UI, the font that Archi draws views with, so it runs on the development machine and not in CI. It fails a view above the tolerance that the user agreed on: 10% of its drawing, the sketch view left out until iteration 19. `WEBARCHI_PIXEL_TOLERANCE` sets another tolerance for a run. Run it after every change to figures, connections, text, or formatting, and keep the result in [measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md).
+It is the only comparison of pixels, and the only one with golden images: the GUI suite's screenshots compare nothing, and the frozen drawings above compare markup. The comparison is meaningful on Windows with Segoe UI, the font that Archi draws views with, so it runs by hand on such a machine and not in CI: no gate holds a change to it. It fails a view above the tolerance that the user agreed on: 10% of its drawing, the sketch view left out until iteration 19. `WEBARCHI_PIXEL_TOLERANCE` sets another tolerance for a run. Run it after every change to figures, connections, text, or formatting, and keep the result in [measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md).
 
 `pnpm make:formatting-model` (`tests/integration/make-formatting-model.mjs`) makes the formatting model again on the smoke stack, from its base `formatting-base.archimate`, through the `setFormat` and `setLabelExpression` operations; after a change of it, Archi's command line draws its images again (the README of the images); the next comparison imports the new file.
 
@@ -882,3 +903,4 @@ The saving is about half the minutes of an iteration day: one run per push of a 
 | Code without stack impact | `pnpm check` |
 | App-api, web, Docker, or HealthyData integration | `pnpm check`, `pnpm stack:test:up`, `pnpm smoke:integration`, and `pnpm stack:preview:update` for the preview |
 | Visible UI | additionally `pnpm test:gui`, with the visual check above |
+| Figures, icons, connections, or the drawing of a view | `pnpm check` holds the frozen drawings; freeze them again deliberately when the change is meant, and run `pnpm compare:archi` by hand |

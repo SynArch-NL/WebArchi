@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="75" viewBox="-10 -10 316 75">
+  <g data-drawing="figure 1" transform="translate(0 0)">
+    <path d="M 10.5 0.5 L 109.5 0.5 L 119.5 10.5 L 119.5 44.5 L 109.5 54.5 L 10.5 54.5 L 0.5 44.5 L 0.5 10.5 Z" fill="#ccccff" stroke="#5c5c5c" stroke-width="1"/>
+    <g transform="translate(100.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="12" height="14" rx="2" ry="2"/>
+      <path d="M 5.5 2 L 5.5 9 M 6.5 2 L 6.5 9 M 5.5 10.5 L 5.5 12.5 M 6.5 10.5 L 6.5 12.5"/>
+    </g>
+    <svg x="19" y="0" width="82" height="55" overflow="hidden">
+      <g transform="translate(-19 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Principle</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="figure 2" transform="translate(140 0)">
+    <g transform="translate(0.5 0.5)">
+      <path d="M 35 3 C 49 1 65 1 84 3 C 86 17 86 33 84 52 C 65 54 49 54 35 52 C 33 33 33 17 35 3 Z" fill="#ccccff" stroke="#5c5c5c" stroke-width="1"/>
+    </g>
+    <path d="M 56 10 L 62 10 L 61 33 L 57 33 Z M 61 39 L 57 39 L 57 45 L 61 45 Z" fill="#5c5c5c" stroke="none"/>
+    <svg x="0" y="0" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="48" text-anchor="middle">Principle</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="filled icon" transform="translate(280 20)">
+    <g transform="translate(0.5 0.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="12" height="14" rx="2" ry="2" fill="#ccccff" stroke="none"/>
+      <path d="M 5.5 2 L 5.5 9 M 6.5 2 L 6.5 9 M 5.5 10.5 L 5.5 12.5 M 6.5 10.5 L 6.5 12.5" fill="#ccccff" stroke="none"/>
+      <rect x="0" y="0" width="12" height="14" rx="2" ry="2"/>
+      <path d="M 5.5 2 L 5.5 9 M 6.5 2 L 6.5 9 M 5.5 10.5 L 5.5 12.5 M 6.5 10.5 L 6.5 12.5"/>
+    </g>
+  </g>
+</svg>

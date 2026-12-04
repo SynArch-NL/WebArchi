@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="75" viewBox="-10 -10 316 75">
+  <g data-drawing="figure 1" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#f5deaa" stroke="#5c5c5c" stroke-width="1"/>
+    <g transform="translate(100.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="15" height="10" rx="1.5" ry="1.5"/>
+      <rect x="15" y="3" width="2" height="4" rx="0.5" ry="0.5"/>
+      <path d="M 3 2 L 3 8 M 6 2 L 6 8 M 9 2 L 9 8"/>
+    </g>
+    <svg x="18" y="0" width="84" height="55" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Resource</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="figure 2" transform="translate(140 0)">
+    <path d="M 5.5 0.5 L 105.5 0.5 C 105.5 0.5 110.5 0.5 110.5 5.5 L 110.5 18.5 L 114.5 18.5 C 116.5 18.5 119.5 18.5 119.5 21.5 L 119.5 31.5 C 119.5 33.5 119.5 36.5 116.5 36.5 L 110.5 36.5 L 110.5 49.5 C 110.5 49.5 110.5 54.5 105.5 54.5 L 5.5 54.5 C 5.5 54.5 0.5 54.5 0.5 49.5 L 0.5 5.5 C 0.5 5.5 0.5 0.5 5.5 0.5" fill="#f5deaa" stroke="#5c5c5c" stroke-width="1"/>
+    <path d="M 110.5 18.5 L 110.5 36.5 M 19.5 10.5 L 19.5 43.5 M 38.5 10.5 L 38.5 43.5 M 57.5 10.5 L 57.5 43.5" fill="none" stroke="#5c5c5c" stroke-width="1"/>
+    <svg x="0" y="0" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Resource</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="filled icon" transform="translate(280 20)">
+    <g transform="translate(0.5 0.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="15" height="10" rx="1.5" ry="1.5" fill="#f5deaa" stroke="none"/>
+      <rect x="15" y="3" width="2" height="4" rx="0.5" ry="0.5" fill="#f5deaa" stroke="none"/>
+      <path d="M 3 2 L 3 8 M 6 2 L 6 8 M 9 2 L 9 8" fill="#f5deaa" stroke="none"/>
+      <rect x="0" y="0" width="15" height="10" rx="1.5" ry="1.5"/>
+      <rect x="15" y="3" width="2" height="4" rx="0.5" ry="0.5"/>
+      <path d="M 3 2 L 3 8 M 6 2 L 6 8 M 9 2 L 9 8"/>
+    </g>
+  </g>
+</svg>

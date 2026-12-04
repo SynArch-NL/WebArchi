@@ -1,0 +1,229 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="902" height="290" viewBox="0 10 902 290">
+  <g transform="translate(480 20)">
+    <rect x="0.5" y="0.5" width="99" height="39" fill="#8080ff" stroke="#5959b2" stroke-width="1"/>
+    <g transform="translate(89.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="74" height="40" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+          <text x="50" y="14" text-anchor="middle">Board</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(540 250)">
+    <rect x="0.5" y="0.5" width="99" height="39" fill="#0080c0" stroke="#005986" stroke-width="1"/>
+    <g transform="translate(89.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="74" height="40" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+          <text x="50" y="14" text-anchor="middle">Legal Aid</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(650 250)">
+    <rect x="0.5" y="0.5" width="99" height="39" fill="#0080c0" stroke="#005986" stroke-width="1"/>
+    <g transform="translate(89.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="74" height="40" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+          <text x="50" y="14" text-anchor="middle">Document</text>
+          <text x="50" y="28" text-anchor="middle">Processing</text>
+          <text x="50" y="42" text-anchor="middle">SSC</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(780 250)">
+    <rect x="0.5" y="0.5" width="99" height="39" fill="#804040" stroke="#592c2c" stroke-width="1"/>
+    <g transform="translate(89.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="74" height="40" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+          <text x="50" y="14" text-anchor="middle">Finance</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(730 50)">
+    <rect x="0.5" y="0.5" width="99" height="39" fill="#ff8040" stroke="#b2592c" stroke-width="1"/>
+    <g transform="translate(89.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="74" height="40" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+          <text x="50" y="14" text-anchor="middle">HRM</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(120 170)">
+    <rect x="0.5" y="0.5" width="99" height="39" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <g transform="translate(89.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="74" height="40" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+          <text x="50" y="14" text-anchor="middle">Director of</text>
+          <text x="50" y="28" text-anchor="middle">Sales</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(204 47)">
+    <rect x="0.5" y="0.5" width="115" height="43" fill="#ff8040" stroke="#b2592c" stroke-width="1"/>
+    <g transform="translate(105.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="90" height="44" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+          <text x="58" y="14" text-anchor="middle">Product</text>
+          <text x="58" y="28" text-anchor="middle">Development</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(768 170)">
+    <rect x="0.5" y="0.5" width="123" height="39" fill="#804040" stroke="#592c2c" stroke-width="1"/>
+    <g transform="translate(113.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="98" height="40" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+          <text x="62" y="14" text-anchor="middle">Director of</text>
+          <text x="62" y="28" text-anchor="middle">Finance</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(320 250)">
+    <rect x="0.5" y="0.5" width="99" height="39" fill="#0080c0" stroke="#005986" stroke-width="1"/>
+    <g transform="translate(89.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="74" height="40" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+          <text x="50" y="14" text-anchor="middle">Home  &amp; </text>
+          <text x="50" y="28" text-anchor="middle">Away</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(430 250)">
+    <rect x="0.5" y="0.5" width="99" height="39" fill="#0080c0" stroke="#005986" stroke-width="1"/>
+    <g transform="translate(89.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="74" height="40" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+          <text x="50" y="14" text-anchor="middle">Car</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(10 250)">
+    <rect x="0.5" y="0.5" width="125" height="39" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <g transform="translate(115.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="100" height="40" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+          <text x="63" y="14" text-anchor="middle">Customer</text>
+          <text x="63" y="28" text-anchor="middle">Relations</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(150 250)">
+    <rect x="0.5" y="0.5" width="138" height="39" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <g transform="translate(128.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="113" height="40" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+          <text x="69.5" y="14" text-anchor="middle">Intermediary</text>
+          <text x="69.5" y="28" text-anchor="middle">Relations</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(461 160)">
+    <rect x="0.5" y="0.5" width="136" height="49" fill="#0080c0" stroke="#005986" stroke-width="1"/>
+    <g transform="translate(126.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="111" height="50" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+          <text x="68.5" y="14" text-anchor="middle">Director of</text>
+          <text x="68.5" y="28" text-anchor="middle">Operations</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="580.5,55.5 730.5,55.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="580.5,60.5 768.5,170.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="480.5,53.5 320.5,53.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="530.5,60.5 530.5,160.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="480.5,60.5 220.5,170.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="185.5,210.5 185.5,250.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="128.5,210.5 128.5,250.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="830.5,210.5 830.5,250.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="461.5,210.5 420.5,250.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="598.5,210.5 650.5,250.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="569.5,210.5 569.5,250.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="495.5,210.5 495.5,250.5" fill="none"/>
+  </g>
+</svg>

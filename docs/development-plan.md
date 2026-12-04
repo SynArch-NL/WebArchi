@@ -1463,7 +1463,7 @@ This was the starting point for iterations 2 and 4; where it differs from the AD
 | Contract (OpenAPI, HealthyData client) | 5 | OpenAPI documents; daily run against HealthyData `main` |
 | Smoke (`webarchi-smoke`) | 2 | Per process action and per read model; the read smoke with a database fingerprint |
 | GUI (Playwright) | 7 | Flows per GUI slice |
-| Visual regression | 8 | Reference images from the Archi CLI (frozen, subject to review) and our own golden images |
+| Visual regression | 8 | Reference images from the Archi CLI (frozen, subject to review), compared by hand (`pnpm compare:archi`); since issue #293 the notation's own drawings as frozen markup, compared in `pnpm check` |
 | Exchange | 17 | Reference output of the Archi CLI for CSV and the exchange format |
 | Performance | 4 | Budgets from the iteration 4 ADR; measurement per read model and mutation in the smoke tests |
 

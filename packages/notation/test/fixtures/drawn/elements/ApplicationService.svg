@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="75" viewBox="-10 -10 316 75">
+  <g data-drawing="figure 1" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="119" height="54" rx="10" ry="10" fill="#b5ffff" stroke="#5c5c5c" stroke-width="1"/>
+    <g transform="translate(100.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="16" height="9" rx="4" ry="4"/>
+    </g>
+    <svg x="18" y="0" width="84" height="55" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Application</text>
+          <text x="60" y="31" text-anchor="middle">Service</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="figure 2" transform="translate(140 0)">
+    <rect x="0.5" y="0.5" width="119" height="54" rx="27.5" ry="27.5" fill="#b5ffff" stroke="#5c5c5c" stroke-width="1"/>
+    <svg x="0" y="0" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Application Service</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="filled icon" transform="translate(280 20)">
+    <g transform="translate(0.5 0.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="16" height="9" rx="4" ry="4" fill="#b5ffff" stroke="none"/>
+      <rect x="0" y="0" width="16" height="9" rx="4" ry="4"/>
+    </g>
+  </g>
+</svg>
