@@ -31,7 +31,7 @@ The workflow `.github/workflows/ci.yml` does not change in this workset, and nei
 
 ## Tests
 
-Each mutation was applied to the workflow, one at a time, and the guard run for it.
+The mutations of the first two items were applied to the workflow, one at a time, and the guard run for each.
 
 - These pass, as intended: a name on the setup of pnpm in `checks`, in the smoke job, and in the audit's job (the last is the review's case, which failed before); a name on every setup step of the workflow, the one of the job `changes` with its condition included.
 - These fail: a command (`pnpm lint || true`) behind the named setup of pnpm in `checks`; the lint step replaced by a step named `pnpm lint` that uses the setup's action; the audit's command replaced the same way; a setup's action under the wait step's name in the audit's job; an `env:` or an `if:` on a named setup step; `node-version` in place of `node-version-file` on a named setup of Node.
@@ -40,7 +40,7 @@ Each mutation was applied to the workflow, one at a time, and the guard run for 
 ## Validation
 
 - `scripts/lib/ci-workflow.test.mjs`: 48 tests passed (46 before, and the two new ones); ESLint, the formatter, and the scripts' type check pass on it (71 of 122 files, 51 listed, as before).
-- `pnpm check`, after the last change: VALIDATION_CHECK
+- `pnpm check`, after the last change to the test: green (318 test files, 4,510 tests passed, 2 skipped; 6 performance files, 20 tests; the scripts' type check 71 of 122). After it only this summary changed, and the formatter and the check of the documents' paths pass on it.
 - The smoke suite was not run: nothing that it runs changed (not the workflow, the runner, the suites, `scripts/stack.mjs`, the app-api, or the web), so no stack was started and no HealthyData commit is named for this workset; the first summary's run stands (HealthyData `main` at `f6071c6`).
 - **Not verified, and not verifiable before the workflow runs:** as in the two earlier summaries, GitHub's own evaluation of the workflow.
 
