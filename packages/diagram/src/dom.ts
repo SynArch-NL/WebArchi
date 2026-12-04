@@ -2717,17 +2717,18 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
   };
   /**
-   * The diagram lost a finger's capture without its release, such as when its element left the
-   * page: the finger leaves `touches`, a pinch it was part of ends, and so does what it began. A
-   * release already did all that.
+   * The diagram lost a pointer's capture without its release, such as when its element left the
+   * page or another element or the system took the pointer: what the pointer began ends without
+   * its result, whether it is a finger, a mouse, or a pen. A finger also leaves `touches`, and a
+   * pinch it was part of ends. The browser reports the capture as lost after a release as well;
+   * the release already did all that, and nothing is left to end.
    */
   const onLostCapture = (event: PointerEvent) => {
     handleMoves();
     if (event.pointerType !== 'touch') {
-      // A mouse or pen whose capture went without its release, as when another element or the
-      // system took it: what it began ends without its result, where it would otherwise follow
-      // the pointer without a button held (#328). After a release nothing of these is under way,
-      // and a connection that waits for its second click stays.
+      // A mouse or pen: every gesture that a held button carries ends, where it would otherwise
+      // follow the pointer without a button held (#328). After a release none of these is under
+      // way, and a connection that waits for its second click stays.
       if (
         drag !== undefined ||
         resize !== undefined ||
@@ -2735,6 +2736,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         reconnect !== undefined ||
         marquee !== undefined ||
         creation !== undefined ||
+        pan !== undefined ||
+        plus !== undefined ||
         (connect !== undefined && !connect.released)
       ) {
         cancelGesture();

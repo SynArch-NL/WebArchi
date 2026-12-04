@@ -1,15 +1,16 @@
 // @vitest-environment happy-dom
 
 // The system status below the model library (#328): read through the generated client, shown in
-// the catalogue's texts, and from the three fields that say what answers and how it is. What the
-// answer says of the app-api's dependencies is not shown.
+// the catalogue's texts, with a row for the app-api and one for HealthyData behind it. The
+// `detail` of a dependency is not read; a read that fails and an answer that is no health answer
+// say "Unavailable", whatever was read before.
 
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { HealthResponse } from '@webarchi/app-api-client';
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse, type JsonBodyType } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { stateOf } from '../src/health.ts';
+import { healthOf, healthQuery, rowsOf } from '../src/health.ts';
 import { StatusPanel } from '../src/StatusPanel.tsx';
 import { refused } from './mocks/handlers.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
@@ -27,33 +28,56 @@ const healthy: HealthResponse = {
   },
 };
 
-const answer = (body: Partial<HealthResponse>) => {
+const answer = (body: JsonBodyType) => {
   server.use(http.get('*/api/health', () => HttpResponse.json(body)));
 };
 
-/** The row of the panel once it shows this summary: its mark, its texts. */
-const rowWith = async (summary: string) => {
+/** The rows of the panel: of each its mark and its texts. */
+const rows = () => {
   const panel = screen.getByRole('region', { name: 'System status' });
-  const row = (await within(panel).findByText(summary)).closest('li');
-  if (row === null) {
-    throw new Error('No row of the status');
-  }
-  return { state: row.className, text: [...row.children].map((each) => each.textContent) };
+  return within(panel)
+    .getAllByRole('listitem')
+    .map((row) => ({
+      state: row.className,
+      text: [...row.children].map((each) => each.textContent),
+    }));
 };
 
+/** The rows once the app-api's row shows this summary. */
+const rowsWith = async (summary: string) => {
+  await waitFor(() => {
+    expect(rows()[0]?.text[2]).toBe(summary);
+  });
+  return rows();
+};
+
+const UNAVAILABLE = (reason: string) => [
+  { state: 'status status--error', text: ['', 'App API', 'Unavailable', reason] },
+  {
+    state: 'status status--pending',
+    text: ['', 'HealthyData', 'Unknown while the App API is unavailable'],
+  },
+];
+
 describe('the system status', () => {
-  it('says that the app-api runs, with its service and revision', async () => {
+  it('says that the app-api and HealthyData run, with the revision and the duration', async () => {
     answer(healthy);
     renderWithProviders(<StatusPanel />);
     // Until the answer is there.
-    expect(screen.getByText('Checking…')).toBeTruthy();
-    expect(await rowWith('Running')).toEqual({
-      state: 'status status--ok',
-      text: ['', 'App API', 'Running', 'webarchi-app-api, revision abc1234'],
-    });
+    expect(rows()).toEqual([
+      { state: 'status status--pending', text: ['', 'App API', 'Checking…'] },
+      { state: 'status status--pending', text: ['', 'HealthyData', 'Checking…'] },
+    ]);
+    expect(await rowsWith('Running')).toEqual([
+      {
+        state: 'status status--ok',
+        text: ['', 'App API', 'Running', 'webarchi-app-api, revision abc1234'],
+      },
+      { state: 'status status--ok', text: ['', 'HealthyData', 'Reachable in 4.2 ms'] },
+    ]);
   });
 
-  it('says that the app-api runs degraded, and nothing of the dependency that fails', async () => {
+  it('says that HealthyData is unreachable, and not why', async () => {
     answer({
       ...healthy,
       status: 'degraded',
@@ -63,22 +87,40 @@ describe('the system status', () => {
       },
     });
     renderWithProviders(<StatusPanel />);
-    expect(await rowWith('Running with degraded dependencies')).toEqual({
-      state: 'status status--warning',
-      text: [
-        '',
-        'App API',
-        'Running with degraded dependencies',
-        'webarchi-app-api, revision abc1234',
-      ],
-    });
+    expect(await rowsWith('Running with degraded dependencies')).toEqual([
+      {
+        state: 'status status--warning',
+        text: [
+          '',
+          'App API',
+          'Running with degraded dependencies',
+          'webarchi-app-api, revision abc1234',
+        ],
+      },
+      { state: 'status status--error', text: ['', 'HealthyData', 'Unreachable from the App API'] },
+    ]);
     expect(document.body.textContent).not.toContain('ECONNREFUSED');
   });
 
-  it('shows an answer that names no dependencies just the same', async () => {
-    answer({ status: 'ok', service: 'webarchi-app-api', revision: 'abc1234' });
-    renderWithProviders(<StatusPanel />);
-    expect((await rowWith('Running')).text[3]).toBe('webarchi-app-api, revision abc1234');
+  it('leaves HealthyData unknown when the answer does not name it', async () => {
+    for (const dependencies of [
+      undefined,
+      {},
+      { healthyData: null },
+      { healthyData: { status: 'fine', durationMs: 1 } },
+      { healthyData: { status: 'up' } },
+    ]) {
+      answer({ status: 'ok', service: 'webarchi-app-api', revision: 'abc1234', dependencies });
+      renderWithProviders(<StatusPanel />);
+      expect(await rowsWith('Running'), JSON.stringify(dependencies)).toEqual([
+        {
+          state: 'status status--ok',
+          text: ['', 'App API', 'Running', 'webarchi-app-api, revision abc1234'],
+        },
+        { state: 'status status--pending', text: ['', 'HealthyData', 'Unknown'] },
+      ]);
+      cleanup();
+    }
   });
 
   it("says that the app-api is unavailable, with the refusal's reason", async () => {
@@ -86,18 +128,77 @@ describe('the system status', () => {
       http.get('*/api/health', () => refused(503, 'Unavailable', 'The app-api is starting')),
     );
     renderWithProviders(<StatusPanel />);
-    expect(await rowWith('Unavailable')).toEqual({
-      state: 'status status--error',
-      text: ['', 'App API', 'Unavailable', 'The app-api is starting'],
+    expect(await rowsWith('Unavailable')).toEqual(UNAVAILABLE('The app-api is starting'));
+  });
+
+  it('says so when a later read fails, and shows nothing of the answer before it', async () => {
+    answer(healthy);
+    const { client } = renderWithProviders(<StatusPanel />);
+    await rowsWith('Running');
+    // What stands in front of the app-api answers for it.
+    server.use(http.get('*/api/health', () => new HttpResponse('Bad gateway', { status: 502 })));
+    await client.refetchQueries(healthQuery());
+    const failed = await rowsWith('Unavailable');
+    expect(failed.map((row) => row.state)).toEqual(UNAVAILABLE('').map((row) => row.state));
+    expect(failed[1]).toEqual(UNAVAILABLE('')[1]);
+    expect(failed[0]?.text).toHaveLength(4);
+    expect(document.body.textContent).not.toContain('abc1234');
+    expect(document.body.textContent).not.toContain('Reachable');
+    // No connection at all.
+    server.use(http.get('*/api/health', () => HttpResponse.error()));
+    await client.refetchQueries(healthQuery());
+    expect((await rowsWith('Unavailable'))[0]?.state).toBe('status status--error');
+    expect(document.body.textContent).not.toContain('abc1234');
+    // And it runs again.
+    answer(healthy);
+    await client.refetchQueries(healthQuery());
+    expect((await rowsWith('Running'))[1]?.text[2]).toBe('Reachable in 4.2 ms');
+  });
+
+  it('takes an answer that is no health answer as no answer of the app-api', async () => {
+    for (const body of [
+      {},
+      { status: 'fine', service: 's', revision: 'r' },
+      { status: 'ok', service: 's' },
+      { status: 'ok', revision: 'r' },
+      [],
+      'x',
+      null,
+      7,
+    ]) {
+      answer(body);
+      renderWithProviders(<StatusPanel />);
+      expect(await rowsWith('Unavailable'), JSON.stringify(body)).toEqual(
+        UNAVAILABLE('The answer is not a health answer of the App API'),
+      );
+      cleanup();
+    }
+  });
+
+  it('reads of an answer what the panel shows, and no detail', () => {
+    expect(
+      healthOf({
+        ...healthy,
+        dependencies: {
+          ...healthy.dependencies,
+          healthyData: { status: 'down', durationMs: 5, detail: 'why' },
+        },
+      }),
+    ).toEqual({
+      status: 'ok',
+      service: 'webarchi-app-api',
+      revision: 'abc1234',
+      healthyData: { status: 'down', durationMs: 5 },
     });
   });
 
-  it('marks the service by what is read of it', () => {
-    expect(stateOf(undefined, false)).toBe('pending');
-    expect(stateOf(undefined, true)).toBe('error');
-    expect(stateOf(healthy, false)).toBe('ok');
-    expect(stateOf({ ...healthy, status: 'degraded' }, false)).toBe('warning');
-    // The last answer stays while a later read fails.
-    expect(stateOf(healthy, true)).toBe('ok');
+  it('marks the rows by the last read', () => {
+    const read = healthOf(healthy);
+    expect(rowsOf(undefined, false).appApi.state).toBe('pending');
+    expect(rowsOf(undefined, true).appApi.state).toBe('error');
+    expect(rowsOf(read, false).appApi.state).toBe('ok');
+    expect(rowsOf('unexpected', false).appApi.state).toBe('error');
+    // A read that failed counts, whatever the read before it answered.
+    expect(rowsOf(read, true)).toEqual(rowsOf(undefined, true));
   });
 });
