@@ -10,8 +10,10 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from 'node:path';
 
 import { SCRIPTS_CLIENT_ID } from './healthydata-clients.mjs';
+import { STACKS } from './healthydata.mjs';
 import { hostedStack, isHostedStack } from './hosted-stacks.mjs';
-import { stackFile } from './secret-file.mjs';
+import { inspectVolume } from './demo-reset.mjs';
+import { generatedOnce, stackFile } from './secret-file.mjs';
 
 /** The root certificate inside the CA container (STEPPATH of the step-ca image). */
 export const CA_ROOT_PATH = '/home/step/certs/root_ca.crt';
@@ -45,28 +47,43 @@ export function fingerprintPinFile(cacheDir, stackName = 'preview') {
 }
 
 /**
- * The provisioner password of a stack's CA: fixed for the smoke stack; for the preview, the
- * production stack and the demo generated once into .cache/<stack>-ca-password and read back on
- * every later call. The password must not be empty: Compose silently gives a secret from an empty variable no
- * file.
+ * The Docker volume of a stack's CA: the compose files' `ca_data`, which Compose names after the
+ * project. It holds the CA's keys, encrypted under the provisioner password it was initialised
+ * with, and that password itself (`secrets/password`, where the step-ca image keeps it).
  */
-export function caProvisionerPassword({ cacheDir, stackName }) {
+export function caDataVolume(stackName) {
+  return `${STACKS[stackName].project}_ca_data`;
+}
+
+/**
+ * The provisioner password of a stack's CA: fixed for the smoke stack; for the preview, the
+ * production stack and the demo generated once into .cache/<stack>-ca-password, at the CA's first
+ * start, and read back on every later call. While the CA's volume is there, a missing or empty
+ * file stops every call (issue #321; `generate` and `volumePresence` as in
+ * scripts/lib/secret-file.mjs): the sidecars would get no certificate with a new password, in the
+ * middle of an update. No flag writes it anew; the way out is the CA's volume, which keeps the
+ * password. The password is never empty: Compose silently gives a secret from an empty variable
+ * no file.
+ */
+export function caProvisionerPassword({ cacheDir, stackName, generate, volumePresence, pending }) {
   if (stackName === 'test') {
     return SMOKE_CA_PROVISIONER_PASSWORD;
   }
-  const file = caPasswordFile(cacheDir, stackName);
-  if (!existsSync(file)) {
-    mkdirSync(cacheDir, { recursive: true });
-    writeFileSync(file, `${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
-  }
-  const password = readFileSync(file, 'utf8').trim();
-  if (password === '') {
-    throw new Error(
-      `${file} is empty. Restore the CA provisioner password of ${stackName} from a copy; ` +
-        "without it the certificate sidecars cannot get certificates from the stack's CA.",
-    );
-  }
-  return password;
+  return generatedOnce({
+    cacheDir,
+    stackName,
+    name: 'ca-password',
+    volumeOf: caDataVolume,
+    holds: "the CA's keys under the password it was initialised with",
+    wayOut:
+      "Restore it from a copy (mode 0600), or take it again from the CA's volume, which keeps it " +
+      '(infra/docker/README.md, "A lost file of a stack"); with another password the certificate ' +
+      "sidecars get no certificates from the stack's CA.",
+    make: () => randomBytes(32).toString('hex'),
+    generate,
+    volumePresence,
+    pending,
+  });
 }
 
 /** The certificates of a PEM text, in their order, or none. */
@@ -119,10 +136,54 @@ export function pinFingerprint(cacheDir, fingerprint, stackName = 'preview') {
 }
 
 /**
- * Compares the fingerprint of the root that a stack's CA serves with the pinned one.
+ * Why a stack whose CA is kept cannot be started again, as far as the pin says: the pin is missing
+ * while the CA's volume is there, which a start refuses once its CA runs
+ * ({@link compareFingerprints}, `established`). For an action that removes something first and
+ * starts afterwards, the demo's reset, so that it refuses before the removal (issue #321). Docker
+ * is asked only when the pin is missing; `volumePresence` throws when Docker cannot say.
+ * @param {{ cacheDir: string, stackName: string,
+ *   volumePresence?: (volume: string) => 'present' | 'absent' }} options
+ * @returns {string | null}
+ */
+export function lostPinProblem({ cacheDir, stackName, volumePresence = inspectVolume }) {
+  if (readPinnedFingerprint(cacheDir, stackName) !== null) {
+    return null;
+  }
+  const volume = caDataVolume(stackName);
+  if (volumePresence(volume) !== 'present') {
+    return null;
+  }
+  return (
+    `${fingerprintPinFile(cacheDir, stackName)} is missing, while the stack has the Docker ` +
+    `volume ${volume}, which holds the CA whose root it pins: the root is pinned at the CA's ` +
+    'first start and never anew over a CA that is there, so the start after this action would ' +
+    "stop. Restore the file from a copy; or run the stack's update, which stops once the CA " +
+    'alone runs and names the fingerprint that it serves, compare that with the root that the ' +
+    'installation trusts (infra/docker/README.md, "A lost file of a stack"), and write it into ' +
+    'the file. The stack has not been changed.'
+  );
+}
+
+/**
+ * Compares the fingerprint of the root that a stack's CA serves with the pinned one. `established`:
+ * the CA's volume was there before this start, so a missing pin is a lost one and not that of a
+ * first start; pinning whatever answers then would void the pin (issue #321).
  * @returns {{ ok: boolean, pin: boolean, message: string }} `pin` when nothing is pinned yet.
  */
-export function compareFingerprints({ stack, pinned, actual }) {
+export function compareFingerprints({ stack, pinned, actual, established = false }) {
+  if (pinned === null && established) {
+    return {
+      ok: false,
+      pin: false,
+      message:
+        `${stack}: .cache/${stack}-ca-fingerprint is missing, while the CA's volume was there ` +
+        "before this start: the root is pinned at the CA's first start and never anew over a CA " +
+        `that is there. The CA serves the root with the fingerprint ${actual}; nothing else was ` +
+        'started. Restore the file from a copy; or, once that fingerprint is checked against the ' +
+        'root that the installation trusts (infra/docker/README.md, "A lost file of a stack"), ' +
+        'write it into the file and run the action again.',
+    };
+  }
   if (pinned === null) {
     return {
       ok: true,
@@ -144,8 +205,8 @@ export function compareFingerprints({ stack, pinned, actual }) {
       `${stack}: the CA's root has the fingerprint ${actual}, but ` +
       `.cache/${stack}-ca-fingerprint pins ${pinned}. The CA was re-initialised (its volume ` +
       'replaced) or another CA answers; nothing else was started. Only when the CA was replaced ' +
-      `deliberately: remove .cache/${stack}-ca-fingerprint and run the update again, which pins ` +
-      'the new root and issues every certificate anew.',
+      `deliberately: write that fingerprint into .cache/${stack}-ca-fingerprint and run the ` +
+      'update again, which issues every certificate anew.',
   };
 }
 

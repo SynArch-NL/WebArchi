@@ -1,6 +1,22 @@
 #!/usr/bin/env bash
-# Holds this repository's stack lock: the smoke stack and the preview publish fixed host ports and
-# share the checkout of HealthyData (docs/testing.md, "CI").
+# Holds this repository's stack lock (docs/testing.md, "CI"). One holder at a time. It covers what
+# the runs of this repository share on one machine:
+#
+#   - the smoke stack's fixed host ports, which a local session and a CI job publish alike: the
+#     start of the smoke stack, and the suites and measurements that reach its ports;
+#   - the clone of HealthyData in .cache/healthydata, which every stack of a checkout is built
+#     from: the start, update and reset of the smoke stack and the preview, which sync it, and of
+#     the production stack and the demo where a development machine runs them for a test.
+#
+# The check that stops these paths without the lock is scripts/lib/stack-lock.mjs: it takes the
+# lock for held when STACK_LOCK_HELD names it, which is set here.
+#
+# It does not cover: `stop`, `certificate`, `status` and `backup`, which remove nothing and sync
+# nothing; the unit tests and the checks, which CI runs under the lock for their load alone; and
+# other repositories, whose stacks have other ports and a lock of their own. Three known points
+# that it does not cover either wait for a decision (issue #369): `down` and `destroy` need no
+# lock, `pnpm healthydata:sync` by itself has no check, and a background process that outlived its
+# session keeps STACK_LOCK_HELD and passes the check.
 #
 #   pnpm stack:session <command> [arguments]   a local session: the lock is held while <command> runs
 #   bash scripts/stack-lock.sh --ci            a CI step: the lock is held until the job frees it

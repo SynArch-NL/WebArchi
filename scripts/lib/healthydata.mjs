@@ -7,11 +7,32 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const CACHE_DIR = join(REPO_ROOT, '.cache');
+/** The variable that names another folder than the checkout's .cache/ ({@link cacheDirectory}). */
+export const CACHE_DIR_VARIABLE = 'WEBARCHI_CACHE_DIR';
+
+/**
+ * The folder of the scripts' local state: `.cache/` of the checkout. WEBARCHI_CACHE_DIR names
+ * another one, an absolute path, for the tests that run a script itself with a temporary folder
+ * and a stand-in for Docker (scripts/lib/stack-command.test.mjs), so that they never read or write
+ * the files of the stacks of this checkout. It is no setting of an installation: the compose files
+ * build HealthyData from the checkout's own .cache/healthydata, so a stack is never started with it.
+ */
+export function cacheDirectory(env = process.env, repoRoot = REPO_ROOT) {
+  const named = env[CACHE_DIR_VARIABLE] ?? '';
+  if (named === '') {
+    return join(repoRoot, '.cache');
+  }
+  if (!isAbsolute(named)) {
+    throw new Error(`${CACHE_DIR_VARIABLE} must be an absolute path, not "${named}"`);
+  }
+  return resolve(named);
+}
+
+export const CACHE_DIR = cacheDirectory();
 export const HEALTHYDATA_DIR = join(CACHE_DIR, 'healthydata');
 export const HEALTHYDATA_STATE_FILE = join(CACHE_DIR, 'healthydata.json');
 export const HEALTHYDATA_BRANCH = 'main';

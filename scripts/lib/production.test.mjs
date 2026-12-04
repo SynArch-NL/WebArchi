@@ -2,7 +2,7 @@
 // scripts/stack.mjs expect of it, the checks of its health and its checkout, and its backup with a
 // stand-in for `docker` on the PATH.
 
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -33,6 +33,10 @@ import {
   checkContainers,
   checkWebAnswers,
   checkoutProblem,
+  defaultBackupDirectory,
+  dockerignorePatterns,
+  ignoredInBuild,
+  leftOutOfBuild,
   restoredTables,
   writeBackup,
 } from './production.mjs';
@@ -41,6 +45,73 @@ const compose = parse(
   readFileSync(join(REPO_ROOT, 'infra/docker/docker-compose.production.yml'), 'utf8'),
   { merge: true },
 );
+
+describe('the root .dockerignore (#321)', () => {
+  const lines = (path) =>
+    readFileSync(join(REPO_ROOT, path), 'utf8')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && !line.startsWith('#'));
+  const patterns = dockerignorePatterns(readFileSync(join(REPO_ROOT, '.dockerignore'), 'utf8'));
+
+  it('matches a pattern from the root only, and at any depth with a leading double star', () => {
+    expect(leftOutOfBuild('.env', ['.env'])).toBe(true);
+    expect(leftOutOfBuild('apps/web/.env', ['.env'])).toBe(false);
+    expect(leftOutOfBuild('apps/web/.env', ['**/.env'])).toBe(true);
+    expect(leftOutOfBuild('.env', ['**/.env'])).toBe(true);
+    expect(leftOutOfBuild('apps/web/.env.local', ['**/.env.*'])).toBe(true);
+    expect(leftOutOfBuild('apps/web/.envrc', ['**/.env', '**/.env.*'])).toBe(false);
+    // A folder that is left out takes everything in it along; a trailing slash is Git's.
+    expect(leftOutOfBuild('apps/web/dist/assets/a.js', ['**/dist'])).toBe(true);
+    expect(leftOutOfBuild('apps/web/dist/', ['**/dist'])).toBe(true);
+    expect(leftOutOfBuild('apps/web/distribution', ['**/dist'])).toBe(false);
+    expect(leftOutOfBuild('README.md', ['*.md'])).toBe(true);
+    expect(leftOutOfBuild('apps/web/README.md', ['*.md'])).toBe(false);
+    expect(leftOutOfBuild('docs/adr/README.md', ['docs'])).toBe(true);
+    expect(leftOutOfBuild('a/b/c', ['a/**'])).toBe(true);
+    expect(leftOutOfBuild('a+b', ['a?b'])).toBe(true);
+    expect(leftOutOfBuild('a.b', ['a+b'])).toBe(false);
+  });
+
+  it('leaves out, at any depth, everything that .gitignore ignores', () => {
+    const ignored = lines('.gitignore').filter((pattern) => !pattern.startsWith('!'));
+    expect(ignored.length).toBeGreaterThan(10);
+    for (const pattern of ignored) {
+      // A sample path that the pattern ignores: `*.log` gives `x.log`, `dist/` gives `dist`.
+      const sample = pattern.replace(/\/$/, '').replace(/\*/g, 'x');
+      // A pattern with a slash inside is the root's alone; any other matches in every folder.
+      const anchored = pattern.replace(/\/$/, '').includes('/');
+      for (const path of anchored ? [sample] : [sample, `apps/web/${sample}`, `a/b/c/${sample}`]) {
+        expect(leftOutOfBuild(path, patterns), `${path} (${pattern})`).toBe(true);
+      }
+    }
+  });
+
+  it('has no file of an example environment that .gitignore would let through', () => {
+    // `.gitignore` keeps `.env.example` in Git; no image needs one, and none is tracked.
+    expect(lines('.gitignore').filter((pattern) => pattern.startsWith('!'))).toEqual([
+      '!.env.example',
+    ]);
+  });
+
+  it('leaves out no file that an image copies', () => {
+    const tracked = spawnSync('git', ['ls-files', 'apps', 'packages', 'infra', 'scripts'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+    expect(tracked.status).toBe(0);
+    const files = tracked.stdout.split('\n').filter((file) => file !== '');
+    expect(files.length).toBeGreaterThan(500);
+    // Documentation at any depth stays in; only the root's `*.md` and `docs` are left out.
+    expect(files.filter((file) => leftOutOfBuild(file, patterns))).toEqual([]);
+  });
+
+  it('names what an ignored path in a build would be', () => {
+    expect(
+      ignoredInBuild('!! node_modules/\n!! apps/web/.env.local\n!! apps/web/notes.txt', patterns),
+    ).toEqual(['apps/web/notes.txt']);
+  });
+});
 
 describe("the production stack's compose file", () => {
   it('is the project webarchi-production that scripts/stack.mjs addresses', () => {
@@ -160,6 +231,19 @@ describe('the actions of the production stack (scripts/stack.mjs)', () => {
     },
   );
 
+  it('takes --new-secret for up and update alone, and for no secret of the CA (#321)', () => {
+    // `status` only reads, so a refusal that did not come would change nothing either.
+    const misplaced = stack('status', '--new-secret', 'session-key');
+    expect(misplaced.status).toBe(1);
+    expect(misplaced.stderr).toContain('--new-secret applies to up and update');
+    const unknown = stack('status', '--new-secret=ca-password');
+    expect(unknown.status).toBe(1);
+    expect(unknown.stderr).toContain('no generated secret of that name is written anew');
+    const unnamed = stack('status', '--new-secret');
+    expect(unnamed.status).toBe(1);
+    expect(unnamed.stderr).toContain('--new-secret needs a name');
+  });
+
   it('refuses another HealthyData branch than main', () => {
     const result = spawnSync(
       process.execPath,
@@ -203,6 +287,105 @@ describe('the checkout that production builds', () => {
         checkoutProblem({ allowUnmerged, run: git({ changes: '?? a.txt\n?? b.txt' }) }),
       ).toMatch(/2 changes that are not committed/);
     }
+  });
+
+  it('asks Git for the ignored files too', () => {
+    const asked = [];
+    checkoutProblem({
+      allowUnmerged: true,
+      run: (args) => {
+        asked.push(args);
+        return '';
+      },
+    });
+    expect(asked).toEqual([['status', '--porcelain', '--ignored', '--untracked-files=normal']]);
+  });
+
+  it('sees untracked and ignored files when Git is configured to hide untracked files (#321)', () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'webarchi-checkout-'));
+    try {
+      const run = (args, hidden = true) =>
+        execFileSync('git', args, {
+          cwd: scratch,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: {
+            PATH: process.env.PATH,
+            HOME: scratch,
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_CONFIG_COUNT: '3',
+            GIT_CONFIG_KEY_0: 'status.showUntrackedFiles',
+            GIT_CONFIG_VALUE_0: hidden ? 'no' : 'normal',
+            GIT_CONFIG_KEY_1: 'user.name',
+            GIT_CONFIG_VALUE_1: 'test',
+            GIT_CONFIG_KEY_2: 'user.email',
+            GIT_CONFIG_VALUE_2: 'test@example.org',
+          },
+        }).trimEnd();
+      run(['init', '--quiet']);
+      writeFileSync(join(scratch, '.gitignore'), '.env.local\n');
+      run(['add', '.gitignore']);
+      run(['commit', '--quiet', '--no-gpg-sign', '--message', 'start']);
+      expect(checkoutProblem({ allowUnmerged: true, run, dockerignore: '' })).toBeNull();
+      // An ignored file that no .dockerignore pattern leaves out.
+      writeFileSync(join(scratch, '.env.local'), 'X=1\n');
+      expect(run(['status', '--porcelain', '--ignored'])).toBe('');
+      expect(checkoutProblem({ allowUnmerged: true, run, dockerignore: '' })).toMatch(
+        /1 path that Git ignores .*\.env\.local/,
+      );
+      // An untracked file.
+      rmSync(join(scratch, '.env.local'));
+      writeFileSync(join(scratch, 'new.txt'), 'x\n');
+      expect(run(['status', '--porcelain', '--ignored'])).toBe('');
+      expect(checkoutProblem({ allowUnmerged: true, run, dockerignore: '' })).toMatch(
+        /1 change that is not committed/,
+      );
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses an ignored file that an image's build would take, flag or not (#321)", () => {
+    const ignored = [
+      '!! .cache/',
+      '!! node_modules/',
+      '!! apps/web/node_modules/',
+      '!! apps/web/dist/',
+      '!! packages/core/tsconfig.tsbuildinfo',
+    ];
+    for (const allowUnmerged of [false, true]) {
+      // What a checkout normally holds beside its files: left out of every build.
+      expect(
+        checkoutProblem({ allowUnmerged, run: git({ changes: ignored.join('\n') }) }),
+      ).toBeNull();
+      // Under the root's patterns alone, the web's build would read this file.
+      const problem = checkoutProblem({
+        allowUnmerged,
+        run: git({ changes: [...ignored, '!! apps/web/.env.local'].join('\n') }),
+        dockerignore: '**/node_modules\n**/dist\n**/*.tsbuildinfo\n.cache\n.env\n.env.*\n',
+      });
+      expect(problem).toMatch(/1 path that Git ignores .*apps\/web\/\.env\.local/);
+      expect(problem).toContain('Nothing has been changed');
+      // A file that only an exclude file of the machine ignores, which .dockerignore cannot know.
+      expect(
+        checkoutProblem({
+          allowUnmerged,
+          run: git({ changes: '!! apps/web/src/notes.txt\n!! "apps/web/a b.txt"' }),
+        }),
+      ).toMatch(/2 paths that Git ignores/);
+    }
+    // A change that is not committed is still named first.
+    expect(
+      checkoutProblem({
+        allowUnmerged: true,
+        run: git({ changes: '?? a.txt\n!! apps/web/.env.local' }),
+        dockerignore: '',
+      }),
+    ).toMatch(/1 change that is not committed/);
+  });
+
+  it('refuses to read a .dockerignore with an exception', () => {
+    expect(() => dockerignorePatterns('**/dist\n!apps/web/dist\n')).toThrow('exception');
   });
 
   it('refuses a commit that is not on origin/main, unless a test run asks', () => {
@@ -304,6 +487,7 @@ describe('the backup', () => {
 
   it('goes to .cache/production-backups unless the variable names another folder', () => {
     expect(backupDirectory({ cacheDir: '/c', env: {} })).toBe(join('/c', 'production-backups'));
+    expect(backupDirectory({ cacheDir: '/c', env: {} })).toBe(defaultBackupDirectory('/c'));
     expect(backupDirectory({ cacheDir: '/c', env: { [BACKUP_DIR_VARIABLE]: ' /b ' } })).toBe('/b');
   });
 

@@ -27,6 +27,7 @@ import {
   missingForRoles,
   missingRoleFiles,
   parseHbaFile,
+  postgresDataVolume,
   postgresPassword,
   postgresPasswordFile,
   refusal,
@@ -758,6 +759,9 @@ describe("the schema service's run (W6)", () => {
 });
 
 describe("the bootstrap superuser's password (W6)", () => {
+  /** No stack of these tests has a volume, so that none of them asks Docker. */
+  const absent = () => 'absent';
+
   it('is fixed and not secret in the smoke stack', () => {
     expect(postgresPassword({ cacheDir: '/nonexistent', stackName: 'test' })).toBe(
       SMOKE_POSTGRES_PASSWORD,
@@ -767,16 +771,20 @@ describe("the bootstrap superuser's password (W6)", () => {
   it('is generated once for the preview, kept in .cache with mode 0600, and read back', () => {
     const cacheDir = mkdtempSync(join(tmpdir(), 'webarchi-postgres-'));
     try {
-      const first = postgresPassword({ cacheDir, stackName: 'preview' });
+      const first = postgresPassword({ volumePresence: absent, cacheDir, stackName: 'preview' });
       expect(first).toMatch(/^[0-9a-f]{64}$/);
-      expect(postgresPassword({ cacheDir, stackName: 'preview' })).toBe(first);
+      expect(postgresPassword({ volumePresence: absent, cacheDir, stackName: 'preview' })).toBe(
+        first,
+      );
       const file = postgresPasswordFile(cacheDir);
       expect(file).toBe(join(cacheDir, 'preview-postgres-password'));
       if (process.platform !== 'win32') {
         expect(statSync(file).mode & 0o777).toBe(0o600);
       }
       writeFileSync(file, '\n');
-      expect(() => postgresPassword({ cacheDir, stackName: 'preview' })).toThrow('is empty');
+      expect(() =>
+        postgresPassword({ volumePresence: absent, cacheDir, stackName: 'preview' }),
+      ).toThrow('is empty');
     } finally {
       rmSync(cacheDir, { recursive: true, force: true });
     }
@@ -785,33 +793,96 @@ describe("the bootstrap superuser's password (W6)", () => {
   it('is generated for the production stack into a file of its own (issue #137)', () => {
     const cacheDir = mkdtempSync(join(tmpdir(), 'webarchi-postgres-'));
     try {
-      const preview = postgresPassword({ cacheDir, stackName: 'preview' });
-      const production = postgresPassword({ cacheDir, stackName: 'production' });
+      const preview = postgresPassword({ volumePresence: absent, cacheDir, stackName: 'preview' });
+      const production = postgresPassword({
+        volumePresence: absent,
+        cacheDir,
+        stackName: 'production',
+      });
       expect(production).toMatch(/^[0-9a-f]{64}$/);
       expect(production).not.toBe(preview);
       expect(postgresPasswordFile(cacheDir, 'production')).toBe(
         join(cacheDir, 'production-postgres-password'),
       );
       // The demo's beside it (issue #286).
-      expect(postgresPassword({ cacheDir, stackName: 'demo' })).not.toBe(production);
-      expect(postgresPasswordFile(cacheDir, 'demo')).toBe(join(cacheDir, 'demo-postgres-password'));
-      expect(() => postgresPassword({ cacheDir, stackName: 'staging' })).toThrow(
-        'keeps no generated postgres-password',
+      expect(postgresPassword({ volumePresence: absent, cacheDir, stackName: 'demo' })).not.toBe(
+        production,
       );
+      expect(postgresPasswordFile(cacheDir, 'demo')).toBe(join(cacheDir, 'demo-postgres-password'));
+      expect(() =>
+        postgresPassword({ volumePresence: absent, cacheDir, stackName: 'staging' }),
+      ).toThrow('keeps no generated postgres-password');
     } finally {
       rmSync(cacheDir, { recursive: true, force: true });
     }
   });
 
+  it.each(['preview', 'production', 'demo'])(
+    "is never generated anew for %s while OneDB's volume is there, whatever the action (#321)",
+    (stackName) => {
+      const cacheDir = mkdtempSync(join(tmpdir(), 'webarchi-postgres-'));
+      try {
+        const asked = [];
+        const volumePresence = (volume) => {
+          asked.push(volume);
+          return 'present';
+        };
+        for (const generate of [true, false]) {
+          expect(() => postgresPassword({ cacheDir, stackName, generate, volumePresence })).toThrow(
+            new RegExp(
+              `${stackName}-postgres-password is missing, while .*` +
+                `webarchi-${stackName}_healthydata_postgres_data.*Restore it from a copy.*` +
+                '--new-secret postgres-password',
+            ),
+          );
+        }
+        expect(asked).toEqual(Array(2).fill(postgresDataVolume(stackName)));
+        expect(() => statSync(postgresPasswordFile(cacheDir, stackName))).toThrow();
+        let message = '';
+        try {
+          postgresPassword({ cacheDir, stackName, volumePresence });
+        } catch (error) {
+          message = error.message;
+        }
+        expect(message).not.toMatch(/reset|destroy|volume rm/);
+        // Asked for: written, and the volume keeps the earlier password until it is set by hand.
+        const renewed = postgresPassword({ cacheDir, stackName, renew: true, volumePresence });
+        expect(renewed).toMatch(/^[0-9a-f]{64}$/);
+        expect(postgresPassword({ cacheDir, stackName, volumePresence })).toBe(renewed);
+        expect(() =>
+          postgresPassword({ cacheDir, stackName, renew: true, volumePresence }),
+        ).toThrow('replaces a lost file only');
+      } finally {
+        rmSync(cacheDir, { recursive: true, force: true });
+      }
+    },
+  );
+
   it('is not generated by an action that starts nothing', () => {
     const cacheDir = mkdtempSync(join(tmpdir(), 'webarchi-postgres-'));
     try {
-      expect(postgresPassword({ cacheDir, stackName: 'preview', generate: false })).toBe(
-        POSTGRES_PASSWORD_PLACEHOLDER,
-      );
+      expect(
+        postgresPassword({
+          volumePresence: absent,
+          cacheDir,
+          stackName: 'preview',
+          generate: false,
+        }),
+      ).toBe(POSTGRES_PASSWORD_PLACEHOLDER);
       expect(() => statSync(postgresPasswordFile(cacheDir))).toThrow();
-      const generated = postgresPassword({ cacheDir, stackName: 'preview' });
-      expect(postgresPassword({ cacheDir, stackName: 'preview', generate: false })).toBe(generated);
+      const generated = postgresPassword({
+        volumePresence: absent,
+        cacheDir,
+        stackName: 'preview',
+      });
+      expect(
+        postgresPassword({
+          volumePresence: absent,
+          cacheDir,
+          stackName: 'preview',
+          generate: false,
+        }),
+      ).toBe(generated);
     } finally {
       rmSync(cacheDir, { recursive: true, force: true });
     }

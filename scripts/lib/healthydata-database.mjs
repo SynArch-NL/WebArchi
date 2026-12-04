@@ -12,12 +12,17 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { CERTIFICATE_LIFETIME_MS } from './healthydata-access.mjs';
 import { STACKS, serviceContainer } from './healthydata.mjs';
-import { stackFile } from './secret-file.mjs';
+import {
+  UNUSED_SECRET_PLACEHOLDER,
+  generatedOnce,
+  newSecretCommand,
+  stackFile,
+} from './secret-file.mjs';
 
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -87,38 +92,50 @@ export function postgresPasswordFile(cacheDir, stackName = 'preview') {
 /**
  * What scripts/stack.mjs passes as the password of the preview, the production stack or the demo
  * for the actions that start nothing (`stop`, `down`, `destroy`, `certificate`), for which Compose
- * needs the variable but not its value, when the stack has no generated password yet.
+ * needs the variable but not its value, when the stack has neither a generated password nor a
+ * volume yet.
  */
-export const POSTGRES_PASSWORD_PLACEHOLDER = 'not-used-by-this-action';
+export const POSTGRES_PASSWORD_PLACEHOLDER = UNUSED_SECRET_PLACEHOLDER;
 
 /**
  * The password of PostgreSQL's bootstrap superuser (`POSTGRES_PASSWORD`, W6): fixed for the smoke
  * stack; for the preview, the production stack and the demo generated once into
- * .cache/<stack>-postgres-password and read back on every later call. Only `generate` (the actions
- * that start the stack) writes the file; the others get {@link POSTGRES_PASSWORD_PLACEHOLDER}
- * without it. On an existing volume it is not used: initdb set the password once (the preview's
- * rollout of W6 sets it to this value by hand, and so after a lost file was generated again).
+ * .cache/<stack>-postgres-password, at the stack's first start, and read back on every later call.
+ * Only `generate` (the actions that start the stack) writes the file; the others get
+ * {@link POSTGRES_PASSWORD_PLACEHOLDER} without it. On an existing volume it is not used: initdb
+ * set the password once. So while OneDB's volume is there, a missing or empty file stops every
+ * call (issue #321; `renew` and `volumePresence` as in scripts/lib/secret-file.mjs): a new file
+ * would no longer say what the superuser's password is. An update with
+ * `--new-secret postgres-password` writes a new one, which the volume gets by hand
+ * (infra/docker/README.md, "A lost file of a stack").
  */
-export function postgresPassword({ cacheDir, stackName, generate = true }) {
+export function postgresPassword({
+  cacheDir,
+  stackName,
+  generate = true,
+  renew,
+  volumePresence,
+  pending,
+}) {
   if (stackName === 'test') {
     return SMOKE_POSTGRES_PASSWORD;
   }
-  const file = postgresPasswordFile(cacheDir, stackName);
-  if (!existsSync(file)) {
-    if (!generate) {
-      return POSTGRES_PASSWORD_PLACEHOLDER;
-    }
-    mkdirSync(cacheDir, { recursive: true });
-    writeFileSync(file, `${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
-  }
-  const password = readFileSync(file, 'utf8').trim();
-  if (password === '') {
-    throw new Error(
-      `${file} is empty. Restore it from a copy, or remove it to generate a new one (an existing ` +
-        "volume keeps the superuser's earlier password until it is set by hand).",
-    );
-  }
-  return password;
+  return generatedOnce({
+    cacheDir,
+    stackName,
+    name: 'postgres-password',
+    volumeOf: postgresDataVolume,
+    holds: "OneDB, with the superuser's password that initdb set",
+    wayOut:
+      'Restore it from a copy (mode 0600); or, when it is lost, ' +
+      `${newSecretCommand(stackName, 'postgres-password')} writes a new one, which the volume ` +
+      'gets by hand (infra/docker/README.md, "A lost file of a stack").',
+    make: () => randomBytes(32).toString('hex'),
+    generate,
+    renew,
+    volumePresence,
+    pending,
+  });
 }
 
 /** The TLS mode HealthyData must use towards PostgreSQL in WebArchi's stacks. */
