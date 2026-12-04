@@ -2,24 +2,16 @@
 // browser (ADR-0020): Archi starts with the text (`MARKDOWN_MODE` 0) and keeps the choice for every
 // documentation control.
 
-const MARKDOWN_KEY = 'webarchi.properties.markdown';
+import { readStored, writeStored } from '../browserStorage.ts';
 
 /** Whether the browser chose the preview last. */
 export function savedPreview(): boolean {
-  try {
-    return window.localStorage.getItem(MARKDOWN_KEY) === 'preview';
-  } catch {
-    return false;
-  }
+  return readStored('markdownPreview') === 'preview';
 }
 
 /** Remembers the choice; without storage it holds for the field that made it only. */
 export function savePreview(preview: boolean): void {
-  try {
-    window.localStorage.setItem(MARKDOWN_KEY, preview ? 'preview' : 'text');
-  } catch {
-    // Not remembered.
-  }
+  writeStored('markdownPreview', preview ? 'preview' : 'text');
 }
 
 /** The HTML of a Markdown text: markdown-it and DOMPurify load only when a preview is asked for. */

@@ -3,10 +3,12 @@
 // ExportToXMLPageMetadata.java; Archi's own code, MIT), kept per browser as Archi keeps them in its
 // preferences: Include Folder Organization and Validate after export (both on by default), the
 // language code (the browser's, else en), and the Dublin Core metadata. The app-api writes and
-// validates the file; the browser saves it under the name the dialog gives.
+// validates the file; the browser saves it under the name the dialog gives. The metadata, which
+// the user typed for a model, is kept for the user's session only (#301, browserStorage.ts).
 
 import { safeFileName } from '@webarchi/core';
 
+import { readStoredJson, writeStoredJson } from '../browserStorage.ts';
 import { download } from '../download.ts';
 import { ISO_LANGUAGES } from './languages.ts';
 
@@ -38,8 +40,6 @@ export interface ExchangeExportOptions {
   readonly metadata: Readonly<Record<DublinCoreTerm, string>>;
 }
 
-const KEY = 'webarchi.exchangeExport';
-
 function emptyMetadata(): Record<DublinCoreTerm, string> {
   return Object.fromEntries(DUBLIN_CORE_TERMS.map((term) => [term, ''])) as Record<
     DublinCoreTerm,
@@ -63,43 +63,36 @@ export function exchangeExportOptions(): ExchangeExportOptions {
     language: defaultLanguage(),
     metadata: emptyMetadata(),
   };
-  try {
-    const stored = JSON.parse(window.localStorage.getItem(KEY) ?? 'null') as unknown;
-    if (typeof stored !== 'object' || stored === null) {
-      return defaults;
-    }
-    const value = stored as Partial<Record<keyof ExchangeExportOptions, unknown>>;
-    const metadata = emptyMetadata();
-    if (typeof value.metadata === 'object' && value.metadata !== null) {
-      for (const term of DUBLIN_CORE_TERMS) {
-        const entry = (value.metadata as Record<string, unknown>)[term];
-        if (typeof entry === 'string') {
-          metadata[term] = entry;
-        }
-      }
-    }
-    return {
-      organizations:
-        typeof value.organizations === 'boolean' ? value.organizations : defaults.organizations,
-      validate: typeof value.validate === 'boolean' ? value.validate : defaults.validate,
-      language:
-        typeof value.language === 'string' && ISO_LANGUAGES.includes(value.language)
-          ? value.language
-          : defaults.language,
-      metadata,
-    };
-  } catch {
+  const stored = readStoredJson('exchangeExport');
+  if (typeof stored !== 'object' || stored === null) {
     return defaults;
   }
+  const value = stored as Partial<Record<keyof ExchangeExportOptions, unknown>>;
+  const metadata = emptyMetadata();
+  if (typeof value.metadata === 'object' && value.metadata !== null) {
+    for (const term of DUBLIN_CORE_TERMS) {
+      const entry = (value.metadata as Record<string, unknown>)[term];
+      if (typeof entry === 'string') {
+        metadata[term] = entry;
+      }
+    }
+  }
+  return {
+    organizations:
+      typeof value.organizations === 'boolean' ? value.organizations : defaults.organizations,
+    validate: typeof value.validate === 'boolean' ? value.validate : defaults.validate,
+    language:
+      typeof value.language === 'string' && ISO_LANGUAGES.includes(value.language)
+        ? value.language
+        : defaults.language,
+    metadata,
+  };
 }
 
 /** Keeps the options for the next export, as Archi stores its preferences on Finish. */
 export function setExchangeExportOptions(options: ExchangeExportOptions): void {
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(options));
-  } catch {
-    // A browser without storage forgets them, as a new installation of Archi would.
-  }
+  // A browser without storage forgets them, as a new installation of Archi would.
+  writeStoredJson('exchangeExport', options);
 }
 
 /** The URL of the export of a model as an exchange file with the options. */

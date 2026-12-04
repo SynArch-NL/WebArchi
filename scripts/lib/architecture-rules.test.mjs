@@ -1,7 +1,8 @@
 // The architecture rules that the development agreements cite as their checks, run as the
 // repository configures them: dependency-cruiser's rules for the HealthyData client and for the
-// web app's shared folders (§2, §5; `.dependency-cruiser.cjs`), and the lint rule that keeps the
-// app-api from slicing or building IRIs by hand (§6; `eslint.config.mjs`).
+// web app's shared folders (§2, §5; `.dependency-cruiser.cjs`), the lint rule that keeps the
+// app-api from slicing or building IRIs by hand (§6; `eslint.config.mjs`), and the lint rules that
+// keep the browser's storage to one module of the web (ADR-0016, #301).
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -182,6 +183,80 @@ describe('the lint rule against IRIs by hand in the app-api', () => {
       'const head = value.slice(0, value.length - 1);',
       "const name = raw.replace(DIRECTION_CONTROLS, '');",
       "const name = raw.replace(/\\s+/gu, '');",
+    ]) {
+      expect(refused(code), code).toBe(0);
+    }
+  });
+});
+
+describe("the lint rules that keep the browser's storage to one module of the web", () => {
+  /** Files of the web at every depth of its source, and the module that owns the storage. */
+  const SOURCES = [
+    'apps/web/src/App.tsx',
+    'apps/web/src/session/session.ts',
+    'apps/web/src/views/clipboard.ts',
+    'apps/web/src/workbench/views/ViewEditor.tsx',
+  ];
+  const OWNER = 'apps/web/src/browserStorage.ts';
+  const RULES = ['no-restricted-globals', 'no-restricted-properties', 'no-restricted-syntax'];
+  let configured;
+  let owner;
+  let linter;
+  let config;
+
+  beforeAll(async () => {
+    const eslint = new ESLint({ cwd: REPO_ROOT });
+    const rulesOf = async (path) => {
+      const { rules } = await eslint.calculateConfigForFile(join(REPO_ROOT, path));
+      return Object.fromEntries(RULES.map((name) => [name, rules[name]]));
+    };
+    configured = await Promise.all(SOURCES.map(rulesOf));
+    owner = await rulesOf(OWNER);
+    linter = new Linter({ configType: 'flat' });
+    config = [
+      { files: ['**/*.ts'], languageOptions: { parser: tseslint.parser }, rules: configured[0] },
+    ];
+  });
+
+  it('are errors in every file of the web, which fail the check, and off in the one module', () => {
+    for (const [index, rules] of configured.entries()) {
+      for (const name of RULES) {
+        expect(rules[name]?.[0], `${SOURCES[index]}: ${name}`).toBe(2);
+      }
+      expect(rules, SOURCES[index]).toEqual(configured[0]);
+    }
+    for (const name of RULES) {
+      expect(owner[name]?.[0], name).toBe(0);
+    }
+  });
+
+  const refused = (code) =>
+    linter
+      .verify(code, config, 'apps/web/src/example.ts')
+      .filter((message) => RULES.includes(message.ruleId)).length;
+
+  it('refuse the storage of the browser and the event of its changes', () => {
+    for (const code of [
+      "const shell = window.localStorage.getItem('webarchi.shell');",
+      "localStorage.setItem('webarchi.clipboard', copy);",
+      "window.sessionStorage.setItem('copy', copy);",
+      'sessionStorage.clear();',
+      'const store = globalThis.localStorage;',
+      'const store = self.localStorage;',
+      'const { localStorage } = window;',
+      "window.addEventListener('storage', listener);",
+    ]) {
+      expect(refused(code), code).toBeGreaterThan(0);
+    }
+  });
+
+  it('allow the module that owns it, and the other events of the window', () => {
+    for (const code of [
+      "const shell = readStored('shell');",
+      "writeStoredJson('clipboard', copy);",
+      "onStoredChange('clipboard', listener);",
+      "window.addEventListener('hashchange', listener);",
+      'const storage = layout.storage;',
     ]) {
       expect(refused(code), code).toBe(0);
     }

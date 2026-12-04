@@ -1,9 +1,11 @@
 // Copy, Cut, Paste, and Paste Special in a view (iteration 14, workset 4), on copies of
 // Archisurance that each test imports and deletes again, never on the demo model. After every flow
-// the export passes Archi's checker.
+// the export passes Archi's checker. The copy is the user's who made it: the next user of the
+// browser cannot paste it (#301, ADR-0016).
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
+import { GUI_MAIL_DOMAIN, firstSignIn } from '../mailpit.ts';
 import {
   boxOf,
   deleteModel,
@@ -181,5 +183,83 @@ test('pastes into another model, in another tab, as copies with new IDs', async 
     await exportPassesTheChecker(request, other);
   } finally {
     await deleteModel(request, other);
+  }
+});
+
+test('leaves nothing of a copy for the next user of the browser, who cannot paste it', async ({
+  page,
+  request,
+}) => {
+  // Another user, who may edit the same model.
+  const name = `gui-paste-${Date.now().toString(36)}`;
+  const email = `${name}@${GUI_MAIL_DOMAIN}`;
+  const password = 'a password for the gui paster';
+  const created = await request.post('/api/users', {
+    headers: MUTATION_HEADERS,
+    data: {
+      email,
+      displayName: `GUI ${name}`,
+      level: 'user',
+      password,
+      mustChangePassword: false,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const userId = ((await created.json()) as { user: { id: string } }).user.id;
+  /** Paste in the menu of an empty spot of the view; Paste Special is another entry. */
+  const pasteInMenu = async () => {
+    await viewCanvas(page, LAYERED).click({ button: 'right', position: { x: 30, y: 30 } });
+    return page.getByRole('menuitem', { name: /^Paste(?! Special)/ });
+  };
+  const copyInBrowser = () =>
+    page.evaluate(() => window.localStorage.getItem('webarchi.clipboard') !== null);
+  /** Whether the workbench's layout, as the browser keeps it, names the open view. */
+  const viewInLayout = () =>
+    page.evaluate(() =>
+      (window.localStorage.getItem('webarchi.workbench.layout.v1') ?? '').includes('Layered View'),
+    );
+  try {
+    const given = await request.put(`/api/models/${modelId}/access/${userId}`, {
+      headers: MUTATION_HEADERS,
+      data: { role: 'editor' },
+    });
+    expect(given.status()).toBe(200);
+
+    // The admin copies Client: the browser holds the copy, and Paste offers it.
+    await selectFigure(page, LAYERED, 'Client');
+    await page.keyboard.press('Control+c');
+    await expect.poll(copyInBrowser).toBe(true);
+    await expect(await pasteInMenu()).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect.poll(viewInLayout).toBe(true);
+
+    // The admin signs out: the copy is gone from the browser, and the layout it keeps names no
+    // view of the model; the shell it shows is kept.
+    await page.getByRole('button', { name: 'Signed in as Administrator' }).click();
+    await page.getByRole('menuitem', { name: 'Sign Out', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    expect(await copyInBrowser()).toBe(false);
+    expect(await viewInLayout()).toBe(false);
+    expect(await page.evaluate(() => window.localStorage.getItem('webarchi.shell'))).toBe(
+      'classic',
+    );
+
+    // The other user signs in on the same page, opens the same view, and has nothing to paste.
+    await firstSignIn(page, email, password);
+    await expect(page.getByRole('button', { name: `Signed in as GUI ${name}` })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
+    await treeRow(page, 'Layered View', 3).dblclick();
+    await expect(figure(page, LAYERED, 'Client')).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Palette' })).toBeVisible();
+    await expect(await pasteInMenu()).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await pressBackground(page, LAYERED, 30, 30);
+    await page.keyboard.press('Control+v');
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+    await expect(figure(page, LAYERED, COPY_TEXT)).toHaveCount(0);
+    expect(await copyInBrowser()).toBe(false);
+  } finally {
+    const deleted = await request.delete(`/api/users/${userId}`, { headers: MUTATION_HEADERS });
+    expect(deleted.status()).toBe(204);
   }
 });

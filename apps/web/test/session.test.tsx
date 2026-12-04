@@ -2,8 +2,9 @@
 
 // The session of the web app (ADR-0016, the slice `session`): the login in place of the screens
 // without a session, with the hash route kept; the refusals of the login told apart; the forced
-// change of the password; the user menu with signing out and out everywhere; and the return to the
-// login when a later call answers 401.
+// change of the password; the user menu with signing out and out everywhere; the return to the
+// login when a later call answers 401; and what the browser keeps of a user's models, which goes
+// with the user's session however it ends (#301).
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
@@ -11,6 +12,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { App } from '../src/App.tsx';
 import { SessionGate } from '../src/session/SessionGate.tsx';
+import { recentViews, rememberView } from '../src/touch/recentViews.ts';
+import { heldCopy, holdCopy } from '../src/views/clipboard.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import { ADMIN_CODE, ADMIN_PASSWORD, session } from './fixtures/session.ts';
 import { providerMethods, providerOnlyMethods } from './fixtures/sso.ts';
@@ -435,5 +438,204 @@ describe('the sign-in through the provider (iteration 20b)', () => {
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
     ).toEqual(['Users...', 'Modern UI', 'Sign Out Everywhere', 'Sign Out']);
+  });
+});
+
+describe("what the browser keeps of a user's models (#301)", () => {
+  const USER_KEY = 'webarchi.session.user';
+  const COPY_KEY = 'webarchi.clipboard';
+  const OTHER = {
+    ...session,
+    user: {
+      ...session.user,
+      id: '5b1d7c1e-0000-4000-8000-000000000002',
+      iri: 'https://synarch.nl/id/user/5b1d7c1e-0000-4000-8000-000000000002',
+      email: 'other@webarchi-smoke.test',
+      displayName: 'Another user',
+      level: 'user' as const,
+    },
+  };
+  const snapshot = {
+    model: fixtures.MODEL_ID,
+    viewClass: 'ArchimateDiagramModel',
+    objects: [],
+    connections: [],
+    concepts: [],
+    profiles: [],
+  };
+  /** What the signed-in user leaves in the browser: a copy, and a view opened last. */
+  function copyAndOpen() {
+    holdCopy(snapshot);
+    rememberView(fixtures.MODEL_ID, '4056');
+    expect(window.localStorage.getItem(COPY_KEY)).not.toBeNull();
+  }
+  function expectNothingKept() {
+    expect(heldCopy()).toBeUndefined();
+    expect(window.localStorage.getItem(COPY_KEY)).toBeNull();
+    expect(recentViews(fixtures.MODEL_ID)).toEqual([]);
+  }
+  /** The session routes answer as for the other user from here on. */
+  const asOther = () => {
+    server.use(
+      http.get('*/api/session', () => HttpResponse.json(OTHER)),
+      http.post('*/api/session', () => HttpResponse.json(OTHER)),
+    );
+  };
+
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('removes the copy at the sign-out, so that the next user of the browser cannot paste it', async () => {
+    gate();
+    await screen.findByRole('button', { name: 'Signed in as Administrator' });
+    expect(window.localStorage.getItem(USER_KEY)).toBe(session.user.id);
+    copyAndOpen();
+    fireEvent.click(screen.getByRole('button', { name: 'Signed in as Administrator' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign Out' }));
+    await screen.findByRole('heading', { name: 'Sign in' });
+    expectNothingKept();
+    expect(window.localStorage.getItem(USER_KEY)).toBeNull();
+    // The shell that the browser shows is a preference, which stays.
+    expect(window.localStorage.getItem('webarchi.shell')).toBe('classic');
+
+    asOther();
+    signInAs(OTHER.user.email, 'the password of another');
+    await screen.findByRole('button', { name: 'Signed in as Another user' });
+    expectNothingKept();
+    expect(window.localStorage.getItem(USER_KEY)).toBe(OTHER.user.id);
+  });
+
+  it('removes it at the sign-out everywhere', async () => {
+    gate();
+    fireEvent.click(await screen.findByRole('button', { name: 'Signed in as Administrator' }));
+    copyAndOpen();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign Out Everywhere' }));
+    await screen.findByRole('heading', { name: 'Sign in' });
+    expectNothingKept();
+  });
+
+  it('removes it when a later call answers 401', async () => {
+    gate();
+    await screen.findByRole('heading', { name: 'Models' });
+    copyAndOpen();
+    server.use(
+      http.get('*/api/models/:modelId', () =>
+        refused(401, 'Unauthenticated', 'The session has expired'),
+      ),
+    );
+    window.location.hash = `#/models/${fixtures.MODEL_ID}`;
+    window.dispatchEvent(new Event('hashchange'));
+    await screen.findByRole('heading', { name: 'Sign in' }, { timeout: 15_000 });
+    expect(screen.getByRole('status').textContent).toContain(
+      'Your session has ended. Sign in again to continue.',
+    );
+    expectNothingKept();
+    expect(window.localStorage.getItem(USER_KEY)).toBeNull();
+  }, 30_000);
+
+  it('removes it when the page loads without a session, as after one that expired', async () => {
+    window.localStorage.setItem(USER_KEY, session.user.id);
+    copyAndOpen();
+    withoutSession();
+    gate();
+    await screen.findByRole('heading', { name: 'Sign in' });
+    expectNothingKept();
+    expect(window.localStorage.getItem(USER_KEY)).toBeNull();
+  });
+
+  it('removes it when the page loads as another user, as on the return from the provider', async () => {
+    window.localStorage.setItem(USER_KEY, session.user.id);
+    copyAndOpen();
+    asOther();
+    gate();
+    await screen.findByRole('button', { name: 'Signed in as Another user' });
+    expectNothingKept();
+    expect(window.localStorage.getItem(USER_KEY)).toBe(OTHER.user.id);
+  });
+
+  it('removes what a browser kept before it named the user of its content', async () => {
+    copyAndOpen();
+    expect(window.localStorage.getItem(USER_KEY)).toBeNull();
+    gate();
+    await screen.findByRole('button', { name: 'Signed in as Administrator' });
+    expectNothingKept();
+  });
+
+  it('keeps it for the same user: on a reload, in another tab, and through a change of the password', async () => {
+    window.localStorage.setItem(USER_KEY, session.user.id);
+    copyAndOpen();
+    gate();
+    fireEvent.click(await screen.findByRole('button', { name: 'Signed in as Administrator' }));
+    expect(heldCopy()?.snapshot.model).toBe(fixtures.MODEL_ID);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change Password...' }));
+    await screen.findByRole('heading', { name: 'Change Password' });
+    fireEvent.change(screen.getByLabelText('Current password'), {
+      target: { value: ADMIN_PASSWORD },
+    });
+    fireEvent.change(screen.getByLabelText('New password'), {
+      target: { value: 'a brand new password 1' },
+    });
+    fireEvent.change(screen.getByLabelText('Repeat the new password'), {
+      target: { value: 'a brand new password 1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'Change Password' })).toBeNull();
+    });
+    expect(heldCopy()?.snapshot.model).toBe(fixtures.MODEL_ID);
+    expect(recentViews(fixtures.MODEL_ID)).toEqual(['4056']);
+    expect(window.localStorage.getItem(USER_KEY)).toBe(session.user.id);
+  });
+
+  it('follows a sign-out and a sign-in as another user in another tab of the browser', async () => {
+    const { client } = gate();
+    await screen.findByRole('heading', { name: 'Models' });
+    await screen.findByRole('link', { name: 'Open Archisurance' });
+    copyAndOpen();
+    const read = () =>
+      client
+        .getQueryCache()
+        .findAll()
+        .map((query) => query.queryKey[0])
+        .filter((key) => key !== 'session');
+    expect(read()).not.toEqual([]);
+
+    // The other tab signs out: the cookie is gone for this page too.
+    withoutSession();
+    window.localStorage.removeItem(COPY_KEY);
+    window.dispatchEvent(new StorageEvent('storage', { key: COPY_KEY }));
+    window.localStorage.removeItem(USER_KEY);
+    window.dispatchEvent(new StorageEvent('storage', { key: USER_KEY }));
+    // At once, before the session is read again: nothing that the user read or copied is kept.
+    expect(read()).toEqual([]);
+    expect(heldCopy()).toBeUndefined();
+    await screen.findByRole('heading', { name: 'Sign in' });
+    expect(screen.queryByRole('heading', { name: 'Models' })).toBeNull();
+    // The screens that went read nothing again on their way out.
+    expect(read()).toEqual([]);
+
+    // The other tab signs in as another user: this page shows that user's screens.
+    asOther();
+    window.localStorage.setItem(USER_KEY, OTHER.user.id);
+    window.dispatchEvent(new StorageEvent('storage', { key: USER_KEY }));
+    await screen.findByRole('button', { name: 'Signed in as Another user' });
+    expect(window.localStorage.getItem(USER_KEY)).toBe(OTHER.user.id);
+  });
+
+  it("drops what the page read when its session turns out to be another user's", async () => {
+    const { client } = gate();
+    await screen.findByRole('link', { name: 'Open Archisurance' });
+    copyAndOpen();
+    client.setQueryData(['read by the user before'], 'theirs');
+    asOther();
+    await client.refetchQueries({ queryKey: ['session'], exact: true });
+    await screen.findByRole('button', { name: 'Signed in as Another user' });
+    expect(client.getQueryData(['read by the user before'])).toBeUndefined();
+    expectNothingKept();
+    // The same user's session, read again, drops nothing.
+    client.setQueryData(['read by this user'], 'theirs');
+    await client.refetchQueries({ queryKey: ['session'], exact: true });
+    expect(client.getQueryData(['read by this user'])).toBe('theirs');
   });
 });

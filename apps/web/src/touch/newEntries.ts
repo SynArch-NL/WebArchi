@@ -3,7 +3,8 @@
 // first, the Junction last), and the model's specializations of those types, by name as the
 // palette sorts them, after the view's own objects of Quick Add: Note, Group, and Legend (#174),
 // which a view built from nothing needs first; with an empty field, the entries used last in this
-// browser before them all.
+// browser before them all. Of those, the specializations are a model's and are kept for the user's
+// session only (#301, browserStorage.ts); the types stay for the browser.
 
 import {
   compareLabels,
@@ -15,6 +16,8 @@ import {
   quickAddLabel,
   type ConceptType,
 } from '@webarchi/core';
+
+import { readStoredJson, writeStoredJson } from '../browserStorage.ts';
 
 /** A specialization of the model, as the menus offer it. */
 export interface NewProfile {
@@ -44,7 +47,6 @@ export interface NewEntry {
 }
 
 const MAX_RECENT = 5;
-const RECENT_KEY = 'webarchi.touch.recentTypes';
 
 /** The key of an entry of an element type, or of a specialization. */
 export const typeKey = (elementType: string) => `type:${elementType}`;
@@ -115,22 +117,15 @@ export function newEntries(
 
 /** The keys of the entries used last in this browser, newest first. */
 export function recentTypes(): readonly string[] {
-  try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? '[]');
-    return Array.isArray(stored)
-      ? stored.filter((each): each is string => typeof each === 'string').slice(0, MAX_RECENT)
-      : [];
-  } catch {
-    return [];
-  }
+  const stored = readStoredJson('recentTypes');
+  return Array.isArray(stored)
+    ? stored.filter((each): each is string => typeof each === 'string').slice(0, MAX_RECENT)
+    : [];
 }
 
 /** Notes that an entry was used. */
 export function rememberType(key: string): void {
   const next = [key, ...recentTypes().filter((each) => each !== key)].slice(0, MAX_RECENT);
-  try {
-    window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-  } catch {
-    // Without storage, "New" keeps the order of Quick Add.
-  }
+  // Without storage, "New" keeps the order of Quick Add.
+  writeStoredJson('recentTypes', next);
 }

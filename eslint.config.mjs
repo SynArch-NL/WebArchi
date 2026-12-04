@@ -30,6 +30,12 @@ const IRI_BY_HAND = [
   'CallExpression[callee.property.name=/^(split|indexOf|lastIndexOf)$/][arguments.0.value=/^\\//]',
 ].map((selector) => ({ selector, message: IRI_MESSAGE }));
 
+// What the web keeps in the browser is read and written in one place, which lists every key as a
+// preference or as content of a model that goes when the user's session ends (ADR-0016, #301).
+const BROWSER_STORAGES = ['localStorage', 'sessionStorage'];
+const STORAGE_MESSAGE =
+  'Keep things in the browser through apps/web/src/browserStorage.ts, which lists every key (ADR-0016).';
+
 export default defineConfig(
   {
     ignores: [
@@ -106,6 +112,34 @@ export default defineConfig(
     rules: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
+      'no-restricted-globals': [
+        'error',
+        ...BROWSER_STORAGES.map((name) => ({ name, message: STORAGE_MESSAGE })),
+      ],
+      'no-restricted-properties': [
+        'error',
+        ...['window', 'globalThis', 'self'].flatMap((object) =>
+          BROWSER_STORAGES.map((property) => ({ object, property, message: STORAGE_MESSAGE })),
+        ),
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          // window.addEventListener('storage', ...): what another tab wrote.
+          selector:
+            'CallExpression[callee.property.name="addEventListener"][arguments.0.value="storage"]',
+          message: STORAGE_MESSAGE,
+        },
+      ],
+    },
+  },
+  {
+    // The one module that owns the browser's storage.
+    files: ['apps/web/src/browserStorage.ts'],
+    rules: {
+      'no-restricted-globals': 'off',
+      'no-restricted-properties': 'off',
+      'no-restricted-syntax': 'off',
     },
   },
 );

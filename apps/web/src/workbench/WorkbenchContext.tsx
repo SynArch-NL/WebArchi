@@ -18,6 +18,7 @@ import {
 
 import type { ModelSummary } from '@webarchi/app-api-client';
 
+import { readStored, writeStored } from '../browserStorage.ts';
 import { EditingFor } from '../editing/EditingContext.tsx';
 import { canEditWith, isOwnerWith } from '../model/access.ts';
 import type { SelectedObject } from '../model/selected.ts';
@@ -119,14 +120,8 @@ export interface Workbench {
   readonly selectionHandedOver: boolean;
 }
 
-const LINKED_KEY = 'webarchi.tree.linked';
-
 function savedLinked(): boolean {
-  try {
-    return window.localStorage.getItem(LINKED_KEY) === 'true';
-  } catch {
-    return false;
-  }
+  return readStored('treeLinked') === 'true';
 }
 
 const WorkbenchContext = createContext<Workbench | undefined>(undefined);
@@ -186,11 +181,8 @@ export function WorkbenchProvider({
   );
   const setLinked = useCallback((next: boolean) => {
     setLinkedState(next);
-    try {
-      window.localStorage.setItem(LINKED_KEY, String(next));
-    } catch {
-      // Without storage the choice holds for this workbench only.
-    }
+    // Without storage the choice holds for this workbench only.
+    writeStored('treeLinked', String(next));
   }, []);
   const value = useMemo(
     () => ({

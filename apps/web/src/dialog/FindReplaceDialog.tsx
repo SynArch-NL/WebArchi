@@ -3,12 +3,14 @@
 // Folders (the model tree only), and Include Relations, and the buttons Find (the default), Find
 // All, Replace, Replace All, and Close. It shows "Not Found" when an action finds nothing. The
 // options are remembered for the browser, as Archi keeps its parameter bits in its dialog
-// settings; the histories hold for the session, newest first, as Archi's do.
+// settings; the histories hold for the session, newest first, as Archi's do: for the page, and no
+// longer than the user's session, as the texts are a model's (#301, browserStorage.ts).
 
 import { canFind, canReplace } from '@webarchi/core';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { forgetAtSessionEnd, readStoredJson, writeStoredJson } from '../browserStorage.ts';
 import {
   closeFindReplace,
   findProviderOf,
@@ -21,7 +23,6 @@ import styles from './FindReplaceDialog.module.css';
 
 type Options = Omit<FindParameters, 'text' | 'replace'>;
 
-const KEY = 'webarchi.findReplace';
 const DEFAULT_OPTIONS: Options = {
   forward: true,
   caseSensitive: false,
@@ -31,14 +32,10 @@ const DEFAULT_OPTIONS: Options = {
 };
 
 function storedOptions(): Options {
-  try {
-    return {
-      ...DEFAULT_OPTIONS,
-      ...(JSON.parse(window.localStorage.getItem(KEY) ?? '{}') as object),
-    };
-  } catch {
-    return DEFAULT_OPTIONS;
-  }
+  const stored = readStoredJson('findReplace');
+  return typeof stored === 'object' && stored !== null
+    ? { ...DEFAULT_OPTIONS, ...stored }
+    : DEFAULT_OPTIONS;
 }
 
 /** The histories of the session, newest first, without empty texts (Archi keeps them so). */
@@ -54,6 +51,10 @@ function remember(history: string[], text: string) {
   }
   history.unshift(text);
 }
+forgetAtSessionEnd(() => {
+  findHistory.length = 0;
+  replaceHistory.length = 0;
+});
 
 /** The dialog of the part that opened it last; `canEdit`: whether the user may replace. */
 export function FindReplaceDialog({ canEdit }: { canEdit: boolean }) {
@@ -80,11 +81,8 @@ export function FindReplaceDialog({ canEdit }: { canEdit: boolean }) {
     }
   }, [open, owner]);
   useEffect(() => {
-    try {
-      window.localStorage.setItem(KEY, JSON.stringify(options));
-    } catch {
-      // The options hold for this page only.
-    }
+    // Without storage the options hold for this page only.
+    writeStoredJson('findReplace', options);
   }, [options]);
 
   if (!open) {

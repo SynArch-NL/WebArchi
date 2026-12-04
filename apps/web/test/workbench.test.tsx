@@ -3,7 +3,11 @@
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { App } from '../src/App.tsx';
+import { keepContentOf } from '../src/browserStorage.ts';
 import { hrefOf, routeOf } from '../src/routing.ts';
+import { SessionGate } from '../src/session/SessionGate.tsx';
+import { resetShell } from '../src/shells/shell.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { renderWithProviders, useFixtureServer } from './render.tsx';
@@ -107,6 +111,76 @@ describe('the workbench', () => {
     expect(tabTitles().sort()).toEqual([...PANEL_TITLES].sort());
     await treeRead();
   });
+
+  it('keeps the arrangement when the session ends, with the views that were open closed (#301)', async () => {
+    renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} viewId="4056" />);
+    await waitFor(() => {
+      expect(tabTitles()).toContain('Layered View');
+    });
+    await treeRead();
+    const hints = Array.from(document.querySelectorAll('.dv-default-tab')).find(
+      (tab) => tab.textContent === 'Hints',
+    );
+    const close = hints?.querySelector('.dv-default-tab-action');
+    if (close == null) {
+      throw new Error('The hints tab has no close action');
+    }
+    fireEvent.click(close);
+    await waitFor(() => {
+      const saved = window.localStorage.getItem(LAYOUT_KEY) ?? '';
+      expect(saved).toContain('Layered View');
+      expect(saved).not.toContain('"hints"');
+    });
+    const arranged = tabTitles().filter((title) => title !== 'Layered View');
+    expect(arranged).not.toContain('Hints');
+    cleanup();
+
+    // The session ends: the kept layout names no view of the model any more.
+    keepContentOf(undefined);
+    const kept = window.localStorage.getItem(LAYOUT_KEY) ?? '';
+    expect(kept).not.toContain('Layered View');
+    expect(kept).not.toContain('4056');
+    expect(kept).not.toContain(fixtures.MODEL_ID);
+    expect(kept).toContain('"tree"');
+
+    // The next workbench opens with the user's arrangement, and without the view.
+    renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
+    await screen.findByRole('heading', { level: 1, name: 'Archisurance' });
+    await treeRead();
+    expect(tabTitles().sort()).toEqual([...arranged].sort());
+    expect(document.querySelector('[data-view="4056"]')).toBeNull();
+  }, 30_000);
+
+  it('leaves no view of the model in the kept layout when the user signs out of the workbench (#301)', async () => {
+    window.localStorage.setItem('webarchi.shell', 'classic');
+    resetShell();
+    window.location.hash = `#/models/${fixtures.MODEL_ID}/views/4056`;
+    try {
+      renderWithProviders(
+        <SessionGate>
+          <App />
+        </SessionGate>,
+      );
+      await waitFor(() => {
+        expect(tabTitles()).toContain('Layered View');
+      });
+      await treeRead();
+      await waitFor(() => {
+        expect(window.localStorage.getItem(LAYOUT_KEY)).toContain('Layered View');
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Signed in as Administrator' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Sign Out' }));
+      await screen.findByRole('heading', { name: 'Sign in' });
+      // Also once the workbench has gone from the screen, which writes its layout no more.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const kept = window.localStorage.getItem(LAYOUT_KEY) ?? '';
+      expect(kept).toContain('"tree"');
+      expect(kept).not.toContain('Layered View');
+      expect(kept).not.toContain('4056');
+    } finally {
+      window.location.hash = '';
+    }
+  }, 30_000);
 
   it('falls back to the default layout when the saved one no longer fits', async () => {
     window.localStorage.setItem(LAYOUT_KEY, '{"grid":"not a layout"}');

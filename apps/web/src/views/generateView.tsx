@@ -14,6 +14,7 @@ import {
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { readStoredJson, writeStoredJson } from '../browserStorage.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import styles from '../dialog/ConfirmDialog.module.css';
 import { useEditingActions } from '../editing/EditingContext.tsx';
@@ -31,28 +32,23 @@ export interface Remembered {
   readonly allConnections: boolean;
 }
 
-const KEY = 'webarchi.generateView';
-
 /** The last viewpoint and option, as the browser remembers them. */
 export function remembered(): Remembered {
-  try {
-    const stored = JSON.parse(window.localStorage.getItem(KEY) ?? '{}') as Partial<Remembered>;
-    return {
-      viewpoint: typeof stored.viewpoint === 'string' ? stored.viewpoint : '',
-      allConnections: stored.allConnections === true,
-    };
-  } catch {
-    return { viewpoint: '', allConnections: false };
-  }
+  const value = readStoredJson('generateView');
+  const stored =
+    typeof value === 'object' && value !== null
+      ? (value as Partial<Record<keyof Remembered, unknown>>)
+      : {};
+  return {
+    viewpoint: typeof stored.viewpoint === 'string' ? stored.viewpoint : '',
+    allConnections: stored.allConnections === true,
+  };
 }
 
 /** Remembers the viewpoint and option for the next dialog. */
 export function remember(choice: Remembered): void {
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(choice));
-  } catch {
-    // Not remembered: the next dialog starts from None and without all connections.
-  }
+  // When it is not remembered, the next dialog starts from None and without all connections.
+  writeStoredJson('generateView', choice);
 }
 
 /** The elements among a selection, each once, in its order (GenerateViewAction). */
