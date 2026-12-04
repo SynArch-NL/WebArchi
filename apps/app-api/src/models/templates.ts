@@ -274,7 +274,8 @@ function catalogFailure(error: unknown): unknown {
         return new TemplateError('ModelNotFound', error.message);
       case 'StorageUnavailable':
       case 'MetamodelUnavailable':
-        return new TemplateError('StorageUnavailable', error.message);
+        // The catalog's error is the cause: the failed load behind it is for the log (#308).
+        return new TemplateError('StorageUnavailable', error.message, { cause: error });
       default:
         return new TemplateError('StoredModelInvalid', error.message);
     }

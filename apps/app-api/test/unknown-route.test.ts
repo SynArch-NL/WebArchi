@@ -220,9 +220,14 @@ describe('a request for which no route exists', () => {
     expect(signedIn.json()).toMatchObject({ statusCode: 500, code: 'UndeclaredRoute' });
     expect(signedIn.body).not.toContain('reached');
     expect(errors).toHaveLength(1);
+    // The one line of every answer from 500 up (#308), which names the route in its error.
     expect(errors[0]).toEqual([
-      { route: '/undeclared', method: 'GET' },
-      'the route declares no access requirement',
+      {
+        code: 'UndeclaredRoute',
+        statusCode: 500,
+        err: new Error('The route GET /undeclared declares no access requirement'),
+      },
+      'request failed',
     ]);
   }, 60_000);
 });

@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 
 import type { GraphMailConfig } from '../config.ts';
-import type { Mailer } from './mailer.ts';
+import { withoutRecipient, type Mailer } from './mailer.ts';
 
 /** Entra's token endpoint and Microsoft Graph, the public cloud's; the tests pass their own. */
 export const ENTRA_AUTHORITY = new URL('https://login.microsoftonline.com/');
@@ -139,31 +139,38 @@ export function createGraphMailer(
         },
         saveToSentItems: false,
       });
-      for (let attempt = 1; ; attempt++) {
-        const { value } = await currentToken();
-        const response = await doFetch(sendUrl, {
-          method: 'POST',
-          headers: { authorization: `Bearer ${value}`, 'content-type': 'application/json' },
-          body,
-          signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
-        });
-        if (response.ok) {
-          return;
-        }
-        const code = await errorCode(response);
-        // A token revoked or ended early: buy another once, then give up. Only the token this send
-        // used is dropped, not a newer one that a concurrent send has bought meanwhile.
-        if (response.status === 401 && attempt === 1) {
-          if (token?.value === value) {
-            token = undefined;
+      // A refusal of Graph or Entra names its status and code alone. Any other failure (the
+      // network, an answer that cannot be read) is reduced, so that no error of a send can carry
+      // the recipient's address into a log (#308).
+      try {
+        for (let attempt = 1; ; attempt++) {
+          const { value } = await currentToken();
+          const response = await doFetch(sendUrl, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${value}`, 'content-type': 'application/json' },
+            body,
+            signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+          });
+          if (response.ok) {
+            return;
           }
-          continue;
+          const code = await errorCode(response);
+          // A token revoked or ended early: buy another once, then give up. Only the token this send
+          // used is dropped, not a newer one that a concurrent send has bought meanwhile.
+          if (response.status === 401 && attempt === 1) {
+            if (token?.value === value) {
+              token = undefined;
+            }
+            continue;
+          }
+          throw new GraphMailError(
+            `Microsoft Graph refused the mail: HTTP ${String(response.status)}${code === undefined ? '' : ` ${code}`}`,
+            response.status,
+            code,
+          );
         }
-        throw new GraphMailError(
-          `Microsoft Graph refused the mail: HTTP ${String(response.status)}${code === undefined ? '' : ` ${code}`}`,
-          response.status,
-          code,
-        );
+      } catch (error: unknown) {
+        throw error instanceof GraphMailError ? error : withoutRecipient(error, message.to);
       }
     },
   };

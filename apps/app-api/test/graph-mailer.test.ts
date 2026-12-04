@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { GraphMailConfig } from '../src/config.ts';
 import { GraphMailError, createGraphMailer } from '../src/mail/graph.ts';
+import { MailTransportError } from '../src/mail/mailer.ts';
 
 const TENANT = '72f988bf-86f1-41af-91ab-2d7cd011db47';
 const CLIENT = '0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d';
@@ -185,6 +186,43 @@ describe('the mail through Microsoft Graph (decision 9.8)', () => {
     const refusedMail = createGraphMailer(config, { fetch: graph.fetch, now }).send(message);
     await expect(refusedMail).rejects.toMatchObject({ status: 403, code: 'ErrorAccessDenied' });
     await expect(refusedMail).rejects.not.toThrow(/a-token/);
+  });
+
+  it("keeps the recipient's address out of the error of a send that fails otherwise (#308)", async () => {
+    // A failure that is no refusal of Graph or Entra, such as the network's, is whatever the
+    // platform throws: it is reduced, so that no caller logs an address with it.
+    const microsoft = fakeMicrosoft({ token: [token('a-token')] });
+    const fetch: typeof globalThis.fetch = (input, init) =>
+      (input instanceof Request ? input.url : input.toString()).endsWith('/sendMail')
+        ? Promise.reject(
+            Object.assign(
+              new TypeError(`fetch failed for ${message.to}`, {
+                cause: Object.assign(new Error('connect ECONNREFUSED 10.9.8.7:443'), {
+                  code: 'ECONNREFUSED',
+                }),
+              }),
+              { recipients: [message.to] },
+            ),
+          )
+        : microsoft.fetch(input, init);
+
+    const failed = await createGraphMailer(config, { fetch, now })
+      .send({ ...message, to: 'Jip@Example.org' })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+    expect(failed).toBeInstanceOf(MailTransportError);
+    const error = failed as MailTransportError;
+    expect(error.message).toBe('TypeError: fetch failed for <recipient>');
+    expect(error.cause).toMatchObject({
+      name: 'MailTransportError',
+      message: 'Error: connect ECONNREFUSED 10.9.8.7:443',
+      code: 'ECONNREFUSED',
+    });
+    expect(Object.keys(error).sort()).toEqual(['name']);
+    expect(JSON.stringify([error.message, error.stack]).toLowerCase()).not.toContain('jip@');
   });
 
   it('refuses a token answer without its value or expiry', async () => {

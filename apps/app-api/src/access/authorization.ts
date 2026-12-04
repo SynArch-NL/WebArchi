@@ -17,7 +17,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Level, Role } from '@webarchi/core';
 import { isModelId, isTemplate, modelIri } from '@webarchi/model-rdf';
 
-import { errorBody } from '../errors.ts';
+import { errorBody, sendFailure } from '../errors.ts';
 import type { HealthyDataClient } from '../healthydata/client.ts';
 import type { Session } from './authentication.ts';
 import { hasRole } from './grant-triples.ts';
@@ -120,15 +120,15 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
       }
       const requirement = accessOf(request);
       if (requirement === undefined) {
-        request.log.error(
-          { route: request.routeOptions.url, method: request.method },
-          'the route declares no access requirement',
-        );
-        await reply
-          .code(500)
-          .send(
-            errorBody(request, 500, 'The route declares no access requirement', 'UndeclaredRoute'),
-          );
+        // Through the one function that answers from 500 up, with its line in the log (#308).
+        await sendFailure(request, reply, {
+          statusCode: 500,
+          code: 'UndeclaredRoute',
+          message: 'The route declares no access requirement',
+          error: new Error(
+            `The route ${request.method} ${request.routeOptions.url ?? ''} declares no access requirement`,
+          ),
+        });
         return;
       }
       if ('public' in requirement) {

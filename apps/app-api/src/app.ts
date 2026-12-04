@@ -6,13 +6,15 @@ import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { modelIri } from '@webarchi/model-rdf';
 import Fastify, { type FastifyError, type FastifyReply, type FastifyRequest } from 'fastify';
 
+import { AccessError } from './access/access-error.ts';
 import { announcesBody, type Authentication } from './access/authentication.ts';
 import { withActorHolder } from './access/actor-context.ts';
 import type { Authorization } from './access/authorization.ts';
 import type { GrantStore } from './access/grants.ts';
+import { ACCESS_ERROR_STATUS } from './access/route-guards.ts';
 import type { AppInstance } from './app-instance.ts';
 import type { AppConfig } from './config.ts';
-import { errorBody, sendFailure } from './errors.ts';
+import { errorBody, sendDomainError, sendFailure } from './errors.ts';
 import { currentCallLog, serverTiming, withCallLog } from './healthydata/call-log.ts';
 import type { HealthyDataClient } from './healthydata/client.ts';
 import type { MetamodelService } from './metamodel/service.ts';
@@ -313,6 +315,15 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
       error.validation !== undefined
         ? 'InvalidRequest'
         : (FASTIFY_ERROR_CODES[error.code] ?? (status >= 500 ? 'InternalError' : error.code));
+    // The storage failed while the request's user or role was read, in the hooks that
+    // authenticate and authorise it, where no route catches it: the same answer as that failure
+    // in a route, 503 with the fixed message, and its line at `warn` (#308).
+    if (
+      error instanceof AccessError &&
+      (error.code === 'StorageUnavailable' || error.code === 'WritesDisabled')
+    ) {
+      return sendDomainError(request, reply, error, ACCESS_ERROR_STATUS);
+    }
     // From 500 up the message stays in the log, with the error (`sendFailure`).
     const message = status >= 500 ? 'Internal server error' : error.message;
     return sendFailure(request, reply, { statusCode: status, code, message, error });

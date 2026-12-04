@@ -48,6 +48,7 @@ import {
   type HealthyDataClient,
   type StoredTriple,
 } from '../healthydata/client.ts';
+import { METAMODEL_UNAVAILABLE_MESSAGE } from '../errors.ts';
 import { lastChangeFrom } from './last-change.ts';
 import { ModelStoreError, type ModelStore } from './model-store.ts';
 import type { LastChange } from './read-contract.ts';
@@ -76,8 +77,9 @@ export class ModelCatalogError extends Error {
     code: ModelCatalogErrorCode,
     message: string,
     issues: readonly ExchangeValidationIssue[] = [],
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.code = code;
     this.issues = issues;
   }
@@ -253,10 +255,10 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
     try {
       return await options.rules();
     } catch (error: unknown) {
-      throw new ModelCatalogError(
-        'MetamodelUnavailable',
-        `The relationship rules are not loaded: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      // The failed load's own text is internal (#308): it is the cause, for the log.
+      throw new ModelCatalogError('MetamodelUnavailable', METAMODEL_UNAVAILABLE_MESSAGE, [], {
+        cause: error,
+      });
     }
   }
 

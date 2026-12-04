@@ -37,13 +37,19 @@ export function errorBody(
   };
 }
 
+/** What the client reads when the metamodel could not be loaded, whatever the failed load said. */
+export const METAMODEL_UNAVAILABLE_MESSAGE = 'The metamodel could not be loaded';
+
 /**
  * What the client reads for a failure of the storage, whatever the storage said (#308, ADR-0015).
  * The message of such an error is internal: HealthyData's own text, with the route and the status
  * of the app-api's call, or the network error with its cause, which names hosts, addresses, and
  * files of the installation. It goes to the log; the client gets the reason code and these words.
+ * `MetamodelUnavailable` is such a failure too: the metamodel is loaded from the storage, and the
+ * error of a route that needs it has the failed load as its cause.
  */
 export const STORAGE_FAILURE_MESSAGES: Readonly<Record<string, string>> = {
+  MetamodelUnavailable: METAMODEL_UNAVAILABLE_MESSAGE,
   StorageUnavailable: 'The storage did not answer; nothing is known to be lost. Try again later',
   WritesDisabled:
     'The storage takes no changes from this installation now; its administrator finds the reason in the log',

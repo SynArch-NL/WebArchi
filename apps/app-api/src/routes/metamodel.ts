@@ -1,5 +1,5 @@
 import type { AppInstance } from '../app-instance.ts';
-import { ErrorResponse, sendFailure } from '../errors.ts';
+import { ErrorResponse, METAMODEL_UNAVAILABLE_MESSAGE, sendFailure } from '../errors.ts';
 import { MetamodelResponse } from '../metamodel/contract.ts';
 import type { MetamodelService } from '../metamodel/service.ts';
 
@@ -41,7 +41,7 @@ export function registerMetamodelRoute(app: AppInstance, deps: MetamodelRouteDep
         message: !failed
           ? 'The metamodel is still loading'
           : code === 'MetamodelUnavailable' || status.detail === undefined
-            ? 'The metamodel could not be loaded'
+            ? METAMODEL_UNAVAILABLE_MESSAGE
             : status.detail,
       });
     },
