@@ -91,16 +91,6 @@ export const ALLOWED_PRIVATE = Object.freeze([
     last: '10.231.29.255',
     reason: "the OneDB-Scheduler's range, which infra/docker/README.md names for the same reason",
   },
-  {
-    first: '10.0.0.0',
-    last: '10.0.0.255',
-    reason: "the unit tests' example addresses of a client and of a trusted proxy",
-  },
-  {
-    first: '10.9.0.0',
-    last: '10.9.255.255',
-    reason: "the unit tests' example addresses of a peer that refused a connection",
-  },
 ]);
 
 /**
@@ -120,11 +110,12 @@ const EMAIL =
   /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@((?:[\p{L}\p{N}-]+\.)+\p{L}[\p{L}\p{N}-]+)/gu;
 // An IPv4 address with an optional prefix length, not part of a longer dotted number (an OID).
 const IPV4 = /(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?:\/(\d{1,3}))?(?!\.?\d)/g;
-// A home folder on Linux or macOS, or a user's folder on Windows (also with the backslashes of a
-// string literal, with forward slashes, or under WSL's /mnt), not inside a URL or a longer path,
-// with a name after it: the folder alone (`/home/`) or a placeholder (`/home/<user>`) names nobody.
+// A home folder on Linux or macOS, or a user's folder on Windows in any case (also with the
+// backslashes of a string literal, with forward slashes, or under WSL's /mnt), with a name after it:
+// the folder alone (`/home/`) or a placeholder (`/home/<user>`) names nobody. Not inside a web URL or
+// a longer path, but after a file URL's `file://` and right after an option's letter (`-v/home/…`).
 const HOME_PATH =
-  /(?<![\w.~/\\-])(?:\/home\/|\/Users\/|\/mnt\/[a-z]\/Users\/|[A-Za-z]:(?:\\{1,2}|\/)[Uu]sers(?:\\{1,2}|\/))(?=[\w.-])/g;
+  /(?:(?<![\w.~/\\-])|(?<=file:\/\/\/?)|(?<=(?:^|[^\w-])-[A-Za-z]))(?:\/home\/|\/Users\/|\/mnt\/[a-z]\/[Uu][Ss][Ee][Rr][Ss]\/|[A-Za-z]:(?:\\{1,2}|\/)[Uu][Ss][Ee][Rr][Ss](?:\\{1,2}|\/))(?=[\w.-])/g;
 
 /**
  * The number of an IPv4 address, or undefined for one with an octet above 255.
@@ -224,8 +215,9 @@ const ALLOWED_RANGES = ALLOWED_PRIVATE.map(({ first, last }) => ({
 /**
  * Whether an address, with the prefix length written after it if any, is a private one that the
  * repository does not define: in a private range, not in a compose network or on
- * {@link ALLOWED_PRIVATE}, and not a range as wide as the private range it lies in (`10.0.0.0/8`
- * names the range itself, no network of an installation).
+ * {@link ALLOWED_PRIVATE}, and not a range as wide as the private range it lies in, written with
+ * its own network address (`10.0.0.0/8` names the range itself, no network of an installation; a
+ * host's address with a wide prefix length, as an interface listing prints it, still names a host).
  * @param {string} address
  * @param {string | undefined} prefixText
  * @param {{ first: number, last: number }[]} subnets the compose networks
@@ -240,7 +232,7 @@ export function isForeignPrivate(address, prefixText, subnets) {
     return false;
   }
   const prefix = prefixText === undefined ? undefined : Number(prefixText);
-  if (prefix !== undefined && prefix <= block.prefix) {
+  if (prefix !== undefined && prefix <= block.prefix && number % 2 ** (32 - prefix) === 0) {
     return false;
   }
   return ![...subnets, ...ALLOWED_RANGES].some(

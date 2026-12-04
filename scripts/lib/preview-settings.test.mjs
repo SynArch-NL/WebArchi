@@ -62,15 +62,15 @@ describe("the preview's own settings", () => {
   });
 
   it('check every proxy as the web does, before a rebuild (the review of #48)', () => {
-    write('WEB_NAME=preview.example.org\nWEB_TRUSTED_PROXY=10.0.0.1 0\n');
+    write('WEB_NAME=preview.example.org\nWEB_TRUSTED_PROXY=192.0.2.1 0\n');
     expect(() => settings()).toThrow(/no address or CIDR range/);
     for (const value of [
       '0.0.0.0/0',
       '10.0.0.0/7',
       '::/0',
       'fd00::/15',
-      '10.0.0.0/33',
-      '10.0.0.1/8/8',
+      '192.0.2.0/33',
+      '192.0.2.1/8/8',
     ]) {
       expect(() => settings({ WEBARCHI_WEB_TRUSTED_PROXY: value }), value).toThrow(
         /WEB_TRUSTED_PROXY/,

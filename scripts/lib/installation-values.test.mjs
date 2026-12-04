@@ -18,8 +18,11 @@ import {
   KINDS,
 } from './installation-values.mjs';
 
+/** @param {...string} parts */
 const at = (...parts) => parts.join('@');
+/** @param {...string} parts */
 const dotted = (...parts) => parts.join('.');
+/** @param {...string} parts */
 const slash = (...parts) => parts.join('/');
 
 const COMPOSE = [
@@ -31,7 +34,10 @@ const COMPOSE = [
 ].join('\n');
 const SUBNETS = composeSubnets([COMPOSE]);
 
-/** The findings in one file with the text `text`, as `line:column kind`. */
+/**
+ * The findings in one file with the text `text`, as `line:column kind`.
+ * @param {string} text
+ */
 function found(text, file = 'docs/commit-summaries/commit-summary-x.md') {
   return installationValues(new Map([[file, text]]), SUBNETS).map(
     ({ line, column, kind }) => `${line}:${column} ${kind}`,
@@ -94,12 +100,25 @@ describe('the addresses of a private network', () => {
     );
     // Outside the compose file of this test, so only the files make it the repository's.
     expect(found('`10.231.18.1`')).toHaveLength(1);
-    // HealthyData's and the OneDB-Scheduler's documented ranges; the tests' example addresses.
-    expect(found('`10.231.1.0/24`, `10.231.29.0/24`, `10.0.0.1`, `10.9.8.7`.')).toEqual([]);
+    // HealthyData's and the OneDB-Scheduler's documented ranges, to their last address.
+    expect(found('`10.231.1.0/24`, `10.231.1.255`, `10.231.20.0`, `10.231.29.255`.')).toEqual([]);
+  });
+
+  it("fails just past each end of the allow-list's ranges, which hold no example ranges", () => {
+    for (const address of [
+      dotted('10', '231', '2', '0'),
+      dotted('10', '231', '19', '255'),
+      dotted('10', '231', '30', '0'),
+      // A router's usual address, and the tests' former example ranges: the tests use RFC 5737's.
+      dotted('10', '0', '0', '1'),
+      dotted('10', '9', '8', '7'),
+    ]) {
+      expect(found(`\`${address}\``), address).toEqual([`1:2 ${KINDS.private}`]);
+    }
   });
 
   it('passes a range as wide as the private range it lies in, and public or reserved addresses', () => {
-    expect(found('`10.0.0.0/8`, `10.4.0.0/7`, `172.16.0.0/12`, `192.168.0.0/16`.')).toEqual([]);
+    expect(found('`10.0.0.0/8`, `10.0.0.0/7`, `172.16.0.0/12`, `192.168.0.0/16`.')).toEqual([]);
     expect(found('`127.0.0.1`, `0.0.0.0`, `192.0.2.1`, `198.51.100.7`, `203.0.113.10`.')).toEqual(
       [],
     );
@@ -111,19 +130,32 @@ describe('the addresses of a private network', () => {
     ).toEqual([]);
   });
 
+  it("fails on a host's address with a wide prefix length, which is not its range's own", () => {
+    for (const address of [
+      `${dotted('10', '20', '30', '40')}/8`,
+      `${dotted('192', '168', '1', '20')}/16`,
+      `${dotted('172', '20', '5', '1')}/12`,
+      `${dotted('192', '168', '1', '20')}/0`,
+      `${dotted('10', '4', '0', '0')}/7`,
+    ]) {
+      expect(found(`\`${address}\``), address).toEqual([`1:2 ${KINDS.private}`]);
+    }
+  });
+
   it('reads the subnets of a compose file, quoted or not, and skips a malformed one', () => {
     expect(
-      composeSubnets(["  - subnet: '10.231.12.0/24'\n  - subnet: 10.231.13.0/\n"]).map(
-        ({ first, last }) => [first, last],
-      ),
+      composeSubnets([
+        "  - subnet: '10.231.12.0/24'\n  - subnet: 10.231.13.0/\n  - subnet: 10.231.14.0/24/8\n",
+      ]).map(({ first, last }) => [first, last]),
     ).toEqual([[cidrRange('10.231.12.0/24')?.first, cidrRange('10.231.12.0/24')?.last]]);
     expect(cidrRange('10.231.12.7/24')).toEqual({
       first: 10 * 2 ** 24 + 231 * 2 ** 16 + 12 * 2 ** 8,
       last: 10 * 2 ** 24 + 231 * 2 ** 16 + 12 * 2 ** 8 + 255,
       prefix: 24,
     });
-    expect(cidrRange('10.0.0.0/33')).toBeUndefined();
-    expect(cidrRange('10.0.0.0')).toBeUndefined();
+    expect(cidrRange('10.231.12.0/33')).toBeUndefined();
+    expect(cidrRange('10.231.12.0')).toBeUndefined();
+    expect(cidrRange('10.231.12.0/24/8')).toBeUndefined();
     expect(isComposeFile('infra/docker/docker-compose.test.yml')).toBe(true);
     expect(isComposeFile('infra/docker/pki/x.yml')).toBe(false);
   });
@@ -138,9 +170,20 @@ describe('the host paths', () => {
       `C:${['', 'Users', 'someone'].join('\\\\')}`,
       `c:/${slash('users', 'someone')}`,
       `/${slash('mnt', 'c', 'Users', 'someone')}`,
+      // Windows paths in any case.
+      `D:${['', 'USERS', 'someone'].join('\\')}`,
+      `/${slash('mnt', 'd', 'USERS', 'someone')}`,
     ]) {
       expect(found(`See \`${path}\`.`), path).toEqual([`1:6 ${KINDS.path}`]);
     }
+  });
+
+  it("fails on a home folder in a file URL and right after an option's letter", () => {
+    const home = `/${slash('home', 'someone')}`;
+    expect(found(`file://${home}/x`)).toEqual([`1:8 ${KINDS.path}`]);
+    expect(found(`file:///C:/${slash('Users', 'someone')}`)).toEqual([`1:9 ${KINDS.path}`]);
+    expect(found(`docker run -v${home}:/x`)).toEqual([`1:14 ${KINDS.path}`]);
+    expect(found(`-I${home}/include`)).toEqual([`1:3 ${KINDS.path}`]);
   });
 
   it("passes the CA image's home in its container, a route, and a URL's path", () => {
@@ -148,6 +191,8 @@ describe('the host paths', () => {
     expect(found('fetch(`/users/${id}`) and https://example.org/home/x and /api/Users/')).toEqual(
       [],
     );
+    // A dash and a letter inside a word are no option.
+    expect(found('https://a-b/home/x and node-v/home/x')).toEqual([]);
     // The folder alone, or with a placeholder, names nobody.
     expect(found('`/home/`, `/Users/`, `C:\\Users\\`, `/home/<user>/code`')).toEqual([]);
     // A user named like the CA's is no exception.

@@ -17,8 +17,8 @@ Not changed, as the brief asks: Caddy's site, the router, DNS, and the web's HST
 
 ## Remaining risks
 
-- `10.231.18.1` is the source address of every local process on this machine that reaches `127.0.0.1:5273`, not of Caddy alone: such a process can choose the client's address after this change. That is acceptable once no agents run on the machine (after the move to Overlord). The docker-proxy on `[::]:5273` is closed from outside by ufw. A Docker network of Caddy's own would be stricter, but Caddy runs on the host.
-- Clients on the LAN that come in through the router's hairpin NAT appear as the router's address (`<router-address>`) and share one count in the login limits; acceptable, and Caddy's fail2ban never bans private addresses.
+- `10.231.18.1` is the source address of every local process on this machine that reaches `127.0.0.1:5273`, not of Caddy alone: such a process can choose the client's address after this change. That is acceptable once no agents run on the machine (after the move to Overlord). The published port is closed from outside by the host's firewall. A Docker network of Caddy's own would be stricter, but Caddy runs on the host.
+- Clients on the LAN that come in through the router's hairpin NAT appear as the router's address (`<router-address>`) and share one count in the login limits; acceptable, and the host's banning of repeated failures never bans private addresses.
 
 ## Archi sources
 
@@ -32,6 +32,6 @@ None.
 
 ## Known limitations and follow-up
 
-- The user's steps after the update (the brief, "Daarna"): the machine to the DMZ, the router's rules, the A record's TTL to 300 a few hours before, the A record to the public address and right after it the Caddy site's activation (`<the host's command>`), and the checklist per app of the migration plan.
+- The user's steps after the update (the brief, "Daarna"): the host's place in the network and the router's rules, the A record's TTL to 300 a few hours before, the A record to the public address and right after it the Caddy site's activation (`<the host's command>`), and the checklist per app of the migration plan.
 
-The installation's values in this summary were replaced by placeholders on 2026-12-04 (#291).
+The installation's values in this summary were replaced by placeholders, and the host's own set-up by a generic description, on 2026-12-04 (#291).

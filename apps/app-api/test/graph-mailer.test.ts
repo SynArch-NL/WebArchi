@@ -245,7 +245,7 @@ describe('the mail through Microsoft Graph (decision 9.8)', () => {
             Object.assign(
               new TypeError('fetch failed for kim@xn--bcher-kva.example with Bearer a-token', {
                 cause: Object.assign(
-                  new Error('connect ECONNREFUSED 10.9.8.7:443 for kim, code 123456'),
+                  new Error('connect ECONNREFUSED 198.51.100.7:443 for kim, code 123456'),
                   { code: 'ECONNREFUSED' },
                 ),
               }),
@@ -272,7 +272,7 @@ describe('the mail through Microsoft Graph (decision 9.8)', () => {
     expect(Object.keys(error).sort()).toEqual(['name']);
     const line = logged(failed);
     expect(line).toContain('econnrefused');
-    for (const part of [...NEVER_LOGGED, '10.9.8.7']) {
+    for (const part of [...NEVER_LOGGED, '198.51.100.7']) {
       expect(line).not.toContain(part);
     }
   });

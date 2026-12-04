@@ -16,40 +16,40 @@ describe('the login limiter', () => {
   it('refuses an address for a minute after five failures in fifteen minutes, and forgets older ones', () => {
     const limiter = createLoginLimiter();
     for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL - 1; attempt++) {
-      limiter.failed('Kim', '10.0.0.1', NOW + attempt);
+      limiter.failed('Kim', '192.0.2.1', NOW + attempt);
     }
-    expect(limiter.retryAfter('kim', '10.0.0.1', NOW + 10)).toBe(0);
-    limiter.failed('KIM', '10.0.0.1', NOW + 10);
-    expect(limiter.retryAfter('kim', '10.0.0.2', NOW + 10)).toBe(LOGIN_RETRY_AFTER_SECONDS);
-    expect(limiter.retryAfter('kim', '10.0.0.2', NOW + 10 + LOGIN_RETRY_AFTER_SECONDS)).toBe(0);
+    expect(limiter.retryAfter('kim', '192.0.2.1', NOW + 10)).toBe(0);
+    limiter.failed('KIM', '192.0.2.1', NOW + 10);
+    expect(limiter.retryAfter('kim', '192.0.2.2', NOW + 10)).toBe(LOGIN_RETRY_AFTER_SECONDS);
+    expect(limiter.retryAfter('kim', '192.0.2.2', NOW + 10 + LOGIN_RETRY_AFTER_SECONDS)).toBe(0);
     // Four failures spread beyond the window never add up to five.
     const slow = createLoginLimiter();
     for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL + 2; attempt++) {
-      slow.failed('ann', '10.0.0.1', NOW + attempt * (LOGIN_WINDOW_SECONDS / 2));
+      slow.failed('ann', '192.0.2.1', NOW + attempt * (LOGIN_WINDOW_SECONDS / 2));
     }
-    expect(slow.retryAfter('ann', '10.0.0.1', NOW + 10 * LOGIN_WINDOW_SECONDS)).toBe(0);
+    expect(slow.retryAfter('ann', '192.0.2.1', NOW + 10 * LOGIN_WINDOW_SECONDS)).toBe(0);
   });
 
   it('counts unknown addresses too, and a success clears the address but not the client address', () => {
     const limiter = createLoginLimiter();
     for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL; attempt++) {
-      limiter.failed('nobody', '10.0.0.1', NOW);
+      limiter.failed('nobody', '192.0.2.1', NOW);
     }
-    expect(limiter.retryAfter('nobody', '10.0.0.9', NOW)).toBe(LOGIN_RETRY_AFTER_SECONDS);
-    limiter.succeeded('nobody', '10.0.0.1');
-    expect(limiter.retryAfter('nobody', '10.0.0.9', NOW)).toBe(0);
-    expect(limiter.retryAfter('other', '10.0.0.1', NOW)).toBe(0);
+    expect(limiter.retryAfter('nobody', '192.0.2.9', NOW)).toBe(LOGIN_RETRY_AFTER_SECONDS);
+    limiter.succeeded('nobody', '192.0.2.1');
+    expect(limiter.retryAfter('nobody', '192.0.2.9', NOW)).toBe(0);
+    expect(limiter.retryAfter('other', '192.0.2.1', NOW)).toBe(0);
   });
 
   it('refuses an address only after fifty failures, so typos of one colleague lock nobody else out', () => {
     const limiter = createLoginLimiter();
     for (let attempt = 0; attempt < LOGIN_FAILURES_PER_ADDRESS - 1; attempt++) {
-      limiter.failed(`user${String(attempt)}`, '10.0.0.1', NOW);
+      limiter.failed(`user${String(attempt)}`, '192.0.2.1', NOW);
     }
-    expect(limiter.retryAfter('fresh', '10.0.0.1', NOW)).toBe(0);
-    limiter.failed('last', '10.0.0.1', NOW);
-    expect(limiter.retryAfter('fresh', '10.0.0.1', NOW)).toBe(LOGIN_RETRY_AFTER_SECONDS);
-    expect(limiter.retryAfter('fresh', '10.0.0.2', NOW)).toBe(0);
+    expect(limiter.retryAfter('fresh', '192.0.2.1', NOW)).toBe(0);
+    limiter.failed('last', '192.0.2.1', NOW);
+    expect(limiter.retryAfter('fresh', '192.0.2.1', NOW)).toBe(LOGIN_RETRY_AFTER_SECONDS);
+    expect(limiter.retryAfter('fresh', '192.0.2.2', NOW)).toBe(0);
   });
 });
 
@@ -57,27 +57,27 @@ describe('the attempts under way (the review of pull request B)', () => {
   it('count towards the limit until they end, so that parallel attempts never exceed it', () => {
     const limiter = createLoginLimiter();
     for (let attempt = 0; attempt < LOGIN_FAILURES_PER_EMAIL; attempt++) {
-      expect(limiter.begin('kim', '10.0.0.1', NOW)).toBe(0);
+      expect(limiter.begin('kim', '192.0.2.1', NOW)).toBe(0);
     }
     // The sixth waits for one of the five to end; another address is not held up.
-    expect(limiter.begin('kim', '10.0.0.1', NOW)).toBe(LOGIN_IN_FLIGHT_RETRY_SECONDS);
-    expect(limiter.begin('ann', '10.0.0.1', NOW)).toBe(0);
-    limiter.release('kim', '10.0.0.1');
-    expect(limiter.begin('kim', '10.0.0.1', NOW)).toBe(0);
+    expect(limiter.begin('kim', '192.0.2.1', NOW)).toBe(LOGIN_IN_FLIGHT_RETRY_SECONDS);
+    expect(limiter.begin('ann', '192.0.2.1', NOW)).toBe(0);
+    limiter.release('kim', '192.0.2.1');
+    expect(limiter.begin('kim', '192.0.2.1', NOW)).toBe(0);
     // Four fail and one succeeds: the failures count, the success clears the address.
     for (let attempt = 0; attempt < 4; attempt++) {
-      limiter.failed('kim', '10.0.0.1', NOW + 1);
+      limiter.failed('kim', '192.0.2.1', NOW + 1);
     }
-    expect(limiter.begin('kim', '10.0.0.1', NOW + 1)).toBe(LOGIN_IN_FLIGHT_RETRY_SECONDS);
-    limiter.succeeded('kim', '10.0.0.1');
-    expect(limiter.begin('kim', '10.0.0.1', NOW + 1)).toBe(0);
+    expect(limiter.begin('kim', '192.0.2.1', NOW + 1)).toBe(LOGIN_IN_FLIGHT_RETRY_SECONDS);
+    limiter.succeeded('kim', '192.0.2.1');
+    expect(limiter.begin('kim', '192.0.2.1', NOW + 1)).toBe(0);
     // The address counts every attempt under way too.
     const address = createLoginLimiter();
     for (let attempt = 0; attempt < LOGIN_FAILURES_PER_ADDRESS; attempt++) {
-      expect(address.begin(`user${String(attempt)}`, '10.0.0.9', NOW)).toBe(0);
+      expect(address.begin(`user${String(attempt)}`, '192.0.2.9', NOW)).toBe(0);
     }
-    expect(address.begin('one-more', '10.0.0.9', NOW)).toBe(LOGIN_IN_FLIGHT_RETRY_SECONDS);
-    expect(address.begin('one-more', '10.0.0.10', NOW)).toBe(0);
+    expect(address.begin('one-more', '192.0.2.9', NOW)).toBe(LOGIN_IN_FLIGHT_RETRY_SECONDS);
+    expect(address.begin('one-more', '192.0.2.10', NOW)).toBe(0);
   });
 });
 

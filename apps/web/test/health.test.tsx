@@ -84,7 +84,7 @@ describe('the system status', () => {
       status: 'degraded',
       dependencies: {
         ...healthy.dependencies,
-        healthyData: { status: 'down', durationMs: 5, detail: 'connect ECONNREFUSED 10.0.0.5' },
+        healthyData: { status: 'down', durationMs: 5, detail: 'connect ECONNREFUSED 192.0.2.5' },
       },
     });
     renderWithProviders(<StatusPanel />);
