@@ -106,10 +106,11 @@ export function chooseProfile({ cacheDir, stackName, flags, volumePresence = ins
     const state = kept === null ? 'is missing' : `names no known profile ("${kept}")`;
     throw new Error(
       `${file} ${state}, while the ${stackName} has its data in the Docker volume ${volume}: ` +
-        `the default profile ${DEFAULT_PROFILES[stackName]} would remove a demo model that the ` +
-        `${stackName} holds, with the edits made to it. Name the profile that it installs, which ` +
-        'is kept from then on: pnpm stack:session pnpm stack:preview:update -- --profile demo, ' +
-        'or -- --profile empty. No container has been changed.',
+        `the default profile ${DEFAULT_PROFILES[stackName]} would remove the demo model if the ` +
+        `${stackName} has one, with the edits made to it. Name the profile that it installs, ` +
+        'which is kept from then on: pnpm stack:session pnpm stack:preview:update -- --profile ' +
+        'demo keeps a demo model that is there and installs it when it is missing, so it ' +
+        'removes nothing; -- --profile empty removes a demo model. No container has been changed.',
     );
   }
   return { profile: DEFAULT_PROFILES[stackName], source: 'default' };
@@ -118,9 +119,11 @@ export function chooseProfile({ cacheDir, stackName, flags, volumePresence = ins
 /**
  * Keeps the profile that the preview installed, so that a plain update installs it again: also
  * the default of its first start, so that a missing file means a lost one once the preview has its
- * data ({@link chooseProfile}, issue #370). Called after a successful update only: a failed one
- * must not switch the profile of later updates. The smoke stack, the production stack and the demo
- * keep nothing.
+ * data ({@link chooseProfile}, issue #370). A profile asked for with `--profile` is kept after a
+ * successful update only: a failed one must not switch the profile of later updates. The default
+ * is kept before the start as well, as it comes only with no OneDB volume, so with no demo model
+ * to remove: a first start that fails after the volume was made then leaves no lost file behind.
+ * The smoke stack, the production stack and the demo keep nothing.
  * @param {{ cacheDir: string, stackName: 'preview' | 'test' | 'production' | 'demo', profile: string }} options
  */
 export function keepProfile({ cacheDir, stackName, profile }) {

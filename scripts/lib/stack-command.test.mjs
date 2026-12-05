@@ -4,7 +4,9 @@
 // stand-in answers `docker volume inspect` from a list, notes every call and the secrets it was
 // handed, and fails every `compose up`, so that a start ends where its CA would start; with a root
 // certificate to serve, the CA alone starts (and `docker ps` names its container), so that a start
-// ends after the check of its pin. As Compose does for every command, it refuses a `compose` call
+// ends after the check of its pin; with the switch `starts` as well, the start of the whole stack
+// succeeds too, so that a start ends after it, at the export of the scripts' certificate, which
+// the stand-in cannot hand out (issue #370). As Compose does for every command, it refuses a `compose` call
 // while a variable that the compose file it is given requires (written `${NAME:?...}`) is unset or
 // empty; Compose itself is never run here.
 //
@@ -90,6 +92,9 @@ if [ "$1" = compose ]; then
   for argument in "$@"; do
     if [ "$argument" = up ]; then
       if [ "$last" = ca ] && [ -f "$dir/root.pem" ]; then
+        exit 0
+      fi
+      if [ "$last" != ca ] && [ -f "$dir/starts" ]; then
         exit 0
       fi
       echo "stand-in docker: no start" >&2
@@ -210,7 +215,7 @@ describe.runIf(process.platform === 'linux')(
     });
     beforeEach(() => {
       cache = mkdtempSync(join(tmpdir(), 'webarchi-stack-cache-'));
-      for (const name of ['calls', 'handed', 'volumes', 'root.pem']) {
+      for (const name of ['calls', 'handed', 'volumes', 'root.pem', 'starts']) {
         rmSync(join(bin, name), { force: true });
       }
     });
@@ -241,12 +246,19 @@ describe.runIf(process.platform === 'linux')(
           .split('\n')
           .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
       );
-    /** The Docker volumes that the stand-in says are there. */
-    const volumes = (stackName) =>
+    /**
+     * The Docker volumes that the stand-in says are there; with them, the install variant that a
+     * preview keeps once it has started (#370). A first start, without volumes, has no kept file.
+     */
+    const volumes = (stackName, { kept = true } = {}) => {
       writeFileSync(
         join(bin, 'volumes'),
         `${caDataVolume(stackName)}\n${postgresDataVolume(stackName)}\n`,
       );
+      if (stackName === 'preview' && kept) {
+        writeFileSync(join(cache, 'preview-install-profile'), 'empty\n');
+      }
+    };
     const file = (stackName, name) => join(cache, `${stackName}-${name}`);
     /** The generated files of a stack, each with a value of its own, but the `lost` ones. */
     const generatedFiles = (stackName, { lost = [] } = {}) => {
@@ -260,12 +272,8 @@ describe.runIf(process.platform === 'linux')(
         }
       }
     };
-    /**
-     * What a start of the preview needs of the user: the settings and the credentials; and the
-     * install variant that a preview keeps once it has started (#370).
-     */
+    /** What a start of the preview needs of the user: the settings and the credentials. */
     const previewFiles = () => {
-      writeFileSync(join(cache, 'preview-install-profile'), 'empty\n');
       writeFileSync(join(cache, 'preview-settings'), 'WEB_NAME=preview.example.org\n');
       writeFileSync(
         join(cache, 'preview-dns-credentials'),
@@ -473,6 +481,9 @@ describe.runIf(process.platform === 'linux')(
       it('generates every secret at a first start and hands exactly those to the stack', () => {
         previewFiles();
         const result = stack(['preview', 'up']);
+        // No kept variant and no OneDB volume: the default, after Docker was asked (#370).
+        expect(result.stdout).toContain('preview: install profile empty (default)');
+        expect(calls()).toContain(`volume inspect ${postgresDataVolume('preview')}`);
         // The stand-in fails the start of the CA, the first change of a start.
         expect(result.status).toBe(1);
         expect(result.stderr).toMatch(/docker compose up .* ca failed/);
@@ -573,8 +584,44 @@ describe.runIf(process.platform === 'linux')(
       it('writes no secret of a first start that a missing setting stops', () => {
         const result = stack(['preview', 'up']);
         expect(result.status).toBe(1);
+        expect(result.stderr).toContain('preview-settings');
+        expect(result.stderr).not.toContain('install-profile');
         expect(generatedThere('preview')).toEqual([]);
         expect(composeCalls()).toEqual([]);
+      });
+
+      it('keeps the default of a plain first start, also when the start fails, so the next update needs no flag (#370)', () => {
+        previewFiles();
+        const first = stack(['preview', 'up']);
+        expect(first.stdout).toContain('preview: install profile empty (default)');
+        // The stand-in fails the start of the CA, after the default was kept.
+        expect(first.stderr).toMatch(/docker compose up .* ca failed/);
+        expect(readFileSync(file('preview', 'install-profile'), 'utf8')).toBe('empty\n');
+        // The failed start may have made OneDB's volume: the next update takes the kept default.
+        volumes('preview', { kept: false });
+        const next = stack(['preview', 'update']);
+        expect(next.stderr).not.toContain('install-profile');
+        expect(next.stdout).toContain('preview: install profile empty (kept)');
+        expect(next.stderr).toMatch(/docker compose up .* ca failed/);
+      });
+
+      it('keeps a profile asked for once the stack started, and not after a failed start (#370)', () => {
+        volumes('preview');
+        previewFiles();
+        generatedFiles('preview');
+        writeFileSync(file('preview', 'ca-fingerprint'), `${ROOT_FINGERPRINT}\n`);
+        // The stand-in fails the start of the CA: the kept variant stays as it was.
+        const failed = stack(['preview', 'update', '--profile', 'demo']);
+        expect(failed.stderr).toMatch(/docker compose up .* ca failed/);
+        expect(readFileSync(file('preview', 'install-profile'), 'utf8')).toBe('empty\n');
+        // The CA and then the whole stack start; the action fails after that, at the export of
+        // the scripts' certificate, which the stand-in cannot hand out.
+        writeFileSync(join(bin, 'root.pem'), ROOT_PEM);
+        writeFileSync(join(bin, 'starts'), '');
+        const started = stack(['preview', 'update', '--profile', 'demo']);
+        expect(started.status).toBe(1);
+        expect(composeCalls().some((call) => / up .* --remove-orphans$/.test(call))).toBe(true);
+        expect(readFileSync(file('preview', 'install-profile'), 'utf8')).toBe('demo\n');
       });
 
       it('refuses --new-secret over a file that is there', () => {

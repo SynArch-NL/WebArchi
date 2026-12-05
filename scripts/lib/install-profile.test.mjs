@@ -105,8 +105,10 @@ describe('chooseProfile and keepProfile', () => {
     const lost = () =>
       chooseProfile({ cacheDir, stackName: 'preview', flags: [], volumePresence: withData });
     expect(lost).toThrow(`${profileFile(cacheDir, 'preview')} is missing`);
-    expect(lost).toThrow('would remove a demo model');
-    expect(lost).toThrow('--profile demo');
+    // It claims no demo model, and says which answer removes nothing (the review of #370).
+    expect(lost).toThrow('would remove the demo model if the preview has one');
+    expect(lost).toThrow('--profile demo keeps a demo model');
+    expect(lost).toThrow('so it removes nothing; -- --profile empty removes a demo model');
     expect(asked).toContain('webarchi-preview_healthydata_postgres_data');
 
     // A damaged file is a lost one too.

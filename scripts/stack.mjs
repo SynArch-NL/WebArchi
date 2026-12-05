@@ -478,7 +478,7 @@ function prepareStart({ checkRoles = true } = {}) {
  * start takes them as they are (`--no-build`) instead of building the working tree again.
  */
 async function up(prepared = prepareStart()) {
-  const { profile, branch, state } = prepared;
+  const { profile, source, branch, state } = prepared;
   // The secrets of a first start, and a lost one asked for with --new-secret, get their files once
   // every refusal that comes before the stack changes has passed, and before the CA starts with
   // its password (scripts/lib/stack-secrets.mjs, `startVariables`).
@@ -496,6 +496,12 @@ async function up(prepared = prepareStart()) {
       }
     },
   });
+  // The default comes only without OneDB's volume (chooseProfile), so with no demo model that it
+  // could remove: it is kept before the stack changes, so that a first start that fails after the
+  // volume was made leaves no lost variant for the next one to stop at (issue #370).
+  if (source === 'default') {
+    keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
+  }
   const build = prepared.built ? '--no-build' : '--build';
   const fingerprint = startCa(env, build);
   if (persistent) {
@@ -506,8 +512,10 @@ async function up(prepared = prepareStart()) {
     // The commit that prepareStart vetted, which a reset's earlier build also had.
     requireUnchangedCheckout(prepared.revision ?? env.WEBARCHI_REVISION);
   }
-  // The installation ran (compose fails otherwise), so its profile is kept from now on, the
-  // default of a first start too: a missing file then means a lost one (issue #370).
+  // The installation ran (compose fails otherwise), so its profile is kept from now on: a profile
+  // asked for with --profile only here, as a failed update must not switch later ones; the default
+  // of a first start was kept before the start already. A missing file then means a lost one
+  // (issue #370).
   keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
   // The production stack and the demo have no client for the scripts on their host.
   if (!hosted) {
