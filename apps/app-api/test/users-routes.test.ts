@@ -483,8 +483,15 @@ describe('the user routes', () => {
     for (const [method, url, payload] of [
       ['PATCH', `/api/users/${mila.id}`, { displayName: 'x' }],
       ['POST', `/api/users/${mila.id}/password`, {}],
+      // A tombstone's sessions ended with the deletion; nothing is written to it (#385).
+      ['POST', `/api/users/${mila.id}/sessions/end`, undefined],
     ] as const) {
-      const response = await app.inject({ method, url, headers: auth(admin), payload });
+      const response = await app.inject({
+        method,
+        url,
+        headers: auth(admin),
+        ...(payload === undefined ? {} : { payload }),
+      });
       expect(response.statusCode, `${method} ${url}`).toBe(404);
       expect(response.json()).toMatchObject({ code: 'UserNotFound' });
     }
