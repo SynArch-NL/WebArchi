@@ -95,9 +95,13 @@ export interface ConnectionEnds {
   readonly target?: Bounds;
 }
 
-/** Where a label goes along a route, or nothing for a route without two points. */
+/**
+ * Where a label goes along a route, or nothing for a route without two points. Only the label's
+ * size and positions count, so a box of another size (the in-place editor of a connection without
+ * a text) is placed as a label of that size would be.
+ */
 export function placeConnectionLabel(
-  label: ConnectionLabel,
+  label: Pick<ConnectionLabel, 'width' | 'height' | 'position' | 'relative'>,
   points: readonly Point[],
   ends: ConnectionEnds = {},
 ): Bounds | undefined {

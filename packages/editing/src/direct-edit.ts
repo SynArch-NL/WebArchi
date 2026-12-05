@@ -8,12 +8,15 @@
 // - a reference, a junction, an image, and a legend (LegendEditPart) have no editable label;
 // - the name is "Rename", the content of a note "Content";
 // - the editor shows the text in the font and colour of the figure, as Archi's cell editors take
-//   the figure's font (iteration 13).
+//   the figure's font (iteration 13);
+// - the editor of a connection sits on its label, also where a connection without a text would
+//   place it (diagram/figures/connections/AbstractDiagramConnectionFigure, and
+//   diagram/directedit/MultiLineTextDirectEditManager; #328, #368).
 // What to edit is a pure function of the scene; the editor commits it as one operation.
 
 import type { Operation } from '@webarchi/app-api-client';
 import {
-  midpoint,
+  CONNECTION_TEXT_MIDDLE,
   placeConnectionLabel,
   type Bounds,
   type Point,
@@ -56,6 +59,16 @@ export interface LabelTexts {
   readonly componentText: (componentId: string, field: 'name' | 'content') => string;
   /** The text alignment stored on a component, if any. */
   readonly textAlignment?: (componentId: string) => number | undefined;
+  /**
+   * The text position stored on a connection (0 at the source, 1 in the middle, 2 at the target),
+   * if any: where the label of a connection without a text would be placed.
+   */
+  readonly textPosition?: (connectionId: string) => number | undefined;
+  /**
+   * The relative position stored on a connection (`textRelativePosition`), if any: where the label
+   * of a connection without a text would be placed beside the middle of its route.
+   */
+  readonly textRelativePosition?: (connectionId: string) => number | undefined;
   /** The font and font colour stored on a component, if any. */
   readonly font?: (componentId: string) => {
     readonly font?: string;
@@ -126,8 +139,11 @@ export function labelEditOf(scene: Scene, id: string, texts: LabelTexts): LabelE
   if (connection === undefined || connection.hidden) {
     return undefined;
   }
-  const middle = labelCentre(connection);
-  const bounds = { x: middle.x - 60, y: middle.y - 10, width: 120, height: 20 };
+  const bounds = connectionEditorBounds(
+    connection,
+    texts.textPosition?.(id),
+    texts.textRelativePosition?.(id),
+  );
   if (connection.relationshipId !== undefined) {
     return {
       id,
@@ -154,29 +170,59 @@ export function labelEditOf(scene: Scene, id: string, texts: LabelTexts): LabelE
   };
 }
 
+/** The size of the editor of a connection's name, whatever the size of its label. */
+const EDITOR_WIDTH = 120;
+const EDITOR_HEIGHT = 20;
+/** A label in the middle that is centred on the route, not beside it (`ConnectionLabel.relative`). */
+const RELATIVE_CENTRE = 2;
+
 /**
- * Where the editor of a connection goes: around its label, as Archi's cell editor sits on the
- * label of the connection's figure (DiagramConnectionEditPart.createDirectEditManager, with
+ * Where the editor of a connection goes: on its label, as Archi's cell editor sits on the label of
+ * the connection's figure (DiagramConnectionEditPart.createDirectEditManager, with
  * AbstractDiagramConnectionFigure.getConnectionLabel), so at the place that the label's text
- * position and the route give it. A connection without a text has no label in the scene: its
- * editor sits on the middle of the route, where Archi places a label by default, which for a
- * route without bendpoints is the middle between its two ends (#328).
+ * position and the route give it (#328).
+ *
+ * The editor is centred on the label as it is placed. A connection without a text has no label in
+ * the scene, but Archi still places its hidden label by the text position
+ * (AbstractDiagramConnectionFigure.setLabelLocator and setText) and opens the cell editor on it
+ * (MultiLineTextDirectEditManager, its cell editor locator, on the label's bounds). So the editor
+ * is centred on a label without width, one editor high, placed by the stored text position and
+ * relative position: at the source or the target just past the figure at that end, where the first
+ * text then appears (#368), and in the middle on the middle of the route, which for a route without
+ * bendpoints is the middle between its two ends, or beside it by the relative position: 5 past
+ * half the editor's height above or below it, over the line of a text placed there, or 5 left or
+ * right of it, where such a text begins or ends. A route of one point, which can carry no label,
+ * puts the editor on it.
  */
-function labelCentre(connection: SceneConnection): Point {
-  const placed =
-    connection.label === undefined
-      ? undefined
-      : placeConnectionLabel(connection.label, connection.points, connection.ends);
-  if (placed !== undefined) {
-    return {
-      x: placed.x + Math.trunc(placed.width / 2),
-      y: placed.y + Math.trunc(placed.height / 2),
-    };
-  }
-  return connection.points.length < 2
-    ? (connection.points[0] ?? { x: 0, y: 0 })
-    : midpoint(connection.points);
+function connectionEditorBounds(
+  connection: SceneConnection,
+  textPosition: number | undefined,
+  relative: number | undefined,
+): Bounds {
+  const { points, ends } = connection;
+  const label = connection.label ?? {
+    width: 0,
+    height: EDITOR_HEIGHT,
+    position: textPosition ?? CONNECTION_TEXT_MIDDLE,
+    relative: relative ?? RELATIVE_CENTRE,
+  };
+  const placed = placeConnectionLabel(label, points, ends);
+  return centredOn(
+    placed === undefined
+      ? (points[0] ?? { x: 0, y: 0 })
+      : {
+          x: placed.x + Math.trunc(placed.width / 2),
+          y: placed.y + Math.trunc(placed.height / 2),
+        },
+  );
 }
+
+const centredOn = (centre: Point): Bounds => ({
+  x: centre.x - EDITOR_WIDTH / 2,
+  y: centre.y - EDITOR_HEIGHT / 2,
+  width: EDITOR_WIDTH,
+  height: EDITOR_HEIGHT,
+});
 
 /** The operation of a committed edit, with the version that the edit expects. */
 export function labelEditOperation(edit: LabelEdit, value: string, expected: string): Operation {
