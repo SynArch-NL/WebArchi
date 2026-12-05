@@ -4517,7 +4517,7 @@ export type PostApiModelsByModelIdImportResponses = {
             [key: string]: number;
           };
           /**
-           * What the delete deleted on purpose: the inverse of the restore deletes it again.
+           * What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.
            */
           targets: Array<{
             /**
@@ -5986,7 +5986,7 @@ export type PostApiModelsByModelIdImportResponses = {
                   [key: string]: number;
                 };
                 /**
-                 * What the delete deleted on purpose: the inverse of the restore deletes it again.
+                 * What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.
                  */
                 targets: Array<{
                   /**
@@ -7531,7 +7531,7 @@ export type PostApiModelsByModelIdOperationsData = {
             [key: string]: number;
           };
           /**
-           * What the delete deleted on purpose: the inverse of the restore deletes it again.
+           * What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.
            */
           targets: Array<{
             /**
@@ -9000,7 +9000,7 @@ export type PostApiModelsByModelIdOperationsData = {
                   [key: string]: number;
                 };
                 /**
-                 * What the delete deleted on purpose: the inverse of the restore deletes it again.
+                 * What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.
                  */
                 targets: Array<{
                   /**
@@ -11079,7 +11079,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
             [key: string]: number;
           };
           /**
-           * What the delete deleted on purpose: the inverse of the restore deletes it again.
+           * What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.
            */
           targets: Array<{
             /**
@@ -12548,7 +12548,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
                   [key: string]: number;
                 };
                 /**
-                 * What the delete deleted on purpose: the inverse of the restore deletes it again.
+                 * What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.
                  */
                 targets: Array<{
                   /**
