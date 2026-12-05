@@ -6,11 +6,11 @@ The fixes of the review of pull request #399 (#332). Reviewers per angle (correc
 
 ## Changes, per finding
 
-- **Two checks read documents that CI counts as documentation only (P2).** The check of the third-party notices moved from a unit test into `pnpm docs:check` (`scripts/lib/third-party-notices.mjs`, run by `scripts/check-docs.mjs`), which the documentation-only path of CI runs; it names the line of a path that no Archi plugin has. The route-table test needs the app, and treating ADR-0011 as code is a change of the workflow: it stays, with #ISSUE-adr-0011-as-code, named in the test's header and in `AGENTS.md`.
-- **The daily check of waiting issue references is left out without an issue (P2).** It needs a step of the workflow's daily job: #ISSUE-waiting-references, which also takes the check that a list names only open issues (below). The pull request keeps `Closes #332`, with every item of #332 done or carried by a named issue (knip by #92).
+- **Two checks read documents that CI counts as documentation only (P2).** The check of the third-party notices moved from a unit test into `pnpm docs:check` (`scripts/lib/third-party-notices.mjs`, run by `scripts/check-docs.mjs`), which the documentation-only path of CI runs; it names the line of a path that no Archi plugin has. The route-table test needs the app, and treating ADR-0011 as code is a change of the workflow: it stays, with #404, named in the test's header and in `AGENTS.md`.
+- **The daily check of waiting issue references is left out without an issue (P2).** It needs a step of the workflow's daily job: #403, which also takes the check that a list names only open issues (below). The pull request keeps `Closes #332`, with every item of #332 done or carried by a named issue (knip by #92).
 - **`AGENTS.md` claimed a check for every rule (P2).** "The checks behind the rules" now has two lists: the rules that a check holds, with the check (in CI unless the item names the script that refuses at run time), and the rules that only the reviews hold (secrets, the web's own truth, the naming of Archi sources, EPL code, the trademarks, the commit summaries and their HealthyData commit, and the rules of the stacks that no script refuses). GET routes writing nothing is named with the read smoke's fingerprint.
 - **Disable comments were not counted (P2).** `scripts/lib/lint-listing.test.mjs` reads the comments of every file that ESLint reads (through ESLint's parser, so that a string is no comment) and refuses a disable comment that names no rule and a comment that configures a rule of #332; a disable comment that names one needs its reason after ` -- `, and their number per rule is pinned (`DISABLED`, all zero now). Chosen over refusing them all, as the rules' messages offer the disable comment for a violation that has to stay; a new one changes the test, where a reviewer sees it.
-- **Two shrinking lists named no open issue (P3).** The export's missing row in ADR-0011 is #ISSUE-adr-0011-export-row and the imports past the packages' entries are #ISSUE-package-entries, each named beside its list.
+- **Two shrinking lists named no open issue (P3).** The export's missing row in ADR-0011 is #405 and the imports past the packages' entries are #406, each named beside its list.
 - **"Every source" held only in the files that ESLint reads (P3).** `pnpm docs:check` now refuses a raw invisible character or non-character in every text file that Git tracks, documents, styles, HTML, compose files, and shell scripts included, beyond what the lint list allows a file (`scripts/lib/invisible-characters.mjs`, which the lint rule imports its pattern from). No file needed listing.
 - **Where the rules apply was sampled (P3).** The test now asks ESLint for every file that Git tracks and ESLint reads, and compares each rule's severity with where `AGENTS.md` says it applies; ESLint may ignore only the generated API clients.
 - **The examples left out characters and a global (P3).** U+2028, U+2029, U+FDD0, U+FDEF, U+1FFFE, U+10FFFF, and `self.fetch` are among the refused examples.
@@ -20,12 +20,12 @@ The fixes of the review of pull request #399 (#332). Reviewers per angle (correc
 - **A folder under `packages/` without a package broke two checks (P3).** `.dependency-cruiser.cjs` reads the entries of a folder with a `package.json` only, and `scripts/lib/text-keys.mjs` the `src` folders that exist.
 - **`docs/testing.md` put the compose differences among the shrinking lists (P3).** They are described apart, as differences on purpose that #319 decides on.
 - **The commit summary did not record the full check (P3).** `commit-summary-332-rules-checked.md` now says what it was: 352 test files, 5,101 tests passed and 2 skipped. Corrected there because that statement was missing.
-- **#332's criterion of failing on a closed issue was replaced without saying so (P3).** The choice is named in the pull request: listing mode, which fails on a new violation at once; the check of the issues' state is #ISSUE-waiting-references.
+- **#332's criterion of failing on a closed issue was replaced without saying so (P3).** The choice is named in the pull request: listing mode, which fails on a new violation at once; the check of the issues' state is #403.
 
 ## Not fixed, with the reason
 
-- ADR-0011 as code for the route-table test, and the daily check of waiting references and of the lists' issues: both need a change of `.github/workflows/`, which this pull request does not make (#ISSUE-adr-0011-as-code, #ISSUE-waiting-references).
-- The export's row and the imports past the entries: work in the app-api's tests and in the scripts beyond #332 (#ISSUE-adr-0011-export-row, #ISSUE-package-entries).
+- ADR-0011 as code for the route-table test, and the daily check of waiting references and of the lists' issues: both need a change of `.github/workflows/`, which this pull request does not make (#404, #403).
+- The export's row and the imports past the entries: work in the app-api's tests and in the scripts beyond #332 (#405, #406).
 
 ## Validation
 
@@ -38,4 +38,4 @@ The fixes of the review of pull request #399 (#332). Reviewers per angle (correc
 
 - The lint lists count per file and rule: in a listed file a new violation that replaces a fixed one passes, and a listed function may grow without a bound.
 - The digest of the compose list says that production changed at a listed path, not which path.
-- #ISSUE-waiting-references, #ISSUE-adr-0011-as-code, #ISSUE-adr-0011-export-row, and #ISSUE-package-entries carry what is left.
+- #403, #404, #405, and #406 carry what is left.

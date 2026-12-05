@@ -40,7 +40,7 @@ const GENERATORS_OF_CORE = '^scripts/lib/(metamodel|modelling)-turtle\\.mjs$';
 /**
  * The imports that reached into a package without its entry when the rule came (#332), each from
  * one file to one file. The list only shrinks: scripts/lib/architecture-rules.test.mjs fails on an
- * import of it that is gone, and nothing is added; #ISSUE-package-entries removes them.
+ * import of it that is gone, and nothing is added; #406 removes them.
  */
 const THROUGH_ENTRIES_LISTED = [
   ['scripts/lib/archi-hints.test.mjs', 'packages/core/src/generated/metamodel.ts'],

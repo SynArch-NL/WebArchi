@@ -3,7 +3,7 @@
 // register one that declares no requirement (`x-access`, ADR-0016), and every read route of a
 // model's content has its row of HealthyData calls in the route table of ADR-0011. CI counts a
 // change of ADR-0011 alone as documentation and does not run this test for it
-// (#ISSUE-adr-0011-as-code).
+// (#404).
 
 import { readFileSync } from 'node:fs';
 
@@ -59,7 +59,7 @@ const NOT_CONTENT_READS: Readonly<Record<string, string>> = {
  */
 const WITHOUT_ROW_LISTED: readonly string[] = [
   // Argued in ADR-0011 ("The export writes other formats from the same read"), without a row and
-  // without a count of its calls; #ISSUE-adr-0011-export-row gives it both.
+  // without a count of its calls; #405 gives it both.
   '/api/models/:modelId/export',
 ];
 
