@@ -78,8 +78,8 @@ import {
   forgetPending,
   keepProfile,
   notePending,
-  settleBeforeRemoval,
   settleEarlierPending,
+  settleFailedStart,
   settlePending,
 } from './lib/install-profile.mjs';
 import {
@@ -522,8 +522,9 @@ async function up(prepared = prepareStart()) {
   // changes, and settled after the start: kept once the installer started with it, as it may have
   // installed it (the demo model, which a plain update under the earlier profile would remove
   // again), also when the start fails after that; when the script is interrupted, the next action
-  // settles it (issue #401).
-  notePending({ cacheDir: CACHE_DIR, stackName, profile, source });
+  // settles it. What was noted is kept here too, for a `down` or `destroy` that settles the note
+  // while this update runs (issue #401).
+  const noted = notePending({ cacheDir: CACHE_DIR, stackName, profile, source });
   const build = prepared.built ? '--no-build' : '--build';
   try {
     const fingerprint = startCa(env, build);
@@ -532,7 +533,7 @@ async function up(prepared = prepareStart()) {
     }
     compose(['up', build, '--detach', '--wait', '--remove-orphans'], env);
   } catch (error) {
-    settlePending({ cacheDir: CACHE_DIR, stackName, when: 'failed' });
+    settleFailedStart({ cacheDir: CACHE_DIR, stackName, noted });
     throw error;
   }
   if (hosted) {
@@ -795,13 +796,14 @@ function requireConfirmation() {
 
 /**
  * Settles, before `down`, `destroy` or `reset` removes the installer's container, a profile that
- * an update which did not finish noted, unless that update still runs (issue #401). It reads the
- * note and the kept profile under .cache/ and asks Docker for the installer; whatever happens, a
- * damaged file or a Docker that cannot answer included, the removal goes on.
+ * an update noted and has not settled, at once: an update that still runs settles what its
+ * installer starts from there itself (issue #401). It reads the note and the kept profile under
+ * .cache/ and asks Docker for the installer; whatever happens, a damaged file or a Docker that
+ * cannot answer included, the removal goes on.
  */
 function settleBeforeDown() {
   try {
-    settleBeforeRemoval({ cacheDir: CACHE_DIR, stackName });
+    settlePending({ cacheDir: CACHE_DIR, stackName, when: 'removal' });
   } catch (error) {
     console.warn(
       `${stackName}: the profile of an update that did not finish could not be settled ` +

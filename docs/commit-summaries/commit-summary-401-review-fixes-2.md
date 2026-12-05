@@ -51,5 +51,5 @@ The fixes of the second round of the agent's own review of the pull request for 
 
 ## Known limitations and follow-up
 
-- An update is told by its process ID: when another process took that ID after the update ended, `down` and `destroy` leave the note, and the next update settles it.
+- An update is told by its process ID: when another process took that ID after the update ended, `down` and `destroy` leave the note, and remove the installer's container, so the next update cannot settle it (corrected by the third round of review fixes, `docs/commit-summaries/commit-summary-401-review-fixes-3.md`, which removes the process ID: this line first said that the next update settles it).
 - A `down` during an update makes that update's start fail; when the installer's container noted before is gone and no new one started, the update cannot tell, the note stays, and a plain update stops until `--profile` names the variant.

@@ -13,8 +13,8 @@ import {
   pendingFile,
   profileFile,
   profileFlag,
-  settleBeforeRemoval,
   settleEarlierPending,
+  settleFailedStart,
   settlePending,
 } from './install-profile.mjs';
 
@@ -288,18 +288,22 @@ describe('the profile noted by an update with --profile (issue #401)', () => {
   });
 
   it('notes the profile and the container before the start, for a profile asked for only', () => {
-    note('demo', before);
+    // What is noted is returned as well, for the update to keep in memory.
+    expect(note('demo', before)).toEqual({ profile: 'demo', installer: before });
     expect(JSON.parse(readFileSync(pendingFile(cacheDir, 'preview'), 'utf8'))).toEqual({
       profile: 'demo',
       installer: before,
-      pid: process.pid,
     });
     forgetPending({ cacheDir, stackName: 'preview' });
     for (const source of ['default', 'kept']) {
-      notePending({ cacheDir, stackName: 'preview', profile: 'demo', source, inspect: noDocker });
+      expect(
+        notePending({ cacheDir, stackName: 'preview', profile: 'demo', source, inspect: noDocker }),
+      ).toBeNull();
     }
     for (const stackName of ['test', 'production', 'demo']) {
-      notePending({ cacheDir, stackName, profile: 'demo', source: 'flag', inspect: noDocker });
+      expect(
+        notePending({ cacheDir, stackName, profile: 'demo', source: 'flag', inspect: noDocker }),
+      ).toBeNull();
     }
     expect(existsSync(pendingFile(cacheDir, 'preview'))).toBe(false);
     expect(() => note('demo', null)).not.toThrow();
@@ -443,62 +447,129 @@ describe('the profile noted by an update with --profile (issue #401)', () => {
     }
   });
 
-  it('settles before a removal, but leaves the note to an update that still runs', () => {
+  it('settles before a removal at once, and says that an update that still runs settles itself', () => {
     keepProfile({ cacheDir, stackName: 'preview', profile: 'empty' });
     const started = container('a1', '2026-12-05T10:00:02Z', 'demo');
-    /** @type {number[]} */
-    const asked = [];
-    const runs = (/** @type {number} */ pid) => {
-      asked.push(pid);
-      return pid === 4242;
-    };
-    const remove = () =>
-      settleBeforeRemoval({ cacheDir, stackName: 'preview', inspect: () => started, warn, runs });
-    // The update that noted it runs still: nothing is settled, Docker is not asked.
-    notePending({
-      cacheDir,
-      stackName: 'preview',
-      profile: 'demo',
-      source: 'flag',
-      inspect: () => null,
-      pid: 4242,
-    });
+    // A note of round two of this pull request held the update's process: it is ignored.
+    writeFileSync(
+      pendingFile(cacheDir, 'preview'),
+      `${JSON.stringify({ profile: 'demo', installer: before, pid: process.pid })}\n`,
+    );
     expect(
-      settleBeforeRemoval({ cacheDir, stackName: 'preview', inspect: noDocker, warn, runs }),
-    ).toBe('running');
-    expect(warnings.at(-1)).toContain('still runs (process 4242), so the note stays');
-    expect(existsSync(pendingFile(cacheDir, 'preview'))).toBe(true);
-    expect(kept()).toBe('empty\n');
-    // It ended: the removal settles the note.
-    notePending({
-      cacheDir,
-      stackName: 'preview',
-      profile: 'demo',
-      source: 'flag',
-      inspect: () => null,
-      pid: 4343,
-    });
-    expect(remove()).toBe('started');
-    expect(kept()).toBe('demo\n');
+      settlePending({
+        cacheDir,
+        stackName: 'preview',
+        when: 'removal',
+        inspect: () => container('a1', before.startedAt, 'demo'),
+        warn,
+      }),
+    ).toBe('not-started');
+    expect(warnings.at(-1)).toBe(
+      'preview: an update that did not settle its note had not started the installer with the ' +
+        'profile demo, so the preview keeps its earlier profile empty, which a plain update ' +
+        'installs; give -- --profile demo again to switch it. An update that still runs settles ' +
+        'what its installer starts from here itself (issue #401).',
+    );
     expect(existsSync(pendingFile(cacheDir, 'preview'))).toBe(false);
-    expect(asked).toEqual([4242, 4343]);
-    // A note without a process, or of this one, is settled without asking.
-    writeFileSync(pendingFile(cacheDir, 'preview'), '{"profile":"demo","installer":null}');
-    expect(remove()).toBe('started');
-    notePending({
-      cacheDir,
-      stackName: 'preview',
-      profile: 'demo',
-      source: 'flag',
-      inspect: () => null,
-    });
-    expect(remove()).toBe('started');
-    expect(asked).toEqual([4242, 4343]);
-    // Without a note, or for another stack: nothing.
-    expect(remove()).toBe('none');
+    note('demo', before);
     expect(
-      settleBeforeRemoval({ cacheDir, stackName: 'test', inspect: noDocker, warn, runs }),
-    ).toBe('none');
+      settlePending({
+        cacheDir,
+        stackName: 'preview',
+        when: 'removal',
+        inspect: () => started,
+        warn,
+      }),
+    ).toBe('started');
+    expect(kept()).toBe('demo\n');
+    expect(warnings.at(-1)).toContain(
+      'the installer started with the profile demo in an update that did not settle its note, so ' +
+        'the preview keeps demo',
+    );
+  });
+
+  describe('after a failed start, from what the update noted', () => {
+    const started = container('b2', '2026-12-05T10:00:02Z', 'demo');
+    /** @param {() => import('./install-profile.mjs').Installer | null} inspect */
+    const settle = (inspect, noted = note('demo', before)) =>
+      settleFailedStart({ cacheDir, stackName: 'preview', noted, inspect, warn });
+    /** The update noted demo; a `down` that ran meanwhile settled the note as not started. */
+    const settledMeanwhile = () => {
+      const noted = note('demo', before);
+      forgetPending({ cacheDir, stackName: 'preview' });
+      return noted;
+    };
+    beforeEach(() => {
+      keepProfile({ cacheDir, stackName: 'preview', profile: 'empty' });
+    });
+
+    it('settles its note while it is there, as settlePending does', () => {
+      expect(settle(() => started)).toBe('started');
+      expect(kept()).toBe('demo\n');
+      expect(existsSync(pendingFile(cacheDir, 'preview'))).toBe(false);
+      expect(warnings.at(-1)).toContain(
+        'the installer started with the profile demo in this update,',
+      );
+      // Nothing noted: nothing to settle, and Docker is not asked.
+      expect(
+        settleFailedStart({ cacheDir, stackName: 'preview', noted: null, inspect: noDocker, warn }),
+      ).toBe('none');
+    });
+
+    it('keeps the profile once the installer started after its note, when another action settled the note', () => {
+      expect(settle(() => started, settledMeanwhile())).toBe('started');
+      expect(kept()).toBe('demo\n');
+      expect(existsSync(pendingFile(cacheDir, 'preview'))).toBe(false);
+      expect(warnings.at(-1)).toBe(
+        'preview: the installer started with the profile demo in this update (a down or destroy ' +
+          "that ran meanwhile settled this update's note), so the preview keeps demo: a plain " +
+          'update installs it again (issue #401).',
+      );
+    });
+
+    it('keeps the earlier profile when the installer did not start after its note', () => {
+      for (const now of [
+        container('a1', before.startedAt, 'demo'),
+        container('b2', '2026-12-05T10:00:02Z', 'empty'),
+        container('b2', '0001-01-01T00:00:00Z', 'demo'),
+      ]) {
+        expect(settle(() => now, settledMeanwhile())).toBe('not-started');
+        expect(kept()).toBe('empty\n');
+      }
+      expect(warnings.at(-1)).toBe(
+        'preview: this update stopped before the installer started with the profile demo (a down ' +
+          "or destroy that ran meanwhile settled this update's note), so the preview keeps its " +
+          'earlier profile empty, which a plain update installs; give -- --profile demo again to ' +
+          'switch it.',
+      );
+    });
+
+    it('says that it cannot tell, what is kept, and the flag to give, when the container is gone or Docker cannot say', () => {
+      expect(settle(() => null, settledMeanwhile())).toBe('unknown');
+      expect(kept()).toBe('empty\n');
+      expect(existsSync(pendingFile(cacheDir, 'preview'))).toBe(false);
+      expect(warnings.at(-1)).toBe(
+        'preview: whether the installer started with the profile demo in this update is not ' +
+          "known: a down or destroy that ran meanwhile settled this update's note, and the " +
+          "installer's container is gone, so it may have installed demo already. The preview " +
+          'keeps its earlier profile empty, which a plain update installs; give -- --profile demo ' +
+          'again to switch it (issue #401).',
+      );
+      const silent = () => {
+        throw new Error('Cannot connect to the Docker daemon');
+      };
+      expect(settle(silent, settledMeanwhile())).toBe('unknown');
+      expect(warnings.at(-1)).toContain(
+        'and Docker could not say: Cannot connect to the Docker daemon, so it may have installed demo',
+      );
+      // The removal kept demo already: nothing is lost, and no flag is needed.
+      keepProfile({ cacheDir, stackName: 'preview', profile: 'demo' });
+      expect(settle(() => null, settledMeanwhile())).toBe('unknown');
+      expect(kept()).toBe('demo\n');
+      expect(warnings.at(-1)).toContain(
+        'The preview keeps demo, the profile asked for, so a plain update installs it (issue #401).',
+      );
+    });
   });
 
   it('asks Docker nothing without a note, or for another stack', () => {

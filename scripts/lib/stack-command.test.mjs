@@ -741,6 +741,25 @@ describe.runIf(process.platform === 'linux')(
           expect(failed.stderr).toMatch(/docker compose up .* --remove-orphans failed/);
           return failed;
         };
+        /**
+         * Another command of the preview, run by the stand-in while the update starts the whole
+         * stack (`down` and `destroy` take no stack lock), after the shell lines `before`.
+         */
+        const meanwhile = (command, before = '') =>
+          writeFileSync(
+            join(bin, 'nested-down'),
+            before +
+              `PATH='${bin}:${process.env.PATH}' WEBARCHI_CACHE_DIR='${cache}' ` +
+              `DOCKER_HOST='${environment().DOCKER_HOST}' HEALTHYDATA_REPO_URL='${healthyData}' ` +
+              `'${process.execPath}' '${join(REPO_ROOT, 'scripts/stack.mjs')}' ${command}\n`,
+          );
+        const meanwhileSaid = () => readFileSync(join(bin, 'nested-out'), 'utf8');
+        /** The shell line that starts the installer before the other command runs. */
+        const installerStartsFirst = () => `mv '${bin}/installer-started' '${bin}/installer'\n`;
+        const before = /** @type {const} */ ([
+          ['a container before', () => container(BEFORE, 'empty')],
+          ['no container before', () => null],
+        ]);
 
         it('keeps the profile once the installer started with it, so a plain update does not remove the demo model', () => {
           installer(container(BEFORE, 'empty'), ran('demo'));
@@ -813,7 +832,6 @@ describe.runIf(process.platform === 'linux')(
             expect(JSON.parse(readFileSync(pending(), 'utf8'))).toEqual({
               profile: 'demo',
               installer: null,
-              pid: interrupted.pid,
             });
             rmSync(join(bin, 'interrupt'));
             const next = stack(['preview', 'update']);
@@ -951,7 +969,7 @@ describe.runIf(process.platform === 'linux')(
           rmSync(join(bin, 'calls'));
           const reset = stack(['preview', 'reset', '--confirm']);
           expect(reset.stderr).toContain(
-            'whether the installer started with the profile demo in an earlier update',
+            'whether the installer started with the profile demo in an update that did not settle its note',
           );
           // Without the forgetting, the reset would stop here, with the volumes removed already.
           expect(reset.stderr).not.toContain('Name the profile');
@@ -960,33 +978,126 @@ describe.runIf(process.platform === 'linux')(
           expect(existsSync(pending())).toBe(false);
         });
 
-        it('leaves the note to an update that still runs when down comes meanwhile', () => {
-          // `down` takes no stack lock: it runs while the update starts the stack, before the
-          // installer starts with demo; the start then fails.
+        it.each(before)(
+          'lets down settle at once while the update starts, which then keeps what its installer started (%s)',
+          (_, arrange) => {
+            installer(arrange(), ran('demo'));
+            preview();
+            meanwhile('preview down');
+            const failed = stack(['preview', 'update', '--profile', 'demo']);
+            expect(failed.status).toBe(1);
+            // The installer had not started yet: down settled the note so, and removed it.
+            expect(meanwhileSaid()).toContain(
+              'an update that did not settle its note had not started the installer with the ' +
+                'profile demo, so the preview keeps its earlier profile empty',
+            );
+            expect(meanwhileSaid()).toContain(
+              'An update that still runs settles what its installer starts from here itself',
+            );
+            expect(calls()).toContain(
+              `compose --project-name webarchi-preview --file ${join(REPO_ROOT, 'infra', 'docker', 'docker-compose.preview.yml')} down --remove-orphans`,
+            );
+            // The update tells from the container it noted that its installer started since.
+            expect(failed.stderr).toContain(
+              'the installer started with the profile demo in this update (a down or destroy that ' +
+                "ran meanwhile settled this update's note), so the preview keeps demo",
+            );
+            expect(kept()).toBe('demo\n');
+            expect(existsSync(pending())).toBe(false);
+            expect(stack(['preview', 'update']).stdout).toContain(
+              'preview: install profile demo (kept)',
+            );
+            expect(installs()).toEqual(['demo', 'demo']);
+          },
+        );
+
+        it.each(before)(
+          'keeps the profile when down settles after the installer started and removes it (%s)',
+          (_, arrange) => {
+            installer(arrange(), ran('demo'));
+            preview();
+            meanwhile('preview down', installerStartsFirst());
+            const failed = stack(['preview', 'update', '--profile', 'demo']);
+            expect(failed.status).toBe(1);
+            expect(meanwhileSaid()).toContain(
+              'the installer started with the profile demo in an update that did not settle its ' +
+                'note, so the preview keeps demo',
+            );
+            // The container is gone: the update cannot tell, and says what the preview keeps.
+            expect(existsSync(join(bin, 'installer'))).toBe(false);
+            expect(failed.stderr).toContain(
+              "and the installer's container is gone, so it may have installed demo already. The " +
+                'preview keeps demo, the profile asked for, so a plain update installs it',
+            );
+            expect(kept()).toBe('demo\n');
+            expect(existsSync(pending())).toBe(false);
+            const next = stack(['preview', 'update']);
+            expect(next.stdout).toContain('preview: install profile demo (kept)');
+            expect(stack(['preview', 'update']).stdout).toContain(
+              'preview: install profile demo (kept)',
+            );
+            expect(installs()).toEqual(['demo', 'demo', 'demo']);
+          },
+        );
+
+        it('names the flag to give when down removed the installer before it was made again', () => {
+          // The start fails before it makes the installer's container again.
+          installer(container(BEFORE, 'empty'), null);
+          preview();
+          meanwhile('preview down');
+          const failed = stack(['preview', 'update', '--profile', 'demo']);
+          expect(failed.stderr).toContain(
+            'whether the installer started with the profile demo in this update is not known',
+          );
+          expect(failed.stderr).toContain(
+            'The preview keeps its earlier profile empty, which a plain update installs; give ' +
+              '-- --profile demo again to switch it (issue #401).',
+          );
+          expect(kept()).toBe('empty\n');
+          expect(existsSync(pending())).toBe(false);
+        });
+
+        it('lets destroy settle at once while the update starts, which then keeps what its installer started', () => {
           installer(container(BEFORE, 'empty'), ran('demo'));
           preview();
-          writeFileSync(
-            join(bin, 'nested-down'),
-            `PATH='${bin}:${process.env.PATH}' WEBARCHI_CACHE_DIR='${cache}' ` +
-              `DOCKER_HOST='${environment().DOCKER_HOST}' HEALTHYDATA_REPO_URL='${healthyData}' ` +
-              `'${process.execPath}' '${join(REPO_ROOT, 'scripts/stack.mjs')}' preview down\n`,
-          );
+          meanwhile('preview destroy --confirm');
           const failed = stack(['preview', 'update', '--profile', 'demo']);
-          const down = readFileSync(join(bin, 'nested-out'), 'utf8');
-          expect(down).toContain(
-            `the update with -- --profile demo that noted ${pending()} still runs (process ${failed.pid})`,
-          );
-          expect(down).not.toContain('stopped before the installer started');
-          expect(calls()).toContain(
-            `compose --project-name webarchi-preview --file ${join(REPO_ROOT, 'infra', 'docker', 'docker-compose.preview.yml')} down --remove-orphans`,
-          );
-          // The update settles its own note: its installer started with demo.
+          expect(meanwhileSaid()).toContain('had not started the installer with the profile demo');
+          expect(meanwhileSaid()).not.toContain('so the note stays');
+          expect(calls().some((call) => / down --volumes --remove-orphans$/.test(call))).toBe(true);
           expect(failed.stderr).toContain(
-            'the installer started with the profile demo in this update',
+            "ran meanwhile settled this update's note), so the preview keeps demo",
           );
           expect(kept()).toBe('demo\n');
           expect(existsSync(pending())).toBe(false);
         });
+
+        it.each(before)(
+          'settles the note of an interrupted update by down or reset, also one that names a running process (%s)',
+          (_, arrange) => {
+            for (const action of [['down'], ['reset', '--confirm']]) {
+              installer(arrange(), ran('demo'));
+              writeFileSync(join(bin, 'interrupt'), 'TERM');
+              preview();
+              expect(stack(['preview', 'update', '--profile', 'demo']).signal).toBe('SIGTERM');
+              rmSync(join(bin, 'interrupt'));
+              // A note of round two of this pull request named the update's process, which may
+              // be another one by now: it is ignored.
+              const note = JSON.parse(readFileSync(pending(), 'utf8'));
+              writeFileSync(pending(), `${JSON.stringify({ ...note, pid: process.pid })}\n`);
+              const removal = stack(['preview', ...action]);
+              expect(removal.stderr).toContain(
+                'the installer started with the profile demo in an update that did not settle its note',
+              );
+              expect(kept()).toBe('demo\n');
+              expect(existsSync(pending())).toBe(false);
+              expect(stack(['preview', 'update']).stdout).toContain(
+                'preview: install profile demo (kept)',
+              );
+              rmSync(join(bin, 'installs'));
+            }
+          },
+        );
 
         it('names the profile of the update that settles an earlier one, not the flag to give', () => {
           installer(container(BEFORE, 'empty'), null);
