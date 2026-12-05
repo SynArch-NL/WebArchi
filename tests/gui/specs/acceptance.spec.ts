@@ -132,9 +132,14 @@ test('creates, renames, moves, undoes, redoes, and deletes in the model tree', a
   await expect.poll(() => folderOf(page, id)).toBeUndefined();
 });
 
-/** A second browser session on the same model, as another user would have it. */
+/**
+ * A second browser session on the same model, as another user would have it. Its event stream
+ * (ADR-0019) never connects: the session hears of no change by another one and shows what it
+ * read, as a session does before its stream has told it, so that its edit meets the change.
+ */
 async function secondSession(browser: Browser, baseURL: string | undefined): Promise<Page> {
   const context = await browser.newContext(baseURL === undefined ? {} : { baseURL });
+  await context.route('**/api/models/*/events', (route) => route.abort());
   return context.newPage();
 }
 
@@ -198,7 +203,7 @@ test('two sessions edit the same concept: the later edit and an undo meet the co
 /** The figures of the Layered View, by their text. */
 const figureIn = (page: Page, text: string) =>
   page
-    .locator('[data-view="4056"] > svg')
+    .locator('[data-view="4056"] > div > svg')
     .locator(':scope > g > g:first-child > g')
     .filter({ hasText: new RegExp(`^${text}$`) })
     .first();
@@ -222,7 +227,7 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   // The view first: the tree is virtualised, and the open Actors folder pushes the Views down.
   await treeRow(page, 'Layered View', 3).dblclick();
   await openFolders(page, ['Business', 2], ['Actors', 3]);
-  const canvas = page.locator('[data-view="4056"] > svg');
+  const canvas = page.locator('[data-view="4056"] > div > svg');
   await expect(figureIn(page, 'Client')).toBeVisible();
   const box = await boxOf(canvas);
   const undo = (label: string) => page.getByRole('button', { name: `Undo ${label}` });
@@ -384,12 +389,15 @@ test('two sessions move the same object: the later move meets the conflict, and 
  * (Playwright's `waitForLoadState('networkidle')` would not do: it answers at once once the page
  * has loaded.) Made before the page opens anything, so that it sees every request start. The
  * requests are kept by identity, not counted: a request that started before would otherwise end
- * below zero, and the page would never be quiet.
+ * below zero, and the page would never be quiet. The model's event stream (ADR-0019) is under way
+ * as long as the model is open, and is no read.
  */
 function quietOf(page: Page): () => Promise<void> {
   const underWay = new Set<Request>();
   page.on('request', (started) => {
-    underWay.add(started);
+    if (started.resourceType() !== 'eventsource') {
+      underWay.add(started);
+    }
   });
   const done = (ended: Request) => {
     underWay.delete(ended);
@@ -411,7 +419,7 @@ test('edits the connections of a view: draws, bends, reconnects, inverts, the Ma
   const settled = quietOf(page);
   await openModel(page, modelId);
   await treeRow(page, 'Layered View', 3).dblclick();
-  const canvas = page.locator('[data-view="4056"] > svg');
+  const canvas = page.locator('[data-view="4056"] > div > svg');
   await expect(figureIn(page, 'Client')).toBeVisible();
   const undo = (label: string) => page.getByRole('button', { name: `Undo ${label}` });
   const tool = (name: string) =>
@@ -526,9 +534,9 @@ test('two sessions bend the same connection: the later bend meets the conflict, 
   try {
     // Customer Information Service serves Insurant: a straight connection, up.
     const serving = (session: Page) =>
-      session.locator('[data-view="4056"] > svg').locator('[data-id="4160"]');
+      session.locator('[data-view="4056"] > div > svg').locator('[data-id="4160"]');
     const handle = (session: Page, kind: 'create' | 'move') =>
-      session.locator('[data-view="4056"] > svg').locator(`[data-bendpoint="${kind}"]`);
+      session.locator('[data-view="4056"] > div > svg').locator(`[data-bendpoint="${kind}"]`);
     for (const session of [page, other]) {
       await openModel(session, modelId);
       await treeRow(session, 'Layered View', 3).dblclick();
@@ -582,7 +590,7 @@ test('two sessions turn the same connection round: the later inversion meets the
   };
   const invert = async (session: Page) => {
     const middle = await middleOf(
-      session.locator('[data-view="4056"] > svg').locator('[data-id="4142"]'),
+      session.locator('[data-view="4056"] > div > svg').locator('[data-id="4142"]'),
     );
     await session.mouse.click(middle.x, middle.y, { button: 'right' });
     await session
@@ -649,7 +657,7 @@ test('two sessions format the same object: the later format meets the conflict, 
       'Line Width was not done: what it changes was changed since it was read, perhaps by someone else. The model has been read again.',
     );
     await expect(
-      other.locator('[data-view="4056"] > svg').locator('[fill="#123456"]').first(),
+      other.locator('[data-view="4056"] > div > svg').locator('[fill="#123456"]').first(),
     ).toBeAttached();
     await expect(other.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
 

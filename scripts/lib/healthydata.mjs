@@ -2,15 +2,37 @@
 // (docs/development-agreements.md §10). This module manages the clone in .cache/healthydata
 // and compares the revision of running stacks with origin/main. For a readiness run against a
 // phase branch of HealthyData, the smoke stack may follow another branch instead
-// (WEBARCHI_HEALTHYDATA_REF, see healthyDataBranch); the preview always follows main.
+// (WEBARCHI_HEALTHYDATA_REF, see healthyDataBranch); the preview, the production stack and the
+// demo always follow main.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const CACHE_DIR = join(REPO_ROOT, '.cache');
+/** The variable that names another folder than the checkout's .cache/ ({@link cacheDirectory}). */
+export const CACHE_DIR_VARIABLE = 'WEBARCHI_CACHE_DIR';
+
+/**
+ * The folder of the scripts' local state: `.cache/` of the checkout. WEBARCHI_CACHE_DIR names
+ * another one, an absolute path, for the tests that run a script itself with a temporary folder
+ * and a stand-in for Docker (scripts/lib/stack-command.test.mjs), so that they never read or write
+ * the files of the stacks of this checkout. It is no setting of an installation: the compose files
+ * build HealthyData from the checkout's own .cache/healthydata, so a stack is never started with it.
+ */
+export function cacheDirectory(env = process.env, repoRoot = REPO_ROOT) {
+  const named = env[CACHE_DIR_VARIABLE] ?? '';
+  if (named === '') {
+    return join(repoRoot, '.cache');
+  }
+  if (!isAbsolute(named)) {
+    throw new Error(`${CACHE_DIR_VARIABLE} must be an absolute path, not "${named}"`);
+  }
+  return resolve(named);
+}
+
+export const CACHE_DIR = cacheDirectory();
 export const HEALTHYDATA_DIR = join(CACHE_DIR, 'healthydata');
 export const HEALTHYDATA_STATE_FILE = join(CACHE_DIR, 'healthydata.json');
 export const HEALTHYDATA_BRANCH = 'main';
@@ -31,6 +53,21 @@ export const STACKS = {
     composeFile: join(REPO_ROOT, 'infra', 'docker', 'docker-compose.test.yml'),
     appApiUrl: 'http://localhost:3201',
     webUrl: 'https://localhost:5274',
+  },
+  // Behind the reverse proxy on its host (issue #137): the web alone is published, on the loopback
+  // interface; the app-api is reached through it (scripts/lib/production.mjs).
+  production: {
+    project: 'webarchi-production',
+    composeFile: join(REPO_ROOT, 'infra', 'docker', 'docker-compose.production.yml'),
+    appApiUrl: null,
+    webUrl: 'https://127.0.0.1:5275',
+  },
+  // Production's twin beside it on its host (issue #286), on a port and subnets of its own.
+  demo: {
+    project: 'webarchi-demo',
+    composeFile: join(REPO_ROOT, 'infra', 'docker', 'docker-compose.demo.yml'),
+    appApiUrl: null,
+    webUrl: 'https://127.0.0.1:5276',
   },
 };
 
@@ -57,9 +94,12 @@ export function requestedHealthyDataBranch(env = process.env) {
   return value;
 }
 
-/** The HealthyData branch a stack follows: the preview always main, the smoke stack as asked. */
+/**
+ * The HealthyData branch a stack follows: the smoke stack as asked, the preview, the production
+ * stack and the demo always main.
+ */
 export function healthyDataBranch(stackName, env = process.env) {
-  return stackName === 'preview' ? HEALTHYDATA_BRANCH : requestedHealthyDataBranch(env);
+  return stackName === 'test' ? requestedHealthyDataBranch(env) : HEALTHYDATA_BRANCH;
 }
 
 /** Returns the image of the first FROM instruction of a Dockerfile. */

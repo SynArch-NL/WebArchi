@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="520" viewBox="10 10 460 520">
+  <g transform="translate(20 20)">
+    <rect x="0.5" y="0.5" width="439" height="499" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <g transform="translate(429.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="414" height="500" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="18.667" fill="#000000">
+          <text x="220" y="22" text-anchor="middle">Archisurance</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(320 330)">
+    <rect x="0.5" y="0.5" width="119" height="59" fill="#ff8040" stroke="#b2592c" stroke-width="1"/>
+    <g transform="translate(109.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="94" height="60" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">HRM</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(170 330)">
+    <rect x="0.5" y="0.5" width="139" height="59" fill="#ff8040" stroke="#b2592c" stroke-width="1"/>
+    <g transform="translate(129.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="114" height="60" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="70" y="16" text-anchor="middle">Product</text>
+          <text x="70" y="31" text-anchor="middle">Development</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(40 70)">
+    <rect x="0.5" y="0.5" width="399" height="99" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(389.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="374" height="100" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="200" y="16" text-anchor="middle">Front Office</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(255 90)">
+    <rect x="0.5" y="0.5" width="168" height="59" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(158.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="143" height="60" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="84.5" y="16" text-anchor="middle">Intermediary Relations</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(52 90)">
+    <rect x="0.5" y="0.5" width="154" height="59" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(144.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="129" height="60" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="77.5" y="16" text-anchor="middle">Customer Relations</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(40 330)">
+    <rect x="0.5" y="0.5" width="119" height="59" fill="#ff8040" stroke="#b2592c" stroke-width="1"/>
+    <g transform="translate(109.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="94" height="60" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Finance</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(40 430)">
+    <rect x="0.5" y="0.5" width="399" height="59" fill="#808040" stroke="#59592c" stroke-width="1"/>
+    <g transform="translate(389.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="374" height="60" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="200" y="16" text-anchor="middle">Document Processing SSC</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(40 190)">
+    <rect x="0.5" y="0.5" width="399" height="99" fill="#0080c0" stroke="#005986" stroke-width="1"/>
+    <g transform="translate(389.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="374" height="100" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="200" y="16" text-anchor="middle">Back Office</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(50 220)">
+    <rect x="0.5" y="0.5" width="119" height="59" fill="#8080c0" stroke="#595986" stroke-width="1"/>
+    <g transform="translate(109.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="94" height="60" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Home  &amp;  Away</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(180 220)">
+    <rect x="0.5" y="0.5" width="119" height="59" fill="#8080c0" stroke="#595986" stroke-width="1"/>
+    <g transform="translate(109.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="94" height="60" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Car</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(310 220)">
+    <rect x="0.5" y="0.5" width="119" height="59" fill="#8080c0" stroke="#595986" stroke-width="1"/>
+    <g transform="translate(109.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="94" height="60" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Legal Aid</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+</svg>

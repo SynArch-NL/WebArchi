@@ -2,7 +2,7 @@
 
 **ArchiMate modelling in the browser.** WebArchi is a web version of [Archi](https://www.archimatetool.com), the open-source modelling tool for ArchiMate. Models no longer live in separate files on a workstation, but in central semantic storage: [HealthyData](https://github.com/SynArch-NL/HealthyData), a generic triple store with SHACL validation.
 
-> **Status: in development, with the viewer (M1) and the editor (M2) finished.** Iterations 0 to 17, 20, and 20c are done: in the browser, Archi models can be imported, viewed, edited, validated, and exported again, and users sign in with their e-mail address. Still to come are the performance plan and iterations 18, 19, 20b, 21, and 22 (see [Roadmap](#roadmap)). What has to be done and where it stands is in the [GitHub issues](https://github.com/SynArch-NL/WebArchi/issues).
+> **Status: in development, with the viewer (M1) and the editor (M2) finished.** In the browser, Archi models can be imported, viewed, edited, validated, and exported again, in the classic interface or in the touch shell, by users who sign in. What is under way and what is still to come is in the [milestones](https://github.com/SynArch-NL/WebArchi/milestones), one per iteration or plan (see [Roadmap](#roadmap)), and what has to be done and where it stands is in the [GitHub issues](https://github.com/SynArch-NL/WebArchi/issues).
 
 ## Purpose
 
@@ -41,14 +41,14 @@ flowchart LR
 | **app-api** | ArchiMate semantics, model edits as process actions, import/export, read models | database connections or SQL; a public proxy of HealthyData |
 | **web** | model tree, properties, diagram editor, notation | its own truth about rules or validation; writing triples directly |
 
-These boundaries are enforced automatically with dependency-cruiser (`pnpm depcruise`). The full rationale is in [docs/development-agreements.md](docs/development-agreements.md).
+dependency-cruiser checks the boundaries between the code's parts (`pnpm depcruise`, `.dependency-cruiser.cjs`): the web imports nothing of the app-api, only server-side code imports the HealthyData client, and the app-api imports no database driver. The rest of the table, such as HealthyData staying generic and the web keeping no truth of its own, is kept by review. The full rationale, with the check behind each rule that has one, is in [docs/development-agreements.md](docs/development-agreements.md).
 
 ## Repository layout
 
 ```text
 apps/
   app-api/        Fastify + TypeBox, OpenAPI at /api/docs/openapi.json
-  web/            React + Vite; production via nginx with an /api proxy
+  web/            React + Vite, the classic shell and the touch shell (ADR-0020); production via nginx with an /api proxy
 packages/
   core/           isomorphic ArchiMate metamodel and rules, partly generated from Archi
   archimate-io/   isomorphic .archimate parse and serialize
@@ -61,9 +61,12 @@ packages/
   app-api-client/ typed client of the app-api, generated from its OpenAPI contract
   healthydata-client/  typed HealthyData client, for server-side code only
   semantic-install/  RDF vocabularies, rules, viewpoints, and shapes for OneDB
-infra/docker/     preview and smoke stacks, HealthyData image
-scripts/          metamodel generator, stack management, HealthyData sync and check
-tests/            integration and smoke tests
+  oidc-mock/      mock OpenID Connect provider for the smoke stack and the tests, never for an installation
+infra/docker/     the preview, smoke, production, and demo stacks, and the images they build
+scripts/          generators, stack management, HealthyData sync and check, the check of the documents against the tree
+tests/
+  integration/    the smoke suite, and the measurements of storage and the app-api's routes, against a running stack
+  gui/            GUI tests, and the measurements in the browser (measure/), with Playwright, against the web of the smoke stack
 docs/             agreements, plan, analysis, testing, ADRs, commit summaries
 archi-master/     Archi source code as a git submodule (read-only reference)
 ```
@@ -72,7 +75,7 @@ archi-master/     Archi source code as a git submodule (read-only reference)
 
 ### Requirements
 
-- Node.js 24.5 or later (see `engines` in `package.json` and `.nvmrc`), with pnpm through corepack: run `corepack enable pnpm` once
+- Node.js 24.15 or later (see `engines` in `package.json` and `.nvmrc`), with pnpm through corepack: run `corepack enable pnpm` once
 - Docker Desktop (or a compatible runtime) with Docker Compose
 - Git with SSH access to `SynArch-NL/HealthyData` (the stacks fetch its current `main`)
 
@@ -90,16 +93,20 @@ pnpm install
 pnpm check
 ```
 
-`pnpm check` runs typecheck, lint, formatting, the architecture rules, and the unit tests.
+`pnpm check` runs the generator checks, typecheck, lint, formatting, the check of the documents against the tree (the paths they name in backticks and the layout lists), the architecture rules, the unit tests, and the performance budgets.
 
 ### Environments
 
 | Stack | Purpose | Web | App-api | HealthyData | Start |
 | --- | --- | --- | --- | --- | --- |
-| `webarchi-preview` | manual review and demos; data is kept | [5273](https://localhost:5273) | [3200](http://localhost:3200/api/health) | [3010](https://localhost:3010/docs) | `pnpm stack:preview:update` |
-| `webarchi-smoke` | smoke tests; data may be discarded | [5274](https://localhost:5274) | [3201](http://localhost:3201/api/health) | [3011](https://localhost:3011/docs) | `pnpm stack:test:up` |
+| `webarchi-preview` | manual review and demos; data is kept | [5273](https://localhost:5273) | [3200](http://localhost:3200/api/health) | [3010](https://localhost:3010/docs) | `pnpm stack:session pnpm stack:preview:update` |
+| `webarchi-smoke` | smoke tests; data may be discarded | [5274](https://localhost:5274) | [3201](http://localhost:3201/api/health) | [3011](https://localhost:3011/docs) | in one session with its run, below |
+| `webarchi-production` | the public installation, on a host of its own; data is kept | 5275, `127.0.0.1` only | not published | not published | `pnpm stack:prod:update` |
+| `webarchi-demo` | a public demo beside production; data may be lost | 5276, `127.0.0.1` only | not published | not published | `pnpm stack:demo:update` |
 
-The web is served over HTTPS in both stacks ([ADR-0016](docs/adr/0016-end-user-authentication-and-https.md)). The preview web is reachable on the local network as `https://<preview-name>:5273`, its DNS name being the installation's own (`WEB_NAME` of `.cache/preview-settings`, outside Git), with a publicly trusted certificate that its ACME sidecar obtains from Let's Encrypt (the DNS-01 challenge delegated to deSEC; the credentials in `.cache/preview-dns-credentials`, see `docs/testing.md`); on `localhost` a browser warns, as the certificate is for the DNS name. The smoke web's certificate comes from the stack's own CA (`.cache/pki/smoke/root_ca.crt`). Every other port listens on `127.0.0.1` only.
+`webarchi-production` and `webarchi-demo` are no development stacks: they run from `main` on a host of their own, behind the reverse proxy there, and a development machine runs them only for a test run of the stack itself (`docs/testing.md`, "Production stack" and "Demo stack").
+
+The web is served over HTTPS in every stack ([ADR-0016](docs/adr/0016-end-user-authentication-and-https.md)). The preview web is reachable on the local network as `https://<preview-name>:5273`, its DNS name being the installation's own (`WEB_NAME` of `.cache/preview-settings`, outside Git), with a publicly trusted certificate that its ACME sidecar obtains from Let's Encrypt (the DNS-01 challenge delegated to deSEC; the credentials in `.cache/preview-dns-credentials`, see `docs/testing.md`); on `localhost` a browser warns, as the certificate is for the DNS name. The smoke web's certificate comes from the stack's own CA (`.cache/pki/smoke/root_ca.crt`). Every other port listens on `127.0.0.1` only.
 
 HealthyData listens on HTTPS with a certificate of the stack's own CA: a browser trusts it once `.cache/pki/<preview|smoke>/root_ca.crt` is imported, and every call but `/health` and the OpenAPI documents needs a client certificate of that CA ([ADR-0015](docs/adr/0015-access-to-healthydata.md)); the test scripts' copy is `.cache/pki/<preview|smoke>/webarchi-smoke.crt`, which `pnpm stack:<test|preview>:certificate` takes current.
 
@@ -134,24 +141,28 @@ Preview data can only be deleted explicitly, with `pnpm stack:preview:destroy --
 
 ## Roadmap
 
-The full plan, with iterations, acceptance criteria, and decision points, is in [docs/development-plan.md](docs/development-plan.md).
+The full plan, with iterations, acceptance criteria, and decision points, is in [docs/development-plan.md](docs/development-plan.md). Where each iteration and plan stands is in its [milestone](https://github.com/SynArch-NL/WebArchi/milestones) on GitHub; the iterations that were done before the milestones existed (0 to 17, 20, and 20c) have none.
 
-| Milestone | After iteration | Result | State |
-| --- | --- | --- | --- |
-| Foundation | 0–1 | repository, tooling, Docker stacks, CI, agreements, analysis of Archi, and the development plan | done |
-| **M1: Viewer** | 8 | import Archi models, browse them, and view them faithfully in the browser; export to `.archimate`, SVG, and PNG | done (iterations 2 to 8) |
-| **M2: Editor MVP** | 14 | edit models and views: relationships according to the rules, formatting, label expressions, copy/paste, undo/redo, conflict detection | done (iterations 9 to 14) |
-| **M3: Archi parity** | 19 | specializations, validator, Open Group Exchange Format, CSV, model import, templates, visualiser | iterations 15 to 17 done; 18 and 19 open |
-| **M4: Collaboration** | 22 | users and permissions, concurrent work with history, production-ready | iterations 20 and 20c done; 20b, 21, and 22 open |
+| Milestone | Iterations | Result | Done before the milestones | Milestones |
+| --- | --- | --- | --- | --- |
+| Foundation | 0–1 | repository, tooling, Docker stacks, CI, agreements, analysis of Archi, and the development plan | 0 and 1 | – |
+| **M1: Viewer** | 2–8 | import Archi models, browse them, and view them faithfully in the browser; export to `.archimate`, SVG, and PNG | 2 to 8 | – |
+| **M2: Editor MVP** | 9–14 | edit models and views: relationships according to the rules, formatting, label expressions, copy/paste, undo/redo, conflict detection | 9 to 14 | – |
+| **M3: Archi parity** | 15–19 | specializations, validator, Open Group Exchange Format, CSV, model import, templates, visualiser | 15 to 17 | [18](https://github.com/SynArch-NL/WebArchi/milestone/2), [19](https://github.com/SynArch-NL/WebArchi/milestone/3) |
+| **M4: Collaboration** | 20–22 | users and permissions, single sign-on, concurrent work with history, production-ready | 20 and 20c | [20b](https://github.com/SynArch-NL/WebArchi/milestone/4), [21](https://github.com/SynArch-NL/WebArchi/milestone/5), [22](https://github.com/SynArch-NL/WebArchi/milestone/6) |
+| Touch shell | 23 | a second shell for touch, beside the classic one | – | [23](https://github.com/SynArch-NL/WebArchi/milestone/8) |
 
-Still to come, each with its [milestone](https://github.com/SynArch-NL/WebArchi/milestones) on GitHub. Section 3 of the plan gives the dependencies between them; beyond those, what is picked up next is decided when the work starts.
+What each milestone holds is below. Section 3 of the plan gives the dependencies between the iterations; beyond those, what is picked up next is decided when the work starts.
 
-- **[Performance plan](docs/performance-plan.md):** edits that stay smooth on large views and read only what they can have changed.
 - **Iteration 18:** the visualiser, the navigator, and read-only share links.
-- **Iteration 19:** Sketch and Canvas, once it is decided whether they are built ([#86](https://github.com/SynArch-NL/WebArchi/issues/86)).
-- **Iteration 20b:** single sign-on, once the provider is chosen ([#99](https://github.com/SynArch-NL/WebArchi/issues/99)).
-- **Iteration 21:** concurrent work and history.
+- **Iteration 19:** Sketch and Canvas, if they are built ([#86](https://github.com/SynArch-NL/WebArchi/issues/86)).
+- **Iteration 20b:** single sign-on through OpenID Connect, beside the sign-in by e-mail address ([end-user-authentication-plan.md](docs/end-user-authentication-plan.md), section 10).
+- **Iteration 21:** concurrent work and history, beginning with an event stream per open model ([ADR-0019](docs/adr/0019-model-event-streams.md)).
 - **Iteration 22:** production-ready: performance with large models, accessibility, multiple languages, and hosting.
+- **Iteration 23:** the [touch shell](docs/touch-shell-plan.md), beside the classic interface with a live switch: the view on the whole screen, one picker for existing and new objects, and every function of the classic interface, on a phone, a tablet, and a PC ([ADR-0020](docs/adr/0020-touch-shell.md)). It is named Modern UI in the interface, and a browser starts in it unless it remembers the classic interface.
+- **[Performance plan](https://github.com/SynArch-NL/WebArchi/milestone/1)** ([the plan](docs/performance-plan.md)): edits that stay smooth on large views and read only what they can have changed.
+- **[Authentication and authorisation extensions](https://github.com/SynArch-NL/WebArchi/milestone/9):** permissions per view and per action, service accounts, and the rollout of single sign-on to the preview.
+- **[Dependency updates](https://github.com/SynArch-NL/WebArchi/milestone/7)** and **[Quality review 2026-12](https://github.com/SynArch-NL/WebArchi/milestone/10)**: the updates of the tools and libraries, and the findings of the review of the whole repository.
 
 ## Archi, licences, and trademarks
 

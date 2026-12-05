@@ -145,12 +145,12 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
     const app = await appWith('none');
     try {
       const user = await app.access.store.createUser(
-        { email: 'jip@example.org', displayName: 'Jip', level: 'user', mustChangePassword: false },
+        { email: 'kim@example.org', displayName: 'Kim', level: 'user', mustChangePassword: false },
         SYSTEM_ACTOR,
       );
       await app.access.store.linkIdentity(
         user.id,
-        { issuer: mock.url, subject: 'sub-jip' },
+        { issuer: mock.url, subject: 'sub-kim' },
         SYSTEM_ACTOR,
       );
       const { location, cookies } = await start(app, '#/models/m1');
@@ -160,7 +160,7 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       expect(location.searchParams.get('code_challenge_method')).toBe('S256');
       expect(location.searchParams.get('scope')).toBe('openid profile email');
       expect(cookies.get('webarchi_session_test_oidc')).toBeDefined();
-      const { search } = await authorize(location, { sub: 'sub-jip' });
+      const { search } = await authorize(location, { sub: 'sub-kim' });
       const response = await callback(app, search, cookies);
       expect(response.statusCode).toBe(303);
       expect(response.headers.location).toBe(`${WEB}/#/models/m1`);
@@ -178,7 +178,7 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
         user: { id: user.id, hasPassword: false, signedInWith: 'provider' },
       });
       // A route that is not the web's returns to the library.
-      const elsewhere = await signInAs(app, { sub: 'sub-jip' }, 'https://evil.example/');
+      const elsewhere = await signInAs(app, { sub: 'sub-kim' }, 'https://evil.example/');
       expect(elsewhere.headers.location).toBe(`${WEB}/#/`);
     } finally {
       await app.app.close();
@@ -248,7 +248,8 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       const response = await signInAs(app, {
         sub: 'sub-new',
         email: 'new@example.org',
-        name: 'New One',
+        // The attempt keeps the name claim on one line, as the user made from it stores it (#168).
+        name: ' New\nOne ',
         email_verified: 'true',
       });
       expect(response.statusCode).toBe(303);
@@ -320,7 +321,8 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       const verified = await signInAs(app, {
         sub: 'sub-v',
         email: 'Verified@Example.org',
-        name: 'Verified',
+        // A name claim is stored on one line, as every display name is (#168).
+        name: ' Verified\n User ',
         email_verified: 'true',
       });
       expect(verified.headers.location).toBe(`${WEB}/#/`);
@@ -334,7 +336,7 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
         user: {
           email: 'verified@example.org',
           emailVerified: true,
-          displayName: 'Verified',
+          displayName: 'Verified User',
           level: 'user',
         },
       });
@@ -352,16 +354,20 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
         sub: 'sub-u',
         preferred_username: 'u@example.org',
         email_verified: 'true',
+        // A name without a visible character is none: the address stands in for it.
+        name: '\u200B',
       });
       expect(unverified.headers.location).toBe(`${WEB}/#/`);
-      expect(
-        (await app.access.store.userByEmail('u@example.org'))?.emailVerifiedAt,
-      ).toBeUndefined();
+      const provisioned = await app.access.store.userByEmail('u@example.org');
+      expect(provisioned?.emailVerifiedAt).toBeUndefined();
+      expect(provisioned?.displayName).toBe('u@example.org');
       // An address in use, or none: kept for an admin, nothing linked.
       const inUse = await signInAs(app, {
         sub: 'sub-admin',
         email: ADMIN_EMAIL,
         email_verified: 'true',
+        // A name claim without a visible character is no name for the attempt either (#168).
+        name: '\u200B',
       });
       expect(inUse.headers.location).toBe(`${WEB}/#/?sso=unlinked`);
       const none = await signInAs(app, { sub: 'sub-none', name: 'No Address' });
@@ -375,10 +381,14 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
       });
       const bySubject = new Map(
         attempts
-          .json<{ items: { subject: string; email?: string; emailVerified?: boolean }[] }>()
+          .json<{
+            items: { subject: string; email?: string; emailVerified?: boolean; name?: string }[];
+          }>()
           .items.map((each) => [each.subject, each]),
       );
       expect(bySubject.get('sub-admin')).toMatchObject({ email: ADMIN_EMAIL, emailVerified: true });
+      expect(bySubject.get('sub-admin')).not.toHaveProperty('name');
+      expect(bySubject.get('sub-none')?.name).toBe('No Address');
       expect(bySubject.get('sub-none')?.email).toBeUndefined();
       expect(
         app.access.attempts
@@ -570,6 +580,50 @@ describe('the sign-in through the provider', { timeout: 30_000 }, () => {
         last = (await app.app.inject({ method: 'GET', url: '/api/session/oidc/start' })).statusCode;
       }
       expect(last).toBe(429);
+    } finally {
+      await app.app.close();
+    }
+  });
+});
+
+describe('unlinking an identity (#327)', { timeout: 30_000 }, () => {
+  it('ends the sessions that began through it, and the identity signs nobody in any more', async () => {
+    const app = await appWith('none');
+    try {
+      const user = await app.access.store.createUser(
+        {
+          email: 'linked@example.org',
+          displayName: 'Linked',
+          level: 'user',
+          mustChangePassword: false,
+        },
+        SYSTEM_ACTOR,
+      );
+      await app.access.store.linkIdentity(
+        user.id,
+        { issuer: mock.url, subject: 'sub-linked' },
+        SYSTEM_ACTOR,
+      );
+      const signedIn = await signInAs(app, { sub: 'sub-linked' });
+      const cookie = `webarchi_session_test=${cookiesOf(signedIn.headers).get('webarchi_session_test') ?? ''}`;
+      const session = () =>
+        app.app.inject({ method: 'GET', url: '/api/session', headers: { cookie } });
+      expect((await session()).json()).toMatchObject({
+        user: { id: user.id, signedInWith: 'provider' },
+      });
+      const unlinked = await app.app.inject({
+        method: 'DELETE',
+        url: `/api/users/${user.id}/identities/0`,
+        headers: { authorization: `Bearer ${await adminToken(app)}` },
+      });
+      expect(unlinked.statusCode).toBe(204);
+      // At once, not after the 30 s that a user is kept: the route forgets the user.
+      const ended = await session();
+      expect(ended.statusCode).toBe(401);
+      expect(ended.json()).toMatchObject({ code: 'Unauthenticated' });
+      const again = await signInAs(app, { sub: 'sub-linked' });
+      expect(again.headers.location).toBe(`${WEB}/#/?sso=unlinked`);
+      expect(cookiesOf(again.headers).get('webarchi_session_test')).toBeUndefined();
     } finally {
       await app.app.close();
     }

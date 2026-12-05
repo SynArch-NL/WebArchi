@@ -7,17 +7,19 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { fastify } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { GraphMailConfig } from '../src/config.ts';
 import { GraphMailError, createGraphMailer } from '../src/mail/graph.ts';
+import { MailTransportError } from '../src/mail/mailer.ts';
 
 const TENANT = '72f988bf-86f1-41af-91ab-2d7cd011db47';
 const CLIENT = '0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d';
 const message = {
-  to: 'jip@example.org',
-  subject: 'Your WebArchi sign-in code',
-  text: 'Your code is 123456.',
+  to: 'kim@example.org',
+  subject: 'Uw aangevraagde WebArchi inlogcode.',
+  text: 'Uw code is 123456.',
 };
 
 interface Call {
@@ -97,9 +99,9 @@ describe('the mail through Microsoft Graph (decision 9.8)', () => {
     expect(send?.headers.get('authorization')).toBe('Bearer token-one');
     expect(JSON.parse(send?.body ?? '{}')).toEqual({
       message: {
-        subject: 'Your WebArchi sign-in code',
-        body: { contentType: 'Text', content: 'Your code is 123456.' },
-        toRecipients: [{ emailAddress: { address: 'jip@example.org' } }],
+        subject: 'Uw aangevraagde WebArchi inlogcode.',
+        body: { contentType: 'Text', content: 'Uw code is 123456.' },
+        toRecipients: [{ emailAddress: { address: 'kim@example.org' } }],
       },
       saveToSentItems: false,
     });
@@ -185,6 +187,107 @@ describe('the mail through Microsoft Graph (decision 9.8)', () => {
     const refusedMail = createGraphMailer(config, { fetch: graph.fetch, now }).send(message);
     await expect(refusedMail).rejects.toMatchObject({ status: 403, code: 'ErrorAccessDenied' });
     await expect(refusedMail).rejects.not.toThrow(/a-token/);
+  });
+
+  /** What the real logger writes of an error, as the routes log it. */
+  function logged(error: unknown): string {
+    const lines: string[] = [];
+    const app = fastify({
+      logger: { level: 'info', stream: { write: (raw: string) => lines.push(raw) } },
+    });
+    app.log.error({ err: error }, 'the code could not be mailed');
+    return lines.join('').toLowerCase();
+  }
+  const NEVER_LOGGED = ['kim', 'bücher', 'xn--bcher', '123456', 'a-token', 'the client secret'];
+
+  it('logs of a refusal the status and the code, not what Graph or Entra said (#308)', async () => {
+    // Graph's error names the recipient in the form it got, and a code that is none is dropped.
+    const said = 'The mailbox kim@xn--bcher-kva.example of Bearer a-token got no 123456';
+    for (const [answer, expected] of [
+      [{ error: { code: 'ErrorInvalidRecipients', message: said } }, 'ErrorInvalidRecipients'],
+      [{ error: { code: said, message: said } }, undefined],
+      [{ error: said, error_description: said }, undefined],
+    ] as const) {
+      const microsoft = fakeMicrosoft({
+        token: [token('a-token')],
+        send: [Response.json(answer, { status: 400 })],
+      });
+
+      const failed = await createGraphMailer(config, { fetch: microsoft.fetch, now })
+        .send({ ...message, to: 'kim@bücher.example' })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+
+      expect(failed).toBeInstanceOf(GraphMailError);
+      expect(failed).toMatchObject({
+        status: 400,
+        code: expected,
+        message: `Microsoft Graph refused the mail: HTTP 400${expected === undefined ? '' : ` ${expected}`}`,
+      });
+      const line = logged(failed);
+      expect(line).toContain('http 400');
+      for (const part of NEVER_LOGGED) {
+        expect(line).not.toContain(part);
+      }
+    }
+  });
+
+  it("keeps the recipient's address out of the error of a send that fails otherwise (#308)", async () => {
+    // A failure that is no refusal of Graph or Entra, such as the network's, is whatever the
+    // platform throws: the error is built from its class and code, so that no caller logs an
+    // address, in whatever form, or a token with it.
+    const microsoft = fakeMicrosoft({ token: [token('a-token')] });
+    const fetch: typeof globalThis.fetch = (input, init) =>
+      (input instanceof Request ? input.url : input.toString()).endsWith('/sendMail')
+        ? Promise.reject(
+            Object.assign(
+              new TypeError('fetch failed for kim@xn--bcher-kva.example with Bearer a-token', {
+                cause: Object.assign(
+                  new Error('connect ECONNREFUSED 198.51.100.7:443 for kim, code 123456'),
+                  { code: 'ECONNREFUSED' },
+                ),
+              }),
+              { recipients: ['kim@xn--bcher-kva.example'] },
+            ),
+          )
+        : microsoft.fetch(input, init);
+
+    const failed = await createGraphMailer(config, { fetch, now })
+      .send({ ...message, to: 'Kim@bücher.example' })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+    expect(failed).toBeInstanceOf(MailTransportError);
+    const error = failed as MailTransportError;
+    expect(error.message).toBe('The mail could not be sent (TypeError)');
+    expect(error.cause).toMatchObject({
+      name: 'MailTransportError',
+      message: 'The connection to the mail server failed (Error ECONNREFUSED)',
+      code: 'ECONNREFUSED',
+    });
+    expect(Object.keys(error).sort()).toEqual(['name']);
+    const line = logged(failed);
+    expect(line).toContain('econnrefused');
+    for (const part of [...NEVER_LOGGED, '198.51.100.7']) {
+      expect(line).not.toContain(part);
+    }
+  });
+
+  it('names a send that takes too long by its kind', async () => {
+    const microsoft = fakeMicrosoft({ token: [token('a-token')] });
+    const fetch: typeof globalThis.fetch = (input, init) =>
+      (input instanceof Request ? input.url : input.toString()).endsWith('/sendMail')
+        ? Promise.reject(new DOMException('The operation timed out', 'TimeoutError'))
+        : microsoft.fetch(input, init);
+
+    await expect(createGraphMailer(config, { fetch, now }).send(message)).rejects.toMatchObject({
+      name: 'MailTransportError',
+      message: 'The mail server did not answer in time (TimeoutError)',
+    });
   });
 
   it('refuses a token answer without its value or expiry', async () => {

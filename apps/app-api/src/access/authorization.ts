@@ -1,7 +1,10 @@
 // The authorization of every route (ADR-0016; docs/end-user-authentication-plan.md, sections 2.2
 // and 2.5): a route declares what it needs in its schema, `'x-access'`, which the OpenAPI document
-// shows, and one preHandler enforces it after the authentication. It fails closed: a route without
-// a declaration answers 500 UndeclaredRoute, and the app refuses to register one (app.ts). The
+// shows, and `preValidation` enforces it after the authentication. It fails closed: a route without
+// a declaration answers 500 UndeclaredRoute, and the app refuses to register one (app.ts). A
+// request for which no route exists has nothing to enforce: it answers 404 in the error shape, to
+// an anonymous caller as to a signed-in one, which the app's hook gives at the headers (#295,
+// #298). The
 // levels administer grants and users; a model's content is reached through a grant only, which
 // a grant administrator may give themselves (decision 5.11). A template's model under the model
 // routes follows the template rule: read for every signed-in user, write and delete for the
@@ -14,12 +17,12 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Level, Role } from '@webarchi/core';
 import { isModelId, isTemplate, modelIri } from '@webarchi/model-rdf';
 
-import { errorBody } from '../errors.ts';
+import { errorBody, sendFailure } from '../errors.ts';
 import type { HealthyDataClient } from '../healthydata/client.ts';
 import type { Session } from './authentication.ts';
 import { hasRole } from './grant-triples.ts';
 import type { GrantStore } from './grants.ts';
-import { accessOf, type ModelAccess } from './requirement.ts';
+import { accessOf, COPY_SOURCE_ROLE, type ModelAccess } from './requirement.ts';
 
 export { accessOf, isPublic, type AccessRequirement, type ModelAccess } from './requirement.ts';
 
@@ -47,10 +50,21 @@ export interface AuthorizationOptions {
 }
 
 export interface Authorization {
-  /** The preHandler, after the authentication. */
+  /** Fastify's `preValidation` hook, after the authentication's `onRequest` hook (app.ts). */
   authorize(request: FastifyRequest, reply: FastifyReply): Promise<void>;
   /** The caller's standing on a model, for the lists and details that carry `access`. */
   accessTo(session: Session, modelIri: string): Promise<ModelAccess>;
+  /**
+   * Whether the user may still read a model, by the rule of `{ model: 'reader' }`: a grant, or a
+   * template's model; for a response that outlives the request (an event stream, ADR-0019).
+   */
+  mayRead(session: Session, modelIri: string): Promise<boolean>;
+  /**
+   * Whether the user may copy from a model, by the rule of the snapshot route
+   * (`COPY_SOURCE_ROLE`): a grant of that role, never a level; for a paste, whose snapshot names
+   * the model it was copied from in the request's body (#289).
+   */
+  mayCopyFrom(session: Session, modelIri: string): Promise<boolean>;
 }
 
 function paramOf(request: FastifyRequest, name: string): string | undefined {
@@ -70,6 +84,16 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
     return isTemplate(await options.client.triplesOfSubject(iri));
   }
 
+  /**
+   * The rule of `{ model: 'reader' }`, for a request and for a stream that outlives it: a grant,
+   * or a template's model, which every signed-in user reads (decision 5.16).
+   */
+  async function readable(access: ModelAccess, iri: string): Promise<boolean> {
+    return (
+      hasRole(access.role, 'reader') || (access.role === undefined && (await isTemplateModel(iri)))
+    );
+  }
+
   async function accessTo(session: Session, iri: string): Promise<ModelAccess> {
     const role = await options.grants.roleOf(session.user.iri, iri);
     return { role, manage: role === 'owner' || isGrantAdministrator(session.user.level) };
@@ -87,17 +111,24 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
   return {
     async authorize(request, reply) {
       request.modelAccess = undefined;
+      // No route exists for the request: nothing is behind it to enforce, and it answers 404
+      // (#295). The app's hook answers it before this runs (app.ts); this guard keeps the answer
+      // 404 if the authorization is ever called for one. It is no route without a declaration,
+      // which fails closed.
+      if (request.is404) {
+        return;
+      }
       const requirement = accessOf(request);
       if (requirement === undefined) {
-        request.log.error(
-          { route: request.routeOptions.url, method: request.method },
-          'the route declares no access requirement',
-        );
-        await reply
-          .code(500)
-          .send(
-            errorBody(request, 500, 'The route declares no access requirement', 'UndeclaredRoute'),
-          );
+        // Through the one function that answers from 500 up, with its line in the log (#308).
+        await sendFailure(request, reply, {
+          statusCode: 500,
+          code: 'UndeclaredRoute',
+          message: 'The route declares no access requirement',
+          error: new Error(
+            `The route ${request.method} ${request.routeOptions.url ?? ''} declares no access requirement`,
+          ),
+        });
         return;
       }
       if ('public' in requirement) {
@@ -152,14 +183,10 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
           }
           return;
         }
-        if (hasRole(access.role, requirement.model)) {
-          return;
-        }
-        // A template's model is read by every signed-in user (decision 5.16).
         if (
-          access.role === undefined &&
-          requirement.model === 'reader' &&
-          (await isTemplateModel(iri))
+          requirement.model === 'reader'
+            ? await readable(access, iri)
+            : hasRole(access.role, requirement.model)
         ) {
           return;
         }
@@ -212,5 +239,13 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
       }
     },
     accessTo,
+
+    async mayRead(session, iri) {
+      return readable(await accessTo(session, iri), iri);
+    },
+
+    async mayCopyFrom(session, iri) {
+      return hasRole((await accessTo(session, iri)).role, COPY_SOURCE_ROLE);
+    },
   };
 }

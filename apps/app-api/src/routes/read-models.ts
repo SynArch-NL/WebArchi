@@ -7,8 +7,9 @@ import { safeFileName } from '@webarchi/core';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { accessResponse } from '../access/authorization.ts';
+import { COPY_SOURCE_ROLE } from '../access/requirement.ts';
 import type { AppInstance } from '../app-instance.ts';
-import { ErrorResponse, errorBody } from '../errors.ts';
+import { ErrorResponse, sendDomainError } from '../errors.ts';
 import { imageContentType } from '../models/image-types.ts';
 import { CopySnapshot, SnapshotRequest } from '../models/operations-contract.ts';
 import {
@@ -21,6 +22,7 @@ import {
   FolderResponse,
   ImageQuery,
   ImageNotModified,
+  ReadNotModified,
   ImageResponse,
   FolderLabelPreviewQuery,
   ImagesResponse,
@@ -49,28 +51,41 @@ import {
 import {
   ModelReadError,
   type ModelReadErrorCode,
+  ReadUnchanged,
   type ModelReader,
   type SearchCriteria,
 } from '../models/reader.ts';
 import { viewSvg } from '../models/view-image.ts';
+import { asItIs } from './as-it-is.ts';
 import { attachment } from './attachment.ts';
+import { namesAny, namesToken, readToken } from './read-token.ts';
 
 export interface ReadModelRouteDependencies {
   readonly reader: ModelReader;
+  /**
+   * The app-api that answers, for the token of a conditional read: its revision and its start
+   * (performance plan F9, #77).
+   */
+  readonly release: string;
 }
 
+/** The answer of a conditional read whose token the request named (performance plan F9). */
+const NOT_MODIFIED = { 304: ReadNotModified } as const;
+
 /** The HTTP status per reason of a read. */
-export const READ_ERROR_STATUS: Readonly<Record<ModelReadErrorCode, 400 | 404 | 500 | 503>> = {
-  ModelNotFound: 404,
-  FolderNotFound: 404,
-  ConceptNotFound: 404,
-  ViewNotFound: 404,
-  ImageNotFound: 404,
-  ObjectNotFound: 404,
-  InvalidSearch: 400,
-  StoredModelInvalid: 500,
-  StorageUnavailable: 503,
-};
+export const READ_ERROR_STATUS: Readonly<Record<ModelReadErrorCode, 400 | 404 | 422 | 500 | 503>> =
+  {
+    ModelNotFound: 404,
+    FolderNotFound: 404,
+    ConceptNotFound: 404,
+    ViewNotFound: 404,
+    ImageNotFound: 404,
+    ObjectNotFound: 404,
+    InvalidSearch: 400,
+    ViewTooLarge: 422,
+    StoredModelInvalid: 500,
+    StorageUnavailable: 503,
+  };
 
 const ERRORS = { 404: ErrorResponse, 500: ErrorResponse, 503: ErrorResponse } as const;
 const SEARCH_FIELDS = new Set(['name', 'documentation', 'properties']);
@@ -107,11 +122,66 @@ export function searchCriteria(query: SearchQuery): SearchCriteria {
     regex: query.regex === 'true',
     allFolders: query.allFolders === 'true',
     ...(query.limit === undefined ? {} : { limit: query.limit }),
+    ...(query.offset === undefined ? {} : { offset: query.offset }),
   };
 }
 
 export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDependencies): void {
   const { reader } = deps;
+
+  /**
+   * Answers a read conditionally (performance plan F9, #77). Its ETag follows from the app-api's
+   * release, the model's own triples that the read begins from, and the caller's access
+   * (`read-token.ts`). When the request names it in `If-None-Match`, the read ends after that one
+   * call and the answer is `304`; otherwise the read goes on, and costs no call more.
+   */
+  async function answerConditionally<T>(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    read: () => Promise<T>,
+  ): Promise<T | undefined> {
+    const { modelId } = request.params as { readonly modelId: string };
+    const tokenOf = (fingerprint: string) =>
+      readToken({
+        release: deps.release,
+        url: request.url,
+        fingerprint,
+        access: accessResponse(request.modelAccess),
+      });
+    let token: string | undefined;
+    const question = {
+      unchanged: (fingerprint: string) => {
+        token = tokenOf(fingerprint);
+        return namesToken(request.headers['if-none-match'], token);
+      },
+      settled: (fingerprint: string | undefined) => {
+        token = fingerprint === undefined ? undefined : tokenOf(fingerprint);
+      },
+    };
+    const kept = (to: FastifyReply) =>
+      token === undefined
+        ? to
+        : to.header('etag', token).header('cache-control', 'private, no-cache');
+    try {
+      const value = await answer(request, reply, () => reader.conditional(modelId, question, read));
+      if (value === undefined) {
+        return value;
+      }
+      // `*` names any answer, which the read has now found (RFC 9110, 13.2.2).
+      if (namesAny(request.headers['if-none-match'])) {
+        await kept(reply).code(304).send(undefined);
+        return undefined;
+      }
+      kept(reply);
+      return value;
+    } catch (error: unknown) {
+      if (!(error instanceof ReadUnchanged)) {
+        throw error;
+      }
+      await kept(reply).code(304).send(undefined);
+      return undefined;
+    }
+  }
 
   /** Answers a read, or sends its failure in the error shape of the app-api. */
   async function answer<T>(
@@ -125,11 +195,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       if (!(error instanceof ModelReadError)) {
         throw error;
       }
-      const statusCode = READ_ERROR_STATUS[error.code];
-      if (statusCode === 500) {
-        request.log.error({ err: error }, 'stored model not readable');
-      }
-      await reply.code(statusCode).send(errorBody(request, statusCode, error.message, error.code));
+      await sendDomainError(request, reply, error, READ_ERROR_STATUS);
       return undefined;
     }
   }
@@ -145,11 +211,11 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
           'The import answers this route as the location of a new model.',
         tags: ['models'],
         params: ModelParams,
-        response: { 200: ModelDetails, ...ERRORS },
+        response: { 200: ModelDetails, ...NOT_MODIFIED, ...ERRORS },
       },
     },
     (request, reply) =>
-      answer(request, reply, async () => ({
+      answerConditionally(request, reply, async () => ({
         ...(await reader.model(request.params.modelId)),
         access: accessResponse(request.modelAccess),
       })),
@@ -166,10 +232,11 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
           '/api/models/{modelId}/tree/{folderId}.',
         tags: ['model tree'],
         params: ModelParams,
-        response: { 200: TreeResponse, ...ERRORS },
+        response: { 200: TreeResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
-    (request, reply) => answer(request, reply, () => reader.tree(request.params.modelId)),
+    (request, reply) =>
+      answerConditionally(request, reply, () => reader.tree(request.params.modelId)),
   );
 
   app.get(
@@ -183,11 +250,13 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
           'label; a relationship as "label (source - target)".',
         tags: ['model tree'],
         params: FolderParams,
-        response: { 200: FolderResponse, ...ERRORS },
+        response: { 200: FolderResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
     (request, reply) =>
-      answer(request, reply, () => reader.folder(request.params.modelId, request.params.folderId)),
+      answerConditionally(request, reply, () =>
+        reader.folder(request.params.modelId, request.params.folderId),
+      ),
   );
 
   app.get(
@@ -200,11 +269,11 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
           'The properties, specializations, and, for a relationship, its ends and attributes.',
         tags: ['concepts'],
         params: ConceptParams,
-        response: { 200: ConceptDetails, ...ERRORS },
+        response: { 200: ConceptDetails, ...NOT_MODIFIED, ...ERRORS },
       },
     },
     (request, reply) =>
-      answer(request, reply, () =>
+      answerConditionally(request, reply, () =>
         reader.concept(request.params.modelId, request.params.conceptId),
       ),
   );
@@ -218,11 +287,11 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         description: 'The relationships with the concept as source or target, by text.',
         tags: ['concepts'],
         params: ConceptParams,
-        response: { 200: RelationsResponse, ...ERRORS },
+        response: { 200: RelationsResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
     (request, reply) =>
-      answer(request, reply, () =>
+      answerConditionally(request, reply, () =>
         reader.relations(request.params.modelId, request.params.conceptId),
       ),
   );
@@ -236,11 +305,11 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         description: 'The views with a component that refers to the concept, by label.',
         tags: ['concepts'],
         params: ConceptParams,
-        response: { 200: ConceptViewsResponse, ...ERRORS },
+        response: { 200: ConceptViewsResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
     (request, reply) =>
-      answer(request, reply, () =>
+      answerConditionally(request, reply, () =>
         reader.conceptViews(request.params.modelId, request.params.conceptId),
       ),
   );
@@ -257,11 +326,13 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
           'operations (ADR-0014).',
         tags: ['views'],
         params: ViewParams,
-        response: { 200: ViewContent, ...ERRORS },
+        response: { 200: ViewContent, ...NOT_MODIFIED, ...ERRORS },
       },
     },
     (request, reply) =>
-      answer(request, reply, () => reader.view(request.params.modelId, request.params.viewId)),
+      answerConditionally(request, reply, () =>
+        reader.view(request.params.modelId, request.params.viewId),
+      ),
   );
 
   app.get(
@@ -276,7 +347,9 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
           "shows as data URLs at their natural size, and the model's ARM settings and " +
           'appearance defaults applied. The app-api has no canvas: its text is measured ' +
           'approximately, so a label may break into lines differently from the browser. For a ' +
-          'download, as a file named after the view. The only format is SVG.',
+          'download, as a file named after the view. The only format is SVG. A view of more than ' +
+          '10,000 objects and connections, or one that shows more than 1,000 images or more than ' +
+          '16 MiB of them, is not drawn: 422 ViewTooLarge.',
         tags: ['views'],
         params: ViewParams,
         querystring: ViewImageQuery,
@@ -284,6 +357,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         response: {
           200: { content: { 'image/svg+xml': { schema: ViewImageResponse } } },
           400: ErrorResponse,
+          422: ErrorResponse,
           ...ERRORS,
         },
       },
@@ -316,7 +390,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     '/api/models/:modelId/views/:viewId/snapshot',
     {
       schema: {
-        'x-access': { model: 'editor' },
+        'x-access': { model: COPY_SOURCE_ROLE },
         summary: 'The snapshot of a selection, for a copy',
         description:
           'What a copy of components of the view keeps (Archi: CopySnapshot): the selected ' +
@@ -350,18 +424,24 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         tags: ['views'],
         params: ViewParams,
         querystring: LabelPreviewQuery,
-        response: { 200: LabelPreviewResponse, 400: ErrorResponse, ...ERRORS },
+        response: { 200: LabelPreviewResponse, 400: ErrorResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
-    (request, reply) =>
-      answer(request, reply, () =>
+    async (request, reply) => {
+      const preview = await answerConditionally(request, reply, () =>
         reader.labelPreview(
           request.params.modelId,
           request.params.viewId,
           request.query.component,
           request.query.expression,
         ),
-      ),
+      );
+      // It renders the query's expression beside the model's text (BREACH, #252).
+      if (preview !== undefined) {
+        asItIs(reply);
+      }
+      return preview;
+    },
   );
 
   app.get(
@@ -377,17 +457,23 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         tags: ['model tree'],
         params: FolderParams,
         querystring: FolderLabelPreviewQuery,
-        response: { 200: LabelPreviewResponse, 400: ErrorResponse, ...ERRORS },
+        response: { 200: LabelPreviewResponse, 400: ErrorResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
-    (request, reply) =>
-      answer(request, reply, () =>
+    async (request, reply) => {
+      const preview = await answerConditionally(request, reply, () =>
         reader.folderLabelPreview(
           request.params.modelId,
           request.params.folderId,
           request.query.expression,
         ),
-      ),
+      );
+      // It renders the query's expression beside the model's text (BREACH, #252).
+      if (preview !== undefined) {
+        asItIs(reply);
+      }
+      return preview;
+    },
   );
 
   app.get(
@@ -401,10 +487,11 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
           "as Archi's image gallery shows them (ImageManagerDialog). The bytes are the image route's.",
         tags: ['views'],
         params: ModelParams,
-        response: { 200: ImagesResponse, ...ERRORS },
+        response: { 200: ImagesResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
-    (request, reply) => answer(request, reply, () => reader.images(request.params.modelId)),
+    (request, reply) =>
+      answerConditionally(request, reply, () => reader.images(request.params.modelId)),
   );
 
   app.get(
@@ -419,10 +506,11 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
           '(ProfilesManagerDialog).',
         tags: ['models'],
         params: ModelParams,
-        response: { 200: ProfilesResponse, ...ERRORS },
+        response: { 200: ProfilesResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
-    (request, reply) => answer(request, reply, () => reader.profiles(request.params.modelId)),
+    (request, reply) =>
+      answerConditionally(request, reply, () => reader.profiles(request.params.modelId)),
   );
 
   app.get(
@@ -453,7 +541,7 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       }
       const etag = `"${createHash('sha256').update(image.bytes).digest('base64url')}"`;
       reply.header('etag', etag).header('cache-control', 'private, no-cache');
-      if (request.headers['if-none-match'] === etag) {
+      if (namesToken(request.headers['if-none-match'], etag)) {
         return reply.code(304).send(undefined);
       }
       return (
@@ -485,11 +573,11 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         tags: ['model tree'],
         params: ModelParams,
         querystring: SearchQuery,
-        response: { 200: SearchResponse, 400: ErrorResponse, ...ERRORS },
+        response: { 200: SearchResponse, 400: ErrorResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
     (request, reply) =>
-      answer(request, reply, () =>
+      answerConditionally(request, reply, () =>
         reader.search(request.params.modelId, searchCriteria(request.query)),
       ),
   );
@@ -510,12 +598,12 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         tags: ['model tree'],
         params: ModelParams,
         querystring: FindQuery,
-        response: { 200: FindResponse, 400: ErrorResponse, ...ERRORS },
+        response: { 200: FindResponse, 400: ErrorResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
     (request, reply) => {
       const { query } = request;
-      return answer(request, reply, () =>
+      return answerConditionally(request, reply, () =>
         reader.find(request.params.modelId, {
           text: query.text,
           matchCase: query.matchCase === 'true',
@@ -541,11 +629,11 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
           'the model tree.',
         tags: ['model tree'],
         params: ObjectParams,
-        response: { 200: TreePathResponse, ...ERRORS },
+        response: { 200: TreePathResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
     (request, reply) =>
-      answer(request, reply, () =>
+      answerConditionally(request, reply, () =>
         reader.treePath(request.params.modelId, request.params.objectId),
       ),
   );
@@ -561,10 +649,11 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
           'filters on.',
         tags: ['model tree'],
         params: ModelParams,
-        response: { 200: PropertyKeysResponse, ...ERRORS },
+        response: { 200: PropertyKeysResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
-    (request, reply) => answer(request, reply, () => reader.propertyKeys(request.params.modelId)),
+    (request, reply) =>
+      answerConditionally(request, reply, () => reader.propertyKeys(request.params.modelId)),
   );
 
   app.get(
@@ -578,11 +667,11 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
           "Archi's Properties Manager (UserPropertiesManagerDialog).",
         tags: ['properties'],
         params: ModelParams,
-        response: { 200: PropertyKeyUsageResponse, ...ERRORS },
+        response: { 200: PropertyKeyUsageResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
     (request, reply) =>
-      answer(request, reply, () => reader.propertyKeyUsage(request.params.modelId)),
+      answerConditionally(request, reply, () => reader.propertyKeyUsage(request.params.modelId)),
   );
 
   app.get(
@@ -597,11 +686,11 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         tags: ['properties'],
         params: ModelParams,
         querystring: PropertyValuesQuery,
-        response: { 200: PropertyValuesResponse, ...ERRORS },
+        response: { 200: PropertyValuesResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
     (request, reply) =>
-      answer(request, reply, () =>
+      answerConditionally(request, reply, () =>
         reader.propertyValues(request.params.modelId, request.query.key),
       ),
   );
@@ -621,10 +710,12 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         tags: ['operations'],
         params: ModelParams,
         querystring: VersionsQuery,
-        response: { 200: VersionsResponse, ...ERRORS },
+        response: { 200: VersionsResponse, ...NOT_MODIFIED, ...ERRORS },
       },
     },
     (request, reply) =>
-      answer(request, reply, () => reader.versions(request.params.modelId, request.query.ids)),
+      answerConditionally(request, reply, () =>
+        reader.versions(request.params.modelId, request.query.ids),
+      ),
   );
 }

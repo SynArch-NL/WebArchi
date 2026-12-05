@@ -2,7 +2,7 @@
 
 ## Scope
 
-`.github/CODEOWNERS` makes the repository owner (SynArch-NL) the code owner of every file. Together with the repository ruleset `main-via-pr`, which requires one code-owner approval given after the last push, nothing reaches `main` without Jip's approval (decision B10 in `devbox-ops`, `migratie/PLAN.md`). Agents merge only on Jip's explicit request, after his approval.
+`.github/CODEOWNERS` makes the repository owner (SynArch-NL) the code owner of every file. Together with the repository ruleset `main-via-pr`, which requires one code-owner approval given after the last push, nothing reaches `main` without the owner's approval (decision B10 in `devbox-ops`, `migratie/PLAN.md`). Agents merge only on the owner's explicit request, after their approval.
 
 ## Changes
 
@@ -15,4 +15,6 @@
 
 ## Remarks
 
-- Until the agents work under their own GitHub Apps, their pull requests are opened under Jip's account, which cannot approve its own pull request; Jip then merges with the ruleset bypass.
+- Until the agents work under their own GitHub Apps, their pull requests are opened under the owner's account, which cannot approve its own pull request; the owner then merges with the ruleset bypass.
+
+A person's name in this summary was replaced on 2026-12-04 (#291).

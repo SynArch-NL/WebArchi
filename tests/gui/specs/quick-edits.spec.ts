@@ -193,7 +193,7 @@ declare global {
 async function watch(page: Page, viewId: string, ids: readonly string[]): Promise<void> {
   await page.evaluate(
     ({ view, watched }) => {
-      const svg = document.querySelector(`[data-view="${view}"] > svg`);
+      const svg = document.querySelector(`[data-view="${view}"] > div > svg`);
       if (svg === null) {
         throw new Error(`no view ${view}`);
       }

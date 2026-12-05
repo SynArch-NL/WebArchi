@@ -1,7 +1,7 @@
+import { memoryCertificate } from '@webarchi/healthydata-client/testing';
 import { describe, expect, it } from 'vitest';
 
 import { HealthyDataClient, HealthyDataError, parseCliArguments } from '../src/index.ts';
-import { fakeCertificate } from './fake-healthydata.ts';
 
 const IRI = {
   rawValue: 'https://synarch.nl/ns/archimate#x',
@@ -46,7 +46,7 @@ describe('HealthyDataClient of the installation', () => {
   it('reports the violations of a replacement that the shapes refuse', async () => {
     const violation = { message: 'Less than 1 values', focusNode: 'https://example.org/s' };
     const client = new HealthyDataClient('http://healthydata.test', {
-      clientCertificate: fakeCertificate('webarchi-installer'),
+      clientCertificate: memoryCertificate('webarchi-installer'),
       fetch: () =>
         Promise.resolve(
           new Response(
@@ -71,7 +71,7 @@ describe('HealthyDataClient of the installation', () => {
   it('presents its client certificate with every call, sends no Authorization header, and reports a 401', async () => {
     const seen: (string | null)[] = [];
     const client = new HealthyDataClient('http://healthydata.test', {
-      clientCertificate: fakeCertificate('webarchi-installer'),
+      clientCertificate: memoryCertificate('webarchi-installer'),
       fetch: (input) => {
         seen.push(input instanceof Request ? input.headers.get('authorization') : 'no request');
         return Promise.resolve(

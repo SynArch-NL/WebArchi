@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="230" height="320" viewBox="-10 -10 230 320">
+  <g data-drawing="legend-relationships" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="209" height="299" fill="#ffffff" stroke="#b2b2b2" stroke-width="1"/>
+    <svg x="0" y="0" width="210" height="300" overflow="hidden">
+      <g transform="translate(13.5 8.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+        <ellipse cx="3" cy="3" rx="3" ry="3" fill="#ffffb5" stroke="none"/>
+        <ellipse cx="3" cy="3" rx="3" ry="3"/>
+        <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+      </g>
+      <g transform="translate(10.5 36.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+        <polygon points="0,0 8,0 8,-3 14,2 8,7 8,4 0,4" fill="#ffffb5" stroke="none"/>
+        <polygon points="0,0 8,0 8,-3 14,2 8,7 8,4 0,4"/>
+      </g>
+      <g transform="translate(9.5 53.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+        <path d="M 0 13 L 13 0" fill="none" stroke-dasharray="1.5"/>
+        <path d="M 8 0 L 13 0 L 13 5" fill="none"/>
+      </g>
+      <g transform="translate(9.5 75.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+        <rect x="0" y="9" width="4" height="4" fill="none"/>
+        <path d="M 4 9 L 13 0" fill="none"/>
+      </g>
+      <g transform="translate(9.5 97.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+        <path d="M 0 13 L 13 0" fill="none"/>
+        <path d="M 8 0 L 13 0 L 13 5 Z" fill="currentColor"/>
+        <circle cx="1.5" cy="11.5" r="2.5" fill="currentColor" stroke="none"/>
+      </g>
+      <g transform="translate(9.5 119.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+        <path d="M 0 13 L 13 0" fill="none"/>
+      </g>
+      <g transform="translate(9.5 141.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+        <rect x="0" y="9" width="4" height="4" fill="currentColor"/>
+        <path d="M 4 9 L 13 0" fill="none"/>
+      </g>
+      <g transform="translate(9.5 163.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+        <path d="M 0 13 L 13 0" fill="none" stroke-dasharray="3 1.5"/>
+        <path d="M 8 0 L 13 0 L 13 5 Z" fill="currentColor"/>
+      </g>
+      <g transform="translate(9.5 185.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+        <path d="M 0 13 L 13 0" fill="none" stroke-dasharray="3 1.5"/>
+        <path d="M 8 0 L 13 0 L 13 5 M 9 8 L 13 8 M 11 6 L 11 10" fill="none"/>
+      </g>
+      <g transform="translate(9.5 207.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+        <path d="M 0 13 L 10 3" fill="none" stroke-dasharray="1.5"/>
+        <path d="M 7 0 L 13 0 L 13 6 Z" fill="none"/>
+      </g>
+      <g transform="translate(9.5 229.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+        <path d="M 0 13 L 13 0 M 8 0 L 13 0 L 13 5" fill="none"/>
+      </g>
+      <g transform="translate(9.5 251.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+        <path d="M 0 13 L 10 3" fill="none"/>
+        <path d="M 7 0 L 13 0 L 13 6 Z" fill="none"/>
+      </g>
+      <g transform="translate(9.5 273.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+        <path d="M 0 13 L 13 0" fill="none"/>
+        <path d="M 8 0 L 13 0 L 13 5 Z" fill="currentColor"/>
+      </g>
+      <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+        <text x="31" y="20">Business Actor</text>
+        <text x="31" y="42">Business Process</text>
+        <text x="31" y="64">Access relation</text>
+        <text x="31" y="86">Aggregation relation</text>
+        <text x="31" y="108">Assignment relation</text>
+        <text x="31" y="130">Association relation</text>
+        <text x="31" y="152">Composition relation</text>
+        <text x="31" y="174">Flow relation</text>
+        <text x="31" y="196">Influence relation</text>
+        <text x="31" y="218">Realization relation</text>
+        <text x="31" y="240">Serving relation</text>
+        <text x="31" y="262">Specialization relation</text>
+        <text x="31" y="284">Triggering relation</text>
+      </g>
+    </svg>
+  </g>
+</svg>

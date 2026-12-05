@@ -18,9 +18,9 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import { OperationFailure } from '../editing/operations.ts';
-import { ModelErrorDialog } from '../library/ImportReport.tsx';
+import { ModelErrorDialog } from './ImportReport.tsx';
 import styles from './ExchangeDialogs.module.css';
 import { base64OfFile, modelImportOptions, setModelImportOptions } from './importModel.ts';
 import { StatusLogDialog } from './StatusLogDialog.tsx';
@@ -40,7 +40,7 @@ export function ImportModelDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const editing = useEditing();
+  const editing = useEditingActions();
   const [options, setOptions] = useState(modelImportOptions);
   const [file, setFile] = useState<File | undefined>(undefined);
   const [phase, setPhase] = useState<Phase>({ kind: 'choose' });

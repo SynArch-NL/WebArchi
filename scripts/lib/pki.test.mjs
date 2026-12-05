@@ -4,9 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+
+import { STACKS } from './healthydata.mjs';
+import { UNUSED_SECRET_PLACEHOLDER } from './secret-file.mjs';
 
 import {
+  CA_ROOT_IN_VOLUME,
+  CA_ROOT_PATH,
+  CA_VOLUME_READER_IMAGE,
   SMOKE_CA_PROVISIONER_PASSWORD,
+  caDataVolume,
   caPasswordFile,
   caProvisionerPassword,
   clientCertificateFiles,
@@ -15,12 +23,19 @@ import {
   exportRoot,
   fingerprintPinFile,
   forgetCa,
+  keptPinProblem,
+  lostPinProblem,
   normalizeFingerprint,
   pinFingerprint,
   pkiDir,
   readPinnedFingerprint,
+  readRootFromVolume,
   rootFingerprint,
 } from './pki.mjs';
+
+/** No stack of these tests has a volume, so that none of them asks Docker. */
+const absent = () => 'absent';
+const present = () => 'present';
 
 // A test root and a leaf it issued, made once with openssl (EC P-256, valid until 2126); only the
 // certificates are kept. ROOT_FINGERPRINT is `openssl x509 -in root.crt -outform der | sha256sum`.
@@ -113,7 +128,30 @@ describe('compareFingerprints', () => {
     expect(result).toMatchObject({ ok: false, pin: false });
     expect(result.message).toContain(ROOT_FINGERPRINT);
     expect(result.message).toContain(OTHER_FINGERPRINT);
-    expect(result.message).toContain('remove .cache/preview-ca-fingerprint');
+    expect(result.message).toContain('write that fingerprint into .cache/preview-ca-fingerprint');
+  });
+
+  it('refuses to pin anew over a CA whose volume was there before the start (#321)', () => {
+    const result = compareFingerprints({
+      stack: 'production',
+      pinned: null,
+      actual: ROOT_FINGERPRINT,
+      established: true,
+    });
+    expect(result).toMatchObject({ ok: false, pin: false });
+    expect(result.message).toContain('.cache/production-ca-fingerprint is missing');
+    expect(result.message).toContain(ROOT_FINGERPRINT);
+    expect(result.message).toContain('Restore the file from a copy');
+    expect(result.message).not.toMatch(/reset|destroy/);
+    // A first start, whose CA's volume this start made, pins.
+    expect(
+      compareFingerprints({
+        stack: 'production',
+        pinned: null,
+        actual: ROOT_FINGERPRINT,
+        established: false,
+      }),
+    ).toMatchObject({ ok: true, pin: true });
   });
 });
 
@@ -133,16 +171,18 @@ describe('the pinned fingerprint', () => {
 
 describe('caProvisionerPassword', () => {
   it('is the fixed value for the smoke stack and writes nothing', () => {
-    expect(caProvisionerPassword({ cacheDir, stackName: 'test' })).toBe(
+    expect(caProvisionerPassword({ volumePresence: absent, cacheDir, stackName: 'test' })).toBe(
       SMOKE_CA_PROVISIONER_PASSWORD,
     );
     expect(existsSync(caPasswordFile(cacheDir))).toBe(false);
   });
 
   it('is generated once for the preview and then kept', () => {
-    const first = caProvisionerPassword({ cacheDir, stackName: 'preview' });
+    const first = caProvisionerPassword({ volumePresence: absent, cacheDir, stackName: 'preview' });
     expect(first).toMatch(/^[0-9a-f]{64}$/);
-    expect(caProvisionerPassword({ cacheDir, stackName: 'preview' })).toBe(first);
+    expect(caProvisionerPassword({ volumePresence: absent, cacheDir, stackName: 'preview' })).toBe(
+      first,
+    );
     if (process.platform !== 'win32') {
       expect(statSync(caPasswordFile(cacheDir)).mode & 0o777).toBe(0o600);
     }
@@ -150,7 +190,320 @@ describe('caProvisionerPassword', () => {
 
   it('refuses an empty password file, which Compose would turn into no secret', () => {
     writeFileSync(caPasswordFile(cacheDir), '\n');
-    expect(() => caProvisionerPassword({ cacheDir, stackName: 'preview' })).toThrow('is empty');
+    expect(() =>
+      caProvisionerPassword({ volumePresence: absent, cacheDir, stackName: 'preview' }),
+    ).toThrow('is empty');
+  });
+});
+
+describe("a provisioner password lost while the CA's volume is there (#321)", () => {
+  it.each(['preview', 'production', 'demo'])(
+    'is never generated anew for %s, by an action that starts the stack or by another',
+    (stackName) => {
+      const asked = [];
+      const volumePresence = (volume) => {
+        asked.push(volume);
+        return 'present';
+      };
+      for (const generate of [true, false]) {
+        expect(() =>
+          caProvisionerPassword({ cacheDir, stackName, generate, volumePresence }),
+        ).toThrow(
+          new RegExp(
+            `${stackName}-ca-password is missing, while .* webarchi-${stackName}_ca_data.*` +
+              'Restore it from a copy \\(mode 0600\\), or take it again from the CA.s volume',
+          ),
+        );
+      }
+      // The CA's own volume decides, and nothing was written.
+      expect(asked).toEqual(Array(2).fill(caDataVolume(stackName)));
+      expect(existsSync(caPasswordFile(cacheDir, stackName))).toBe(false);
+    },
+  );
+
+  it('is generated at a first start, without a volume, and by no action that starts nothing', () => {
+    expect(
+      caProvisionerPassword({
+        cacheDir,
+        stackName: 'preview',
+        generate: false,
+        volumePresence: absent,
+      }),
+    ).toBe(UNUSED_SECRET_PLACEHOLDER);
+    expect(existsSync(caPasswordFile(cacheDir))).toBe(false);
+    const first = caProvisionerPassword({ cacheDir, stackName: 'preview', volumePresence: absent });
+    // The file is there: the volume is not asked for any more.
+    const unasked = () => {
+      throw new Error('asked');
+    };
+    expect(caProvisionerPassword({ cacheDir, stackName: 'preview', volumePresence: unasked })).toBe(
+      first,
+    );
+  });
+
+  it('stops when Docker cannot say whether the volume is there', () => {
+    const failing = () => {
+      throw new Error('docker volume inspect failed');
+    };
+    expect(() =>
+      caProvisionerPassword({ cacheDir, stackName: 'preview', volumePresence: failing }),
+    ).toThrow('docker volume inspect failed');
+    expect(existsSync(caPasswordFile(cacheDir))).toBe(false);
+  });
+
+  it('names no reset or removal of data as the way out', () => {
+    let message = '';
+    try {
+      caProvisionerPassword({ cacheDir, stackName: 'production', volumePresence: present });
+    } catch (error) {
+      message = error.message;
+    }
+    expect(message).toContain('infra/docker/README.md');
+    expect(message).not.toMatch(/reset|destroy|volume rm|--new-secret/);
+  });
+
+  it("names each stack's CA volume as its compose file does", () => {
+    for (const [stackName, file] of Object.entries({
+      preview: 'docker-compose.preview.yml',
+      production: 'docker-compose.production.yml',
+      demo: 'docker-compose.demo.yml',
+    })) {
+      const compose = parse(
+        readFileSync(new URL(`../../infra/docker/${file}`, import.meta.url), 'utf8'),
+      );
+      expect(compose.volumes).toHaveProperty('ca_data', null);
+      expect(compose.services.ca.volumes).toContain('ca_data:/home/step');
+      expect(caDataVolume(stackName)).toBe(`${STACKS[stackName].project}_ca_data`);
+    }
+  });
+});
+
+describe("a pin lost while the CA's volume is there, for an action that removes before it starts (#321)", () => {
+  let cacheDir;
+  beforeEach(() => {
+    cacheDir = mkdtempSync(join(tmpdir(), 'webarchi-pki-'));
+  });
+  afterEach(() => {
+    rmSync(cacheDir, { recursive: true, force: true });
+  });
+
+  it('is a problem that names the file, and no problem for a first start or a pin that is there', () => {
+    const asked = [];
+    const answer = (said) => (volume) => {
+      asked.push(volume);
+      return said;
+    };
+    // Lost: no pin, and the CA's volume is there.
+    expect(
+      lostPinProblem({ cacheDir, stackName: 'demo', volumePresence: answer('present') }),
+    ).toMatch(
+      /demo-ca-fingerprint is missing, while the stack has the Docker volume webarchi-demo_ca_data.*Restore the file from a copy.*The stack has not been changed\./,
+    );
+    // A first start: no pin, no volume.
+    expect(
+      lostPinProblem({ cacheDir, stackName: 'demo', volumePresence: answer('absent') }),
+    ).toBeNull();
+    expect(asked).toEqual(Array(2).fill(caDataVolume('demo')));
+    // Pinned: Docker is not asked.
+    pinFingerprint(cacheDir, ROOT_FINGERPRINT, 'demo');
+    expect(
+      lostPinProblem({
+        cacheDir,
+        stackName: 'demo',
+        volumePresence: () => {
+          throw new Error('asked');
+        },
+      }),
+    ).toBeNull();
+    // Nothing is written by the question.
+    expect(readPinnedFingerprint(cacheDir, 'demo')).toBe(ROOT_FINGERPRINT);
+  });
+
+  it('stops when Docker cannot say whether the volume is there', () => {
+    expect(() =>
+      lostPinProblem({
+        cacheDir,
+        stackName: 'production',
+        volumePresence: () => {
+          throw new Error('docker volume inspect failed');
+        },
+      }),
+    ).toThrow('docker volume inspect failed');
+  });
+});
+
+describe("a pin of another root than the kept CA's, before the demo's reset removes anything (#374)", () => {
+  const volume = caDataVolume('demo');
+  /**
+   * The questions to Docker, each answered by the given stand-in and noted.
+   * @param {{ runs?: boolean, served?: string | Error, there?: 'present' | 'absent',
+   *   inVolume?: string | Error }} [answers]
+   */
+  const docker = ({ runs = false, served = '', there = 'present', inVolume = '' } = {}) => {
+    /** @type {string[]} */
+    const asked = [];
+    return {
+      asked,
+      options: {
+        stackName: 'demo',
+        caRuns: () => {
+          asked.push('ps');
+          return runs;
+        },
+        readServed: () => {
+          asked.push('exec');
+          if (served instanceof Error) {
+            throw served;
+          }
+          return served;
+        },
+        volumePresence: (/** @type {string} */ name) => {
+          asked.push(`inspect ${name}`);
+          return there;
+        },
+        readVolume: (/** @type {string} */ stackName) => {
+          asked.push(`run ${stackName}`);
+          if (inVolume instanceof Error) {
+            throw inVolume;
+          }
+          return inVolume;
+        },
+      },
+    };
+  };
+
+  it('asks nothing without a pin: a lost one is lostPinProblem’s, a first start pins', () => {
+    const { asked, options } = docker();
+    expect(keptPinProblem({ ...options, pinned: null })).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it('compares the pin with the root of a running CA, and does not read its volume', () => {
+    const same = docker({ runs: true, served: ROOT_PEM });
+    expect(keptPinProblem({ ...same.options, pinned: ROOT_FINGERPRINT })).toBeNull();
+    expect(same.asked).toEqual(['ps', 'exec']);
+    const other = docker({ runs: true, served: ROOT_PEM });
+    expect(keptPinProblem({ ...other.options, pinned: OTHER_FINGERPRINT })).toBe(
+      `demo: the CA's root has the fingerprint ${ROOT_FINGERPRINT}, but ` +
+        `.cache/demo-ca-fingerprint pins ${OTHER_FINGERPRINT} (read from the running CA), so the ` +
+        'start after this reset would stop. Restore the file from a copy; or, only when the CA ' +
+        'was replaced deliberately, write that fingerprint into the file. The stack has not been ' +
+        'changed.',
+    );
+  });
+
+  it('reads the root from the volume of a CA that does not run, and compares the pin with it', () => {
+    const same = docker({ inVolume: ROOT_PEM });
+    expect(keptPinProblem({ ...same.options, pinned: ROOT_FINGERPRINT })).toBeNull();
+    expect(same.asked).toEqual(['ps', `inspect ${volume}`, 'run demo']);
+    const other = docker({ inVolume: ROOT_PEM });
+    expect(keptPinProblem({ ...other.options, pinned: OTHER_FINGERPRINT })).toContain(
+      `the CA's root has the fingerprint ${ROOT_FINGERPRINT}, but .cache/demo-ca-fingerprint ` +
+        `pins ${OTHER_FINGERPRINT} (read from its volume ${volume}, as the CA does not run)`,
+    );
+  });
+
+  it('refuses a pin over a stack without the CA’s volume, without running a container that would create it', () => {
+    const { asked, options } = docker({ there: 'absent' });
+    const problem = keptPinProblem({ ...options, pinned: OTHER_FINGERPRINT });
+    expect(problem).toMatch(
+      new RegExp(
+        `^demo: \\.cache/demo-ca-fingerprint pins ${OTHER_FINGERPRINT}, but the stack has no ` +
+          `Docker volume ${volume} for its CA, .*The stack has not been changed\\.$`,
+      ),
+    );
+    expect(asked).toEqual(['ps', `inspect ${volume}`]);
+  });
+
+  it('refuses a root that cannot be read, from the running CA or from the volume, naming the pin', () => {
+    for (const { stand, source } of [
+      {
+        stand: docker({ inVolume: new Error('cat: no such file') }),
+        source: `its volume ${volume}`,
+      },
+      { stand: docker({ inVolume: LEAF_PEM }), source: `its volume ${volume}` },
+      { stand: docker({ runs: true, served: new Error('exec failed') }), source: 'the running CA' },
+    ]) {
+      const problem = keptPinProblem({ ...stand.options, pinned: OTHER_FINGERPRINT });
+      expect(problem).toContain(`demo: the CA's root could not be read (read from ${source}`);
+      expect(problem).toContain(`.cache/demo-ca-fingerprint, which pins ${OTHER_FINGERPRINT}`);
+      expect(problem).toMatch(/The stack has not been changed\.$/);
+    }
+  });
+
+  it('stops when Docker cannot say whether the volume is there', () => {
+    const { options } = docker();
+    expect(() =>
+      keptPinProblem({
+        ...options,
+        pinned: OTHER_FINGERPRINT,
+        volumePresence: () => {
+          throw new Error('docker volume inspect failed');
+        },
+      }),
+    ).toThrow('docker volume inspect failed');
+  });
+
+  it('reads the root by a container without network that mounts the volume read-only', () => {
+    /** @type {{ command: string, args: string[] }[]} */
+    const spawned = [];
+    /** @param {{ status: number | null, stdout: string, stderr: string, error?: Error }} answer */
+    const spawn = (answer) =>
+      /** @type {any} */ (
+        (/** @type {string} */ command, /** @type {string[]} */ args) => {
+          spawned.push({ command, args });
+          return answer;
+        }
+      );
+    expect(readRootFromVolume('demo', spawn({ status: 0, stdout: ROOT_PEM, stderr: '' }))).toBe(
+      ROOT_PEM,
+    );
+    expect(spawned[0]).toEqual({
+      command: 'docker',
+      args: [
+        'run',
+        '--rm',
+        '--network',
+        'none',
+        '--user',
+        'root',
+        '--volume',
+        `${volume}:/ca:ro`,
+        '--entrypoint',
+        'cat',
+        CA_VOLUME_READER_IMAGE,
+        `/ca/${CA_ROOT_IN_VOLUME}`,
+      ],
+    });
+    expect(() =>
+      readRootFromVolume('demo', spawn({ status: 1, stdout: '', stderr: 'cat: no such file\n' })),
+    ).toThrow(
+      `reading certs/root_ca.crt from the volume ${volume} failed (exit code 1): cat: no such file`,
+    );
+    expect(() =>
+      readRootFromVolume(
+        'demo',
+        spawn({ status: null, stdout: '', stderr: '', error: new Error('spawn docker ENOENT') }),
+      ),
+    ).toThrow('(spawn docker ENOENT)');
+  });
+
+  it("reads with the image and the path of each compose file's ca-fingerprint, which reads the same volume", () => {
+    for (const file of [
+      'docker-compose.preview.yml',
+      'docker-compose.production.yml',
+      'docker-compose.demo.yml',
+      'docker-compose.test.yml',
+    ]) {
+      const compose = parse(
+        readFileSync(new URL(`../../infra/docker/${file}`, import.meta.url), 'utf8'),
+      );
+      const reader = compose.services['ca-fingerprint'];
+      expect(reader.image, file).toBe(CA_VOLUME_READER_IMAGE);
+      expect(reader.volumes, file).toContain('ca_data:/ca:ro');
+      expect(reader.command.join(' '), file).toContain(`/ca/${CA_ROOT_IN_VOLUME}`);
+    }
+    expect(CA_ROOT_PATH).toBe(`/home/step/${CA_ROOT_IN_VOLUME}`);
   });
 });
 
@@ -171,7 +524,11 @@ describe('exportRoot and forgetCa', () => {
   });
 
   it('forgets the export and the preview pin, but keeps the password', () => {
-    const password = caProvisionerPassword({ cacheDir, stackName: 'preview' });
+    const password = caProvisionerPassword({
+      volumePresence: absent,
+      cacheDir,
+      stackName: 'preview',
+    });
     pinFingerprint(cacheDir, ROOT_FINGERPRINT);
     exportRoot({ cacheDir, stackName: 'preview', pem: ROOT_PEM, fingerprint: ROOT_FINGERPRINT });
 
@@ -179,7 +536,9 @@ describe('exportRoot and forgetCa', () => {
 
     expect(existsSync(pkiDir(cacheDir, 'preview'))).toBe(false);
     expect(readPinnedFingerprint(cacheDir)).toBeNull();
-    expect(caProvisionerPassword({ cacheDir, stackName: 'preview' })).toBe(password);
+    expect(caProvisionerPassword({ volumePresence: absent, cacheDir, stackName: 'preview' })).toBe(
+      password,
+    );
   });
 
   it('leaves the preview pin alone when the smoke stack forgets its CA', () => {
@@ -193,7 +552,110 @@ describe('exportRoot and forgetCa', () => {
   });
 
   it('refuses an unknown stack', () => {
-    expect(() => pkiDir(cacheDir, 'production')).toThrow('Unknown stack');
+    expect(() => pkiDir(cacheDir, 'staging')).toThrow('Unknown stack');
+  });
+
+  it("never forgets the production stack's CA (issue #137)", () => {
+    pinFingerprint(cacheDir, ROOT_FINGERPRINT, 'production');
+    exportRoot({ cacheDir, stackName: 'production', pem: ROOT_PEM, fingerprint: ROOT_FINGERPRINT });
+
+    expect(() => forgetCa({ cacheDir, stackName: 'production' })).toThrow('never forgotten');
+
+    expect(existsSync(join(pkiDir(cacheDir, 'production'), 'root_ca.crt'))).toBe(true);
+    expect(readPinnedFingerprint(cacheDir, 'production')).toBe(ROOT_FINGERPRINT);
+  });
+
+  it("never forgets the demo's CA either, which its reset keeps (issue #286)", () => {
+    pinFingerprint(cacheDir, ROOT_FINGERPRINT, 'demo');
+    exportRoot({ cacheDir, stackName: 'demo', pem: ROOT_PEM, fingerprint: ROOT_FINGERPRINT });
+
+    expect(() => forgetCa({ cacheDir, stackName: 'demo' })).toThrow(
+      'The CA of the demo stack is never forgotten',
+    );
+
+    expect(existsSync(join(pkiDir(cacheDir, 'demo'), 'root_ca.crt'))).toBe(true);
+    expect(readPinnedFingerprint(cacheDir, 'demo')).toBe(ROOT_FINGERPRINT);
+  });
+});
+
+describe('the demo stack (issue #286)', () => {
+  it("keeps its CA's files beside production's, under the prefix demo-", () => {
+    const production = caProvisionerPassword({
+      volumePresence: absent,
+      cacheDir,
+      stackName: 'production',
+    });
+    const demo = caProvisionerPassword({ volumePresence: absent, cacheDir, stackName: 'demo' });
+    expect(demo).toMatch(/^[0-9a-f]{64}$/);
+    expect(demo).not.toBe(production);
+    expect(caPasswordFile(cacheDir, 'demo')).toBe(join(cacheDir, 'demo-ca-password'));
+    expect(fingerprintPinFile(cacheDir, 'demo')).toBe(join(cacheDir, 'demo-ca-fingerprint'));
+    pinFingerprint(cacheDir, ROOT_FINGERPRINT, 'demo');
+    expect(readPinnedFingerprint(cacheDir, 'production')).toBeNull();
+  });
+
+  it('exports its root to .cache/pki/demo, for the reverse proxy on its host', () => {
+    expect(
+      exportRoot({ cacheDir, stackName: 'demo', pem: ROOT_PEM, fingerprint: ROOT_FINGERPRINT }),
+    ).toBe(join(cacheDir, 'pki', 'demo', 'root_ca.crt'));
+  });
+});
+
+describe('the production stack (issue #137)', () => {
+  it('generates its own provisioner password and pins its own fingerprint, beside the preview', () => {
+    const preview = caProvisionerPassword({
+      volumePresence: absent,
+      cacheDir,
+      stackName: 'preview',
+    });
+    const production = caProvisionerPassword({
+      volumePresence: absent,
+      cacheDir,
+      stackName: 'production',
+    });
+    expect(production).toMatch(/^[0-9a-f]{64}$/);
+    expect(production).not.toBe(preview);
+    expect(production).not.toBe(SMOKE_CA_PROVISIONER_PASSWORD);
+    expect(caPasswordFile(cacheDir, 'production')).toBe(join(cacheDir, 'production-ca-password'));
+    if (process.platform !== 'win32') {
+      expect(statSync(caPasswordFile(cacheDir, 'production')).mode & 0o777).toBe(0o600);
+    }
+    pinFingerprint(cacheDir, ROOT_FINGERPRINT, 'production');
+    expect(fingerprintPinFile(cacheDir, 'production')).toBe(
+      join(cacheDir, 'production-ca-fingerprint'),
+    );
+    expect(readPinnedFingerprint(cacheDir, 'production')).toBe(ROOT_FINGERPRINT);
+    expect(readPinnedFingerprint(cacheDir)).toBeNull();
+  });
+
+  it('exports its root to .cache/pki/production, for the reverse proxy on its host', () => {
+    expect(
+      exportRoot({
+        cacheDir,
+        stackName: 'production',
+        pem: ROOT_PEM,
+        fingerprint: ROOT_FINGERPRINT,
+      }),
+    ).toBe(join(cacheDir, 'pki', 'production', 'root_ca.crt'));
+  });
+
+  it("names the production stack's pin in a refusal", () => {
+    const result = compareFingerprints({
+      stack: 'production',
+      pinned: ROOT_FINGERPRINT,
+      actual: 'a'.repeat(64),
+    });
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain(
+      'write that fingerprint into .cache/production-ca-fingerprint',
+    );
+    expect(result.message).not.toMatch(/remove/);
+  });
+
+  it('refuses a stack that keeps no generated password', () => {
+    expect(() =>
+      caProvisionerPassword({ volumePresence: absent, cacheDir, stackName: 'staging' }),
+    ).toThrow('keeps no generated ca-password');
   });
 });
 

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   APPROXIMATE_MEASURE,
@@ -10,9 +10,11 @@ import {
   type Scene,
   type SceneConcept,
   type ViewNode,
+  type ViewInput,
 } from '@webarchi/notation';
 
 import {
+  connectHandlePosition,
   containerAt,
   DEFAULT_GRID,
   labelBox,
@@ -20,6 +22,7 @@ import {
   NUDGE_REST_MS,
   mountDiagram,
   reparentObjects,
+  type ConnectHandleGesture,
   type ConnectionDrawn,
   type Creation,
   type Diagram,
@@ -28,6 +31,8 @@ import {
   type Selection,
   type Viewport,
 } from '../src/index.ts';
+import { createSvgElement } from '../src/dom.ts';
+import { patchSvgElement } from '../src/svgPatch.ts';
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 
@@ -49,42 +54,48 @@ function element(
 }
 
 // In happy-dom the diagram lies at (0, 0) and is not zoomed, so client and model points agree.
-const scene = buildScene(
-  {
-    id: 'v',
-    children: [
-      element('a', 'actor', at(0, 0, 300, 200), {
-        children: [element('r', 'role', at(20, 40, 120, 55))],
-        sourceConnections: [
-          {
-            eClass: 'DiagramModelArchimateConnection',
-            id: 'c1',
-            source: 'a',
-            target: 'r2',
-            archimateRelationship: 'assigned',
-          },
-        ],
-      }),
-      element('r2', 'role', at(500, 40, 120, 55)),
-      element('s', 'service', at(500, 300, 120, 55), {
-        sourceConnections: [
-          {
-            eClass: 'DiagramModelArchimateConnection',
-            id: 'c2',
-            source: 's',
-            target: 'r2',
-            archimateRelationship: 'serves',
-          },
-        ],
-      }),
-    ],
-  },
-  CONCEPTS,
-  APPROXIMATE_MEASURE,
-);
+const VIEW: ViewInput = {
+  id: 'v',
+  children: [
+    element('a', 'actor', at(0, 0, 300, 200), {
+      children: [element('r', 'role', at(20, 40, 120, 55))],
+      sourceConnections: [
+        {
+          eClass: 'DiagramModelArchimateConnection',
+          id: 'c1',
+          source: 'a',
+          target: 'r2',
+          archimateRelationship: 'assigned',
+        },
+      ],
+    }),
+    element('r2', 'role', at(500, 40, 120, 55)),
+    element('s', 'service', at(500, 300, 120, 55), {
+      sourceConnections: [
+        {
+          eClass: 'DiagramModelArchimateConnection',
+          id: 'c2',
+          source: 's',
+          target: 'r2',
+          archimateRelationship: 'serves',
+        },
+      ],
+    }),
+  ],
+};
+const scene = buildScene(VIEW, CONCEPTS, APPROXIMATE_MEASURE);
 
 let mounted: Diagram | undefined;
+// A frame comes at once here, so that every pointer move is handled as it is sent; the moves taken
+// together per frame have tests of their own (frames.test.ts).
+beforeEach(() => {
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => {
+    run(performance.now());
+    return 0;
+  });
+});
 afterEach(() => {
+  vi.unstubAllGlobals();
   mounted?.destroy();
   mounted = undefined;
 });
@@ -146,6 +157,136 @@ describe('the DOM of the own engine', () => {
     expect(objects?.children[1]?.getAttribute('transform')).toBe('translate(20 140)');
     expect(ids(connections)).toEqual(['c1', 'c2']);
     expect(connections?.children[1]).toBe(untouched);
+  });
+
+  it('draws an object again when only its style changed, and keeps the node of an equal one', () => {
+    const { diagram, objects } = mount(scene);
+    const before = [...(objects?.children ?? [])];
+    // The same figure and label, as a read that keeps them gives them (performance plan, D1), with
+    // another font colour, which the label is drawn with.
+    diagram.update({
+      ...scene,
+      objects: scene.objects.map((object) =>
+        object.id === 'r'
+          ? { ...object, style: { ...object.style, fontColour: '#ff0000' } }
+          : object,
+      ),
+    });
+    const after = [...(objects?.children ?? [])];
+    expect(after[1]).not.toBe(before[1]);
+    expect(after[1]?.innerHTML).toContain('#ff0000');
+    expect(after[0]).toBe(before[0]);
+    expect(after[2]).toBe(before[2]);
+  });
+
+  it('updates a connection whose route changed in its own node (performance plan, D2)', () => {
+    const { diagram, connections } = mount(scene);
+    const [first, second] = [...(connections?.children ?? [])];
+    const routes = [first, second].map((node) =>
+      node?.querySelector('polyline')?.getAttribute('points'),
+    );
+    // Both connections end at r2, so both routes change.
+    diagram.update(moveObject(scene, 'r2', 0, 60));
+    const [firstAfter, secondAfter] = [...(connections?.children ?? [])];
+    // The same nodes, with the new routes.
+    expect(firstAfter).toBe(first);
+    expect(secondAfter).toBe(second);
+    expect(firstAfter?.getAttribute('data-id')).toBe('c1');
+    expect(firstAfter?.querySelector('polyline')?.getAttribute('points')).not.toBe(routes[0]);
+    expect(secondAfter?.querySelector('polyline')?.getAttribute('points')).not.toBe(routes[1]);
+  });
+
+  it('patches a node of the same shape, keeps its own attributes, and leaves another shape alone', () => {
+    const node = createSvgElement(document, {
+      tag: 'g',
+      attributes: { stroke: '#000000', 'stroke-width': 1 },
+      children: [
+        { tag: 'polyline', attributes: { points: '0,0 10,10', 'stroke-dasharray': '4 2' } },
+        { tag: 'text', attributes: { x: 1 }, text: 'old' },
+      ],
+    });
+    node.setAttribute('data-id', 'c');
+    const [line, text] = [...node.children];
+    expect(
+      patchSvgElement(
+        node,
+        {
+          tag: 'g',
+          attributes: { stroke: '#ff0000', 'stroke-width': 1 },
+          children: [
+            { tag: 'polyline', attributes: { points: '0,0 20,20' } },
+            { tag: 'text', attributes: { x: 2 }, text: 'new' },
+          ],
+        },
+        new Set(['data-id']),
+      ),
+    ).toBe(true);
+    expect([...node.children]).toEqual([line, text]);
+    expect(node.getAttribute('stroke')).toBe('#ff0000');
+    expect(node.getAttribute('data-id')).toBe('c');
+    expect(line?.getAttribute('points')).toBe('0,0 20,20');
+    expect(line?.hasAttribute('stroke-dasharray')).toBe(false);
+    expect(text?.textContent).toBe('new');
+    // A text that the drawing no longer has is another shape, as are other children.
+    if (text === undefined) throw new Error('The drawing has no text.');
+    expect(patchSvgElement(text, { tag: 'text', attributes: { x: 2 } })).toBe(false);
+    expect(text.textContent).toBe('new');
+    // Another shape: nothing changes.
+    expect(
+      patchSvgElement(node, { tag: 'g', attributes: { stroke: '#00ff00' }, children: [] }),
+    ).toBe(false);
+    expect(node.getAttribute('stroke')).toBe('#ff0000');
+    expect(node.children).toHaveLength(2);
+  });
+
+  it('moves a labelled connection in its own node, with the hole of its label and its text', () => {
+    const named = new Map([
+      ...CONCEPTS,
+      ['assigned', { type: 'AssignmentRelationship', name: 'assigned' }],
+    ]);
+    const labelled = buildScene(VIEW, named, APPROXIMATE_MEASURE);
+    const { diagram, connections } = mount(labelled);
+    const node = connections?.children[0];
+    const hole = node?.querySelector('clipPath path')?.getAttribute('d');
+    const clip = node?.querySelector('clipPath')?.getAttribute('id');
+    expect(node?.querySelector('text')?.textContent).toContain('assigned');
+    diagram.update(moveObject(labelled, 'r2', 0, 60));
+    expect(connections?.children[0]).toBe(node);
+    // The hole moved with the label, under the same clip path.
+    expect(node?.querySelector('clipPath path')?.getAttribute('d')).not.toBe(hole);
+    expect(node?.querySelector('clipPath')?.getAttribute('id')).toBe(clip);
+    // Another name of the relationship, as long, is written into the same text.
+    diagram.update(
+      buildScene(
+        VIEW,
+        new Map([...named, ['assigned', { type: 'AssignmentRelationship', name: 'assignee' }]]),
+        APPROXIMATE_MEASURE,
+      ),
+    );
+    expect(connections?.children[0]).toBe(node);
+    expect(node?.querySelector('text')?.textContent).toContain('assignee');
+  });
+
+  it('draws a connection anew when its drawing changes shape, and drops a hidden one', () => {
+    const { diagram, connections, ids } = mount(scene);
+    const before = connections?.children[0];
+    // A label adds parts to the drawing: a new node.
+    diagram.update(
+      buildScene(
+        VIEW,
+        new Map([...CONCEPTS, ['assigned', { type: 'AssignmentRelationship', name: 'assigned' }]]),
+        APPROXIMATE_MEASURE,
+      ),
+    );
+    expect(connections?.children[0]).not.toBe(before);
+    expect(ids(connections)).toEqual(['c1', 'c2']);
+    diagram.update({
+      ...scene,
+      connections: scene.connections.map((connection) =>
+        connection.id === 'c1' ? { ...connection, hidden: true } : connection,
+      ),
+    });
+    expect(ids(connections)).toEqual(['c2']);
   });
 
   it('keeps every node when connections are redrawn and one is added', () => {
@@ -297,6 +438,10 @@ describe('the DOM of the own engine', () => {
     diagram.setMode('connect');
     fire(diagram.svg, 'pointerdown', 560, 320);
     fire(diagram.svg, 'pointerup', 560, 320);
+    // The capture that the browser reports as lost after the release ends nothing (#328).
+    diagram.svg.dispatchEvent(
+      new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }),
+    );
     fire(diagram.svg, 'pointermove', 560, 60);
     expect(
       feedback?.querySelector('[data-connect-target]')?.getAttribute('data-connect-target'),
@@ -426,9 +571,11 @@ describe('the DOM of the own engine', () => {
     expect(changes).toHaveLength(0);
   });
 
-  it('removes its SVG element when destroyed', () => {
+  it('removes its elements when destroyed', () => {
     const { diagram } = mount(scene);
-    const host = diagram.svg.parentElement;
+    // The host holds the diagram's own element, which holds the SVG element (#267).
+    const host = diagram.svg.parentElement?.parentElement;
+    expect(host?.children).toHaveLength(1);
     diagram.destroy();
     mounted = undefined;
     expect(host?.children).toHaveLength(0);
@@ -526,6 +673,593 @@ describe('the own engine, read-only', () => {
     expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
     diagram.reveal('s');
     expect(diagram.viewport()).toEqual({ x: 200 - 560, y: 150 - 327.5, k: 1 });
+  });
+});
+
+describe('the own engine, read-only with the selection tool (#300)', () => {
+  interface Reader {
+    readonly diagram: Diagram;
+    readonly host: HTMLElement;
+    readonly changes: Scene[];
+    readonly selections: Selection[];
+    readonly creations: Creation[];
+    readonly connected: (ConnectionDrawn | undefined)[];
+    readonly reconnected: string[];
+    readonly edits: DiagramTarget[];
+    readonly opens: DiagramTarget[];
+    readonly backgrounds: (DiagramTarget | undefined)[];
+    readonly gestures: boolean[];
+  }
+  /**
+   * A diagram with every callback of an editor's, read-only or not to begin with; `viewer` adds
+   * `onSelect`, which makes a read-only diagram a viewer.
+   */
+  function mountWith(readOnly: boolean, viewer = false): Reader {
+    const host = document.createElement('div');
+    Object.defineProperty(host, 'clientWidth', { value: 800 });
+    Object.defineProperty(host, 'clientHeight', { value: 600 });
+    document.body.append(host);
+    const reader: Omit<Reader, 'diagram' | 'host'> = {
+      changes: [],
+      selections: [],
+      creations: [],
+      connected: [],
+      reconnected: [],
+      edits: [],
+      opens: [],
+      backgrounds: [],
+      gestures: [],
+    };
+    mounted = mountDiagram(host, scene, {
+      readOnly,
+      ...(viewer ? { onSelect: () => undefined } : {}),
+      connectRules: { canStart: () => true, canConnect: () => true },
+      canReconnect: () => true,
+      onReconnect: (moved) => reader.reconnected.push(moved.componentId),
+      onConnect: (connection) => reader.connected.push(connection),
+      onChange: (changed) => reader.changes.push(changed),
+      onGesture: (underWay) => reader.gestures.push(underWay),
+      onSelectionChange: (selection) => reader.selections.push(selection),
+      onCreate: (creation) => reader.creations.push(creation),
+      onEdit: (target) => reader.edits.push(target),
+      onOpen: (target) => reader.opens.push(target),
+      onOpenBackground: (press) => reader.backgrounds.push(press.target),
+      grid: { size: 12, snap: false, visible: false, guides: false },
+    });
+    return { diagram: mounted, host, ...reader };
+  }
+  const press = (svg: Element, x: number, y: number, init: PointerEventInit = {}) => {
+    for (const type of ['pointerdown', 'pointerup']) {
+      svg.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          button: 0,
+          clientX: x,
+          clientY: y,
+          ...init,
+        }),
+      );
+    }
+  };
+  const dragFrom = (svg: Element, from: [number, number], to: [number, number]) => {
+    fire(svg, 'pointerdown', from[0], from[1]);
+    fire(svg, 'pointermove', to[0], to[1]);
+    fire(svg, 'pointerup', to[0], to[1]);
+  };
+  const dblclick = (svg: Element, x: number, y: number) =>
+    svg.dispatchEvent(
+      new MouseEvent('dblclick', {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        clientX: x,
+        clientY: y,
+      }),
+    );
+  const c2 = scene.connections.find((each) => each.id === 'c2');
+  const [start, end] = c2?.points ?? [];
+  if (start === undefined || end === undefined) {
+    throw new Error('c2 has no route');
+  }
+  const middle = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+  const actor = scene.objects.find((object) => object.id === 'a');
+  if (actor === undefined) {
+    throw new Error('No actor');
+  }
+  const label = labelBox(scene, actor);
+  const onLabel = { x: label.x + label.width / 2, y: label.y + label.height / 2 };
+
+  it('changes nothing by a drag, a handle, a bendpoint, an end of a connection, or the keys', () => {
+    const { diagram, changes, reconnected, gestures } = mountWith(true);
+    const objects = diagram.svg.firstElementChild?.children[0];
+    // A drag of an object: the press selects it, and it stays.
+    dragFrom(diagram.svg, [200, 150], [260, 190]);
+    expect(diagram.selection().ids).toEqual(['a']);
+    expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(0 0)');
+    // Its south-east handle, at (300, 200).
+    dragFrom(diagram.svg, [300, 200], [340, 230]);
+    // The middle of a selected connection, where an editor adds a bendpoint, and its end.
+    diagram.select(['c2']);
+    expect(diagram.svg.querySelectorAll('[data-bendpoint]')).toHaveLength(0);
+    dragFrom(diagram.svg, [middle.x, middle.y], [middle.x + 80, middle.y]);
+    diagram.select(['c2']);
+    dragFrom(diagram.svg, [end.x, end.y], [80, 67]);
+    expect(reconnected).toEqual([]);
+    // The arrow keys.
+    diagram.select(['a']);
+    diagram.nudge(10, 0);
+    diagram.flush();
+    expect(diagram.scene()).toBe(scene);
+    expect(changes).toEqual([]);
+    // No gesture that can change the scene began.
+    expect(gestures).toEqual([]);
+    expect(diagram.svg.style.cursor).toBe('');
+  });
+
+  it('creates and connects nothing with such a tool in hand, which selects instead', () => {
+    const { diagram, creations, connected, changes } = mountWith(true);
+    diagram.setMode('create');
+    expect(diagram.svg.style.cursor).toBe('');
+    dragFrom(diagram.svg, [605, 403], [740, 470]);
+    press(diagram.svg, 250, 150);
+    expect(creations).toEqual([]);
+    expect(diagram.selection().ids).toEqual(['a']);
+    diagram.setMode('connect');
+    expect(diagram.svg.style.cursor).toBe('');
+    // From the service to the second role, by a drag and by a click and a click.
+    dragFrom(diagram.svg, [560, 320], [560, 60]);
+    press(diagram.svg, 560, 320);
+    press(diagram.svg, 560, 60);
+    expect(connected).toEqual([]);
+    expect(diagram.svg.firstElementChild?.children[2]?.children).toHaveLength(0);
+    expect(diagram.selection().ids).toEqual(['r2']);
+    expect(changes).toEqual([]);
+  });
+
+  it('keeps the selection tool: a press, Ctrl, the marquee, and a click on the background', () => {
+    const { diagram, selections } = mountWith(true);
+    press(diagram.svg, 200, 150);
+    press(diagram.svg, 560, 60, { ctrlKey: true });
+    expect(diagram.selection()).toEqual({ ids: ['a', 'r2'], primary: 'r2' });
+    // A drag on the background draws a marquee, as for an editor. That it does not move the view
+    // is the test's below, "moves its view by the middle button and with the space bar held, not by
+    // a plain drag", with the mouse events that the view's moving listens to.
+    fire(diagram.svg, 'pointerdown', 480, 280);
+    fire(diagram.svg, 'pointermove', 650, 400);
+    const feedback = diagram.svg.firstElementChild?.children[2];
+    expect(feedback?.querySelector('[data-marquee]')?.getAttribute('width')).toBe('170');
+    fire(diagram.svg, 'pointerup', 650, 400);
+    expect(diagram.selection()).toEqual({ ids: ['s'], primary: 's' });
+    expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
+    // The marquee tool takes the connections within it too.
+    diagram.setMode('marquee');
+    dragFrom(diagram.svg, [480, 20], [650, 400]);
+    expect(diagram.selection().ids).toEqual(['r2', 's', 'c2']);
+    diagram.setMode('select');
+    press(diagram.svg, 700, 500);
+    expect(diagram.selection().ids).toEqual([]);
+    expect(selections.map((each) => each.ids)).toEqual([
+      ['a'],
+      ['a', 'r2'],
+      ['s'],
+      ['r2', 's', 'c2'],
+      [],
+    ]);
+  });
+
+  it('opens on a double click, also on a label, and asks for no edit of a label', () => {
+    const { diagram, edits, opens } = mountWith(true);
+    // The second click on the label of a selected object asks an editor to edit it.
+    press(diagram.svg, onLabel.x, onLabel.y);
+    press(diagram.svg, onLabel.x, onLabel.y);
+    dblclick(diagram.svg, onLabel.x, onLabel.y);
+    dblclick(diagram.svg, 250, 180);
+    dblclick(diagram.svg, middle.x, middle.y);
+    expect(edits).toEqual([]);
+    expect(opens).toEqual([
+      { id: 'a', kind: 'object' },
+      { id: 'a', kind: 'object' },
+      { id: 'c2', kind: 'connection' },
+    ]);
+  });
+
+  it("opens on a viewer's double click as well", () => {
+    const { diagram, edits, opens } = mountWith(true, true);
+    dblclick(diagram.svg, onLabel.x, onLabel.y);
+    expect(edits).toEqual([]);
+    expect(opens).toEqual([{ id: 'a', kind: 'object' }]);
+  });
+
+  /**
+   * The test DOM has no `createSVGPoint` that d3 can use; without it d3 takes the place of a
+   * pointer from the element's rectangle, as it does in a browser without SVG points.
+   */
+  const withoutSvgPoints = (diagram: Diagram) => {
+    Object.defineProperty(diagram.svg, 'createSVGPoint', { value: undefined });
+  };
+  /** Longer than d3's zoom takes to go to the view of a double click (250 ms). */
+  const afterZoom = () => new Promise((resolve) => setTimeout(resolve, 400));
+
+  it('reports a double click on the background to the host, and never zooms on it', async () => {
+    // With the selection tool, and as a viewer, whose drag on the background moves the view.
+    for (const viewer of [false, true]) {
+      const { diagram, backgrounds, opens, changes } = mountWith(true, viewer);
+      withoutSvgPoints(diagram);
+      dblclick(diagram.svg, 700, 500);
+      await afterZoom();
+      expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
+      expect(backgrounds).toEqual([undefined]);
+      expect(opens).toEqual([]);
+      expect(changes).toEqual([]);
+      expect(diagram.selection().ids).toEqual([]);
+      // With a tool that creates in hand, which a read-only diagram does not follow, all the same.
+      diagram.setMode('create');
+      dblclick(diagram.svg, 700, 500);
+      expect(backgrounds).toHaveLength(2);
+      diagram.destroy();
+      mounted = undefined;
+    }
+  });
+
+  it('never zooms on a double click with the space bar held either, editable', async () => {
+    const { diagram, host, backgrounds } = mountWith(false);
+    withoutSvgPoints(diagram);
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    dblclick(diagram.svg, 700, 500);
+    await afterZoom();
+    expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
+    expect(backgrounds).toEqual([undefined]);
+  });
+
+  /**
+   * A drag with a button of the mouse, as the library that moves the view hears it: mouse events,
+   * the press on the diagram and the rest on the window. The pointer events of the same drag go
+   * first, as in a browser, so that the engine's own gestures see it too.
+   */
+  const mouseDrag = (
+    svg: Element,
+    button: number,
+    from: [number, number],
+    to: [number, number],
+  ) => {
+    const init = (x: number, y: number) => ({
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      button,
+      clientX: x,
+      clientY: y,
+    });
+    const feedback = svg.firstElementChild?.children[2];
+    svg.dispatchEvent(new PointerEvent('pointerdown', { ...init(...from), pointerId: 1 }));
+    svg.dispatchEvent(new MouseEvent('mousedown', init(...from)));
+    svg.dispatchEvent(new PointerEvent('pointermove', { ...init(...to), pointerId: 1 }));
+    window.dispatchEvent(new MouseEvent('mousemove', init(...to)));
+    const marquee = feedback?.querySelector('[data-marquee]') !== null;
+    svg.dispatchEvent(new PointerEvent('pointerup', { ...init(...to), pointerId: 1 }));
+    window.dispatchEvent(new MouseEvent('mouseup', init(...to)));
+    return { marquee };
+  };
+
+  it('moves its view by the middle button and with the space bar held, not by a plain drag', () => {
+    const { diagram, host, changes } = mountWith(true);
+    withoutSvgPoints(diagram);
+    Object.defineProperty(diagram.svg, 'clientLeft', { value: 0 });
+    Object.defineProperty(diagram.svg, 'clientTop', { value: 0 });
+    // The middle button moves the view by the drag, and draws no marquee.
+    expect(mouseDrag(diagram.svg, 1, [700, 500], [650, 460])).toEqual({ marquee: false });
+    expect(diagram.viewport()).toEqual({ x: -50, y: -40, k: 1 });
+    // A plain drag on the background is the marquee's, as for an editor: the view stays.
+    expect(mouseDrag(diagram.svg, 0, [700, 500], [650, 460])).toEqual({ marquee: true });
+    expect(diagram.viewport()).toEqual({ x: -50, y: -40, k: 1 });
+    // With the space bar held the same drag moves the view, and draws no marquee.
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    expect(mouseDrag(diagram.svg, 0, [700, 500], [650, 460])).toEqual({ marquee: false });
+    expect(diagram.viewport()).toEqual({ x: -100, y: -80, k: 1 });
+    host.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }));
+    expect(diagram.selection().ids).toEqual([]);
+    expect(changes).toEqual([]);
+  });
+
+  it('takes the space bar as released once the focus leaves the diagram (#328)', () => {
+    // Each way the release of the key can go elsewhere: the focus moves out of the diagram, the
+    // window loses it, or the tab is hidden.
+    const leaves: ((host: HTMLElement) => void)[] = [
+      (host) => host.dispatchEvent(new FocusEvent('focusout', { bubbles: true })),
+      () => window.dispatchEvent(new Event('blur')),
+      () => {
+        const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        state.mockRestore();
+      },
+    ];
+    for (const leave of leaves) {
+      const { diagram, host } = mountWith(false);
+      withoutSvgPoints(diagram);
+      Object.defineProperty(diagram.svg, 'clientLeft', { value: 0 });
+      Object.defineProperty(diagram.svg, 'clientTop', { value: 0 });
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      expect(diagram.svg.style.cursor).toBe('grab');
+      leave(host);
+      expect(diagram.svg.style.cursor).toBe('');
+      // The drag on the background is the marquee's again, and the view stays.
+      expect(mouseDrag(diagram.svg, 0, [700, 500], [650, 460])).toEqual({ marquee: true });
+      expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
+      // A press selects again.
+      press(diagram.svg, 200, 150);
+      expect(diagram.selection().ids).toEqual(['a']);
+      diagram.destroy();
+      mounted = undefined;
+    }
+  });
+
+  it('keeps the space bar held while the focus moves within the diagram', () => {
+    const { diagram, host } = mountWith(false);
+    const inside = document.createElement('textarea');
+    host.append(inside);
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    host.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: inside }));
+    expect(diagram.svg.style.cursor).toBe('grab');
+    // A tab that shows again is no release either.
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(diagram.svg.style.cursor).toBe('grab');
+  });
+
+  it('listens to the window, the document, and its host no longer once it is destroyed', () => {
+    const { diagram, host } = mountWith(false);
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    diagram.destroy();
+    mounted = undefined;
+    // The cursor shows what a listener that was left would do: take the space bar as released.
+    window.dispatchEvent(new Event('blur'));
+    expect(diagram.svg.style.cursor).toBe('grab');
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    state.mockRestore();
+    expect(diagram.svg.style.cursor).toBe('grab');
+    host.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(diagram.svg.style.cursor).toBe('grab');
+  });
+
+  it("ends a mouse's drag without its result when its capture is lost (#328)", () => {
+    const { diagram, changes, gestures } = mountWith(false);
+    const objects = diagram.svg.firstElementChild?.children[0];
+    const lose = () =>
+      diagram.svg.dispatchEvent(
+        new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }),
+      );
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(60 40)');
+    lose();
+    expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(0 0)');
+    expect(gestures).toEqual([true, false]);
+    // The pointer moves on without a button: nothing follows it.
+    fire(diagram.svg, 'pointermove', 320, 230);
+    diagram.flush();
+    expect(diagram.scene()).toBe(scene);
+    expect(changes).toEqual([]);
+    // After a release the browser reports the capture as lost too: the drag keeps its result.
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    fire(diagram.svg, 'pointerup', 260, 190);
+    lose();
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.objects[0]?.bounds).toEqual(at(60, 40, 300, 200));
+  });
+
+  interface Point {
+    readonly x: number;
+    readonly y: number;
+  }
+  const at2 = (x: number, y: number): Point => ({ x, y });
+  // Every gesture that a held button of a mouse or pen carries, each with the release that would
+  // give its result: lost capture ends it, and the moves and the release after it do nothing.
+  const lostGestures: {
+    readonly name: string;
+    readonly pointerType: 'mouse' | 'pen';
+    /** Prepares the diagram and answers the press, the move, and where the release would be. */
+    readonly begin: (diagram: Diagram) => readonly [Point, Point, Point];
+  }[] = [
+    {
+      name: 'a move of an object',
+      pointerType: 'mouse',
+      begin: () => [at2(200, 150), at2(260, 190), at2(280, 200)],
+    },
+    {
+      name: 'a resize by a handle',
+      pointerType: 'mouse',
+      begin: (diagram) => {
+        diagram.select(['a']);
+        return [at2(300, 200), at2(340, 230), at2(350, 240)];
+      },
+    },
+    {
+      name: 'a bendpoint',
+      pointerType: 'mouse',
+      begin: (diagram) => {
+        diagram.select(['c2']);
+        return [middle, at2(middle.x + 80, middle.y), at2(middle.x + 90, middle.y)];
+      },
+    },
+    {
+      name: 'a move of an end of a connection',
+      pointerType: 'mouse',
+      begin: (diagram) => {
+        diagram.select(['c2']);
+        // To the actor's role (20 + 60, 40 + 27).
+        return [end, at2(80, 60), at2(80, 67)];
+      },
+    },
+    {
+      name: 'a marquee',
+      pointerType: 'mouse',
+      begin: () => [at2(700, 500), at2(480, 280), at2(480, 20)],
+    },
+    {
+      name: 'a creation by a drag',
+      pointerType: 'mouse',
+      begin: (diagram) => {
+        diagram.setMode('create');
+        return [at2(700, 400), at2(760, 450), at2(780, 480)];
+      },
+    },
+    {
+      name: 'a connection drawn by a drag',
+      pointerType: 'mouse',
+      begin: (diagram) => {
+        diagram.setMode('connect');
+        return [at2(560, 320), at2(560, 200), at2(560, 60)];
+      },
+    },
+    {
+      name: "a pen's move of the view",
+      pointerType: 'pen',
+      begin: () => [at2(700, 500), at2(650, 470), at2(600, 440)],
+    },
+    ...(['mouse', 'pen'] as const).map((pointerType) => ({
+      name: `a drag from the connect handle by a ${pointerType}`,
+      pointerType,
+      begin: (diagram: Diagram) => {
+        diagram.select(['s']);
+        const plus = connectHandlePosition(scene, 's', 1);
+        if (plus === undefined) {
+          throw new Error('No connect handle');
+        }
+        return [plus, at2(560, 200), at2(560, 60)] as const;
+      },
+    })),
+  ];
+  it.each(lostGestures)(
+    'ends $name without its result when the capture is lost (#328)',
+    ({ pointerType, begin }) => {
+      const send = (diagram: Diagram, type: string, point: Point) =>
+        diagram.svg.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1,
+            pointerType,
+            button: 0,
+            clientX: point.x,
+            clientY: point.y,
+          }),
+        );
+      /** What the gesture gives: with `lost`, the capture goes after the first move. */
+      const outcome = (lost: boolean) => {
+        const reader = mountWith(false);
+        const { diagram } = reader;
+        const handles: ConnectHandleGesture[] = [];
+        diagram.setTouch({ panOnDrag: true, onConnectHandle: (gesture) => handles.push(gesture) });
+        const [press, move, release] = begin(diagram);
+        send(diagram, 'pointerdown', press);
+        // A press selects what it is on; what counts is the selection after it.
+        const selected = diagram.selection().ids;
+        send(diagram, 'pointermove', move);
+        let view = diagram.viewport();
+        if (lost) {
+          diagram.svg.dispatchEvent(
+            new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1, pointerType }),
+          );
+          view = diagram.viewport();
+        }
+        send(diagram, 'pointermove', release);
+        send(diagram, 'pointerup', release);
+        diagram.flush();
+        const feedback = diagram.svg.firstElementChild?.children[2];
+        const result = {
+          changes: reader.changes.length,
+          creations: reader.creations.length,
+          connected: reader.connected.filter((each) => each !== undefined).length,
+          reconnected: reader.reconnected.length,
+          handles: handles.length,
+          selected: diagram.selection().ids.join() !== selected.join(),
+          moved: JSON.stringify(diagram.viewport()) !== JSON.stringify(view),
+        };
+        const rest = {
+          sceneKept: diagram.scene() === scene,
+          feedback: feedback?.children.length,
+          underWay: reader.gestures.at(-1) ?? false,
+        };
+        diagram.destroy();
+        mounted = undefined;
+        return { result, rest };
+      };
+      const nothing = {
+        changes: 0,
+        creations: 0,
+        connected: 0,
+        reconnected: 0,
+        handles: 0,
+        selected: false,
+        moved: false,
+      };
+      // The gesture has a result when it is released, so the case below proves something.
+      expect(outcome(false).result).not.toEqual(nothing);
+      expect(outcome(true)).toEqual({
+        result: nothing,
+        rest: { sceneKept: true, feedback: 0, underWay: false },
+      });
+    },
+  );
+
+  it('turns read-only while a drag is under way, which ends without its result', () => {
+    const { diagram, changes, gestures } = mountWith(false);
+    const objects = diagram.svg.firstElementChild?.children[0];
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(60 40)');
+    diagram.setReadOnly(true);
+    expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(0 0)');
+    expect(gestures).toEqual([true, false]);
+    fire(diagram.svg, 'pointerup', 260, 190);
+    dragFrom(diagram.svg, [200, 150], [260, 190]);
+    expect(diagram.scene()).toBe(scene);
+    expect(changes).toEqual([]);
+  });
+
+  it('turns read-only with moves by the keys not reported yet, which go back', () => {
+    vi.useFakeTimers();
+    try {
+      const { diagram, changes, gestures } = mountWith(false);
+      diagram.select(['a']);
+      diagram.nudge(10, 0);
+      expect(diagram.scene()).not.toBe(scene);
+      // A scene from outside meanwhile is held until the keys rest.
+      const read = moveObject(scene, 's', 0, 12);
+      diagram.update(read);
+      diagram.setReadOnly(true);
+      // The moves are gone, and the held scene is the one shown.
+      expect(diagram.scene()).toBe(read);
+      expect(gestures).toEqual([true, false]);
+      vi.advanceTimersByTime(NUDGE_REST_MS * 2);
+      diagram.flush();
+      expect(changes).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('turns editable again: a drag moves, and the tool in hand creates', () => {
+    const { diagram, changes, creations } = mountWith(true);
+    diagram.setMode('create');
+    press(diagram.svg, 700, 500);
+    expect(creations).toEqual([]);
+    diagram.setReadOnly(false);
+    expect(diagram.svg.style.cursor).toBe('crosshair');
+    press(diagram.svg, 700, 500);
+    expect(creations).toEqual([{ containerId: undefined, bounds: at(700, 500, 0, 0) }]);
+    diagram.setMode('select');
+    dragFrom(diagram.svg, [200, 150], [260, 190]);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.objects[0]?.bounds).toEqual(at(60, 40, 300, 200));
+    // A handle of the selection resizes again, and a selected connection shows its bendpoints.
+    diagram.select(['c2']);
+    expect(diagram.svg.querySelectorAll('[data-bendpoint="create"]')).toHaveLength(1);
+    diagram.setReadOnly(true);
+    expect(diagram.svg.querySelectorAll('[data-bendpoint]')).toHaveLength(0);
   });
 });
 

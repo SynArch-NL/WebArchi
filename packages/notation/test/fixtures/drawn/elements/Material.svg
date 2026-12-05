@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="75" viewBox="-10 -10 316 75">
+  <g data-drawing="figure 1" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#c9e7b7" stroke="#5c5c5c" stroke-width="1"/>
+    <g transform="translate(108.5 12.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <g stroke-width="1.2">
+        <polygon points="4,-7 -4,-7 -8,0 -5,7 4,7 8,0"/>
+        <path d="M -2 -5 L -5.3 0.5 M -3.7 4.5 L 3 4.5 M 5 0.5 L 2 -5"/>
+      </g>
+    </g>
+    <svg x="18" y="0" width="84" height="55" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Material</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="figure 2" transform="translate(140 0)">
+    <g transform="translate(0.5 0.5)">
+      <path d="M 45 1 L 31 27 L 45 54 L 74 54 L 89 27 L 74 1 Z" fill="#c9e7b7" stroke="#5c5c5c" stroke-width="1"/>
+      <path d="M 52 6 L 40 27 M 50 47 L 70 47 M 68 6 L 80 27" fill="none" stroke="#5c5c5c" stroke-width="1"/>
+    </g>
+    <svg x="0" y="0" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="52" text-anchor="middle">Material</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="filled icon" transform="translate(280 20)">
+    <g transform="translate(0.5 0.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <g stroke-width="1.2" fill="#c9e7b7" stroke="none">
+        <polygon points="4,-7 -4,-7 -8,0 -5,7 4,7 8,0"/>
+        <path d="M -2 -5 L -5.3 0.5 M -3.7 4.5 L 3 4.5 M 5 0.5 L 2 -5"/>
+      </g>
+      <g stroke-width="1.2">
+        <polygon points="4,-7 -4,-7 -8,0 -5,7 4,7 8,0"/>
+        <path d="M -2 -5 L -5.3 0.5 M -3.7 4.5 L 3 4.5 M 5 0.5 L 2 -5"/>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -11,138 +11,271 @@
 // property addressed by its place is not moved on over an own edit that added, removed, or moved
 // properties, as the place may name another property now; a whole list of properties built from
 // the read is not moved on over any own edit of the properties, as it would put back what that
-// edit changed; nor are a model's ARM settings, all of them built from the read, over an own edit
-// of them. Such an edit keeps the version it was built on and meets the conflict, after
-// which the panel reads the object again.
+// edit changed; nor are a model's ARM settings or its appearance defaults, each all built from the
+// read, over an own edit of the same. Such an edit keeps the version it was built on and meets the
+// conflict, after which the panel reads the object again.
 //
 // An undo or redo expects exactly the version its command produced, and returns an object to an
 // earlier version: after one, the object's own changes are forgotten, so that a read of the
 // earlier version is not taken for a stale one.
+//
+// Where an operation carries its versions, what it changes, and what it depends on is one table
+// over the operation types of the contract, `OWN_VERSIONS_OF`: a type that the table does not
+// decide fails the typecheck here, and the test over the contract in the app-api holds every
+// `expected` of an operation's schema against it.
 
 import type { Operation } from '@webarchi/app-api-client';
 
 import type { VersionedTarget as Target } from './targets.ts';
 
+type Single = Extract<Operation, { type: 'compound' }>['operations'][number];
+type SingleType = Single['type'];
+
 /** A version that an operation expects of an object, with the type of the operation. */
 export interface Expectation {
   readonly target: Target;
   readonly expected: string;
-  readonly type: Single['type'];
+  readonly type: SingleType;
 }
 
-type Single = Extract<Operation, { type: 'compound' }>['operations'][number];
+/**
+ * What an own edit changed of an object, as far as later edits depend on it: the fields that the
+ * operation names, the values or the list of its properties, a model's ARM settings or appearance
+ * defaults, or something else (its place, its ends, its format, its being there). No operation
+ * depends on `fields` or `other` today; they say what the edit was.
+ */
+export type OwnChange =
+  'fields' | 'propertyValues' | 'propertyList' | 'armSettings' | 'appearanceDefaults' | 'other';
 
-/** What an own edit changed of an object, as far as later edits depend on it. */
-type Change = 'fields' | 'propertyValues' | 'propertyList' | 'armSettings' | 'other';
+/** Gives the version to expect of an object in place of the one that the operation carries. */
+type Visit = (target: Target, expected: string) => string;
 
-/** What an operation of a type changes of its object. */
-function changeOf(type: Single['type']): Change {
-  switch (type) {
-    case 'setProperty':
-      return 'propertyValues';
-    case 'addProperty':
-    case 'removeProperty':
-    case 'moveProperty':
-    case 'sortProperties':
-    case 'setProperties':
-      return 'propertyList';
-    case 'rename':
-    case 'setDocumentation':
-    case 'setContent':
-    case 'setPurpose':
-    case 'setViewpoint':
-    case 'setAccessType':
-    case 'setDirected':
-    case 'setStrength':
-    case 'setJunctionType':
-    case 'setSpecialization':
-    case 'setBounds':
-    case 'reparentComponents':
-    case 'reorderComponents':
-    case 'setBendpoints':
-    case 'setConnectionRouter':
-      return 'fields';
-    case 'setArmSettings':
-      return 'armSettings';
-    default:
-      return 'other';
-  }
+/** The decision for an operation type that expects versions of objects. */
+export interface OwnVersionsDecision<O> {
+  /**
+   * The operation with each version that it expects of an object as `visit` gives it, in the
+   * operation's order: the one place that says where the versions are, for finding them and for
+   * replacing them.
+   */
+  readonly versions: (operation: O, visit: Visit) => O;
+  /** What the operation changes of the objects whose versions it expects. */
+  readonly changes: OwnChange;
+  /**
+   * The own changes that the operation is not moved on over, as its values were built from the
+   * read and would undo them or name something else; without it, the operation depends on none.
+   */
+  readonly notOver?: (operation: O) => readonly OwnChange[];
+}
+
+/**
+ * The decision for an operation type that expects no version of an object: nothing to find, to
+ * move on, or to record. Each use says why.
+ */
+export const NO_OBJECT_VERSIONS = 'no object versions';
+
+const MODEL: Target = { kind: 'model' };
+
+/** An operation on one object: `target` and `expected`. */
+const ofTarget = <O extends { readonly target: Target; readonly expected: string }>(
+  changes: OwnChange,
+  notOver?: (operation: O) => readonly OwnChange[],
+): OwnVersionsDecision<O> => ({
+  versions: (operation, visit) => ({
+    ...operation,
+    expected: visit(operation.target, operation.expected),
+  }),
+  changes,
+  ...(notOver === undefined ? {} : { notOver }),
+});
+
+/** An operation on the model that names no target: its `expected` is the model's version. */
+const ofModel = <O extends { readonly expected: string }>(
+  changes: OwnChange,
+  notOver?: (operation: O) => readonly OwnChange[],
+): OwnVersionsDecision<O> => ({
+  versions: (operation, visit) => ({ ...operation, expected: visit(MODEL, operation.expected) }),
+  changes,
+  ...(notOver === undefined ? {} : { notOver }),
+});
+
+/** The items of a list that each name an object and its version. */
+const each = <I extends { readonly target: Target; readonly expected: string }>(
+  items: readonly I[],
+  visit: Visit,
+): I[] => items.map((item) => ({ ...item, expected: visit(item.target, item.expected) }));
+
+const PROPERTY_LIST = ['propertyList'] as const;
+const PROPERTIES = ['propertyList', 'propertyValues'] as const;
+/** A property addressed by its place: an own edit of the list may have put another one there. */
+const byPlace = (): readonly OwnChange[] => PROPERTY_LIST;
+
+/**
+ * The decision per operation type. A type that the table does not know fails the typecheck here;
+ * the test over the contract in the app-api fails when an `expected` of a type's schema yields no
+ * expectation, unless the test names the type with the reason why it gives none (`replaceModel`).
+ */
+export const OWN_VERSIONS_OF: {
+  readonly [T in SingleType]:
+    OwnVersionsDecision<Extract<Single, { type: T }>> | typeof NO_OBJECT_VERSIONS;
+} = {
+  // One field of one object, which the operation names: it depends on nothing that was read.
+  rename: ofTarget('fields'),
+  setDocumentation: ofTarget('fields'),
+  setContent: ofTarget('fields'),
+  setPurpose: ofModel('fields'),
+  setAccessType: ofTarget('fields'),
+  setDirected: ofTarget('fields'),
+  setStrength: ofTarget('fields'),
+  setJunctionType: ofTarget('fields'),
+  setViewpoint: ofTarget('fields'),
+  setSpecialization: ofTarget('fields'),
+  setConnectionRouter: ofTarget('fields'),
+
+  // The properties: a value, or the list. One addressed by its place needs the places as read.
+  setProperty: ofTarget('propertyValues', byPlace),
+  removeProperty: ofTarget('propertyList', byPlace),
+  moveProperty: ofTarget('propertyList', byPlace),
+  // At the end it needs nothing of the list; at a place it needs the places.
+  addProperty: ofTarget('propertyList', (operation) =>
+    operation.index === undefined ? [] : PROPERTY_LIST,
+  ),
+  // The sort is done on the stored list, whatever it holds.
+  sortProperties: ofTarget('propertyList'),
+  // A whole list built from the read would put back what an own edit of the properties changed.
+  setProperties: ofTarget('propertyList', () => PROPERTIES),
+  // The same for several objects at once (the inverse of a change of keys, and a redo of it).
+  setPropertyLists: {
+    versions: (operation, visit) => ({ ...operation, lists: each(operation.lists, visit) }),
+    changes: 'propertyList',
+    notOver: () => PROPERTIES,
+  },
+
+  // A model's settings, each set as a whole built from the read: not moved on over an own edit of
+  // the same settings, which it would undo, and moved on over any other edit of the model.
+  setArmSettings: ofModel('armSettings', () => ['armSettings']),
+  setAppearanceDefaults: ofModel('appearanceDefaults', () => ['appearanceDefaults']),
+
+  // The tree: the objects moved or deleted, each with its version.
+  move: {
+    versions: (operation, visit) => ({ ...operation, moves: each(operation.moves, visit) }),
+    changes: 'other',
+  },
+  delete: {
+    versions: (operation, visit) => ({ ...operation, targets: each(operation.targets, visit) }),
+    changes: 'other',
+  },
+
+  // A view: the components changed, each with its version. What they carry (bounds, a parent, a
+  // place, bendpoints) is what the gesture left on the screen, not what an earlier read showed.
+  setBounds: {
+    versions: (operation, visit) => ({ ...operation, changes: each(operation.changes, visit) }),
+    changes: 'fields',
+  },
+  reparentComponents: {
+    versions: (operation, visit) => ({ ...operation, moves: each(operation.moves, visit) }),
+    changes: 'fields',
+  },
+  reorderComponents: {
+    versions: (operation, visit) => ({ ...operation, changes: each(operation.changes, visit) }),
+    changes: 'fields',
+  },
+  setBendpoints: {
+    versions: (operation, visit) => ({ ...operation, changes: each(operation.changes, visit) }),
+    changes: 'fields',
+  },
+  // The formats and the label expression that the operation names, of one component or folder.
+  setFormat: ofTarget('other'),
+  setLabelExpression: ofTarget('other'),
+
+  // The ends of relationships and connections: the operation names the new ends.
+  reconnect: ofTarget('other'),
+  invertRelationships: {
+    versions: (operation, visit) => ({ ...operation, targets: each(operation.targets, visit) }),
+    changes: 'other',
+  },
+  setConnectionEnds: {
+    versions: (operation, visit) => ({
+      ...operation,
+      relationships: each(operation.relationships, visit),
+      connections: each(operation.connections, visit),
+    }),
+    changes: 'other',
+  },
+
+  // The specializations. A new one expects the versions of the concepts that take it, when an
+  // inverse gives it back to them: they take it beside the specializations they have.
+  createProfile: {
+    versions: (operation, visit) =>
+      operation.concepts === undefined
+        ? operation
+        : {
+            ...operation,
+            concepts: operation.concepts.map((concept) => ({
+              ...concept,
+              expected: visit({ kind: 'concept', id: concept.id }, concept.expected),
+            })),
+          },
+    changes: 'fields',
+  },
+  // The fields of a specialization that the operation names, and its deletion.
+  setProfile: ofTarget('fields'),
+  deleteProfile: ofTarget('other'),
+
+  // These expect no version: the contract gives them no `expected`. They make new objects
+  // (and what they change of a container, a view, or a concept they change whatever its version),
+  // they store or remove an image, which has no version (`addImage`, `deleteImage`), or they
+  // change the model as a whole.
+  restore: NO_OBJECT_VERSIONS,
+  createElement: NO_OBJECT_VERSIONS,
+  createFolder: NO_OBJECT_VERSIONS,
+  createView: NO_OBJECT_VERSIONS,
+  createRelationship: NO_OBJECT_VERSIONS,
+  duplicate: NO_OBJECT_VERSIONS,
+  addComponents: NO_OBJECT_VERSIONS,
+  paste: NO_OBJECT_VERSIONS,
+  generateView: NO_OBJECT_VERSIONS,
+  addImage: NO_OBJECT_VERSIONS,
+  deleteImage: NO_OBJECT_VERSIONS,
+  changePropertyKeys: NO_OBJECT_VERSIONS,
+  importModel: NO_OBJECT_VERSIONS,
+  importCsv: NO_OBJECT_VERSIONS,
+  // Its `expected` is the version of the whole content of the model, a hash that no object has
+  // and no answer gives: there is nothing to move it on to. It is an inverse only, which the
+  // stack sends as it is.
+  replaceModel: NO_OBJECT_VERSIONS,
+};
+
+/** The decision for an operation, or nothing when it expects no version of an object. */
+function decisionOf(type: string): OwnVersionsDecision<Single> | undefined {
+  // A type that this table does not know yet, as from a newer contract, is left as it is.
+  const entry = (
+    OWN_VERSIONS_OF as Record<string, (typeof OWN_VERSIONS_OF)[SingleType] | undefined>
+  )[type];
+  return entry === undefined || entry === NO_OBJECT_VERSIONS
+    ? undefined
+    : (entry as unknown as OwnVersionsDecision<Single>);
 }
 
 /** Whether an operation can expect the version after own edits that made these changes. */
-function independentOf(operation: Single, changes: ReadonlySet<Change>): boolean {
-  switch (operation.type) {
-    case 'setProperty':
-    case 'removeProperty':
-    case 'moveProperty':
-      return !changes.has('propertyList');
-    case 'addProperty':
-      // At the end it needs nothing of the list; at a place it needs the places.
-      return operation.index === undefined || !changes.has('propertyList');
-    case 'setProperties':
-      return !changes.has('propertyList') && !changes.has('propertyValues');
-    case 'setArmSettings':
-      return !changes.has('armSettings');
-    default:
-      return true;
-  }
+function independentOf(operation: Single, changes: ReadonlySet<OwnChange>): boolean {
+  const notOver = decisionOf(operation.type)?.notOver?.(operation) ?? [];
+  return !notOver.some((change) => changes.has(change));
 }
 
 const keyOf = (target: Target): string =>
   target.kind === 'model' ? 'model' : `${target.kind}:${target.id}`;
 
-/** The versions that an operation expects, in its order. */
+/** The versions that an operation expects of objects, in its order. */
 export function expectations(operation: Operation): Expectation[] {
   if (operation.type === 'compound') {
-    return operation.operations.flatMap((each) => expectations(each));
+    return operation.operations.flatMap((part) => expectations(part));
   }
-  switch (operation.type) {
-    case 'move':
-      return operation.moves.map(({ target, expected }) => ({
-        target,
-        expected,
-        type: operation.type,
-      }));
-    case 'delete':
-      return operation.targets.map(({ target, expected }) => ({
-        target,
-        expected,
-        type: operation.type,
-      }));
-    case 'setBounds':
-    case 'reorderComponents':
-    case 'setBendpoints':
-      return operation.changes.map(({ target, expected }) => ({
-        target,
-        expected,
-        type: operation.type,
-      }));
-    case 'reparentComponents':
-      return operation.moves.map(({ target, expected }) => ({
-        target,
-        expected,
-        type: operation.type,
-      }));
-    case 'invertRelationships':
-      return operation.targets.map(({ target, expected }) => ({
-        target,
-        expected,
-        type: operation.type,
-      }));
-    case 'setConnectionEnds':
-      return [...operation.relationships, ...operation.connections].map(({ target, expected }) => ({
-        target,
-        expected,
-        type: operation.type,
-      }));
-    case 'setPurpose':
-    case 'setArmSettings':
-      return [{ target: { kind: 'model' }, expected: operation.expected, type: operation.type }];
-    default:
-      return 'expected' in operation && 'target' in operation
-        ? [{ target: operation.target, expected: operation.expected, type: operation.type }]
-        : [];
-  }
+  const found: Expectation[] = [];
+  decisionOf(operation.type)?.versions(operation, (target, expected) => {
+    found.push({ target, expected, type: operation.type });
+    return expected;
+  });
+  return found;
 }
 
 /** The operation with every expected version as `replace` gives it. */
@@ -153,78 +286,19 @@ function replaced(
   if (operation.type === 'compound') {
     return {
       ...operation,
-      operations: operation.operations.map((each) => replaced(each, replace) as Single),
+      operations: operation.operations.map((part) => replaced(part, replace) as Single),
     };
   }
-  switch (operation.type) {
-    case 'move':
-      return {
-        ...operation,
-        moves: operation.moves.map((move) => ({ ...move, expected: replace(move, operation) })),
-      };
-    case 'delete':
-      return {
-        ...operation,
-        targets: operation.targets.map((each) => ({
-          ...each,
-          expected: replace(each, operation),
-        })),
-      };
-    case 'setBounds':
-    case 'reorderComponents':
-    case 'setBendpoints':
-      return {
-        ...operation,
-        changes: operation.changes.map((each) => ({
-          ...each,
-          expected: replace(each, operation),
-        })),
-      } as Operation;
-    case 'reparentComponents':
-      return {
-        ...operation,
-        moves: operation.moves.map((each) => ({ ...each, expected: replace(each, operation) })),
-      };
-    case 'invertRelationships':
-      return {
-        ...operation,
-        targets: operation.targets.map((each) => ({ ...each, expected: replace(each, operation) })),
-      };
-    case 'setConnectionEnds':
-      return {
-        ...operation,
-        relationships: operation.relationships.map((each) => ({
-          ...each,
-          expected: replace(each, operation),
-        })),
-        connections: operation.connections.map((each) => ({
-          ...each,
-          expected: replace(each, operation),
-        })),
-      };
-    case 'setPurpose':
-    case 'setArmSettings':
-      return {
-        ...operation,
-        expected: replace({ target: { kind: 'model' }, expected: operation.expected }, operation),
-      };
-    default:
-      return 'expected' in operation && 'target' in operation
-        ? {
-            ...operation,
-            expected: replace(
-              { target: operation.target, expected: operation.expected },
-              operation,
-            ),
-          }
-        : operation;
-  }
+  const decision = decisionOf(operation.type);
+  return decision === undefined
+    ? operation
+    : decision.versions(operation, (target, expected) => replace({ target, expected }, operation));
 }
 
 /** A version that own edits replaced: the version after them, and what they changed. */
 interface Replaced {
   readonly current: string;
-  readonly changes: ReadonlySet<Change>;
+  readonly changes: ReadonlySet<OwnChange>;
 }
 
 export class OwnVersions {
@@ -252,7 +326,7 @@ export class OwnVersions {
       if (after === undefined || after === expected) {
         continue;
       }
-      const change = changeOf(type);
+      const change = decisionOf(type)?.changes ?? 'other';
       const key = keyOf(target);
       const versions = this.replacedBy.get(key) ?? new Map<string, Replaced>();
       // Every version that led to the one this edit replaced leads on to the new one, with this

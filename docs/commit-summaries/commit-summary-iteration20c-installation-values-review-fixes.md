@@ -8,7 +8,7 @@ The fixes of the independent review of the commit aaa79a7 on pull request #48 (t
 
 1. **A reset without the settings file deleted the volumes before it refused** (confirmed). `reset` now checks what a start needs (`composeEnv` with `check`: the settings, the DNS and the mail credentials, as `up` requires them, without generating anything) before `downWithVolumes`.
 2. **A malformed settings file blocked stop and down** (confirmed). Without `required`, `previewSettings` warns and answers the placeholder name and no proxies, as the credentials files do.
-3. **Space-separated proxies passed and became another address** (confirmed). `checkTrustedProxies` checks every entry as an IP address or a CIDR range of at least /8 (IPv4) or /16 (IPv6) before anything is rebuilt; `web-config.sh` trims an entry's ends only and refuses a space inside, instead of joining `10.0.0.1 0` into `10.0.0.10`.
+3. **Space-separated proxies passed and became another address** (confirmed). `checkTrustedProxies` checks every entry as an IP address or a CIDR range of at least /8 (IPv4) or /16 (IPv6) before anything is rebuilt; `web-config.sh` trims an entry's ends only and refuses a space inside, instead of joining `192.0.2.1 0` into `192.0.2.10`.
 4. **No notice of an empty trusted proxy** (confirmed, minor). `pnpm stack:preview:update` names the proxies it hands on, or warns that it trusts none.
 5. **An empty variable could not override the file's proxies** (confirmed, minor). A set `WEBARCHI_WEB_TRUSTED_PROXY` wins, empty included.
 6. **The development checkout's paths remained** (confirmed). `AGENTS.md` and the agreements name the developer's own checkout instead of a path; the earlier summary's claim is corrected.
@@ -37,3 +37,5 @@ None.
 ## Known limitations and follow-up
 
 - None beyond those of the installation's own values.
+
+An example address in this summary was replaced by one of RFC 5737 on 2026-12-04 (#291), as the unit tests that it quotes now use those.

@@ -1,7 +1,10 @@
 // A property of the operations (ADR-0014): any sequence of operations, undone by their inverses in
 // reverse order, leaves the stored model as it was. Operations that a rule refuses (a move into
 // another top-level folder, a property beyond the list, an object that an earlier operation
-// deleted) are left out of the sequence, as a client would not send them.
+// deleted) are left out of the sequence, as a client would not send them. The test counts the
+// operations that were accepted (#325): a run in which everything is refused would show nothing.
+// The same property over the view operations and more types, with a count per type, is in
+// operations-undo.property.test.ts.
 
 import { readFileSync } from 'node:fs';
 
@@ -17,7 +20,7 @@ import type {
   OperationResult,
   SingleOperation,
 } from '../src/models/operations-contract.ts';
-import type { MemoryHealthyData } from './memory-healthydata.ts';
+import type { MemoryHealthyData } from '@webarchi/healthydata-client/testing';
 import { operate, operationsApp, versionOf } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
@@ -179,16 +182,20 @@ describe('operations and their inverses', () => {
   it('leave the stored model as it was after any sequence and its inverses in reverse order', async () => {
     expect(pool.length).toBeGreaterThan(4);
     expect(businessFolders.length).toBeGreaterThan(1);
+    let accepted = 0;
+    let refused = 0;
     await fc.assert(
       fc.asyncProperty(steps, async (sequence) => {
         const { app, healthyData } = await operationsApp([['m1', archisurance]]);
         const before = stateOf(healthyData);
         const inverses: Operation[] = [];
+        let refusedHere = 0;
         for (const [index, step] of sequence.entries()) {
           const response = await operate(app, await step(app, index));
           if (response.statusCode === 200) {
             inverses.unshift(response.json<OperationResult>().inverse);
           } else {
+            refusedHere += 1;
             // A refused operation changes nothing and is no part of the sequence.
             expect(response.statusCode).toBeGreaterThanOrEqual(400);
             expect(response.statusCode).toBeLessThan(500);
@@ -203,8 +210,13 @@ describe('operations and their inverses', () => {
         const added = after.filter((item) => !before.includes(item));
         const lost = before.filter((item) => !after.includes(item));
         expect({ added, lost }).toEqual({ added: [], lost: [] });
+        accepted += inverses.length;
+        refused += refusedHere;
       }),
       { numRuns: 20 },
     );
+    // At least one accepted operation per sequence on average, and more accepted than refused.
+    expect(accepted).toBeGreaterThanOrEqual(20);
+    expect(accepted).toBeGreaterThan(refused);
   }, 180_000);
 });

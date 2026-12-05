@@ -19,13 +19,18 @@
  * Moves: `MoveFolderCommand` and `MoveObjectCommand` (undo at the previous parent and place).
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+import { MAX_XML_DEPTH } from '@webarchi/archimate-io';
 import {
   RDF_CLASSES,
   RDF_FEATURES,
   RDF_TERMS,
+  ARCHI_ID_PROBLEM_TEXT,
   allFeatures,
   appearanceDefaultsOf,
   appearanceDefaultsProblem,
+  archiIdProblem,
   armSettingsOf,
   canHaveProfileImage,
   canPaste,
@@ -55,6 +60,7 @@ import {
   isValidPlainConnection,
   isValidProfileName,
   MAX_IMAGE_BYTES,
+  shownArchiId,
   PROFILE_CONCEPT_TYPES,
   matchingProfile,
   newComponent,
@@ -95,9 +101,13 @@ import {
   imageToTriples,
   iri,
   isModelId,
+  isPropertyOf,
   literal,
+  metadataIri,
   modelIri,
   objectsToTriples,
+  propertyIri,
+  refOf,
   resourceIri,
   svgBytes,
   svgSource,
@@ -109,6 +119,7 @@ import {
 } from '@webarchi/model-rdf';
 import { defaultSize } from '@webarchi/notation';
 
+import { METAMODEL_UNAVAILABLE_MESSAGE } from '../errors.ts';
 import type {
   HealthyDataClient,
   HealthyDataViolation,
@@ -116,14 +127,15 @@ import type {
   SubjectGraph,
   TripleChange,
 } from '../healthydata/client.ts';
+import { Permits } from '../healthydata/permits.ts';
 import { requestActor } from './actor.ts';
 import { base64Bytes, base64Text } from './base64.ts';
+import { changeOrigin, operationTypes, type ModelChanges } from './changes.ts';
 import {
   classOf,
   gatherDeletion,
   impactOf,
   listOf,
-  refOf,
   restorableOf,
   type DeleteImpact,
 } from './deletion.ts';
@@ -179,7 +191,14 @@ import type {
 import { isOperation } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
-import { layeredLayout } from './layout.ts';
+import {
+  LayoutBusy,
+  LayoutOutOfMemory,
+  LayoutTimeout,
+  LayoutTooDeep,
+  layeredLayout,
+  type LayoutLimits,
+} from './layout.ts';
 import {
   CLASS_BY_IRI,
   IMAGE_USER_CLASSES,
@@ -227,6 +246,14 @@ export type OperationErrorCode =
   | 'NotApplicable'
   /** A viewpoint that is not installed in OneDB. */
   | 'UnknownViewpoint'
+  /** generateView: the layout of the view did not finish within its budget (issue #294). */
+  | 'LayoutTimeout'
+  /** generateView: the layout of the view took more memory than it may (issue #294). */
+  | 'LayoutOutOfMemory'
+  /** generateView: the graph of the view is too deep for the stack of its layout (issue #294). */
+  | 'LayoutTooDeep'
+  /** generateView: the layout of the view was not begun in time, behind other layouts. */
+  | 'LayoutBusy'
   /** A value that a format does not take, such as a colour that is not #rrggbb. */
   | 'InvalidFormat'
   /** The relationship rules or the viewpoints are not loaded from OneDB yet. */
@@ -271,9 +298,11 @@ export class OperationError extends Error {
       readonly conflicts?: readonly Conflict[];
       readonly violations?: readonly HealthyDataViolation[];
       readonly issues?: readonly ImportProblem[];
+      /** The error behind this one, for the log (#308). */
+      readonly cause?: unknown;
     } = {},
   ) {
-    super(message);
+    super(message, details.cause === undefined ? undefined : { cause: details.cause });
     this.code = code;
     this.conflicts = details.conflicts ?? [];
     this.violations = details.violations ?? [];
@@ -281,9 +310,131 @@ export class OperationError extends Error {
   }
 }
 
+/**
+ * The error of an edit that needs the metamodel while it could not be loaded. The failed load's
+ * own text is internal (HealthyData's answer or the network error, #308): it is the cause, for the
+ * log, and the client reads a fixed message.
+ */
+function metamodelUnavailable(cause: unknown): OperationError {
+  return new OperationError('MetamodelUnavailable', METAMODEL_UNAVAILABLE_MESSAGE, { cause });
+}
+
+/** The HealthyData reads of the edit that runs: the permits they share, and whether it ended. */
+interface EditCalls {
+  readonly permits: Permits;
+  ended: boolean;
+}
+const editCalls = new AsyncLocalStorage<EditCalls>();
+/** What a read that waited is answered once its edit has ended; nobody waits for it any more. */
+const EDIT_ENDED = new Error('The edit of this read has ended');
+
+/**
+ * A HealthyData client whose reads share the permits of the edit that runs (`CALLS_AT_ONCE`,
+ * issue #294). An operation over many objects asks for each of them, and starts those reads
+ * together; without the permits, as many calls would be open at HealthyData as the operation
+ * names objects. A read that still waits when its edit has answered, as after the refusal of one
+ * object among thousands, is not started any more. Outside an edit the client is the one given.
+ */
+function readsWithinEdit(client: HealthyDataClient): HealthyDataClient {
+  const read = <T>(call: () => Promise<T>): Promise<T> => {
+    const calls = editCalls.getStore();
+    return calls === undefined
+      ? call()
+      : calls.permits.run(() => (calls.ended ? Promise.reject(EDIT_ENDED) : call()));
+  };
+  return {
+    probeHealth: () => client.probeHealth(),
+    capabilities: () => client.capabilities(),
+    triplesWithPredicate: (predicate) => read(() => client.triplesWithPredicate(predicate)),
+    triplesOfSubject: (subject) => read(() => client.triplesOfSubject(subject)),
+    subjectGraphsOfType: (type) => read(() => client.subjectGraphsOfType(type)),
+    subjectGraphsWith: (predicate, objectIri) =>
+      read(() => client.subjectGraphsWith(predicate, objectIri)),
+    subjectGraphsMatching: (patterns, searchOptions) =>
+      read(() => client.subjectGraphsMatching(patterns, searchOptions)),
+    insertAll: (items, insertOptions) => client.insertAll(items, insertOptions),
+    dryRun: (change) => client.dryRun(change),
+    commit: (change, stateHash) => client.commit(change, stateHash),
+  };
+}
+
+/**
+ * What the caller of an operation may do beyond the model that the operation edits, which the
+ * route authorised (ADR-0021). An operation that reads another model asks here first, and reads
+ * nothing of that model without the right.
+ */
+export interface OperationCaller {
+  /** Whether the caller may copy from the model with the ID (a paste from another model). */
+  mayCopyFrom(modelId: string): Promise<boolean>;
+}
+
+/** Whether a part of a snapshot names an image, at any depth: a non-empty `imagePath`. */
+function namesImage(part: unknown): boolean {
+  // Without recursion and without spreading: a snapshot's objects nest as deep and lie as wide
+  // as the request's body allows.
+  const waiting: unknown[] = [part];
+  while (waiting.length > 0) {
+    const item = waiting.pop();
+    if (typeof item !== 'object' || item === null) {
+      continue;
+    }
+    if (!Array.isArray(item)) {
+      const { imagePath } = item as { readonly imagePath?: unknown };
+      if (typeof imagePath === 'string' && imagePath !== '') {
+        return true;
+      }
+    }
+    for (const value of Object.values(item)) {
+      waiting.push(value);
+    }
+  }
+  return false;
+}
+
+/**
+ * The other models that an operation reads, by ID (#289): the model that the snapshot of a paste
+ * names, for a paste by itself or in a compound, when it is another model than the one edited and
+ * the snapshot names an image. Those images are the one thing a paste reads of the model copied
+ * from; everything else comes with the snapshot. A name that is no model ID names no model. The
+ * paste reads a model only when the caller's rights hold it, and they hold nothing but what this
+ * function named.
+ */
+export function copySourcesOf(operation: Operation, modelId: string): string[] {
+  const singles = operation.type === 'compound' ? operation.operations : [operation];
+  const sources = new Set<string>();
+  for (const single of singles) {
+    if (single.type === 'paste') {
+      const { snapshot } = single;
+      if (
+        snapshot.model !== modelId &&
+        isModelId(snapshot.model) &&
+        namesImage([snapshot.objects, snapshot.profiles])
+      ) {
+        sources.add(snapshot.model);
+      }
+    }
+  }
+  return [...sources];
+}
+
+/** The other models that the caller of an operation may copy from, of those it reads. */
+type CopyRights = ReadonlySet<string>;
+/** No other model: what a builder has when nobody asked the caller. */
+const NO_COPY_RIGHTS: CopyRights = new Set();
+
 export interface ModelEditor {
-  /** Applies one operation to a stored model, or only validates it with `dryRun`. */
-  apply(modelId: string, request: OperationRequest): Promise<OperationResult>;
+  /**
+   * Applies one operation to a stored model, or only validates it with `dryRun`. The route
+   * authorised the model; `caller` answers for every other model that the operation reads
+   * (`copySourcesOf`), before each build of the change. A paste leaves out the images of a model
+   * that the caller may not copy from, as it leaves out an image that the model no longer holds:
+   * its answer is the same whether that model is stored or not.
+   */
+  apply(
+    modelId: string,
+    request: OperationRequest,
+    caller: OperationCaller,
+  ): Promise<OperationResult>;
   /**
    * Deletes a stored model with everything it holds, in one transaction. Archi closes a model and
    * leaves its file, so there is no inverse.
@@ -296,6 +447,16 @@ export interface ModelEditorOptions {
   readonly store: ModelStore;
   /** The base of instance IRIs (`SEMANTIC_BASE_IRI`). */
   readonly baseIri: string;
+  /**
+   * The most bytes that the archive of an importModel may unpack to, its model and its images. The
+   * server passes its limit on the file itself (`WEBARCHI_IMPORT_MAX_BYTES`; ADR-0010, issue #294).
+   */
+  readonly maxUnpackedBytes: number;
+  /**
+   * The limits of the layout of a generated view, where a test sets others than the constants of
+   * layout.ts: its time, its wait for its turn, its memory, and the start of its process.
+   */
+  readonly layoutLimits?: Partial<LayoutLimits>;
   /** The time of a change; the clock by default. */
   readonly now?: () => Date;
   /** The relationship rules installed in OneDB (ADR-0003), from the metamodel. */
@@ -307,6 +468,16 @@ export interface ModelEditorOptions {
    * (ADR-0016: its grants), read in the same transaction.
    */
   readonly relatedTripleIds?: (modelIri: string) => Promise<readonly string[]>;
+  /**
+   * Runs the model's deletion, which takes those triples along (#245: the kept roles hold while it
+   * runs, and after it fails).
+   */
+  readonly whileDeleting?: <T>(work: () => Promise<T>) => Promise<T>;
+  /**
+   * Hears every committed change and deletion (ADR-0019), for the event streams of the open
+   * models; a dry run and an operation that changes nothing are no change.
+   */
+  readonly changes?: Pick<ModelChanges, 'publish'>;
 }
 
 /** The expected class of each stored reference, from the generated metamodel and mapping. */
@@ -349,7 +520,7 @@ function ownedByContainer(
     const container = graph.triples.find(
       (triple) => triple.predicate === RDF_TERMS.container,
     )?.object;
-    const owner = container === `${model}/metadata` ? model : container;
+    const owner = container === metadataIri(model) ? model : container;
     if (owner !== undefined) {
       const list = result.get(owner);
       if (list === undefined) {
@@ -396,6 +567,49 @@ function assertXmlTexts(value: unknown, where: string): void {
   } else if (typeof value === 'object' && value !== null) {
     for (const [name, item] of Object.entries(value)) {
       assertXmlTexts(item, `${where}.${name}`);
+    }
+  }
+}
+
+/**
+ * The objects that an operation holds above an object of the model: a compound, the operation in
+ * it, and what holds the object there, such as a restored object or a snapshot.
+ */
+const OPERATION_ENVELOPE_DEPTH = 3;
+
+/**
+ * Refuses an operation whose JSON nests deeper than a model file may (issue #294): an object of
+ * the model that a restore, a paste, or a replaceModel carries holds at most `MAX_XML_DEPTH`
+ * objects inside one another, as the readers of a model file take, below the few objects of the
+ * operation itself. The walks over those objects recurse as deep as they nest, so one nested some
+ * thousands deep, a few kilobytes of JSON, overflowed the stack and answered 500. This walk does
+ * not recurse; an array directly inside an array counts as a level, as an object does.
+ */
+function assertNesting(operation: unknown): void {
+  const limit = MAX_XML_DEPTH + OPERATION_ENVELOPE_DEPTH;
+  const values: unknown[] = [operation];
+  const depths: number[] = [0];
+  while (values.length > 0) {
+    const value = values.pop();
+    const depth = depths.pop() ?? 0;
+    if (typeof value !== 'object' || value === null) {
+      continue;
+    }
+    const inArray = Array.isArray(value);
+    for (const item of inArray ? value : Object.values(value)) {
+      if (typeof item !== 'object' || item === null) {
+        continue;
+      }
+      // An array is a list of its parent object, on the same level; anything else is one deeper.
+      const next = Array.isArray(item) && !inArray ? depth : depth + 1;
+      if (next >= limit) {
+        throw new OperationError(
+          'InvalidObject',
+          `The operation nests its objects deeper than ${String(MAX_XML_DEPTH)} levels`,
+        );
+      }
+      values.push(item);
+      depths.push(next);
     }
   }
 }
@@ -666,6 +880,7 @@ interface Built {
 
 export function createModelEditor(options: ModelEditorOptions): ModelEditor {
   const { store } = options;
+  const healthyData = readsWithinEdit(options.client);
   const now = options.now ?? (() => new Date());
   /** The actor of the request that runs, read at every use, as a client may serve many users. */
   const actorNow = () => requestActor(options.baseIri);
@@ -707,7 +922,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           client.subjectGraphsMatching([
             {
               predicate: RDF_TERMS.container,
-              objects: [subject, `${subject}/metadata`].map((value) => ({
+              objects: [subject, metadataIri(subject)].map((value) => ({
                 termType: 'iri' as const,
                 value,
               })),
@@ -1431,7 +1646,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         return ref === undefined ? [] : [ref.id];
       });
       const containers = unique.flatMap((subject) =>
-        subject === model ? [subject, `${model}/metadata`] : [subject],
+        subject === model ? [subject, metadataIri(model)] : [subject],
       );
       const [modelOwn, graphs, owned] = await Promise.all([
         unique.includes(model)
@@ -1525,15 +1740,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       readonly insert: readonly RdfTriple[];
       readonly version: string;
     } {
-      const prefix = `${owner.subject}/property/`;
-      const isProperty = (subject: string) => subject.startsWith(prefix);
+      const isProperty = (subject: string) => isPropertyOf(subject, owner.subject);
       const old = owner.stored.filter(({ triple }) => isProperty(triple.subject));
       const next = objectsToTriples(
         items.map((item, index) => ({
           object: { eClass: 'Property', key: item.key, value: item.value },
           container: owner.subject,
           position: index,
-          iri: `${prefix}${String(index)}`,
+          iri: propertyIri(owner.subject, index),
         })),
         { baseIri: options.baseIri, modelId },
       );
@@ -1616,7 +1830,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               ),
             ).then((pages) => pages.flat()),
       );
-      const metadata = `${model}/metadata`;
+      const metadata = metadataIri(model);
       const containers = [
         ...new Set(
           found.flatMap((graph) => {
@@ -2720,10 +2934,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       try {
         return await options.viewpoints();
       } catch (error) {
-        throw new OperationError(
-          'MetamodelUnavailable',
-          `The viewpoints are not loaded: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        throw metamodelUnavailable(error);
       }
     }
 
@@ -2732,10 +2943,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       try {
         return await options.rules();
       } catch (error) {
-        throw new OperationError(
-          'MetamodelUnavailable',
-          `The relationship rules are not loaded: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        throw metamodelUnavailable(error);
       }
     }
 
@@ -3420,10 +3628,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     async function ancestry(
       subject: string,
       own?: readonly StoredTriple[],
+      readSubject: (subject: string) => Promise<readonly StoredTriple[]> = (each) =>
+        read(() => client.triplesOfSubject(each)),
     ): Promise<{ readonly subject: string; readonly triples: readonly StoredTriple[] }[]> {
       const chain: { subject: string; triples: readonly StoredTriple[] }[] = [];
       let current = subject;
-      let triples = own ?? (await read(() => client.triplesOfSubject(subject)));
+      let triples = own ?? (await readSubject(subject));
       for (let depth = 0; depth < 100; depth++) {
         chain.push({ subject: current, triples });
         const container = valueIn(triples, RDF_TERMS.container);
@@ -3431,9 +3641,63 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           break;
         }
         current = container;
-        triples = await read(() => client.triplesOfSubject(container));
+        triples = await readSubject(container);
       }
       return chain;
+    }
+
+    /**
+     * What a move into containers reads of its destinations (performance plan F4, #248), all at
+     * once and through the edit's shared reads: each destination's chain up to its view, the places
+     * taken in it, and the class of the element it shows, which decides whether it can hold
+     * objects. No move reads nothing.
+     */
+    async function readDestinations(
+      model: string,
+      moves: readonly Pick<ReparentComponentsOperation['moves'][number], 'container'>[],
+      readOnce: (subject: string) => Promise<readonly StoredTriple[]>,
+    ): Promise<{
+      readonly chains: Map<string, Awaited<ReturnType<typeof ancestry>>>;
+      readonly taken: Map<string, Set<number>>;
+      readonly shown: Map<string, string | undefined>;
+    }> {
+      const iris = [
+        ...new Set(moves.map((move) => resourceIri(model, move.container.kind, move.container.id))),
+      ];
+      const [chains, taken, shown] = await Promise.all([
+        Promise.all(iris.map((iri) => ancestry(iri, undefined, readOnce))),
+        takenPositions(iris),
+        Promise.all(
+          iris.map(async (iri) => {
+            const triples = await readOnce(iri);
+            const element =
+              classOf(triples)?.[0] === 'DiagramModelArchimateObject'
+                ? valueIn(triples, COMPONENT_PREDICATES.element)
+                : undefined;
+            return element === undefined
+              ? undefined
+              : (classOf(await readOnce(element))?.[0] ?? 'element');
+          }),
+        ),
+      ]);
+      return {
+        chains: new Map(iris.map((iri, index) => [iri, chains[index] ?? []])),
+        taken,
+        shown: new Map(iris.map((iri, index) => [iri, shown[index]])),
+      };
+    }
+
+    /** The reads of one build, shared: each subject is read once (performance plan F4, #248). */
+    function sharedReads(): (subject: string) => Promise<readonly StoredTriple[]> {
+      const reads = new Map<string, Promise<readonly StoredTriple[]>>();
+      return (subject) => {
+        let reading = reads.get(subject);
+        if (reading === undefined) {
+          reading = read(() => client.triplesOfSubject(subject));
+          reads.set(subject, reading);
+        }
+        return reading;
+      };
     }
 
     const viewOfChain = (chain: readonly { subject: string; triples: readonly StoredTriple[] }[]) =>
@@ -3912,6 +4176,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       modelId: string,
       operation: PasteOperation,
       at: string,
+      copyRights: CopyRights,
     ): Promise<Built> {
       const { snapshot } = operation;
       for (const [part, superType] of SNAPSHOT_PARTS) {
@@ -4072,8 +4337,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         };
         objects.forEach(collectPaths);
         (newProfiles as unknown as ModelObject[]).forEach(collectPaths);
+        // The model copied from is read only for a caller who may copy from it (#289): the rights
+        // hold the models that `copySourcesOf` named and the caller answered for, and nothing
+        // else. Without the right its images are left out, as those it no longer holds.
         const images = await pastedImages(
-          isModelId(snapshot.model) ? modelIri(options.baseIri, snapshot.model) : undefined,
+          copyRights.has(snapshot.model) ? modelIri(options.baseIri, snapshot.model) : undefined,
           model,
           paths,
         );
@@ -4397,6 +4665,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       for (const connection of connections) {
         componentOf.set(connection.relationship.id, connection.id);
       }
+      // In a process of its own, in its turn, and within a budget of time and memory (layout.ts):
+      // a layout that takes more is stopped, and the view is not generated. A layout that ran
+      // out its budget or its stack is refused with the size of the view and the advice to take
+      // fewer elements; one that never began, behind other layouts, with neither.
       const places = await layeredLayout(
         nodes,
         connections.map(({ relationship, id }) => ({
@@ -4404,7 +4676,42 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           source: componentOf.get(relationship.source.id) ?? '',
           target: componentOf.get(relationship.target.id) ?? '',
         })),
-      );
+        options.layoutLimits,
+      ).catch((error: unknown) => {
+        const size =
+          `The view would hold ${String(nodes.length)} objects and ` +
+          `${String(connections.length)} connections`;
+        if (error instanceof LayoutTimeout) {
+          throw new OperationError(
+            'LayoutTimeout',
+            `${size}, and its layout did not finish within ` +
+              `${String(error.budgetMs / 1000)} s; generate the view for fewer elements`,
+          );
+        }
+        if (error instanceof LayoutOutOfMemory) {
+          throw new OperationError(
+            'LayoutOutOfMemory',
+            `${size}, and its layout took more memory than the ` +
+              `${String(error.memoryMb)} MiB it may; generate the view for fewer elements`,
+          );
+        }
+        if (error instanceof LayoutTooDeep) {
+          throw new OperationError(
+            'LayoutTooDeep',
+            `${size}, and too many of the objects follow one another along the ` +
+              'relationships for its layout; generate the view for fewer elements',
+          );
+        }
+        if (error instanceof LayoutBusy) {
+          throw new OperationError(
+            'LayoutBusy',
+            'The layout of the view was not begun within ' +
+              `${String(error.waitMs / 1000)} s, behind the layouts of other views; ` +
+              'generate the view again in a moment',
+          );
+        }
+        throw error;
+      });
       const objects = new Map<string, Record<string, unknown>>();
       for (const node of nodes) {
         const place = places.get(node.id) ?? { x: 0, y: 0 };
@@ -4511,6 +4818,16 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         }
         named.add(target.id);
       }
+      // A move into other containers reads what it needs of the destinations beside the objects
+      // (F4, #248); another edit names none, and reads nothing for them.
+      const readOnce = sharedReads();
+      const destinationReads = readDestinations(
+        model,
+        operation.type === 'reparentComponents' ? operation.moves : [],
+        readOnce,
+      );
+      // Handled here as well: a failed snapshot or a conflict leaves these reads unawaited.
+      destinationReads.catch(() => undefined);
       const reads = await Promise.all(items.map((item) => snapshot(model, modelId, item.target)));
       const conflicts: Conflict[] = items.flatMap((item, index) => {
         const version = reads[index]?.version ?? '';
@@ -4598,15 +4915,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           break;
         }
         case 'reparentComponents': {
-          const destinations = new Map<string, Awaited<ReturnType<typeof ancestry>>>();
-          for (const move of operation.moves) {
-            const iri = resourceIri(model, move.container.kind, move.container.id);
-            if (!destinations.has(iri)) {
-              destinations.set(iri, await ancestry(iri));
-            }
-          }
-          // Each object's own chain, for its view and for the moves into an object's own subtree.
-          const chains = await Promise.all(reads.map((read) => ancestry(read.subject, read.own)));
+          // Each object's own chain, for its view and for the moves into an object's own subtree,
+          // up through the containers that the destinations' chains have read already.
+          const [{ chains: destinations, taken, shown: shownClass }, chains] = await Promise.all([
+            destinationReads,
+            Promise.all(reads.map((read) => ancestry(read.subject, read.own, readOnce))),
+          ]);
           const above = new Map<string, string>();
           for (const chain of [...chains, ...destinations.values()]) {
             chain.forEach((item, index) => {
@@ -4616,7 +4930,6 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               }
             });
           }
-          const taken = await takenPositions([...destinations.keys()]);
           const back: ReparentComponentsOperation['moves'][number][] = [];
           for (const [index, move] of operation.moves.entries()) {
             const read = reads[index];
@@ -4659,6 +4972,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               found[0],
               found[1].iriKind,
               self === undefined ? undefined : valueIn(self.triples, COMPONENT_PREDICATES.element),
+              shownClass.get(destinationIri),
             );
             checkBounds(what, move.bounds, move.container.kind === 'component');
             above.set(read.subject, destinationIri);
@@ -5620,6 +5934,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     const replacement = modelReplacement({
       client,
       baseIri: options.baseIri,
+      maxUnpackedBytes: options.maxUnpackedBytes,
       actor: actorNow,
       read,
       isModel: (own) => classesOf(own).some((mapping) => mapping.iriKind === 'model'),
@@ -5628,21 +5943,61 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         try {
           return await options.rules();
         } catch (error: unknown) {
-          throw new OperationError(
-            'MetamodelUnavailable',
-            error instanceof Error ? error.message : String(error),
-          );
+          throw metamodelUnavailable(error);
         }
       },
       error: (code, message, issues) =>
         new OperationError(code, message, issues === undefined ? {} : { issues }),
     });
 
-    function build(
+    /**
+     * Builds an operation, and refuses one that gives an object an ID that no object can have
+     * (`archiIdProblem` of core; ADR-0007, issue #326). Every way in which an operation makes an
+     * object writes the object's ID, from the client or from a snapshot, as its `mdl:archiId`, so
+     * the check is made here once, on what the operation adds. An object that is stored keeps its
+     * ID through an edit, which adds no `mdl:archiId`.
+     *
+     * An inverse is not asked: a `restore`, an operation that says it restores, and a
+     * `replaceModel`, the inverse of an import, put back what was stored (ADR-0014), also an object
+     * whose ID a new object could not have, so that a delete of it, and an import that took it
+     * away, can be undone. A `replaceModel` writes the difference of the triples, so every object
+     * that it puts back is an added `mdl:archiId`; its own check of the model still refuses white
+     * space and half of a surrogate pair.
+     */
+    async function build(
       model: string,
       modelId: string,
       operation: SingleOperation,
       at: string,
+      copyRights: CopyRights = NO_COPY_RIGHTS,
+    ): Promise<Built> {
+      const built = await dispatch(model, modelId, operation, at, copyRights);
+      if (
+        operation.type === 'restore' ||
+        operation.type === 'replaceModel' ||
+        ('restore' in operation && operation.restore)
+      ) {
+        return built;
+      }
+      for (const triple of built.change?.insert ?? []) {
+        const problem =
+          triple.predicate.value === ARCHI_ID ? archiIdProblem(triple.object.value) : undefined;
+        if (problem !== undefined) {
+          throw new OperationError(
+            'InvalidObject',
+            `The ID '${shownArchiId(triple.object.value)}' ${ARCHI_ID_PROBLEM_TEXT[problem]}`,
+          );
+        }
+      }
+      return built;
+    }
+
+    function dispatch(
+      model: string,
+      modelId: string,
+      operation: SingleOperation,
+      at: string,
+      copyRights: CopyRights,
     ): Promise<Built> {
       switch (operation.type) {
         case 'importModel':
@@ -5678,7 +6033,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         case 'duplicate':
           return buildDuplicate(model, modelId, operation, at);
         case 'paste':
-          return buildPaste(model, modelId, operation, at);
+          return buildPaste(model, modelId, operation, at, copyRights);
         case 'generateView':
           return buildGenerateView(model, modelId, operation, at);
         case 'addImage':
@@ -5703,7 +6058,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     return { build, read, classesOf, lastChange };
   }
 
-  const base = builderFor(options.client);
+  const base = builderFor(healthyData);
 
   /**
    * Builds the operations of a compound one after another, each against the state that the ones
@@ -5714,8 +6069,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     modelId: string,
     operation: CompoundOperation,
     at: string,
+    copyRights: CopyRights,
   ): Promise<Built> {
-    const overlay = overlayClient(options.client);
+    const overlay = overlayClient(healthyData);
     const builder = builderFor(overlay.client);
     const inverses: SingleOperation[] = [];
     const versions = new Map<string, TargetVersion>();
@@ -5724,7 +6080,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     const moved = new Map<string, string>();
     for (const original of operation.operations) {
       const item = withImagePaths(original, moved);
-      const built = await builder.build(model, modelId, item, at);
+      const built = await builder.build(model, modelId, item, at, copyRights);
       if (item.type === 'addImage' && built.image !== undefined && built.image !== item.path) {
         moved.set(item.path, built.image);
       }
@@ -5758,56 +6114,81 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     return { change: overlay.change(), versions: [...versions.values()], inverse };
   }
 
-  function build(model: string, modelId: string, operation: Operation, at: string) {
+  /**
+   * Builds the change of an operation. The caller is asked first, at every build, for each other
+   * model that the operation reads, so a retry after a collision asks again.
+   */
+  async function build(
+    model: string,
+    modelId: string,
+    operation: Operation,
+    at: string,
+    caller: OperationCaller,
+  ) {
+    // One after another, as the operations of a compound are built: a compound may name as many
+    // models as it holds pastes, and each question is a search in HealthyData.
+    const copyRights = new Set<string>();
+    for (const source of copySourcesOf(operation, modelId)) {
+      if (await caller.mayCopyFrom(source)) {
+        copyRights.add(source);
+      }
+    }
     return operation.type === 'compound'
-      ? buildCompound(model, modelId, operation, at)
-      : base.build(model, modelId, operation, at);
+      ? buildCompound(model, modelId, operation, at, copyRights)
+      : base.build(model, modelId, operation, at, copyRights);
   }
 
   function storeFailure(error: unknown): unknown {
     return error instanceof ModelStoreError
-      ? new OperationError(error.code, error.message, { violations: error.violations })
+      ? new OperationError(error.code, error.message, {
+          violations: error.violations,
+          cause: error.cause,
+        })
       : error;
   }
 
-  return {
+  const editor: ModelEditor = {
     async deleteModel(modelId) {
       if (!isModelId(modelId)) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
       const model = modelIri(options.baseIri, modelId);
+      const deleting = options.whileDeleting ?? ((work) => work());
       try {
         // Every resource of a model names it with mdl:model (ADR-0007), the model itself aside.
-        await store.change(async () => {
-          const [own, graphs, related] = await Promise.all([
-            base.read(() => options.client.triplesOfSubject(model)),
-            base.read(() => options.client.subjectGraphsWith(RDF_TERMS.model, model)),
-            options.relatedTripleIds?.(model) ?? Promise.resolve([]),
-          ]);
-          if (!base.classesOf(own).some((mapping) => mapping.iriKind === 'model')) {
-            throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
-          }
-          return {
-            deleteTripleIds: [
-              ...[...own, ...graphs.flatMap((graph) => graph.triples)].map((triple) => triple.id),
-              ...related,
-            ],
-            insert: [],
-          };
-        });
+        await deleting(() =>
+          store.change(async () => {
+            const [own, graphs, related] = await Promise.all([
+              base.read(() => healthyData.triplesOfSubject(model)),
+              base.read(() => healthyData.subjectGraphsWith(RDF_TERMS.model, model)),
+              options.relatedTripleIds?.(model) ?? Promise.resolve([]),
+            ]);
+            if (!base.classesOf(own).some((mapping) => mapping.iriKind === 'model')) {
+              throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+            }
+            return {
+              deleteTripleIds: [
+                ...[...own, ...graphs.flatMap((graph) => graph.triples)].map((triple) => triple.id),
+                ...related,
+              ],
+              insert: [],
+            };
+          }),
+        );
       } catch (error: unknown) {
         throw storeFailure(error);
       }
+      options.changes?.publish({ kind: 'deleted', model });
     },
 
-    async apply(modelId, request) {
+    async apply(modelId, request, caller) {
       if (!isModelId(modelId)) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
       const model = modelIri(options.baseIri, modelId);
       const { operation } = request;
       const at = now().toISOString();
-      const first = await build(model, modelId, operation, at);
+      const first = await build(model, modelId, operation, at, caller);
       assertInverse(first);
       if (request.dryRun === true) {
         const check =
@@ -5846,13 +6227,24 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       try {
         await store.change(async (attempt) => {
           if (attempt > 1) {
-            latest = await build(model, modelId, operation, at);
+            latest = await build(model, modelId, operation, at, caller);
             assertInverse(latest);
           }
           return latest.change;
         });
       } catch (error: unknown) {
         throw storeFailure(error);
+      }
+      const lastChange =
+        latest.change === undefined ? undefined : { by: actorNow(), at, operation: operation.type };
+      if (lastChange !== undefined) {
+        options.changes?.publish({
+          kind: 'change',
+          model,
+          lastChange,
+          operations: operationTypes(operation),
+          origin: changeOrigin(),
+        });
       }
       return {
         dryRun: false,
@@ -5866,10 +6258,21 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ...(latest.pasted === undefined ? {} : { pasted: [...latest.pasted] }),
         ...(latest.image === undefined ? {} : { image: latest.image }),
         ...(latest.importLog === undefined ? {} : { importLog: [...latest.importLog] }),
-        ...(latest.change === undefined
-          ? {}
-          : { lastChange: { by: actorNow(), at, operation: operation.type } }),
+        ...(lastChange === undefined ? {} : { lastChange }),
       };
+    },
+  };
+  return {
+    deleteModel: (modelId) => editor.deleteModel(modelId),
+    // The reads of an edit share one set of permits, and none starts once the edit has answered.
+    async apply(modelId, request, caller) {
+      assertNesting(request.operation);
+      const calls: EditCalls = { permits: new Permits(), ended: false };
+      try {
+        return await editCalls.run(calls, () => editor.apply(modelId, request, caller));
+      } finally {
+        calls.ended = true;
+      }
     },
   };
 }

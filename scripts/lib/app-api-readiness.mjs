@@ -6,7 +6,8 @@
  * @typedef {object} Readiness
  * @property {boolean} ok true when the metamodel is loaded
  * @property {string} status the last metamodel status, or `unreachable`
- * @property {string | undefined} detail the reason of the last failure, if any
+ * @property {string | undefined} detail the reason code of the last failed load (the health
+ *   answer names no more; the app-api's log has the reason), or why the app-api was not reached
  * @property {number} waitedMs
  */
 
@@ -32,12 +33,15 @@ export async function waitForMetamodel(appApiUrl, options = {}) {
         headers: { accept: 'application/json' },
         signal: AbortSignal.timeout(Math.max(intervalMs, 5000)),
       });
-      const health = await response.json();
+      const health =
+        /** @type {{ dependencies?: { metamodel?: { status?: string, code?: string } } } | null} */ (
+          await response.json()
+        );
       const metamodel = health?.dependencies?.metamodel;
       last = {
         ok: metamodel?.status === 'loaded',
         status: metamodel?.status ?? 'unknown',
-        detail: metamodel?.detail,
+        detail: metamodel?.code,
         waitedMs: now() - started,
       };
     } catch (error) {

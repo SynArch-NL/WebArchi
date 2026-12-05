@@ -7,6 +7,14 @@
   text-align: center;
 }
 
+/* The ways on from a screen that failed (ErrorBoundary.tsx). */
+.errorActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
 .login {
   max-width: 420px;
   margin: 0 auto;
@@ -155,4 +163,24 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* On a touch screen (T10): fields and buttons large enough for a finger, and a field's text at a
+   size that a phone's browser does not zoom into when the field takes the focus. */
+@media (pointer: coarse) {
+  .field input {
+    min-height: 44px;
+    font-size: max(1rem, 16px);
+  }
+
+  .primary,
+  .secondary {
+    min-height: 44px;
+  }
+
+  .providerLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }

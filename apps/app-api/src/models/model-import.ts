@@ -20,6 +20,7 @@ import {
   checkModel,
   imagePathsOf,
   importModel,
+  visitModel,
   type ArchimateModel,
   type ImportModelResult,
   type RelationshipsMatrix,
@@ -54,6 +55,8 @@ import { storedRdf } from './versions.ts';
 export interface ModelReplacementDeps {
   readonly client: HealthyDataClient;
   readonly baseIri: string;
+  /** The most bytes that an imported archive may unpack to (ADR-0010, issue #294). */
+  readonly maxUnpackedBytes: number;
   /** The actor of the request that runs, asked when the change is built (ADR-0016). */
   readonly actor: () => string;
   read<T>(task: () => Promise<T>): Promise<T>;
@@ -159,13 +162,34 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     return { modelOwn, stored, current };
   }
 
-  /** The triples of the next model with the images it keeps, refused when Archi would not save it. */
+  /** Whether an object with the ID is one of the model, for every ID that the model holds. */
+  function idsOf(model: ArchimateModel): (id: string) => boolean {
+    const ids = new Set<string>();
+    visitModel(model, (object) => {
+      const { id } = object as { readonly id?: unknown };
+      if (typeof id === 'string') {
+        ids.add(id);
+      }
+    });
+    return (id) => ids.has(id);
+  }
+
+  /**
+   * The triples of the next model with the images it keeps, refused when Archi would not save it.
+   *
+   * The two rules of an ID that only an address asks are asked of what comes in, not of what is
+   * stored (ADR-0007, issue #326): `isStoredId` says of which objects they are not asked. An
+   * import names the objects that the stored model held already, so that a model stored with such
+   * an ID still takes an import; `replaceModel`, an inverse, names every object, as it puts back
+   * what was stored (ADR-0014).
+   */
   function nextTriples(
     modelId: string,
     next: ArchimateModel,
     images: ReadonlyMap<string, Uint8Array>,
+    isStoredId: (id: string) => boolean,
   ): RdfTriple[] {
-    const problems = checkModel(next);
+    const problems = checkModel(next, { isStoredId });
     if (problems.length > 0) {
       throw deps.error(
         'ModelCheckFailed',
@@ -178,7 +202,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
       );
     }
     try {
-      return modelToTriples(next, { baseIri, modelId, images });
+      return modelToTriples(next, { baseIri, modelId, images, isStoredId });
     } catch (error: unknown) {
       if (error instanceof ModelRdfError) {
         throw deps.error(
@@ -242,12 +266,12 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     }
     let source;
     try {
-      source = loadArchimateFile(bytes);
+      source = loadArchimateFile(bytes, { maxUnpackedBytes: deps.maxUnpackedBytes });
     } catch (error: unknown) {
       if (error instanceof ArchimateParseError) {
         throw deps.error(
           'InvalidFile',
-          'The file is no model that Archi opens',
+          error.ownLimitMessage ?? 'The file is no model that Archi opens',
           error.issues.map((issue) => ({
             code: issue.code,
             message: issue.message,
@@ -295,7 +319,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     const images = new Map(
       [...result.images].filter(([path]) => current.images.has(path) || used.has(path)),
     );
-    const next = nextTriples(modelId, result.model, images);
+    const next = nextTriples(modelId, result.model, images, idsOf(current.model));
     return {
       change: change(model, modelOwn, stored, next, at, operation),
       versions: [],
@@ -399,7 +423,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     }
     let triples: RdfTriple[];
     try {
-      triples = nextTriples(modelId, next, images);
+      triples = nextTriples(modelId, next, images, () => true);
     } catch (error: unknown) {
       // A model whose objects lack the lists of their class cannot be visited by the checker.
       if (error instanceof TypeError) {

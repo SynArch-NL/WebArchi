@@ -7,11 +7,11 @@ import { en, escapeHtml, interpolate, textOf, translator, type Translate } from 
 
 describe('texts by key', () => {
   it('finds a text by its dotted key, and nothing for a key that is not a text', () => {
-    expect(textOf(en, 'validator.item')).toBe('item');
+    expect(textOf(en, 'validator.menuLabel')).toBe('Validator');
     expect(textOf(en, 'validator.categories.error')).toBe('Errors');
     expect(textOf(en, 'validator')).toBeUndefined();
     expect(textOf(en, 'validator.categories.none')).toBeUndefined();
-    expect(textOf(en, 'validator.item.deeper')).toBeUndefined();
+    expect(textOf(en, 'validator.menuLabel.deeper')).toBeUndefined();
   });
 
   it('fills in the values as i18next does, and leaves a value the call lacks', () => {
@@ -25,9 +25,9 @@ describe('texts by key', () => {
 
   it("translates the catalogue's texts, and answers the key for a text it lacks", () => {
     const t = translator(en);
-    expect(t('validator.category', { name: 'Warnings', count: 1, unit: t('validator.item') })).toBe(
-      'Warnings (1 item)',
-    );
+    expect(t('validator.category', { name: 'Warnings', count: 3 })).toBe('Warnings (3 items)');
+    // The singular of a text with a count is a text of its own, which the caller chooses (#328).
+    expect(t('validator.categoryOne', { name: 'Warnings' })).toBe('Warnings (1 item)');
     expect(t('views.magic.forward.CompositionRelationship')).toBe('Composed of');
     // A key outside the catalogue is refused by the typecheck; at run time it answers itself.
     expect((t as Translate<string>)('no.such.key')).toBe('no.such.key');

@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import type { ConceptDetails } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { useEffect } from 'react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
@@ -14,20 +14,10 @@ import {
   type Selected,
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { useLayoutHeight } from './layoutHeight.ts';
 
-const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
-beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-    configurable: true,
-    get: () => 4000,
-  });
-});
-afterAll(() => {
-  if (offsetHeight !== undefined) {
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
-  }
-});
+useLayoutHeight(4000);
 useFixtureServer();
 beforeEach(() => {
   window.localStorage.clear();
@@ -52,7 +42,7 @@ function Select({ selected }: { selected?: Selected }) {
 
 function renderPanel(selected?: Selected, withTree = false) {
   return renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+    <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
       {withTree ? <ModelTree /> : null}
       <Select {...(selected === undefined ? {} : { selected })} />
       <PropertiesPanel />

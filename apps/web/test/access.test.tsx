@@ -8,7 +8,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ModelList } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ModelLibrary } from '../src/library/ModelLibrary.tsx';
 import { SessionGate } from '../src/session/SessionGate.tsx';
@@ -126,8 +126,14 @@ describe('the roles in the library', () => {
     );
     library();
     fireEvent.click(await screen.findByRole('button', { name: 'Access to Archisurance' }));
+    // The dates of the grants are formatted for English (ADR-0013), not for the browser's own
+    // language (#328).
+    const formats = vi.spyOn(Intl, 'DateTimeFormat');
     const dialog = await screen.findByRole('dialog', { name: 'Access to Archisurance' });
     const table = await within(dialog).findByRole('table');
+    expect(formats.mock.calls.length).toBeGreaterThan(0);
+    expect(formats.mock.calls.filter(([locale]) => locale !== 'en')).toEqual([]);
+    formats.mockRestore();
     expect(
       within(table)
         .getAllByRole('row')

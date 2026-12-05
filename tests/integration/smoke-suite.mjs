@@ -10,6 +10,7 @@ import '../../scripts/lib/require-stack-lock.mjs';
 
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 
 import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
@@ -17,8 +18,11 @@ import { ClientCertificate } from '../../packages/healthydata-client/src/index.t
 import {
   ARCHI_MODEL_VERSION,
   MAX_IMAGE_BYTES,
+  addDefaultFolders,
   compareModels,
+  createObject,
 } from '../../packages/core/src/index.ts';
+import { nestedFoldersXml } from '../../packages/core/testing/index.ts';
 import { readTemplate } from '../../packages/exchange/src/index.ts';
 import {
   REFERENCE_FILES,
@@ -75,6 +79,7 @@ import {
 } from '../../scripts/lib/healthydata-database.mjs';
 import { operationsSmoke } from './operations-smoke.mjs';
 import { accessMatrix } from './access-matrix.mjs';
+import { modelEventsSmoke } from './model-events-smoke.mjs';
 import { readSmoke } from './read-smoke.mjs';
 import {
   SMOKE_ADMIN_PASSWORD,
@@ -88,6 +93,7 @@ import {
 } from '../../scripts/lib/app-api-secrets.mjs';
 import { anonymous, installSession } from '../../scripts/lib/app-api-session.mjs';
 import { codeFor, mailMark, mailsTo } from '../../scripts/lib/mailpit.mjs';
+import { assert, createRunner, skip, verdict } from '../../scripts/lib/smoke-runner.mjs';
 import { REPO_ROOT, checkStack, serviceContainer } from '../../scripts/lib/healthydata.mjs';
 import {
   OPENAPI_SNAPSHOT_PATH,
@@ -126,36 +132,12 @@ const SCRIPTS_CERTIFICATE = HEALTHYDATA.openCertificate();
 /** Hard limit per read request (docs/development-agreements.md §9). */
 const READ_BUDGET_MS = 10_000;
 
-const results = [];
-
-/** What a step returns when it has nothing to check yet: it passes, and is reported as skipped. */
-function skip(reason) {
-  return { skipped: reason };
-}
-
-async function step(name, run) {
-  const started = performance.now();
-  try {
-    const detail = await run();
-    const durationMs = Math.round(performance.now() - started);
-    if (typeof detail === 'object' && detail !== null && 'skipped' in detail) {
-      results.push({ name, ok: true, skipped: true, durationMs, detail: detail.skipped });
-      console.log(`SKIP ${name} - ${detail.skipped}`);
-      return;
-    }
-    results.push({ name, ok: true, durationMs, detail });
-    console.log(`PASS ${name}${detail ? ` - ${detail}` : ''}`);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    results.push({
-      name,
-      ok: false,
-      durationMs: Math.round(performance.now() - started),
-      error: message,
-    });
-    console.error(`FAIL ${name} - ${message}`);
-  }
-}
+/**
+ * The floor of passed steps (scripts/lib/smoke-runner.mjs): a run on the smoke stack skips no step
+ * and passes every one, so a run below it left steps out. Raise it when the suite grows.
+ */
+const MINIMUM_PASSED_STEPS = 150;
+const { results, step } = createRunner();
 
 async function get(url, { accept = 'application/json', authorization, dispatcher } = {}) {
   const started = performance.now();
@@ -190,12 +172,6 @@ function getHealthyData(path) {
   return getJson(`${HEALTHYDATA_URL}${path}`, { dispatcher: scriptsDispatcher() });
 }
 
-function assert(condition, message) {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
-
 /** The headers of a JSON request to the app-api. */
 const JSON_HEADERS = { 'content-type': 'application/json', accept: 'application/json' };
 
@@ -208,6 +184,36 @@ async function postSession(url, body, headers = {}) {
     signal: AbortSignal.timeout(READ_BUDGET_MS),
   });
   return { response, json: response.status === 204 ? undefined : await response.json() };
+}
+
+/**
+ * The status and the `Connection` header of the answer to a POST of JSON to the app-api, over plain
+ * HTTP as it listens, that announces `length` bytes and sends 14 of them, without a credential: it
+ * rejects when no answer comes within the read budget, as when the app-api waits for the rest. The
+ * rest is never sent.
+ */
+function answerBeforeBody(url, length) {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(new URL(url), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'content-length': String(length),
+        accept: 'application/json',
+      },
+      timeout: READ_BUDGET_MS,
+    });
+    request.on('response', (response) => {
+      response.resume();
+      resolve({ status: response.statusCode, connection: response.headers.connection });
+      request.destroy();
+    });
+    request.on('timeout', () => {
+      request.destroy(new Error(`no answer within ${READ_BUDGET_MS} ms before the body came`));
+    });
+    request.on('error', reject);
+    request.write('{"operation": ');
+  });
 }
 
 /**
@@ -381,7 +387,7 @@ await step('HealthyData verifies PostgreSQL and presents its client certificate'
 
 await step("PostgreSQL sees HealthyData's connections over TLS only", async () => {
   // A read that needs the database, so that HealthyData's pool holds a connection (it closes idle
-  // ones after ten seconds).
+  // ones after DB_IDLE_TIMEOUT_MS, 10 minutes in the stacks).
   await getHealthyData('/triples?limit=1');
   return checkDatabaseConnections({
     connections: readDatabaseConnections('test'),
@@ -527,6 +533,22 @@ await step('the installation profile demo is current', async () => {
     'demo',
   );
   assert(isCurrent(state), describeState(state).join(' '));
+  // What that verdict rests on, each by itself (#325): a verdict that said yes too easily would
+  // pass the line above, as this step and the installer ask the same function.
+  for (const [name, part] of [
+    ['assets', state.assets],
+    ['demo model', state.demoModel],
+  ]) {
+    assert(part !== undefined, `the profile demo has no ${name}`);
+    assert(
+      part.expected > 0 && part.installed === part.expected,
+      `${name}: ${part.installed} of ${part.expected} triples installed`,
+    );
+    assert(
+      part.missing.length === 0 && part.stale.length === 0,
+      `${name}: ${part.missing.length} triples missing, ${part.stale.length} stale`,
+    );
+  }
   return `${state.assets.expected} asset triples, ${state.demoModel?.expected} demo model triples`;
 });
 
@@ -570,7 +592,7 @@ await step('app-api reports HealthyData as up', async () => {
 
 await step('app-api publishes its OpenAPI contract', async () => {
   const { json } = await getJson(`${APP_API_URL}/api/docs/openapi.json`);
-  assert(json.openapi?.startsWith('3.'), 'not an OpenAPI 3 document');
+  assert(json.openapi?.startsWith('3.') === true, 'not an OpenAPI 3 document');
   assert('/api/health' in (json.paths ?? {}), 'OpenAPI lacks /api/health');
   for (const path of [
     '/api/models',
@@ -969,6 +991,114 @@ await step('app-api refuses an exchange file that fails the XSDs', async () => {
   return json.issues[0].message;
 });
 
+await step(
+  'app-api refuses an exchange file with a DOCTYPE and an entity as a file, not as a failure',
+  async () => {
+    // The XML library cannot validate such a document and raises its base error class, which was
+    // answered as HTTP 500 (issue #326).
+    const sample = readFileSync(
+      join(ARCHI_TESTS, 'org.opengroup.archimate.xmlexchange.tests/testdata/Sample1.xml'),
+      'utf8',
+    )
+      .replace('<model ', '<!DOCTYPE model [<!ENTITY a "x">]>\n<model ')
+      .replace('>Test</name>', '>&a;</name>');
+    assert(sample.includes('&a;') && sample.includes('<!DOCTYPE'), 'the sample was not changed');
+    // Named as an exchange file: by its content, a file with a DOCTYPE is taken for a model file,
+    // whose reader refuses the DOCTYPE itself.
+    const response = await fetch(
+      `${APP_API_URL}/api/models/import?fileName=Entity.xml&format=exchange`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+        body: new TextEncoder().encode(sample),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      },
+    );
+    const json = await response.json();
+    assert(response.status === 400, `import answered HTTP ${response.status}`);
+    assert(json.code === 'InvalidFile', `import answered ${json.code}`);
+    assert(
+      json.issues?.[0]?.code === 'SchemaViolation',
+      `import reported ${JSON.stringify(json.issues).slice(0, 300)}`,
+    );
+    return json.issues[0].message;
+  },
+);
+
+await step(
+  'app-api refuses an ID that no address can name, and carries one that needs escaping',
+  async () => {
+    const modelFile = (id) =>
+      new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8"?>
+<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="Smoke IDs" id="id-smoke-ids" version="${ARCHI_MODEL_VERSION}">
+  <folder name="Business" id="id-smoke-ids-business" type="business">
+    <element xsi:type="archimate:BusinessActor" name="Actor" id="${id}"/>
+  </folder>
+</archimate:model>`);
+    // Issue #326: such an object was stored, and no route could reach it.
+    for (const id of ['.', '..', 'a'.repeat(201)]) {
+      const { response, json } = await importModel(modelFile(id), 'Ids.archimate');
+      assert(
+        response.status === 400,
+        `import of ${id.slice(0, 5)} answered HTTP ${response.status}`,
+      );
+      assert(json.code === 'ModelCheckFailed', `import answered ${json.code}`);
+      assert(
+        json.issues?.length === 1 && json.issues[0].code === 'InvalidIdentifier',
+        `import reported ${JSON.stringify(json.issues).slice(0, 300)}`,
+      );
+    }
+    // As long as an ID may be, of characters that an address and an IRI escape, some of them two
+    // code units long: through HealthyData and back, and reached by its address.
+    const start = 'a/b%2E#?é.';
+    const id = `${start}${'😀'.repeat(200 - start.length)}`;
+    const { response, json } = await importModel(modelFile(id), 'Ids.archimate');
+    assert(response.status === 201, `import answered HTTP ${response.status}: ${json.code}`);
+    const concept = await fetch(
+      `${APP_API_URL}/api/models/${json.id}/concepts/${encodeURIComponent(id)}`,
+      { signal: AbortSignal.timeout(READ_BUDGET_MS) },
+    );
+    assert(concept.status === 200, `the concept answered HTTP ${concept.status}`);
+    assert((await concept.json()).id === id, 'the concept has another ID');
+    const { bytes } = await exportModel(json.id);
+    assert(
+      new TextDecoder().decode(bytes).includes(`id="${id}"`),
+      'the export does not hold the ID',
+    );
+    // Half of a surrogate pair names no object: the request finds nothing, where building the
+    // IRI failed before.
+    const operate = async (operation) => {
+      const answer = await fetch(`${APP_API_URL}/api/models/${json.id}/operations`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ dryRun: true, operation }),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      return { status: answer.status, code: (await answer.json()).code };
+    };
+    const half = await operate({
+      type: 'createElement',
+      folder: 'a\ud800',
+      elementType: 'BusinessActor',
+    });
+    assert(
+      half.status === 404 && half.code === 'ObjectNotFound',
+      `an operation in a folder of half a character answered HTTP ${half.status} ${half.code}`,
+    );
+    const dot = await operate({
+      type: 'createElement',
+      folder: 'id-smoke-ids-business',
+      elementType: 'BusinessActor',
+      id: '..',
+    });
+    assert(
+      dot.status === 400 && dot.code === 'InvalidObject',
+      `creating an element with the ID .. answered HTTP ${dot.status} ${dot.code}`,
+    );
+    return `three IDs refused, one of 200 characters carried, ${half.code}, ${dot.code}`;
+  },
+);
+
 await step("app-api refuses a model that Archi's model checker refuses", async () => {
   const file = MODEL_FILES.edgeCases;
   const { response, json } = await importModel(readFileSync(file.path), file.name);
@@ -977,6 +1107,160 @@ await step("app-api refuses a model that Archi's model checker refuses", async (
   assert(json.issues?.length > 0, 'no model checker report');
   return `${json.issues.length} problems reported`;
 });
+
+await step(
+  'app-api refuses a model file that nests deeper than the readers take, at once',
+  async () => {
+    // The file of issue #290: a hundred thousand nested folders, which kept the app-api busy for
+    // most of a minute before the readers' limit (`MAX_XML_DEPTH`).
+    const file = new TextEncoder().encode(nestedFoldersXml(100_000));
+    const started = Date.now();
+    const { response, json } = await importModel(file, 'Deep.archimate');
+    const took = Date.now() - started;
+    assert(response.status === 400, `import answered HTTP ${response.status}`);
+    assert(json.code === 'InvalidFile', `import answered ${json.code}`);
+    assert(
+      json.issues?.[0]?.code === 'NestingTooDeep' && json.message === json.issues[0].message,
+      `import reported ${JSON.stringify({ message: json.message, issue: json.issues?.[0] })}`,
+    );
+    assert(took < 5000, `the refusal took ${took} ms`);
+    return `${json.message} (${took} ms)`;
+  },
+);
+
+await step(
+  'app-api refuses an archive that declares more than the import takes when unpacked, at once',
+  async () => {
+    // Archi's zipped test model, some kilobytes, whose model.xml declares 3 GiB in the archive's
+    // directory (issue #294): the app-api goes by the declaration, and refuses the archive before
+    // it unpacks or reads the entry. Its limit is the one on the file itself, 32 MiB by default.
+    const file = new Uint8Array(
+      readFileSync(
+        join(ARCHI_TESTS, 'com.archimatetool.editor.tests/testdata/models/model_zipped.archimate'),
+      ),
+    );
+    const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+    const entry = new TextEncoder().encode('model.xml');
+    let declared = false;
+    for (let at = 0; at + 46 + entry.length <= file.length; at++) {
+      // A header of the central directory (PK 1 2) for the entry of this name.
+      if (
+        view.getUint32(at, true) === 0x02014b50 &&
+        view.getUint16(at + 28, true) === entry.length &&
+        entry.every((byte, index) => file[at + 46 + index] === byte)
+      ) {
+        view.setUint32(at + 24, 3 * 1024 * 1024 * 1024, true);
+        declared = true;
+      }
+    }
+    assert(declared, 'the archive has no entry model.xml');
+    const started = Date.now();
+    const { response, json } = await importModel(file, 'Declared.archimate');
+    const took = Date.now() - started;
+    assert(response.status === 400, `import answered HTTP ${response.status}`);
+    assert(json.code === 'InvalidFile', `import answered ${json.code}`);
+    assert(
+      json.issues?.[0]?.code === 'ArchiveTooLarge' && json.message === json.issues[0].message,
+      `import reported ${JSON.stringify({ message: json.message, issue: json.issues?.[0] })}`,
+    );
+    assert(
+      json.message === 'The archive is larger than 33554432 bytes when unpacked.',
+      `import reported ${json.message}`,
+    );
+    assert(took < 5000, `the refusal took ${took} ms`);
+    return `${json.message} (${file.length} bytes, ${took} ms)`;
+  },
+);
+
+await step(
+  'app-api refuses a generated view whose layout takes more than it may, and lays out the next',
+  async () => {
+    // A chain of 500 business actors with 501 more associations that reach far along it (issue
+    // #294): its layout takes most of a minute and gigabytes. The layout runs in a process of
+    // its own with a limit on its memory and its time; which of the two ends it depends on the
+    // machine. The app-api answers the refusal, and the layout of the next view.
+    const count = 500;
+    const actor = (index) => `id-smoke-slow-${index}`;
+    const empty = addDefaultFolders(
+      createObject('ArchimateModel', { id: 'id-smoke-slow-layout', name: 'Smoke slow layout' }),
+    );
+    const model = {
+      ...empty,
+      version: ARCHI_MODEL_VERSION,
+      folders: empty.folders.map((folder) => ({
+        ...folder,
+        elements:
+          folder.type === 'business'
+            ? Array.from({ length: count }, (_, index) =>
+                createObject('BusinessActor', { id: actor(index), name: `Actor ${index}` }),
+              )
+            : folder.type === 'relations'
+              ? Array.from({ length: 2 * count }, (_, index) =>
+                  createObject('AssociationRelationship', {
+                    id: `id-smoke-slow-r${index}`,
+                    source: actor(index < count - 1 ? index : (index * 7) % (count / 4)),
+                    target: actor(
+                      index < count - 1 ? index + 1 : count - 1 - ((index * 11) % (count / 4)),
+                    ),
+                  }),
+                )
+              : folder.elements,
+      })),
+    };
+    const imported = await fetch(`${APP_API_URL}/api/models/import?fileName=SlowLayout.archimate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+      body: writeArchimateFile(model),
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    const created = await imported.json();
+    assert(imported.status === 201, `import answered HTTP ${imported.status}: ${created.code}`);
+    try {
+      const generate = async (elements) => {
+        const response = await fetch(`${APP_API_URL}/api/models/${created.id}/operations`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({
+            dryRun: true,
+            operation: {
+              type: 'generateView',
+              elements,
+              viewpoint: '',
+              name: 'Smoke slow layout',
+              allConnections: true,
+            },
+          }),
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        });
+        return { response, json: await response.json() };
+      };
+      const started = Date.now();
+      const refused = await generate(Array.from({ length: count }, (_, index) => actor(index)));
+      const took = Date.now() - started;
+      assert(
+        refused.response.status === 503 &&
+          ['LayoutOutOfMemory', 'LayoutTimeout'].includes(refused.json.code),
+        `the large view answered HTTP ${refused.response.status}: ${refused.json.code ?? ''}`,
+      );
+      assert(
+        refused.json.message.startsWith('The view would hold 500 objects and 1000 connections'),
+        `the refusal says: ${refused.json.message}`,
+      );
+      const next = await generate([actor(0)]);
+      assert(
+        next.response.status === 200,
+        `the next view answered HTTP ${next.response.status}: ${next.json.code ?? ''}`,
+      );
+      return `${refused.json.code} after ${took} ms`;
+    } finally {
+      const deleted = await fetch(`${APP_API_URL}/api/models/${created.id}`, {
+        method: 'DELETE',
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      assert(deleted.status === 204, `deleting the model answered HTTP ${deleted.status}`);
+    }
+  },
+);
 
 await step('app-api answers an unknown model with 404', async () => {
   const response = await fetch(`${APP_API_URL}/api/models/no-such-model/export`, {
@@ -1079,7 +1363,28 @@ function deleteIdentity(userId, index) {
   });
 }
 
-/** Links an identity of the mock provider to a user, as the admin, and answers how to unlink it. */
+/**
+ * The role user's new token after an unlink: unlinking an identity ends every session of its user
+ * (#327), the token of the suite's role included, which the steps after it call with.
+ */
+async function signRoleInAgain(userId) {
+  const role = Object.keys(ROLES).find((name) => name !== 'admin' && ROLE_IDS[name] === userId);
+  if (role === undefined) {
+    return;
+  }
+  const email = smokeRoleEmail(`smoke-${role}`);
+  const login = await signInAs(email, SMOKE_ROLE_PASSWORD);
+  assert(
+    login.response.status === 200,
+    `the sign-in of ${email} after the unlink answered HTTP ${login.response.status}: ${login.json.code ?? ''}`,
+  );
+  ROLES[role] = login.json.token;
+}
+
+/**
+ * Links an identity of the mock provider to a user, as the admin, and answers how to unlink it;
+ * an unlink that took the identity away signs a role user of the suite in again.
+ */
 async function linkIdentity(userId, subject) {
   const { response, json: identity } = await postIdentity(userId, {
     issuer: SMOKE_OIDC_ISSUER,
@@ -1089,7 +1394,16 @@ async function linkIdentity(userId, subject) {
     response.status === 201,
     `the link answered HTTP ${response.status}: ${identity.code ?? ''}`,
   );
-  return { identity, unlink: () => deleteIdentity(userId, identity.index) };
+  return {
+    identity,
+    unlink: async () => {
+      const response = await deleteIdentity(userId, identity.index);
+      if (response.status === 204) {
+        await signRoleInAgain(userId);
+      }
+      return response;
+    },
+  };
 }
 
 await step(
@@ -1239,8 +1553,27 @@ await step(
         me.response.status === 200 && me.json.user?.id === ROLE_IDS.reader,
         `the session is ${me.json.user?.email ?? `HTTP ${me.response.status}`}`,
       );
-      return `identity ${identity.index} of the reader; the session is the reader's`;
+      // The unlink ends the session that began through the identity, at once (#327); the
+      // reader's password still signs in (`signRoleInAgain`).
+      const before = ROLES.reader;
+      const unlinked = await unlink();
+      assert(unlinked.status === 204, `the unlink answered HTTP ${unlinked.status}`);
+      const ended = await sessionOf(session);
+      assert(
+        ended.response.status === 401 && ended.json.code === 'Unauthenticated',
+        `after the unlink the session answered HTTP ${ended.response.status} ${ended.json.code ?? ''}`,
+      );
+      const earlier = await fetch(`${APP_API_URL}/api/session`, {
+        headers: { accept: 'application/json', authorization: `Bearer ${before}` },
+        signal: AbortSignal.timeout(READ_BUDGET_MS),
+      });
+      assert(
+        earlier.status === 401 && ROLES.reader !== before,
+        `the reader's token of before the unlink answered HTTP ${earlier.status}`,
+      );
+      return `identity ${identity.index} of the reader; the session is the reader's, and ends at the unlink`;
     } finally {
+      // Again after a failure above; a second unlink finds nothing (404) and changes nothing.
       await unlink();
     }
   },
@@ -1499,6 +1832,171 @@ await step('web serves the script of the workbench', async () => {
   return `/${workbench}, ${(await chunk.arrayBuffer()).byteLength} bytes`;
 });
 
+// Compression (performance plan F6, #72): the scripts, the styles, the app-api's JSON, the Open
+// Exchange export (#242), and the .archimate export of a model without images (#264) travel
+// gzipped when the client accepts it, and as they are when it does not, with the same content.
+// The archives are not gzipped; the event stream of a model is never gzipped, or nginx would hold
+// its events back.
+await step(
+  'web serves scripts, styles, JSON, XML, and the .archimate export gzipped when the client accepts it',
+  async () => {
+    const { body } = await get(`${WEB_URL}/`, { accept: 'text/html' });
+    const script = /<script type="module" crossorigin src="(\/assets\/[^"]+\.js)"/.exec(body)?.[1];
+    const style = /<link rel="stylesheet" crossorigin href="(\/assets\/index-[^"]+\.css)"/.exec(
+      body,
+    )?.[1];
+    assert(script !== undefined, 'index.html loads no script');
+    assert(style !== undefined, 'index.html loads no style');
+    const served = [];
+    for (const [path, accept] of [
+      [script, '*/*'],
+      [style, 'text/css'],
+      // The relationship rules and viewpoints of the installed metamodel: well above 1 kB.
+      ['/api/metamodel', 'application/json'],
+      // Without a language: one of the query would mark the file as it is (#252).
+      [`/api/models/${DEMO_MODEL_ID}/export?format=exchange`, 'application/xml'],
+      // The .archimate file of a model without images: plain XML as a stream of bytes, which the
+      // web gzips on the export's route alone (#264).
+      [`/api/models/${DEMO_MODEL_ID}/export`, 'application/octet-stream'],
+    ]) {
+      // Each read within its own budget, its body read before the next one starts.
+      const read = async (encoding) => {
+        const response = await fetch(`${WEB_URL}${path}`, {
+          headers: { accept, 'accept-encoding': encoding },
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        });
+        return { response, body: await response.arrayBuffer() };
+      };
+      const gzipped = await read('gzip');
+      assert(gzipped.response.ok, `${path} answered HTTP ${gzipped.response.status}`);
+      assert(gzipped.response.headers.get('content-encoding') === 'gzip', `${path} is not gzipped`);
+      assert(
+        (gzipped.response.headers.get('vary') ?? '').toLowerCase().includes('accept-encoding'),
+        `${path} does not vary by Accept-Encoding`,
+      );
+      const plain = await read('identity');
+      assert(plain.response.ok, `${path} answered HTTP ${plain.response.status} without gzip`);
+      assert(
+        plain.response.headers.get('content-encoding') === null,
+        `${path} is encoded for a client that accepts no gzip`,
+      );
+      // fetch decodes the gzipped answer: it holds the same bytes as the plain one. The export
+      // writes nothing of the time, and nothing changes the demo model between the two reads.
+      assert(
+        Buffer.compare(Buffer.from(gzipped.body), Buffer.from(plain.body)) === 0,
+        `${path} differs between its gzipped and its plain answer`,
+      );
+      served.push(`${path} ${plain.body.byteLength} bytes`);
+    }
+    // The archives stay as they are (#264): the .archimate file of a model with images, a stream
+    // of bytes as the one without, names the coding identity; the CSV zip, of a type nginx does not
+    // compress, names none.
+    const withImages = imported.get('kitchenSink');
+    assert(withImages !== undefined, 'the kitchen sink was not imported');
+    for (const [path, coding] of [
+      [`/api/models/${withImages.id}/export`, 'identity'],
+      [`/api/models/${DEMO_MODEL_ID}/export?format=csv`, null],
+    ]) {
+      const response = await fetch(`${WEB_URL}${path}`, {
+        headers: { 'accept-encoding': 'gzip' },
+        signal: AbortSignal.timeout(READ_BUDGET_MS),
+      });
+      const encoding = response.headers.get('content-encoding');
+      await response.arrayBuffer();
+      assert(response.ok, `${path} answered HTTP ${response.status}`);
+      assert(encoding === coding, `${path} is encoded as ${encoding}`);
+    }
+    // A request through a proxy, which nginx knows by its Via header, as behind the reverse proxy of
+    // the preview or production, is answered gzipped too (gzip_proxied).
+    const proxied = await fetch(`${WEB_URL}/api/metamodel`, {
+      headers: { accept: 'application/json', 'accept-encoding': 'gzip', via: '1.1 proxy' },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(proxied.ok, `/api/metamodel through a proxy answered HTTP ${proxied.status}`);
+    const proxiedEncoding = proxied.headers.get('content-encoding');
+    await proxied.arrayBuffer();
+    assert(proxiedEncoding === 'gzip', '/api/metamodel through a proxy is not gzipped');
+    const stream = await fetch(`${WEB_URL}/api/models/${DEMO_MODEL_ID}/events`, {
+      headers: { accept: 'text/event-stream', 'accept-encoding': 'gzip' },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(stream.ok, `the event stream answered HTTP ${stream.status}`);
+    const encoding = stream.headers.get('content-encoding');
+    await stream.body?.cancel();
+    assert(encoding === null, `the event stream is encoded as ${encoding}`);
+    return served.join(', ');
+  },
+);
+
+// BREACH (#252, the user's choice of 2026-11-28): the answers that render text of the request
+// beside a model's content name the coding `identity`, which nginx's gzip leaves as it is, and the
+// client gets them so: the label previews, and the Open Exchange export with the query's metadata
+// or language, also when the query encodes their names. The view itself is still compressed, and
+// so is the export without metadata (#242).
+await step('web sends the answers that render text of the request uncompressed', async () => {
+  // Text of the request, rendered back with the object's name: well above 1 kB.
+  const expression = encodeURIComponent(`${'request text '.repeat(100)}\${name}`);
+  const read = async (path) => {
+    const response = await fetch(`${WEB_URL}${path}`, {
+      headers: { 'accept-encoding': 'gzip' },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    const body = await response.arrayBuffer();
+    assert(response.ok, `${path.split('?')[0]} answered HTTP ${response.status}`);
+    return { encoding: response.headers.get('content-encoding'), bytes: body.byteLength };
+  };
+  const model = `/api/models/${DEMO_MODEL_ID}`;
+  const view = await read(`${model}/views/4056`);
+  assert(view.encoding === 'gzip', `the view itself is not compressed (${view.encoding})`);
+  // Without metadata or a language, the Open Exchange export is compressed (#242).
+  const plainExport = await read(`${model}/export?format=exchange`);
+  assert(
+    plainExport.encoding === 'gzip',
+    `the export without metadata is not compressed (${plainExport.encoding})`,
+  );
+  const marked = [
+    `${model}/views/4056/label-preview?component=4103&expression=${expression}`,
+    // The folder of the business actors, which holds them itself.
+    `${model}/tree/fa63373b/label-preview?expression=${expression}`,
+    `${model}/export?format=exchange&dc.title=Archisurance`,
+    `${model}/export?format=exchange&d%63.title=Archisurance`,
+    `${model}/export?format=exchange&language=en`,
+  ];
+  const sizes = [];
+  for (const path of marked) {
+    const answer = await read(path);
+    const route = path.split('?')[0];
+    assert(answer.encoding === 'identity', `${route} came as ${answer.encoding}`);
+    assert(answer.bytes > 1024, `${route} is ${answer.bytes} bytes, below gzip's 1 kB`);
+    sizes.push(answer.bytes);
+  }
+  return `the view compressed; ${sizes.join(', ')} bytes as they are`;
+});
+
+// Conditional reads (performance plan F9, #77): a read through the web answers its ETag, which
+// nginx makes weak as it compresses the answer, and the same read with that ETag answers 304.
+await step('web answers 304 to the ETag of an unchanged read', async () => {
+  const path = `/api/models/${DEMO_MODEL_ID}/tree`;
+  const read = (headers) =>
+    fetch(`${WEB_URL}${path}`, {
+      headers: { accept: 'application/json', 'accept-encoding': 'gzip', ...headers },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+  const first = await read({});
+  assert(first.ok, `${path} answered HTTP ${first.status}`);
+  await first.arrayBuffer();
+  const etag = first.headers.get('etag') ?? '';
+  assert(etag.startsWith('W/"'), `${path} answered the ETag ${etag || 'none'}, not a weak one`);
+  assert(
+    first.headers.get('cache-control') === 'private, no-cache',
+    `${path} answered Cache-Control ${first.headers.get('cache-control')}`,
+  );
+  const again = await read({ 'if-none-match': etag });
+  await again.arrayBuffer();
+  assert(again.status === 304, `${path} answered HTTP ${again.status} to its own ETag`);
+  return `${path}: ${etag}, then 304`;
+});
+
 // The icons that the model tree shows, copied from Archi (scripts/generate-icons.mjs), with the
 // @2x image for dense screens.
 await step("web serves Archi's icons of the model tree", async () => {
@@ -1570,7 +2068,10 @@ await step('web sends no Strict-Transport-Security from localhost', async () => 
 // then the rightmost address that is none of them. The smoke stack trusts the web container's own
 // loopback; the host's connections come from net-web's gateway, as a LAN client's would on the
 // preview. What the app-api saw is in its request log (Fastify's `req.remoteAddress`, the address
-// that its trusted proxy, nginx, handed on).
+// that its trusted proxy, nginx, handed on). Both logs hold a request by its path without its
+// query (#299; nginx's access log since #113), so the probe names itself in the path, of a route
+// that does not exist and that the app-api answers 404 to anyone; the query beside it is the one
+// that neither log may hold.
 await step(
   'web takes the client address from the X-Forwarded-For of a trusted proxy only',
   async () => {
@@ -1579,11 +2080,16 @@ await step(
     assert(web !== null && appApi !== null, 'the smoke stack runs no web or no app-api');
     const since = new Date(Date.now() - 2_000).toISOString();
     const probe = `xff-${Date.now().toString(36)}`;
-    const outside = await fetch(`${WEB_URL}/api/health?probe=${probe}-outside`, {
+    const pathOf = (suffix) => `/api/no-such-route/${probe}-${suffix}`;
+    const query = `text=${probe}-query`;
+    const outside = await fetch(`${WEB_URL}${pathOf('outside')}?${query}`, {
       headers: { 'x-forwarded-for': '203.0.113.9' },
       signal: AbortSignal.timeout(READ_BUDGET_MS),
     });
-    assert(outside.ok, `the request from the host answered HTTP ${outside.status}`);
+    assert(
+      outside.status === 404 && (await outside.json()).code === 'NotFound',
+      `the request from the host answered HTTP ${outside.status}, not the app-api's 404`,
+    );
     /** A request from inside the web container, through its loopback, the trusted proxy. */
     const throughLoopback = (forwarded, suffix) =>
       execFileSync(
@@ -1600,31 +2106,34 @@ await step(
           '%{http_code}',
           '--header',
           `X-Forwarded-For: ${forwarded}`,
-          `https://127.0.0.1/api/health?probe=${probe}-${suffix}`,
+          `https://127.0.0.1${pathOf(suffix)}?${query}`,
         ],
         { encoding: 'utf8', timeout: 30_000 },
       ).trim();
     // An address put in front of the client's counts for nothing.
     const inside = throughLoopback('198.51.100.7, 203.0.113.10', 'inside');
-    assert(inside === '200', `the request through the web's loopback answered HTTP ${inside}`);
+    assert(inside === '404', `the request through the web's loopback answered HTTP ${inside}`);
     // A trusted hop at the right end is passed over (real_ip_recursive): without it, 127.0.0.1.
     const hops = throughLoopback('203.0.113.11, 127.0.0.1', 'hops');
-    assert(hops === '200', `the request with a trusted hop answered HTTP ${hops}`);
+    assert(hops === '404', `the request with a trusted hop answered HTTP ${hops}`);
+    /** What a container logged since the probe began, on its standard output. */
+    const logOf = (container) =>
+      execFileSync('docker', ['logs', '--since', since, container], {
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
     /** The address the app-api logged for the probe's request, once its log has it. */
     const seen = async (suffix) => {
       const deadline = Date.now() + 10_000;
       for (;;) {
-        const log = execFileSync('docker', ['logs', '--since', since, appApi], {
-          encoding: 'utf8',
-          maxBuffer: 64 * 1024 * 1024,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        for (const line of log.split('\n')) {
-          if (line.includes(`probe=${probe}-${suffix}`)) {
+        for (const line of logOf(appApi).split('\n')) {
+          if (line.includes(`${probe}-${suffix}`)) {
             try {
-              const address = JSON.parse(line).req?.remoteAddress;
-              if (typeof address === 'string') {
-                return address;
+              const logged = JSON.parse(line).req;
+              // The path alone: the line of the request holds nothing of its query.
+              if (logged?.url === pathOf(suffix) && typeof logged.remoteAddress === 'string') {
+                return logged.remoteAddress;
               }
             } catch {
               // Not a JSON line of the request.
@@ -1652,7 +2161,22 @@ await step(
       pastHop === '203.0.113.11',
       `past a trusted hop the app-api saw ${pastHop}, not 203.0.113.11`,
     );
-    return `from the host ${fromHost}, the forged 203.0.113.9 ignored; through the trusted loopback 203.0.113.10, the 198.51.100.7 before it ignored; past the trusted hop 203.0.113.11`;
+    // The probes are in both logs by their paths, and their query is in neither (#299): not in a
+    // line of the app-api, and not in nginx's access log, which has a request once it has ended.
+    const inWebLog = (suffix) => logOf(web).includes(` ${pathOf(suffix)} `);
+    for (const suffix of ['outside', 'inside', 'hops']) {
+      const deadline = Date.now() + 10_000;
+      while (!inWebLog(suffix)) {
+        assert(Date.now() < deadline, `the web's log has no request of ${probe}-${suffix}`);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    }
+    assert(!logOf(web).includes(`${probe}-query`), "the web's log holds the query of a request");
+    assert(
+      !logOf(appApi).includes(`${probe}-query`),
+      "the app-api's log holds the query of a request",
+    );
+    return `from the host ${fromHost}, the forged 203.0.113.9 ignored; through the trusted loopback 203.0.113.10, the 198.51.100.7 before it ignored; past the trusted hop 203.0.113.11; both logs hold the three requests by their paths, without the query`;
   },
 );
 
@@ -1663,12 +2187,20 @@ await step('web proxies an image of a model with its type and headers', async ()
   const [path, bytes] = [
     ...loadArchimateFile(readFileSync(MODEL_FILES.kitchenSink.path)).images,
   ][0];
+  // Asked as a browser asks, ready for gzip: an image is never encoded, so its ETag stays strong
+  // and answers its conditional read (#72).
   const response = await fetch(
     `${WEB_URL}/api/models/${model.id}/image?path=${encodeURIComponent(path)}`,
-    { signal: AbortSignal.timeout(READ_BUDGET_MS) },
+    { headers: { 'accept-encoding': 'gzip' }, signal: AbortSignal.timeout(READ_BUDGET_MS) },
   );
   assert(response.ok, `${path} answered HTTP ${response.status}`);
   assert(response.headers.get('content-type') === 'image/png', `${path} is not served as PNG`);
+  assert(
+    response.headers.get('content-encoding') === null,
+    `${path} is encoded as ${String(response.headers.get('content-encoding'))}`,
+  );
+  const etag = response.headers.get('etag') ?? '';
+  assert(etag.startsWith('"'), `${path} has the ETag ${etag}, not a strong one`);
   assert(
     (response.headers.get('content-security-policy') ?? '').includes('sandbox'),
     `${path} is served without its sandbox`,
@@ -1952,6 +2484,25 @@ await step(
       foreign.status === 403 && foreignJson.code === 'CrossOrigin',
       `the logout from another origin answered HTTP ${foreign.status} ${foreignJson.code ?? ''}`,
     );
+    // Neither an Origin nor Sec-Fetch-Site, as a client that is no browser sends the cookie, and
+    // Sec-Fetch-Site of another site without an Origin: refused too, so the logout below is still
+    // the session's (#323). `fetch` adds neither header by itself.
+    for (const [what, headers] of [
+      ['without an Origin and without Sec-Fetch-Site', {}],
+      ['without an Origin and with Sec-Fetch-Site: cross-site', { 'sec-fetch-site': 'cross-site' }],
+      ['without an Origin and with Sec-Fetch-Site: same-site', { 'sec-fetch-site': 'same-site' }],
+    ]) {
+      const bare = await fetch(`${WEB_URL}/api/session`, {
+        method: 'DELETE',
+        headers: { accept: 'application/json', cookie: cookieHeader, ...headers },
+        signal: AbortSignal.timeout(READ_BUDGET_MS),
+      });
+      const bareJson = await bare.json();
+      assert(
+        bare.status === 403 && bareJson.code === 'CrossOrigin',
+        `the logout ${what} answered HTTP ${bare.status} ${bareJson.code ?? ''}`,
+      );
+    }
     const own = await fetch(`${WEB_URL}/api/session`, {
       method: 'DELETE',
       headers: { accept: 'application/json', cookie: cookieHeader, origin },
@@ -1963,7 +2514,104 @@ await step(
       cleared.startsWith('webarchi_session_smoke=') && /Max-Age=0|Expires=/.test(cleared),
       `the logout did not clear the cookie: ${cleared}`,
     );
-    return 'forged: 401 twice; without a session: 401 three times, 200 twice; 401 InvalidCredentials; 403 CrossOrigin; 204';
+    return 'forged: 401 twice; without a session: 401 three times, 200 twice; 401 InvalidCredentials; 403 CrossOrigin four times; 204';
+  },
+);
+
+// The authentication needs only the headers and runs before the body is read (ADR-0016, #298): a
+// request without a session answers 401 whatever its body, before the body has even arrived, and
+// the app-api closes the connection rather than read and discard the rest.
+await step(
+  'app-api refuses a request without a session before it reads the body, and the sign-in still validates its body',
+  async () => {
+    const url = `${APP_API_URL}/api/models/smoke-no-model/operations`;
+    for (const [kind, type, body] of [
+      ['broken JSON', 'application/json', '{"operation": '],
+      ['a body of a type the route does not take', 'application/x-not-supported', 'x'],
+    ]) {
+      const response = await fetch(
+        url,
+        anonymous({
+          method: 'POST',
+          headers: { 'content-type': type, accept: 'application/json' },
+          body,
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        }),
+      );
+      const json = await response.json();
+      assert(
+        response.status === 401 && json.code === 'Unauthenticated',
+        `${kind} without a session answered HTTP ${response.status} ${json.code ?? ''}`,
+      );
+    }
+    const announced = 24 * 1024 * 1024;
+    const started = performance.now();
+    const early = await answerBeforeBody(url, announced);
+    const earlyMs = Math.round(performance.now() - started);
+    assert(
+      early.status === 401 && early.connection === 'close',
+      `a body that had not arrived answered HTTP ${early.status} with connection ${early.connection}`,
+    );
+    const signIn = await fetch(
+      `${APP_API_URL}/api/session`,
+      anonymous({
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: '{"email": ',
+        signal: AbortSignal.timeout(READ_BUDGET_MS),
+      }),
+    );
+    const signInJson = await signIn.json();
+    assert(
+      signIn.status === 400 && signInJson.code === 'InvalidRequest',
+      `broken JSON to the sign-in answered HTTP ${signIn.status} ${signInJson.code ?? ''}`,
+    );
+    return `401 twice; 401 with connection close in ${earlyMs} ms for 24 MiB announced and 14 bytes sent; the sign-in 400`;
+  },
+);
+
+await step(
+  'app-api answers a request for which no route exists 404 NotFound, without a session and signed in',
+  async () => {
+    // Under /api and outside it, and a route's path with a method it does not have (#295). A body
+    // that does not parse: the answer comes at the headers, before the body (#298), which would
+    // otherwise answer 400.
+    const requests = [
+      ['GET', '/api/no-such-route'],
+      ['POST', '/api/no-such-route'],
+      ['GET', '/no-such-route'],
+      ['PUT', '/api/health'],
+    ];
+    // The signed-in calls send the admin's token themselves: the installed session adds it only
+    // under /api, so the call outside it would otherwise go without one. The token signs in.
+    const { token } = await APP_API_SESSION.current();
+    const bearer = { authorization: `Bearer ${token}` };
+    const own = await fetch(`${APP_API_URL}/api/session`, {
+      headers: { accept: 'application/json', ...bearer },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(
+      own.status === 200,
+      `GET /api/session with the admin's token answered HTTP ${own.status}`,
+    );
+    for (const [method, path] of requests) {
+      for (const signedIn of [false, true]) {
+        const headers = method === 'GET' ? { accept: 'application/json' } : JSON_HEADERS;
+        const init = {
+          method,
+          headers: signedIn ? { ...headers, ...bearer } : headers,
+          ...(method === 'GET' ? {} : { body: '{"broken' }),
+          signal: AbortSignal.timeout(READ_BUDGET_MS),
+        };
+        const response = await fetch(`${APP_API_URL}${path}`, signedIn ? init : anonymous(init));
+        const json = await response.json();
+        assert(
+          response.status === 404 && json.code === 'NotFound' && json.path === path,
+          `${method} ${path} ${signedIn ? 'signed in' : 'without a session'} answered HTTP ${response.status} ${json.code ?? ''}`,
+        );
+      }
+    }
+    return `${requests.length * 2} answers 404 NotFound, half of them with the admin's token`;
   },
 );
 
@@ -2586,6 +3234,102 @@ await step('app-api lists the matrix model to each role as the role sees it', as
 });
 
 await step(
+  'a paste that names the matrix model as the model copied from gets its image as its editor, and not without a grant or as its reader',
+  async () => {
+    if (MATRIX.modelId === undefined) {
+      return skip('no matrix model');
+    }
+    // A model that a request names in its body is authorised like the one in its path (#289):
+    // the paste reads the images of its snapshot from the model that the snapshot names, for a
+    // caller with the role of a copy on it, and leaves them out otherwise.
+    const path = 'images/smoke-paste.png';
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const added = await roleJson(
+      'owner',
+      `${APP_API_URL}/api/models/${MATRIX.modelId}/operations`,
+      {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({
+          operation: { type: 'addImage', path, data: png.toString('base64') },
+        }),
+      },
+    );
+    assert(
+      added.response.status === 200 && added.json.image === path,
+      `the owner's image answered HTTP ${added.response.status} ${JSON.stringify(added.json)}`,
+    );
+    const seen = {};
+    for (const role of ['nobody', 'reader', 'editor']) {
+      const own = await roleJson(role, `${APP_API_URL}/api/models`, {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ name: `Smoke paste target of ${role}` }),
+      });
+      assert(own.response.status === 201, `the create answered HTTP ${own.response.status}`);
+      try {
+        const search = await roleJson(
+          role,
+          `${APP_API_URL}/api/models/${own.json.id}/search?views=true`,
+        );
+        const view = search.json.matches?.find((match) => match.kind === 'view');
+        assert(view !== undefined, `the new model of ${role} shows no view`);
+        const pasted = await roleJson(role, `${APP_API_URL}/api/models/${own.json.id}/operations`, {
+          method: 'POST',
+          headers: JSON_HEADERS,
+          body: JSON.stringify({
+            operation: {
+              type: 'paste',
+              view: view.id,
+              snapshot: {
+                model: MATRIX.modelId,
+                viewClass: 'ArchimateDiagramModel',
+                objects: [
+                  {
+                    eClass: 'DiagramModelImage',
+                    id: 'smoke-paste',
+                    imagePath: path,
+                    bounds: { eClass: 'Bounds', x: 0, y: 0, width: 100, height: 100 },
+                  },
+                ],
+                connections: [],
+                concepts: [],
+                profiles: [],
+              },
+              offset: { x: 0, y: 0 },
+            },
+          }),
+        });
+        assert(
+          pasted.response.status === 200 && pasted.json.pasted?.length === 1,
+          `the paste as ${role} answered HTTP ${pasted.response.status} ${JSON.stringify(pasted.json)}`,
+        );
+        const image = await roleFetch(
+          role,
+          `${APP_API_URL}/api/models/${own.json.id}/image?path=${encodeURIComponent(path)}`,
+        );
+        seen[role] = image.status;
+        await image.arrayBuffer();
+      } finally {
+        const removed = await roleFetch(role, `${APP_API_URL}/api/models/${own.json.id}`, {
+          method: 'DELETE',
+        });
+        if (removed.status !== 204) {
+          console.warn(
+            `warning: the delete of the paste target of ${role} answered HTTP ${removed.status}`,
+          );
+        }
+      }
+    }
+    assert(
+      seen.nobody === 404 && seen.reader === 404 && seen.editor === 200,
+      `the image in the own model answered ${JSON.stringify(seen)}`,
+    );
+    return 'the editor: copied; a user without a grant and the reader: left out';
+  },
+);
+
+await step(
   "the editor's edit names the editor as the model's last change and as x-on-behalf-of in HealthyData's audit line",
   async () => {
     if (MATRIX.modelId === undefined || ROLES.editor === undefined) {
@@ -2633,6 +3377,20 @@ await step(
     return 'the model and the audit log name the editor';
   },
 );
+
+// The event streams of open models (ADR-0019), through the web: the reader hears the editor's
+// edit, the editor's own stream does not, a grant taken away and the model's deletion end them.
+await modelEventsSmoke({
+  step,
+  assert,
+  skip,
+  anonymous,
+  webUrl: WEB_URL,
+  budgetMs: IMPORT_BUDGET_MS,
+  roles: ROLES,
+  roleIds: ROLE_IDS,
+  roleIris: ROLE_IRIS,
+});
 
 await step(
   "a model the owner imports is the owner's, with the grant in the import's batch",
@@ -2771,7 +3529,7 @@ await step('the admin takes over the models a deleted user owned alone', async (
   try {
     const { json: owned } = await getJson(`${APP_API_URL}/api/users/${createdJson.user.id}`);
     assert(
-      owned.ownedModels?.some((item) => item.id === modelJson.id),
+      owned.ownedModels?.some((item) => item.id === modelJson.id) === true,
       `the user's owned models are ${JSON.stringify(owned.ownedModels)}`,
     );
     const deleted = await fetch(`${APP_API_URL}/api/users/${createdJson.user.id}`, {
@@ -3020,10 +3778,9 @@ writeFileSync(
   `${JSON.stringify({ finishedAt: new Date().toISOString(), results }, null, 2)}\n`,
 );
 
-const failed = results.filter((result) => !result.ok);
-const skipped = results.filter((result) => result.skipped === true);
-console.log(
-  `\n${results.length - failed.length}/${results.length} smoke steps passed` +
-    (skipped.length > 0 ? `, ${skipped.length} of them skipped` : ''),
-);
-process.exitCode = failed.length > 0 ? 1 : 0;
+const judged = verdict(results, MINIMUM_PASSED_STEPS);
+console.log(`\n${judged.line}`);
+for (const problem of judged.problems) {
+  console.error(`The smoke suite fails: ${problem}.`);
+}
+process.exitCode = judged.ok ? 0 : 1;

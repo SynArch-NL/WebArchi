@@ -12,6 +12,7 @@ import {
   ACC_TERMS,
   credentialIri,
   externalIdentityIri,
+  identityIndexOf,
   type Level,
   LEVEL_IRIS,
   levelOf,
@@ -31,13 +32,26 @@ import {
 import type { HealthyDataClient, StoredTriple, TripleChange } from '../healthydata/client.ts';
 import { toTripleInput, type ModelStore } from '../models/model-store.ts';
 import { AccessError, accessFailureOf } from './access-error.ts';
+import { DISPLAY_NAME_PROBLEM, oneLineName } from './display-name.ts';
 import { grantFrom, grantTriples, newGrant } from './grant-triples.ts';
-import { createRegistry, mergeChanges } from './registry.ts';
+import { createRegistry, mergeChanges, type WriteQueue } from './registry.ts';
 
 export { AccessError, type AccessErrorCode } from './access-error.ts';
 
 /** OneDB stores `xsd:integer`; model-rdf names only the datatypes of the mapping. */
 export const XSD_INTEGER = 'http://www.w3.org/2001/XMLSchema#integer';
+
+/**
+ * A display name as it is stored: on one line (display-name.ts). One without a visible character
+ * is refused, so that every user has a name to be shown and addressed by.
+ */
+function storedDisplayName(raw: string): string {
+  const name = oneLineName(raw);
+  if (name === undefined) {
+    throw new AccessError('ValidationFailed', DISPLAY_NAME_PROBLEM);
+  }
+  return name;
+}
 
 export interface User {
   readonly id: string;
@@ -125,6 +139,11 @@ export interface AccessStoreOptions {
   readonly baseIri: string;
   readonly now?: () => Date;
   readonly newId?: () => string;
+  /**
+   * The app-api's queue of transactional writes of users and grants (registry.ts), shared with the
+   * grant store (`createAccessData`); a queue of its own when none is given, as in tests of one store.
+   */
+  readonly writeQueue?: WriteQueue | undefined;
 }
 
 export interface AccessStore {
@@ -150,21 +169,30 @@ export interface AccessStore {
   ensureRegistry(actor: string): Promise<void>;
   /** Stores a user with its credential; `EmailTaken` when a user that is not deleted has the address. */
   createUser(user: NewUser, actor: string): Promise<User>;
-  /** Marks the user's address verified now (a code sent to it was entered); unchanged when it is. */
+  /**
+   * Marks the user's address verified now (a code sent to it was entered); unchanged when it is.
+   * Like every write of a user but the deletion, `UserNotFound` for no user or a tombstone (#385).
+   */
   markEmailVerified(userId: string, actor: string): Promise<User>;
   /**
-   * Gives a user an address that counts as verified (the first admin's, by configuration);
-   * `EmailTaken` when another user that is not deleted has it.
+   * Gives a user that is not deleted an address that counts as verified (the first admin's, by
+   * configuration); `EmailTaken` when another user that is not deleted has it.
    */
   setVerifiedEmail(userId: string, email: string, actor: string): Promise<User>;
-  /** Replaces a user's password, which raises the credential version (every session ends). */
+  /**
+   * Replaces the password of a user that is not deleted, which raises the credential version
+   * (every session ends); a tombstone's credential went with the deletion and stays gone (#385).
+   */
   setPassword(
     userId: string,
     passwordHash: string,
     mustChangePassword: boolean,
     actor: string,
   ): Promise<User>;
-  /** Raises the credential version, which ends every session of the user. */
+  /**
+   * Raises the credential version, which ends every session of a user that is not deleted; a
+   * tombstone's ended with the deletion, and the store answers `UserNotFound` (#385).
+   */
   endSessions(userId: string, actor: string): Promise<User>;
   /**
    * Changes the display name, the e-mail, the level, or the state of a user that is not deleted.
@@ -181,7 +209,12 @@ export interface AccessStore {
    * takes an owner grant on every model the user owned alone (decision 5.12b).
    */
   deleteUser(userId: string, actor: string): Promise<User>;
-  /** Enables or disables a user; disabling ends every session. */
+  /**
+   * Enables or disables a user that is not deleted; disabling ends every session, and is refused
+   * for the last enabled admin (`LastAdmin`), as `updateUser` refuses it (#327). A tombstone is
+   * answered `UserNotFound` either way, as `linkIdentity` answers it, and nothing is written:
+   * enabled, it would be a deleted user that the last-admin guard must not count (#385).
+   */
   setEnabled(userId: string, enabled: boolean, actor: string): Promise<User>;
   /** The external identities of a user, by index; `UserNotFound` for no user. */
   identitiesOf(userId: string): Promise<ExternalIdentity[]>;
@@ -195,12 +228,13 @@ export interface AccessStore {
    * deleted holds it already, `UserNotFound` for no user or a tombstone.
    */
   linkIdentity(userId: string, identity: NewIdentity, actor: string): Promise<ExternalIdentity>;
-  /** Takes an identity away from a user: `IdentityNotFound` when the user has none with the index. */
-  unlinkIdentity(userId: string, index: number, actor: string): Promise<void>;
+  /**
+   * Takes an identity away from a user: `IdentityNotFound` when the user has none with the index.
+   * The same change raises the credential version, so every session of the user ends, the ones
+   * that began through the identity with them (#327); the user as it then is, is answered.
+   */
+  unlinkIdentity(userId: string, index: number, actor: string): Promise<User>;
 }
-
-/** The number of an identity in its IRI: digits without a sign, a space, or a leading zero. */
-const IDENTITY_INDEX = /^(?:0|[1-9][0-9]*)$/;
 
 function value(triples: readonly StoredTriple[], predicate: string): string | undefined {
   return triples.find((triple) => triple.predicate === predicate)?.object;
@@ -222,7 +256,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
   const { client, store, baseIri } = options;
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? randomUUID;
-  const registry = createRegistry({ client, baseIri, now });
+  const registry = createRegistry({ client, store, baseIri, now, queue: options.writeQueue });
 
   function userFrom(subject: string, triples: readonly StoredTriple[]): User {
     const id = userIdOf(baseIri, subject);
@@ -375,15 +409,10 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     subject: string,
     triples: readonly StoredTriple[],
   ): ExternalIdentity | undefined {
-    const prefix = `${userIriValue}/identity/`;
-    if (!subject.startsWith(prefix)) {
+    const index = identityIndexOf(userIriValue, subject);
+    if (index === undefined) {
       return undefined;
     }
-    const rest = subject.slice(prefix.length);
-    if (!IDENTITY_INDEX.test(rest)) {
-      return undefined;
-    }
-    const index = Number(rest);
     const issuer = value(triples, ACC_TERMS.issuer);
     const subjectClaim = value(triples, ACC_TERMS.subject);
     const linkedAt = value(triples, ACC_TERMS.linkedAt);
@@ -601,7 +630,9 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
   /**
    * Replaces the user's own triples, bumping nothing but what `next` changed, under the registry;
    * `guard` runs first, under the same lock. `next` answers `undefined` for a change that is
-   * already the case, which writes nothing.
+   * already the case, which writes nothing. A tombstone is refused with `UserNotFound` before the
+   * guard and `next` see it (#385), as `linkIdentity` refuses it: no write but the deletion
+   * reaches a deleted user, which answers it unchanged (`tombstone: 'unchanged'`).
    */
   function changeUser(
     userId: string,
@@ -610,12 +641,16 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       user: User,
     ) => { user: User; credential?: Credential; deleteCredential?: boolean } | undefined,
     actor: string,
-    guard?: (user: User) => Promise<void>,
-    related?: (user: User) => Promise<TripleChange>,
+    options: {
+      readonly guard?: (user: User) => Promise<void>;
+      readonly related?: (user: User) => Promise<TripleChange>;
+      readonly tombstone?: 'refused' | 'unchanged';
+    } = {},
   ): Promise<User> {
+    const { guard, related, tombstone = 'refused' } = options;
     const subject = userIri(baseIri, userId);
     let result: User | undefined;
-    return store
+    return registry
       .change(async () => {
         // The registry before the user and the guard's reads (the last admin), so that a
         // competitor who commits meanwhile is met by the dry run's 409 and the reads are repeated.
@@ -623,6 +658,14 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         const stored = await readUser(subject);
         if (stored === undefined) {
           throw new AccessError('UserNotFound', `No user ${userId} is stored`);
+        }
+        if (stored.user.deletedAt !== undefined) {
+          // Read under the lock, so a deletion that commits meanwhile is met here at the retry.
+          if (tombstone === 'refused') {
+            throw new AccessError('UserNotFound', `User ${userId} is deleted`);
+          }
+          result = stored.user;
+          return undefined;
         }
         if (guard !== undefined) {
           await guard(stored.user);
@@ -657,7 +700,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         return result;
       })
       .catch((error: unknown) => {
-        throw accessFailureOf(error, what);
+        throw accessFailureOf(error, what, 'the user');
       });
   }
 
@@ -685,7 +728,9 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         const holders = await readUsersByEmail(email);
         return holders.length === 1 ? holders[0] : undefined;
       } catch (error: unknown) {
-        throw accessFailureOf(error, `the user of ${email}`);
+        // Without the address: the message of a failure of the storage goes to the log (#308),
+        // which names a user by the ID and holds no text that a sign-in sent.
+        throw accessFailureOf(error, 'the user of an address');
       }
     },
 
@@ -746,7 +791,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
 
     async ensureRegistry(actor) {
       try {
-        await registry.ensure(store, actor);
+        await registry.ensure(actor);
       } catch (error: unknown) {
         throw accessFailureOf(error, 'the access registry');
       }
@@ -754,11 +799,12 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
 
     async createUser(input, actor) {
       const email = input.email.trim().toLowerCase();
+      const displayName = storedDisplayName(input.displayName);
       const id = newId();
       const subject = userIri(baseIri, id);
       let created: User | undefined;
       try {
-        await store.change(async () => {
+        await registry.change(async () => {
           // The registry first: a competitor that commits after this read replaces the registry,
           // so the dry run meets a 409 and the change is built again, and the uniqueness read
           // then sees what the competitor stored. Read after the lock, nothing is missed.
@@ -777,7 +823,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           const user: User = {
             id,
             iri: subject,
-            displayName: input.displayName,
+            displayName,
             email,
             ...(input.emailVerified === true ? { emailVerifiedAt: at } : {}),
             level: input.level,
@@ -813,10 +859,10 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           return mergeChanges(lock, { deleteTripleIds: [], insert: inserts.map(toTripleInput) });
         });
       } catch (error: unknown) {
-        throw accessFailureOf(error, `the user of ${email}`);
+        throw accessFailureOf(error, 'the new user', 'the users');
       }
       if (created === undefined) {
-        throw new AccessError('StorageUnavailable', `the user of ${email} was not written`);
+        throw new AccessError('StorageUnavailable', 'the new user was not written');
       }
       return created;
     },
@@ -843,7 +889,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
             ? undefined
             : { user: { ...user, email: address, emailVerifiedAt: now().toISOString() } },
         actor,
-        () => guardEmailFree(address, userId),
+        { guard: () => guardEmailFree(address, userId) },
       );
     },
 
@@ -880,20 +926,21 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           },
         }),
         actor,
+        enabled ? {} : { guard: guardLastAdmin },
       );
     },
 
-    updateUser(userId, changes, actor) {
+    async updateUser(userId, changes, actor) {
       const takesAdminAway =
         (changes.level !== undefined && changes.level !== 'admin') || changes.enabled === false;
       const address = changes.email?.trim().toLowerCase();
-      return changeUser(
+      // Refused before anything is read, as at a create.
+      const displayName =
+        changes.displayName === undefined ? undefined : storedDisplayName(changes.displayName);
+      return await changeUser(
         userId,
         `user ${userId}`,
         (user) => {
-          if (user.deletedAt !== undefined) {
-            throw new AccessError('UserNotFound', `User ${userId} is deleted`);
-          }
           const email = address ?? user.email;
           // The same address keeps its verification; a new one is unverified (ADR-0017).
           const verifiedAt = email === user.email ? user.emailVerifiedAt : undefined;
@@ -904,7 +951,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
               id: user.id,
               iri: user.iri,
               ...(user.username === undefined ? {} : { username: user.username }),
-              displayName: changes.displayName ?? user.displayName,
+              displayName: displayName ?? user.displayName,
               ...(email === undefined ? {} : { email }),
               ...(verifiedAt === undefined ? {} : { emailVerifiedAt: verifiedAt }),
               level: changes.level ?? user.level,
@@ -916,13 +963,15 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           };
         },
         actor,
-        async (user) => {
-          if (takesAdminAway) {
-            await guardLastAdmin(user);
-          }
-          if (address !== undefined && address !== user.email) {
-            await guardEmailFree(address, user.id);
-          }
+        {
+          guard: async (user) => {
+            if (takesAdminAway) {
+              await guardLastAdmin(user);
+            }
+            if (address !== undefined && address !== user.email) {
+              await guardEmailFree(address, user.id);
+            }
+          },
         },
       );
     },
@@ -931,22 +980,23 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       return changeUser(
         userId,
         `the deletion of ${userId}`,
-        (user) =>
-          user.deletedAt === undefined
-            ? {
-                user: {
-                  ...withoutAddress(user),
-                  enabled: false,
-                  credentialVersion: user.credentialVersion + 1,
-                  deletedAt: now().toISOString(),
-                },
-                deleteCredential: true,
-              }
-            : undefined,
+        (user) => ({
+          user: {
+            ...withoutAddress(user),
+            enabled: false,
+            credentialVersion: user.credentialVersion + 1,
+            deletedAt: now().toISOString(),
+          },
+          deleteCredential: true,
+        }),
         actor,
-        guardLastAdmin,
-        async (user) =>
-          mergeChanges(await grantsTakeover(user, actor), await identitiesRemoval(user)),
+        {
+          guard: guardLastAdmin,
+          related: async (user) =>
+            mergeChanges(await grantsTakeover(user, actor), await identitiesRemoval(user)),
+          // A tombstone deleted again is answered unchanged.
+          tombstone: 'unchanged',
+        },
       );
     },
 
@@ -974,7 +1024,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       const subjectIri = userIri(baseIri, userId);
       let linked: ExternalIdentity | undefined;
       try {
-        await store.change(async () => {
+        await registry.change(async () => {
           // The registry first, as for an address: a competitor's commit meets the dry run's
           // 409 and the reads are repeated, so the identity stays unique.
           const lock = await registry.lock(actor);
@@ -1009,7 +1059,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           });
         });
       } catch (error: unknown) {
-        throw accessFailureOf(error, `the identity of ${userId}`);
+        throw accessFailureOf(error, `the identity of ${userId}`, 'the user');
       }
       if (linked === undefined) {
         throw new AccessError('StorageUnavailable', `the identity of ${userId} was not written`);
@@ -1019,8 +1069,9 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
 
     async unlinkIdentity(userId, index, actor) {
       const subjectIri = userIri(baseIri, userId);
+      let unlinked: User | undefined;
       try {
-        await store.change(async () => {
+        await registry.change(async () => {
           const lock = await registry.lock(actor);
           const stored = await readUser(subjectIri);
           if (stored === undefined) {
@@ -1035,14 +1086,32 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
               `User ${userId} has no identity ${String(index)}`,
             );
           }
+          // A session that began through the identity names the user and the credential version
+          // only, so the version is raised with the unlinking, in one change: no token of the
+          // user outlives the identity it came from (#327).
+          const user: User = {
+            ...stored.user,
+            credentialVersion: stored.user.credentialVersion + 1,
+          };
+          unlinked = user;
           return mergeChanges(lock, {
-            deleteTripleIds: found.triples.map((triple) => triple.id),
-            insert: [],
+            deleteTripleIds: [
+              ...found.triples.map((triple) => triple.id),
+              ...stored.triples.map((triple) => triple.id),
+            ],
+            insert: userTriples(user).map(toTripleInput),
           });
         });
       } catch (error: unknown) {
-        throw accessFailureOf(error, `the identity ${String(index)} of ${userId}`);
+        throw accessFailureOf(error, `the identity ${String(index)} of ${userId}`, 'the user');
       }
+      if (unlinked === undefined) {
+        throw new AccessError(
+          'StorageUnavailable',
+          `the identity ${String(index)} of ${userId} was not unlinked`,
+        );
+      }
+      return unlinked;
     },
   };
 }

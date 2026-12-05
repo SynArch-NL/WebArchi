@@ -10,11 +10,7 @@ import { I18nextProvider } from 'react-i18next';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { startI18n } from '../src/i18n/index.ts';
-import {
-  painterColour,
-  painterSourceOf,
-  setPainterSource,
-} from '../src/workbench/views/formatPainter.ts';
+import { painterColour, painterSourceOf, setPainterSource } from '../src/views/formatPainter.ts';
 import { Palette, SELECT_TOOL, type PaletteTool } from '../src/workbench/views/Palette.tsx';
 
 const i18n = startI18n();

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="120" viewBox="-10 -10 220 120">
+  <g data-drawing="group" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="99" height="18" fill="#bdc1c1" stroke="none" stroke-width="1"/>
+    <rect x="0.5" y="18.5" width="199" height="81" fill="#d2d7d7" stroke="#939696" stroke-width="1"/>
+    <path d="M 0.5 18.5 L 0.5 0.5 L 98.5 0.5 L 98.5 18.5" fill="none" stroke="#939696" stroke-width="1"/>
+    <svg x="0" y="-2" width="200" height="100" overflow="hidden">
+      <g transform="translate(0 2)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="100" y="14" text-anchor="middle">Group</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+</svg>

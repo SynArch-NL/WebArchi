@@ -11,7 +11,8 @@ import { healthyDataAccess, trustStackRoot } from './lib/healthydata-access.mjs'
 import { STACKS } from './lib/healthydata.mjs';
 
 const [stackName = 'preview', ...rest] = process.argv.slice(2).filter((arg) => arg !== '--');
-if (!(stackName in STACKS) || rest.length > 0) {
+// The production stack and the demo have no client for the scripts on their host (#137, #286).
+if (!['preview', 'test'].includes(stackName) || rest.length > 0) {
   console.error('Usage: node scripts/healthydata-fingerprint.mjs [preview|test]');
   process.exit(2);
 }
@@ -22,7 +23,7 @@ const certificate = access.openCertificate();
 try {
   if (certificate === undefined) {
     throw new Error(
-      `the test scripts have no client certificate for ${STACKS[stackName].project}` +
+      `the test scripts have no client certificate for ${STACKS[/** @type {'preview' | 'test'} */ (stackName)].project}` +
         (access.problem === undefined ? '' : `: ${access.problem}`),
     );
   }

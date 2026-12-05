@@ -11,21 +11,35 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
-import { CLIENT_IDS } from './healthydata-clients.mjs';
+import { CLIENT_IDS, PRODUCTION_CLIENT_IDS, SCRIPTS_CLIENT_ID } from './healthydata-clients.mjs';
 import { BOOTSTRAP_ROLE, TCP_ROLES } from './healthydata-database.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
 
+// The clients each stack issues a certificate for: the production stack and the demo have no
+// client for test scripts on their host (issues #137 and #286).
 const STACKS = [
-  { name: 'smoke', file: 'infra/docker/docker-compose.test.yml' },
-  { name: 'preview', file: 'infra/docker/docker-compose.preview.yml' },
+  { name: 'smoke', file: 'infra/docker/docker-compose.test.yml', clients: CLIENT_IDS },
+  { name: 'preview', file: 'infra/docker/docker-compose.preview.yml', clients: CLIENT_IDS },
+  {
+    name: 'production',
+    file: 'infra/docker/docker-compose.production.yml',
+    clients: PRODUCTION_CLIENT_IDS,
+  },
+  { name: 'demo', file: 'infra/docker/docker-compose.demo.yml', clients: PRODUCTION_CLIENT_IDS },
 ];
 
-/** A compose file as Compose reads it, with the merge keys (`<<: *cert-sidecar`) applied. */
+/**
+ * A compose file as Compose reads it, with the merge keys (`<<: *cert-sidecar`) applied.
+ * @param {string} file
+ */
 function readCompose(file) {
   return parse(readFileSync(join(REPO_ROOT, file), 'utf8'), { merge: true });
 }
 
-/** A comma-separated list as `ca-entrypoint.sh` reads it: items trimmed, empty ones left out. */
+/**
+ * A comma-separated list as `ca-entrypoint.sh` reads it: items trimmed, empty ones left out.
+ * @param {unknown} value
+ */
 function policyList(value) {
   return String(value ?? '')
     .split(',')
@@ -37,6 +51,7 @@ function policyList(value) {
  * The certificates the sidecars of a stack request: the services that run `issue-and-renew.sh`,
  * with their subject and SANs. Without `CERT_SANS`, `step ca certificate` gives a certificate its
  * subject as its one DNS SAN.
+ * @param {{ services: Record<string, { entrypoint?: string[], environment: Record<string, unknown> }> }} compose
  */
 function sidecars(compose) {
   return Object.entries(compose.services)
@@ -51,12 +66,12 @@ function sidecars(compose) {
     });
 }
 
-const unique = (values) => [...new Set(values)].sort();
+const unique = (/** @type {string[]} */ values) => [...new Set(values)].sort();
 
 /** A DNS name as the CA's policy compares it: lowercase labels of letters, digits and hyphens. */
 const DNS_NAME = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*$/;
 
-describe.each(STACKS)('the CA of the $name stack', ({ name, file }) => {
+describe.each(STACKS)('the CA of the $name stack', ({ name, file, clients }) => {
   const compose = readCompose(file);
   const ca = compose.services.ca;
   const certificates = sidecars(compose);
@@ -116,21 +131,36 @@ describe.each(STACKS)('the CA of the $name stack', ({ name, file }) => {
     expect(allowedDns).not.toContain(`${BOOTSTRAP_ROLE}${domain}`);
   });
 
-  it("issues a certificate for every one of WebArchi's clients of HealthyData", () => {
-    expect(unique(certificates.map((sidecar) => sidecar.subject))).toEqual(
-      expect.arrayContaining([...CLIENT_IDS]),
-    );
-    const smoke = certificates.find((sidecar) => sidecar.name === 'smoke-cert');
-    expect(smoke?.subject).toBe('webarchi-smoke');
-    // In a host group of its own: a volume no other service mounts.
-    const volume = compose.services['smoke-cert'].volumes.find((entry) =>
-      String(entry).endsWith(':/certs'),
-    );
-    const mounts = Object.entries(compose.services).filter(([, service]) =>
-      (service.volumes ?? []).some((entry) => String(entry).split(':')[0] === volume.split(':')[0]),
-    );
-    expect(mounts.map(([service]) => service)).toEqual(['smoke-cert']);
+  it("issues a certificate for every one of the stack's clients of HealthyData, and no other", () => {
+    const subjects = certificates.map((sidecar) => sidecar.subject);
+    expect(unique(subjects)).toEqual(expect.arrayContaining([...clients]));
+    for (const id of CLIENT_IDS.filter((client) => !clients.includes(client))) {
+      expect(subjects).not.toContain(id);
+      expect(allowedCn).not.toContain(id);
+    }
+    const authClients = JSON.parse(compose.services['healthydata-api'].environment.AUTH_CLIENTS);
+    expect(authClients.map((/** @type {{ id: string }} */ client) => client.id)).toEqual([
+      ...clients,
+    ]);
   });
+
+  it.runIf(clients.includes(SCRIPTS_CLIENT_ID))(
+    "keeps the test scripts' certificate in a host group of its own",
+    () => {
+      const smoke = certificates.find((sidecar) => sidecar.name === 'smoke-cert');
+      expect(smoke?.subject).toBe('webarchi-smoke');
+      // In a host group of its own: a volume no other service mounts.
+      const volume = compose.services['smoke-cert'].volumes.find((/** @type {unknown} */ entry) =>
+        String(entry).endsWith(':/certs'),
+      );
+      const mounts = Object.entries(compose.services).filter(([, service]) =>
+        (service.volumes ?? []).some(
+          (/** @type {unknown} */ entry) => String(entry).split(':')[0] === volume.split(':')[0],
+        ),
+      );
+      expect(mounts.map(([service]) => service)).toEqual(['smoke-cert']);
+    },
+  );
 
   it('names in its server certificates only what callers use', () => {
     const servers = certificates.filter((sidecar) => sidecar.subject.includes('.'));
@@ -145,8 +175,11 @@ describe('the smoke stack', () => {
   it("names each client's certificate subject in HealthyData's AUTH_CLIENTS", () => {
     const compose = readCompose('infra/docker/docker-compose.test.yml');
     const clients = JSON.parse(compose.services['healthydata-api'].environment.AUTH_CLIENTS);
-    expect(clients.map((client) => [client.id, client.certificateSubject])).toEqual(
-      CLIENT_IDS.map((id) => [id, id]),
-    );
+    expect(
+      clients.map((/** @type {{ id: string, certificateSubject: string }} */ client) => [
+        client.id,
+        client.certificateSubject,
+      ]),
+    ).toEqual(CLIENT_IDS.map((id) => [id, id]));
   });
 });

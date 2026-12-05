@@ -12,6 +12,89 @@ import {
   previewMailEnv,
 } from './preview-mail.mjs';
 
+describe("the production stack's mail credentials (issue #137)", () => {
+  let dir;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'webarchi-mail-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const env = (required = true) =>
+    previewMailEnv({
+      cacheDir: dir,
+      webName: 'webarchi.example.org',
+      required,
+      stackName: 'production',
+    });
+
+  it('reads a file of its own, and names the production stack when it is missing', () => {
+    expect(mailCredentialsFile(dir, 'production')).toBe(join(dir, 'production-mail-credentials'));
+    expect(() => env()).toThrow(/the production stack needs .* "Production stack"/);
+    // The preview's file does not count for production.
+    writeFileSync(mailCredentialsFile(dir), 'ADMIN_EMAIL=admin@example.org\n');
+    chmodSync(mailCredentialsFile(dir), 0o600);
+    expect(() => env()).toThrow(/production-mail-credentials is missing/);
+  });
+
+  it('names the public name on 443 in the mail by default', () => {
+    writeFileSync(
+      mailCredentialsFile(dir, 'production'),
+      'ADMIN_EMAIL=admin@example.org\nSMTP_URL=smtps://relay.example.org:465\nMAIL_FROM=webarchi@example.org\n',
+    );
+    chmodSync(mailCredentialsFile(dir, 'production'), 0o600);
+    expect(env().WEBARCHI_PUBLIC_WEB_URL).toBe('https://webarchi.example.org');
+    expect(env().WEBARCHI_BOOTSTRAP_ADMIN_EMAIL).toBe('admin@example.org');
+  });
+});
+
+describe("the demo stack's mail credentials (issue #286)", () => {
+  let dir;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'webarchi-mail-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const env = () =>
+    previewMailEnv({
+      cacheDir: dir,
+      webName: 'demo.webarchi.example.org',
+      required: true,
+      stackName: 'demo',
+    });
+
+  it("reads a file of its own, not production's, and names the demo when it is missing", () => {
+    expect(mailCredentialsFile(dir, 'demo')).toBe(join(dir, 'demo-mail-credentials'));
+    writeFileSync(mailCredentialsFile(dir, 'production'), 'ADMIN_EMAIL=admin@example.org\n');
+    chmodSync(mailCredentialsFile(dir, 'production'), 0o600);
+    expect(() => env()).toThrow(
+      /demo-mail-credentials is missing.*the demo stack needs .* "Demo stack"/,
+    );
+  });
+
+  it('sends through Microsoft Graph, and names its public name on 443 by default', () => {
+    writeFileSync(
+      mailCredentialsFile(dir, 'demo'),
+      [
+        'ADMIN_EMAIL=Admin@example.org',
+        'GRAPH_TENANT_ID=00000000-0000-0000-0000-000000000001',
+        'GRAPH_CLIENT_ID=00000000-0000-0000-0000-000000000002',
+        'GRAPH_CLIENT_SECRET=not-a-real-secret',
+        'MAIL_FROM=WebArchi demo <webarchi@example.org>',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(mailCredentialsFile(dir, 'demo'), 0o600);
+    expect(env()).toMatchObject({
+      WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: 'admin@example.org',
+      WEBARCHI_MAIL_GRAPH_TENANT_ID: '00000000-0000-0000-0000-000000000001',
+      WEBARCHI_SMTP_URL: '',
+      WEBARCHI_PUBLIC_WEB_URL: 'https://demo.webarchi.example.org',
+    });
+  });
+});
+
 describe("the preview's mail credentials (ADR-0017)", () => {
   let dir;
   beforeEach(() => {
@@ -88,8 +171,8 @@ describe("the preview's mail credentials (ADR-0017)", () => {
 
   it('names the web the mail names: :5273 by default, or the address on 443 once Caddy serves it', () => {
     const graph =
-      'ADMIN_EMAIL=a@b.nl\nGRAPH_TENANT_ID=contoso.onmicrosoft.com\n' +
-      'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET=s\nMAIL_FROM=w@b.nl\n';
+      'ADMIN_EMAIL=a@example.org\nGRAPH_TENANT_ID=tenant.example.org\n' +
+      'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET=s\nMAIL_FROM=w@example.org\n';
     write(graph);
     expect(env().WEBARCHI_PUBLIC_WEB_URL).toBe('https://preview.example.org:5273');
     write(`${graph}PUBLIC_WEB_URL=https://preview.example.org/\n`);
@@ -100,16 +183,16 @@ describe("the preview's mail credentials (ADR-0017)", () => {
 
   it('refuses Microsoft Graph incomplete, malformed, or beside a relay', () => {
     const graph =
-      'ADMIN_EMAIL=a@b.nl\nGRAPH_TENANT_ID=contoso.onmicrosoft.com\n' +
-      'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET=s\nMAIL_FROM=w@b.nl\n';
+      'ADMIN_EMAIL=a@example.org\nGRAPH_TENANT_ID=tenant.example.org\n' +
+      'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET=s\nMAIL_FROM=w@example.org\n';
     write(graph);
-    expect(env().WEBARCHI_MAIL_GRAPH_TENANT_ID).toBe('contoso.onmicrosoft.com');
+    expect(env().WEBARCHI_MAIL_GRAPH_TENANT_ID).toBe('tenant.example.org');
     const refused = (text, message) => {
       write(text);
       expect(() => env()).toThrow(message);
     };
     refused(graph.replace('GRAPH_CLIENT_SECRET=s\n', ''), /without GRAPH_CLIENT_SECRET/);
-    refused(graph.replace('MAIL_FROM=w@b.nl\n', ''), /without MAIL_FROM/);
+    refused(graph.replace('MAIL_FROM=w@example.org\n', ''), /without MAIL_FROM/);
     refused(graph.replace(/GRAPH_CLIENT_ID=\S+/, 'GRAPH_CLIENT_ID=webarchi'), /GRAPH_CLIENT_ID/);
     refused(
       graph.replace(/GRAPH_TENANT_ID=\S+/, 'GRAPH_TENANT_ID=not a tenant'),
@@ -124,16 +207,16 @@ describe("the preview's mail credentials (ADR-0017)", () => {
       expect(() => env()).toThrow(message);
     };
     refused(
-      'ADMIN_EMAIL=a@b.nl\nSMTP_URL=smtp://relay.example:587\nSMTP_USER=x\n',
+      'ADMIN_EMAIL=a@example.org\nSMTP_URL=smtp://relay.example:587\nSMTP_USER=x\n',
       /only together/,
     );
-    refused('ADMIN_EMAIL=a@b.nl\nSMTP_URL=smtp://relay.example:587\n', /without MAIL_FROM/);
+    refused('ADMIN_EMAIL=a@example.org\nSMTP_URL=smtp://relay.example:587\n', /without MAIL_FROM/);
     refused(
-      'ADMIN_EMAIL=a@b.nl\nSMTP_URL=smtp://user:pw@relay.example:587\nMAIL_FROM=a@b.nl\n',
+      'ADMIN_EMAIL=a@example.org\nSMTP_URL=smtp://user:pw@relay.example:587\nMAIL_FROM=a@example.org\n',
       /not smtp/,
     );
-    refused('ADMIN_EMAIL=a@b.nl\nMAIL_FROM=a@b.nl\n', /without SMTP_URL/);
-    refused('ADMIN_EMAIL=a@b.nl\nSMTP_HOST=relay.example\n', /no KEY=VALUE/);
+    refused('ADMIN_EMAIL=a@example.org\nMAIL_FROM=a@example.org\n', /without SMTP_URL/);
+    refused('ADMIN_EMAIL=a@example.org\nSMTP_HOST=relay.example\n', /no KEY=VALUE/);
     expect(() => parseMailCredentials('nonsense')).toThrow(/line 1/);
   });
 
@@ -167,14 +250,14 @@ describe("the preview's mail credentials (ADR-0017)", () => {
   });
 
   it('refuses a mail file that others may read, and a key given twice (the review of #48)', () => {
-    write('ADMIN_EMAIL=a@b.nl\n');
+    write('ADMIN_EMAIL=a@example.org\n');
     chmodSync(mailCredentialsFile(dir), 0o640);
     expect(() => env()).toThrow(/mode 0640/);
     // A placeholder further down never replaces the secret written before it.
     write(
-      'ADMIN_EMAIL=a@b.nl\nGRAPH_TENANT_ID=contoso.onmicrosoft.com\n' +
+      'ADMIN_EMAIL=a@example.org\nGRAPH_TENANT_ID=tenant.example.org\n' +
         'GRAPH_CLIENT_ID=0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d\nGRAPH_CLIENT_SECRET=s\n' +
-        'MAIL_FROM=w@b.nl\nGRAPH_CLIENT_SECRET=<client-secret-value>\n',
+        'MAIL_FROM=w@example.org\nGRAPH_CLIENT_SECRET=<client-secret-value>\n',
     );
     expect(() => env()).toThrow(/line 6 .* GRAPH_CLIENT_SECRET a second time/);
   });

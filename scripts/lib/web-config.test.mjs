@@ -15,9 +15,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { composeBlock, composeService, composeValue, unquote } from './compose-text.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../../infra/docker/web-config.sh', import.meta.url));
-const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+const read = (/** @type {string} */ path) =>
+  readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
 describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
+  /** @type {string} */
   let dir;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'webarchi-web-config-'));
@@ -26,13 +28,13 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const run = (env) =>
+  const run = (/** @type {Record<string, string>} */ env) =>
     spawnSync('sh', [SCRIPT, dir], {
       env: { PATH: process.env.PATH, ...env },
       encoding: 'utf8',
     });
   /** The directives of a written file, without its comment. */
-  const directives = (name) =>
+  const directives = (/** @type {string} */ name) =>
     readFileSync(join(dir, name), 'utf8')
       .split('\n')
       .filter((line) => line !== '' && !line.startsWith('#'));
@@ -67,9 +69,9 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
     for (const value of [
       'caddy',
       '10.0.0.0/8x',
-      '10.0.0.0/',
+      '192.0.2.0/',
       '8',
-      '10.0.0.1; include /x',
+      '192.0.2.1; include /x',
       '/8',
       // Catch-all ranges, which would make every client a proxy.
       '0.0.0.0/0',
@@ -80,7 +82,7 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
       '*',
       '10.0.0.?',
       // A space inside an entry, a comma forgotten, is never joined into another address.
-      '10.0.0.1 0',
+      '192.0.2.1 0',
       '10.231.18.1 10.231.18.2',
     ]) {
       const result = run({ WEBARCHI_WEB_TRUSTED_PROXY: value });
@@ -95,6 +97,26 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
     expect(directives('hsts-hosts.conf')).toEqual(['preview.example.org "max-age=86400";']);
     expect(run({ WEBARCHI_WEB_HSTS_HOST: 'a b' }).status).toBe(2);
     expect(run({ WEBARCHI_WEB_HSTS_MAX_AGE: 'a day' }).status).toBe(2);
+  });
+
+  it("logs a request's path without its query, its time, the app-api's time, and its Server-Timing (#113)", () => {
+    const conf = read('apps/web/nginx.conf');
+    const format = /log_format webarchi ([^;]+);/.exec(conf)?.[1] ?? '';
+    for (const field of [
+      '"$request_method $uri $server_protocol"',
+      '"$http_x_forwarded_for"',
+      'request_time=$request_time',
+      'upstream_time=$upstream_response_time',
+      'server_timing="$upstream_http_server_timing"',
+    ]) {
+      expect(format).toContain(field);
+    }
+    // The query may hold a sign-in's code or a search's text.
+    expect(format).not.toContain('$request ');
+    expect(format).not.toContain('$args');
+    expect(conf).toContain('access_log /var/log/nginx/access.log webarchi;');
+    // The health check's server, called every 5 s, logs nothing.
+    expect(/listen 127\.0\.0\.1:80;[^}]*access_log off;/.exec(conf)).not.toBeNull();
   });
 
   it("is what both stacks' webs run at start, with the smoke stack's loopback and the preview's own setting", () => {
@@ -123,4 +145,35 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
     )?.[1];
     expect(documented).toBe(subnet?.replace(/\.0\/24$/, '.1'));
   });
+
+  it.each([
+    ['production', 'docker-compose.production.yml', 'PRODUCTION', 'prod', 5275],
+    ['demo', 'docker-compose.demo.yml', 'DEMO', 'demo', 5276],
+  ])(
+    "trusts the %s stack's gateway, where the reverse proxy on its host comes from (issues #137, #286)",
+    (_name, file, variable, script, port) => {
+      const production = read(`infra/docker/${file}`);
+      const web = composeService(production, 'web') ?? '';
+      const subnet = unquote(
+        composeValue(composeBlock(production, '  net-web:') ?? '', '- subnet'),
+      );
+      expect(subnet).toMatch(/^10\.231\.\d+\.0\/24$/);
+      expect(composeValue(web, 'WEBARCHI_WEB_TRUSTED_PROXY')).toBe(
+        subnet?.replace(/\.0\/24$/, '.1'),
+      );
+      // nginx's own address is the one the app-api trusts, in the same subnet.
+      const address = composeValue(web, 'ipv4_address');
+      expect(address).toBe(subnet?.replace(/\.0\/24$/, '.10'));
+      expect(
+        composeValue(composeService(production, 'app-api') ?? '', 'WEBARCHI_APP_API_TRUST_PROXY'),
+      ).toBe(address);
+      // A year of HSTS for the public name alone, as the plan sets for production; the gate the
+      // trust rests on is the loopback interface, the one place the web publishes.
+      expect(composeValue(web, 'WEBARCHI_WEB_HSTS_HOST')).toBe(
+        `\${WEBARCHI_${variable}_WEB_NAME:?start via pnpm stack:${script}:update}`,
+      );
+      expect(composeValue(web, 'WEBARCHI_WEB_HSTS_MAX_AGE')).toBe('31536000');
+      expect(composeBlock(web, '    ports:')?.trim()).toBe(`- '127.0.0.1:${port}:443'`);
+    },
+  );
 });

@@ -1,4 +1,4 @@
-// Texts by key for any shell: a key is the path of a text in the catalogue (`validator.item`),
+// Texts by key for any shell: a key is the path of a text in the catalogue (`validator.menuLabel`),
 // and a text holds its values as `{{name}}`, as i18next interpolates them, so that the web app's
 // i18next and a shell without one read the same catalogue. The keys are typed from the catalogue,
 // so that a key that is not a text fails the typecheck, as i18next's typed keys do in the web app.

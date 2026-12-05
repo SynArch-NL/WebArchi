@@ -6,7 +6,18 @@
 export const ARCHIMATE_ERROR_CODES = [
   /** The text is not well-formed XML, has a DOCTYPE, or cannot be decoded. */
   'XmlError',
-  /** A zip archive that cannot be read, is too large, or has no model.xml. */
+  /**
+   * The elements nest deeper than WebArchi reads (`MAX_XML_DEPTH`). A refusal that is WebArchi's
+   * own: Archi, which reads a trusted local file, has no such limit.
+   */
+  'NestingTooDeep',
+  /**
+   * A zip archive that unpacks to more than the reader's limit (`maxUnpackedBytes`). WebArchi's
+   * own refusal too, made before the entry that passes the limit is unpacked; the entries before
+   * it are unpacked by then. Archi has no such limit (issue #294).
+   */
+  'ArchiveTooLarge',
+  /** A zip archive that cannot be read, or has no model.xml. */
   'ArchiveError',
   /** The root element is a known class, but not a model. */
   'NotAModel',
@@ -22,6 +33,11 @@ export const ARCHIMATE_ERROR_CODES = [
 export const ARCHIMATE_WARNING_CODES = [
   /** An attribute or element that the class does not have; it is left out. */
   'UnknownFeature',
+  /**
+   * Text directly in the element of an object, other than white space; it is left out. Archi
+   * leaves it out without a word (issue #326).
+   */
+  'UnexpectedText',
   /** A value that cannot be read, or an object or reference of the wrong class; it is left out. */
   'IllegalValue',
   /** The model was saved by a later version of Archi than the one WebArchi follows. */
@@ -35,6 +51,11 @@ export type ArchimateWarningCode = (typeof ARCHIMATE_WARNING_CODES)[number];
 export type ArchimateIssueCode = ArchimateErrorCode | ArchimateWarningCode;
 
 const WARNING_CODES: ReadonlySet<ArchimateIssueCode> = new Set(ARCHIMATE_WARNING_CODES);
+/** The refusals that are WebArchi's own limits, where Archi may well open the file. */
+const OWN_LIMIT_CODES: ReadonlySet<ArchimateIssueCode> = new Set([
+  'NestingTooDeep',
+  'ArchiveTooLarge',
+]);
 
 /** Whether a problem rejects the file (`error`) or is only reported (`warning`). */
 export function issueSeverity(code: ArchimateIssueCode): 'error' | 'warning' {
@@ -63,5 +84,19 @@ export class ArchimateParseError extends Error {
     );
     this.name = 'ArchimateParseError';
     this.issues = issues;
+  }
+
+  /**
+   * The sentence of a refusal that is WebArchi's own, when the file was refused for nothing else:
+   * its one error is the limit on nesting or on the unpacked size, so Archi may well open the
+   * file. A caller answers this sentence then, and otherwise that the file is no model that Archi
+   * opens. A file with another error too, which Archi refuses as well, has none.
+   */
+  get ownLimitMessage(): string | undefined {
+    const errors = this.issues.filter((issue) => issue.severity === 'error');
+    const [only] = errors;
+    return errors.length === 1 && only !== undefined && OWN_LIMIT_CODES.has(only.code)
+      ? only.message
+      : undefined;
   }
 }

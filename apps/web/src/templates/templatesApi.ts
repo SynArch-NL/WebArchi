@@ -2,7 +2,12 @@
 // the numbers of the thumbnails, a new model from a template, Save As Template, and the edits of
 // the template manager. The web holds no truth of its own about them.
 
-import { AppApiError, expectData, type TemplateSummary } from '@webarchi/app-api-client';
+import {
+  AppApiError,
+  expectData,
+  type TemplateSummary,
+  getApiTemplates,
+} from '@webarchi/app-api-client';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, queryKeys, readAgain } from '../api/queries.ts';
@@ -14,7 +19,7 @@ export const templateKeys = {
 export const templatesQuery = () =>
   queryOptions({
     queryKey: templateKeys.templates,
-    queryFn: ({ signal }) => expectData(api.GET('/api/templates', { signal })),
+    queryFn: ({ signal }) => expectData(getApiTemplates({ client: api, signal })),
   });
 
 export function useTemplates() {

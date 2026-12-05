@@ -16,6 +16,12 @@ import {
   type TransactionResult,
   type TripleResponse,
   type ValidationResult,
+  validationControllerCapabilities,
+  triplesControllerFindSubjectGraphs,
+  triplesControllerFindTriples,
+  triplesControllerCreateTripleBatch,
+  tripleTransactionControllerExecute,
+  validationControllerAudit,
 } from '@webarchi/healthydata-client';
 
 import { datatypeToken } from './triples.ts';
@@ -165,7 +171,7 @@ export class HealthyDataClient {
   capabilities(): Promise<Capabilities> {
     return send(
       'GET /validation/capabilities',
-      (signal) => this.#api.GET('/validation/capabilities', { signal }),
+      (signal) => validationControllerCapabilities({ client: this.#api, signal }),
       this.#timeoutMs,
     );
   }
@@ -191,7 +197,8 @@ export class HealthyDataClient {
       send<{ items: SubjectGraphResponse[]; nextCursor?: string }>(
         'POST /triples/subjects/search',
         (signal) =>
-          this.#api.POST('/triples/subjects/search', {
+          triplesControllerFindSubjectGraphs({
+            client: this.#api,
             body: {
               patterns: [
                 {
@@ -219,15 +226,14 @@ export class HealthyDataClient {
       send<{ items: TripleResponse[]; nextCursor?: string }>(
         'GET /triples',
         (signal) =>
-          this.#api.GET('/triples', {
-            params: {
-              query: {
-                subjectType: 'uri',
-                subjectValue: subject,
-                limit: MAX_PAGE_SIZE,
-                includeMetadata: true,
-                ...(cursor === undefined ? {} : { cursor }),
-              },
+          triplesControllerFindTriples({
+            client: this.#api,
+            query: {
+              subjectType: 'uri',
+              subjectValue: subject,
+              limit: MAX_PAGE_SIZE,
+              includeMetadata: true,
+              ...(cursor === undefined ? {} : { cursor }),
             },
             signal,
           }),
@@ -242,7 +248,8 @@ export class HealthyDataClient {
     await send(
       'POST /triples/batch',
       (signal) =>
-        this.#api.POST('/triples/batch', {
+        triplesControllerCreateTripleBatch({
+          client: this.#api,
           body: { mode: 'all-or-nothing', includeItems: false, items: [...items] },
           signal,
         }),
@@ -262,7 +269,8 @@ export class HealthyDataClient {
       send<TransactionResult>(
         'POST /triples/transaction',
         (signal) =>
-          this.#api.POST('/triples/transaction', {
+          tripleTransactionControllerExecute({
+            client: this.#api,
             body: {
               deleteTripleIds: [...deleteTripleIds],
               insert: [...insert],
@@ -288,7 +296,7 @@ export class HealthyDataClient {
   validateDataset(): Promise<ValidationResult> {
     return send(
       'POST /validation/dataset',
-      (signal) => this.#api.POST('/validation/dataset', { signal }),
+      (signal) => validationControllerAudit({ client: this.#api, signal }),
       this.#timeoutMs,
     );
   }

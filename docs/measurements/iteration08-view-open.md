@@ -89,7 +89,7 @@ Three runs on two clean smoke stacks:
 - **Every route stays within its budget of the development agreements §9 in runs 1 and 3.**
 - **In run 2, straight after the import, "the views that use it" took up to 315 ms,** against its budget of 0.2 s. A few minutes later, in run 3, it took at most 126 ms. The route has more calls since the label expressions of iteration 8 (3 to 8 instead of 3 to 4); its page holds only a few subjects, so the page size does not change it.
 - **The searches take about a quarter of the calls** they took with pages of 100, and 0.5 to 1.4 s less.
-- **The import of this model took 109 s,** and once more than the app-api's write timeout of 120 s (`HEALTHYDATA_WRITE_TIMEOUT_MS`); HealthyData then still stored it. In iteration 5 it took 90.5 s. The import writes, so the page size does not change it either; it is in the backlog.
+- **The import of this model took 109 s,** and once more than the app-api's write timeout of 120 s (`HEALTHYDATA_WRITE_TIMEOUT_MS`); HealthyData then still stored it. In iteration 5 it took 90.5 s. The import writes, so the page size does not change it either; it is [#94](https://github.com/SynArch-NL/WebArchi/issues/94).
 
 ## Correction: the time of one HealthyData call (2026-10-11)
 

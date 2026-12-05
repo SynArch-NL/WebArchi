@@ -11,10 +11,10 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { useRef } from 'react';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { useModel, viewQuery } from '../src/api/queries.ts';
-import { useEditing, useUndoKeys } from '../src/editing/EditingContext.tsx';
+import { useEditingActions, useUndoKeys } from '../src/editing/EditingContext.tsx';
 import { ConfirmDialog } from '../src/dialog/ConfirmDialog.tsx';
 import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
 import { readVersions } from '../src/editing/operations.ts';
@@ -22,21 +22,10 @@ import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { useLayoutHeight } from './layoutHeight.ts';
 
-// happy-dom lays nothing out; the tree's virtualiser reads the height of its scroll element.
-const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
-beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-    configurable: true,
-    get: () => 2000,
-  });
-});
-afterAll(() => {
-  if (offsetHeight !== undefined) {
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
-  }
-});
+useLayoutHeight(2000);
 useFixtureServer();
 afterEach(() => {
   cleanup();
@@ -72,7 +61,7 @@ function operationsRoute(...answers: Response[]) {
 }
 
 function Harness() {
-  const editing = useEditing();
+  const editing = useEditingActions();
   useUndoKeys(editing);
   const model = useModel(fixtures.MODEL_ID);
   return (
@@ -95,7 +84,7 @@ function Harness() {
 
 function renderHarness(children: React.ReactNode = null) {
   return renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+    <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
       <Harness />
       {children}
     </WorkbenchProvider>,
@@ -342,7 +331,7 @@ const moveResult = {
 
 /** Reads the Layered View, as an open view does, and makes a move in it with a hold around it. */
 function MoveHarness() {
-  const editing = useEditing();
+  const editing = useEditingActions();
   const client = useQueryClient();
   const view = useQuery(viewQuery(fixtures.MODEL_ID, LAYERED));
   const model = useModel(fixtures.MODEL_ID);

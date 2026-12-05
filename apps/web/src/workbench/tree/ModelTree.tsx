@@ -36,8 +36,8 @@ import {
   treeQuery,
   uncancelled,
 } from '../../api/queries.ts';
-import { useEditing } from '../../editing/EditingContext.tsx';
-import { forgetCreated, wasCreated } from '../../library/newModel.ts';
+import { useEditingRevision } from '../../editing/EditingContext.tsx';
+import { forgetCreated, wasCreated } from '../../model/newModel.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import {
   isExpandable,
@@ -46,7 +46,8 @@ import {
   modelItem,
   ROOT_ITEM,
   type TreeItem,
-} from './items.ts';
+} from '../../model/treeItems.ts';
+import { useMove } from '../../model/treeMove.ts';
 import {
   archiKeys,
   archiPointer,
@@ -57,22 +58,24 @@ import {
   useSelection,
   useTreeState,
 } from './TreeRows.tsx';
-import { useMove, useTreeDrag } from './move.tsx';
+import { useTreeDrag } from './move.tsx';
 
 /** The reads that the tree shows: the model's own data, its top folders, and their folders. */
 const TREE_READS: readonly ReadKind[] = ['model', 'tree', 'folder'];
 
 /** The whole model tree; `hidden` while the filtered tree takes its place. */
 export function ModelTree({ hidden = false }: { hidden?: boolean }) {
-  const { modelId, openView } = useWorkbench();
+  const { modelId, openView, selectionHandedOver } = useWorkbench();
   const client = useQueryClient();
   const [expandedItems, setExpandedItems] = useState<string[]>([MODEL_ITEM]);
-  const treeState = useTreeState(MODEL_ITEM, true);
+  // The model is selected at the start, as Archi selects it, unless a switch from the touch shell
+  // handed a selection over, which its view shows (ADR-0020).
+  const treeState = useTreeState(MODEL_ITEM, !selectionHandedOver);
   const { state, setFocusedItem, setSelectedItems, selectOnly, selectItems, prune } = treeState;
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
   const { virtualizer, scrollToItem } = useScrollToItem();
   const { open, question } = useOpenItems();
-  const drag = useTreeDrag(useMove());
+  const drag = useTreeDrag(useMove({ modelId }));
   const viewsFolderOpened = useRef(false);
   const read = useRef(new Map<string, TreeItem>());
   const wasExpanded = useRef<readonly string[]>(expandedItems);
@@ -192,7 +195,7 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
 
   // After an edit that can have changed what the tree shows, the tree reads again what it has
   // read; an edit of a view alone, such as a move, leaves it as it is (performance plan, phase C).
-  const { stale } = useEditing();
+  const { stale } = useEditingRevision();
   const treeStale = TREE_READS.reduce((sum, kind) => sum + stale[kind], 0);
   const seenStale = useRef(treeStale);
   useEffect(() => {

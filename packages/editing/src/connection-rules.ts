@@ -13,9 +13,9 @@ import {
   type RelationshipRef,
   type RelationshipType,
 } from '@webarchi/core';
-import type { GetResponse, Relation } from '@webarchi/app-api-client';
+import type { MetamodelResponse, Relation } from '@webarchi/app-api-client';
 
-export type MetamodelResponse = GetResponse<'/api/metamodel'>;
+export type { MetamodelResponse };
 
 /** The matrix of the installed rules, by the key letters that the metamodel gives each type. */
 export function matrixOf(metamodel: MetamodelResponse): RelationshipsMatrix {

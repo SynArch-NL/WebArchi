@@ -15,8 +15,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDialogBackLayer } from '../shells/backLayers.tsx';
 import { imageUrl, modelImagesQuery, useModel, useModels } from '../api/queries.ts';
-import { useEditing } from '../editing/EditingContext.tsx';
+import { useEditingActions } from '../editing/EditingContext.tsx';
 import type { ImageChoice } from '../editing/imageChoice.ts';
 import styles from './ConfirmDialog.module.css';
 
@@ -41,8 +42,9 @@ export function ImageGalleryDialog({
   deletable = true,
 }: ImageGalleryDialogProps) {
   const { t } = useTranslation();
-  const { run } = useEditing();
+  const { run } = useEditingActions();
   const dialog = useRef<HTMLDialogElement>(null);
+  useDialogBackLayer(dialog);
   const file = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const models = useModels();

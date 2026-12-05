@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="75" viewBox="-10 -10 316 75">
+  <g data-drawing="figure 1" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#ffffb5" stroke="#5c5c5c" stroke-width="1"/>
+    <g transform="translate(102.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 2.5 0 A 2.5 4 0 0 0 2.5 8 L 12 8 M 2 0 L 12 0"/>
+      <ellipse cx="12.5" cy="4" rx="2.5" ry="4"/>
+    </g>
+    <svg x="16" y="0" width="88" height="55" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Business Role</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="figure 2" transform="translate(140 0)">
+    <path d="M 15 0.5 A 14.5 27 0 0 0 15 54.5 L 105 54.5 A 14.5 27 0 0 0 105 0.5 Z" fill="#ffffb5" stroke="#5c5c5c" stroke-width="1"/>
+    <path d="M 105 0.5 A 14.5 27 0 0 0 105 54.5" fill="none" stroke="#5c5c5c" stroke-width="1"/>
+    <svg x="0" y="0" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Business Role</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="filled icon" transform="translate(280 20)">
+    <g transform="translate(0.5 0.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 2.5 0 A 2.5 4 0 0 0 2.5 8 L 12 8 L 12 0 Z" fill="#ffffb5" stroke="none"/>
+      <path d="M 2.5 0 A 2.5 4 0 0 0 2.5 8 L 12 8 M 2 0 L 12 0"/>
+      <ellipse cx="12.5" cy="4" rx="2.5" ry="4" fill="#ffffb5" stroke="none"/>
+      <ellipse cx="12.5" cy="4" rx="2.5" ry="4"/>
+    </g>
+  </g>
+</svg>

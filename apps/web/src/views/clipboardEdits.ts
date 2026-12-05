@@ -1,0 +1,137 @@
+// Cut, Copy, and Paste of a view's components as both shells make them, rebuilt after Archi's
+// diagram editor (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/
+// actions/CopyAction, CutAction, PasteAction, PasteSpecialAction, with CopySnapshot) as the
+// classic shell's view editor made them, and moved out of it without a change of behaviour
+// (touch-shell-plan §2.8):
+// - Copy: the app-api reads the snapshot of the selection once the view's edits under way are
+//   done, and the browser's one clipboard of copied components keeps it (`clipboard.ts`);
+// - Cut: a copy, and then the selected objects leave the view with what is nested in or attached to
+//   them, as one "Cut";
+// - Paste and Paste Special: the copy held, at the point pressed or another 10 on, as one
+//   "Paste"; the pasted objects are selected.
+// Each shell brings the point pressed, the question of Paste Special, and where a failed copy is
+// told.
+
+import { canCopySelection, canPasteInto, cutTargets, pasteOf } from '@webarchi/editing';
+import type { Point } from '@webarchi/notation';
+import type { TFunction } from 'i18next';
+import type { RefObject } from 'react';
+
+import { readSnapshot } from '../api/queries.ts';
+import { heldCopy, holdCopyOf, setPasteOffset, whenCopied } from './clipboard.ts';
+import type { ViewEdits } from './viewEdits.ts';
+import type { Diagram } from '@webarchi/diagram';
+
+type Fields = Readonly<Record<string, unknown>>;
+
+export interface ClipboardInput {
+  readonly modelId: string;
+  readonly viewId: string;
+  readonly edits: Pick<ViewEdits, 'runEdit' | 'versionOf' | 'settled' | 'selectWhenShown'>;
+  /** The engine that shows the view, with its scene and selection. */
+  readonly diagram: RefObject<Diagram | undefined>;
+  /** The view as read, which decides what can be copied and pasted. */
+  readonly view: () => Fields | undefined;
+  /**
+   * The point of the view pressed last, where a paste goes; a copy forgets it, and so does a
+   * paste that takes it.
+   */
+  readonly pressed: { current: Point | undefined };
+  /** Tells that a copy failed, with the reason; nothing when a copy succeeded since. */
+  readonly onCopyFailure: (message: string | undefined) => void;
+  readonly t: TFunction;
+}
+
+export interface ClipboardEdits {
+  /** Copies the selection; answers true when the copy is held. */
+  readonly copy: () => Promise<boolean>;
+  /** Copies the selection and deletes its objects from the view. */
+  readonly cut: () => Promise<void>;
+  /** Pastes the copy held, as Paste Special does with `special`. */
+  readonly paste: (special?: 'reference' | 'duplicate') => Promise<void>;
+}
+
+/** The clipboard's edits of the view's selection (see the header). */
+export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
+  const { modelId, viewId, edits, diagram, view, pressed, onCopyFailure, t } = input;
+  const { runEdit, versionOf, settled, selectWhenShown } = edits;
+
+  /**
+   * Copy (CopyAction): the app-api reads the snapshot of the selection, which the clipboard keeps.
+   * It answers true when the copy is held.
+   */
+  const copy = async (): Promise<boolean> => {
+    const ids = diagram.current?.selection().ids ?? [];
+    if (!canCopySelection(view(), ids)) {
+      return false;
+    }
+    // The copy forgets the point pressed at once: a press after it, while the snapshot is read,
+    // is where the next paste goes.
+    pressed.current = undefined;
+    // A move by the keys that still rests is made now, and the snapshot is read once the edits
+    // under way are done, so that the copy holds them: an edit waiting for its question is handed
+    // over (`settled` of the view's edits), and the command stack has run what it was handed.
+    diagram.current?.flush();
+    const before = settled();
+    try {
+      await holdCopyOf(before.then(() => readSnapshot(modelId, viewId, ids)));
+      onCopyFailure(undefined);
+      return true;
+    } catch (error: unknown) {
+      onCopyFailure(error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  };
+
+  return {
+    copy,
+    /**
+     * Cut (CutAction): a copy, and then the selected objects leave the view with what is nested in
+     * or attached to them, as one "Cut" in the history.
+     */
+    cut: async () => {
+      const current = diagram.current;
+      if (current === undefined) {
+        return;
+      }
+      const figure = current.scene();
+      const ids = cutTargets(current.selection().ids, (id) =>
+        figure.objects.some((object) => object.id === id),
+      );
+      if (!(await copy())) {
+        return;
+      }
+      void runEdit(t('editing.labels.cut'), {
+        type: 'delete',
+        targets: ids.map((id) => ({
+          target: { kind: 'component' as const, id },
+          expected: versionOf(id),
+        })),
+      });
+    },
+    /**
+     * Paste and Paste Special (PasteAction, PasteSpecialAction): the copy held, at the point
+     * pressed or another 10 on, as one "Paste"; the pasted objects are selected.
+     */
+    paste: async (special) => {
+      const at = pressed.current;
+      pressed.current = undefined;
+      await whenCopied();
+      const held = heldCopy();
+      if (held === undefined || !canPasteInto(held, view(), modelId)) {
+        return;
+      }
+      const { operation, offset } = pasteOf(held, viewId, at, special);
+      setPasteOffset(offset);
+      let pasted: readonly string[] = [];
+      void runEdit(t('editing.labels.paste'), operation, {
+        redone: () => {
+          selectWhenShown(pasted);
+        },
+      }).then((result) => {
+        pasted = result?.pasted ?? [];
+        selectWhenShown(pasted);
+      });
+    },
+  };
+}

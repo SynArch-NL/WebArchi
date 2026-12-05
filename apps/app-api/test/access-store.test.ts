@@ -13,7 +13,7 @@ import {
   memoryHealthyData,
   type MemoryHealthyData,
   type MemoryHealthyDataOptions,
-} from './memory-healthydata.ts';
+} from '@webarchi/healthydata-client/testing';
 import { APP_API_CLIENT, BASE_IRI } from './operations-app.ts';
 
 const SYSTEM = `${BASE_IRI}actor/system`;
@@ -48,8 +48,8 @@ function storeOver(memoryOptions: MemoryHealthyDataOptions = {}): {
 }
 
 const NEW_USER = {
-  email: 'Jip@Example.org',
-  displayName: 'Jip',
+  email: 'Kim@Example.org',
+  displayName: 'Kim',
   level: 'user' as const,
   passwordHash: 'scrypt$131072$8$1$c2FsdA$aGFzaA',
   mustChangePassword: true,
@@ -82,8 +82,8 @@ describe('the access store', () => {
     expect(created).toEqual({
       id: '0f8fad5b-d9cb-469f-a165-708677289501',
       iri: userIri(BASE_IRI, '0f8fad5b-d9cb-469f-a165-708677289501'),
-      displayName: 'Jip',
-      email: 'jip@example.org',
+      displayName: 'Kim',
+      email: 'kim@example.org',
       level: 'user',
       enabled: true,
       credentialVersion: 0,
@@ -91,7 +91,7 @@ describe('the access store', () => {
       createdBy: SYSTEM,
     });
     expect(await store.userById(created.id)).toEqual(created);
-    expect(await store.userByEmail(' JIP@example.ORG ')).toEqual(created);
+    expect(await store.userByEmail(' KIM@example.ORG ')).toEqual(created);
     expect(await store.userByEmail('nobody@example.org')).toBeUndefined();
     expect(await store.userById('7c9e6679-7425-40de-944b-e07fc1f90ae7')).toBeUndefined();
     expect(await store.credentialOf(created)).toEqual({
@@ -100,7 +100,7 @@ describe('the access store', () => {
       passwordChangedAt: NOW.toISOString(),
     });
     expect(await store.hasUsers()).toBe(true);
-    expect((await store.listUsers()).map((user) => user.email)).toEqual(['jip@example.org']);
+    expect((await store.listUsers()).map((user) => user.email)).toEqual(['kim@example.org']);
     // The address is unverified until a code sent to it is entered; the first admin's counts at once.
     expect(created.emailVerifiedAt).toBeUndefined();
     const verified = await store.markEmailVerified(created.id, created.iri);
@@ -118,10 +118,39 @@ describe('the access store', () => {
     await store.ensureRegistry(SYSTEM);
     await store.createUser(NEW_USER, SYSTEM);
     await expect(
-      store.createUser({ ...NEW_USER, email: ' jIp@EXAMPLE.org ' }, SYSTEM),
+      store.createUser({ ...NEW_USER, email: ' kIm@EXAMPLE.org ' }, SYSTEM),
     ).rejects.toMatchObject({
       code: 'EmailTaken',
     });
+    expect((await store.listUsers()).length).toBe(1);
+  });
+
+  it('stores a display name on one line and refuses one without a visible character, at a create and at a change', async () => {
+    const { store } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    const created = await store.createUser(
+      { ...NEW_USER, displayName: ' Mila\r\n Jansen\t' },
+      SYSTEM,
+    );
+    expect(created.displayName).toBe('Mila Jansen');
+    expect((await store.userById(created.id))?.displayName).toBe('Mila Jansen');
+    for (const displayName of ['', ' \n ', '\u200B']) {
+      await expect(
+        store.createUser({ ...NEW_USER, email: 'other@example.org', displayName }, SYSTEM),
+        JSON.stringify(displayName),
+      ).rejects.toMatchObject({ code: 'ValidationFailed' });
+      await expect(
+        store.updateUser(created.id, { displayName }, SYSTEM),
+        JSON.stringify(displayName),
+      ).rejects.toMatchObject({ code: 'ValidationFailed' });
+    }
+    const changed = await store.updateUser(created.id, { displayName: 'Mila\nde Vries' }, SYSTEM);
+    expect(changed.displayName).toBe('Mila de Vries');
+    expect((await store.userById(created.id))?.displayName).toBe('Mila de Vries');
+    // A change of a user that does not exist is refused for its name before the user is read.
+    await expect(
+      store.updateUser('no-such-user', { displayName: '\u200B' }, SYSTEM),
+    ).rejects.toMatchObject({ code: 'ValidationFailed' });
     expect((await store.listUsers()).length).toBe(1);
   });
 
@@ -136,7 +165,7 @@ describe('the access store', () => {
       beforeDryRun: async () => {
         if (!race.done && race.competitor !== undefined) {
           race.done = true;
-          await race.competitor.createUser({ ...NEW_USER, displayName: 'The other Jip' }, SYSTEM);
+          await race.competitor.createUser({ ...NEW_USER, displayName: 'The other Kim' }, SYSTEM);
         }
       },
     });
@@ -164,7 +193,7 @@ describe('the access store', () => {
       code: 'EmailTaken',
     });
     const users = await store.listUsers();
-    expect(users.map((user) => user.displayName)).toEqual(['The other Jip']);
+    expect(users.map((user) => user.displayName)).toEqual(['The other Kim']);
   });
 
   it('raises the credential version when the password changes, the sessions end, or the user is disabled', async () => {
@@ -206,44 +235,44 @@ describe('the access store', () => {
       { ...NEW_USER, email: 'root@example.org', displayName: 'Root', level: 'admin' },
       SYSTEM,
     );
-    const jip = await store.markEmailVerified(
+    const kim = await store.markEmailVerified(
       (await store.createUser(NEW_USER, SYSTEM)).id,
       SYSTEM,
     );
 
     const changed = await store.updateUser(
-      jip.id,
-      { displayName: 'Jip F.', level: 'model-admin' },
+      kim.id,
+      { displayName: 'Kim K.', level: 'model-admin' },
       root.iri,
     );
     expect(changed).toMatchObject({
-      displayName: 'Jip F.',
-      email: 'jip@example.org',
+      displayName: 'Kim K.',
+      email: 'kim@example.org',
       emailVerifiedAt: NOW.toISOString(),
       level: 'model-admin',
       credentialVersion: 0,
     });
     // A new address is unverified and must be free; the same address keeps its verification.
     await expect(
-      store.updateUser(jip.id, { email: 'ROOT@example.org' }, root.iri),
+      store.updateUser(kim.id, { email: 'ROOT@example.org' }, root.iri),
     ).rejects.toMatchObject({ code: 'EmailTaken' });
-    const moved = await store.updateUser(jip.id, { email: 'Jip.F@Example.org' }, root.iri);
-    expect(moved.email).toBe('jip.f@example.org');
+    const moved = await store.updateUser(kim.id, { email: 'Kim.K@Example.org' }, root.iri);
+    expect(moved.email).toBe('kim.k@example.org');
     expect(moved.emailVerifiedAt).toBeUndefined();
-    expect((await store.updateUser(jip.id, { email: 'jip.f@example.org' }, root.iri)).email).toBe(
-      'jip.f@example.org',
+    expect((await store.updateUser(kim.id, { email: 'kim.k@example.org' }, root.iri)).email).toBe(
+      'kim.k@example.org',
     );
     // The first admin's address, verified by configuration.
-    const given = await store.setVerifiedEmail(jip.id, 'jip@example.org', SYSTEM);
-    expect(given).toMatchObject({ email: 'jip@example.org', emailVerifiedAt: NOW.toISOString() });
-    await expect(store.setVerifiedEmail(jip.id, 'root@example.org', SYSTEM)).rejects.toMatchObject({
+    const given = await store.setVerifiedEmail(kim.id, 'kim@example.org', SYSTEM);
+    expect(given).toMatchObject({ email: 'kim@example.org', emailVerifiedAt: NOW.toISOString() });
+    await expect(store.setVerifiedEmail(kim.id, 'root@example.org', SYSTEM)).rejects.toMatchObject({
       code: 'EmailTaken',
     });
-    expect(await store.updateUser(jip.id, { enabled: false }, root.iri)).toMatchObject({
+    expect(await store.updateUser(kim.id, { enabled: false }, root.iri)).toMatchObject({
       enabled: false,
       credentialVersion: 1,
     });
-    expect(await store.updateUser(jip.id, { enabled: true }, root.iri)).toMatchObject({
+    expect(await store.updateUser(kim.id, { enabled: true }, root.iri)).toMatchObject({
       enabled: true,
       credentialVersion: 1,
     });
@@ -256,11 +285,11 @@ describe('the access store', () => {
     ]) {
       await expect(attempt()).rejects.toMatchObject({ code: 'LastAdmin' });
     }
-    await store.updateUser(jip.id, { level: 'admin' }, root.iri);
-    expect((await store.updateUser(root.id, { level: 'user' }, jip.iri)).level).toBe('user');
+    await store.updateUser(kim.id, { level: 'admin' }, root.iri);
+    expect((await store.updateUser(root.id, { level: 'user' }, kim.iri)).level).toBe('user');
 
     // The tombstone: the credential and the address gone, the name kept, the address free again.
-    const gone = await store.deleteUser(root.id, jip.iri);
+    const gone = await store.deleteUser(root.id, kim.iri);
     expect(gone).toMatchObject({
       displayName: 'Root',
       enabled: false,
@@ -271,15 +300,15 @@ describe('the access store', () => {
     expect(await store.credentialOf(gone)).toBeUndefined();
     expect(await store.userByEmail('root@example.org')).toBeUndefined();
     expect(await store.userById(root.id)).toEqual(gone);
-    expect((await store.listUsers()).map((user) => user.email)).toEqual(['jip@example.org']);
+    expect((await store.listUsers()).map((user) => user.email)).toEqual(['kim@example.org']);
     expect(
       (await store.listUsers({ includeDeleted: true })).map((user) => user.displayName),
-    ).toEqual(['Jip F.', 'Root']);
-    expect(await store.deleteUser(root.id, jip.iri)).toEqual(gone);
-    await expect(store.updateUser(root.id, { displayName: 'Back' }, jip.iri)).rejects.toMatchObject(
+    ).toEqual(['Kim K.', 'Root']);
+    expect(await store.deleteUser(root.id, kim.iri)).toEqual(gone);
+    await expect(store.updateUser(root.id, { displayName: 'Back' }, kim.iri)).rejects.toMatchObject(
       { code: 'UserNotFound' },
     );
-    const again = await store.createUser({ ...NEW_USER, email: 'root@example.org' }, jip.iri);
+    const again = await store.createUser({ ...NEW_USER, email: 'root@example.org' }, kim.iri);
     expect(again.id).not.toBe(root.id);
     await expect(
       store.updateUser('7c9e6679-7425-40de-944b-e07fc1f90ae7', { displayName: 'x' }, SYSTEM),
@@ -317,7 +346,7 @@ describe('the registry lock before the reads it protects (the review of pull req
           decodeURIComponent(request.url).includes(registryIri(BASE_IRI))
         ) {
           race.done = true;
-          await race.competitor.createUser({ ...NEW_USER, displayName: 'The other Jip' }, SYSTEM);
+          await race.competitor.createUser({ ...NEW_USER, displayName: 'The other Kim' }, SYSTEM);
         }
       },
     });
@@ -344,7 +373,7 @@ describe('the registry lock before the reads it protects (the review of pull req
       code: 'EmailTaken',
     });
     expect(race.done).toBe(true);
-    expect((await store.listUsers()).map((user) => user.displayName)).toEqual(['The other Jip']);
+    expect((await store.listUsers()).map((user) => user.displayName)).toEqual(['The other Kim']);
   });
 });
 
@@ -413,28 +442,234 @@ describe('the external identities of the access store (iteration 20b)', () => {
   it('keeps an identity unique among the users that are not deleted', async () => {
     const { store } = storeOver();
     await store.ensureRegistry(SYSTEM);
-    const jip = await store.createUser(NEW_USER, SYSTEM);
+    const kim = await store.createUser(NEW_USER, SYSTEM);
     const mila = await store.createUser({ ...NEW_USER, email: 'mila@example.org' }, SYSTEM);
-    await store.linkIdentity(jip.id, { issuer: ISSUER, subject: 'sub-1' }, SYSTEM);
+    await store.linkIdentity(kim.id, { issuer: ISSUER, subject: 'sub-1' }, SYSTEM);
     await expect(
       store.linkIdentity(mila.id, { issuer: ISSUER, subject: 'sub-1' }, SYSTEM),
     ).rejects.toMatchObject({ code: 'IdentityTaken' });
     await expect(
-      store.linkIdentity(jip.id, { issuer: ISSUER, subject: 'sub-1' }, SYSTEM),
+      store.linkIdentity(kim.id, { issuer: ISSUER, subject: 'sub-1' }, SYSTEM),
     ).rejects.toMatchObject({ code: 'IdentityTaken' });
     // A deleted user's identities go with the user, and the identity is free again.
     const admin = await store.createUser(
       { ...NEW_USER, email: 'admin@example.org', level: 'admin' },
       SYSTEM,
     );
-    await store.deleteUser(jip.id, admin.iri);
+    await store.deleteUser(kim.id, admin.iri);
     expect(await store.userByIdentity(ISSUER, 'sub-1')).toBeUndefined();
-    expect(await store.identitiesOf(jip.id)).toEqual([]);
+    expect(await store.identitiesOf(kim.id)).toEqual([]);
     await expect(
-      store.linkIdentity(jip.id, { issuer: ISSUER, subject: 'sub-1' }, SYSTEM),
+      store.linkIdentity(kim.id, { issuer: ISSUER, subject: 'sub-1' }, SYSTEM),
     ).rejects.toMatchObject({ code: 'UserNotFound' });
     const linked = await store.linkIdentity(mila.id, { issuer: ISSUER, subject: 'sub-1' }, SYSTEM);
     expect(linked.index).toBe(0);
     await expect(store.identitiesOf(UNKNOWN_USER)).rejects.toMatchObject({ code: 'UserNotFound' });
+  });
+});
+
+describe('unlinking an identity ends the sessions of its user (#327)', () => {
+  it('raises the credential version in the change that takes the identity away, and only then', async () => {
+    const { store, healthyData } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    const user = await store.createUser(
+      { ...NEW_USER, email: 'linked@example.org', displayName: 'Linked' },
+      SYSTEM,
+    );
+    const issuer = 'https://login.example/tenant/v2.0';
+    await store.linkIdentity(user.id, { issuer, subject: 'sub-1' }, SYSTEM);
+    await store.linkIdentity(user.id, { issuer, subject: 'sub-2' }, SYSTEM);
+    // Linking ends nothing.
+    expect(await store.userById(user.id)).toMatchObject({ credentialVersion: 0 });
+    const transactions = () =>
+      healthyData.audit().filter((line) => line.route === 'POST /triples/transaction').length;
+    const before = transactions();
+    const unlinked = await store.unlinkIdentity(user.id, 0, SYSTEM);
+    expect(unlinked).toEqual({ ...user, credentialVersion: 1 });
+    expect(await store.userById(user.id)).toEqual(unlinked);
+    // One change, as a dry run and its commit: the identity and the version go together.
+    expect(transactions() - before).toBe(2);
+    expect((await store.identitiesOf(user.id)).map((each) => each.subject)).toEqual(['sub-2']);
+    // The credential stays: the password still signs in.
+    expect(await store.credentialOf(unlinked)).toMatchObject({
+      passwordHash: NEW_USER.passwordHash,
+    });
+    // An unlinking that finds no identity changes nothing.
+    await expect(store.unlinkIdentity(user.id, 0, SYSTEM)).rejects.toMatchObject({
+      code: 'IdentityNotFound',
+    });
+    expect(await store.userById(user.id)).toMatchObject({ credentialVersion: 1 });
+  });
+});
+
+describe('setEnabled and the last enabled admin (#327)', () => {
+  it('refuses to disable the last enabled admin, as updateUser does, and disables any other user', async () => {
+    const { store } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    const first = await store.createUser(
+      { ...NEW_USER, email: 'first@example.org', displayName: 'First', level: 'admin' },
+      SYSTEM,
+    );
+    const failure = await store.setEnabled(first.id, false, SYSTEM).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(AccessError);
+    expect(failure).toMatchObject({ code: 'LastAdmin' });
+    expect(await store.userById(first.id)).toEqual(first);
+    // Enabling is never refused, and writes the user as it is.
+    expect(await store.setEnabled(first.id, true, SYSTEM)).toMatchObject({
+      enabled: true,
+      credentialVersion: 0,
+    });
+    // With a second enabled admin, either may be disabled, and then the other is the last.
+    const second = await store.createUser(
+      { ...NEW_USER, email: 'second@example.org', displayName: 'Second', level: 'admin' },
+      SYSTEM,
+    );
+    expect(await store.setEnabled(first.id, false, SYSTEM)).toMatchObject({
+      enabled: false,
+      credentialVersion: 1,
+    });
+    await expect(store.setEnabled(second.id, false, SYSTEM)).rejects.toMatchObject({
+      code: 'LastAdmin',
+    });
+    // A user of another level is disabled whatever the admins are.
+    const plain = await store.createUser(
+      { ...NEW_USER, email: 'plain@example.org', displayName: 'Plain' },
+      SYSTEM,
+    );
+    expect(await store.setEnabled(plain.id, false, SYSTEM)).toMatchObject({ enabled: false });
+  });
+});
+
+describe('no write but the deletion reaches a deleted user (#385)', () => {
+  const ISSUER = 'https://login.example/tenant/v2.0';
+
+  /** A store with an admin and a deleted user, Kim, whose tombstone the admin left. */
+  async function withTombstone(memoryOptions: MemoryHealthyDataOptions = {}) {
+    const { store, healthyData } = storeOver(memoryOptions);
+    await store.ensureRegistry(SYSTEM);
+    const admin = await store.createUser(
+      { ...NEW_USER, email: 'admin@example.org', displayName: 'Admin', level: 'admin' },
+      SYSTEM,
+    );
+    const kim = await store.createUser(NEW_USER, SYSTEM);
+    await store.linkIdentity(kim.id, { issuer: ISSUER, subject: 'sub-kim' }, SYSTEM);
+    const tombstone = await store.deleteUser(kim.id, admin.iri);
+    return { store, healthyData, admin, tombstone };
+  }
+
+  /** The stored triples and the transactions so far, to show that a refusal wrote nothing. */
+  function written(healthyData: MemoryHealthyData) {
+    return {
+      stored: healthyData.stored().map((item) => item.id),
+      transactions: healthyData.audit().filter((line) => line.route === 'POST /triples/transaction')
+        .length,
+    };
+  }
+
+  it('refuses to enable or to disable a tombstone, and writes nothing', async () => {
+    const { store, healthyData, admin, tombstone } = await withTombstone();
+    expect(tombstone).toMatchObject({ enabled: false, deletedAt: NOW.toISOString() });
+    const before = written(healthyData);
+    for (const enabled of [true, false]) {
+      await expect(
+        store.setEnabled(tombstone.id, enabled, admin.iri),
+        String(enabled),
+      ).rejects.toMatchObject({ code: 'UserNotFound' });
+    }
+    expect(written(healthyData)).toEqual(before);
+    expect(await store.userById(tombstone.id)).toEqual(tombstone);
+    // Not counted as an enabled admin either: the admin stays the last one.
+    await expect(store.setEnabled(admin.id, false, SYSTEM)).rejects.toMatchObject({
+      code: 'LastAdmin',
+    });
+  });
+
+  it('refuses every other write of the user to a tombstone, and writes nothing', async () => {
+    const { store, healthyData, admin, tombstone } = await withTombstone();
+    // A tombstone of before iteration 20c may still hold its address, unverified.
+    healthyData.insert([
+      {
+        subject: tombstone.iri,
+        predicate: ACC_TERMS.email,
+        object: {
+          termType: 'literal',
+          value: 'kim@example.org',
+          datatype: 'http://www.w3.org/2001/XMLSchema#string',
+        },
+      },
+    ]);
+    const stored = await store.userById(tombstone.id);
+    expect(stored).toMatchObject({ email: 'kim@example.org', deletedAt: NOW.toISOString() });
+    const before = written(healthyData);
+    const writes: Record<string, () => Promise<unknown>> = {
+      setPassword: () =>
+        store.setPassword(tombstone.id, 'scrypt$1$1$1$c2FsdA$aGFzaA', false, SYSTEM),
+      endSessions: () => store.endSessions(tombstone.id, admin.iri),
+      markEmailVerified: () => store.markEmailVerified(tombstone.id, SYSTEM),
+      setVerifiedEmail: () => store.setVerifiedEmail(tombstone.id, 'back@example.org', SYSTEM),
+      // Refused for the tombstone before the address is weighed, which the admin holds.
+      updateUser: () => store.updateUser(tombstone.id, { email: 'admin@example.org' }, admin.iri),
+    };
+    for (const [name, write] of Object.entries(writes)) {
+      await expect(write(), name).rejects.toMatchObject({ code: 'UserNotFound' });
+    }
+    expect(written(healthyData)).toEqual(before);
+    expect(await store.userById(tombstone.id)).toEqual(stored);
+    expect(await store.credentialOf(tombstone)).toBeUndefined();
+    // Its identities went with the deletion, so an unlinking finds none and writes nothing.
+    await expect(store.unlinkIdentity(tombstone.id, 0, admin.iri)).rejects.toMatchObject({
+      code: 'IdentityNotFound',
+    });
+    // The deletion itself answers the tombstone unchanged.
+    expect(await store.deleteUser(tombstone.id, admin.iri)).toEqual(stored);
+    expect(written(healthyData)).toEqual(before);
+  });
+
+  it('refuses to enable a user whose deletion commits between the read and the dry run', async () => {
+    // The break-glass enables the admin it reset while another admin deletes that user: the
+    // deletion replaces the registry, the dry run meets a 409, and the read again finds the tombstone.
+    const race: { deletion: (() => Promise<unknown>) | undefined } = { deletion: undefined };
+    const { store, healthyData } = storeOver({
+      beforeDryRun: async () => {
+        const deletion = race.deletion;
+        race.deletion = undefined;
+        await deletion?.();
+      },
+    });
+    await store.ensureRegistry(SYSTEM);
+    const admin = await store.createUser(
+      { ...NEW_USER, email: 'admin@example.org', displayName: 'Admin', level: 'admin' },
+      SYSTEM,
+    );
+    const kim = await store.createUser({ ...NEW_USER, enabled: false }, SYSTEM);
+    const client = createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test'),
+      timeoutMs: 1000,
+      fetch: healthyData.fetch,
+      clientCertificate: memoryCertificate(APP_API_CLIENT.id),
+      onBehalfOf: SYSTEM,
+    });
+    const competitor = createAccessStore({
+      client,
+      store: createModelStore(client, {
+        writeTimeoutMs: 1000,
+        maxBodyBytes: 64 * 1024 * 1024,
+        tripleBudget: 200_000,
+      }),
+      baseIri: BASE_IRI,
+      now: () => NOW,
+    });
+    race.deletion = () => competitor.deleteUser(kim.id, admin.iri);
+    await expect(store.setEnabled(kim.id, true, SYSTEM)).rejects.toMatchObject({
+      code: 'UserNotFound',
+    });
+    expect(race.deletion).toBeUndefined();
+    expect(await store.userById(kim.id)).toMatchObject({
+      enabled: false,
+      deletedAt: NOW.toISOString(),
+    });
   });
 });

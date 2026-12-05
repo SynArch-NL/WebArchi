@@ -56,10 +56,11 @@ export const DATATYPES = new Map([
 /**
  * The SHACL constraint on literals of a datatype, as a predicate-object pair.
  *
- * Text is only checked to be a literal: shacl-engine 1.1.2, which HealthyData validates with,
+ * Text is only checked to be a literal: shacl-engine 1.1.3, which HealthyData validates with,
  * checks `xsd:string` with the pattern of rdf-validation 0.1.1, which lacks the Unicode flag and so
  * refuses every character outside the Basic Multilingual Plane, such as an emoji. A name with an
- * emoji would be refused. packages/model-rdf writes text as `xsd:string` and refuses other
+ * emoji would be refused. HealthyData's lockfile holds 0.1.1, and so does the override in
+ * pnpm-workspace.yaml for the tests; 0.1.2 adds the flag. packages/model-rdf writes text as `xsd:string` and refuses other
  * datatypes when it reads. Other datatypes keep `sh:datatype`.
  * @param {string} datatype a prefixed name, for example `xsd:int`
  * @returns {[string, string]}

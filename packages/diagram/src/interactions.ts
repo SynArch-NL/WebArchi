@@ -8,6 +8,7 @@ import {
   hiddenConnections,
   midpoint,
   moveObject,
+  moveObjects,
   resizedObject,
   routeConnections,
   type Bounds,
@@ -284,9 +285,12 @@ export interface Connect {
   readonly allowed: boolean;
 }
 
-/** The component under a point for a connection: a connection first, it lies on top. */
-export function componentAt(scene: Scene, at: Point): string | undefined {
-  return connectionAt(scene, at)?.id ?? objectAt(scene, at)?.id;
+/**
+ * The component under a point for a connection: a connection first, it lies on top, within
+ * `reach` of its line in model units (4 by default).
+ */
+export function componentAt(scene: Scene, at: Point, reach?: number): string | undefined {
+  return connectionAt(scene, at, reach)?.id ?? objectAt(scene, at)?.id;
 }
 
 /** Where a connection to a component aims: the centre of an object, the middle of a connection. */
@@ -317,9 +321,18 @@ export function startConnect(scene: Scene, at: Point, rules: ConnectRules): Conn
   };
 }
 
-/** The connection towards the pointer, with the component under it and whether it may end there. */
-export function connectTo(connect: Connect, scene: Scene, at: Point, rules: ConnectRules): Connect {
-  const targetId = componentAt(scene, at);
+/**
+ * The connection towards the pointer, with the component under it, a connection within `reach`
+ * of its line, and whether it may end there.
+ */
+export function connectTo(
+  connect: Connect,
+  scene: Scene,
+  at: Point,
+  rules: ConnectRules,
+  reach?: number,
+): Connect {
+  const targetId = componentAt(scene, at, reach);
   return {
     sourceId: connect.sourceId,
     from: connect.from,
@@ -389,31 +402,48 @@ export function isResizable(object: SceneObject): boolean {
   return object.elementClass !== 'Junction';
 }
 
-/** The resize handle of a selected object at a point, within a tolerance in model units. */
+/**
+ * The resize handle of a selected object at a point, within a tolerance in model units, among the
+ * handles that `shows` lets the object have (all of them by default). Inside the object's bounds
+ * a handle reaches no further than `inward`, so that a wide reach for a finger leaves the object
+ * to drag. Where the reaches of handles overlap, as on a figure small on the screen, the nearest
+ * handle wins; between equally near ones, the last selected object's.
+ */
 export function handleAt(
   scene: Scene,
   selection: Selection,
   at: Point,
   tolerance: number,
+  shows: (direction: ResizeDirection, bounds: Bounds) => boolean = () => true,
+  inward = tolerance,
 ): { readonly id: string; readonly direction: ResizeDirection } | undefined {
+  let nearest:
+    | { readonly id: string; readonly direction: ResizeDirection; readonly distance: number }
+    | undefined;
   for (const id of [...selection.ids].reverse()) {
     const object = scene.objects.find((each) => each.id === id);
     if (object === undefined || !isResizable(object)) {
       continue;
     }
+    const { x, y, width, height } = object.bounds;
+    const inside = at.x > x && at.x < x + width && at.y > y && at.y < y + height;
+    const reach = inside ? Math.min(tolerance, inward) : tolerance;
     const positions = handlePositions(object.bounds);
     for (const [index, position] of positions.entries()) {
       const direction = RESIZE_DIRECTIONS[index];
+      const distance = Math.hypot(at.x - position.x, at.y - position.y);
       if (
         direction !== undefined &&
-        Math.abs(at.x - position.x) <= tolerance &&
-        Math.abs(at.y - position.y) <= tolerance
+        shows(direction, object.bounds) &&
+        Math.abs(at.x - position.x) <= reach &&
+        Math.abs(at.y - position.y) <= reach &&
+        (nearest === undefined || distance < nearest.distance)
       ) {
-        return { id, direction };
+        nearest = { id, direction, distance };
       }
     }
   }
-  return undefined;
+  return nearest === undefined ? undefined : { id: nearest.id, direction: nearest.direction };
 }
 
 /** The selected objects without those nested in another selected object: what a drag moves. */
@@ -460,13 +490,12 @@ export function limitedMove(
   return { dx: limitedX, dy: limitedY };
 }
 
-/** The scene with the selected objects, and what is nested in them, moved by whole pixels. */
+/**
+ * The scene with the selected objects, and what is nested in them, moved by whole pixels, in one
+ * pass (performance plan, E4).
+ */
 export function moveSelection(scene: Scene, ids: readonly string[], dx: number, dy: number): Scene {
-  let result = scene;
-  for (const id of topLevelIds(scene, ids)) {
-    result = moveObject(result, id, Math.round(dx), Math.round(dy));
-  }
-  return result;
+  return moveObjects(scene, topLevelIds(scene, ids), Math.round(dx), Math.round(dy));
 }
 
 /** The bounds after dragging a handle by (dx, dy), no smaller than MIN_SIZE. */
@@ -517,9 +546,13 @@ export function resizeObject(scene: Scene, id: string, bounds: Bounds): Scene {
   // The figure and label are drawn again for the new size.
   let result: Scene = resizedObject(scene, id, bounds);
   if (shiftX > 0 || shiftY > 0) {
-    for (const child of children) {
-      result = moveObject(result, child.id, shiftX, shiftY);
-    }
+    // In one pass, as a drag moves a selection (performance plan, E4).
+    result = moveObjects(
+      result,
+      children.map((child) => child.id),
+      shiftX,
+      shiftY,
+    );
   }
   const affected = new Set<string>();
   for (const connection of result.connections) {
@@ -541,8 +574,10 @@ export function resizeObject(scene: Scene, id: string, bounds: Bounds): Scene {
   }
   return {
     ...result,
+    // The lines before this routing are those of `result`, drawn for the places it holds.
     connections: drawnLines(
       routeConnections(result.objects, result.connections, affected, result.router),
+      result.connections,
     ),
   };
 }
@@ -829,7 +864,10 @@ export function reparentObjects(
   return {
     ...scene,
     objects,
-    connections: drawnLines(routeConnections(objects, connections, affected, scene.router)),
+    connections: drawnLines(
+      routeConnections(objects, connections, affected, scene.router),
+      scene.connections,
+    ),
   };
 }
 
@@ -879,31 +917,50 @@ export function bendpointHandles(scene: Scene, connection: SceneConnection): Ben
   return handles;
 }
 
-/** The bendpoint handle of a selected connection at a point, within a tolerance in model units. */
+/**
+ * The bendpoint handle of a selected connection at a point, within a tolerance in model units; the
+ * nearest of all selected connections' where their reaches overlap, and between equally near
+ * ones the last selected connection's, a move handle before a creation handle.
+ */
 export function bendpointHandleAt(
   scene: Scene,
   selection: Selection,
   at: Point,
   tolerance: number,
 ): BendpointHandle | undefined {
-  for (const id of [...selection.ids].reverse()) {
+  const handles = [...selection.ids].reverse().flatMap((id) => {
     const connection = scene.connections.find((each) => each.id === id);
-    if (connection === undefined) {
-      continue;
-    }
     // Move handles first: they lie where two creation handles' segments meet.
-    const handles = bendpointHandles(scene, connection).sort((a, b) =>
-      a.kind === b.kind ? 0 : a.kind === 'move' ? -1 : 1,
-    );
-    const found = handles.find(
-      (handle) =>
-        Math.abs(at.x - handle.at.x) <= tolerance && Math.abs(at.y - handle.at.y) <= tolerance,
-    );
-    if (found !== undefined) {
-      return found;
+    return connection === undefined
+      ? []
+      : bendpointHandles(scene, connection).sort((a, b) =>
+          a.kind === b.kind ? 0 : a.kind === 'move' ? -1 : 1,
+        );
+  });
+  return nearestWithin(handles, at, tolerance);
+}
+
+/**
+ * The handle nearest to a point among those within a tolerance (a square, as GEF's handles are),
+ * the first of equally near ones: where reaches overlap, as a finger's do, the nearest wins.
+ */
+function nearestWithin<T extends { readonly at: Point }>(
+  handles: readonly T[],
+  at: Point,
+  tolerance: number,
+): T | undefined {
+  let nearest: { readonly handle: T; readonly distance: number } | undefined;
+  for (const handle of handles) {
+    const distance = Math.hypot(at.x - handle.at.x, at.y - handle.at.y);
+    if (
+      Math.abs(at.x - handle.at.x) <= tolerance &&
+      Math.abs(at.y - handle.at.y) <= tolerance &&
+      (nearest === undefined || distance < nearest.distance)
+    ) {
+      nearest = { handle, distance };
     }
   }
-  return undefined;
+  return nearest?.handle;
 }
 
 /**
@@ -940,28 +997,27 @@ export interface EndHandle {
   readonly at: Point;
 }
 
-/** The end handle of a selected, visible connection at a point, within a tolerance. */
+/**
+ * The end handle of a selected, visible connection at a point, within a tolerance; the nearest of
+ * all selected connections' where their reaches overlap, and between equally near ones the last
+ * selected connection's, its target before its source.
+ */
 export function endHandleAt(
   scene: Scene,
   selection: Selection,
   at: Point,
   tolerance: number,
 ): EndHandle | undefined {
-  for (const id of [...selection.ids].reverse()) {
+  const handles = [...selection.ids].reverse().flatMap((id): EndHandle[] => {
     const connection = scene.connections.find((each) => each.id === id && !each.hidden);
     const first = connection?.points[0];
     const last = connection?.points.at(-1);
-    if (connection === undefined || first === undefined || last === undefined) {
-      continue;
-    }
-    for (const [end, point] of [
-      ['target', last],
-      ['source', first],
-    ] as const) {
-      if (Math.abs(at.x - point.x) <= tolerance && Math.abs(at.y - point.y) <= tolerance) {
-        return { connectionId: id, end, at: point };
-      }
-    }
-  }
-  return undefined;
+    return first === undefined || last === undefined
+      ? []
+      : [
+          { connectionId: id, end: 'target', at: last },
+          { connectionId: id, end: 'source', at: first },
+        ];
+  });
+  return nearestWithin(handles, at, tolerance);
 }

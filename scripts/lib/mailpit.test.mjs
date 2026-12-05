@@ -9,16 +9,26 @@ const DEFAULT_URL = 'http://127.0.0.1:8026';
 
 describe("the smoke stack's Mailpit (ADR-0017)", () => {
   it('reads the code of a mail as the app-api writes it', () => {
-    expect(codeIn('Your WebArchi sign-in code is 012345.\n\nIt is valid for 10 minutes.')).toBe(
-      '012345',
-    );
+    expect(
+      codeIn(
+        'Beste Role User,\n\nHierbij verzenden we uw aangevraagde code om in te loggen op WebArchi.\nUw code is 012345.\nDeze is 10 minuten geldig.\n\n----------\n\nDear Role User,\n\nYour code is 012345.\nIt is valid for 10 minutes.',
+      ),
+    ).toBe('012345');
     expect(codeIn('no code here')).toBeUndefined();
+    // The line of the code alone, with either line ending: a display name that holds such a
+    // sentence stands in the salutation and is not taken for the code.
+    expect(
+      codeIn('Beste Uw code is 999999.,\r\n\r\nUw code is 012345.\r\nDeze is 10 minuten geldig.'),
+    ).toBe('012345');
+    expect(codeIn('Beste code is 999999,\n\nUw code is 012345.\n')).toBe('012345');
+    expect(codeIn('Beste Mila,\n\nYour code is 012345.\n')).toBeUndefined();
   });
 
   it("answers the code of the newest mail to the address after the time given, through Mailpit's API", async () => {
     const now = Date.now();
+    /** @type {string[]} */
     const calls = [];
-    const fake = (url) => {
+    const fake = (/** @type {string} */ url) => {
       calls.push(url);
       if (url.includes('/api/v1/search')) {
         return Promise.resolve(
@@ -36,13 +46,19 @@ describe("the smoke stack's Mailpit (ADR-0017)", () => {
       return Promise.resolve(
         new Response(
           JSON.stringify({
-            Text: `Your WebArchi sign-in code is ${id === 'new' ? '654321' : '111111'}.`,
+            Text: `Uw code is ${id === 'new' ? '654321' : '111111'}.`,
           }),
         ),
       );
     };
-    expect(await codeFor({ to: 'Role@Example.org', after: now, fetch: fake })).toBe('654321');
-    expect(decodeURIComponent(calls[0])).toContain('to:"role@example.org"');
+    expect(
+      await codeFor({
+        to: 'Role@Example.org',
+        after: now,
+        fetch: /** @type {typeof fetch} */ (fake),
+      }),
+    ).toBe('654321');
+    expect(decodeURIComponent(calls[0] ?? '')).toContain('to:"role@example.org"');
   });
 
   it('lists the mails to an address after the time given, newest first, and none before it', async () => {
@@ -67,7 +83,7 @@ describe("the smoke stack's Mailpit (ADR-0017)", () => {
     const now = Date.now();
     const messages = [{ ID: 'used', Created: new Date(now - 300).toISOString() }];
     let searches = 0;
-    const fake = (url) => {
+    const fake = (/** @type {string} */ url) => {
       if (url.includes('/api/v1/search')) {
         searches += 1;
         // The requested code arrives after the answer: from the third search on.
@@ -80,16 +96,24 @@ describe("the smoke stack's Mailpit (ADR-0017)", () => {
       return Promise.resolve(
         new Response(
           JSON.stringify({
-            Text: `Your WebArchi sign-in code is ${id === 'fresh' ? '222222' : '111111'}.`,
+            Text: `Uw code is ${id === 'fresh' ? '222222' : '111111'}.`,
           }),
         ),
       );
     };
-    const before = await mailMark({ to: 'user@example.org', fetch: fake });
+    const before = await mailMark({
+      to: 'user@example.org',
+      fetch: /** @type {typeof fetch} */ (fake),
+    });
     expect(before).toEqual(['used']);
-    expect(await codeFor({ to: 'user@example.org', after: now, except: before, fetch: fake })).toBe(
-      '222222',
-    );
+    expect(
+      await codeFor({
+        to: 'user@example.org',
+        after: now,
+        except: before,
+        fetch: /** @type {typeof fetch} */ (fake),
+      }),
+    ).toBe('222222');
   });
 
   it("reads the same Mailpit as the GUI tests, with the smoke stack's domain (tests/gui/mailpit.ts)", () => {
@@ -103,5 +127,16 @@ describe("the smoke stack's Mailpit (ADR-0017)", () => {
     expect(gui).toContain(`process.env.WEBARCHI_SMOKE_MAILPIT_URL ?? '${DEFAULT_URL}'`);
     expect(gui).toContain(`GUI_MAIL_DOMAIN = '${SMOKE_MAIL_DOMAIN}'`);
     expect(compose).toContain(`127.0.0.1:${new URL(DEFAULT_URL).port}:8025`);
+  });
+
+  it("reads the code as the other readers do: the code's own line (tests/gui/mailpit.ts, the app-api's mail-codes.ts)", () => {
+    const reader = String.raw`/^Uw code is (\d{6})\.\r?$/m.exec(`;
+    for (const file of [
+      './mailpit.mjs',
+      '../../tests/gui/mailpit.ts',
+      '../../apps/app-api/test/mail-codes.ts',
+    ]) {
+      expect(readFileSync(new URL(file, import.meta.url), 'utf8'), file).toContain(reader);
+    }
   });
 });

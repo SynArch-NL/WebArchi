@@ -16,7 +16,8 @@ import {
 } from '../src/operations.ts';
 
 interface VersionsQuery {
-  readonly params: { readonly query: { readonly ids: readonly string[] } };
+  readonly url: string;
+  readonly query: { readonly ids: readonly string[] };
 }
 
 interface Answer {
@@ -25,14 +26,14 @@ interface Answer {
   readonly status: number;
 }
 
-/** What the stub answers, as openapi-fetch answers: the body, or the error, with the response. */
+/** What the stub answers, as the generated client answers: the body, or the error, with the response. */
 type Answered = Answer & { readonly response: { readonly ok: boolean; readonly status: number } };
 
 const MODEL = 'm1';
 
 /**
- * A stub of the app-api client: GET answers the versions of the IDs asked, but for `missing`,
- * and POST answers `post`. Every GET's query is kept, for the batches.
+ * A stub of the app-api client: `get` answers the versions of the IDs asked, but for `missing`,
+ * and `post` answers `post`. Every read's query is kept, for the batches.
  */
 function stubApi(
   options: {
@@ -42,8 +43,8 @@ function stubApi(
   } = {},
 ) {
   const queries: (readonly string[])[] = [];
-  const GET = vi.fn((...[, init]: [string, VersionsQuery]) => {
-    const ids = init.params.query.ids;
+  const get = vi.fn((init: VersionsQuery) => {
+    const ids = init.query.ids;
     queries.push(ids);
     if (options.get !== undefined) {
       return Promise.resolve({
@@ -56,14 +57,14 @@ function stubApi(
       .map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}`, name: `n-${id}` }));
     return Promise.resolve({ data: { items }, response: { ok: true, status: 200 } });
   });
-  const POST = vi.fn<(path: string, init: unknown) => Promise<Answered>>(() => {
+  const post = vi.fn<(init: Record<string, unknown>) => Promise<Answered>>(() => {
     const answer = options.post ?? { data: {}, status: 200 };
     return Promise.resolve({
       ...answer,
       response: { ok: answer.status < 400, status: answer.status },
     });
   });
-  return { api: { GET, POST } as unknown as AppApi, GET, POST, queries };
+  return { api: { get, post } as unknown as AppApi, get, post, queries };
 }
 
 const reads = (api: AppApi, model = vi.fn()): EditingReads => ({
@@ -138,14 +139,22 @@ describe('applying an operation (the operations route)', () => {
 
   it('sends the operation, and its dry run only when asked', async () => {
     const result = { changed: true } as unknown as OperationResult;
-    const { api, POST } = stubApi({ post: { data: result, status: 200 } });
+    const { api, post } = stubApi({ post: { data: result, status: 200 } });
 
     await expect(applyOperation(api, MODEL, rename)).resolves.toBe(result);
     await applyOperation(api, MODEL, rename, { dryRun: true });
 
-    expect(POST.mock.calls.map(([, init]) => init)).toEqual([
-      { params: { path: { modelId: MODEL } }, body: { operation: rename } },
-      { params: { path: { modelId: MODEL } }, body: { operation: rename, dryRun: true } },
+    expect(post.mock.calls.map(([{ url, path, body }]) => ({ url, path, body }))).toEqual([
+      {
+        url: '/api/models/{modelId}/operations',
+        path: { modelId: MODEL },
+        body: { operation: rename },
+      },
+      {
+        url: '/api/models/{modelId}/operations',
+        path: { modelId: MODEL },
+        body: { operation: rename, dryRun: true },
+      },
     ]);
   });
 

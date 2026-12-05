@@ -592,13 +592,13 @@
             "in": "query",
             "name": "limit",
             "required": false,
-            "schema": { "default": 50, "maximum": 1000, "minimum": 1, "type": "number" }
+            "schema": { "default": 50, "maximum": 1000, "minimum": 1, "type": "integer" }
           },
           {
             "in": "query",
             "name": "offset",
             "required": false,
-            "schema": { "default": 0, "minimum": 0, "type": "number" }
+            "schema": { "default": 0, "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
           },
           { "in": "query", "name": "cursor", "required": false, "schema": { "type": "string" } },
           {
@@ -627,7 +627,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:read"]
       },
       "post": {
@@ -657,7 +656,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:write"]
       }
     },
@@ -693,7 +691,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:write"]
       }
     },
@@ -729,7 +726,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:read"]
       }
     },
@@ -768,7 +764,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:read"]
       }
     },
@@ -813,7 +808,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:read"]
       }
     },
@@ -838,7 +832,6 @@
         },
         "responses": { "200": {}, "401": {}, "403": {} },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:transaction"]
       }
     },
@@ -865,7 +858,6 @@
           "404": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["triples"],
         "x-required-scopes": ["triples:read"]
       }
     },
@@ -882,7 +874,6 @@
         ],
         "responses": { "200": {}, "401": {}, "403": {} },
         "security": [{ "bearer": [] }],
-        "tags": ["validation"],
         "x-required-scopes": ["validation:read"]
       }
     },
@@ -899,7 +890,6 @@
         ],
         "responses": { "200": {}, "401": {}, "403": {} },
         "security": [{ "bearer": [] }],
-        "tags": ["validation"],
         "x-required-scopes": ["validation:audit"]
       }
     },
@@ -941,7 +931,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["validation"],
         "x-required-scopes": ["validation:audit"]
       }
     },
@@ -974,7 +963,6 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["validation"],
         "x-required-scopes": ["validation:audit"]
       }
     },
@@ -1013,11 +1001,9 @@
           "403": {}
         },
         "security": [{ "bearer": [] }],
-        "tags": ["validation"],
         "x-required-scopes": ["validation:read"]
       }
     }
   },
-  "servers": [],
-  "tags": []
+  "servers": []
 }

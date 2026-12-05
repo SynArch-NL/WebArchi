@@ -4,7 +4,7 @@
  * one model with the checks of Archi's Validator (iteration 16). All only read.
  */
 
-import { ArchimateWriteError, writeArchimateFile } from '@webarchi/archimate-io';
+import { ArchimateWriteError, isZip, writeArchimateFile } from '@webarchi/archimate-io';
 import {
   validateExchangeXml,
   writeCsv,
@@ -48,6 +48,7 @@ import {
   type HealthyDataClient,
   type StoredTriple,
 } from '../healthydata/client.ts';
+import { METAMODEL_UNAVAILABLE_MESSAGE } from '../errors.ts';
 import { lastChangeFrom } from './last-change.ts';
 import { ModelStoreError, type ModelStore } from './model-store.ts';
 import type { LastChange } from './read-contract.ts';
@@ -76,8 +77,9 @@ export class ModelCatalogError extends Error {
     code: ModelCatalogErrorCode,
     message: string,
     issues: readonly ExchangeValidationIssue[] = [],
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.code = code;
     this.issues = issues;
   }
@@ -122,6 +124,8 @@ export interface ModelFile {
   readonly bytes: Uint8Array;
   /** The media type of the file. */
   readonly contentType: string;
+  /** Whether the bytes are compressed already: the CSV zip, and an .archimate file with images. */
+  readonly compressed: boolean;
 }
 
 export interface ModelValidation {
@@ -251,10 +255,10 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
     try {
       return await options.rules();
     } catch (error: unknown) {
-      throw new ModelCatalogError(
-        'MetamodelUnavailable',
-        `The relationship rules are not loaded: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      // The failed load's own text is internal (#308): it is the cause, for the log.
+      throw new ModelCatalogError('MetamodelUnavailable', METAMODEL_UNAVAILABLE_MESSAGE, [], {
+        cause: error,
+      });
     }
   }
 
@@ -291,6 +295,7 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
           fileName: `${safeFileName(stored.model.name, 'model')}.zip`,
           bytes: zipCsv(files),
           contentType: 'application/zip',
+          compressed: true,
         };
       }
       if (exportOptions.format === 'exchange') {
@@ -314,6 +319,7 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
           fileName: `${safeFileName(stored.model.name, 'exported')}.xml`,
           bytes: new TextEncoder().encode(xml),
           contentType: 'application/xml',
+          compressed: false,
         };
       }
       let bytes: Uint8Array;
@@ -340,7 +346,11 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
       return {
         fileName: /\.archimate$/i.test(fileName) ? fileName : `${fileName}.archimate`,
         bytes,
+        // A stream of bytes, as Archi's file has no media type of its own, also when it is plain
+        // XML because the model uses no images: a browser could give a file of an XML type the
+        // extension `.xml`.
         contentType: 'application/octet-stream',
+        compressed: isZip(bytes),
       };
     },
 

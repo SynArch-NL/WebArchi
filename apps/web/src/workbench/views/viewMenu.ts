@@ -150,7 +150,7 @@ const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
 export function viewMenu(
   state: ViewMenuState,
   t: TFunction,
-  options: { readonly canEdit?: boolean } = {},
+  options: { readonly canEdit: boolean },
 ): MenuEntry[] {
   const { selected } = state;
   const any = selected.length > 0;
@@ -338,7 +338,7 @@ export function viewMenu(
     }
     entries.push(...group);
   }
-  return options.canEdit === false ? readOnlyEntries(entries) : entries;
+  return options.canEdit ? entries : readOnlyEntries(entries);
 }
 
 /** What a reader's menu keeps: the reads of the view and its own settings (ADR-0016). */

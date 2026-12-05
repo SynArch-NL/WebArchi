@@ -505,6 +505,12 @@ export const ImageNotModified = Type.Unsafe<undefined>({
   description: 'No body: the image has the bytes of the ETag that the request named.',
 });
 
+/** The answer of a conditional read whose ETag the request named (performance plan F9, #77). */
+export const ReadNotModified = Type.Unsafe<undefined>({
+  description:
+    'No body: the answer would be the one of the ETag that the request named in If-None-Match.',
+});
+
 export const ViewImageQuery = Type.Object({
   format: Type.Optional(
     Type.Literal('svg', {
@@ -531,6 +537,8 @@ const List = (description: string) => Type.String({ maxLength: 4000, description
 /** How many matches a search answers when it asks for no limit, and at most. */
 export const DEFAULT_SEARCH_LIMIT = 1000;
 export const MAX_SEARCH_LIMIT = 5000;
+/** The most matches that a search skips, beyond any model of the capacity budget (ADR-0010). */
+export const MAX_SEARCH_OFFSET = 1_000_000;
 
 export const SearchQuery = Type.Object({
   text: Type.Optional(Type.String({ maxLength: 500, description: 'The text to find.' })),
@@ -562,7 +570,17 @@ export const SearchQuery = Type.Object({
     Type.Integer({
       minimum: 1,
       maximum: MAX_SEARCH_LIMIT,
-      description: `At most this many matches, the first in the order of the answer (default ${String(DEFAULT_SEARCH_LIMIT)}).`,
+      description: `At most this many matches, the first in the order of the answer after the offset (default ${String(DEFAULT_SEARCH_LIMIT)}).`,
+    }),
+  ),
+  offset: Type.Optional(
+    Type.Integer({
+      minimum: 0,
+      maximum: MAX_SEARCH_OFFSET,
+      description:
+        'Skip this many matches first, in the order of the answer (default 0): the next page ' +
+        'of a search asks for the matches after those it answered, the total counting all of ' +
+        'them. A page is of the model as it is when it is read.',
     }),
   ),
 });
@@ -579,12 +597,14 @@ const SearchNode = Type.Object({
 export const SearchResponse = Type.Object({
   matches: Type.Array(SearchNode, {
     description:
-      'The nodes that match, at most the limit, in the order of the filtered model tree: each ' +
-      "folder's contents in Archi's order, depth first.",
+      'The nodes that match, at most the limit after the offset, in the order of the filtered ' +
+      "model tree: each folder's contents in Archi's order, depth first.",
   }),
   total: Type.Integer({
     minimum: 0,
-    description: 'How many nodes match in all; more than the matches when the limit cut them off.',
+    description:
+      'How many nodes match in all; more than the offset and the matches together when the ' +
+      'limit cut them off.',
   }),
   folders: Type.Array(SearchNode, {
     description:

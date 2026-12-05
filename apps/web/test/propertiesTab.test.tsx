@@ -21,7 +21,7 @@ import {
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
 afterEach(() => {
@@ -88,7 +88,7 @@ function Choose({ selection }: { selection: readonly Selected[] }) {
 
 function renderTab(chosen: readonly Selected[]) {
   renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+    <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
       <UndoRedo />
       <Choose selection={chosen} />
       <PropertiesTab />
@@ -225,6 +225,45 @@ describe('the Properties tab', { timeout: 20_000 }, () => {
     const name = await screen.findByRole('combobox', { name: 'Property name' });
     expect(bodyRows()[1]?.contains(name)).toBe(true);
     expect(cell(1, 2).textContent).toBe('');
+  });
+
+  it('leaves the focus where the user took it while the new property was written (#262)', async () => {
+    const current = withProperties({ ...client, properties });
+    // The write's answer waits until the test lets it, with the new row in the read after it.
+    let answer: (() => void) | undefined;
+    server.use(
+      http.post('*/api/models/:modelId/operations', async () => {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        current.set(client.id, { ...client, properties: [...properties, { key: '', value: '' }] });
+        return HttpResponse.json(recorded.renameResult);
+      }),
+    );
+    renderTab([asSelected(client)]);
+    await screen.findByRole('table', { name: 'User properties' });
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    await waitFor(() => {
+      expect(answer).toBeDefined();
+    });
+    // Another field of the workbench, such as the model tree's filter, takes the focus meanwhile.
+    const elsewhere = document.createElement('input');
+    elsewhere.setAttribute('aria-label', 'Elsewhere');
+    document.body.append(elsewhere);
+    try {
+      act(() => {
+        elsewhere.focus();
+      });
+      answer?.();
+      await waitFor(() => {
+        expect(bodyRows()).toHaveLength(properties.length + 1);
+      });
+      // The new row is selected, without its editor, which would have taken the focus.
+      expect(screen.queryByRole('combobox', { name: 'Property name' })).toBeNull();
+      expect(document.activeElement).toBe(elsewhere);
+    } finally {
+      elsewhere.remove();
+    }
   });
 
   it('removes the selected rows, and sorts by the Name header', async () => {
@@ -534,7 +573,7 @@ describe('the Properties tab of a diagram component (iteration 15)', { timeout: 
       component: { viewId: '4056', id },
     });
     renderWithProviders(
-      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
         <Choose
           selection={[
             component('4096', 'DiagramModelGroup'),
@@ -552,7 +591,7 @@ describe('the Properties tab of a diagram component (iteration 15)', { timeout: 
     // A group and a figure of a concept, whose properties are the concept's: the tab would edit
     // the figure, which the app-api refuses, so it does not show.
     renderWithProviders(
-      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
         <Choose
           selection={[
             component('4096', 'DiagramModelGroup'),

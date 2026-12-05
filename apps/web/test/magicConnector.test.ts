@@ -14,7 +14,7 @@ import {
   relationshipsFirstEntries,
   targetMenuEntries,
   type MagicLabels,
-} from '../src/workbench/views/magicConnector.ts';
+} from '../src/views/magicConnector.ts';
 
 const labels: MagicLabels = {
   phrase: (type, reverse) => `${reverse ? '<' : '>'}${type}`,

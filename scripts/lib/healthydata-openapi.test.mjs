@@ -53,12 +53,62 @@ describe('contractOf', () => {
         },
       },
     });
-    expect(Object.keys(contract)).toEqual(['components', 'info', 'paths']);
+    expect(Object.keys(/** @type {object} */ (contract))).toEqual(['components', 'info', 'paths']);
+  });
+
+  it("drops the document's and the operations' tags but keeps a schema property named tags", () => {
+    const document = {
+      tags: [{ name: 'Health' }],
+      paths: {
+        '/health': {
+          parameters: [{ name: 'tags', in: 'query' }],
+          get: { operationId: 'HealthController_health', tags: ['Health'] },
+          post: { operationId: 'HealthController_check', tags: [] },
+        },
+      },
+      components: {
+        schemas: {
+          Item: {
+            type: 'object',
+            properties: { tags: { type: 'array', items: { type: 'string' } } },
+            required: ['tags'],
+          },
+        },
+      },
+    };
+
+    expect(contractOf(document)).toEqual({
+      components: {
+        schemas: {
+          Item: {
+            properties: { tags: { items: { type: 'string' }, type: 'array' } },
+            required: ['tags'],
+            type: 'object',
+          },
+        },
+      },
+      paths: {
+        '/health': {
+          get: { operationId: 'HealthController_health' },
+          parameters: [{ in: 'query', name: 'tags' }],
+          post: { operationId: 'HealthController_check' },
+        },
+      },
+    });
+  });
+
+  it('leaves a document without paths, and a path item that is no object, as they are', () => {
+    expect(contractOf({ tags: [], info: { title: 'T' } })).toEqual({ info: { title: 'T' } });
+    expect(contractOf({ paths: { '/a': null, '/b': 'x' } })).toEqual({
+      paths: { '/a': null, '/b': 'x' },
+    });
+    expect(contractOf(null)).toBeNull();
   });
 });
 
 describe('compareSnapshots', () => {
-  const snapshot = (paths, schemas) => JSON.stringify({ components: { schemas }, paths });
+  const snapshot = (/** @type {object} */ paths, /** @type {object} */ schemas) =>
+    JSON.stringify({ components: { schemas }, paths });
 
   it('names the paths and schemas that were added, removed, or changed', () => {
     const before = snapshot({ '/a': { get: {} }, '/b': { get: {} } }, { A: { type: 'object' } });

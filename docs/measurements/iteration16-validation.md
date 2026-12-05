@@ -17,7 +17,7 @@ The validation read of iteration 16 (`GET /api/models/:modelId/validation`) read
 - **The budgets are met:** Archisurance validates within 0.5 s of the 1 s, and the large model within 5.2 s of the 10 s.
 - **The read dominates:** the validation takes as long as the export, which reads the model the same way and writes the file instead; the checks take 0.3 s on the larger generated model of `core` (`packages/core/test/validator.performance.ts`).
 - **The calls:** the model's own triples, its subjects in pages of 1000 (one for Archisurance, 25 for the large model), and its own triples again, within the bound of ADR-0011.
-- **The import of the large model** took 83 s, as in earlier iterations (backlog).
+- **The import of the large model** took 83 s, as in earlier iterations ([#94](https://github.com/SynArch-NL/WebArchi/issues/94)).
 
 ## What follows
 

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="75" viewBox="-10 -10 316 75">
+  <g data-drawing="figure 1" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#c9e7b7" stroke="#5c5c5c" stroke-width="1"/>
+    <g transform="translate(102.5 8.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="11" height="11"/>
+      <path d="M -0.2 0 L 3.2 -3 L 14 -3 L 14 8 L 11 11.2 M 11 0 L 14 -3"/>
+    </g>
+    <svg x="16" y="0" width="88" height="55" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Node</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="figure 2" transform="translate(140 0)">
+    <path d="M 0.5 14.5 L 14.5 0.5 L 119.5 0.5 L 119.5 40.5 L 105.5 54.5 L 0.5 54.5 Z" fill="#b4cfa4" stroke="none" stroke-width="1"/>
+    <rect x="0.5" y="14.5" width="105" height="40" fill="#c9e7b7" stroke="none"/>
+    <path d="M 0.5 14.5 L 14.5 0.5 L 119.5 0.5 L 119.5 40.5 L 105.5 54.5 L 0.5 54.5 Z" fill="none" stroke="#5c5c5c" stroke-width="1"/>
+    <path d="M 0.5 14.5 L 105.5 14.5 L 119.5 0.5 M 105.5 14.5 L 105.5 54.5" fill="none" stroke="#5c5c5c" stroke-width="1"/>
+    <svg x="0" y="14" width="105" height="55" overflow="hidden">
+      <g transform="translate(0 -14)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="52.5" y="30" text-anchor="middle">Node</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="filled icon" transform="translate(280 20)">
+    <g transform="translate(0.5 0.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="11" height="11" fill="#c9e7b7" stroke="none"/>
+      <polygon points="-0.2,0 3.2,-3 14,-3 14,8 11,11.2" fill="#c9e7b7" stroke="none"/>
+      <rect x="0" y="0" width="11" height="11"/>
+      <path d="M -0.2 0 L 3.2 -3 L 14 -3 L 14 8 L 11 11.2 M 11 0 L 14 -3"/>
+    </g>
+  </g>
+</svg>

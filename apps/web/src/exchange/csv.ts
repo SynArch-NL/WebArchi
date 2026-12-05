@@ -1,10 +1,13 @@
 // Archi's CSV files in the browser (iteration 17): the options of its export dialog
 // (com.archimatetool.csv/…/export/ExportAsCSVPage.java; Archi's own code, MIT), kept per browser as
 // Archi keeps them in its preferences, the export as one zip, and Archi's rule by which the import
-// knows the three files by their names (CSVImporter.isElementsFileName and the others).
+// knows the three files by their names (CSVImporter.isElementsFileName and the others). The prefix
+// of the file names, which the user typed for a model, is kept for the user's session only (#301,
+// browserStorage.ts).
 
 import { safeFileName } from '@webarchi/core';
 
+import { readStoredJson, writeStoredJson } from '../browserStorage.ts';
 import { download } from '../download.ts';
 
 export const CSV_DELIMITERS = ['comma', 'semicolon', 'tab'] as const;
@@ -21,7 +24,6 @@ export interface CsvExportOptions {
   readonly excelCompatible: boolean;
 }
 
-const KEY = 'webarchi.csvExport';
 const DEFAULTS: CsvExportOptions = {
   delimiter: 'comma',
   prefix: '',
@@ -31,34 +33,27 @@ const DEFAULTS: CsvExportOptions = {
 };
 
 export function csvExportOptions(): CsvExportOptions {
-  try {
-    const stored = JSON.parse(window.localStorage.getItem(KEY) ?? 'null') as unknown;
-    if (typeof stored !== 'object' || stored === null) {
-      return DEFAULTS;
-    }
-    const value = stored as Partial<Record<keyof CsvExportOptions, unknown>>;
-    return {
-      delimiter: CSV_DELIMITERS.includes(value.delimiter as CsvDelimiterName)
-        ? (value.delimiter as CsvDelimiterName)
-        : DEFAULTS.delimiter,
-      prefix: typeof value.prefix === 'string' ? value.prefix : DEFAULTS.prefix,
-      encoding: CSV_ENCODINGS.includes(value.encoding as CsvEncodingName)
-        ? (value.encoding as CsvEncodingName)
-        : DEFAULTS.encoding,
-      stripNewlines: value.stripNewlines === true,
-      excelCompatible: value.excelCompatible === true,
-    };
-  } catch {
+  const stored = readStoredJson('csvExport');
+  if (typeof stored !== 'object' || stored === null) {
     return DEFAULTS;
   }
+  const value = stored as Partial<Record<keyof CsvExportOptions, unknown>>;
+  return {
+    delimiter: CSV_DELIMITERS.includes(value.delimiter as CsvDelimiterName)
+      ? (value.delimiter as CsvDelimiterName)
+      : DEFAULTS.delimiter,
+    prefix: typeof value.prefix === 'string' ? value.prefix : DEFAULTS.prefix,
+    encoding: CSV_ENCODINGS.includes(value.encoding as CsvEncodingName)
+      ? (value.encoding as CsvEncodingName)
+      : DEFAULTS.encoding,
+    stripNewlines: value.stripNewlines === true,
+    excelCompatible: value.excelCompatible === true,
+  };
 }
 
 export function setCsvExportOptions(options: CsvExportOptions): void {
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(options));
-  } catch {
-    // A browser without storage forgets them.
-  }
+  // A browser without storage forgets them.
+  writeStoredJson('csvExport', options);
 }
 
 /** The names of the three files with a prefix, as the dialog's "Output Files" shows them. */

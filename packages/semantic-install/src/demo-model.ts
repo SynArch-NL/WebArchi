@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 
 import { imagePathsOf, loadArchimateFile } from '@webarchi/archimate-io';
+import { installationActorIri } from '@webarchi/core';
 import {
   PROVENANCE,
   XSD_STRING,
@@ -26,10 +27,8 @@ export const DEMO_MODEL_FILE_NAME = 'Archisurance.archimate';
 /** The copy of Archisurance among the generated assets (`pnpm generate:metamodel`). */
 const DEMO_MODEL_ASSET = new URL('../assets/generated/Archisurance.archimate', import.meta.url);
 
-/** The actor of the models that the installation stores. */
-export function installationActorIri(baseIri: string): string {
-  return `${baseIri}actor/installation`;
-}
+/** The actor of the models that the installation stores, kept in core with the other actors. */
+export { installationActorIri };
 
 /** The triples of the demo model under the base IRI, the same at every installation. */
 export function demoModelTriples(baseIri: string): RdfTriple[] {

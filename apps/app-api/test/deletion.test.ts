@@ -31,7 +31,7 @@ import type {
 } from '../src/models/operations-contract.ts';
 import { createModelEditor } from '../src/models/operations.ts';
 import { createModelReader } from '../src/models/reader.ts';
-import { memoryHealthyData, type MemoryHealthyData } from './memory-healthydata.ts';
+import { memoryHealthyData, type MemoryHealthyData } from '@webarchi/healthydata-client/testing';
 import { UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';
@@ -113,6 +113,7 @@ async function setUp(): Promise<Setup> {
       client,
       store,
       baseIri: BASE_IRI,
+      maxUnpackedBytes: 32 * 1024 * 1024,
       rules: () => Promise.resolve(relationshipsMatrix),
       viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
     }),
@@ -379,6 +380,23 @@ describe('deleting from the model, as DeleteCommandHandlerTests', { timeout: 20_
     });
     expect(response.statusCode).toBe(400);
     expect(response.json<OperationErrorResponse>().code).toBe('InvalidText');
+  });
+
+  it('refuses a restore without targets, whose inverse would delete nothing (#361)', async () => {
+    const { app, healthyData } = await setUp();
+    const deleted = await remove(app, ['concept', ID.contract]);
+    const restore = deleted.json<OperationResult>().inverse as RestoreOperation;
+    const before = contentOf(healthyData);
+    const untargeted: RestoreOperation = { ...restore, targets: [] };
+    for (const operation of [
+      untargeted,
+      { type: 'compound', operations: [untargeted] },
+    ] as Operation[]) {
+      const response = await operate(app, operation);
+      expect(response.statusCode, JSON.stringify(response.json())).toBe(400);
+      expect(response.json<OperationErrorResponse>().code).toBe('InvalidRequest');
+      expect(contentOf(healthyData)).toEqual(before);
+    }
   });
 
   it('refuses to restore into a container that is gone', async () => {

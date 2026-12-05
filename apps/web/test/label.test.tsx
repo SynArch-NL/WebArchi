@@ -19,7 +19,7 @@ import {
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
 afterEach(() => {
@@ -97,7 +97,7 @@ let queries: QueryClient | undefined;
 
 async function openLabel(chosen: readonly Selected[]) {
   ({ client: queries } = renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+    <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
       <Choose selection={chosen} />
       <PropertiesPanel />
     </WorkbenchProvider>,

@@ -235,13 +235,18 @@ export function serializeArchimateXml(model: ArchimateModel, options: WriteOptio
  * A .archimate file of a model, as Archi saves it: a zip archive with `model.xml` and the images
  * in `images/` that the model uses, or plain XML when it uses none of the given images. Throws
  * {@link ArchimateWriteError} when the model checker finds a problem.
+ *
+ * The model is one that exists, stored or in memory, so the two rules of an ID that only an
+ * address asks (`.` and `..`, more than 200 characters) are not asked here: a file holds such an
+ * ID, Archi opens it, and a model stored with one stays exportable (ADR-0007, issue #326). The
+ * import asks them of the file.
  */
 export function writeArchimateFile(
   model: ArchimateModel,
   images: ReadonlyMap<string, Uint8Array> = new Map(),
   options: WriteOptions = {},
 ): Uint8Array {
-  const issues = checkModel(model);
+  const issues = checkModel(model, { isStoredId: () => true });
   if (issues.length > 0) {
     throw new ArchimateWriteError(issues);
   }

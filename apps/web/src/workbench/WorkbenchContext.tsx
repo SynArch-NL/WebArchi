@@ -2,7 +2,8 @@
 // active in the editor area and its diagram, the item that the model tree has to show, opening a
 // view, and whether the tree is linked to the views. The panels read the app-api themselves; this
 // context only says which objects they are about. The editing of the model (its command stack)
-// comes with it, one per model.
+// comes from the open model above both shells (ADR-0020), or with this context where there is none,
+// as in a test of a panel.
 
 import {
   createContext,
@@ -17,33 +18,24 @@ import {
 
 import type { ModelSummary } from '@webarchi/app-api-client';
 
-import { EditingProvider } from '../editing/EditingContext.tsx';
+import { readStored, writeStored } from '../browserStorage.ts';
+import { EditingFor } from '../editing/EditingContext.tsx';
+import { canEditWith, isOwnerWith } from '../model/access.ts';
+import type { SelectedObject } from '../model/selected.ts';
 import { createDiagramHub, type DiagramHub } from './diagrams.ts';
 
-/** An object of the model as the tree shows it: enough to read its details. */
-export interface Selected {
-  readonly id: string;
-  /** A diagram component without a concept is a `component`; one with a concept is its concept. */
-  readonly kind: 'model' | 'folder' | 'element' | 'relationship' | 'view' | 'component';
-  readonly type: string;
-  readonly label: string;
-  /** The viewpoint of an ArchiMate view, for its hint. */
-  readonly viewpoint?: string;
-  /** The type of a folder, such as user or business: a top-level folder keeps its name. */
-  readonly folderType?: string;
-  /** The diagram component selected in a view, whose own properties show too. */
-  readonly component?: SelectedComponent;
+export type { SelectedComponent } from '../model/selected.ts';
+
+/**
+ * An object of the model as the tree shows it, as both shells select it (`SelectedObject`), with
+ * what the workbench's own panels add.
+ */
+export interface Selected extends SelectedObject {
   /**
    * The hint that the Hints panel shows instead of the object's, as Archi's Hints view shows the
    * explanation of a Validator issue (IHelpHintProvider); HTML of simple tags, values escaped.
    */
   readonly hint?: { readonly title: string; readonly html: string; readonly icon: string };
-}
-
-/** A diagram component selected in a view. */
-export interface SelectedComponent {
-  readonly viewId: string;
-  readonly id: string;
 }
 
 /** The view of the active editor, whose viewpoint the model tree follows. */
@@ -64,11 +56,15 @@ export interface Revealed {
   readonly serial: number;
 }
 
-/** A view to open in the editor area, and the concept or component to select in it. */
+/**
+ * A view to open in the editor area, and the concept or component to select in it; or the
+ * components selected in the touch shell, which a switch hands over and which then become the
+ * workbench's selection too (ADR-0020).
+ */
 export interface OpenView {
   readonly id: string;
   readonly label: string;
-  readonly select?: string;
+  readonly select?: string | readonly string[];
   /** Opens the view behind the active tab, as Archi opens a new view without activating it. */
   readonly inactive?: boolean;
 }
@@ -86,7 +82,7 @@ export interface Workbench {
   /**
    * Whether the user may change the model: an editor or an owner (the plan's section 2.2). The
    * palette, the edits of the menus and the keys, direct editing, and the Properties panel's edits
-   * follow it; the command stack takes no edit without it. Everything until the access is read.
+   * follow it; the command stack takes no edit without it. Nothing until the access is read (#328).
    */
   readonly canEdit: boolean;
   /** Whether the user owns the model: Save As Template... (decision 5.16). */
@@ -117,16 +113,15 @@ export interface Workbench {
   readonly linked: boolean;
   readonly setLinked: (linked: boolean) => void;
   readonly diagrams: DiagramHub;
+  /**
+   * Whether the workbench opened with a selection that a switch from the touch shell handed over
+   * (ADR-0020): the model tree then selects nothing at the start, where it selects the model.
+   */
+  readonly selectionHandedOver: boolean;
 }
 
-const LINKED_KEY = 'webarchi.tree.linked';
-
 function savedLinked(): boolean {
-  try {
-    return window.localStorage.getItem(LINKED_KEY) === 'true';
-  } catch {
-    return false;
-  }
+  return readStored('treeLinked') === 'true';
 }
 
 const WorkbenchContext = createContext<Workbench | undefined>(undefined);
@@ -140,11 +135,12 @@ export function WorkbenchProvider({
   openView = NO_EDITOR_AREA,
   showPanel = NO_EDITOR_AREA,
   closeViews = NO_EDITOR_AREA,
+  selectionHandedOver = false,
   children,
 }: {
   modelId: string;
-  /** The user's standing on the model; without it (a test of a panel) everything is allowed. */
-  access?: ModelAccess;
+  /** The user's standing on the model; `undefined` until it is read, and nothing is allowed then. */
+  access: ModelAccess | undefined;
   /** The active view to start with, for tests. */
   activeView?: ActiveView;
   /** How the workbench opens a view; without an editor area, nothing opens. */
@@ -153,6 +149,8 @@ export function WorkbenchProvider({
   showPanel?: (panel: ShownPanel) => void;
   /** How the workbench closes the tabs of views; without an editor area, nothing closes. */
   closeViews?: (ids: readonly string[]) => void;
+  /** Whether a switch handed a selection over to the workbench as it opens. */
+  selectionHandedOver?: boolean;
   children: ReactNode;
 }) {
   const [selection, setSelection] = useState<readonly Selected[]>([]);
@@ -164,8 +162,8 @@ export function WorkbenchProvider({
   const [revealed, setRevealed] = useState<Revealed | undefined>(undefined);
   const [linked, setLinkedState] = useState(savedLinked);
   const [diagrams] = useState(createDiagramHub);
-  const canEdit = access === undefined || access.role === 'editor' || access.role === 'owner';
-  const isOwner = access === undefined || access.role === 'owner';
+  const canEdit = canEditWith(access);
+  const isOwner = isOwnerWith(access);
   const reveal = useCallback(
     (
       id: string,
@@ -183,11 +181,8 @@ export function WorkbenchProvider({
   );
   const setLinked = useCallback((next: boolean) => {
     setLinkedState(next);
-    try {
-      window.localStorage.setItem(LINKED_KEY, String(next));
-    } catch {
-      // Without storage the choice holds for this workbench only.
-    }
+    // Without storage the choice holds for this workbench only.
+    writeStored('treeLinked', String(next));
   }, []);
   const value = useMemo(
     () => ({
@@ -208,6 +203,7 @@ export function WorkbenchProvider({
       linked,
       setLinked,
       diagrams,
+      selectionHandedOver,
     }),
     [
       modelId,
@@ -226,13 +222,14 @@ export function WorkbenchProvider({
       linked,
       setLinked,
       diagrams,
+      selectionHandedOver,
     ],
   );
   return (
     <WorkbenchContext.Provider value={value}>
-      <EditingProvider key={modelId} modelId={modelId} canEdit={canEdit}>
+      <EditingFor modelId={modelId} canEdit={canEdit}>
         {children}
-      </EditingProvider>
+      </EditingFor>
     </WorkbenchContext.Provider>
   );
 }

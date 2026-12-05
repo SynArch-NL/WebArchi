@@ -1,35 +1,32 @@
 // @vitest-environment happy-dom
 
+import { QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { CopySnapshot, OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import { TREE_DRAG_FORMAT } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { IMAGE_LOAD_LIMIT_MS, imageUrl, viewImagesQuery } from '../src/api/queries.ts';
-import { clearCopy, heldCopy } from '../src/workbench/clipboard.ts';
-import { imageFileName } from '../src/workbench/views/exportView.ts';
+import {
+  IMAGE_LOAD_LIMIT_MS,
+  imageUrl,
+  newImageVersion,
+  viewImagesQuery,
+} from '../src/api/queries.ts';
+import { clearCopy, heldCopy } from '../src/views/clipboard.ts';
+import { EDIT_ANSWER_MEASURE, EDIT_SHOWN_MEASURE } from '../src/views/timeline.ts';
+import { imageFileName } from '../src/views/exportView.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
+import { invalidateReads } from '../src/editing/EditingContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { useLayoutHeight } from './layoutHeight.ts';
 
 const LAYOUT_KEY = 'webarchi.workbench.layout.v1';
 const LAYERED = '4056';
 
-// happy-dom lays nothing out; the tree's virtualiser reads the height of its scroll element.
-const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
-beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-    configurable: true,
-    get: () => 4000,
-  });
-});
-afterAll(() => {
-  if (offsetHeight !== undefined) {
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
-  }
-});
+useLayoutHeight(4000);
 useFixtureServer();
 beforeEach(() => {
   window.localStorage.clear();
@@ -411,6 +408,48 @@ describe('views in the editor area', { timeout: 30_000 }, () => {
     }
   });
 
+  it('loads the images of a new version from new addresses, so that other bytes under a path show', async () => {
+    class LoadingImage {
+      src = '';
+      naturalWidth = 16;
+      naturalHeight = 8;
+      decode(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+    vi.stubGlobal('Image', LoadingImage);
+    try {
+      const query = viewImagesQuery('m 2', ['images/b.png']);
+      const load = query.queryFn as unknown as () => Promise<ReadonlyMap<string, { href: string }>>;
+      const plain = '/api/models/m%202/image?path=images%2Fb.png';
+      expect((await load()).get('images/b.png')?.href).toBe(plain);
+      // The same bytes keep their address at every load.
+      expect((await load()).get('images/b.png')?.href).toBe(plain);
+      // After an edit that can put other bytes under the path, a new version.
+      newImageVersion('m 2');
+      expect((await load()).get('images/b.png')?.href).toBe(`${plain}&version=1`);
+      expect((await load()).get('images/b.png')?.href).toBe(`${plain}&version=1`);
+      // The reads of an edit that read the images again give the version (C1).
+      invalidateReads(new QueryClient(), 'm 2', {
+        kinds: new Set(['images']),
+        views: new Set(),
+        allViews: false,
+        confirmsOnly: false,
+      });
+      expect((await load()).get('images/b.png')?.href).toBe(`${plain}&version=2`);
+      // Reads without the images keep it.
+      invalidateReads(new QueryClient(), 'm 2', {
+        kinds: new Set(['view']),
+        views: new Set(),
+        allViews: true,
+        confirmsOnly: false,
+      });
+      expect((await load()).get('images/b.png')?.href).toBe(`${plain}&version=2`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('draws the view without an image that does not load in time', async () => {
     class StalledImage {
       src = '';
@@ -737,6 +776,89 @@ describe('moving and resizing in a view', { timeout: 30_000 }, () => {
     });
     // The figure stays where the drag left it until the view is read again.
     expect(heading()).toBe('Client (Business Actor)');
+  });
+
+  it('times a drag from its release to its answer, and to the read of the view that shows it (D6)', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const client = componentShowing('1337');
+    operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [{ target: { kind: 'component', id: client.id }, version: 'moved' }],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: 'setBounds' },
+    }));
+    performance.clearMeasures(EDIT_ANSWER_MEASURE);
+    performance.clearMeasures(EDIT_SHOWN_MEASURE);
+    dragFigure('Client', 30, 10);
+    await waitFor(() => {
+      expect(performance.getEntriesByName(EDIT_ANSWER_MEASURE)).toHaveLength(1);
+    });
+    // The edit marks the reads stale; the view's read after the answer shows the edit.
+    await waitFor(() => {
+      expect(performance.getEntriesByName(EDIT_SHOWN_MEASURE)).toHaveLength(1);
+    });
+    const [answered] = performance.getEntriesByName(EDIT_ANSWER_MEASURE);
+    const [shown] = performance.getEntriesByName(EDIT_SHOWN_MEASURE);
+    expect(shown?.startTime).toBe(answered?.startTime);
+    expect(shown?.duration).toBeGreaterThanOrEqual(answered?.duration ?? Number.POSITIVE_INFINITY);
+  });
+
+  it('times no drag that changed nothing, and none that was refused (D6)', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    const queries = await openLayeredView();
+    const sent: OperationRequest[] = [];
+    let refuse = false;
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        if (refuse) {
+          return HttpResponse.json(
+            { code: 'ConflictingChange', message: 'changed since it was read' },
+            { status: 409 },
+          );
+        }
+        return HttpResponse.json({
+          dryRun: false,
+          changed: false,
+          valid: true,
+          violations: [],
+          versions: [],
+          inverse: body.operation,
+          lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: 'setBounds' },
+        } satisfies OperationResult);
+      }),
+    );
+    performance.clearMeasures(EDIT_ANSWER_MEASURE);
+    performance.clearMeasures(EDIT_SHOWN_MEASURE);
+    dragFigure('Client', 30, 10);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(queries.isFetching()).toBe(0);
+    });
+    refuse = true;
+    dragFigure('Client', 30, 10);
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    // The refusal reads the model again; nothing of either edit is timed.
+    await waitFor(() => {
+      expect(queries.isFetching()).toBe(0);
+    });
+    expect(performance.getEntriesByName(EDIT_ANSWER_MEASURE)).toHaveLength(0);
+    expect(performance.getEntriesByName(EDIT_SHOWN_MEASURE)).toHaveLength(0);
   });
 
   it('moves the selection with the arrow keys as one change once they rest', async () => {
@@ -2456,6 +2578,118 @@ describe('the clip paths of labels in the view and its outline', { timeout: 30_0
       const id = /url\(#(.+)\)/.exec(user.getAttribute('clip-path') ?? '')?.[1] ?? '';
       expect(view?.contains(document.getElementById(id))).toBe(true);
     }
+  });
+});
+
+describe('the in-place editor of a connection without a text (#368)', { timeout: 30_000 }, () => {
+  // The assignment from 4071 to 4072 (connection 4140) has no name. The two figures are 40 high
+  // and side by side, 60 apart, so its route runs along their middle from the left side of 4071
+  // to the right side of 4072. A label at an end sits 14 along the line from that end, its top 4
+  // below the line (Archi 5.5's images of the formatting model, iteration 13); the editor, 120 by
+  // 20, is centred on the label, which without a text has no width.
+  // The connection with the fields given, as the view stores them.
+  const withFields = (nodes: readonly unknown[], fields: Record<string, unknown>): unknown[] =>
+    nodes.map((node) => {
+      const each = node as {
+        id?: string;
+        children?: unknown[];
+        sourceConnections?: unknown[];
+      };
+      return {
+        ...each,
+        ...(each.id === '4140' ? fields : {}),
+        ...(each.children === undefined ? {} : { children: withFields(each.children, fields) }),
+        ...(each.sourceConnections === undefined
+          ? {}
+          : { sourceConnections: withFields(each.sourceConnections, fields) }),
+      };
+    });
+  /** Where the editor of the connection's name, opened with F2, is, from the source figure. */
+  const editorAt = async (textPosition: number, relative?: number) => {
+    const content = fixtures.views[LAYERED];
+    if (content === undefined) {
+      throw new Error('No Layered View');
+    }
+    const view = content.view as { children?: unknown[] };
+    const served = {
+      ...content,
+      view: {
+        ...view,
+        children: withFields(view.children ?? [], {
+          textPosition,
+          features:
+            relative === undefined
+              ? []
+              : [{ name: 'textRelativePosition', value: String(relative) }],
+        }),
+      },
+    };
+    server.use(http.get(`*/api/models/:modelId/views/${LAYERED}`, () => HttpResponse.json(served)));
+    await openLayeredView();
+    const source = layer(0).find((node) => node.getAttribute('data-id') === '4071');
+    const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(source?.getAttribute('transform') ?? '');
+    if (match === null) {
+      throw new Error('No figure 4071');
+    }
+    const figure = { x: Number(match[1]), y: Number(match[2]) };
+    // On the line, half way between the two figures.
+    const at = { clientX: figure.x - 30, clientY: figure.y + 20 };
+    for (const type of ['pointerdown', 'pointerup']) {
+      canvas()?.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at }),
+      );
+    }
+    await waitFor(() => {
+      expect(heading()).toMatch(/Assignment/);
+    });
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    fireEvent.keyDown(host, { key: 'F2' });
+    const field = await waitFor(() => {
+      const found = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Label"]');
+      if (found === null) {
+        throw new Error('No label editor');
+      }
+      return found;
+    });
+    return {
+      left: Number.parseFloat(field.style.left) - figure.x,
+      top: Number.parseFloat(field.style.top) - figure.y,
+    };
+  };
+
+  it('opens on the middle of the route for a text in the middle', async () => {
+    // Centred on the middle of the line: 30 left of 4071 and 20 below its top.
+    expect(await editorAt(1)).toEqual({ left: -30 - 60, top: 20 - 10 });
+  });
+
+  it('opens where the label would be at the source', async () => {
+    // The line leaves the left side of 4071: the label ends 14 left of it, its top 4 below the line.
+    expect(await editorAt(0)).toEqual({ left: -14 - 60, top: 24 });
+  });
+
+  it('opens where the label would be at the target', async () => {
+    // The line reaches the right side of 4072, 60 left of 4071: the label begins 14 right of it.
+    expect(await editorAt(2)).toEqual({ left: -60 + 14 - 60, top: 24 });
+  });
+
+  it('opens where the label would be above the middle, by its relative position', async () => {
+    // A label above the middle has its bottom 5 above the line; without a text it is one editor
+    // high, so the editor is 25 to 5 above the line.
+    expect(await editorAt(1, 1)).toEqual({ left: -30 - 60, top: 20 - 25 });
+  });
+
+  it('opens where the label would be right of the middle, by its relative position', async () => {
+    // A label right of the middle begins 5 right of it.
+    expect(await editorAt(1, 16)).toEqual({ left: -30 + 5 - 60, top: 20 - 10 });
+  });
+
+  it('reads a stored relative position that is not an integer as the centre, as the scene does', async () => {
+    // An imported or edited model may hold any string in the feature. The scene places a label
+    // with 1.5 in the centre; read as a number, 1.5 would test as north (above the middle).
+    expect(await editorAt(1, 1.5)).toEqual({ left: -30 - 60, top: 20 - 10 });
   });
 });
 

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="75" viewBox="-10 -10 316 75">
+  <g data-drawing="figure 1" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="119" height="54" rx="10" ry="10" fill="#ffffb5" stroke="#5c5c5c" stroke-width="1"/>
+    <g transform="translate(108.5 5.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 0 0 A 5 6 0 0 0 0 12 L 0 -0.5"/>
+      <path d="M 3 12 A 5 6 0 0 0 3 0 L 3 12.5"/>
+    </g>
+    <svg x="16" y="0" width="88" height="55" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Business</text>
+          <text x="60" y="31" text-anchor="middle">Interaction</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="figure 2" transform="translate(140 0)">
+    <g transform="translate(0.5 0.5)">
+      <path d="M 54.925 1.575 A 25.925 25.925 0 0 0 54.925 53.425 Z M 62.075 53.425 A 25.925 25.925 0 0 0 62.075 1.575 Z" fill="#ffffb5" stroke="#5c5c5c" stroke-width="1"/>
+    </g>
+    <svg x="0" y="0" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="12" text-anchor="middle">Business Interaction</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="filled icon" transform="translate(280 20)">
+    <g transform="translate(0.5 0.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 0 0 A 5 6 0 0 0 0 12 L 0 -0.5" fill="#ffffb5" stroke="none"/>
+      <path d="M 3 12 A 5 6 0 0 0 3 0 L 3 12.5" fill="#ffffb5" stroke="none"/>
+      <path d="M 0 0 A 5 6 0 0 0 0 12 L 0 -0.5"/>
+      <path d="M 3 12 A 5 6 0 0 0 3 0 L 3 12.5"/>
+    </g>
+  </g>
+</svg>

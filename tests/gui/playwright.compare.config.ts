@@ -13,6 +13,9 @@ export default defineConfig({
   ...gui,
   testDir: './compare',
   outputDir: '../../test-results/archi-images-run',
+  // One test at a time, as before the GUI suite ran in parallel (#232): its workers would disturb
+  // what these runs measure, and their flows run alone.
+  workers: 1,
   timeout: 120_000,
   reporter: [['list']],
 });

@@ -23,6 +23,12 @@ import {
   type TransactionResult,
   type TripleResponse,
   type ValidationCapabilities,
+  triplesControllerFindTriples,
+  tripleTransactionControllerExecute,
+  triplesControllerFindSubjectGraphs,
+  healthControllerGetHealth,
+  validationControllerCapabilities,
+  triplesControllerCreateTripleBatch,
 } from '@webarchi/healthydata-client';
 
 import { startCall } from './call-log.ts';
@@ -238,14 +244,13 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
       const page = await send<{ items: TripleResponse[]; nextCursor?: string }>(
         'GET /triples',
         (signal) =>
-          api.GET('/triples', {
-            params: {
-              query: {
-                ...query,
-                limit: MAX_PAGE_SIZE,
-                includeMetadata: false,
-                ...(cursor === undefined ? {} : { cursor }),
-              },
+          triplesControllerFindTriples({
+            client: api,
+            query: {
+              ...query,
+              limit: MAX_PAGE_SIZE,
+              includeMetadata: false,
+              ...(cursor === undefined ? {} : { cursor }),
             },
             signal,
           }),
@@ -261,7 +266,8 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
     return send<TransactionResult>(
       'POST /triples/transaction',
       (signal) =>
-        api.POST('/triples/transaction', {
+        tripleTransactionControllerExecute({
+          client: api,
           body: {
             deleteTripleIds: [...change.deleteTripleIds],
             insert: [...change.insert],
@@ -297,7 +303,8 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
       send<{ items: SubjectGraphResponse[]; nextCursor?: string }>(
         'POST /triples/subjects/search',
         (signal) =>
-          api.POST('/triples/subjects/search', {
+          triplesControllerFindSubjectGraphs({
+            client: api,
             body: { ...body, ...(cursor === undefined ? {} : { cursor }) },
             signal,
           }),
@@ -321,11 +328,16 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
       const started = now();
       const elapsed = () => roundMs(now() - started);
       try {
-        const { response } = await api.GET('/health', {
+        const { error, response } = await healthControllerGetHealth({
+          client: api,
           signal: AbortSignal.timeout(options.timeoutMs),
           parseAs: 'stream',
         });
-        // The body is not needed. openapi-fetch reads it only for an error status.
+        // A network failure or the timeout rejects (the catch below); this only tells the type.
+        if (response === undefined) {
+          return { status: 'down', durationMs: elapsed(), detail: describeError(error) };
+        }
+        // The body is not needed. The generated client reads it only for an error status.
         if (response.ok) {
           await response.body?.cancel();
         }
@@ -341,7 +353,7 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
       try {
         await send(
           'GET /validation/capabilities',
-          (signal) => api.GET('/validation/capabilities', { signal }),
+          (signal) => validationControllerCapabilities({ client: api, signal }),
           Math.max(1, Math.floor(options.timeoutMs - (now() - started))),
         );
         return { status: 'up', durationMs: elapsed() };
@@ -357,7 +369,7 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
     async capabilities() {
       const body = await send<ValidationCapabilities>(
         'GET /validation/capabilities',
-        (signal) => api.GET('/validation/capabilities', { signal }),
+        (signal) => validationControllerCapabilities({ client: api, signal }),
         options.timeoutMs,
       );
       return {
@@ -396,7 +408,13 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
       }
       const result = await send<{ succeeded: number }>(
         'POST /triples/batch',
-        (signal) => api.POST('/triples/batch', { body, bodySerializer: () => serialised, signal }),
+        (signal) =>
+          triplesControllerCreateTripleBatch({
+            client: api,
+            body,
+            bodySerializer: () => serialised,
+            signal,
+          }),
         insertOptions.timeoutMs ?? options.timeoutMs,
       );
       return result.succeeded;

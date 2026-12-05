@@ -21,5 +21,18 @@ export const ADMIN_STORAGE_STATE = fileURLToPath(
   new URL('../../test-results/gui-auth/admin.json', import.meta.url),
 );
 
+/**
+ * The classic shell remembered by the browser, for the classic shell's flows: a browser that
+ * remembers no shell starts in Modern UI, the touch shell (touch-shell-plan §2.8). The touch
+ * shell's flows remember the touch shell themselves.
+ */
+export const CLASSIC_SHELL = {
+  origin: WEB_ORIGIN,
+  localStorage: [{ name: 'webarchi.shell', value: 'classic' }],
+};
+
+/** A browser without a session that remembers the classic shell. */
+export const SIGNED_OUT = { cookies: [], origins: [CLASSIC_SHELL] };
+
 /** The headers of a mutation through the `request` fixture: the web's origin, as a browser sends it. */
 export const MUTATION_HEADERS = { origin: WEB_ORIGIN };

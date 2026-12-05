@@ -18,9 +18,10 @@ import { session } from './fixtures/session.ts';
 import { milaRecord } from './fixtures/users.ts';
 import { CREATED_ID, GENERATED_PASSWORD } from './mocks/adminHandlers.ts';
 import { refused } from './mocks/handlers.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { renderWithProviders, server, useClassicShell, useFixtureServer } from './render.tsx';
 
 useFixtureServer();
+useClassicShell();
 afterEach(() => {
   cleanup();
   window.location.hash = '';
@@ -82,6 +83,8 @@ describe('the administration of users', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Signed in as Administrator' }));
     const menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: 'Users...' })).toBeDefined();
+    // The touch shell has the administration too (T10), so the switch is offered on it.
+    expect(within(menu).getByRole('menuitem', { name: 'Modern UI' })).toBeDefined();
     fireEvent.keyDown(menu, { key: 'Escape' });
     cleanup();
 

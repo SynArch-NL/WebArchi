@@ -2,17 +2,24 @@
 // union, applied as one transaction or validated in a dry run. The route reports its HealthyData
 // calls through `Server-Timing` (app.ts).
 
-import { Type } from 'typebox';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { Type, type Static } from 'typebox';
 
 import type { AppInstance } from '../app-instance.ts';
-import { errorBody } from '../errors.ts';
+import { sendDomainError } from '../errors.ts';
 import {
   OperationErrorResponse,
   OperationRequest,
   OperationResult,
 } from '../models/operations-contract.ts';
-import { OperationError, type ModelEditor, type OperationErrorCode } from '../models/operations.ts';
+import {
+  OperationError,
+  type ModelEditor,
+  type OperationCaller,
+  type OperationErrorCode,
+} from '../models/operations.ts';
 import { ModelParams } from '../models/read-contract.ts';
+import { fileBody } from './file-body.ts';
 
 /** The options of an import into a model, as Archi's import dialog has them. */
 export const ModelIntoImportQuery = Type.Object({
@@ -30,8 +37,31 @@ export const ModelIntoImportQuery = Type.Object({
   ),
 });
 
+/**
+ * Sends the result of an applied operation as JSON that `JSON.stringify` writes, past the
+ * serializer of the response schema (#76, #112). That serializer, fast-json-stringify, picks the
+ * branch of the inverse operation's union, and of the unions inside it, by validating the value with
+ * ajv, which compiles each of those validators at its first use: about half a second of the first
+ * edit after the app-api started, and a validation of every inverse after it, whatever its size.
+ * The result is the editor's own value of the contract's type. The tests hold every answer to the
+ * contract with no property beyond it (`expectExactResult`), as the schema's serializer left out
+ * what the schema does not name; a property that a client adds to its own operation may come back
+ * to that client in the inverse. The schema still describes the answer.
+ */
+function sendResult(reply: FastifyReply, result: Static<typeof OperationResult>): FastifyReply {
+  return reply
+    .type('application/json; charset=utf-8')
+    .serializer((payload) => JSON.stringify(payload))
+    .send(result);
+}
+
 export interface OperationRouteDependencies {
   readonly editor: ModelEditor;
+  /**
+   * What the request's caller may do beyond the route's model, which the authorization checked:
+   * a paste names the model it copies from in its body (#289).
+   */
+  readonly callerOf: (request: FastifyRequest) => OperationCaller;
   /** The largest request body: a restore carries every object that a delete took along. */
   readonly bodyLimit: number;
 }
@@ -39,8 +69,9 @@ export interface OperationRouteDependencies {
 /**
  * The HTTP status per reason (development agreements §7, ADR-0014): 400 for an operation that
  * breaks a rule, 404 for a missing model or object, 409 for a changed version, 413 and 507 for a
- * change that does not fit, 503 when HealthyData cannot do it, and 500 when it refuses what the
- * app-api sent.
+ * change that does not fit, 503 when HealthyData cannot do it or the layout of a generated view
+ * did not finish within its time, its memory, or its stack, or was not begun in time, and 500 when
+ * HealthyData refuses what the app-api sent.
  */
 export const OPERATION_ERROR_STATUS: Readonly<
   Record<OperationErrorCode, 400 | 404 | 409 | 413 | 500 | 503 | 507>
@@ -59,6 +90,10 @@ export const OPERATION_ERROR_STATUS: Readonly<
   InvalidConnection: 400,
   NotApplicable: 400,
   UnknownViewpoint: 400,
+  LayoutTimeout: 503,
+  LayoutOutOfMemory: 503,
+  LayoutTooDeep: 503,
+  LayoutBusy: 503,
   InvalidFormat: 400,
   UnsupportedImage: 400,
   ImageInUse: 400,
@@ -81,6 +116,19 @@ export const OPERATION_ERROR_STATUS: Readonly<
   StorageUnavailable: 503,
   WritesDisabled: 503,
 };
+
+/** Answers a refused or failed operation, with what the refusal names (ADR-0014). */
+function operationFailure(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  error: OperationError,
+): FastifyReply {
+  return sendDomainError(request, reply, error, OPERATION_ERROR_STATUS, {
+    ...(error.conflicts.length > 0 ? { conflicts: [...error.conflicts] } : {}),
+    ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
+    ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
+  });
+}
 
 export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDependencies): void {
   app.delete(
@@ -113,9 +161,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
         if (!(error instanceof OperationError)) {
           throw error;
         }
-        const status = OPERATION_ERROR_STATUS[error.code];
-        return reply.code(status).send({
-          ...errorBody(request, status, error.message, error.code),
+        return sendDomainError(request, reply, error, OPERATION_ERROR_STATUS, {
           ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
           ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
         });
@@ -156,52 +202,37 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
       },
     },
     async (request, reply) => {
-      if (!request.headers['content-type']?.startsWith('application/octet-stream')) {
-        return reply
-          .code(415)
-          .send(
-            errorBody(
-              request,
-              415,
-              'Send the file as application/octet-stream',
-              'UnsupportedMediaType',
-            ),
-          );
-      }
-      const body: unknown = request.body;
-      if (!(body instanceof Uint8Array) || body.length === 0) {
-        return reply
-          .code(400)
-          .send(errorBody(request, 400, 'The request holds no file', 'InvalidFile'));
+      const body = await fileBody(request, reply);
+      if (body === undefined) {
+        return reply;
       }
       const updateAll = request.query.updateAll ?? false;
+      let result: Static<typeof OperationResult>;
       try {
-        const result = await deps.editor.apply(request.params.modelId, {
-          operation: {
-            type: 'importModel',
-            file: Buffer.from(body).toString('base64'),
-            update: (request.query.update ?? false) || updateAll,
-            updateAll,
+        result = await deps.editor.apply(
+          request.params.modelId,
+          {
+            operation: {
+              type: 'importModel',
+              file: Buffer.from(body).toString('base64'),
+              update: (request.query.update ?? false) || updateAll,
+              updateAll,
+            },
+            dryRun: request.query.dryRun ?? false,
           },
-          dryRun: request.query.dryRun ?? false,
-        });
-        request.log.info(
-          { modelId: request.params.modelId, changed: result.changed, dryRun: result.dryRun },
-          'model imported into a model',
+          deps.callerOf(request),
         );
-        return result;
       } catch (error: unknown) {
         if (!(error instanceof OperationError)) {
           throw error;
         }
-        const status = OPERATION_ERROR_STATUS[error.code];
-        return reply.code(status).send({
-          ...errorBody(request, status, error.message, error.code),
-          ...(error.conflicts.length > 0 ? { conflicts: [...error.conflicts] } : {}),
-          ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
-          ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
-        });
+        return operationFailure(request, reply, error);
       }
+      request.log.info(
+        { modelId: request.params.modelId, changed: result.changed, dryRun: result.dryRun },
+        'model imported into a model',
+      );
+      return sendResult(reply, result);
     },
   );
 
@@ -217,7 +248,9 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
           '`dryRun` (ADR-0014). The operation names the version of its target that the client ' +
           'read; when the stored object has another, the answer is 409 ConflictingChange and ' +
           'nothing changes. The answer carries the new versions and the inverse operation, which ' +
-          'undoes it. The last change of the model records who, when, and which operation.',
+          'undoes it. The last change of the model records who, when, and which operation. A ' +
+          'paste copies the images of another model only for a caller who may copy from that ' +
+          'model (the role of the snapshot route on it); see the paste operation.',
         tags: ['models'],
         params: ModelParams,
         body: OperationRequest,
@@ -234,20 +267,20 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
       },
     },
     async (request, reply) => {
+      let result: Static<typeof OperationResult>;
       try {
-        return await deps.editor.apply(request.params.modelId, request.body);
+        result = await deps.editor.apply(
+          request.params.modelId,
+          request.body,
+          deps.callerOf(request),
+        );
       } catch (error: unknown) {
         if (!(error instanceof OperationError)) {
           throw error;
         }
-        const status = OPERATION_ERROR_STATUS[error.code];
-        return reply.code(status).send({
-          ...errorBody(request, status, error.message, error.code),
-          ...(error.conflicts.length > 0 ? { conflicts: [...error.conflicts] } : {}),
-          ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
-          ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
-        });
+        return operationFailure(request, reply, error);
       }
+      return sendResult(reply, result);
     },
   );
 }

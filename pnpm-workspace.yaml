@@ -2,3 +2,10 @@ packages:
   - apps/*
   - packages/*
   - tests/gui
+
+# The installer's tests validate the shapes the way HealthyData does (docs/testing.md): with the
+# versions of HealthyData main's package-lock.json, also where shacl-engine's range would take a
+# newer one. rdf-validation 0.1.1 refuses text outside the Basic Multilingual Plane as xsd:string
+# (ADR-0007); 0.1.2 accepts it.
+overrides:
+  'shacl-engine>rdf-validation': 0.1.1

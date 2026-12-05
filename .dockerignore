@@ -1,11 +1,24 @@
+# What no image's build takes from the repository's root, the build context of the app-api's, the
+# web's and the installer's images. A pattern matches from the root only: `**/` makes it match at
+# any depth, as the patterns of .gitignore do by themselves. Everything that .gitignore ignores is
+# left out here too, so that a file Git does not show never reaches an image
+# (scripts/lib/production.test.mjs keeps the two in step). No exceptions (`!`): the checkout rule
+# of the production stack and the demo reads these patterns (scripts/lib/production.mjs).
 **/node_modules
 **/dist
 **/coverage
+**/*.tsbuildinfo
+**/.vite
 .git
-.cache
+**/.cache
 archi-master
-test-results
+**/test-results
+**/playwright-report
 docs
 *.md
-.env
-.env.*
+**/.env
+**/.env.*
+.claude
+**/*.log
+**/.DS_Store
+**/Thumbs.db

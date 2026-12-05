@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { loadArchimateFile } from '@webarchi/archimate-io';
 
 import { MUTATION_HEADERS } from './auth.ts';
 
@@ -110,7 +111,7 @@ export async function selectClient(page: Page): Promise<void> {
 
 /** The SVG of an open view. */
 export function viewCanvas(page: Page, viewId: string): Locator {
-  return page.locator(`[data-view="${viewId}"] > svg`);
+  return page.locator(`[data-view="${viewId}"] > div > svg`);
 }
 
 /** A figure of an open view, by its text. */
@@ -121,7 +122,7 @@ export function figure(page: Page, viewId: string, text: string): Locator {
     .first();
 }
 
-const ARCHISURANCE = new URL(
+export const ARCHISURANCE = new URL(
   '../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
   import.meta.url,
 );
@@ -142,8 +143,24 @@ export async function importArchisurance(request: APIRequestContext): Promise<st
 }
 
 /**
- * Exports an edited model and imports the export once more: the app-api accepts it only when
- * Archi's model checker does. The copy is deleted again.
+ * What Archi finds wrong in a .archimate file, as the app-api's import checks it before it stores
+ * (`loadArchimateFile`): a file it cannot read, or the problems of Archi's model checker. Nothing for
+ * a file that Archi opens and would save.
+ */
+export function archiProblemsOf(bytes: Uint8Array): readonly string[] {
+  try {
+    return loadArchimateFile(bytes).modelCheck.map((issue) => `${issue.code}: ${issue.message}`);
+  } catch (error: unknown) {
+    return [error instanceof Error ? error.message : String(error)];
+  }
+}
+
+/**
+ * Exports an edited model and checks the export in the test with the first step of the app-api's
+ * import, the reading and Archi's model checker (#232), naming Archi's problems, should there be any.
+ * It does not import the export, so the mapping and HealthyData's shapes are not checked here
+ * (#235): the operations smoke takes edited models' exports back into HealthyData
+ * (`docs/testing.md`, "GUI tests").
  */
 export async function exportPassesTheChecker(
   request: APIRequestContext,
@@ -151,17 +168,22 @@ export async function exportPassesTheChecker(
 ): Promise<void> {
   const exported = await request.get(`/api/models/${modelId}/export`);
   expect(exported.status()).toBe(200);
-  const imported = await request.post('/api/models/import?fileName=Edited.archimate', {
-    headers: {
-      'content-type': 'application/octet-stream',
-      accept: 'application/json',
-      ...MUTATION_HEADERS,
-    },
-    data: await exported.body(),
-    timeout: 60_000,
-  });
-  expect(imported.status()).toBe(201);
-  await deleteModel(request, ((await imported.json()) as { id: string }).id);
+  const bytes = await exported.body();
+  expect(archiProblemsOf(new Uint8Array(bytes))).toEqual([]);
+}
+
+/**
+ * The IDs of the models named so: what a test compares before and after an import that must store
+ * nothing, as the other workers' imports change the whole list meanwhile (#232).
+ */
+export async function modelIdsNamed(request: APIRequestContext, name: string): Promise<string[]> {
+  const answer = await request.get('/api/models');
+  expect(answer.status()).toBe(200);
+  const { items } = (await answer.json()) as { items: { id: string; name: string }[] };
+  return items
+    .filter((item) => item.name === name)
+    .map((item) => item.id)
+    .sort();
 }
 
 /** Deletes a model that a test stored. */
@@ -171,6 +193,16 @@ export async function deleteModel(request: APIRequestContext, modelId: string): 
     timeout: 60_000,
   });
   expect([204, 404]).toContain(response.status());
+}
+
+/**
+ * Waits until Modern UI's details sheet holds what it reads (#283). Shown, it says "Reading…"
+ * until its reads arrive, and then grows to the height of what they hold, so that a tap or a drag
+ * on its head before then can land on whatever comes under the finger, as a tap on `Hide the
+ * details` once landed in the Documentation field.
+ */
+export async function detailsRead(sheet: Locator): Promise<void> {
+  await expect(sheet.getByText('Reading…', { exact: true })).toHaveCount(0);
 }
 
 /** Opens the workbench of a copy of Archisurance, with its Views folder open. */

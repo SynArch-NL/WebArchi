@@ -1,0 +1,682 @@
+# webarchi-demo: a public demo beside the production installation (issue #286), on the same host
+# and behind the same reverse proxy, built as docker-compose.production.yml (ADR-0018). It runs
+# main with synthetic data only: the profile demo, fixed below. Always start and update via
+# `pnpm stack:demo:update` (scripts/stack.mjs): it first moves HealthyData to origin/main, rebuilds
+# from the current checkout, and keeps every volume. `pnpm stack:demo:reset` returns the data to a
+# fresh installation: it removes OneDB's volume, writes a new first admin password, and keeps the
+# CA's volume. `pnpm stack:demo:status` is the health check. The demo has no backup: its data may
+# be lost.
+#
+# This file is production's with other names, ports, subnets, profile and cookie, and nothing else:
+# scripts/lib/demo-stack.test.mjs compares the two, so that a change to production's comes here
+# too. The project, the stack's domain (webarchi-demo.test), the CA's name, the subnets
+# 10.231.24.0/24 to 10.231.27.0/24 (production's 10.231.20.0/24 to 10.231.23.0/24, one for one),
+# the published port 5276 (production's 5275), the profile demo, the session cookie, and the
+# variable of its public name (WEBARCHI_DEMO_WEB_NAME, from .cache/demo-settings).
+#
+# The reverse proxy on the host terminates TLS for the demo's public name and passes the request on
+# to the web at https://127.0.0.1:5276, verifying the web's certificate, from the stack's own CA,
+# against the root that scripts/stack.mjs exports to .cache/pki/demo/root_ca.crt
+# (infra/docker/README.md, "The demo stack").
+#
+#   ca (+ ca-fingerprint)                               step-ca, the stack's CA (net-ca)
+#   healthydata-postgres + healthydata-postgres-cert    PostgreSQL with TLS (net-db)
+#   healthydata-schema + healthydata-schema-cert        the migration host (net-db)
+#   healthydata-api + healthydata-api-cert              HealthyData (net-db, net-api); with
+#     + healthydata-db-cert                             its client certificate for PostgreSQL
+#   semantic-install + semantic-install-cert            the installer (net-api), profile demo
+#   app-api + app-api-cert                              the app-api (net-api, net-web)
+#   web + web-cert                                      nginx over TLS (net-web), its certificate
+#                                                       from the stack's CA for localhost
+#
+# The CA is persistent (the volume ca_data, which a reset keeps, so that the reverse proxy's root
+# stays). scripts/stack.mjs generates its provisioner password into .cache/demo-ca-password and pins
+# its root fingerprint in .cache/demo-ca-fingerprint at the first start, and generates the password
+# of PostgreSQL's bootstrap superuser into .cache/demo-postgres-password. HealthyData logs in to
+# PostgreSQL as onedb_api and the schema service as onedb_owner, each by its client certificate
+# alone (W6).
+name: webarchi-demo
+
+x-healthydata-db-env: &healthydata-db-env
+  DB_HOST: postgres.webarchi-demo.test
+  DB_PORT: 5432
+  DB_NAME: onedb
+  # HealthyData's role of its phase 2 (W6): rows only, no DDL, no TRUNCATE, the datatype catalog
+  # read-only (HealthyData's sql/OneDB API Role.sql).
+  DB_USER: onedb_api
+  # HealthyData (from its phase 1b.1) verifies PostgreSQL's certificate by DB_HOST against the root
+  # of its host group and logs in with the client certificate of healthydata-db-cert (CN onedb_api,
+  # the role it logs in as), which pg_hba.conf asks for; it has no database password
+  # (docs/healthydata-authentication-plan.md, W5 and W6).
+  DB_SSL_MODE: verify-full
+  DB_SSL_CA: /certs/root_ca.crt
+  DB_SSL_CERT: /certs/db-client.crt
+  DB_SSL_KEY: /certs/db-client.key
+
+# A certificate sidecar (infra/docker/pki/issue-and-renew.sh): it bootstraps trust in the CA over
+# net-ca, issues a certificate on every start, renews it at two thirds of its lifetime, and exits
+# when it has expired anyway, so that its restart issues a new one.
+x-cert-sidecar: &cert-sidecar
+  build:
+    context: pki
+    dockerfile: ../cert-sidecar.Dockerfile
+  user: root
+  restart: unless-stopped
+  depends_on:
+    ca-fingerprint:
+      condition: service_completed_successfully
+  entrypoint: ['/bin/sh', '/pki/issue-and-renew.sh']
+  secrets:
+    - ca_provisioner_password
+  networks:
+    - net-ca
+  healthcheck:
+    test: ['CMD', '/bin/sh', '/pki/issue-and-renew.sh', 'health']
+    interval: 5s
+    timeout: 5s
+    retries: 30
+    start_period: 10s
+
+x-cert-env: &cert-env
+  CA_URL: https://ca.webarchi-demo.test:9000
+  # The fingerprint pinned in .cache/demo-ca-fingerprint, passed by scripts/stack.mjs. The
+  # sidecars stop when it differs from the one ca-fingerprint hands on (the CA was replaced).
+  CA_FINGERPRINT: ${WEBARCHI_CA_FINGERPRINT:-}
+  CA_FINGERPRINT_FILE: /run/ca-fingerprint/root_ca.fingerprint
+  CA_PROVISIONER: webarchi
+
+services:
+  # step-ca with HealthyData's entrypoint (pki/ca-entrypoint.sh): the image's initialisation of an
+  # empty volume, then the certificate policy below in config/ca.json on every start, then step-ca.
+  ca:
+    build:
+      context: pki
+      dockerfile: ../ca.Dockerfile
+    entrypoint: ['/bin/bash', '/pki/ca-entrypoint.sh']
+    environment:
+      DOCKER_STEPCA_INIT_NAME: WebArchi demo CA
+      DOCKER_STEPCA_INIT_DNS_NAMES: ca.webarchi-demo.test,ca,localhost
+      DOCKER_STEPCA_INIT_PROVISIONER_NAME: webarchi
+      DOCKER_STEPCA_INIT_PASSWORD_FILE: /run/secrets/ca_provisioner_password
+      # The names this CA may issue: exactly the CNs and DNS SANs that the sidecars below request
+      # (HealthyData's docs/operations/pki.md, "Certificate policy"; plan W5), so that the password
+      # gets no certificate for a name outside this stack, such as a client of another stack or a
+      # bare client ID. Within the stack it binds no name to a host group: every sidecar holds the
+      # one provisioner password and may request any name listed here (infra/docker/README.md).
+      # A name missing here makes the CA refuse its sidecar; a unit test keeps the lists and the
+      # sidecars in step (scripts/lib/ca-policy.test.mjs). A client ID is a valid DNS name, but no
+      # client certificate carries it bare: each has a SAN in the stack's domain, so the policy
+      # allows no single label but the service names of the server certificates.
+      CA_POLICY_ALLOW_CN: >-
+        postgres.webarchi-demo.test, onedb_owner, onedb_api,
+        healthydata.webarchi-demo.test, webarchi-installer, webarchi-app-api,
+        web.webarchi-demo.test
+      CA_POLICY_ALLOW_DNS: >-
+        postgres.webarchi-demo.test, healthydata-postgres,
+        onedb-owner.webarchi-demo.test, onedb-api.webarchi-demo.test,
+        healthydata.webarchi-demo.test, healthydata-api,
+        webarchi-installer.webarchi-demo.test, webarchi-app-api.webarchi-demo.test,
+        web.webarchi-demo.test, localhost
+    secrets:
+      - ca_provisioner_password
+    volumes:
+      - ca_data:/home/step
+    networks:
+      net-ca:
+        aliases: [ca.webarchi-demo.test]
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'step',
+          'ca',
+          'health',
+          '--ca-url',
+          'https://localhost:9000',
+          '--root',
+          '/home/step/certs/root_ca.crt',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # Reads the root's fingerprint inside the CA's host group and hands on only the fingerprint. The
+  # sidecars fetch the root over net-ca and check it against this value.
+  ca-fingerprint:
+    image: smallstep/step-cli:0.31.0
+    user: root
+    depends_on:
+      ca:
+        condition: service_healthy
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - step certificate fingerprint /ca/certs/root_ca.crt > /fingerprint/root_ca.fingerprint.tmp
+        && mv /fingerprint/root_ca.fingerprint.tmp /fingerprint/root_ca.fingerprint
+        && cat /fingerprint/root_ca.fingerprint
+    volumes:
+      - ca_data:/ca:ro
+      - ca_fingerprint:/fingerprint
+    network_mode: none
+    restart: 'no'
+
+  # PostgreSQL publishes no port; inspect it over its local socket with `docker exec -it
+  # webarchi-demo-healthydata-postgres-1 psql -U onedb -d onedb` (docs/testing.md). An update keeps
+  # the data volume; `pnpm stack:demo:reset` removes it. The init scripts run only on an empty
+  # volume: the stack's first start, and the start after a reset, give it the schema, W6's database
+  # roles and their pg_hba.conf lines.
+  # Its certificate sidecar joins its PID namespace, so Compose starts PostgreSQL first, and
+  # PostgreSQL waits for the sidecar's files. The init is PID 1 of the shared namespace: it reaps
+  # what the sidecar leaves behind, which PostgreSQL as PID 1 would take for a crashed backend and
+  # restart every connection.
+  healthydata-postgres:
+    build:
+      context: pki
+      dockerfile: ../postgres.Dockerfile
+    environment:
+      POSTGRES_DB: onedb
+      # The bootstrap superuser: it runs the init scripts and `docker exec … psql` over the local
+      # socket, owns nothing of OneDB's (W6), and has no pg_hba.conf line over TCP. Its password is
+      # used by initdb only; scripts/stack.mjs generates it into .cache/demo-postgres-password.
+      POSTGRES_USER: onedb
+      POSTGRES_PASSWORD: ${WEBARCHI_POSTGRES_PASSWORD:?start via pnpm stack:demo:update}
+      # Read by the init script 30-pg-hba.sh (HealthyData's pki/pg-hba.sh) on an empty volume only:
+      # TCP over TLS only, from net-db only, and only the roles of HealthyData's phase 2 (W6), each
+      # only with a client certificate whose CN is the role: onedb_api (HealthyData) and onedb_owner
+      # (the schema service, the migration host). Both connect from net-db, so ADMIN_HOST_CIDR is
+      # API_HOST_CIDR; the role in the certificate keeps them apart. The local socket trusts, for
+      # `docker exec … psql` inside the container. The subnet is net-db's below; they restrict the
+      # same hop.
+      API_HOST_CIDR: 10.231.24.0/24
+      PG_HBA_API_USER: onedb_api
+      PG_HBA_API_METHOD: cert
+      ADMIN_HOST_CIDR: 10.231.24.0/24
+      PG_HBA_OWNER_USER: onedb_owner
+      PG_HBA_OWNER_METHOD: cert
+      PG_HBA_LOCAL_METHOD: trust
+    # Comes back after a crash or a restart of Docker, like the other long-running services; its
+    # sidecar restarts too and joins the new PID namespace (checked by crashing PostgreSQL).
+    restart: unless-stopped
+    init: true
+    entrypoint:
+      [
+        '/bin/sh',
+        '/pki/wait-for-files.sh',
+        '/certs/tls.crt',
+        '/certs/tls.key',
+        '/certs/root_ca.crt',
+        '--',
+        'docker-entrypoint.sh',
+      ]
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/tls.crt
+      - -c
+      - ssl_key_file=/certs/tls.key
+      - -c
+      - ssl_ca_file=/certs/root_ca.crt
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+    volumes:
+      - healthydata_postgres_data:/var/lib/postgresql/data
+      - healthydata_postgres_certs:/certs:ro
+      # HealthyData's SQL files, for the init scripts 10-onedb-schema.sh and 20-onedb-roles.sh on an
+      # empty volume (infra/docker/postgres.Dockerfile, W6).
+      - ../../.cache/healthydata/sql:/workspace/sql:ro
+    networks:
+      net-db:
+        aliases: [postgres.webarchi-demo.test]
+    # Healthy once PostgreSQL listens on TCP. On a new volume the image runs the init scripts on a
+    # temporary server that answers on the local socket only (listen_addresses ''), where
+    # pg_isready alone would pass, and the schema service, which connects over TCP, would start
+    # too early (W6 made the init scripts longer: the schema and the roles). Over the socket, so
+    # that the check leaves no refused login in the log every five seconds.
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U onedb -d onedb && test -n "$$(psql -U onedb -d onedb -XAtc ''SHOW listen_addresses'')"',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  healthydata-postgres-cert:
+    <<: *cert-sidecar
+    # Stands for `systemctl reload postgresql` on a host: SIGHUP to PostgreSQL after each renewal.
+    pid: 'service:healthydata-postgres'
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: postgres.webarchi-demo.test
+      CERT_SANS: postgres.webarchi-demo.test,healthydata-postgres
+      # The postgres user of the image; PostgreSQL refuses a key that others can read.
+      CERT_OWNER: '70:70'
+      RELOAD_PROCESS: postgres
+    volumes:
+      - healthydata_postgres_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
+
+  # The migration host: applies the idempotent OneDB schema of HealthyData main on every start as
+  # onedb_owner, the owner of the database and of every OneDB object (HealthyData's phase 2, W6), so
+  # schema changes arrive without resetting the demo's data, and then refreshes the planner
+  # statistics. Until HealthyData#30 the schema's ALTER COLUMN ... TYPE cleared those of the value
+  # columns on every run, after which every lookup of a stored value scanned all values until the
+  # next autoanalyze (reads of seconds, and 503 answers, on a stack with many values; iteration 10).
+  # The ANALYZE stays as a cheap guard, for the public schema only (vacuumdb --schema, as
+  # HealthyData's docs/operations/pki.md advises): a database-wide ANALYZE as the database's owner
+  # warns for every shared catalog, which only a superuser may analyze. The line it prints after
+  # the schema names the role and the certificate it applied the schema with. psql and vacuumdb
+  # verify PostgreSQL's certificate and name against the root that its own sidecar bootstrapped.
+  # onedb_owner cannot create roles: the roles come from PostgreSQL's init script on a new volume,
+  # and from a one-time step on an existing one (infra/docker/README.md, "PostgreSQL").
+  healthydata-schema:
+    image: postgres:16-alpine
+    depends_on:
+      healthydata-postgres:
+        condition: service_healthy
+      healthydata-schema-cert:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres.webarchi-demo.test
+      PGUSER: onedb_owner
+      PGDATABASE: onedb
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /certs/root_ca.crt
+      # The client certificate of its sidecar, whose CN is PGUSER; pg_hba.conf asks for it, and
+      # the schema service has no password.
+      PGSSLCERT: /certs/tls.crt
+      PGSSLKEY: /certs/tls.key
+    volumes:
+      - ../../.cache/healthydata/sql:/healthydata-sql:ro
+      - healthydata_schema_certs:/certs:ro
+    networks:
+      - net-db
+    command:
+      - sh
+      - -c
+      - >-
+        psql -v ON_ERROR_STOP=1 -q -A -t -f '/healthydata-sql/OneDB Postgres.sql'
+        -c "SELECT format('schema applied as %s with %s', current_user, coalesce(client_dn,
+        'no client certificate')) FROM pg_stat_ssl WHERE pid = pg_backend_pid()"
+        && vacuumdb --analyze-only --schema=public --quiet
+    restart: 'no'
+
+  # The migration host's client certificate towards PostgreSQL. Its CN is the role the schema
+  # service logs in as, onedb_owner (W6; onedb from W5 until then), which pg_hba.conf asks for from
+  # net-db. A role name is no DNS name (it has an underscore), so the certificate carries an
+  # explicit DNS SAN that the CA's certificate policy allows
+  # (docs/healthydata-authentication-plan.md, W5).
+  healthydata-schema-cert:
+    <<: *cert-sidecar
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: onedb_owner
+      CERT_SANS: onedb-owner.webarchi-demo.test
+    volumes:
+      - healthydata_schema_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
+
+  healthydata-api:
+    image: webarchi-healthydata:${HEALTHYDATA_REVISION:?start via pnpm stack:demo:update}
+    build:
+      context: ../../.cache/healthydata
+      dockerfile: ../../infra/docker/healthydata.Dockerfile
+      args:
+        NODE_IMAGE: ${HEALTHYDATA_NODE_IMAGE:?start via pnpm stack:demo:update}
+      labels:
+        org.opencontainers.image.revision: ${HEALTHYDATA_REVISION}
+        org.opencontainers.image.source: https://github.com/SynArch-NL/HealthyData
+    depends_on:
+      healthydata-schema:
+        condition: service_completed_successfully
+      healthydata-api-cert:
+        condition: service_healthy
+      healthydata-db-cert:
+        condition: service_healthy
+    environment:
+      <<: *healthydata-db-env
+      HOST: 0.0.0.0
+      PORT: 3000
+      # An idle connection to PostgreSQL stays in HealthyData's pool for 10 minutes, not its 10 s:
+      # a new one cost the first read after a pause about 35 ms (performance plan F7, #249).
+      DB_IDLE_TIMEOUT_MS: 600000
+      # The largest request body HealthyData allows, so that one model is one write (ADR-0007).
+      HTTP_BODY_LIMIT_BYTES: 67108864
+      # Validate a write against what it can affect, not the whole dataset (HealthyData
+      # docs/architecture/incrementele-validatie.md); the editor needs it for its budget.
+      SHACL_INCREMENTAL_VALIDATION: 'true'
+      # A full validation (the audit, the first write after a start, a change of the shapes) holds
+      # the whole dataset in the worker; 512 MB ran out at about 160,000 triples.
+      SHACL_WORKER_MAX_OLD_GENERATION_MB: 2048
+      # HealthyData's clients (ADR-0015, decision 6.1) with the CN of each one's client certificate
+      # (certificateSubject, the client ID), issued by its sidecar: the app-api and the installer
+      # only, no client for test scripts on the host (PRODUCTION_CLIENT_IDS of
+      # scripts/lib/healthydata-clients.mjs, whose authClients a unit test keeps this equal to).
+      # HealthyData refuses to start without clients.
+      AUTH_CLIENTS: >-
+        [{"id":"webarchi-app-api","scopes":["triples:read","triples:write","triples:transaction","validation:read"],"certificateSubject":"webarchi-app-api"},
+        {"id":"webarchi-installer","scopes":["triples:read","triples:write","triples:transaction","shapes:write","validation:read","validation:audit"],"certificateSubject":"webarchi-installer"}]
+      # HealthyData's HTTPS listener, with the certificate of its sidecar, which it reloads on renewal.
+      # `required` is its default, and `off` is refused under NODE_ENV=production, which WebArchi's
+      # image sets.
+      TLS_MODE: required
+      TLS_CERT_FILE: /certs/tls.crt
+      TLS_KEY_FILE: /certs/tls.key
+      # Client certificates of the stack's CA (HealthyData's phase 1b.2, plan W5d): a certificate
+      # whose CN is the certificateSubject of a client in AUTH_CLIENTS authenticates that client, and
+      # nothing else does; every call but /health and /docs without a verified, current certificate
+      # answers 401, whatever Authorization header it carries. The root is the one PostgreSQL is
+      # verified with; HealthyData reloads it with its own certificate.
+      TLS_CLIENT_CERT: required
+      TLS_CLIENT_CA_FILE: /certs/root_ca.crt
+    volumes:
+      - healthydata_api_certs:/certs:ro
+    networks:
+      net-db: {}
+      net-api:
+        aliases: [healthydata.webarchi-demo.test]
+    # No published port: only the app-api and the installer call HealthyData, over net-api.
+    restart: unless-stopped
+    # Over HTTPS, verified against the root its sidecar bootstrapped and by the certificate's name;
+    # never without verification.
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "require('https').get({host:'127.0.0.1',servername:'healthydata.webarchi-demo.test',port:3000,path:'/health',ca:require('fs').readFileSync('/certs/root_ca.crt')},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  healthydata-api-cert:
+    <<: *cert-sidecar
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: healthydata.webarchi-demo.test
+      CERT_SANS: healthydata.webarchi-demo.test,healthydata-api
+    volumes:
+      - healthydata_api_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
+
+  # HealthyData's client certificate towards PostgreSQL, in HealthyData's host group: the same
+  # volume as its server certificate, as db-client.crt and db-client.key next to tls.crt. The CN
+  # is the role HealthyData logs in as (DB_USER): onedb_api since HealthyData's phase 2 (W6; onedb
+  # from W5 until then). A role name is no DNS name (onedb_api has an underscore), so the
+  # certificate carries an explicit DNS SAN that the CA's certificate policy allows. HealthyData
+  # watches the files and moves its connections to the renewed certificate (from its phase 1b.1).
+  healthydata-db-cert:
+    <<: *cert-sidecar
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: onedb_api
+      CERT_SANS: onedb-api.webarchi-demo.test
+      CERT_NAME: db-client
+    volumes:
+      - healthydata_api_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
+
+  # Installs the semantic assets (vocabularies, rules, viewpoints, shapes) on every start;
+  # a repeated installation changes nothing (packages/semantic-install).
+  semantic-install:
+    build:
+      context: ../..
+      dockerfile: infra/docker/semantic-install.Dockerfile
+    depends_on:
+      healthydata-api:
+        condition: service_healthy
+      semantic-install-cert:
+        condition: service_healthy
+    environment:
+      HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-demo.test:3000
+      # The install variant, fixed here and not taken from the environment: `demo`, the semantic
+      # assets with the demo model (issue #286; scripts/lib/install-profile.mjs refuses another).
+      WEBARCHI_INSTALL_PROFILE: demo
+      # The installer's client certificate (CN webarchi-installer, the client with every scope: it
+      # writes and deletes the shapes; ADR-0015), its only credential, presented on every connection
+      # to HealthyData and read again when its sidecar renews it (plan W5).
+      HEALTHYDATA_INSTALL_CLIENT_CERT_FILE: /certs/tls.crt
+      HEALTHYDATA_INSTALL_CLIENT_KEY_FILE: /certs/tls.key
+      # The root its own sidecar bootstrapped; Node's fetch honours it.
+      NODE_EXTRA_CA_CERTS: /certs/root_ca.crt
+    volumes:
+      - semantic_install_certs:/certs:ro
+    networks:
+      - net-api
+    restart: 'no'
+
+  # The installer's client certificate towards HealthyData, whose CN is its client ID, and the root
+  # (docs/healthydata-authentication-plan.md, decision 6.1 and W5). The SAN in the stack's domain
+  # keeps the bare client ID out of the CA's policy.
+  semantic-install-cert:
+    <<: *cert-sidecar
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: webarchi-installer
+      CERT_SANS: webarchi-installer.webarchi-demo.test
+      # The node user of the installer's image.
+      CERT_OWNER: '1000:1000'
+    volumes:
+      - semantic_install_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
+
+  app-api:
+    build:
+      context: ../..
+      dockerfile: apps/app-api/Dockerfile
+    depends_on:
+      healthydata-api:
+        condition: service_healthy
+      semantic-install:
+        condition: service_completed_successfully
+      app-api-cert:
+        condition: service_healthy
+    environment:
+      WEBARCHI_APP_API_HOST: 0.0.0.0
+      WEBARCHI_APP_API_PORT: 3200
+      HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-demo.test:3000
+      HEALTHYDATA_BODY_LIMIT_BYTES: 67108864
+      WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}
+      # The web's nginx is the one proxy in front of the app-api: its fixed address on net-web is
+      # trusted for X-Forwarded-For, -Proto and -Host, which nginx overwrites, so that a client
+      # cannot choose the address or the host the app-api sees (ADR-0016; apps/web/nginx.conf). Not
+      # the whole network: the host's requests to the web's published port come through its gateway.
+      WEBARCHI_APP_API_TRUST_PROXY: 10.231.27.10
+      # The end users (ADR-0016): the key that signs the session tokens and the first admin's
+      # password, Compose secrets from the variables scripts/stack.mjs sets (generated once into
+      # .cache/demo-session-key and .cache/demo-admin-password).
+      WEBARCHI_SESSION_KEY_FILE: /run/secrets/session_key
+      WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD_FILE: /run/secrets/bootstrap_admin_password
+      # Mail and the first admin's address (ADR-0017), from .cache/demo-mail-credentials, which
+      # scripts/stack.mjs reads (scripts/lib/preview-mail.mjs) and requires for up and update; the
+      # transport is optional: without it the sign-in by code answers 503 MailUnavailable. Microsoft
+      # 365 through Microsoft Graph (decision 9.8), or an SMTP relay, never both.
+      WEBARCHI_BOOTSTRAP_ADMIN_EMAIL: ${WEBARCHI_BOOTSTRAP_ADMIN_EMAIL:-}
+      WEBARCHI_MAIL_GRAPH_TENANT_ID: ${WEBARCHI_MAIL_GRAPH_TENANT_ID:-}
+      WEBARCHI_MAIL_GRAPH_CLIENT_ID: ${WEBARCHI_MAIL_GRAPH_CLIENT_ID:-}
+      # Read only with a tenant: the empty secret of a stack without Microsoft Graph is harmless.
+      WEBARCHI_MAIL_GRAPH_CLIENT_SECRET_FILE: /run/secrets/mail_graph_client_secret
+      WEBARCHI_SMTP_URL: ${WEBARCHI_SMTP_URL:-}
+      WEBARCHI_SMTP_USER: ${WEBARCHI_SMTP_USER:-}
+      # Read only with a user: the empty secret of a stack without a relay is harmless.
+      WEBARCHI_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      WEBARCHI_MAIL_FROM: ${WEBARCHI_MAIL_FROM:-}
+      WEBARCHI_PUBLIC_WEB_URL: ${WEBARCHI_PUBLIC_WEB_URL:-}
+      # The break-glass (docs/testing.md, "The app-api's end users"): WEBARCHI_BOOTSTRAP_ADMIN_RESET=true
+      # in the environment of one `pnpm stack:demo:update` passes through for that start.
+      WEBARCHI_BOOTSTRAP_ADMIN_RESET: ${WEBARCHI_BOOTSTRAP_ADMIN_RESET:-false}
+      WEBARCHI_SESSION_COOKIE_NAME: webarchi_session_demo
+      # The app-api's client certificate (CN webarchi-app-api, the client without shapes:write and
+      # validation:audit; ADR-0015), its only credential, presented on every connection to
+      # HealthyData and read again when its sidecar renews it (plan W5). Edits change and delete
+      # triples through HealthyData's transaction on its triples:transaction (ADR-0014).
+      HEALTHYDATA_CLIENT_CERT_FILE: /certs/tls.crt
+      HEALTHYDATA_CLIENT_KEY_FILE: /certs/tls.key
+      # The root its own sidecar bootstrapped; Node's fetch honours it.
+      NODE_EXTRA_CA_CERTS: /certs/root_ca.crt
+    secrets:
+      - session_key
+      - bootstrap_admin_password
+      - smtp_password
+      - mail_graph_client_secret
+    volumes:
+      - app_api_certs:/certs:ro
+    networks:
+      - net-api
+      - net-web
+    # No published port: the browser and `pnpm stack:demo:status` reach the app-api through the
+    # web's /api proxy.
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3200/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # The app-api's client certificate towards HealthyData, whose CN is its client ID, and the root
+  # (docs/healthydata-authentication-plan.md, decision 6.1 and W5).
+  app-api-cert:
+    <<: *cert-sidecar
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: webarchi-app-api
+      CERT_SANS: webarchi-app-api.webarchi-demo.test
+      # The node user of the app-api's image.
+      CERT_OWNER: '1000:1000'
+    volumes:
+      - app_api_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
+
+  # nginx over TLS with the certificate of web-cert, from the stack's CA (ADR-0016; the same
+  # apps/web/nginx.conf as every stack). The reverse proxy on the host terminates TLS for the public
+  # name and connects to the published port below, verifying this certificate by the name localhost
+  # against .cache/pki/demo/root_ca.crt (infra/docker/README.md, "The demo stack"). The
+  # web reloads nginx itself when the certificate changes (infra/docker/web-entrypoint.sh); init:
+  # true reaps the watcher's processes.
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    init: true
+    depends_on:
+      app-api:
+        condition: service_healthy
+      web-cert:
+        condition: service_healthy
+    environment:
+      # Strict-Transport-Security for the public name only (WEB_NAME of .cache/demo-settings),
+      # for a year, as production's (docs/end-user-authentication-plan.md, section 2.7); never for
+      # localhost or an address.
+      WEBARCHI_WEB_HSTS_HOST: ${WEBARCHI_DEMO_WEB_NAME:?start via pnpm stack:demo:update}
+      WEBARCHI_WEB_HSTS_MAX_AGE: 31536000
+      # The reverse proxy on the host: the web publishes on the loopback interface only, so every
+      # connection comes from a process on the host, which Docker brings in from net-web's gateway,
+      # the first address of the subnet below. nginx takes the client's address from the proxy's
+      # X-Forwarded-For (real_ip: the rightmost address that is not this one) and passes it on to
+      # the app-api (infra/docker/README.md, "The web").
+      WEBARCHI_WEB_TRUSTED_PROXY: 10.231.27.1
+    volumes:
+      - web_certs:/certs:ro
+    networks:
+      net-web:
+        # The address the app-api trusts as its proxy (WEBARCHI_APP_API_TRUST_PROXY).
+        ipv4_address: 10.231.27.10
+    # The one published port, on the loopback interface only: the reverse proxy on the host is its
+    # client.
+    ports:
+      - '127.0.0.1:5276:443'
+    restart: unless-stopped
+    # The container's loopback listener (apps/web/nginx.conf), not the published TLS port.
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1/']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # The web's server certificate from the stack's CA, for localhost, the name by which the reverse
+  # proxy and `pnpm stack:demo:status` verify it, and the stack's name of the web. No
+  # RELOAD_PROCESS: the web watches the file and reloads itself. The master reads the key as root:
+  # no CERT_OWNER.
+  web-cert:
+    <<: *cert-sidecar
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: web.webarchi-demo.test
+      CERT_SANS: web.webarchi-demo.test,localhost
+    volumes:
+      - web_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
+
+# One network per hop, with fixed subnets of their own, 10.231.24.0/24 to 10.231.27.0/24, outside
+# the range of the preview and the smoke stack (10.231.10.0/24 to 10.231.19.0/24) and production's
+# (10.231.20.0/24 to 10.231.23.0/24), so that the demo runs beside production on its host, and a
+# test run beside the development stacks. The internal networks stand for firewalls between hosts.
+networks:
+  # The sidecars to the CA, nothing else.
+  net-ca:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.231.25.0/24
+  # HealthyData and the schema service to PostgreSQL. The subnet is API_HOST_CIDR and
+  # ADMIN_HOST_CIDR of PostgreSQL's pg_hba.conf (W5, W6), so that the network and the database rule
+  # restrict the same hop.
+  net-db:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.231.24.0/24
+  # The app-api and the installer to HealthyData.
+  net-api:
+    ipam:
+      config:
+        - subnet: 10.231.26.0/24
+  # The web to the app-api; also the web's published port, whose connections come from the gateway.
+  net-web:
+    ipam:
+      config:
+        - subnet: 10.231.27.0/24
+
+secrets:
+  # Set by scripts/stack.mjs. Compose refuses to start when the variable is unset, but an empty
+  # value would silently give no secret file.
+  ca_provisioner_password:
+    environment: WEBARCHI_CA_PROVISIONER_PASSWORD
+  # The app-api's end users (ADR-0016; scripts/lib/app-api-secrets.mjs).
+  session_key:
+    environment: WEBARCHI_SESSION_KEY
+  bootstrap_admin_password:
+    environment: WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD
+  # The mail relay's password, from .cache/demo-mail-credentials (scripts/lib/preview-mail.mjs);
+  # empty without a relay, when the app-api does not read it (ADR-0017).
+  smtp_password:
+    environment: WEBARCHI_SMTP_PASSWORD
+  # The client secret of the app registration that sends through Microsoft Graph, from
+  # .cache/demo-mail-credentials; empty without it, when the app-api does not read it.
+  mail_graph_client_secret:
+    environment: WEBARCHI_MAIL_GRAPH_CLIENT_SECRET
+
+volumes:
+  ca_data:
+  ca_fingerprint:
+  healthydata_postgres_data:
+  healthydata_postgres_certs:
+  healthydata_schema_certs:
+  healthydata_api_certs:
+  semantic_install_certs:
+  app_api_certs:
+  web_certs:

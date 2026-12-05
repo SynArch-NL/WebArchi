@@ -154,7 +154,6 @@
                       "properties": {
                         "healthyData": {
                           "properties": {
-                            "detail": { "type": "string" },
                             "durationMs": { "type": "number" },
                             "status": {
                               "anyOf": [
@@ -168,8 +167,10 @@
                         },
                         "metamodel": {
                           "properties": {
-                            "code": { "type": "string" },
-                            "detail": { "type": "string" },
+                            "code": {
+                              "description": "The reason of a failed load: MetamodelNotInstalled, MetamodelMismatch, or MetamodelUnavailable.",
+                              "type": "string"
+                            },
                             "durationMs": { "type": "number" },
                             "status": {
                               "anyOf": [
@@ -2720,6 +2721,16 @@
             },
             "description": "A stored model with its properties."
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3524,6 +3535,16 @@
             },
             "description": "A concept with its properties."
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3751,6 +3772,16 @@
             },
             "description": "Default Response"
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3890,6 +3921,16 @@
             },
             "description": "Default Response"
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3974,6 +4015,270 @@
         },
         "summary": "The views that use a concept (\"Used in Views\")",
         "tags": ["concepts"],
+        "x-access": { "model": "reader" }
+      }
+    },
+    "/api/models/{modelId}/events": {
+      "get": {
+        "description": "Server-Sent Events (`text/event-stream`): `hello` first, then `change` for every operation that another tab commits, `access` when the caller’s grant changes, and `deleted` when the model is deleted; a comment line every 25 s keeps the connection alive. An event names what changed, never content: the client reads that again through the read routes (ADR-0019). The stream ends when the model is deleted, when the caller may no longer read it, when the session ends, and when the app-api stops; the client connects again and compares the `lastChange` of the new `hello` with the one it read. The tab that made a change names its stream in `x-webarchi-stream` on the write and is not told. At most 32 streams per user (429).",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "description": "The first message.",
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "lastChange": {
+                              "anyOf": [
+                                {
+                                  "description": "The last change of a model.",
+                                  "properties": {
+                                    "at": { "format": "date-time", "type": "string" },
+                                    "by": {
+                                      "description": "The actor, as an IRI.",
+                                      "type": "string"
+                                    },
+                                    "operation": {
+                                      "description": "The type of the operation, such as rename.",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["by", "at", "operation"],
+                                  "type": "object"
+                                },
+                                { "type": "null" }
+                              ],
+                              "description": "The model's last change when the stream opened, null when it has none: a client that read another one, or none, missed a change and reads the model again."
+                            },
+                            "stream": {
+                              "description": "The ID of this stream. A write that names it in `x-webarchi-stream` is not told to it again: the tab that made a change reads what it changed itself.",
+                              "type": "string"
+                            }
+                          },
+                          "required": ["stream", "lastChange"],
+                          "type": "object"
+                        },
+                        "event": { "enum": ["hello"], "type": "string" }
+                      },
+                      "required": ["event", "data"],
+                      "type": "object"
+                    },
+                    {
+                      "description": "Another tab changed the model with one operation.",
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "lastChange": {
+                              "description": "The last change of a model.",
+                              "properties": {
+                                "at": { "format": "date-time", "type": "string" },
+                                "by": { "description": "The actor, as an IRI.", "type": "string" },
+                                "operation": {
+                                  "description": "The type of the operation, such as rename.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["by", "at", "operation"],
+                              "type": "object"
+                            },
+                            "operations": {
+                              "description": "The types of the operation's parts in their order, one for an operation that is no compound: what a client reads again (`readsChangedBy` of the editing package).",
+                              "items": { "type": "string" },
+                              "type": "array"
+                            }
+                          },
+                          "required": ["lastChange", "operations"],
+                          "type": "object"
+                        },
+                        "event": { "enum": ["change"], "type": "string" }
+                      },
+                      "required": ["event", "data"],
+                      "type": "object"
+                    },
+                    {
+                      "description": "The caller's grant on the model changed: read the model's `access` again. When the caller may no longer read the model, the stream ends after this message.",
+                      "properties": {
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "event": { "enum": ["access"], "type": "string" }
+                      },
+                      "required": ["event", "data"],
+                      "type": "object"
+                    },
+                    {
+                      "description": "The model is deleted; the stream ends after this message.",
+                      "properties": {
+                        "data": {
+                          "additionalProperties": false,
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "event": { "enum": ["deleted"], "type": "string" }
+                      },
+                      "required": ["event", "data"],
+                      "type": "object"
+                    }
+                  ],
+                  "description": "One message of the stream."
+                }
+              }
+            },
+            "description": "The stream, one message after another."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Follow the model's changes",
+        "tags": ["models"],
         "x-access": { "model": "reader" }
       }
     },
@@ -4749,6 +5054,16 @@
             },
             "description": "Default Response"
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "400": {
             "content": {
               "application/json": {
@@ -5119,6 +5434,16 @@
               }
             },
             "description": "The images that a model holds, used or not, for the image gallery."
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "404": {
             "content": {
@@ -5532,6 +5857,7 @@
                                     "required": ["target", "expected"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -5582,6 +5908,7 @@
                                     "required": ["container", "object"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -5596,7 +5923,7 @@
                                   "type": "object"
                                 },
                                 "targets": {
-                                  "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
+                                  "description": "What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.",
                                   "items": {
                                     "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                     "properties": {
@@ -5618,6 +5945,8 @@
                                     "required": ["kind", "id"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
+                                  "minItems": 1,
                                   "type": "array"
                                 },
                                 "type": { "enum": ["restore"], "type": "string" }
@@ -5795,6 +6124,7 @@
                                     "required": ["target"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -6271,6 +6601,7 @@
                                     "required": ["key", "value"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "type": "array"
                                 },
                                 "target": {
@@ -6359,6 +6690,7 @@
                                     "required": ["target", "expected", "folder"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -6409,6 +6741,7 @@
                                     "required": ["container", "object"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -6462,6 +6795,7 @@
                                     "required": ["target", "expected", "bounds"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -6534,6 +6868,7 @@
                                     "required": ["target", "expected", "container", "bounds"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -6575,6 +6910,7 @@
                                     "required": ["target", "expected", "position"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -6628,6 +6964,7 @@
                                     "required": ["target", "expected", "bendpoints"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -6737,6 +7074,7 @@
                                     "required": ["target", "expected"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -6818,6 +7156,7 @@
                                     "required": ["target", "expected", "ends", "bendpoints"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "type": "array"
                                 },
                                 "relationships": {
@@ -6865,6 +7204,7 @@
                                     "required": ["target", "expected", "ends"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "type": "array"
                                 },
                                 "type": { "enum": ["setConnectionEnds"], "type": "string" }
@@ -7353,7 +7693,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes; a view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
+                              "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes when the caller may copy from the model that the snapshot names (the role of the snapshot route on it, by a grant); without that right, or when that model no longer holds the image, the image is left out and the paste answers as it does for a model that is not stored. A view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
                               "properties": {
                                 "offset": {
                                   "description": "How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core).",
@@ -7392,7 +7732,7 @@
                                       "type": "array"
                                     },
                                     "model": {
-                                      "description": "The ID of the model copied from.",
+                                      "description": "The ID of the model copied from. A paste into another model reads the images of the snapshot from it, for a caller who may copy from it.",
                                       "maxLength": 200,
                                       "minLength": 1,
                                       "type": "string"
@@ -7455,7 +7795,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                              "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The layouts run one at a time, each in its turn. A view is not generated when its layout does not finish within 5 s (503 LayoutTimeout), takes more than 512 MiB of memory (503 LayoutOutOfMemory), meets a graph in which so many objects follow one another along the relationships, some thousands, that it runs out of its stack (503 LayoutTooDeep), or has not begun 10 s after it was asked for, behind other layouts (503 LayoutBusy). The inverse deletes the view.",
                               "properties": {
                                 "allConnections": {
                                   "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
@@ -7747,6 +8087,7 @@
                                           "required": ["key", "value"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "target": {
@@ -7853,6 +8194,7 @@
                                         "required": ["path", "data"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     },
                                     "remove": {
@@ -7861,6 +8203,7 @@
                                         "minLength": 1,
                                         "type": "string"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     }
                                   },
@@ -8065,6 +8408,7 @@
                                           "required": ["target", "expected"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -8115,6 +8459,7 @@
                                           "required": ["container", "object"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -8129,7 +8474,7 @@
                                         "type": "object"
                                       },
                                       "targets": {
-                                        "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
+                                        "description": "What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.",
                                         "items": {
                                           "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                           "properties": {
@@ -8151,6 +8496,8 @@
                                           "required": ["kind", "id"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
+                                        "minItems": 1,
                                         "type": "array"
                                       },
                                       "type": { "enum": ["restore"], "type": "string" }
@@ -8328,6 +8675,7 @@
                                           "required": ["target"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -8804,6 +9152,7 @@
                                           "required": ["key", "value"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "target": {
@@ -8892,6 +9241,7 @@
                                           "required": ["target", "expected", "folder"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -8942,6 +9292,7 @@
                                           "required": ["container", "object"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -8995,6 +9346,7 @@
                                           "required": ["target", "expected", "bounds"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -9067,6 +9419,7 @@
                                           "required": ["target", "expected", "container", "bounds"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -9108,6 +9461,7 @@
                                           "required": ["target", "expected", "position"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -9161,6 +9515,7 @@
                                           "required": ["target", "expected", "bendpoints"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -9275,6 +9630,7 @@
                                           "required": ["target", "expected"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -9356,6 +9712,7 @@
                                           "required": ["target", "expected", "ends", "bendpoints"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "relationships": {
@@ -9403,6 +9760,7 @@
                                           "required": ["target", "expected", "ends"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "type": { "enum": ["setConnectionEnds"], "type": "string" }
@@ -9902,7 +10260,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes; a view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
+                                    "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes when the caller may copy from the model that the snapshot names (the role of the snapshot route on it, by a grant); without that right, or when that model no longer holds the image, the image is left out and the paste answers as it does for a model that is not stored. A view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
                                     "properties": {
                                       "offset": {
                                         "description": "How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core).",
@@ -9941,7 +10299,7 @@
                                             "type": "array"
                                           },
                                           "model": {
-                                            "description": "The ID of the model copied from.",
+                                            "description": "The ID of the model copied from. A paste into another model reads the images of the snapshot from it, for a caller who may copy from it.",
                                             "maxLength": 200,
                                             "minLength": 1,
                                             "type": "string"
@@ -10004,7 +10362,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                                    "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The layouts run one at a time, each in its turn. A view is not generated when its layout does not finish within 5 s (503 LayoutTimeout), takes more than 512 MiB of memory (503 LayoutOutOfMemory), meets a graph in which so many objects follow one another along the relationships, some thousands, that it runs out of its stack (503 LayoutTooDeep), or has not begun 10 s after it was asked for, behind other layouts (503 LayoutBusy). The inverse deletes the view.",
                                     "properties": {
                                       "allConnections": {
                                         "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
@@ -10296,6 +10654,7 @@
                                                 "required": ["key", "value"],
                                                 "type": "object"
                                               },
+                                              "maxItems": 100000,
                                               "type": "array"
                                             },
                                             "target": {
@@ -10402,6 +10761,7 @@
                                               "required": ["path", "data"],
                                               "type": "object"
                                             },
+                                            "maxItems": 100000,
                                             "type": "array"
                                           },
                                           "remove": {
@@ -10410,6 +10770,7 @@
                                               "minLength": 1,
                                               "type": "string"
                                             },
+                                            "maxItems": 100000,
                                             "type": "array"
                                           }
                                         },
@@ -11528,7 +11889,7 @@
     },
     "/api/models/{modelId}/operations": {
       "post": {
-        "description": "Applies one operation to the model in one transaction, or only validates it with `dryRun` (ADR-0014). The operation names the version of its target that the client read; when the stored object has another, the answer is 409 ConflictingChange and nothing changes. The answer carries the new versions and the inverse operation, which undoes it. The last change of the model records who, when, and which operation.",
+        "description": "Applies one operation to the model in one transaction, or only validates it with `dryRun` (ADR-0014). The operation names the version of its target that the client read; when the stored object has another, the answer is 409 ConflictingChange and nothing changes. The answer carries the new versions and the inverse operation, which undoes it. The last change of the model records who, when, and which operation. A paste copies the images of another model only for a caller who may copy from that model (the role of the snapshot route on it); see the paste operation.",
         "parameters": [
           {
             "description": "The ID of a stored model, as the import answered it.",
@@ -11727,6 +12088,7 @@
                                   "required": ["target", "expected"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -11777,6 +12139,7 @@
                                   "required": ["container", "object"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -11791,7 +12154,7 @@
                                 "type": "object"
                               },
                               "targets": {
-                                "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
+                                "description": "What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.",
                                 "items": {
                                   "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                   "properties": {
@@ -11813,6 +12176,8 @@
                                   "required": ["kind", "id"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
+                                "minItems": 1,
                                 "type": "array"
                               },
                               "type": { "enum": ["restore"], "type": "string" }
@@ -11990,6 +12355,7 @@
                                   "required": ["target"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -12466,6 +12832,7 @@
                                   "required": ["key", "value"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "type": "array"
                               },
                               "target": {
@@ -12554,6 +12921,7 @@
                                   "required": ["target", "expected", "folder"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -12604,6 +12972,7 @@
                                   "required": ["container", "object"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -12657,6 +13026,7 @@
                                   "required": ["target", "expected", "bounds"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -12729,6 +13099,7 @@
                                   "required": ["target", "expected", "container", "bounds"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -12770,6 +13141,7 @@
                                   "required": ["target", "expected", "position"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -12823,6 +13195,7 @@
                                   "required": ["target", "expected", "bendpoints"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -12932,6 +13305,7 @@
                                   "required": ["target", "expected"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
                               },
@@ -13013,6 +13387,7 @@
                                   "required": ["target", "expected", "ends", "bendpoints"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "type": "array"
                               },
                               "relationships": {
@@ -13060,6 +13435,7 @@
                                   "required": ["target", "expected", "ends"],
                                   "type": "object"
                                 },
+                                "maxItems": 100000,
                                 "type": "array"
                               },
                               "type": { "enum": ["setConnectionEnds"], "type": "string" }
@@ -13548,7 +13924,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes; a view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
+                            "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes when the caller may copy from the model that the snapshot names (the role of the snapshot route on it, by a grant); without that right, or when that model no longer holds the image, the image is left out and the paste answers as it does for a model that is not stored. A view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
                             "properties": {
                               "offset": {
                                 "description": "How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core).",
@@ -13587,7 +13963,7 @@
                                     "type": "array"
                                   },
                                   "model": {
-                                    "description": "The ID of the model copied from.",
+                                    "description": "The ID of the model copied from. A paste into another model reads the images of the snapshot from it, for a caller who may copy from it.",
                                     "maxLength": 200,
                                     "minLength": 1,
                                     "type": "string"
@@ -13650,7 +14026,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                            "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The layouts run one at a time, each in its turn. A view is not generated when its layout does not finish within 5 s (503 LayoutTimeout), takes more than 512 MiB of memory (503 LayoutOutOfMemory), meets a graph in which so many objects follow one another along the relationships, some thousands, that it runs out of its stack (503 LayoutTooDeep), or has not begun 10 s after it was asked for, behind other layouts (503 LayoutBusy). The inverse deletes the view.",
                             "properties": {
                               "allConnections": {
                                 "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
@@ -13936,6 +14312,7 @@
                                         "required": ["key", "value"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     },
                                     "target": {
@@ -14042,6 +14419,7 @@
                                       "required": ["path", "data"],
                                       "type": "object"
                                     },
+                                    "maxItems": 100000,
                                     "type": "array"
                                   },
                                   "remove": {
@@ -14050,6 +14428,7 @@
                                       "minLength": 1,
                                       "type": "string"
                                     },
+                                    "maxItems": 100000,
                                     "type": "array"
                                   }
                                 },
@@ -14254,6 +14633,7 @@
                                         "required": ["target", "expected"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -14304,6 +14684,7 @@
                                         "required": ["container", "object"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -14318,7 +14699,7 @@
                                       "type": "object"
                                     },
                                     "targets": {
-                                      "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
+                                      "description": "What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.",
                                       "items": {
                                         "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                         "properties": {
@@ -14340,6 +14721,8 @@
                                         "required": ["kind", "id"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
+                                      "minItems": 1,
                                       "type": "array"
                                     },
                                     "type": { "enum": ["restore"], "type": "string" }
@@ -14517,6 +14900,7 @@
                                         "required": ["target"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -14993,6 +15377,7 @@
                                         "required": ["key", "value"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     },
                                     "target": {
@@ -15081,6 +15466,7 @@
                                         "required": ["target", "expected", "folder"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15131,6 +15517,7 @@
                                         "required": ["container", "object"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15184,6 +15571,7 @@
                                         "required": ["target", "expected", "bounds"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15256,6 +15644,7 @@
                                         "required": ["target", "expected", "container", "bounds"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15297,6 +15686,7 @@
                                         "required": ["target", "expected", "position"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15350,6 +15740,7 @@
                                         "required": ["target", "expected", "bendpoints"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15464,6 +15855,7 @@
                                         "required": ["target", "expected"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
                                     },
@@ -15545,6 +15937,7 @@
                                         "required": ["target", "expected", "ends", "bendpoints"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     },
                                     "relationships": {
@@ -15592,6 +15985,7 @@
                                         "required": ["target", "expected", "ends"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     },
                                     "type": { "enum": ["setConnectionEnds"], "type": "string" }
@@ -16080,7 +16474,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes; a view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
+                                  "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes when the caller may copy from the model that the snapshot names (the role of the snapshot route on it, by a grant); without that right, or when that model no longer holds the image, the image is left out and the paste answers as it does for a model that is not stored. A view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
                                   "properties": {
                                     "offset": {
                                       "description": "How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core).",
@@ -16119,7 +16513,7 @@
                                           "type": "array"
                                         },
                                         "model": {
-                                          "description": "The ID of the model copied from.",
+                                          "description": "The ID of the model copied from. A paste into another model reads the images of the snapshot from it, for a caller who may copy from it.",
                                           "maxLength": 200,
                                           "minLength": 1,
                                           "type": "string"
@@ -16182,7 +16576,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                                  "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The layouts run one at a time, each in its turn. A view is not generated when its layout does not finish within 5 s (503 LayoutTimeout), takes more than 512 MiB of memory (503 LayoutOutOfMemory), meets a graph in which so many objects follow one another along the relationships, some thousands, that it runs out of its stack (503 LayoutTooDeep), or has not begun 10 s after it was asked for, behind other layouts (503 LayoutBusy). The inverse deletes the view.",
                                   "properties": {
                                     "allConnections": {
                                       "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
@@ -16474,6 +16868,7 @@
                                               "required": ["key", "value"],
                                               "type": "object"
                                             },
+                                            "maxItems": 100000,
                                             "type": "array"
                                           },
                                           "target": {
@@ -16580,6 +16975,7 @@
                                             "required": ["path", "data"],
                                             "type": "object"
                                           },
+                                          "maxItems": 100000,
                                           "type": "array"
                                         },
                                         "remove": {
@@ -16588,6 +16984,7 @@
                                             "minLength": 1,
                                             "type": "string"
                                           },
+                                          "maxItems": 100000,
                                           "type": "array"
                                         }
                                       },
@@ -16921,6 +17318,7 @@
                                     "required": ["target", "expected"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -16971,6 +17369,7 @@
                                     "required": ["container", "object"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -16985,7 +17384,7 @@
                                   "type": "object"
                                 },
                                 "targets": {
-                                  "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
+                                  "description": "What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.",
                                   "items": {
                                     "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                     "properties": {
@@ -17007,6 +17406,8 @@
                                     "required": ["kind", "id"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
+                                  "minItems": 1,
                                   "type": "array"
                                 },
                                 "type": { "enum": ["restore"], "type": "string" }
@@ -17184,6 +17585,7 @@
                                     "required": ["target"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -17660,6 +18062,7 @@
                                     "required": ["key", "value"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "type": "array"
                                 },
                                 "target": {
@@ -17748,6 +18151,7 @@
                                     "required": ["target", "expected", "folder"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -17798,6 +18202,7 @@
                                     "required": ["container", "object"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -17851,6 +18256,7 @@
                                     "required": ["target", "expected", "bounds"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -17923,6 +18329,7 @@
                                     "required": ["target", "expected", "container", "bounds"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -17964,6 +18371,7 @@
                                     "required": ["target", "expected", "position"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -18017,6 +18425,7 @@
                                     "required": ["target", "expected", "bendpoints"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -18126,6 +18535,7 @@
                                     "required": ["target", "expected"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
                                 },
@@ -18207,6 +18617,7 @@
                                     "required": ["target", "expected", "ends", "bendpoints"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "type": "array"
                                 },
                                 "relationships": {
@@ -18254,6 +18665,7 @@
                                     "required": ["target", "expected", "ends"],
                                     "type": "object"
                                   },
+                                  "maxItems": 100000,
                                   "type": "array"
                                 },
                                 "type": { "enum": ["setConnectionEnds"], "type": "string" }
@@ -18742,7 +19154,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes; a view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
+                              "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes when the caller may copy from the model that the snapshot names (the role of the snapshot route on it, by a grant); without that right, or when that model no longer holds the image, the image is left out and the paste answers as it does for a model that is not stored. A view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
                               "properties": {
                                 "offset": {
                                   "description": "How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core).",
@@ -18781,7 +19193,7 @@
                                       "type": "array"
                                     },
                                     "model": {
-                                      "description": "The ID of the model copied from.",
+                                      "description": "The ID of the model copied from. A paste into another model reads the images of the snapshot from it, for a caller who may copy from it.",
                                       "maxLength": 200,
                                       "minLength": 1,
                                       "type": "string"
@@ -18844,7 +19256,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                              "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The layouts run one at a time, each in its turn. A view is not generated when its layout does not finish within 5 s (503 LayoutTimeout), takes more than 512 MiB of memory (503 LayoutOutOfMemory), meets a graph in which so many objects follow one another along the relationships, some thousands, that it runs out of its stack (503 LayoutTooDeep), or has not begun 10 s after it was asked for, behind other layouts (503 LayoutBusy). The inverse deletes the view.",
                               "properties": {
                                 "allConnections": {
                                   "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
@@ -19136,6 +19548,7 @@
                                           "required": ["key", "value"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "target": {
@@ -19242,6 +19655,7 @@
                                         "required": ["path", "data"],
                                         "type": "object"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     },
                                     "remove": {
@@ -19250,6 +19664,7 @@
                                         "minLength": 1,
                                         "type": "string"
                                       },
+                                      "maxItems": 100000,
                                       "type": "array"
                                     }
                                   },
@@ -19454,6 +19869,7 @@
                                           "required": ["target", "expected"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -19504,6 +19920,7 @@
                                           "required": ["container", "object"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -19518,7 +19935,7 @@
                                         "type": "object"
                                       },
                                       "targets": {
-                                        "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
+                                        "description": "What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.",
                                         "items": {
                                           "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                           "properties": {
@@ -19540,6 +19957,8 @@
                                           "required": ["kind", "id"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
+                                        "minItems": 1,
                                         "type": "array"
                                       },
                                       "type": { "enum": ["restore"], "type": "string" }
@@ -19717,6 +20136,7 @@
                                           "required": ["target"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20193,6 +20613,7 @@
                                           "required": ["key", "value"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "target": {
@@ -20281,6 +20702,7 @@
                                           "required": ["target", "expected", "folder"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20331,6 +20753,7 @@
                                           "required": ["container", "object"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20384,6 +20807,7 @@
                                           "required": ["target", "expected", "bounds"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20456,6 +20880,7 @@
                                           "required": ["target", "expected", "container", "bounds"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20497,6 +20922,7 @@
                                           "required": ["target", "expected", "position"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20550,6 +20976,7 @@
                                           "required": ["target", "expected", "bendpoints"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20664,6 +21091,7 @@
                                           "required": ["target", "expected"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
                                       },
@@ -20745,6 +21173,7 @@
                                           "required": ["target", "expected", "ends", "bendpoints"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "relationships": {
@@ -20792,6 +21221,7 @@
                                           "required": ["target", "expected", "ends"],
                                           "type": "object"
                                         },
+                                        "maxItems": 100000,
                                         "type": "array"
                                       },
                                       "type": { "enum": ["setConnectionEnds"], "type": "string" }
@@ -21291,7 +21721,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes; a view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
+                                    "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes when the caller may copy from the model that the snapshot names (the role of the snapshot route on it, by a grant); without that right, or when that model no longer holds the image, the image is left out and the paste answers as it does for a model that is not stored. A view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
                                     "properties": {
                                       "offset": {
                                         "description": "How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core).",
@@ -21330,7 +21760,7 @@
                                             "type": "array"
                                           },
                                           "model": {
-                                            "description": "The ID of the model copied from.",
+                                            "description": "The ID of the model copied from. A paste into another model reads the images of the snapshot from it, for a caller who may copy from it.",
                                             "maxLength": 200,
                                             "minLength": 1,
                                             "type": "string"
@@ -21393,7 +21823,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                                    "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The layouts run one at a time, each in its turn. A view is not generated when its layout does not finish within 5 s (503 LayoutTimeout), takes more than 512 MiB of memory (503 LayoutOutOfMemory), meets a graph in which so many objects follow one another along the relationships, some thousands, that it runs out of its stack (503 LayoutTooDeep), or has not begun 10 s after it was asked for, behind other layouts (503 LayoutBusy). The inverse deletes the view.",
                                     "properties": {
                                       "allConnections": {
                                         "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
@@ -21685,6 +22115,7 @@
                                                 "required": ["key", "value"],
                                                 "type": "object"
                                               },
+                                              "maxItems": 100000,
                                               "type": "array"
                                             },
                                             "target": {
@@ -21791,6 +22222,7 @@
                                               "required": ["path", "data"],
                                               "type": "object"
                                             },
+                                            "maxItems": 100000,
                                             "type": "array"
                                           },
                                           "remove": {
@@ -21799,6 +22231,7 @@
                                               "minLength": 1,
                                               "type": "string"
                                             },
+                                            "maxItems": 100000,
                                             "type": "array"
                                           }
                                         },
@@ -22861,6 +23294,16 @@
             },
             "description": "The specializations of a model with their usage and versions, for Archi's Specializations Manager (ProfilesManagerDialog)."
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -22994,6 +23437,16 @@
             },
             "description": "The keys of the model's user properties with their usage, as Archi's Properties Manager lists them (UserPropertiesManagerDialog); the model's metadata entries are none."
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -23111,6 +23564,16 @@
               }
             },
             "description": "Default Response"
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "404": {
             "content": {
@@ -23236,6 +23699,16 @@
               }
             },
             "description": "Default Response"
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "404": {
             "content": {
@@ -23410,11 +23883,18 @@
             }
           },
           {
-            "description": "At most this many matches, the first in the order of the answer (default 1000).",
+            "description": "At most this many matches, the first in the order of the answer after the offset (default 1000).",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": { "maximum": 5000, "minimum": 1, "type": "integer" }
+          },
+          {
+            "description": "Skip this many matches first, in the order of the answer (default 0): the next page of a search asks for the matches after those it answered, the total counting all of them. A page is of the model as it is when it is read.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": { "maximum": 1000000, "minimum": 0, "type": "integer" }
           },
           {
             "description": "The ID of a stored model, as the import answered it.",
@@ -23505,7 +23985,7 @@
                       "type": "array"
                     },
                     "matches": {
-                      "description": "The nodes that match, at most the limit, in the order of the filtered model tree: each folder's contents in Archi's order, depth first.",
+                      "description": "The nodes that match, at most the limit after the offset, in the order of the filtered model tree: each folder's contents in Archi's order, depth first.",
                       "items": {
                         "properties": {
                           "folderType": {
@@ -23579,7 +24059,7 @@
                       "type": "array"
                     },
                     "total": {
-                      "description": "How many nodes match in all; more than the matches when the limit cut them off.",
+                      "description": "How many nodes match in all; more than the offset and the matches together when the limit cut them off.",
                       "minimum": 0,
                       "type": "integer"
                     }
@@ -23590,6 +24070,16 @@
               }
             },
             "description": "Default Response"
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "400": {
             "content": {
@@ -23801,6 +24291,16 @@
             },
             "description": "Default Response"
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -23936,6 +24436,16 @@
               }
             },
             "description": "Where an object is in the model tree."
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "404": {
             "content": {
@@ -24217,6 +24727,16 @@
             },
             "description": "Default Response"
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -24362,6 +24882,16 @@
               }
             },
             "description": "The label of a component or of the first item of a folder with a label expression, for the Label tab."
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "400": {
             "content": {
@@ -24954,6 +25484,16 @@
             },
             "description": "Default Response"
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -25164,6 +25704,16 @@
             },
             "description": "The whole content of a view, ready to render."
           },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -25253,7 +25803,7 @@
     },
     "/api/models/{modelId}/views/{viewId}/image": {
       "get": {
-        "description": "The view drawn as Archi's \"Export View As Image…\" draws it, as a standalone SVG document: the whole view with a margin, without a background, with the images it shows as data URLs at their natural size, and the model's ARM settings and appearance defaults applied. The app-api has no canvas: its text is measured approximately, so a label may break into lines differently from the browser. For a download, as a file named after the view. The only format is SVG.",
+        "description": "The view drawn as Archi's \"Export View As Image…\" draws it, as a standalone SVG document: the whole view with a margin, without a background, with the images it shows as data URLs at their natural size, and the model's ARM settings and appearance defaults applied. The app-api has no canvas: its text is measured approximately, so a label may break into lines differently from the browser. For a download, as a file named after the view. The only format is SVG. A view of more than 10,000 objects and connections, or one that shows more than 1,000 images or more than 16 MiB of them, is not drawn: 422 ViewTooLarge.",
         "parameters": [
           {
             "description": "The format of the image: SVG, the only one the app-api draws. A PNG needs a rasterizer with fonts, which the app-api does not have; the web app draws its PNG export in the browser.",
@@ -25317,6 +25867,33 @@
             "description": "Default Response"
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -25468,6 +26045,16 @@
               }
             },
             "description": "The label of a component or of the first item of a folder with a label expression, for the Label tab."
+          },
+          "304": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
+                }
+              }
+            },
+            "description": "No body: the answer would be the one of the ETag that the request named in If-None-Match."
           },
           "400": {
             "content": {
@@ -25659,7 +26246,7 @@
                       "type": "array"
                     },
                     "model": {
-                      "description": "The ID of the model copied from.",
+                      "description": "The ID of the model copied from. A paste into another model reads the images of the snapshot from it, for a caller who may copy from it.",
                       "maxLength": 200,
                       "minLength": 1,
                       "type": "string"
@@ -25911,7 +26498,7 @@
                           "type": "boolean"
                         },
                         "mustChangePassword": {
-                          "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
+                          "description": "Every route that needs a session answers 403 PasswordChangeRequired until then, but the read and the end of the session and the change of the password; a route that needs no session answers as it does without one.",
                           "type": "boolean"
                         },
                         "signedInWith": {
@@ -25978,7 +26565,7 @@
         "x-access": { "signedIn": true }
       },
       "post": {
-        "description": "Verifies the password and answers the session: a Secure, HttpOnly, SameSite=Strict cookie for the web, or the token in the body for a bearer client. Every refusal answers 401 InvalidCredentials and takes as long; five failures in fifteen minutes refuse the address for a minute (429). With the right password and an address that is not verified yet, a code is mailed to it and the answer is 403 EmailNotVerified: the code then signs in (POST /api/session/code/verify) and verifies the address (ADR-0017); without mail, 503 MailUnavailable. With the local login off (WEBARCHI_LOCAL_LOGIN=false, iteration 20b) every address but the first admin's is refused with 403 LocalLoginOff before any lookup, and the first admin's only while an enabled admin holds it.",
+        "description": "Verifies the password and answers the session: a Secure, HttpOnly, SameSite=Strict cookie for the web, or the token in the body for a bearer client. Every refusal answers 401 InvalidCredentials and takes as long; five failures in fifteen minutes refuse the address for a minute (429). With the right password and an address that is not verified yet, a code is mailed to it and the answer is 403 EmailNotVerified: the code then signs in (POST /api/session/code/verify) and verifies the address (ADR-0017). These mails take the per-address limits of POST /api/session/code in a count of their own, so that code requests do not refuse them: beyond three in fifteen minutes or ten a day no code is mailed, and the answer is 403 EmailNotVerified all the same, for the code step: the last code mailed signs in while it is valid, else another one is asked for (POST /api/session/code). Without mail, 503 MailUnavailable. With the local login off (WEBARCHI_LOCAL_LOGIN=false, iteration 20b) every address but the first admin's is refused with 403 LocalLoginOff before any lookup, and the first admin's only while an enabled admin holds it.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -26055,7 +26642,7 @@
                           "type": "boolean"
                         },
                         "mustChangePassword": {
-                          "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
+                          "description": "Every route that needs a session answers 403 PasswordChangeRequired until then, but the read and the end of the session and the change of the password; a route that needs no session answers as it does without one.",
                           "type": "boolean"
                         },
                         "signedInWith": {
@@ -26414,7 +27001,7 @@
                           "type": "boolean"
                         },
                         "mustChangePassword": {
-                          "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
+                          "description": "Every route that needs a session answers 403 PasswordChangeRequired until then, but the read and the end of the session and the change of the password; a route that needs no session answers as it does without one.",
                           "type": "boolean"
                         },
                         "signedInWith": {
@@ -26969,7 +27556,7 @@
     },
     "/api/session/password": {
       "post": {
-        "description": "Needs the current password when the user has one, unless the session began with a one-time code, which proves the address as a reset link by mail would: a user who forgot the password, or never got a given one, signs in by code and sets a new one; a user who signs in by code only sets a first one (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token. Refused with 403 LocalLoginOff for a user whom the password does not take: the local login off and the user not the first admin's break-glass (iteration 20b).",
+        "description": "Needs the current password when the user has one, unless the session began with a one-time code, which proves the address as a reset link by mail would: a user who forgot the password, or never got a given one, signs in by code and sets a new one; a user who signs in by code only sets a first one (ADR-0017). Raises the credential version, so every other session of the user ends; this one gets a new token. A wrong current password answers 401 InvalidCredentials and counts as a failed sign-in of the user's address: while the address is refused, the change answers 429 with Retry-After before the password is verified; five wrong current passwords of the user in fifteen minutes end every session of the user, this one included (401 Unauthenticated), and the user's changes under way count towards the five (429 while they would exceed them, and for the ones of the sessions that ended so). Refused with 403 LocalLoginOff for a user whom the password does not take: the local login off and the user not the first admin's break-glass (iteration 20b).",
         "requestBody": {
           "content": {
             "application/json": {
@@ -27041,7 +27628,7 @@
                           "type": "boolean"
                         },
                         "mustChangePassword": {
-                          "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
+                          "description": "Every route that needs a session answers 403 PasswordChangeRequired until then, but the read and the end of the session and the change of the password; a route that needs no session answers as it does without one.",
                           "type": "boolean"
                         },
                         "signedInWith": {
@@ -27130,6 +27717,33 @@
             "description": "Default Response"
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "required": {
+                      "description": "With 403 Forbidden: the level or the role the route needs (ADR-0016).",
+                      "properties": { "level": { "type": "string" }, "role": { "type": "string" } },
+                      "type": "object"
+                    },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -31596,7 +32210,12 @@
               "schema": {
                 "description": "A new user with an address and a password given, generated, or none: a user without a password signs in by a one-time code (ADR-0017), or through the provider with an identity linked in the same change (iteration 20b, from a sign-in attempt, whose verified ID token vouches for the address when it is the one the token named).",
                 "properties": {
-                  "displayName": { "maxLength": 256, "minLength": 1, "type": "string" },
+                  "displayName": {
+                    "description": "The name the user is shown and addressed by, mandatory as the address is. Stored on one line: every run of white space and control characters becomes one space, and the controls of the direction of text are left out. An empty one is refused by the schema, and one without a visible character with 400 ValidationFailed.",
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "email": {
                     "description": "The address the user signs in with, in any case; stored and compared in lower case.",
                     "maxLength": 320,
@@ -32275,7 +32894,7 @@
         "x-access": { "level": "admin" }
       },
       "patch": {
-        "description": "For admins: the display name, the address (unverified again when it changes, and free among the users that are not deleted: 409 EmailTaken; without mail, 503 MailUnavailable), the level, or the state. Disabling ends every session of the user. An admin never changes their own level or disables their own account (400 OwnAccount); the last enabled admin is never demoted or disabled (400 LastAdmin).",
+        "description": "For admins: the display name, the address (unverified again when it changes, and free among the users that are not deleted: 409 EmailTaken; without mail, 503 MailUnavailable), the level, or the state. A display name without a visible character is refused (400 ValidationFailed). Disabling ends every session of the user. An admin never changes their own level or disables their own account (400 OwnAccount); the last enabled admin is never demoted or disabled (400 LastAdmin).",
         "parameters": [
           {
             "in": "path",
@@ -32292,7 +32911,12 @@
             "application/json": {
               "schema": {
                 "properties": {
-                  "displayName": { "maxLength": 256, "minLength": 1, "type": "string" },
+                  "displayName": {
+                    "description": "The name the user is shown and addressed by, mandatory as the address is. Stored on one line: every run of white space and control characters becomes one space, and the controls of the direction of text are left out. An empty one is refused by the schema, and one without a visible character with 400 ValidationFailed.",
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "email": {
                     "description": "The address the user signs in with, in any case; stored and compared in lower case.",
                     "maxLength": 320,
@@ -32979,7 +33603,7 @@
     },
     "/api/users/{userId}/identities/{index}": {
       "delete": {
-        "description": "For admins: the user no longer signs in through the provider with it. The index is a non-negative integer (400 otherwise); 409 when every attempt met a competing write.",
+        "description": "For admins: the user no longer signs in through the provider with it, and every session of the user ends, as the user's credential version is raised in the same change: the sessions that began through the identity end with it. The index is a non-negative integer (400 otherwise); 409 when every attempt met a competing write.",
         "parameters": [
           {
             "in": "path",

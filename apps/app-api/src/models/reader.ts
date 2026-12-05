@@ -54,9 +54,12 @@ import {
 import {
   ModelRdfError,
   archiIdOf,
+  archiIdOwnerOf,
   fromHex,
   imageIri,
+  isIriOfKind,
   isModelId,
+  metadataIri,
   modelIri,
   resourceIri,
   storedObject,
@@ -74,6 +77,7 @@ import {
   type SubjectGraph,
   type SubjectPattern,
 } from '../healthydata/client.ts';
+import { Permits } from '../healthydata/permits.ts';
 import { summaryOf } from './catalog.ts';
 import { CLASS_BY_IRI, IMAGE_USER_CLASSES, OWNED_CLASSES } from './mapping.ts';
 import { markdownText } from './markdown-text.ts';
@@ -124,6 +128,8 @@ export type ModelReadErrorCode =
   | 'ObjectNotFound'
   /** A search without any criterion, or with an unknown concept type. */
   | 'InvalidSearch'
+  /** The image of a view: the view is beyond the bound of what is drawn (ADR-0011, #294). */
+  | 'ViewTooLarge'
   /** Stored triples that the mapping cannot read. */
   | 'StoredModelInvalid'
   /** HealthyData could not be read. */
@@ -178,12 +184,40 @@ export interface SearchCriteria {
   readonly allFolders?: boolean;
   /** At most this many matches (default `DEFAULT_SEARCH_LIMIT`). */
   readonly limit?: number;
+  /** The matches skipped before those answered, in the order of the answer (default 0). */
+  readonly offset?: number;
+}
+
+/** What a conditional read asks of its route (performance plan F9, #77). */
+export interface ConditionalQuestion {
+  /** Whether the caller holds the answer of the state with this fingerprint already. */
+  unchanged(fingerprint: string): boolean;
+  /** The state the answer is of, or `undefined` when the read settled on none. */
+  settled(fingerprint: string | undefined): void;
 }
 
 export interface ModelReader {
   /** The model with its purpose, properties, metadata, and specializations. */
   /** The model's details; the route adds the caller's `access` (ADR-0016). */
   model(modelId: string): Promise<Omit<ModelDetails, 'access'>>;
+  /**
+   * Runs `read` as a conditional read (performance plan F9, #77). Its first read of the model
+   * gives `question.unchanged` the fingerprint of the model's own triples that it begins from;
+   * when the caller holds the answer of that state already, the read ends with `ReadUnchanged`
+   * before any other call. Otherwise `question.settled` is told the state the answer is of, once
+   * the read has settled on one, or `undefined` when it did not. A read that is refused before it
+   * reads the model, such as a search without criteria, asks nothing.
+   */
+  conditional<T>(
+    modelId: string,
+    question: ConditionalQuestion,
+    read: () => Promise<T>,
+  ): Promise<T>;
+  /**
+   * The model's last change alone, from the model's own triples in one call: what a client
+   * compares with the details it read, to know whether it missed a change (ADR-0019).
+   */
+  lastChange(modelId: string): Promise<LastChange | undefined>;
   /** The top-level folders. */
   tree(modelId: string): Promise<TreeResponse>;
   /** One folder and its contents, in the order of Archi's model tree. */
@@ -257,41 +291,23 @@ const MAX_CONTENT_PROBES = 100;
  * search one page at a time, so one search over thousands of objects is a long chain of calls.
  */
 const CHUNK = 200;
-/** At most this many HealthyData calls of one read run at the same time. */
-const PARALLEL = 12;
-
-/** Permits for the HealthyData calls of one read: a call waits while all are taken. */
-class Permits {
-  #free: number;
-  readonly #waiting: (() => void)[] = [];
-
-  constructor(count: number) {
-    this.#free = count;
-  }
-
-  async run<T>(task: () => Promise<T>): Promise<T> {
-    if (this.#free > 0) {
-      this.#free--;
-    } else {
-      await new Promise<void>((resolve) => {
-        this.#waiting.push(resolve);
-      });
-    }
-    try {
-      return await task();
-    } finally {
-      const next = this.#waiting.shift();
-      if (next === undefined) {
-        this.#free++;
-      } else {
-        next();
-      }
-    }
-  }
-}
-
 /** The permits of the read that is running; every read gets its own (`guarded`). */
 const readPermits = new AsyncLocalStorage<Permits>();
+
+/** The question of a conditional read that runs (performance plan F9): asked once, of its model. */
+const conditionalRead = new AsyncLocalStorage<{
+  readonly model: string;
+  readonly question: ConditionalQuestion;
+  asked: boolean;
+}>();
+
+/** A conditional read whose caller holds its answer already: it ended before its other calls. */
+export class ReadUnchanged extends Error {
+  constructor() {
+    super('The caller holds the answer of the read already');
+    this.name = 'ReadUnchanged';
+  }
+}
 
 /** Runs one HealthyData call within the permits of the running read. */
 function limited<T>(task: () => Promise<T>): Promise<T> {
@@ -487,7 +503,7 @@ function missingEnd(id: string): ModelReadError {
  */
 async function guarded<T>(run: () => Promise<T>): Promise<T> {
   try {
-    return await readPermits.run(new Permits(PARALLEL), run);
+    return await readPermits.run(new Permits(), run);
   } catch (error: unknown) {
     if (error instanceof HealthyDataError) {
       throw new ModelReadError('StorageUnavailable', error.message);
@@ -535,20 +551,33 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     limited(() => client.subjectGraphsMatching(patterns));
   const subjectTriples = (subject: string) => limited(() => client.triplesOfSubject(subject));
 
+  /** The IDs of a model's own triples, which every write of the model changes (ADR-0011). */
+  async function fingerprintOf(model: string): Promise<string> {
+    return (await subjectTriples(model))
+      .map((triple) => triple.id)
+      .sort()
+      .join(' ');
+  }
+
   /**
    * Runs a read of several calls between two reads of the model's own triples, and once more when
    * they differ (ADR-0011, ADR-0014). Every edit replaces the model's last change, the semantic
    * installation replaces a demo model, and a delete removes a model: equal triples, by their
-   * IDs, before and after mean that no write came in between, so the read saw one state.
+   * IDs, before and after mean that no write came in between, so the read saw one state. A
+   * conditional read asks its question here, of its first read of the model (F9, #77).
    */
   async function consistent<T>(modelId: string, run: () => Promise<T>): Promise<T> {
     const model = modelIriOf(modelId);
-    const fingerprint = async () =>
-      (await subjectTriples(model))
-        .map((triple) => triple.id)
-        .sort()
-        .join(' ');
+    const fingerprint = () => fingerprintOf(model);
     let before = await fingerprint();
+    const store = conditionalRead.getStore();
+    const conditional = store?.model === model && !store.asked ? store : undefined;
+    if (conditional !== undefined) {
+      conditional.asked = true;
+      if (conditional.question.unchanged(before)) {
+        throw new ReadUnchanged();
+      }
+    }
     for (let attempt = 1; ; attempt++) {
       // A write may make an intermediate reconstruction fail (for example, it removes a
       // relationship endpoint between two calls). Check the fingerprint even on that failure.
@@ -561,6 +590,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         if (!result.ok) {
           throw result.error;
         }
+        // The state the answer is of, for its ETag: none when the reads did not settle on one.
+        conditional?.question.settled(after === before ? after : undefined);
         return result.value;
       }
       before = after;
@@ -929,9 +960,6 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     );
   }
 
-  /** Whether an IRI is that of a folder of the model. */
-  const isFolderIri = (model: string, iri: string) => iri.startsWith(`${model}/folder/`);
-
   /**
    * The label expression of each folder that has one, from its features: the first feature named
    * `labelExpression` (`getFormatExpression`), also when it is empty.
@@ -995,7 +1023,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         parents.set(graph.subject, parent);
         if (
           parent !== undefined &&
-          isFolderIri(model, parent) &&
+          isIriOfKind(model, parent, 'folder') &&
           !seen.has(parent) &&
           !expressions.has(graph.subject)
         ) {
@@ -1341,50 +1369,78 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
     }
     // Down through the contained resources, one search per level. Resources without an Archi
-    // ID (bendpoints, properties, features) contain nothing, so they end the descent.
+    // ID (bendpoints, properties, features) contain nothing, so they end the descent. What a
+    // level references (concepts and views) is read beside the next level's search (performance
+    // plan F5, #248), each once.
     const graphs = [...first];
+    const referenced = new Set<string>();
+    const referenceReads: Promise<SubjectGraph[]>[] = [];
+    const readReferences = (level: readonly SubjectGraph[]) => {
+      const found: string[] = [];
+      for (const graph of level) {
+        const targets = [
+          valueOf(graph, PREDICATES.element),
+          valueOf(graph, PREDICATES.relationship),
+          valueOf(graph, predicateOf('DiagramModelReference.referencedModel')),
+        ];
+        for (const target of targets) {
+          const id = target === undefined ? undefined : archiIdOf(model, target);
+          if (id !== undefined && !referenced.has(id)) {
+            referenced.add(id);
+            found.push(id);
+          }
+        }
+      }
+      if (found.length > 0) {
+        const reading = resourcesById(model, found);
+        // Handled here as well, so that a failure of the descent leaves no read unhandled.
+        reading.catch(() => undefined);
+        referenceReads.push(reading);
+      }
+    };
     let level = first;
     for (;;) {
       const containers = level
         .map((graph) => graph.subject)
         .filter((subject) => archiIdOf(model, subject) !== undefined);
-      if (containers.length === 0) {
+      // The next level's search first, so that the references do not hold the read's permits
+      // before it.
+      const next = containers.length === 0 ? undefined : contentsOf(containers);
+      readReferences(level);
+      if (next === undefined) {
         break;
       }
-      level = await contentsOf(containers);
+      level = await next;
       graphs.push(...level);
     }
     const object = triplesToObjects(toRdf([...own, ...triplesOf(graphs)]), model, [view]).get(view);
     if (object === undefined) {
       throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
     }
-    const referenced = new Set<string>();
-    for (const graph of graphs) {
-      for (const predicate of [PREDICATES.element, PREDICATES.relationship]) {
-        const target = valueOf(graph, predicate);
-        const id = target === undefined ? undefined : archiIdOf(model, target);
-        if (id !== undefined) {
-          referenced.add(id);
-        }
-      }
-      const viewTarget = valueOf(graph, predicateOf('DiagramModelReference.referencedModel'));
-      const id = viewTarget === undefined ? undefined : archiIdOf(model, viewTarget);
-      if (id !== undefined) {
-        referenced.add(id);
-      }
-    }
-    const referenceGraphs = await resourcesById(model, referenced);
+    const referenceGraphs = (await Promise.all(referenceReads)).flat();
     return { view, own, first, graphs, object, referenceGraphs, profiles };
   }
 
   return {
+    conditional: (modelId, question, read) =>
+      conditionalRead.run({ model: modelIriOf(modelId), question, asked: false }, read),
+
+    lastChange: (modelId) =>
+      guarded(async () => {
+        const own = await subjectTriples(modelIriOf(modelId));
+        if (!isModel(own)) {
+          throw new ModelReadError('ModelNotFound', `No model ${modelId} is stored`);
+        }
+        return lastChangeOf(own).lastChange;
+      }),
+
     model: (modelId) =>
       guarded(() =>
         consistent(modelId, async () => {
           const model = modelIriOf(modelId);
           const [own, contents] = await Promise.all([
             subjectTriples(model),
-            contentsOf([model, `${model}/metadata`]),
+            contentsOf([model, metadataIri(model)]),
           ]);
           if (!isModel(own)) {
             throw new ModelReadError('ModelNotFound', `No model ${modelId} is stored`);
@@ -1520,7 +1576,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             usedInViews(concepts),
             resourcesById(model, lookups),
             contentFlags(subfolders),
-            ownExpression === undefined && parent !== undefined && isFolderIri(model, parent)
+            ownExpression === undefined &&
+            parent !== undefined &&
+            isIriOfKind(model, parent, 'folder')
               ? ancestorExpressions(model, [parent])
               : Promise.resolve(undefined),
           ]);
@@ -1746,7 +1804,6 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             return { items: [] };
           }
           // Up through the containers of the components, one search per level, to their views.
-          const viewPrefix = `${model}/view/`;
           const views = new Set<string>();
           const visited = new Set<string>();
           while (pending.length > 0) {
@@ -1757,7 +1814,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
               if (container === undefined) {
                 continue;
               }
-              if (container.startsWith(viewPrefix)) {
+              if (isIriOfKind(model, container, 'view')) {
                 views.add(container);
               } else if (!visited.has(container)) {
                 containers.add(container);
@@ -1780,7 +1837,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           const folderOfView = new Map(
             viewGraphs.flatMap((graph) => {
               const folder = valueOf(graph, RDF_TERMS.container);
-              return folder !== undefined && isFolderIri(model, folder)
+              return folder !== undefined && isIriOfKind(model, folder, 'folder')
                 ? [[graph.subject, folder] as const]
                 : [];
             }),
@@ -2187,9 +2244,11 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           const order = treeOrder(nodes, folderOf);
 
           const ordered = order.filter((iri) => matchedIris.has(iri));
-          // At most the limit, the first in this order. The folders of the tree that shows them:
-          // those above the matches answered and those among them, or every folder.
-          const answered = ordered.slice(0, criteria.limit ?? DEFAULT_SEARCH_LIMIT);
+          // At most the limit, the first in this order after the offset. The folders of the tree
+          // that shows them: those above the matches answered and those among them, or every
+          // folder.
+          const offset = criteria.offset ?? 0;
+          const answered = ordered.slice(offset, offset + (criteria.limit ?? DEFAULT_SEARCH_LIMIT));
           const shown = new Set([...answered, ...answered.flatMap((iri) => pathOf(iri))]);
           const withPath = (iri: string) => ({
             ...nodeOf(iri).node,
@@ -2430,7 +2489,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           }
           // Every user property under its exact key (an empty key is not stored), the model's
           // metadata entries aside (core's propertyKeyUsage).
-          const metadata = `${model}/metadata`;
+          const metadata = metadataIri(model);
           const counts = new Map<string, number>();
           for (const graph of graphs) {
             if (valueOf(graph, RDF_TERMS.container) !== metadata) {
@@ -2623,9 +2682,9 @@ function componentVersions(model: string, graphs: readonly SubjectGraph[]): Reco
       }
       continue;
     }
-    let owner = graph.subject;
-    while (owner.includes('/') && archiIdOf(model, owner) === undefined) {
-      owner = owner.slice(0, owner.lastIndexOf('/'));
+    const owner = archiIdOwnerOf(model, graph.subject);
+    if (owner === undefined) {
+      continue;
     }
     const triples = owned.get(owner) ?? [];
     triples.push(...graph.triples);

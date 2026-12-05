@@ -21,9 +21,13 @@ function healthAnswers(/** @type {unknown[]} */ ...answers) {
   };
 }
 
-const status = (/** @type {string} */ value, /** @type {string=} */ detail) => ({
+/**
+ * @param {string} value
+ * @param {string} [code]
+ */
+const status = (value, code) => ({
   status: 'degraded',
-  dependencies: { metamodel: { status: value, ...(detail ? { detail } : {}) } },
+  dependencies: { metamodel: { status: value, ...(code ? { code } : {}) } },
 });
 
 describe('waitForMetamodel', () => {

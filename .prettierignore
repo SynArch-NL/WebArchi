@@ -4,5 +4,7 @@ dist/
 coverage/
 test-results/
 pnpm-lock.yaml
+# ESLint writes its list of suppressed violations itself (`eslint --prune-suppressions`).
+eslint-suppressions.json
 # Documentation is formatted by hand (tables stay readable in the source).
 *.md

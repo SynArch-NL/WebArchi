@@ -1,0 +1,547 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1001" height="510" viewBox="-2 14 1001 510">
+  <g transform="translate(850 74)">
+    <rect x="0.5" y="0.5" width="119" height="59" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(102.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 2.5 0 A 2.5 4 0 0 0 2.5 8 L 12 8 M 2 0 L 12 0"/>
+      <ellipse cx="12.5" cy="4" rx="2.5" ry="4"/>
+    </g>
+    <svg x="16" y="0" width="88" height="60" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Intermediary</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(700 204)">
+    <rect x="0.5" y="0.5" width="119" height="59" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(102.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="9" cy="5" rx="5" ry="5"/>
+      <ellipse cx="5" cy="5" rx="5" ry="5"/>
+    </g>
+    <svg x="16" y="0" width="88" height="60" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">collaboration</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(850 204)">
+    <rect x="0.5" y="0.5" width="138" height="59" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(121.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 2.5 0 A 2.5 4 0 0 0 2.5 8 L 12 8 M 2 0 L 12 0"/>
+      <ellipse cx="12.5" cy="4" rx="2.5" ry="4"/>
+    </g>
+    <svg x="16" y="0" width="107" height="60" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="69.5" y="16" text-anchor="middle">Customer's Bank</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(200 224)">
+    <rect x="0.5" y="0.5" width="19" height="20" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(6.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="5" cy="5" rx="5" ry="5"/>
+      <path d="M 0 5 L -7 5"/>
+    </g>
+    <svg x="18" y="0" width="0" height="21" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="22" y="16" text-anchor="middle">m</text>
+          <text x="22" y="31" text-anchor="middle">a</text>
+          <text x="22" y="46" text-anchor="middle">i</text>
+          <text x="22" y="61" text-anchor="middle">l</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(8 74)">
+    <rect x="0.5" y="0.5" width="119" height="59" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(102.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 2.5 0 A 2.5 4 0 0 0 2.5 8 L 12 8 M 2 0 L 12 0"/>
+      <ellipse cx="12.5" cy="4" rx="2.5" ry="4"/>
+    </g>
+    <svg x="16" y="0" width="88" height="60" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Customer</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(710 74)">
+    <rect x="0.5" y="0.5" width="19" height="26" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(6.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="5" cy="5" rx="5" ry="5"/>
+      <path d="M 0 5 L -7 5"/>
+    </g>
+    <svg x="18" y="0" width="0" height="27" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="22" y="16" text-anchor="middle">p</text>
+          <text x="22" y="31" text-anchor="middle">h</text>
+          <text x="22" y="46" text-anchor="middle">o</text>
+          <text x="22" y="61" text-anchor="middle">n</text>
+          <text x="22" y="76" text-anchor="middle">e</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(710 114)">
+    <rect x="0.5" y="0.5" width="19" height="22" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(6.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="5" cy="5" rx="5" ry="5"/>
+      <path d="M 0 5 L -7 5"/>
+    </g>
+    <svg x="18" y="0" width="0" height="23" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="22" y="16" text-anchor="middle">G</text>
+          <text x="22" y="31" text-anchor="middle">I</text>
+          <text x="22" y="46" text-anchor="middle">M</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(240 24)">
+    <rect x="0.5" y="0.5" width="439" height="489" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <g transform="translate(429.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="414" height="490" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="Arial, sans-serif" font-size="18.667" fill="#000000">
+          <text x="220" y="22" text-anchor="middle">Archisurance</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(260 444)">
+    <rect x="0.5" y="0.5" width="79" height="49" fill="#ffff00" stroke="#b2b200" stroke-width="1"/>
+    <g transform="translate(69.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="54" height="50" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="40" y="16" text-anchor="middle">HRM</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(410 444)">
+    <rect x="0.5" y="0.5" width="90" height="52" fill="#ffff00" stroke="#b2b200" stroke-width="1"/>
+    <g transform="translate(80.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="65" height="53" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="45.5" y="16" text-anchor="middle">Product</text>
+          <text x="45.5" y="31" text-anchor="middle">Developm</text>
+          <text x="45.5" y="46" text-anchor="middle">ent</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(570 444)">
+    <rect x="0.5" y="0.5" width="85" height="49" fill="#ffff00" stroke="#b2b200" stroke-width="1"/>
+    <g transform="translate(75.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="60" height="50" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="43" y="16" text-anchor="middle">Finance</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(260 204)">
+    <rect x="0.5" y="0.5" width="399" height="59" fill="#ffff00" stroke="#b2b200" stroke-width="1"/>
+    <g transform="translate(389.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="374" height="60" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="200" y="16" text-anchor="middle">Document Processing SSC</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(260 54)">
+    <rect x="0.5" y="0.5" width="399" height="99" fill="#ffff00" stroke="#b2b200" stroke-width="1"/>
+    <g transform="translate(389.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="374" height="100" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="200" y="16" text-anchor="middle">Front Office</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(270 74)">
+    <rect x="0.5" y="0.5" width="154" height="59" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(144.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="129" height="60" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="77.5" y="16" text-anchor="middle">Customer Relations</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(480 74)">
+    <rect x="0.5" y="0.5" width="168" height="59" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(158.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="143" height="60" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="84.5" y="16" text-anchor="middle">Intermediary Relations</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(260 304)">
+    <rect x="0.5" y="0.5" width="399" height="99" fill="#ffff00" stroke="#b2b200" stroke-width="1"/>
+    <g transform="translate(389.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="374" height="100" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="200" y="16" text-anchor="middle">Back Office</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(550 334)">
+    <rect x="0.5" y="0.5" width="92" height="49" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <g transform="translate(82.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="67" height="50" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="46.5" y="16" text-anchor="middle">Legal Aid</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(420 334)">
+    <rect x="0.5" y="0.5" width="79" height="49" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <g transform="translate(69.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="54" height="50" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="40" y="16" text-anchor="middle">Car</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(270 334)">
+    <rect x="0.5" y="0.5" width="77" height="52" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <g transform="translate(67.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="52" height="53" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="39" y="16" text-anchor="middle">Home </text>
+          <text x="39" y="31" text-anchor="middle">&amp; </text>
+          <text x="39" y="46" text-anchor="middle">Away</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(210 114)">
+    <rect x="0.5" y="0.5" width="19" height="22" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(6.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="5" cy="5" rx="5" ry="5"/>
+      <path d="M 0 5 L -7 5"/>
+    </g>
+    <svg x="18" y="0" width="0" height="23" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="22" y="16" text-anchor="middle">e</text>
+          <text x="22" y="31" text-anchor="middle">-</text>
+          <text x="22" y="46" text-anchor="middle">m</text>
+          <text x="22" y="61" text-anchor="middle">a</text>
+          <text x="22" y="76" text-anchor="middle">i</text>
+          <text x="22" y="91" text-anchor="middle">l</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(210 74)">
+    <rect x="0.5" y="0.5" width="19" height="26" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(6.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="5" cy="5" rx="5" ry="5"/>
+      <path d="M 0 5 L -7 5"/>
+    </g>
+    <svg x="18" y="0" width="0" height="27" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="22" y="16" text-anchor="middle">p</text>
+          <text x="22" y="31" text-anchor="middle">h</text>
+          <text x="22" y="46" text-anchor="middle">o</text>
+          <text x="22" y="61" text-anchor="middle">n</text>
+          <text x="22" y="76" text-anchor="middle">e</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="700.5,234.5 660.5,234.5" fill="none"/>
+    <polygon points="700.5,234.5 690.5,240.5 680.5,234.5 690.5,228.5" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="820.5,234.5 850.5,234.5" fill="none"/>
+    <polygon points="820.5,234.5 830.5,228.5 840.5,234.5 830.5,240.5" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-4220">
+        <path d="M 636 244 H 893 V 464 H 636 Z M 806 405 h 68 v 15 h -68 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="850.5,264.5 841.5,404.5 841.5,406.5 840.5,408.5 838.5,410.5 836.5,412.5 834.5,413.5 832.5,414.5 656.5,444.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-4220)"/>
+      <polygon points="656.5,444.5 662.882,440.345 663.911,446.256" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+      <text x="807" y="417">confirmation</text>
+    </g>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="220.5,234.5 260.5,234.5" fill="none"/>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-018ccb3c">
+        <path d="M 108 114 H 220 V 244 H 108 Z M 150 172 h 28 v 15 h -28 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="200.5,224.5 128.5,134.5" fill="none" clip-path="url(#webarchi-label-018ccb3c)"/>
+      <polyline points="135.215,138.092 128.5,134.5 130.53,141.84" fill="none" stroke="#000000"/>
+    </g>
+    <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+      <text x="151" y="184">write</text>
+    </g>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="730.5,87.5 850.5,87.5" fill="none"/>
+    <polyline points="843.5,90.5 850.5,87.5 843.5,84.5" fill="none" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="710.5,87.5 649.5,87.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="730.5,124.5 850.5,124.5" fill="none"/>
+    <polyline points="843.5,127.5 850.5,124.5 843.5,121.5" fill="none" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="710.5,124.5 649.5,124.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="340.5,444.5 369.5,444.5 372.5,444.5 374.5,443.5 376.5,441.5 378.5,439.5 379.5,437.5 379.5,434.5 379.5,404.5" fill="none" stroke-dasharray="6 3"/>
+    <polygon points="379.5,404.5 382.5,411.5 376.5,411.5" fill="#000000" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="439.5,444.5 439.5,424.5 439.5,424.5 439.5,424.5 439.5,424.5 439.5,424.5 439.5,424.5 439.5,424.5 439.5,404.5" fill="none" stroke-dasharray="6 3"/>
+    <polygon points="439.5,404.5 442.5,411.5 436.5,411.5" fill="#000000" stroke="#000000"/>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-4208">
+        <path d="M 480 384 H 590 V 464 H 480 Z M 499 423 h 42 v 15 h -42 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="570.5,444.5 527.5,432.5 525.5,431.5 523.5,430.5 522.5,428.5 521.5,426.5 520.5,424.5 520.5,422.5 520.5,404.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-4208)"/>
+      <polygon points="520.5,404.5 523.5,411.5 517.5,411.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+      <text x="500" y="435">confirm</text>
+    </g>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-4219">
+        <path d="M 636 244 H 922 V 470 H 636 Z M 854 435 h 49 v 15 h -49 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="656.5,444.5 868.5,442.5 871.5,442.5 873.5,441.5 875.5,439.5 877.5,437.5 878.5,435.5 878.5,432.5 878.5,264.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-4219)"/>
+      <polygon points="878.5,264.5 881.5,271.5 875.5,271.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+      <text x="855" y="447">payment</text>
+    </g>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-4204">
+        <path d="M 232 114 H 393 V 224 H 232 Z M 251 180 h 123 v 15 h -123 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="312.5,204.5 313.5,187.5 313.5,187.5 313.5,187.5 313.5,187.5 313.5,187.5 313.5,187.5 313.5,187.5 312.5,134.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-4204)"/>
+      <polygon points="312.5,134.5 315.5,141.5 309.5,141.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+      <text x="252" y="192">Claim form (electronic)</text>
+    </g>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-4199">
+        <path d="M 301 244 H 445 V 324 H 301 Z M 320 276 h 106 v 15 h -106 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="373.5,264.5 374.5,283.5 374.5,283.5 374.5,283.5 374.5,283.5 374.5,283.5 374.5,283.5 374.5,283.5 373.5,304.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-4199)"/>
+      <polygon points="373.5,304.5 370.5,297.5 376.5,297.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+      <text x="321" y="288">electronic contracts</text>
+    </g>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-4203">
+        <path d="M 443 114 H 591 V 224 H 443 Z M 462 159 h 110 v 15 h -110 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="517.5,204.5 517.5,166.5 517.5,166.5 517.5,166.5 517.5,166.5 517.5,166.5 517.5,166.5 517.5,166.5 517.5,134.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-4203)"/>
+      <polygon points="517.5,134.5 520.5,141.5 514.5,141.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+      <text x="463" y="171">Electronic Contracts</text>
+    </g>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-4207">
+        <path d="M 278 114 H 416 V 224 H 278 Z M 297 162 h 100 v 15 h -100 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="347.5,134.5 347.5,204.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-4207)"/>
+      <polygon points="347.5,204.5 344.5,197.5 350.5,197.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+      <text x="298" y="174">claim form (paper)</text>
+    </g>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="270.5,87.5 230.5,87.5" fill="none"/>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-4202">
+        <path d="M 527 114 H 689 V 224 H 527 Z M 546 178 h 124 v 15 h -124 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="608.5,134.5 609.5,185.5 609.5,185.5 609.5,185.5 609.5,185.5 609.5,185.5 609.5,185.5 609.5,185.5 608.5,204.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-4202)"/>
+      <polygon points="608.5,204.5 605.5,197.5 611.5,197.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+      <text x="547" y="190">Intermediary Contracts</text>
+    </g>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="469.5,404.5 469.5,424.5 469.5,424.5 469.5,424.5 469.5,424.5 469.5,424.5 469.5,424.5 469.5,424.5 469.5,444.5" fill="none" stroke-dasharray="6 3"/>
+    <polygon points="469.5,444.5 466.5,437.5 472.5,437.5" fill="#000000" stroke="#000000"/>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-4209">
+        <path d="M 557 384 H 675 V 464 H 557 Z M 576 418 h 80 v 15 h -80 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="616.5,404.5 617.5,425.5 617.5,425.5 617.5,425.5 617.5,425.5 617.5,425.5 617.5,425.5 617.5,425.5 616.5,444.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-4209)"/>
+      <polygon points="616.5,444.5 613.5,437.5 619.5,437.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+      <text x="577" y="430">payment order</text>
+    </g>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="355.5,404.5 355.5,416.5 355.5,417.5 355.5,417.5 355.5,418.5 354.5,418.5 354.5,419.5 354.5,419.5 340.5,444.5" fill="none" stroke-dasharray="6 3"/>
+    <polygon points="340.5,444.5 341.4,436.938 346.597,439.936" fill="#000000" stroke="#000000"/>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-4198">
+        <path d="M 534 244 H 657 V 324 H 534 Z M 553 274 h 85 v 15 h -85 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="595.5,304.5 596.5,281.5 596.5,281.5 596.5,281.5 596.5,281.5 596.5,281.5 596.5,281.5 596.5,281.5 595.5,264.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-4198)"/>
+      <polygon points="595.5,264.5 598.5,271.5 592.5,271.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+      <text x="554" y="286">paper contracts</text>
+    </g>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="230.5,124.5 270.5,124.5" fill="none"/>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-bcc398db">
+        <path d="M 108 97 H 230 V 152 H 108 Z M 155 117 h 28 v 15 h -28 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="210.5,124.5 128.5,124.5" fill="none" clip-path="url(#webarchi-label-bcc398db)"/>
+      <polyline points="135.5,121.5 128.5,124.5 135.5,127.5" fill="none" stroke="#000000"/>
+    </g>
+    <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+      <text x="156" y="129">write</text>
+    </g>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-d9ceaa2d">
+        <path d="M 108 60 H 230 V 115 H 108 Z M 159 80 h 20 v 15 h -20 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="210.5,87.5 128.5,87.5" fill="none" clip-path="url(#webarchi-label-d9ceaa2d)"/>
+      <polyline points="135.5,84.5 128.5,87.5 135.5,90.5" fill="none" stroke="#000000"/>
+    </g>
+    <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+      <text x="160" y="92">call</text>
+    </g>
+  </g>
+</svg>

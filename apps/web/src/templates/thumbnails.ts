@@ -16,8 +16,8 @@ import {
 } from '@webarchi/notation';
 
 import { modelQuery, readView, viewImagesQuery } from '../api/queries.ts';
-import { inlineImages } from '../workbench/views/exportView.ts';
-import { textMeasure } from '../workbench/views/textMeasure.ts';
+import { inlineImages } from '../views/exportView.ts';
+import { textMeasure } from '../views/textMeasure.ts';
 
 /** The largest width and height of a thumbnail (TemplateManager.THUMBNAIL_WIDTH and _HEIGHT). */
 export const THUMBNAIL_SIZE = 512;

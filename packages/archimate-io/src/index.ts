@@ -7,4 +7,5 @@ export * from './parse.ts';
 export * from './read.ts';
 export * from './version.ts';
 export * from './write.ts';
+export * from './xml-limits.ts';
 export * from './xml-mapping.ts';

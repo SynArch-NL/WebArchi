@@ -106,7 +106,7 @@ describe('what a direct edit changes', () => {
     expect(labelEditOf(scene, 'missing', texts)).toBeUndefined();
   });
 
-  it("edits the name of a connection's relationship, around the middle of its route", () => {
+  it("edits the name of a connection's relationship", () => {
     const connection = scene.connections.find((each) => each.relationshipId !== undefined);
     if (connection?.relationshipId === undefined) {
       throw new Error('No connection of a relationship');
@@ -118,13 +118,142 @@ describe('what a direct edit changes', () => {
       field: 'name',
       multiLine: false,
     });
-    const middle = connection.points[Math.floor(connection.points.length / 2)];
-    expect(edit?.bounds).toEqual({
-      x: (middle?.x ?? 0) - 60,
-      y: (middle?.y ?? 0) - 10,
-      width: 120,
-      height: 20,
+  });
+
+  // Two notes side by side, 200 apart, joined by a plain connection whose route runs along y 25
+  // from x 100 to x 300: the places below are read from that drawing, not computed as the code
+  // computes them (#328).
+  const between = (
+    connection: Record<string, unknown>,
+    right = { x: 300, y: 0, width: 100, height: 50 },
+  ) =>
+    buildScene(
+      {
+        ...stored,
+        children: [
+          {
+            eClass: 'DiagramModelNote',
+            id: 'left',
+            bounds: { x: 0, y: 0, width: 100, height: 50 },
+            sourceConnections: [
+              {
+                eClass: 'DiagramModelConnection',
+                id: 'line',
+                source: 'left',
+                target: 'right',
+                ...connection,
+              },
+            ],
+          },
+          {
+            eClass: 'DiagramModelNote',
+            id: 'right',
+            bounds: right,
+          },
+        ],
+      },
+      concepts,
+      MONO,
+    );
+  // The text position and the relative position go to the edit as the view stores them, as the
+  // web reads them.
+  const centreOf = (
+    built: ReturnType<typeof buildScene>,
+    textPosition?: number,
+    textRelativePosition?: number,
+  ) => {
+    const bounds = labelEditOf(built, 'line', {
+      ...texts,
+      textPosition: () => textPosition,
+      textRelativePosition: () => textRelativePosition,
+    })?.bounds;
+    if (bounds === undefined) {
+      throw new Error('No edit of the connection');
+    }
+    expect(bounds).toMatchObject({ width: 120, height: 20 });
+    return { x: bounds.x + 60, y: bounds.y + 10 };
+  };
+
+  it('puts the editor of a connection without bendpoints on its middle, not on an end', () => {
+    const centre = centreOf(between({}));
+    expect(Math.abs(centre.x - 200)).toBeLessThanOrEqual(1);
+    expect(centre.y).toBe(25);
+  });
+
+  it('puts the editor of a connection with one bendpoint on that bendpoint', () => {
+    // 100 below the middle between the two centres.
+    const built = between({
+      bendpoints: [{ startX: 150, startY: 100, endX: -150, endY: 100 }],
     });
+    expect(centreOf(built)).toEqual({ x: 200, y: 125 });
+  });
+
+  it('puts the editor of a connection on its label, also at an end of the route', () => {
+    // In the middle the label is centred on the route's middle.
+    const middle = centreOf(between({ name: 'flows' }));
+    expect(Math.abs(middle.x - 200)).toBeLessThanOrEqual(1);
+    expect(Math.abs(middle.y - 25)).toBeLessThanOrEqual(1);
+    // At the source the label begins just past the left note, at the target it ends just before
+    // the right one: the editor is in that half of the gap.
+    const atSource = centreOf(between({ name: 'flows', textPosition: 0 }));
+    expect(atSource.x).toBeGreaterThan(100);
+    expect(atSource.x).toBeLessThan(150);
+    const atTarget = centreOf(between({ name: 'flows', textPosition: 2 }));
+    expect(atTarget.x).toBeGreaterThan(250);
+    expect(atTarget.x).toBeLessThan(300);
+  });
+
+  // A label at an end of a line that leaves a figure's side sits 14 along the line from the end and
+  // 4 beside it: below a line that leaves a left or right side, right of one that leaves a top or
+  // bottom side (Archi 5.5's images of the formatting model, iteration 13). A connection without a
+  // text has no width to its label, so its editor is centred on where the label's text begins at
+  // the source and ends at the target, half an editor below the label's top (#368).
+  it('puts the editor of a connection without a text where its label would be, at either end', () => {
+    // The route runs along y 25 from x 100 to x 300: the label's top is at y 29, its text begins
+    // at x 114 at the source and ends at x 286 at the target.
+    expect(centreOf(between({ textPosition: 0 }), 0)).toEqual({ x: 114, y: 39 });
+    expect(centreOf(between({ textPosition: 2 }), 2)).toEqual({ x: 286, y: 39 });
+    // The same with a name that is not shown: its label is placed, empty, as Archi places it.
+    const hidden = { name: 'flows', features: [{ name: 'nameVisible', value: 'false' }] };
+    expect(centreOf(between({ ...hidden, textPosition: 2 }), 2)).toEqual({ x: 286, y: 39 });
+    // In the middle, or without a stored position, it stays on the middle of the route.
+    expect(centreOf(between({ textPosition: 1 }), 1)).toEqual(centreOf(between({})));
+  });
+
+  it('puts the editor of a connection without a text by the side its line leaves, also above and below', () => {
+    // A note 150 below the other: the route runs along x 50 from y 50 to y 200, so the label's
+    // left edge is at x 54, its top at y 64 at the source and its bottom at y 186 at the target.
+    const below = { x: 0, y: 200, width: 100, height: 50 };
+    expect(centreOf(between({ textPosition: 0 }, below), 0)).toEqual({ x: 54, y: 74 });
+    expect(centreOf(between({ textPosition: 2 }, below), 2)).toEqual({ x: 54, y: 176 });
+  });
+
+  // In the middle, a label with a relative position other than the centre sits 5 beside the middle
+  // of the route: its bottom 5 above it (north), its top 5 below it (south), its left edge 5 right
+  // of it (east), its right edge 5 left of it (west), as Archi's relative locator places it
+  // (iteration 13). Without a text the label has no width and is one editor high, 20, so the
+  // editor's centre is 15 above or below the middle, or 5 beside it, where the text then begins or
+  // ends (#368).
+  it('puts the editor of a connection without a text in the middle by its relative position', () => {
+    const middle = centreOf(between({}));
+    const at = (relative: number) =>
+      centreOf(
+        between({
+          textPosition: 1,
+          features: [{ name: 'textRelativePosition', value: String(relative) }],
+        }),
+        1,
+        relative,
+      );
+    expect(at(2)).toEqual(middle);
+    expect(at(1)).toEqual({ x: middle.x, y: middle.y - 15 });
+    expect(at(4)).toEqual({ x: middle.x, y: middle.y + 15 });
+    expect(at(16)).toEqual({ x: middle.x + 5, y: middle.y });
+    expect(at(8)).toEqual({ x: middle.x - 5, y: middle.y });
+    expect(at(17)).toEqual({ x: middle.x + 5, y: middle.y - 15 });
+    expect(at(12)).toEqual({ x: middle.x - 5, y: middle.y + 15 });
+    // Without a stored relative position it is centred on the middle, as the scene's default.
+    expect(centreOf(between({ textPosition: 1 }), 1, undefined)).toEqual(middle);
   });
 
   it('commits a name as a rename and a content as a setContent, at the expected version', () => {

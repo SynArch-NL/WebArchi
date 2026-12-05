@@ -15,8 +15,13 @@
 //   release and the next press; every press is where the object was dropped last, as a user aims;
 //   the result names the jumps (a change of place outside a drag) and the end;
 // - S3: one drag each of four different objects, 150 ms apart;
-// - S4: 240 synthetic pointer moves over a pressed object, each timed;
-// - S5: one drag in the view of 500 objects, and S4 on it.
+// - S4: 240 synthetic pointer moves over a pressed object, each with its frame: the engine takes
+//   the moves of a frame together (performance plan, E1), so a move's work is the engine's in the
+//   frame (`webarchi:moves` in the performance timeline) and the style and layout after it;
+// - S5: one drag in the view of 500 objects, and S4 on it. Each run also takes the app's own
+//   timings of the edit from the performance timeline (performance plan D6): the engine's update
+//   of the last scene it took (`webarchi:update`), and the edit from its hand-over to its answer
+//   (`webarchi:edit-answer`) and to the read of the view that shows it (`webarchi:edit-shown`).
 // Options: MEASURE_EXTRA_COPIES imports that many more copies of Archisurance first, to bring the
 // dataset near the size of an installation; MEASURE_DELAY_MS holds every call of the app-api that
 // long before it is sent, as a stand-in for a slower server and a network; MEASURE_LABEL names the
@@ -36,7 +41,7 @@ import {
   treeRow,
   viewCanvas,
 } from '../support.ts';
-import { VIEW_OF_500, viewOf500ModelId } from './view-of-500.ts';
+import { VIEW_OF_500, generatedViewModelId } from './view-of-500.ts';
 
 const LAYERED = '4056';
 const OUT = '../../test-results/measurements';
@@ -153,7 +158,7 @@ async function instrument(page: Page, viewId: string, ids: readonly string[]): P
       performance.setResourceTimingBufferSize(5000);
       performance.clearResourceTimings();
       const state = window.__measure;
-      const svg = document.querySelector(`[data-view="${view}"] > svg`);
+      const svg = document.querySelector(`[data-view="${view}"] > div > svg`);
       if (state === undefined || svg === null) {
         throw new Error(`the page was not prepared, or there is no view ${view}`);
       }
@@ -253,8 +258,9 @@ async function dragBy(
   await page.mouse.up();
 }
 
+/** The median of the values that are numbers; a run without a value leaves it out. */
 const median = (values: readonly number[]) => {
-  const sorted = [...values].sort((a, b) => a - b);
+  const sorted = values.filter((value) => Number.isFinite(value)).sort((a, b) => a - b);
   return sorted[Math.floor(sorted.length / 2)] ?? Number.NaN;
 };
 const round = (value: number) => Math.round(value);
@@ -275,6 +281,11 @@ const isOperation = (resource: Resource) => resource.url.endsWith('/operations')
  */
 const shownAfter = (data: Collected, read: Resource) =>
   data.redraws.find((at) => at >= read.end) ?? read.end;
+/** From a read's answer to the first change of the view's SVG after it, if there was one. */
+const drawnAfter = (data: Collected, read: Resource | undefined) => {
+  const drawn = read === undefined ? undefined : data.redraws.find((at) => at >= read.end);
+  return read === undefined || drawn === undefined ? undefined : round(drawn - read.end);
+};
 const isViewRead = (resource: Resource) => /\/views\/[^/]+$/.test(resource.url);
 
 /** The shape of a request's path, without the IDs. */
@@ -334,13 +345,14 @@ function record(scenario: string, result: unknown): void {
 }
 
 /**
- * Synthetic pointer moves over a pressed object, each timed with the style and layout the browser
+ * Synthetic pointer moves over a pressed object, each in a frame of its own: the engine's work in
+ * the frame, which takes the move (performance plan, E1), with the style and layout the browser
  * does before it paints; the gesture is cancelled, so nothing is stored.
  */
 async function moveCost(page: Page, viewId: string, id: string) {
   return page.evaluate(
-    ({ view, object }) => {
-      const svg = document.querySelector(`[data-view="${view}"] > svg`);
+    async ({ view, object, measure }) => {
+      const svg = document.querySelector(`[data-view="${view}"] > div > svg`);
       const node = svg?.querySelector(`g[data-id="${object}"]`);
       if (!(svg instanceof SVGSVGElement) || !(node instanceof SVGGraphicsElement)) {
         throw new Error(`no object ${object} in view ${view}`);
@@ -360,31 +372,61 @@ async function moveCost(page: Page, viewId: string, id: string) {
           pointerType: 'mouse',
           isPrimary: true,
         });
+      // The engine's frame comes first, as it asked for its frame at the move: this one follows it.
+      const nextFrame = () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
       svg.dispatchEvent(event('pointerdown', x, y));
       const handler: number[] = [];
+      const frame: number[] = [];
       const layout: number[] = [];
+      const work: number[] = [];
       for (let step = 1; step <= 240; step++) {
+        performance.clearMeasures(measure);
         const started = performance.now();
         svg.dispatchEvent(event('pointermove', x + step, y + (step % 24)));
-        const handled = performance.now();
+        handler.push(performance.now() - started);
+        await nextFrame();
+        const timed = performance.getEntriesByName(measure).at(-1);
+        if (timed === undefined) {
+          throw new Error(`the engine did not time the frame of move ${String(step)} (${measure})`);
+        }
+        const engine = timed.duration;
+        const before = performance.now();
         svg.getBoundingClientRect();
         node.getBBox();
-        const laid = performance.now();
-        handler.push(handled - started);
-        layout.push(laid - handled);
+        const laid = performance.now() - before;
+        frame.push(engine);
+        layout.push(laid);
+        work.push(engine + laid);
       }
       svg.dispatchEvent(event('pointercancel', x, y));
       const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
       const at = (values: number[], quantile: number) =>
         Math.round((sorted(values)[Math.floor(values.length * quantile)] ?? 0) * 100) / 100;
+      const quantiles = (values: number[]) => ({
+        p50: at(values, 0.5),
+        p95: at(values, 0.95),
+        max: at(values, 0.999),
+      });
       return {
         objects: svg.querySelectorAll(':scope > g > g:first-child > g').length,
         connections: svg.querySelectorAll(':scope > g > g:nth-child(2) > *').length,
-        handlerMs: { p50: at(handler, 0.5), p95: at(handler, 0.95), max: at(handler, 0.999) },
-        layoutMs: { p50: at(layout, 0.5), p95: at(layout, 0.95) },
+        // The move's handler, which only takes the move for the frame.
+        handlerMs: quantiles(handler),
+        // The engine's work in the frame: the scene, and the update of the nodes.
+        frameMs: quantiles(frame),
+        // The style and layout that the browser does after it, before it paints.
+        layoutMs: quantiles(layout),
+        // The two together: what a move costs, wherever it runs (the budget of §9).
+        workMs: quantiles(work),
       };
     },
-    { view: viewId, object: id },
+    // MOVES_MEASURE of @webarchi/diagram, which this package does not depend on.
+    { view: viewId, object: id, measure: 'webarchi:moves' },
   );
 }
 
@@ -570,7 +612,7 @@ test('S5: the view of 500 objects: one drag, and the cost of a pointer move', as
   request,
 }) => {
   test.setTimeout(300_000);
-  const modelId = await viewOf500ModelId(request);
+  const modelId = await generatedViewModelId(request);
   const object = 'e-0-0-0';
   await prepare(page);
   await page.goto(`/#/models/${modelId}/views/${VIEW_OF_500}`);
@@ -592,12 +634,18 @@ test('S5: the view of 500 objects: one drag, and the cost of a pointer move', as
     const up = data.pointer.findLast(([kind]) => kind === 'up')?.[1] ?? Number.NaN;
     const write = data.resources.find(isOperation);
     const view = data.resources.filter(isViewRead).at(-1);
-    const sceneMs = await page.evaluate(() => {
-      const total = performance
-        .getEntriesByName('webarchi:scene')
-        .reduce((sum, entry) => sum + entry.duration, 0);
+    const { sceneMs, updateMs, editAnswerMs, editShownMs } = await page.evaluate(() => {
+      const latest = (name: string) => performance.getEntriesByName(name).at(-1)?.duration;
+      const timings = {
+        sceneMs: performance
+          .getEntriesByName('webarchi:scene')
+          .reduce((sum, entry) => sum + entry.duration, 0),
+        updateMs: latest('webarchi:update'),
+        editAnswerMs: latest('webarchi:edit-answer'),
+        editShownMs: latest('webarchi:edit-shown'),
+      };
       performance.clearMeasures();
-      return total;
+      return timings;
     });
     runs.push({
       writeMs: write === undefined ? undefined : round(write.duration),
@@ -609,8 +657,16 @@ test('S5: the view of 500 objects: one drag, and the cost of a pointer move', as
       viewWire: view?.transfer,
       viewArrivedAfterUp: view === undefined ? undefined : round(view.end - up),
       viewShownAfterUp: view === undefined ? undefined : round(shownAfter(data, view) - up),
+      // From the read's answer to the change of the view's SVG: the scene and its update (D1);
+      // nothing when the read changed nothing that shows.
+      drawnAfterReadMs: drawnAfter(data, view),
       settledAfterUp: round(Math.max(...data.resources.map((each) => each.end)) - up),
       sceneMs: round(sceneMs),
+      // The app's own timings (D6): the engine's update of the read, and the edit.
+      // Since D1 and D2 the update after a read touches the moved object alone: below a millisecond.
+      updateMs: updateMs === undefined ? undefined : Math.round(updateMs * 10) / 10,
+      editAnswerMs: editAnswerMs === undefined ? undefined : round(editAnswerMs),
+      editShownMs: editShownMs === undefined ? undefined : round(editShownMs),
     });
   }
   // The first run may be the first edit of the model, which is slower.
@@ -621,6 +677,11 @@ test('S5: the view of 500 objects: one drag, and the cost of a pointer move', as
       viewReadMs: median(later.map((run) => run.viewReadMs ?? Number.NaN)),
       viewArrivedAfterUp: median(later.map((run) => run.viewArrivedAfterUp ?? Number.NaN)),
       viewShownAfterUp: median(later.map((run) => run.viewShownAfterUp ?? Number.NaN)),
+      drawnAfterReadMs: median(later.map((run) => run.drawnAfterReadMs ?? Number.NaN)),
+      sceneMs: median(later.map((run) => run.sceneMs)),
+      updateMs: median(later.map((run) => run.updateMs ?? Number.NaN)),
+      editAnswerMs: median(later.map((run) => run.editAnswerMs ?? Number.NaN)),
+      editShownMs: median(later.map((run) => run.editShownMs ?? Number.NaN)),
       settledAfterUp: median(later.map((run) => run.settledAfterUp)),
     },
     runs,

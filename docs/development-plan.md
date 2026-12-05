@@ -1,6 +1,6 @@
 # WebArchi development plan
 
-Status: the plan in use since 2026-10-06 (iteration 1). It is updated at the end of every iteration, and with every decision taken (§5). The roadmap in the [README](../README.md#roadmap) shows which iterations are done and what is still to come.
+Status: the plan in use since 2026-10-06 (iteration 1). It is updated at the end of every iteration, and with every decision taken (§5). Where each iteration stands is in its [milestone](https://github.com/SynArch-NL/WebArchi/milestones) on GitHub, which the roadmap in the [README](../README.md#roadmap) links; the iterations done before the milestones existed are 0 to 17, 20, and 20c.
 
 This plan describes how WebArchi grows from its technical foundation (iteration 0) into a web version of Archi with central storage in HealthyData. It builds on:
 
@@ -65,6 +65,7 @@ flowchart LR
   i20b --> M4(("M4 Collaboration"))
   i20c --> M4
   i22 --> M4
+  i20 --> i23["23 Touch shell"]
 ```
 
 **Size per iteration**, in worksets (a workset = one commit with a commit summary):
@@ -157,7 +158,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - a new "kitchen sink" model with specializations and images, all figure types, features, legends, groups, notes, view references, junctions, connections to connections, bendpoints, Manhattan routing, viewpoints, and label expressions. Made with the hybrid approach (decision R): written as an `.archimate` file, then opened, checked, and saved again by the user in Archi 5.x desktop; the file saved by Archi becomes the frozen fixture.
   - **Generated large model** for performance tests.
 - **Archi sources:** `ArchimateResourceFactory`, `ArchimateXMLProcessor`, `ArchiveManager`, `model/compatibility/**`, `ModelChecker`, `ModelVersion`; tests `ArchiveManagerTests`, `ModelCompatibilityTests`, `ModelCheckerTests`, and the compatibility models.
-- **Refinement (2026-10-07):** twelve worksets in `docs/todo.md`. Findings from the Archi sources that shape them:
+- **Refinement (2026-10-07):** twelve worksets. Findings from the Archi sources that shape them:
   - Archi reads with EMF's extended metadata and `ConverterExtendedMetadata`, which maps legacy type names (`UsedByRelationship`, `AndJunction`, `InfrastructureService`, `DiagramModel`, …) and the legacy `relationship` attribute of connections; the parser does the same.
   - `ModelCompatibility` rejects a file for an unknown package or class, an unresolved reference, or an XML parse error, and accepts unknown attributes (they are dropped). WebArchi follows that and reports the dropped attributes as warnings.
   - The five compatibility handlers run in the order of Archi's `plugin.xml`: `FixDefaultSizesHandler` (before 3.0.0), `Archimate2To3Handler` (before 4.0.0), `DefaultTextAlignmentHandler` (before 4.4.0), `OutlineOpacityHandler` (4.0.1 and 4.4.0), `Archimate32Handler` (before 5.0.0). `ModelVersion` is `5.0.0`.
@@ -233,10 +234,10 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - B: current state with a provenance log;
     - E: several models per dataset.
   - Installation profile `demo` (Archisurance).
-- **Refinement (2026-10-08):** twelve worksets in `docs/todo.md`. Findings from HealthyData `main` (`e4bbfa1`) and iteration 3 that shape them:
+- **Refinement (2026-10-08):** twelve worksets. Findings from HealthyData `main` (`e4bbfa1`) and iteration 3 that shape them:
   - The limit of 250,000 stored triples covers the whole dataset, including the semantic assets (about 16,000). The large model of iteration 3 (about 63,000 objects) needs several hundred thousand triples, so it cannot be stored whole under the default limit. Its import measures the behaviour at the limit and must be refused with a clear reason.
   - HealthyData has no transaction across requests, and a request body is limited to 8 MiB by default (up to 64 MiB). For an atomic import, one model should be one write, so the WebArchi stacks raise the body limit. A model that does not fit is refused before writing.
-  - `POST /triples/transaction` requires the mutation token; `POST /triples` and `POST /triples/batch` do not (backlog for production hosting).
+  - `POST /triples/transaction` requires the mutation token; `POST /triples` and `POST /triples/batch` do not (closed since by HealthyData's authentication: every write needs a client credential, [ADR-0015](adr/0015-access-to-healthydata.md)).
   - Iteration 3 delivers what the mapping builds on: the generated metamodel tables drive it as they drive the parser and serialiser; `compareModels` judges the round trip; the kitchen sink, the reference models, and `buildLargeModel` are the measurement inputs; `DELEGATED_FEATURES` need no triples.
   - The kitchen sink and `model_zipped` contain images, so decision K has to be settled for this iteration.
 - **Acceptance:**
@@ -316,7 +317,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - A database fingerprint before and after the read smoke proves that reading writes nothing.
 - **Depends on:** 4.
 - **Size:** M.
-- **Refinement (2026-10-10):** nine worksets in `docs/todo.md`. Findings from HealthyData `main` (`a896b3c`), the RDF mapping of ADR-0007, and the Archi sources:
+- **Refinement (2026-10-10):** nine worksets. Findings from HealthyData `main` (`a896b3c`), the RDF mapping of ADR-0007, and the Archi sources:
   - **Routes under the model.** Archi IDs are unique only within a model, and the smoke stack already holds Archisurance twice (the demo model and an import). A concept or view is therefore addressed as `/api/models/:modelId/concepts/:conceptId` and `/api/models/:modelId/views/:viewId`, not `/api/concepts/:id` and `/api/views/:id` as in the table above. ADR-0011 fixes the routes.
   - **Targeted queries.** The mapping lets each read model query what it shows, with `POST /triples/subjects/search` and a set of objects per pattern:
     - `mdl:container` gives the contents of a folder, and a view's content level by level;
@@ -398,7 +399,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - The chosen engine renders the three views geometrically equal to the bounds and bendpoints in the model, with a tolerance of 1 px.
 - **Depends on:** 3 (in-memory model); can run in parallel with 4–5.
 - **Size:** M.
-- **Refinement (2026-10-10):** nine worksets in `docs/todo.md`. What shapes them:
+- **Refinement (2026-10-10):** nine worksets. What shapes them:
   - **Archi's geometry is MIT and is ported:**
     - `DiagramModelUtils` (absolute bounds, the bendpoint formula with Java's integer arithmetic, archi-analysis §4.3), with its tests in `DiagramModelUtilsTests`;
     - `OrthogonalAnchor` and `LineConnectionAnchor`;
@@ -469,14 +470,14 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - Visual check and Playwright tests on desktop.
 - **Depends on:** 5.
 - **Size:** L.
-- **Refinement (2026-10-10):** eleven worksets in `docs/todo.md`. What shapes them:
+- **Refinement (2026-10-10):** eleven worksets. What shapes them:
   - **The contracts mostly exist.**
     - The read models of iteration 5 already give: the model library, the model with its properties and specializations, the tree and its folders, a concept with its relations and views, a view whole, and the search.
     - The import and export of iteration 4 complete the model library.
     - Still missing:
       - the documentation and properties of a folder, for the properties panel;
       - the types of a relationship's ends in the tree, for the viewpoint filter;
-      - a limit with a count on the search, from the backlog of iteration 5;
+      - a limit with a count on the search, left open by iteration 5;
       - a web client typed by the app-api's OpenAPI, which the mock/fixture step of the GUI slices also needs.
   - **The Archi sources:**
     - the model tree: `views/tree/TreeModelViewer`, its search filter `views/tree/search/SearchFilter` and `SearchWidget`, and the viewpoint filter `TreeViewpointFilterProvider`. The filter is on by default (`VIEWPOINTS_FILTER_MODEL_TREE`). It greys a concept that the viewpoint of the active view does not allow, and a relationship whose ends it does not allow;
@@ -577,7 +578,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
 - **Depends on:** 6, 7.
 - **Size:** XL; split per figure group and per formatting aspect.
 - **Milestone M1:** WebArchi can be used as a viewer and sharing environment for Archi models.
-- **Refinement (2026-10-10):** fourteen worksets in `docs/todo.md`. What shapes them:
+- **Refinement (2026-10-10):** fourteen worksets. What shapes them:
   - **What iterations 6 and 7 left:**
     - the notation draws the figures of the three spike views, groups, notes, and junctions; the other element types are marked placeholders;
     - the connection decorations, hidden nested connections, and Archi's geometry and anchors are done;
@@ -647,10 +648,10 @@ At the start of an iteration, the contents are refined into the issues of its mi
       - legends exist in 5.10 only.
     - **Archi's own test of documentation with Markdown** does not match the commonmark-java that Archi ships. A run of that library (`MarkdownTextOracle.java`) decided.
     - **Reading a large view** is bound by HealthyData's search pages, not by the app-api or the browser.
-    - **The smoke stack collects the models of every run of the smoke suite.** After about three runs without a clean rebuild, the audit of the dataset after the imports takes longer than its 10 seconds (backlog).
+    - **The smoke stack collects the models of every run of the smoke suite.** After about three runs without a clean rebuild, the audit of the dataset after the imports takes longer than its 10 seconds. Each run now ends with `pnpm stack:test:down`, which removes the stack's volumes (`docs/testing.md`, "Smoke stack").
     - **Text:** Archi draws Segoe UI 9 with an ascent of 12 and a line of 15, which the notation now takes from a table. Bold and italic Arial come out at other widths in GDI than in the browser.
   - **Deviations from the plan:**
-    - **Legends are deferred,** as the user agreed on 2026-10-11. Archi 5.5 draws them as notes, and so does WebArchi; there is no reference image to check a legend against. They come in a later iteration, with an image from Archi 5.10 (backlog).
+    - **Legends are deferred,** as the user agreed on 2026-10-11. Archi 5.5 draws them as notes, and so does WebArchi; there is no reference image to check a legend against. They came in iteration 13, drawn as the source of Archi 5.10 draws them; the image from Archi 5.10 to check them against was dropped (iteration 13).
     - **The start of a connection whose bendpoint lies inside its source** follows the source of Archi 5.10 (`OrthogonalAnchor`, a corner), not Archi 5.5's image (the centre), as the user agreed on 2026-10-11.
     - **Sketch figures** stay placeholders, with iteration 19.
 
@@ -681,7 +682,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - Two concurrent edits of the same concept produce a predictable conflict.
 - **Depends on:** 5.
 - **Size:** L.
-- **Refinement (2026-10-11):** fifteen worksets in `docs/todo.md`. What shapes them:
+- **Refinement (2026-10-11):** fifteen worksets. What shapes them:
   - **The user's decisions:**
     - the demo model is installed only when it is missing, so edits to it are kept;
     - iteration 9 also duplicates elements, as Archi does, and creates and deletes models;
@@ -740,13 +741,13 @@ At the start of an iteration, the contents are refined into the issues of its mi
       - met by every operation on one object (0.21 to 0.68 s, the largest model included) and by a compound of ten renames (0.38 and 0.70 s);
       - not met by the duplicate of a view (2.2 to 2.4 s), the restore after a delete with many relationships (1.4 to 2.0 s), and such a delete on the largest model (1.1 s);
       - most of their time is HealthyData's validation, which every write runs twice. Meeting it needs a change in HealthyData;
-      - the user accepted this for now on 2026-10-12, and the large writes stay in the backlog.
+      - the user accepted this for now on 2026-10-12 (the [ADR index](adr/README.md#other-decisions), "The mutation budget").
   - **Findings that the refinement did not foresee:**
     - **Archi never offers its `SortFolderAction`;** its model tree sorts the display itself. A stored sort of a folder was dropped (workset 9).
     - **The storage keeps at most one profile per concept** (the shapes, after Archi's model checker), so a specialization is one profile or none.
     - **A property-based test of random operations and their inverses found an error in the restore,** which wrote the objects within a restored object at the places of their order instead of their stored places (workset 16, fixed).
     - **A compound read the subjects that its earlier operations changed again and again:** 87 HealthyData calls for ten renames, now 23 (workset 16).
-    - **The import of a model near the capacity budget** takes 106 to 116 s, close to the write timeout of 120 s (backlog).
+    - **The import of a model near the capacity budget** takes 106 to 116 s, close to the write timeout of 120 s ([#94](https://github.com/SynArch-NL/WebArchi/issues/94)).
 
 #### Iteration 10: Editing in the model tree and properties
 
@@ -761,7 +762,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - Conflict UX tested with two browser sessions.
 - **Depends on:** 9.
 - **Size:** L.
-- **Refinement (2026-10-12):** thirteen worksets in `docs/todo.md`. What shapes them:
+- **Refinement (2026-10-12):** thirteen worksets. What shapes them:
   - **The operations exist; four contracts are missing.** Iteration 9 offers every edit of the tree and the properties as an operation with its inverse. The GUI still needs:
     - **the versions of a selection:** a node of the tree has no version (ADR-0014), and a move or delete of several objects needs the version of each. Reading the details of every object costs a read per object, and of a whole view for a view. A read route answers the versions of a selection at once;
     - **the values used with a property key,** which Archi offers when a value is edited (`UserPropertiesSection`). `GET .../property-keys` gives the keys only;
@@ -792,7 +793,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - a delete shows its impact from the dry run (relationships, view components, folder contents), not only Archi's question.
   - **The reference tests:** `TreeModelViewerDragDropHandlerTests` (the drop rules), `DeleteCommandHandlerTests`, and `DuplicateCommandHandlerTests` (already ported to the app-api in iteration 9). Archi has no tests of its property sections.
   - **Not in this iteration:**
-    - Set Concept Type, the drill-down, and dropping files on the tree (backlog);
+    - Set Concept Type, the drill-down, and dropping files on the tree ([#87](https://github.com/SynArch-NL/WebArchi/issues/87), [#89](https://github.com/SynArch-NL/WebArchi/issues/89), [#90](https://github.com/SynArch-NL/WebArchi/issues/90));
     - the Properties Manager ("Manage...") and the Specializations Manager (" ... "): iteration 15;
     - Generate View For...: iteration 14;
     - dragging from the tree into a view: iteration 11;
@@ -847,7 +848,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - A mutation meets the mutation budget.
 - **Depends on:** M1, 10.
 - **Size:** XL; to be split.
-- **Refinement (2026-10-13):** thirteen worksets in `docs/todo.md`. What shapes them:
+- **Refinement (2026-10-13):** thirteen worksets. What shapes them:
   - **Nothing edits a diagram yet, in any layer.** The engine is mounted read-only, the app-api has no operation that addresses a diagram component, and a component has no version of its own. Archi's geometry is ported, `delete` already cascades to components, and `restore` already puts them back.
   - **Components get targets and versions.** ADR-0014 decides conflicts per object, and a component is a resource of its own, so a move does not change its view's version. Every view operation names component targets with expected versions, and the view read model answers the version of every component, so that a drag needs no read before it starts. A component's version covers its resource and its bendpoints and features.
   - **Five operations cover Archi's diagram commands of this iteration,** each with its inverse: `addComponents` (`AddDiagramObjectCommand`, `AddDiagramModelReferenceCommand`; a new element from the palette is a compound of `createElement` and `addComponents`, as `CreateDiagramArchimateObjectCommand` creates both), `setBounds` (`SetConstraintObjectCommand`, "Move/Resize", refused when x or y would be negative inside a container), `reparentComponents` (the layout policy's `AddObjectCommand`), `removeComponents` (`DiagramCommandFactory.createDeleteDiagramObjectCommand` and `DeleteContainerAction` for `keepChildren`; inverse `restore`), and `reorderComponents` (`ObjectPositionAction`). Workset 3 (2026-10-13) made Delete from View the existing `delete` with component targets, whose cascade and `restore` already do this, and keep children a compound of `reparentComponents` and `delete`. Delete from Model is the existing `delete`; alignment, same size, and default size are `setBounds`; group names, note text, and the properties of components without a concept are the object operations on a component target.
@@ -857,7 +858,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - **Not in this iteration:**
     - **locking:** in Archi only the canvas classes are `Lockable` (`canvas.ecore`), ArchiMate views have no Lock; it moves to iteration 19 with the canvas;
     - **Reset Image Aspect Ratio:** images and image fills only; iteration 13 with the Image tab;
-    - the Legend tool (backlog, with the legends); the Connection tool, the Magic Connector, the relationship tools, bendpoints, and the ARM dialog on nesting: iteration 12.
+    - the Legend tool (iteration 13, with the legends); the Connection tool, the Magic Connector, the relationship tools, bendpoints, and the ARM dialog on nesting: iteration 12.
 - **Result (done 2026-10-14, fourteen worksets, commit summaries `commit-summary-iteration11-*.md`):**
   - **Delivered:**
     - **Components as operation targets with versions of their own** (workset 2): the versions route and the view read model answer the version of every diagram component, so that a gesture needs no read before it starts.
@@ -882,7 +883,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - **A resized object kept the figure of its old size** until the view was read again; the scene now keeps what a figure was drawn from, and draws it again at the new size (workset 6).
     - **Rename from the context menu closed the editor at once,** because the menu gives the focus back when it closes; the editor opens once the menu has closed (workset 11).
     - **The virtualised tree pushes the Views folder out of sight** once a long folder is open, so a flow opens the view before the folders (workset 12).
-    - **The large model imported at its full size in 67 s** against 109 s in iteration 9, with HealthyData's pages of up to 1000 items and the incremental validation (workset 12); the import at the capacity budget stays in the backlog.
+    - **The large model imported at its full size in 67 s** against 109 s in iteration 9, with HealthyData's pages of up to 1000 items and the incremental validation (workset 12); the import at the capacity budget is [#94](https://github.com/SynArch-NL/WebArchi/issues/94).
   - **Deviations from Archi, recorded in the commit summaries:** Delete from Model always asks, with the impact of the dry run; the editor of a connection's label opens with F2 or Rename only; the editor takes the page's font; the ARM question on a drop or a new element in an element waits for iteration 12 with the other relationship dialogs.
 
 #### Iteration 12: Connections, magic connector, and ARM
@@ -902,7 +903,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - Invalid relationships cannot be created in the UI and are also rejected by the app-api.
 - **Depends on:** 11.
 - **Size:** L.
-- **Refinement (2026-10-14):** twelve worksets in `docs/todo.md`. What shapes them:
+- **Refinement (2026-10-14):** twelve worksets. What shapes them:
   - **Reading and drawing connections is done; writing them is not.** The notation package routes connections along Archi's relative bendpoints, to connections, and by Manhattan, and hides nested connections; `core` has the relationship rules with the junction rules; the storage keeps bendpoints and the router. No operation changes a bendpoint, an end, a direction, or the router; `addComponents` adds connections for existing relationships only and refuses a connection from an object to itself; the engine's connect gesture of iteration 6 is never switched on, and the palette has no relationship tools.
   - **The rules in the client come from the app-api.** The web reads the installed rules from `GET /api/metamodel` and applies `core`'s functions to them for the immediate feedback; the relationships of the ends, which the junction rules and `hasDirectRelationship` need, come from the existing relations route. The app-api enforces the same rules on every operation (`AGENTS.md`: the web holds no truth of its own).
   - **New operations, each with its inverse:**
@@ -928,7 +929,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - the Magic Connector's polarity follows Archi's default, with Ctrl to swap; WebArchi has no preferences dialog yet;
     - Archi's ARM creates parent → connection for a relationship to the parent, which reverses that relationship in the model; WebArchi does not repeat that.
   - **The reference tests:** `ArchimateDiagramConnectionPolicyTests`, `CreateDiagramArchimateConnectionWithDialogCommandTests`, `InvertConnectionCommandTests`, `DiagramModelUtilsNestedRelationsTests`, the connection and nesting tests of `DiagramModelUtilsTests`, and `ExtendedConnectionBendpointTrackerTests`. Archi has no tests of the Magic Connector, the bendpoint commands, the router, or the ARM command.
-  - **Not in this iteration:** the preferences dialog with the other connection preferences (anchors, line curves and jumps, label backgrounds; backlog); the Legend tool (backlog); Format Painter (iteration 13).
+  - **Not in this iteration:** the preferences dialog with the other connection preferences (anchors, line curves and jumps, label backgrounds; [#88](https://github.com/SynArch-NL/WebArchi/issues/88)); the Legend tool and Format Painter (iteration 13).
 - **Result (done 2026-10-15, twelve worksets, commit summaries `commit-summary-iteration12-*.md`):**
   - **Delivered:**
     - **The connection rules in `core`, ported with Archi's tests** (workset 2): `isValidConnectionSource` and `isValidConnection` for plain connections, relationships, and connections to connections; the existing relationships of a type; the Magic Connector's menus; the bendpoints of a circular and of an inverted connection; and ARM's rules with Archi's defaults.
@@ -982,7 +983,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - Visual regression on the kitchen sink model.
 - **Depends on:** 12.
 - **Size:** L.
-- **Refinement (2026-10-15):** twelve worksets in `docs/todo.md`. What shapes them:
+- **Refinement (2026-10-15):** twelve worksets. What shapes them:
   - **Reading and drawing formats is done; writing them is not.** The model keeps every formatting attribute and feature, the RDF mapping stores them, and the notation package draws them as Archi does: fill, gradient, opacity, derived line colours, line styles, fonts, text alignment and position, icon colour and visibility, both figures of every element, images and their positions, border types, connection line styles and labels. `core` renders label expressions with Archi's renderers. The properties panel shows the Appearance, Label, Figure, and Image tabs, read-only. No operation changes a format, `addComponents` takes a new component's attributes unchecked, the web never renders a label preview, legends are drawn as the notes they are stored on, and there is no Format Painter and no default of a new object other than Archi's inbuilt ones.
   - **New operations, each with its inverse:**
     - `setFormat`: the formats of a diagram component, any of: fill colour, fill opacity, gradient, line colour, derived line colour, line width, line opacity, line style, icon colour, font, font colour, text alignment, text position, border type, border colour, the connection's line style and arrows, Show Label, label position and offset, Hide arrowheads, the figure, Show Icon, the image source, an image of the model, its position, and the legend options. A value at its default removes the attribute or feature, as Archi stores it. A value that the component does not have (Archi's UI providers: a junction has no font, an image no fill colour, a legend no label expression) is 400 `NotApplicable`; a value out of its range is 400 `InvalidFormat`. The inverse sets the old values of the same formats. A multi-selection is one compound, as Archi's sections make one `CompoundCommand`;
@@ -1002,13 +1003,13 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - **the defaults of a new object:** Archi's preferences give new objects their figure, fill colour, line colour, and derived line colour.
   - **Where WebArchi differs from Archi's desktop:**
     - **the appearance defaults are the model's:** a default fill colour per element class and for notes, groups, and legends, the element and connection line colours, the derived line colours, and a default figure per element class, stored as features of the model, which an `.archimate` file keeps and Archi ignores. They give a new object explicit values, as Archi does with "Save the default colours for elements in the model file", so that an object without a colour stays Archi's inbuilt colour, and Archi shows an exported model as WebArchi does. They are the colours of a legend's "User" scheme. Archi keeps them in the preferences of each workspace, which would show one model differently to every user;
-    - **the legend's custom labels, the default font, gradient, and size, and the word wrap** wait for a preferences dialog (backlog); WebArchi uses Archi's defaults;
+    - **the legend's custom labels, the default font, gradient, and size, and the word wrap** wait for a preferences dialog ([#88](https://github.com/SynArch-NL/WebArchi/issues/88)); WebArchi uses Archi's defaults;
     - **the formatting actions of Archi's Edit menu** (Fill Colour..., Font..., Text Alignment ▸, Text Position ▸) wait for a menu bar, which WebArchi does not have; the Appearance tab sets the same formats;
     - **the Label tab shows a preview** of the label, which Archi does not;
     - **the Format Painter copies an image only within its model:** Archi copies the image's bytes into another model's archive.
   - **The reference tests:** `FormatPainterToolTests`, `FormatPainterInfoTests`, `LegendOptionsTests`, `FeatureOptionsTests`, `DiagramModelNoteTests` (legends), `NoteUIProviderTests`, `AllArchiMateElementUIProviderTests` and `AbstractGraphicalObjectUIProviderTests` (the exposed formats and defaults), `FigureImagePreviewFactoryTests`, `ArchimateDiagramModelFactoryTests`, `ColorFactoryTests`, `FontFactoryTests`, `DiagramModelObjectTests`, `DiagramModelArchimateObjectTests`, and `DiagramModelImageTests`. Archi has no tests of the property sections, the legend's layout, or Reset Image Aspect Ratio.
   - **The visual check:** a new reference model, formatted through the operations and exported, drawn by Archi 5.5's command line, and compared with the workbench as the other reference models are; legends need an image from Archi 5.10, which draws them (the README of the reference images).
-  - **Not in this iteration:** uploading an image (iteration 15); a preferences dialog (backlog).
+  - **Not in this iteration:** uploading an image (iteration 15); a preferences dialog ([#88](https://github.com/SynArch-NL/WebArchi/issues/88)).
 - **Result (done 2026-10-15, twelve worksets, commit summaries `commit-summary-iteration13-*.md`):**
   - **Delivered:**
     - **The formatting rules in `core`, ported with Archi's tests** (workset 2): which component has which format (the UI providers' exposed features, `hasIcon`, `hasAlternateFigure`, a legend's hidden features), the values with their encodings, ranges, and defaults, fonts as SWT's `FontData` strings, the Format Painter's rules, the legend options, the defaults of a new component under the model's appearance defaults, and Reset Image Aspect Ratio.
@@ -1035,9 +1036,9 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - the appearance defaults are the model's, given to new components as explicit values;
     - the Label tab shows a preview;
     - the Format Painter copies an image only within its model;
-    - a legend's custom labels and the defaults of new legends wait for the preferences dialog;
+    - a legend's custom labels and the defaults of new legends wait for the preferences dialog ([#88](https://github.com/SynArch-NL/WebArchi/issues/88));
     - the formatting actions of Archi's Edit menu wait for a menu bar.
-  - **Waiting for the user:** an image of legends from Archi 5.10, to compare their drawing with Archi's (`docs/todo.md`).
+  - **Afterwards:** the user dropped the image of legends from Archi 5.10, to compare their drawing with Archi's (2026-11-09, with the move to issues, [#65](https://github.com/SynArch-NL/WebArchi/issues/65)).
 
 #### Iteration 14: Copy, paste, generate view, and find (milestone M2)
 
@@ -1058,7 +1059,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
 - **Depends on:** 13.
 - **Size:** L.
 - **Milestone M2:** Editor MVP.
-- **Refinement (2026-10-15):** ten worksets in `docs/todo.md`. What shapes them:
+- **Refinement (2026-10-15):** ten worksets. What shapes them:
   - **What exists and what does not.** The view editor selects everything with Ctrl+A and has Select in Model Tree for the first selected concept; Cut, Copy, Paste, and Select Objects of Same Type are in the view's menu, disabled. The tree's Cut and Paste move objects between folders, as Archi's do, and Duplicate copies elements and views (`duplicate`, with Archi's " (copy)" and new IDs). `addComponents` adds components with their nested children and connections under the rules; the client gives every new ID and the model's appearance defaults. The model's search (`GET /search`) follows Archi's tree filter, not its find. The notation package draws a whole view as a standalone SVG or PNG (`sceneSvgDocument`, the Export menu). The view read model carries the concepts' notation, not their documentation, properties, or features. No operation copies between models, writes an image or a specialization of another model, or generates a view, and no package has a layout library.
   - **The snapshot is a read, the paste one operation.** Archi's copy freezes a copy of the selected objects and their concepts (`CopySnapshot`), so that editing or deleting the originals does not change what is pasted. A snapshot kept by the app-api would be state outside the models, so the app-api answers it as a light read and the web keeps it; `docs/archi-analysis.md` §4.6 named "snapshot IDs", which this replaces.
   - **New reads and operations:**
@@ -1087,7 +1088,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - **Generate View lays the view out with ELK** (`elkjs`, EPL-2.0 or GPL-3.0-or-later, used unmodified as a library, `docs/technology-choices.md`): its layered algorithm along the relationships, the objects at their default sizes on the grid, so that no two objects overlap; Archi places the selected elements in a column and the related ones in columns of nine, where a grouping overlaps its neighbours;
     - **Copy As Image writes a PNG** through the browser's clipboard, which a page has only in a secure context (localhost or HTTPS): on the preview over the local network the action is disabled, and the Export menu saves the image.
   - **The reference tests:** `CopySnapshotTests` (with `testCopySnapshot.archimate`), `AbstractFindReplaceProviderTests`, `DiagramEditorFindReplaceProviderTests`, and `TreeModelViewerFindReplaceProviderTests` (with `testFindReplace.archimate` and Archisurance), and `SelectAllActionTests`. Archi has no tests of Paste Special, the tree's paste, Generate View, the select actions but Select All, Quick Add, or the clipboard image.
-  - **Not in this iteration:** the preferences dialog (backlog); copying in the tree, which Archi does not have; pasting into another view class (sketch and canvas wait for iteration 19).
+  - **Not in this iteration:** the preferences dialog ([#88](https://github.com/SynArch-NL/WebArchi/issues/88)); copying in the tree, which Archi does not have; pasting into another view class (sketch and canvas wait for iteration 19).
 - **Result (done 2026-10-16, ten worksets, commit summaries `commit-summary-iteration14-*.md`):**
   - **Delivered:**
     - **The rules in `core`, ported with Archi's tests** (workset 2): the copy snapshot and the paste's choice between references and copies, with its names, offsets, and anchor; find and replace, with the order of a view and of the model tree; Select Objects of Same Type and Select in Model Tree; the content of a generated view; and Quick Add's entries and filter.
@@ -1115,7 +1116,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - find/replace searches the open model, Whole Word applies to Replace, the replacement is inserted as typed, the dialog acts on the part from which it was opened last, and Find/Replace... is in the context menus;
     - Copy As Image is disabled outside a secure context, and its image is at 100% of the view's coordinates;
     - Quick Add finds its container as the palette does.
-  - **Waiting for the user:** the merge of the pull request of iteration 14, and the image of legends from Archi 5.10 (`docs/todo.md`).
+  - **Afterwards:** the pull request of iteration 14 was merged on 2026-10-16 ([#18](https://github.com/SynArch-NL/WebArchi/pull/18)); the image of legends was dropped (iteration 13).
 
 ### Phase D: Parity with Archi (milestone M3)
 
@@ -1134,7 +1135,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - The Playwright flow of every manager and of the upload, with the export checked after each.
 - **Depends on:** 14.
 - **Size:** M in the plan; L after the refinement, with ten worksets.
-- **Refinement (2026-10-16):** ten worksets in `docs/todo.md`. What shapes them:
+- **Refinement (2026-10-16):** ten worksets. What shapes them:
   - **What exists and what does not.**
     - **Storage:** specializations (`mdl:Profile`), user properties (`mdl:Property`), and images (`mdl:Image`, SVG as text and other images as bytes, at most 2 MiB) are stored, imported, and exported, and their shapes are installed; nothing in the semantic assets changes.
     - **The app-api:** a concept gets or loses a specialization (`setSpecialization`), and an element or relationship is created with one; the properties of one object are edited by six operations; an object shows an image that the model holds (`setFormat`); a paste into another model matches or copies specializations and copies images. No operation creates, changes, or deletes a specialization, renames or deletes a property key across the model, or adds or deletes an image. A specialization has no version and is no operation target; the model's read lists the specializations without their usage. The images read lists every image that the model holds; the export writes only the images in use, as Archi saves. A paste names an image whose path is taken `images/id-…`, not in Archi's form.
@@ -1161,7 +1162,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - **the Properties Manager changes user properties only:** the model's metadata entries are no user properties in WebArchi; Archi counts them, and fails when one of them is deleted;
     - **the Properties tab of a group, note, image, or plain connection becomes editable,** as Archi's is.
   - **The reference tests:** `ArchimateModelUtilsTests` (the specializations by name and type, their usage, matching) and `ProfileTests`, `ArchiveManagerTests` (with `img1.png`, `img1-copy.png`, and `model_zipped.archimate`), and `ImageFactoryTests` (scaled sizes). Archi has no tests of the managers, the specialization combo, the gallery, the image sections, or the palette.
-  - **Not in this iteration:** Archi's preferences of specializations (in the palette, in New ▸, their icons in the model tree, all on by default but the icons; the preferences dialog is in the backlog); Set Concept Type, which drops a specialization (backlog); Archi's folder format of a model next to a `.git` folder, which has no meaning for a model stored in OneDB.
+  - **Not in this iteration:** Archi's preferences of specializations (in the palette, in New ▸, their icons in the model tree, all on by default but the icons; the preferences dialog is [#88](https://github.com/SynArch-NL/WebArchi/issues/88)); Set Concept Type, which drops a specialization ([#87](https://github.com/SynArch-NL/WebArchi/issues/87)); Archi's folder format of a model next to a `.git` folder, which has no meaning for a model stored in OneDB.
 - **Result (done 2026-10-16, ten worksets, commit summaries `commit-summary-iteration15-*.md`):**
   - **Delivered:**
     - **The rules in `core`** (workset 2): the names, concept types, usage, and order of specializations and what the Specializations Manager accepts; the keys of user properties with their usage and a change of keys; the image formats with SVG, Archi's image paths moved into `core`, the bytes kept once, and the scaled size of an image; Java's comparisons of strings, shared by the rules and the reads.
@@ -1186,7 +1187,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - the managers are in the model tree's menu; the gallery offers the library's other models and every image of the open model, used or not, with Delete for an unused one; Set Image with a new file is one edit; an image is at most 2 MiB and recognised by its bytes or, as SVG, by its text;
     - the Specializations Manager conflicts as a whole and cannot swap two names in one OK; a type without images is refused while an image stays, so the dialog removes it first;
     - the Properties Manager changes user properties only and shows a key without a name as "(blank)".
-  - **Waiting for the user:** the merge of the pull request of iteration 15, the two edits over the mutation budget, and the image of legends from Archi 5.10 (`docs/todo.md`).
+  - **Afterwards:** the pull request of iteration 15 was merged on 2026-10-17 ([#19](https://github.com/SynArch-NL/WebArchi/pull/19)); the two edits over the mutation budget wait for the user's decision [#84](https://github.com/SynArch-NL/WebArchi/issues/84); the image of legends was dropped (iteration 13).
 
 #### Iteration 16: Validator
 
@@ -1204,7 +1205,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - The counts of WebArchi's validation of Archisurance per check and level are offered to the user to compare with Archi 5.5's Validator.
 - **Depends on:** 15.
 - **Size:** M in the plan; M after the refinement, with eight worksets.
-- **Refinement (2026-10-17):** eight worksets in `docs/todo.md`. What shapes them:
+- **Refinement (2026-10-17):** eight worksets. What shapes them:
   - **What exists and what does not.**
     - **`core`:** the relationship rules of `ArchimateModelUtils` with the Junction rules (`isValidRelationship`, with the matrix installed in OneDB, ADR-0003), the viewpoints with `isAllowedConcept` (`ViewpointManager`), the nesting relationship types of the ARM settings (`isNestedConnectionTypeRelationship`), `indexModel` and `relationshipGraphOf` over an in-memory model, `defaultName` and the labels of the tree, and Archi's `ModelChecker` as `checkModel` (iteration 3). None of the eight checks exists: nothing finds the concepts that no view shows, duplicate elements, or empty views.
     - **The app-api:** no route reads a whole model but the export, which reads it in one search of all its subjects (`store.read`, 0.2 s for Archisurance and 4.4 s at the capacity budget) and maps it back; the reads of ADR-0011 are targeted. The import runs `checkModel` and refuses a file that it rejects with the problems (`ModelCheckFailed`, 400); an accepted import answers the warnings of the file and the compatibility handlers that ran, in the 201.
@@ -1228,12 +1229,12 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - **the panel validates the open model,** which the workbench has one of; Archi validates the model of the active part;
     - **the results show when they were made,** and are marked as older than the model when its last change differs; Archi keeps them silently until the next Validate;
     - **an issue whose object was deleted meanwhile** reveals nothing and says so; in Archi the object cannot be gone without an edit by the same user;
-    - **the rules to check are kept per browser,** as the grid is, until the preferences dialog of the backlog; the app-api runs only the rules asked for;
+    - **the rules to check are kept per browser,** as the grid is, until the preferences dialog ([#88](https://github.com/SynArch-NL/WebArchi/issues/88)); the app-api runs only the rules asked for;
     - **the texts correct Archi's two typing errors** ("vaild", "duplicate..");
     - **a refused import shows Archi's dialog** with the problems sorted and named by their object, where the library listed them as codes; **an accepted import shows its warnings once, before the model opens,** where Archi shows them when the model opens;
     - **the duplicate check groups by class and name,** with Archi's result, where Archi compares every pair.
   - **The reference tests:** `ValidatorTests` (Archisurance: the categories, and 120 elements, 176 relationships, and 17 views), `InvalidRelationsCheckerTests`, `JunctionsCheckerTests`, `UnusedElementsCheckerTests`, `UnusedRelationsCheckerTests`, `EmptyViewsCheckerTests`, `NestedElementsCheckerTests`, `DuplicateElementCheckerTests`, `ViewpointCheckerTests`, the type tests (`ErrorTypeTests`, `WarningTypeTests`, `AdviceTypeTests`, `OKTypeTests`, on `AbstractIssueTypeTests`), and the category tests (`ErrorsCategoryTests`, `WarningsCategoryTests`, `AdviceCategoryTests`, on `AbstractIssueCategoryTests`); the adapter cases of the type tests (a component's issue answers its concept) become the test of the issue's object and concept. Archi has no tests of the view, the handlers, or the preference page.
-  - **Not in this iteration:** validating on every edit, which Archi does not do; the problems of Archi's model checker in a stored model (the export answers `StoredModelInvalid`) in the panel; the AND and OR semantics of Junctions, which Archi does not check; checking connections against the viewpoint, which Archi's loop never reaches; sketch and canvas views (iteration 19); the preferences dialog (backlog).
+  - **Not in this iteration:** validating on every edit, which Archi does not do; the problems of Archi's model checker in a stored model (the export answers `StoredModelInvalid`) in the panel; the AND and OR semantics of Junctions, which Archi does not check; checking connections against the viewpoint, which Archi's loop never reaches; sketch and canvas views (iteration 19); the preferences dialog ([#88](https://github.com/SynArch-NL/WebArchi/issues/88)).
 - **Result (done 2026-10-17, eight worksets, commit summaries `commit-summary-iteration16-*.md`):**
   - **Delivered:**
     - **The checks in `core`** (workset 2): `validateModel` with the eight checks of Archi's Validator, their levels and order, the installed matrix, and the duplicate check in linear time; Archi's hammer tests translated.
@@ -1254,7 +1255,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - the duplicate check groups the elements, with Archi's result; the texts correct Archi's two typing errors;
     - the rules to check are kept per browser, and with every rule off nothing is asked;
     - a refused import shows Error in model and stores nothing, and the warnings of an accepted import show once before it opens.
-  - **Waiting for the user:** the merge of the pull request of iteration 16, the comparison of Archisurance with Archi 5.5's Validator, the two edits over the mutation budget of iteration 15, and the image of legends from Archi 5.10 (`docs/todo.md`).
+  - **Afterwards:** the pull request of iteration 16 was merged on 2026-10-17 ([#20](https://github.com/SynArch-NL/WebArchi/pull/20)); the user dropped the comparison of Archisurance with Archi 5.5's Validator (2026-11-09, [#65](https://github.com/SynArch-NL/WebArchi/issues/65)); the two edits over the mutation budget of iteration 15 are [#84](https://github.com/SynArch-NL/WebArchi/issues/84); the image of legends was dropped (iteration 13).
 
 #### Iteration 17: Exchange
 
@@ -1273,7 +1274,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - The Playwright flows of every dialog on the smoke stack, each with the export checked afterwards.
 - **Depends on:** 15 (specializations and images in the exchange format, CSV, and the model importer) and 16 (the import results dialog).
 - **Size:** L in the plan; L after the refinement, with fourteen worksets.
-- **Refinement (2026-10-17):** fourteen worksets in `docs/todo.md`. What shapes them:
+- **Refinement (2026-10-17):** fourteen worksets. What shapes them:
   - **What exists and what does not.**
     - **`archimate-io`:** the `.archimate` parser and serialiser (saxes, deterministic, archives with images through `fflate`), the compatibility handlers, the load pipeline with `checkModel`, and the canonical comparison; nothing of the exchange format, CSV, or templates. `core` has `createArchiId`, `addDefaultFolders`, `defaultFolderType`, `indexModel`, `profileByNameAndType`, `isValidRelationship`, and `checkModel`; `notation` converts relative and absolute bounds and bendpoints (`DiagramModelUtils`).
     - **The app-api:** `POST /api/models/import` takes one `.archimate` file as `application/octet-stream` and writes the model all at once; `GET /api/models/:modelId/export` reads the whole model and writes `.archimate`; `POST /api/models` makes an empty model; the operations route has a closed union with `compound` (at most 1000 steps) and `restore` for whole object trees; every write has an inverse (ADR-0014). No route merges a model into another or knows another format. The model resource carries the provenance as Dublin Core and PROV terms next to the mapped features; the shapes are not closed.
@@ -1297,10 +1298,10 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - **the CSV import takes one to three files chosen in the browser,** matched by Archi's name rule, since a browser cannot find the sibling files of one chosen file;
     - **templates are models in the dataset,** marked on their model resource with their description and key thumbnail as Dublin Core terms, their thumbnails as `mdl:Image`s under `Thumbnails/` (which the `.archimate` export leaves out, as it writes only the images in use), listed by `GET /api/templates`, left out of `GET /api/models`, and counted in the capacity budget; the web renders the thumbnails (PNG, at most 512 px, a 1 px border) and sends them with "Save As Template..."; a template can be added from an `.architemplate` file and downloaded as one; Archi's categories and the installed "Customizable Report" template are dropped (the template configures the HTML report, which WebArchi does not have; categories are a per-user collection that waits for users, iteration 20);
     - **the menus:** the library's Export per model becomes a menu of the three formats, its Import button accepts the three file kinds, and "New Model From Template..." stands next to "New Empty Model"; the model tree's menu gets "Import ▸" (Another Model Into Selected Model..., CSV Data Into Selected Model...), "Export ▸" (Model To Open Exchange File..., Model To CSV...), and "Save As Template..." after Validate Model, where Archi has them in the File menu, which WebArchi does not have;
-    - **the dialogs are Archi's, as one dialog each** (the two export wizard pages as one dialog; the Save As Template pages as one), with their options remembered per browser, as the grid is, until the preferences dialog of the backlog; the texts are Archi's in the web's i18n;
+    - **the dialogs are Archi's, as one dialog each** (the two export wizard pages as one dialog; the Save As Template pages as one), with their options remembered per browser, as the grid is, until the preferences dialog ([#88](https://github.com/SynArch-NL/WebArchi/issues/88)); the texts are Archi's in the web's i18n;
     - **the acceptance compares with Archi 5.5's command line,** which the user runs on Windows; the source in `archi-master/` is 5.10, so a difference between the versions in these plug-ins, if any, shows up in the comparison and is recorded.
   - **The reference tests:** `XMLExchangeUtilsTests` (the negative offset), `XMLModelExporterTests` (Archisurance exported with metadata validates), `XMLModelImporterTests` (`Sample1.xml`: the elements and the relationship; the round trip of Archisurance passes the model checker; `bendpoint.test.xml`: one bendpoint per connection from the attachments); `CSVExporterTests` (the header, `normalise`, the quotes and the Excel hacks, the rows, the sort, the file names) and `CSVImporterTests` (`test1` to `test6`: the import with undo, the update by ID, the generated IDs, the relationships and their re-pointing, the properties, the comments, the file names, the ID characters, the delimiters, the duplicate relationship); `ModelImporterTests` (update, update-all, and no update on `test.archimate`); `ZipUtilsTests` for the zip handling. Archi has no tests of the templates plug-in, the wizards, the dialogs, or the handlers; WebArchi's own tests cover what Archi leaves untested (profiles, images, the view rebuild, the reconnection, and the class mismatch of the model importer; the manifest and thumbnails of a template).
-  - **Not in this iteration:** sketch and canvas views in any format (iteration 19); template categories and per-user collections (iteration 20); the HTML report that the installed template configures (iteration 18 replaces it); the "Copy XSD schema files" option; Archi's command line itself (dropped, `docs/archi-analysis.md` §8); the preferences dialog (backlog).
+  - **Not in this iteration:** sketch and canvas views in any format (iteration 19); template categories and per-user collections (iteration 20, then [#339](https://github.com/SynArch-NL/WebArchi/issues/339)); the HTML report that the installed template configures (iteration 18 replaces it); the "Copy XSD schema files" option; Archi's command line itself (dropped, `docs/archi-analysis.md` §8); the preferences dialog ([#88](https://github.com/SynArch-NL/WebArchi/issues/88)).
 - **Result (done 2026-10-18, fourteen worksets, commit summaries `commit-summary-iteration17-*.md`):**
   - **Delivered:**
     - **The Open Group Exchange Format** (worksets 2 to 4): `writeExchangeXml`, `parseExchangeXml`, and `validateExchangeXml` in the new isomorphic package `packages/exchange`, ported with Archi's three test classes; the export route with `format=exchange`, validated against the XSDs before it answers, and the import of an exchange file as a new model; Archi's export dialog and the library's Export menu of the three formats.
@@ -1326,7 +1327,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
     - templates live in the dataset, without Archi's categories and its installed template; the thumbnails are drawn by the browser with the view export's margin and numbered in the order of the model tree;
     - the menus and dialogs of Archi's File menu are in the library and the model tree's menu, each wizard as one dialog, with the options kept per browser.
   - **Decided by the user:** the XSDs of The Open Group are redistributed under the MIT licence of Archi's plug-in, which names The Open Group as a copyright holder; the import into a model may stay over the import budget, as the other large writes of a transaction do (both 2026-10-18).
-  - **Waiting for the user:** the merge of the pull request of iteration 17; Archi 5.5's reference exports; and the earlier items in `docs/todo.md`.
+  - **Afterwards:** the pull request of iteration 17 was merged on 2026-10-18 ([#21](https://github.com/SynArch-NL/WebArchi/pull/21)); the comparison with Archi 5.5's reference exports is [#85](https://github.com/SynArch-NL/WebArchi/issues/85).
 
 #### Iteration 18: Visualiser, navigator, and sharing
 
@@ -1368,14 +1369,14 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - the preview runs with the login and the first admin, every existing model has an owner, and devices on the local network open `https://<preview-name>:5273` without a root to install.
 - **Depends on:** W0 to W6 of the HealthyData authentication plan (merged and rolled out).
 - **Size:** L in the plan; L after the refinement, with HTTPS added: thirteen worksets (1 to 10, with 4, 6, and 8 split in two) in three pull requests.
-- **Result (2026-10-31):** worksets 1 to 9 are merged through pull requests A ([#43](https://github.com/SynArch-NL/WebArchi/pull/43), the plan, ADR-0016, and HTTPS for the web) and B ([#44](https://github.com/SynArch-NL/WebArchi/pull/44), the vocabulary, the sessions, the users, the grants, the matrix, and the three GUI slices), each after the independent review of `AGENTS.md` (B: fifteen findings, none refuted, all fixed) and green CI. The acceptance holds on the smoke stack with HealthyData `main` `7a96e79` and in CI: the smoke suite's matrix as every role over the OpenAPI document, the provenance naming `<base>user/<id>` in the model and in HealthyData's audit line, the equal fingerprint around the read smoke, HTTPS on both stacks with the redirect and without HSTS from `localhost`, and the Playwright flows of the login, the forced change, the reader, the editor, the owner, the taken grant, and the administration (135 smoke steps, 111 GUI tests). **The preview rollout** followed on 2026-11-01, one for both pull requests since A and B were merged before it: HTTPS on the public name with a Let's Encrypt certificate, the login, the first admin, and the owner grants together, the dataset grown by the access triples only; finding D1 is closed (`commit-summary-iteration20-preview-rollout.md`). The planned "two preview rollouts" above became that one. Workset 10 closes the iteration with pull request C.
-- **Refinement (2026-10-29 and 2026-10-30):** the plan [end-user-authentication-plan.md](end-user-authentication-plan.md) (requirements, design, worksets, decisions, risks), reviewed by three independent lenses and reworked with the user's twenty decisions, recorded in [ADR-0016](adr/0016-end-user-authentication-and-https.md). The worksets, with their status, are in `docs/todo.md`.
+- **Result (2026-10-31):** worksets 1 to 9 are merged through pull requests A ([#43](https://github.com/SynArch-NL/WebArchi/pull/43), the plan, ADR-0016, and HTTPS for the web) and B ([#44](https://github.com/SynArch-NL/WebArchi/pull/44), the vocabulary, the sessions, the users, the grants, the matrix, and the three GUI slices), each after the independent review of `AGENTS.md` (B: fifteen findings, none refuted, all fixed) and green CI. The acceptance holds on the smoke stack with HealthyData `main` `7a96e79` and in CI: the smoke suite's matrix as every role over the OpenAPI document, the provenance naming `<base>user/<id>` in the model and in HealthyData's audit line, the equal fingerprint around the read smoke, HTTPS on both stacks with the redirect and without HSTS from `localhost`, and the Playwright flows of the login, the forced change, the reader, the editor, the owner, the taken grant, and the administration (135 smoke steps, 111 GUI tests). **The preview rollout** followed on 2026-11-01, one for both pull requests since A and B were merged before it: HTTPS on the public name with a Let's Encrypt certificate, the login, the first admin, and the owner grants together, the dataset grown by the access triples only; finding D1 is closed (`commit-summary-iteration20-preview-rollout.md`). The planned "two preview rollouts" above became that one. Workset 10 closed the iteration with pull request C ([#45](https://github.com/SynArch-NL/WebArchi/pull/45), 2026-10-31).
+- **Refinement (2026-10-29 and 2026-10-30):** the plan [end-user-authentication-plan.md](end-user-authentication-plan.md) (requirements, design, worksets, decisions, risks), reviewed by three independent lenses and reworked with the user's twenty decisions, recorded in [ADR-0016](adr/0016-end-user-authentication-and-https.md); its worksets are in the plan's section 3.
 - **Deviations from this plan's earlier text, with their reasons:**
   - **local accounts before OIDC:** the user's requirement of 2026-10-29; single sign-on is iteration 20b, designed now (the plan, section 2.9) so that nothing of 20 is redone;
   - **HTTPS for the web now,** instead of with iteration 22's hosting: the user's requirement of 2026-10-29, so that no password crosses plain HTTP;
   - **the levels administer grants** instead of being implicit owners: the user's reading of "the access to models" (decision 5.11);
-  - **share links with permissions and per-user template collections** move to the backlog: they need a token of their own on a view and a collection concept, after the roles exist.
-- **Not in this iteration:** single sign-on (20b); share links with permissions and per-user template collections (backlog); a grant to everyone (backlog); multi-factor authentication, a forgotten-password flow, self-registration, an audit log screen (not asked for); TLS between nginx and the app-api (one host group); the production hosting itself (iteration 22, which reuses the nginx configuration and the ACME sidecar).
+  - **share links with permissions and per-user template collections** move out of the iteration: they need a token of their own on a view and a collection concept, after the roles exist; whether they are still wanted is [#339](https://github.com/SynArch-NL/WebArchi/issues/339).
+- **Not in this iteration:** single sign-on (20b); share links with permissions, per-user template collections, and a grant to everyone ([#339](https://github.com/SynArch-NL/WebArchi/issues/339)); multi-factor authentication, a forgotten-password flow, self-registration, an audit log screen (not asked for); TLS between nginx and the app-api (one host group); the production hosting itself (iteration 22, which reuses the nginx configuration and the ACME sidecar).
 
 #### Iteration 20b: Single sign-on
 
@@ -1401,6 +1402,7 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - model history, named versions or snapshots, and restoring, according to ADR B;
   - a comparison between versions.
 - **Size:** L.
+- **Taken first (2026-11-17):** the change notifications, after two users testing the production installation did not see each other's changes ([#145](https://github.com/SynArch-NL/WebArchi/issues/145), [ADR-0019](adr/0019-model-event-streams.md)). An event stream per open model tells the workbench of another tab's change, and the workbench reads what it changed again. Who else is working, the conflicts in the UI, the history, and the comparison stay for the refinement ([#100](https://github.com/SynArch-NL/WebArchi/issues/100)).
 
 #### Iteration 22: Production-ready
 
@@ -1413,6 +1415,24 @@ At the start of an iteration, the contents are refined into the issues of its mi
   - the product name according to decision F.
 - **Size:** L.
 - **Milestone M4.**
+
+### Phase F: The touch shell
+
+#### Iteration 23: The touch shell
+
+- **Goal:** a second shell of the web app, built for touch on a phone, a tablet, and a PC, in which the view takes the screen, and which does everything that the classic shell does; the user switches between the two at any moment without losing the open model's state ([ADR-0020](adr/0020-touch-shell.md)).
+- **Contents:**
+  - touch in the diagram engine: the pinch, two fingers, the long press, the double tap, hit areas by the type of pointer, and the `⊕` handle;
+  - the touch shell in `apps/web/src/touch/`, beside the classic shell, on the web's own origin, with the switch that keeps the route, the selection, the command stack, and the read models;
+  - one bar, the view on the rest of the screen, an action bar and context menus at the selection, and the details sheet;
+  - one picker that finds the model's elements and creates new ones, opened by a double tap, the context menu, Shift+A, or `⊕`; the magic connector asking for the target first;
+  - the search over the model, elements created without a view, and every other function of the classic shell, as the plan's section 2.7 lists them.
+- **Archi sources:** none ported anew; the functions are the classic shell's. For the deviations of the presentation: `NewElementHandler`, `MagicConnectionCreationTool`, `ArchimateDiagramEditorPalette`.
+- **Acceptance:** every row of the plan's section 2.7 has its place in the touch shell, with a GUI flow in the phone, tablet, and PC projects or a reason why not; the switch keeps the open model's state both ways; a pinch, a move of the view, and a drag on the view of 500 objects stay within a frame with the CPU slowed down four times; the classic shell's GUI suite and the smoke suite stay green.
+- **Tests:** unit tests of the engine's gestures and the picker; the touch projects of the GUI suite and a WebKit run of their flows; the measurement; checks by the user on real devices on the preview.
+- **Depends on:** M2 (editing) and 20 (the session and the access answers); [#74](https://github.com/SynArch-NL/WebArchi/issues/74) of the performance plan before T3, and [#73](https://github.com/SynArch-NL/WebArchi/issues/73) and [#74](https://github.com/SynArch-NL/WebArchi/issues/74) for T11's measurement.
+- **Size:** XL, more than fifteen worksets; split after the design into eleven issues (T1 to T11, [#169](https://github.com/SynArch-NL/WebArchi/issues/169) to [#179](https://github.com/SynArch-NL/WebArchi/issues/179)), one pull request each.
+- **Refinement (2026-11-22):** the plan [touch-shell-plan.md](touch-shell-plan.md) (the requirements, the design, the iteration's issues in the milestone, fourteen decisions, the risks), with [ADR-0020](adr/0020-touch-shell.md). The user chose the next iteration for it; its number follows iteration 22, as iteration 20 came before 18 and 19.
 
 ## 5. Decision points
 
@@ -1443,7 +1463,7 @@ This was the starting point for iterations 2 and 4; where it differs from the AD
 | Contract (OpenAPI, HealthyData client) | 5 | OpenAPI documents; daily run against HealthyData `main` |
 | Smoke (`webarchi-smoke`) | 2 | Per process action and per read model; the read smoke with a database fingerprint |
 | GUI (Playwright) | 7 | Flows per GUI slice |
-| Visual regression | 8 | Reference images from the Archi CLI (frozen, subject to review) and our own golden images |
+| Visual regression | 8 | Reference images from the Archi CLI (frozen, subject to review), compared by hand (`pnpm compare:archi`); since issue #293 the notation's own drawings as frozen markup, compared in `pnpm check` |
 | Exchange | 17 | Reference output of the Archi CLI for CSV and the exchange format |
 | Performance | 4 | Budgets from the iteration 4 ADR; measurement per read model and mutation in the smoke tests |
 
@@ -1455,7 +1475,7 @@ Every iteration ends with the full relevant smoke suite on a clean smoke stack, 
 2. Per feature: read the Archi sources, record the behaviour and edge cases, confirm the strategy (generate, port, rebuild, improve), and put the reason for any deviation in the commit summary.
 3. When porting: first translate Archi's test cases, then the implementation. The source files are named in a header comment and in `THIRD_PARTY_NOTICES.md`.
 4. GUI according to the slice protocol, with the Archi reference behaviour in the screen intent.
-5. A commit summary for every workset. At the end of the iteration: update this plan with deviations, new insights, and the next iteration, update the state in the README's status block and roadmap, and record the decisions taken in the [ADR index](adr/README.md).
+5. A commit summary for every workset. At the end of the iteration: update this plan with deviations, new insights, and the next iteration, and record the decisions taken in the [ADR index](adr/README.md). Where the iteration stands is its milestone, which the README's roadmap links; a new milestone gets its link there.
 
 ## 9. Risks
 
@@ -1467,7 +1487,7 @@ Every iteration ends with the full relevant smoke suite on a clean smoke stack, 
 | The chosen diagram engine falls short later | Medium | Prototyped with the hardest cases in iteration 6 ([ADR-0012](adr/0012-diagram-engine.md)); the engine stays framework-independent |
 | Changes in HealthyData `main` break WebArchi | Medium | Daily CI run, contract check, and the procedure in `AGENTS.md` |
 | Archi upstream evolves (new features, ArchiMate version) | Medium | Update the submodule deliberately, rerun the generators, and record differences in the commit summary. Keep features generic. |
-| Licences (EPL draw2d, The Open Group XSDs, trademarks) | Medium | archi-analysis §9: do not copy EPL code, check terms before redistribution, decision F |
+| Licences (EPL draw2d, The Open Group XSDs, trademarks) | Medium | archi-analysis §9: do not copy EPL code; the XSDs are redistributed under the MIT licence of Archi's plug-in (decided 2026-10-18, the [ADR index](adr/README.md#other-decisions)); decision F |
 | Size (more than 20 iterations) | Medium | Milestones with standalone value; reassess the plan per iteration |
 | Interruptions (for example when credits run out) | Low | Small, pushed commits per workset and the exact next step on the issue as the resume point (development agreements §11) |
 

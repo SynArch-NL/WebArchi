@@ -5,207 +5,19 @@
 // Open View when a view is selected, Expand and Collapse when they apply, Rename..., and
 // Properties, with the edits of the tree in Archi's places: Cut, Paste, and Delete after Open View,
 // Duplicate before Rename..., and Generate View For... after it. Find/Replace... comes before
-// Properties.
+// Properties. New ▸ and the actions that the user's standing refuses are shared with the touch
+// shell (model/treeActions.ts).
 
-import {
-  canHaveProfileImage,
-  compareLabels,
-  defaultName,
-  ELEMENT_CATEGORIES,
-  type ElementCategoryId,
-} from '@webarchi/core';
 import type { TFunction } from 'i18next';
 
-import { imageUrl } from '../../api/queries.ts';
-import { IMAGE_ICON } from '../../icons.tsx';
 import type { MenuEntry } from '../../menu/ContextMenu.tsx';
-import { canRename, type TreeItem } from './items.ts';
-import { canMove } from './move.tsx';
-import { canDelete, canDuplicate } from './removeAndDuplicate.tsx';
+import { canDelete, canDuplicate } from '../../model/removeAndDuplicate.tsx';
+import { joined, newEntries, type NewIn } from '../../model/treeActions.ts';
+import { canRename, type TreeItem } from '../../model/treeItems.ts';
+import { canMove } from '../../model/treeMove.ts';
 
-/** What the menu can do; the tree carries it out. */
-export type TreeActionId =
-  | 'openViews'
-  | 'cut'
-  | 'paste'
-  | 'delete'
-  | 'expand'
-  | 'collapse'
-  | 'duplicate'
-  | 'rename'
-  | 'generateView'
-  | 'propertiesManager'
-  | 'specializationsManager'
-  | 'validateModel'
-  | 'export:exchange'
-  | 'import:model'
-  | 'import:csv'
-  | 'export:csv'
-  | 'saveAsTemplate'
-  | 'findReplace'
-  | 'properties'
-  | NewId;
-
-/** The actions of the tree that change the model; a reader gets none of them (ADR-0016). */
-const EDIT_ACTIONS: ReadonlySet<string> = new Set([
-  'cut',
-  'paste',
-  'delete',
-  'duplicate',
-  'rename',
-  'generateView',
-  'propertiesManager',
-  'specializationsManager',
-  'import:model',
-  'import:csv',
-  'saveAsTemplate',
-]);
-
-/**
- * Whether an action of the tree is refused for the user's standing on the model: every edit and
- * New ▸ for a reader, Save As Template... for anyone but an owner. The menu hides what this
- * refuses, and the keys that reach the actions directly ask it too (TreeRows), so the two agree.
- */
-export function refusedTreeAction(
-  action: TreeActionId,
-  options: { readonly canEdit: boolean; readonly isOwner: boolean },
-): boolean {
-  return (
-    (!options.canEdit && (action.startsWith('new:') || EDIT_ACTIONS.has(action))) ||
-    (!options.isOwner && action === 'saveAsTemplate')
-  );
-}
-
-/** What New ▸ creates: a folder, an element of a class or of a specialization, or a view. */
-export type NewId =
-  | 'new:folder'
-  | `new:element:${string}`
-  | `new:profile:${string}`
-  | 'new:view:ArchimateDiagramModel'
-  | 'new:view:SketchModel';
-
-/** A specialization of the model, as New ▸ offers it. */
-export interface MenuProfile {
-  readonly id: string;
-  readonly name: string;
-  readonly conceptType: string;
-  /** Where the browser finds its image, which is its icon; none without one. */
-  readonly imageUrl?: string;
-}
-
-/** The specializations of a model as the menus and the palette offer them, with their images. */
-export function menuProfiles(
-  modelId: string,
-  profiles:
-    | readonly {
-        readonly id: string;
-        readonly name: string;
-        readonly conceptType: string;
-        readonly imagePath?: string;
-      }[]
-    | undefined,
-): MenuProfile[] {
-  return (profiles ?? []).map(({ id, name, conceptType, imagePath }) => ({
-    id,
-    name,
-    conceptType,
-    ...(imagePath === undefined || !canHaveProfileImage(conceptType)
-      ? {}
-      : { imageUrl: imageUrl(modelId, imagePath) }),
-  }));
-}
-
-/** The icon of a specialization: its image, or the icon of its class. */
-export function profileIcon(profile: MenuProfile): string {
-  return profile.imageUrl === undefined ? profile.conceptType : `${IMAGE_ICON}${profile.imageUrl}`;
-}
-
-/** Where New ▸ creates: the folder of the first selected item, below its top-level folder. */
-export interface NewIn {
-  /** The folder type of the top-level folder, such as business or diagrams. */
-  readonly topType: string;
-  readonly profiles: readonly MenuProfile[];
-}
-
-/** The categories of elements that each top-level folder offers, in Archi's groups. */
-const LAYERS: Readonly<Record<string, readonly (readonly ElementCategoryId[])[]>> = {
-  strategy: [['strategy']],
-  business: [['business']],
-  application: [['application']],
-  technology: [['technology'], ['physical']],
-  motivation: [['motivation']],
-  implementation_migration: [['implementationMigration']],
-  other: [['other'], ['connector']],
-};
-
-const CLASSES: ReadonlyMap<ElementCategoryId, readonly string[]> = new Map(
-  ELEMENT_CATEGORIES.map((category) => [category.id, category.elementTypes]),
-);
-
-/** The entries of New ▸, as TreeModelViewActionFactory.getNewObjectActions builds them. */
-export function newEntries(place: NewIn, t: TFunction): MenuEntry[] {
-  const groups: MenuEntry[][] = [
-    [{ kind: 'action', id: 'new:folder', label: t('workbench.tree.newFolder'), icon: 'Folder' }],
-  ];
-  if (place.topType === 'diagrams') {
-    groups.push([
-      {
-        kind: 'action',
-        id: 'new:view:ArchimateDiagramModel',
-        label: t('workbench.tree.newArchimateView'),
-        icon: 'ArchimateDiagramModel',
-      },
-      {
-        kind: 'action',
-        id: 'new:view:SketchModel',
-        label: t('workbench.tree.newSketch'),
-        icon: 'SketchModel',
-      },
-    ]);
-  }
-  const layer = LAYERS[place.topType] ?? [];
-  for (const categories of layer) {
-    groups.push(
-      categories.flatMap((category) =>
-        (CLASSES.get(category) ?? []).map((type): MenuEntry => ({
-          kind: 'action',
-          id: `new:element:${type}`,
-          label: defaultName(type),
-          icon: type,
-        })),
-      ),
-    );
-  }
-  // The specializations of the layer's classes, sorted by name as Archi's Collator sorts them,
-  // group by group.
-  const sorted = [...place.profiles].sort((a, b) => compareLabels(a.name, b.name));
-  groups.push(
-    layer.flatMap((categories) => {
-      const classes = new Set(categories.flatMap((category) => CLASSES.get(category) ?? []));
-      return sorted
-        .filter((profile) => classes.has(profile.conceptType))
-        .map((profile): MenuEntry => ({
-          kind: 'action',
-          id: `new:profile:${profile.id}`,
-          label: profile.name,
-          icon: profileIcon(profile),
-        }));
-    }),
-  );
-  return joined(groups);
-}
-
-/** Groups with a separator between them, without empty groups. */
-function joined(groups: readonly (readonly MenuEntry[])[]): MenuEntry[] {
-  const entries: MenuEntry[] = [];
-  for (const group of groups.filter((each) => each.length > 0)) {
-    if (entries.length > 0) {
-      entries.push({ kind: 'separator' });
-    }
-    entries.push(...group);
-  }
-  return entries;
-}
+// The model's specializations as the menus offer them, shared with the touch shell.
+export { menuProfiles, profileIcon, type MenuProfile } from '../../model/profiles.ts';
 
 /** What the menu needs to know about the items of the selection, beyond their data. */
 export interface MenuItemState {
@@ -220,18 +32,17 @@ export interface MenuItemState {
 export function treeMenu(
   selection: readonly MenuItemState[],
   t: TFunction,
-  place?: NewIn,
+  place: NewIn | undefined,
   options: {
     readonly canPaste?: boolean;
-    readonly canEdit?: boolean;
-    readonly isOwner?: boolean;
-  } = {},
+    readonly canEdit: boolean;
+    readonly isOwner: boolean;
+  },
 ): MenuEntry[] {
   const groups: MenuEntry[][] = [];
   const items = selection.map((state) => state.item);
   // A reader gets the reads of the model only, an owner also Save As Template... (ADR-0016).
-  const canEdit = options.canEdit !== false;
-  const isOwner = options.isOwner !== false;
+  const { canEdit, isOwner } = options;
   // New ▸ is left out when it has nothing, such as for the model (NewMenuContributionItem).
   if (place !== undefined && canEdit) {
     groups.push([

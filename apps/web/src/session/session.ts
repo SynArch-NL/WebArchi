@@ -5,16 +5,33 @@
 // means the session has ended: the guard puts the query back to anonymous and drops every other
 // query, so that the login shows with the hash route kept and the screens read again after the next
 // login. The web decides nothing about access itself (AGENTS.md); it shows what the app-api answers.
+//
+// What the web holds of a user goes with the user's session (#301; ADR-0016, "What the browser
+// keeps"): the queries, and what the browser's storage and the page's modules keep of the user's
+// models (browserStorage.ts). `follow` is the one place for it, which every way a session begins,
+// ends, or is read passes: the sign-in, the sign-out here or everywhere, the change of the
+// password, a 401 of any call, the read of the session when the page loads, as after the return
+// from the sign-in provider, and a sign-out or a sign-in in another tab of the browser.
 
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import {
+  answered,
   AppApiError,
   expectData,
   type SessionUser,
   type SignInMethods,
+  getApiSessionMethods,
+  getApiSession,
+  postApiSession,
+  postApiSessionCode,
+  postApiSessionCodeVerify,
+  deleteApiSession,
+  postApiSessionEndAll,
+  postApiSessionPassword,
 } from '@webarchi/app-api-client';
 
 import { api } from '../api/queries.ts';
+import { keepContentOf, onSessionElsewhere } from '../browserStorage.ts';
 
 export const SESSION_KEY = ['session'] as const;
 /** Under `session`, so that the end of a session keeps it: the methods do not change with it. */
@@ -29,7 +46,7 @@ export function methodsOptions() {
   return queryOptions({
     queryKey: METHODS_KEY,
     queryFn: ({ signal }): Promise<SignInMethods> =>
-      expectData(api.GET('/api/session/methods', { signal })),
+      expectData(getApiSessionMethods({ client: api, signal })),
     staleTime: Infinity,
   });
 }
@@ -105,9 +122,9 @@ function refusal(response: Response, error: unknown): AppApiError {
 
 /** The session as the app-api has it: a 401 is no error here, it is the absence of a session. */
 export async function readSession(signal?: AbortSignal): Promise<SessionState> {
-  const { data, error, response } = await api.GET('/api/session', {
-    ...(signal === undefined ? {} : { signal }),
-  });
+  const { data, error, response } = answered(
+    await getApiSession({ client: api, ...(signal === undefined ? {} : { signal }) }),
+  );
   if (response.status === 401) {
     return { kind: 'anonymous' };
   }
@@ -117,10 +134,46 @@ export async function readSession(signal?: AbortSignal): Promise<SessionState> {
   return { kind: 'signedIn', user: data.user };
 }
 
+const userOf = (state: SessionState | undefined) =>
+  state?.kind === 'signedIn' ? state.user.id : undefined;
+
+/** Drops every query but the session's: what the screens read was the user's. */
+function dropQueries(client: QueryClient): void {
+  client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
+}
+
+/**
+ * Makes what the web holds follow the session, from the state the page had to the one it gets: the
+ * queries go unless the same user stays, also when the page had no user, so that nothing read
+ * without a session stays; and the browser keeps the content of this user's models alone, or of
+ * nobody's (`keepContentOf`). A page that reads its session for the first time has read nothing
+ * yet.
+ */
+function follow(client: QueryClient, before: SessionState | undefined, now: SessionState): void {
+  const user = userOf(now);
+  if (user === undefined || (before !== undefined && userOf(before) !== user)) {
+    dropQueries(client);
+  }
+  keepContentOf(user);
+}
+
+/** Puts the session to a state that a call of this page made, and has the web follow it. */
+function become(client: QueryClient, state: SessionState): void {
+  const before = client.getQueryData<SessionState>(SESSION_KEY);
+  client.setQueryData(SESSION_KEY, state);
+  follow(client, before, state);
+}
+
 export function sessionOptions() {
   return queryOptions({
     queryKey: SESSION_KEY,
-    queryFn: ({ signal }) => readSession(signal),
+    queryFn: async ({ signal, client }) => {
+      const state = await readSession(signal);
+      // The session may be another's than the page had: it expired, or the page came back from
+      // the sign-in provider or from a sign-in in another tab as another user.
+      follow(client, client.getQueryData<SessionState>(SESSION_KEY), state);
+      return state;
+    },
   });
 }
 
@@ -131,25 +184,24 @@ export function endsSession(error: unknown): boolean {
   );
 }
 
-/** Puts the session to anonymous and drops every other query: what the screens read was the user's. */
+/**
+ * Puts the session to anonymous, drops every other query, and removes what the browser keeps of
+ * the user's models: what the screens read and kept was the user's.
+ */
 export function endSession(client: QueryClient, ended: boolean): void {
-  const state: SessionState = { kind: 'anonymous', ...(ended ? { ended: true } : {}) };
-  client.setQueryData(SESSION_KEY, state);
-  client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
+  become(client, { kind: 'anonymous', ...(ended ? { ended: true } : {}) });
 }
 
 export async function signIn(client: QueryClient, credentials: Credentials): Promise<SessionUser> {
-  const data = await expectData(api.POST('/api/session', { body: { ...credentials } }));
+  const data = await expectData(postApiSession({ client: api, body: { ...credentials } }));
   const user: SessionUser = data.user;
-  client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
-  const state: SessionState = { kind: 'signedIn', user };
-  client.setQueryData(SESSION_KEY, state);
+  become(client, { kind: 'signedIn', user });
   return user;
 }
 
 /** Asks for a code by mail; the app-api answers the same for every address (ADR-0017). */
 export async function requestCode(email: string): Promise<void> {
-  const { error, response } = await api.POST('/api/session/code', { body: { email } });
+  const { error, response } = answered(await postApiSessionCode({ client: api, body: { email } }));
   if (!response.ok) {
     throw refusal(response, error);
   }
@@ -160,17 +212,17 @@ export async function signInWithCode(
   client: QueryClient,
   credentials: CodeCredentials,
 ): Promise<SessionUser> {
-  const data = await expectData(api.POST('/api/session/code/verify', { body: { ...credentials } }));
+  const data = await expectData(
+    postApiSessionCodeVerify({ client: api, body: { ...credentials } }),
+  );
   const user: SessionUser = data.user;
-  client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
-  const state: SessionState = { kind: 'signedIn', user };
-  client.setQueryData(SESSION_KEY, state);
+  become(client, { kind: 'signedIn', user });
   return user;
 }
 
 export async function signOut(client: QueryClient): Promise<void> {
   try {
-    const { error, response } = await api.DELETE('/api/session');
+    const { error, response } = answered(await deleteApiSession({ client: api }));
     if (!response.ok && response.status !== 401) {
       throw refusal(response, error);
     }
@@ -181,7 +233,7 @@ export async function signOut(client: QueryClient): Promise<void> {
 
 export async function signOutEverywhere(client: QueryClient): Promise<void> {
   try {
-    const { error, response } = await api.POST('/api/session/end-all');
+    const { error, response } = answered(await postApiSessionEndAll({ client: api }));
     if (!response.ok && response.status !== 401) {
       throw refusal(response, error);
     }
@@ -195,7 +247,8 @@ export async function changePassword(
   change: PasswordChange,
 ): Promise<SessionUser> {
   const data = await expectData(
-    api.POST('/api/session/password', {
+    postApiSessionPassword({
+      client: api,
       body: {
         newPassword: change.newPassword,
         ...(change.currentPassword === undefined
@@ -205,14 +258,18 @@ export async function changePassword(
     }),
   );
   const user: SessionUser = data.user;
-  const state: SessionState = { kind: 'signedIn', user };
-  client.setQueryData(SESSION_KEY, state);
+  // The user stays, with a new session: the queries and the content stay too. The sessions that
+  // the change ended elsewhere end there by their 401.
+  become(client, { kind: 'signedIn', user });
   return user;
 }
 
 /**
  * Watches every query and mutation for a 401 that ends the session (an expired token, a password
- * changed elsewhere, "sign out everywhere" on another device); answers the way to stop watching.
+ * changed elsewhere, "sign out everywhere" on another device), and the other tabs of the browser
+ * for a sign-out or a sign-in there, after which the session of this page is read again: the
+ * cookie is the browser's, so the session there is the session here. Answers the way to stop
+ * watching.
  */
 export function attachSessionGuard(client: QueryClient): () => void {
   const onError = (error: unknown) => {
@@ -230,8 +287,16 @@ export function attachSessionGuard(client: QueryClient): () => void {
       onError(event.action.error);
     }
   });
+  const elsewhere = onSessionElsewhere((userId) => {
+    if (userId !== userOf(client.getQueryData<SessionState>(SESSION_KEY))) {
+      // The screens go at once, with what they read, and come back for whoever the session is of.
+      dropQueries(client);
+      void client.resetQueries({ queryKey: SESSION_KEY, exact: true });
+    }
+  });
   return () => {
     queries();
     mutations();
+    elsewhere();
   };
 }

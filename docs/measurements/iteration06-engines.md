@@ -3,9 +3,9 @@
 The two prototypes of the diagram engine spike (iteration 6, decision C, [ADR-0012](../adr/0012-diagram-engine.md)):
 
 - A, the own SVG engine (`packages/diagram`);
-- B, JointJS core (`@joint/core` 4.3.3, in `apps/web/src/spike/jointjs.ts`).
+- B, JointJS core (`@joint/core` 4.3.3, in `2f0fbfa:apps/web/src/spike/jointjs.ts`, removed in iteration 7).
 
-They were measured with `pnpm measure:engines` (`tests/integration/measure-engines.mjs`, `docs/testing.md`), which runs the measurement mode of the spike page (`/spike.html?measure=1`) in headless Chromium.
+They were measured with `pnpm measure:engines` (`dfa79db:tests/integration/measure-engines.mjs`, removed in iteration 7 with the spike page), which runs the measurement mode of the spike page (`/spike.html?measure=1`) in headless Chromium.
 
 ## Setup
 

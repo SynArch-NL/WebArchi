@@ -4,7 +4,12 @@
 
 import { readFileSync } from 'node:fs';
 
-import { isZip, loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
+import {
+  MAX_XML_DEPTH,
+  isZip,
+  loadArchimateFile,
+  serializeArchimateXml,
+} from '@webarchi/archimate-io';
 import {
   ARCHI_MODEL_VERSION,
   DEFAULT_APPEARANCE_DEFAULTS,
@@ -15,6 +20,8 @@ import {
   type ArchimateModel,
 } from '@webarchi/core';
 import { PROVENANCE, modelIri, templateToTriples, triplesToModel } from '@webarchi/model-rdf';
+import { nestedFoldersModel, nestedFoldersXml } from '@webarchi/core/testing';
+import { strToU8, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
@@ -28,12 +35,17 @@ import { createModelStore } from '../src/models/model-store.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { createTemplateService } from '../src/models/templates.ts';
 import { attachment } from '../src/routes/models.ts';
-import { fakeHealthyData } from './fake-healthydata.ts';
+import { memoryClient } from './memory-client.ts';
+import { withDeclaredSize } from './forged-archive.ts';
 import { UNUSED_EDITOR } from './unused-editor.ts';
 
 const BASE = 'https://synarch.nl/id/';
 const NOW = '2026-10-09T10:00:00.000Z';
-const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
+/**
+ * The limit on a file, and on what an archive unpacks to: above the 4.6 MB of the hundred thousand
+ * nested folders of #290, which are read as an archive of some kilobytes.
+ */
+const IMPORT_MAX_BYTES = 8 * 1024 * 1024;
 const ARCHI_TESTS = new URL('../../../archi-master/tests/', import.meta.url);
 const FIXTURES = new URL('../../../packages/archimate-io/test/fixtures/', import.meta.url);
 const ARCHISURANCE = new URL(
@@ -46,7 +58,7 @@ const ZIPPED = new URL(
 );
 const EDGE_CASES = new URL('archi-5.5/edge-cases.archimate', FIXTURES);
 
-const healthyData = fakeHealthyData();
+const healthyData = memoryClient();
 /** A failure that the next writes meet, set by a test. */
 let writeFailure: Error | undefined;
 let writes = 0;
@@ -87,6 +99,7 @@ beforeAll(async () => {
       store,
       baseIri: BASE,
       newModelId: () => `m${String(++modelIds)}`,
+      maxUnpackedBytes: IMPORT_MAX_BYTES,
       now: () => new Date(NOW),
     }),
     catalog,
@@ -98,6 +111,7 @@ beforeAll(async () => {
       catalog,
       baseIri: BASE,
       newTemplateId: () => `t${String(++modelIds)}`,
+      maxUnpackedBytes: IMPORT_MAX_BYTES,
       now: () => new Date(NOW),
     }),
   });
@@ -199,6 +213,102 @@ describe('refused imports', () => {
     });
     expect(errorOf(response).issues?.length).toBeGreaterThan(0);
     expect(healthyData.stored()).toHaveLength(before);
+  });
+
+  it('refuses a model file that nests deeper than the readers take, also as a small archive (#290)', async () => {
+    const before = healthyData.stored().length;
+    // The limit is WebArchi's own, so the answer does not say that Archi cannot open the file.
+    const message = 'The file nests its elements deeper than 256 levels.';
+    const refusal = {
+      statusCode: 400,
+      code: 'InvalidFile',
+      message,
+      issues: [{ code: 'NestingTooDeep', message }],
+    };
+    // One level beyond the limit.
+    const plain = await postFile(serializeArchimateXml(nestedFoldersModel(MAX_XML_DEPTH - 1)));
+    expect(plain.statusCode).toBe(400);
+    expect(errorOf(plain)).toMatchObject(refusal);
+    // The file of the issue: a hundred thousand nested folders, some kilobytes as an archive,
+    // which kept the app-api busy for most of a minute and then answered 500.
+    const archive = zipSync({ 'model.xml': strToU8(nestedFoldersXml(100_000)) }, { level: 9 });
+    const started = performance.now();
+    const archived = await postFile(archive);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(archived.statusCode).toBe(400);
+    expect(errorOf(archived)).toMatchObject(refusal);
+    // A file that Archi refuses too stays "no model that Archi opens", also when it nests too
+    // deep as well.
+    const canvas = await postFile(
+      `<canvas:model xmlns:canvas="http://www.archimatetool.com/canvas">${'<a>'.repeat(300)}${'</a>'.repeat(300)}</canvas:model>`,
+    );
+    expect(canvas.statusCode).toBe(400);
+    expect(errorOf(canvas)).toMatchObject({
+      code: 'InvalidFile',
+      message: 'The file is no model that Archi opens',
+    });
+    expect(healthyData.stored()).toHaveLength(before);
+  }, 60_000);
+
+  it('refuses an archive that declares more than the limit when unpacked, before reading it (#294)', async () => {
+    const before = healthyData.stored().length;
+    // The limit is the app-api's on the file itself, and WebArchi's own: the answer says so.
+    const message = `The archive is larger than ${String(IMPORT_MAX_BYTES)} bytes when unpacked.`;
+    const refusal = {
+      statusCode: 400,
+      code: 'InvalidFile',
+      message,
+      issues: [{ code: 'ArchiveTooLarge', message }],
+    };
+    // Some hundred bytes that declare 3 GiB and are no XML: refused for the size, so nothing of
+    // the entry was unpacked or parsed.
+    const forged = withDeclaredSize(
+      zipSync({ 'model.xml': strToU8('not XML') }),
+      'model.xml',
+      3 * 1024 * 1024 * 1024,
+    );
+    expect(forged.length).toBeLessThan(200);
+    const declared = await postFile(forged);
+    expect(declared.statusCode).toBe(400);
+    expect(errorOf(declared)).toMatchObject(refusal);
+    // The same bytes with their true size are read, and are no model.
+    const read = await postFile(zipSync({ 'model.xml': strToU8('not XML') }));
+    expect(errorOf(read)).toMatchObject({
+      code: 'InvalidFile',
+      message: 'The file is no model that Archi opens',
+      issues: [{ code: 'XmlError' }],
+    });
+    // A real archive: a model with an image of zeros, one byte more than the limit together.
+    const model = strToU8(serializeArchimateXml(createModel('Small')));
+    const archive = (imageBytes: number) =>
+      zipSync({ 'model.xml': model, 'images/zeros.png': new Uint8Array(imageBytes) }, { level: 9 });
+    const tooLarge = archive(IMPORT_MAX_BYTES - model.length + 1);
+    expect(tooLarge.length).toBeLessThan(10_000);
+    const refused = await postFile(tooLarge);
+    expect(refused.statusCode).toBe(400);
+    expect(errorOf(refused)).toMatchObject(refusal);
+    expect(healthyData.stored()).toHaveLength(before);
+    // At the limit it is read.
+    const fits = await postFile(archive(IMPORT_MAX_BYTES - model.length));
+    expect(fits.statusCode, fits.body).toBe(201);
+    // A template is held to the limit too, and so is the model file inside it.
+    const manifest = strToU8('<manifest type="model"><name>T</name></manifest>');
+    const template = await postFile(
+      withDeclaredSize(
+        zipSync({ 'manifest.xml': manifest, 'model.archimate': strToU8('not XML') }),
+        'model.archimate',
+        3 * 1024 * 1024 * 1024,
+      ),
+    );
+    expect(template.statusCode).toBe(400);
+    expect(errorOf(template)).toMatchObject({
+      code: 'InvalidFile',
+      message: `The template is larger than ${String(IMPORT_MAX_BYTES)} bytes when unpacked.`,
+      issues: [{ code: 'TemplateTooLarge' }],
+    });
+    const nested = await postFile(zipSync({ 'manifest.xml': manifest, 'model.archimate': forged }));
+    expect(nested.statusCode).toBe(400);
+    expect(errorOf(nested)).toMatchObject(refusal);
   });
 
   it('refuses an empty request', async () => {
@@ -374,7 +484,9 @@ describe('stored models', () => {
     const response = await get(`/api/models/${id}/export`);
 
     expect(response.statusCode).toBe(200);
+    // Plain XML as a stream of bytes, which the web's nginx compresses on this route (#264).
     expect(response.headers['content-type']).toBe('application/octet-stream');
+    expect(response.headers['content-encoding']).toBeUndefined();
     expect(response.headers['content-disposition']).toBe(
       `attachment; filename="Archisurance.archimate"; filename*=UTF-8''Archisurance.archimate`,
     );
@@ -394,6 +506,9 @@ describe('stored models', () => {
     const response = await get(`/api/models/${id}/export`);
 
     expect(response.statusCode).toBe(200);
+    // An archive, compressed already, names the coding identity, which nginx leaves as it is.
+    expect(response.headers['content-type']).toBe('application/octet-stream');
+    expect(response.headers['content-encoding']).toBe('identity');
     const exported = new Uint8Array(response.rawPayload);
     expect(isZip(exported)).toBe(true);
     const original = loadArchimateFile(new Uint8Array(readFileSync(ZIPPED)));

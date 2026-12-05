@@ -22,7 +22,7 @@
 // the fields of a class (such as an access type) when they are all of that class.
 
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { compareLabels, DEFAULT_NAMES, getAllViewpoints, getViewpoint } from '@webarchi/core';
+import { getAllViewpoints, getViewpoint } from '@webarchi/core';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -34,14 +34,34 @@ import {
   useModel,
   viewQuery,
 } from '../../api/queries.ts';
+import { conceptTitle } from '../../model/titles.ts';
 import { ClassIcon } from '../../icons.tsx';
-import { openSpecializationsManager } from '../managers.ts';
+import { openSpecializationsManager } from '../../model/managers.ts';
+import {
+  accessTypeEdit,
+  ACCESS_TYPES,
+  connectionRouterEdit,
+  CONNECTION_ROUTERS,
+  directedEdit,
+  documentationEdit,
+  junctionTypeEdit,
+  JUNCTION_TYPES,
+  keepsName,
+  purposeEdit,
+  specializationEdit,
+  specializationsOf,
+  strengthEdit,
+  useEditSelection,
+  useRenameSelection,
+  viewpointEdit,
+  type AccessType,
+} from '../../model/propertyEdits.ts';
+import { findComponent, formatSelection } from '../../views/componentEdits.ts';
 import { useWorkbench, type Selected, type SelectedComponent } from '../WorkbenchContext.tsx';
 import { ArmSettingsTab } from './ArmSettingsTab.tsx';
 import { ColoursTab, FiguresTab } from './AppearanceDefaultsTabs.tsx';
-import { componentTabs, findComponent, formatSelection } from './componentSections.tsx';
+import { componentTabs } from './componentSections.tsx';
 import styles from './PropertiesPanel.module.css';
-import { keepsName, useEditSelection, useRenameSelection } from './edits.ts';
 import { FolderLabelTab } from './labelSection.tsx';
 import { PropertiesTab } from './PropertiesTab.tsx';
 import {
@@ -413,17 +433,6 @@ function useFolderSheet(folderId: string): SheetResult {
 }
 
 /** Archi's names of the concept types, by any class name. */
-const TYPE_NAMES: Readonly<Record<string, string | undefined>> = DEFAULT_NAMES;
-
-/** Archi's access types, in the order of its combo (AccessRelationshipSection). */
-const ACCESS_TYPES = [
-  { value: 'access', label: 'Access' },
-  { value: 'read', label: 'Read' },
-  { value: 'write', label: 'Write' },
-  { value: 'readWrite', label: 'Read/Write' },
-] as const;
-
-type AccessType = (typeof ACCESS_TYPES)[number]['value'];
 
 /**
  * The Analysis tab of a concept: its relations and the views that use it, read while the tab shows
@@ -458,12 +467,7 @@ function useConceptSheet(conceptId: string, classFields: boolean): SheetResult {
   const concept = useQuery(conceptQuery(modelId, conceptId));
   return settled([concept], (data) => {
     // Archi's title of a concept: "name (Type)", or the type; a relationship adds its ends.
-    const typeName = TYPE_NAMES[data.type] ?? data.type;
-    const named = data.name.trim() === '' ? typeName : `${data.name} (${typeName})`;
-    const title =
-      data.source === undefined || data.target === undefined
-        ? named
-        : `${named} (${data.source.label} - ${data.target.label})`;
+    const title = conceptTitle(data);
     return {
       title,
       tabs: {
@@ -534,26 +538,17 @@ function useViewSheet(viewId: string): SheetResult {
  */
 function ConnectionRouterField({ value, version }: { value: unknown; version: string }) {
   const { t } = useTranslation();
-  const edit = useEditSelection();
+  const edit = useEditSelection(useWorkbench());
   return (
     <SelectField
       label={t('properties.connectionRouter')}
       value={value === 2 ? '2' : '0'}
-      options={[
-        { value: '0', label: t('views.menu.routerManual') },
-        { value: '2', label: t('views.menu.routerManhattan') },
-      ]}
+      options={CONNECTION_ROUTERS.map((router) => ({ value: router.value, label: t(router.text) }))}
       onChange={(chosen) => {
-        const connectionRouterType = chosen === '2' ? 2 : 0;
-        edit(t('editing.labels.setConnectionRouter'), version, ({ target, expected }) =>
-          target.kind === 'view'
-            ? {
-                type: 'setConnectionRouter',
-                target: { kind: 'view', id: target.id },
-                connectionRouterType,
-                expected,
-              }
-            : undefined,
+        edit(
+          t('editing.labels.setConnectionRouter'),
+          version,
+          connectionRouterEdit(chosen === '2' ? 2 : 0),
         );
       }}
     />
@@ -566,14 +561,14 @@ function ConnectionRouterField({ value, version }: { value: unknown; version: st
  */
 function NameField({ value, version }: { value: string; version: string }) {
   const { t } = useTranslation();
-  const { selection } = useWorkbench();
-  const rename = useRenameSelection();
+  const workbench = useWorkbench();
+  const rename = useRenameSelection(workbench);
   return (
     <TextField
       label={t('properties.nameField')}
       value={value}
       version={version}
-      readOnly={selection.some(keepsName)}
+      readOnly={workbench.selection.some(keepsName)}
       onCommit={(name, typedAt) => {
         rename(name, typedAt);
       }}
@@ -584,18 +579,14 @@ function NameField({ value, version }: { value: string; version: string }) {
 /** The documentation of the selection ("Change Documentation"). */
 function DocumentationField({ text, version }: { text: string; version: string }) {
   const { t } = useTranslation();
-  const edit = useEditSelection();
+  const edit = useEditSelection(useWorkbench());
   return (
     <Documentation
       label={t('properties.documentation')}
       text={text}
       version={version}
       onCommit={(documentation, typedAt) => {
-        edit(t('editing.labels.setDocumentation'), typedAt, ({ target, expected }) =>
-          target.kind === 'model'
-            ? undefined
-            : { type: 'setDocumentation', target, documentation, expected },
-        );
+        edit(t('editing.labels.setDocumentation'), typedAt, documentationEdit(documentation));
       }}
     />
   );
@@ -604,16 +595,14 @@ function DocumentationField({ text, version }: { text: string; version: string }
 /** The purpose of the model (ArchimateModelSection: "Change Text"). */
 function PurposeField({ text, version }: { text: string; version: string }) {
   const { t } = useTranslation();
-  const edit = useEditSelection();
+  const edit = useEditSelection(useWorkbench());
   return (
     <Documentation
       label={t('properties.purpose')}
       text={text}
       version={version}
       onCommit={(purpose, typedAt) => {
-        edit(t('editing.labels.setPurpose'), typedAt, ({ target, expected }) =>
-          target.kind === 'model' ? { type: 'setPurpose', purpose, expected } : undefined,
-        );
+        edit(t('editing.labels.setPurpose'), typedAt, purposeEdit(purpose));
       }}
     />
   );
@@ -634,12 +623,10 @@ function SpecializationField({
   version: string;
 }) {
   const { t } = useTranslation();
-  const { modelId } = useWorkbench();
-  const model = useModel(modelId);
-  const edit = useEditSelection();
-  const profiles = (model.data?.profiles ?? [])
-    .filter((each) => each.conceptType === conceptType)
-    .sort((a, b) => compareLabels(a.name, b.name));
+  const workbench = useWorkbench();
+  const model = useModel(workbench.modelId);
+  const edit = useEditSelection(workbench);
+  const profiles = specializationsOf(model.data?.profiles, conceptType);
   return (
     <SelectField
       label={t('properties.specialization')}
@@ -656,15 +643,10 @@ function SpecializationField({
         },
       }}
       onChange={(chosen) => {
-        edit(t('editing.labels.setSpecialization'), version, ({ target, expected }, selected) =>
-          target.kind === 'concept' && (chosen === '' || selected.type === conceptType)
-            ? {
-                type: 'setSpecialization',
-                target: { kind: 'concept', id: target.id },
-                ...(chosen === '' ? {} : { profile: chosen }),
-                expected,
-              }
-            : undefined,
+        edit(
+          t('editing.labels.setSpecialization'),
+          version,
+          specializationEdit(conceptType, chosen),
         );
       }}
     />
@@ -674,23 +656,14 @@ function SpecializationField({
 /** The access type of access relationships (AccessRelationshipSection: "Access Type"). */
 function AccessTypeField({ value, version }: { value: string; version: string }) {
   const { t } = useTranslation();
-  const edit = useEditSelection();
+  const edit = useEditSelection(useWorkbench());
   return (
     <SelectField
       label={t('properties.accessType')}
       value={value}
       options={ACCESS_TYPES}
       onChange={(chosen) => {
-        edit(t('editing.labels.setAccessType'), version, ({ target, expected }, selected) =>
-          target.kind === 'concept' && selected.type === 'AccessRelationship'
-            ? {
-                type: 'setAccessType',
-                target: { kind: 'concept', id: target.id },
-                accessType: chosen as AccessType,
-                expected,
-              }
-            : undefined,
-        );
+        edit(t('editing.labels.setAccessType'), version, accessTypeEdit(chosen as AccessType));
       }}
     />
   );
@@ -699,22 +672,13 @@ function AccessTypeField({ value, version }: { value: string; version: string })
 /** Whether association relationships are directed (AssociationRelationshipSection: "Directed"). */
 function DirectedField({ checked, version }: { checked: boolean; version: string }) {
   const { t } = useTranslation();
-  const edit = useEditSelection();
+  const edit = useEditSelection(useWorkbench());
   return (
     <CheckField
       label={t('properties.directed')}
       checked={checked}
       onChange={(directed) => {
-        edit(t('editing.labels.setDirected'), version, ({ target, expected }, selected) =>
-          target.kind === 'concept' && selected.type === 'AssociationRelationship'
-            ? {
-                type: 'setDirected',
-                target: { kind: 'concept', id: target.id },
-                directed,
-                expected,
-              }
-            : undefined,
-        );
+        edit(t('editing.labels.setDirected'), version, directedEdit(directed));
       }}
     />
   );
@@ -723,23 +687,14 @@ function DirectedField({ checked, version }: { checked: boolean; version: string
 /** The strength of influence relationships (InfluenceRelationshipSection: "Strength"). */
 function StrengthField({ value, version }: { value: string; version: string }) {
   const { t } = useTranslation();
-  const edit = useEditSelection();
+  const edit = useEditSelection(useWorkbench());
   return (
     <TextField
       label={t('properties.strength')}
       value={value}
       version={version}
       onCommit={(strength, typedAt) => {
-        edit(t('editing.labels.setStrength'), typedAt, ({ target, expected }, selected) =>
-          target.kind === 'concept' && selected.type === 'InfluenceRelationship'
-            ? {
-                type: 'setStrength',
-                target: { kind: 'concept', id: target.id },
-                strength,
-                expected,
-              }
-            : undefined,
-        );
+        edit(t('editing.labels.setStrength'), typedAt, strengthEdit(strength));
       }}
     />
   );
@@ -748,26 +703,14 @@ function StrengthField({ value, version }: { value: string; version: string }) {
 /** The type of junctions (JunctionTypeSection: "Junction Type"). */
 function JunctionTypeField({ value, version }: { value: string; version: string }) {
   const { t } = useTranslation();
-  const edit = useEditSelection();
+  const edit = useEditSelection(useWorkbench());
   return (
     <SelectField
       label={t('properties.junctionType')}
       value={value}
-      options={[
-        { value: 'and', label: 'And' },
-        { value: 'or', label: 'Or' },
-      ]}
+      options={JUNCTION_TYPES}
       onChange={(chosen) => {
-        edit(t('editing.labels.setJunctionType'), version, ({ target, expected }, selected) =>
-          target.kind === 'concept' && selected.type === 'Junction'
-            ? {
-                type: 'setJunctionType',
-                target: { kind: 'concept', id: target.id },
-                junctionType: chosen === 'or' ? 'or' : 'and',
-                expected,
-              }
-            : undefined,
-        );
+        edit(t('editing.labels.setJunctionType'), version, junctionTypeEdit(chosen));
       }}
     />
   );
@@ -779,7 +722,7 @@ function JunctionTypeField({ value, version }: { value: string; version: string 
  */
 function ViewpointField({ value, version }: { value: string; version: string }) {
   const { t } = useTranslation();
-  const edit = useEditSelection();
+  const edit = useEditSelection(useWorkbench());
   return (
     <SelectField
       label={t('properties.viewpoint')}
@@ -789,11 +732,7 @@ function ViewpointField({ value, version }: { value: string; version: string }) 
         label: viewpoint.name,
       }))}
       onChange={(viewpoint) => {
-        edit(t('editing.labels.setViewpoint'), version, ({ target, expected }, selected) =>
-          target.kind === 'view' && selected.type === 'ArchimateDiagramModel'
-            ? { type: 'setViewpoint', target: { kind: 'view', id: target.id }, viewpoint, expected }
-            : undefined,
-        );
+        edit(t('editing.labels.setViewpoint'), version, viewpointEdit(viewpoint));
       }}
     />
   );

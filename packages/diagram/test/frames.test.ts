@@ -1,0 +1,881 @@
+// @vitest-environment happy-dom
+
+// The engine during a drag (performance plan, phase E; #74): the pointer moves taken together and
+// handled once per frame, the last one before a release (E1); no new scene for the same snapped
+// place, with the container under the pointer worked out for every move (E2); and the handles of
+// the selection kept while their object moves (E5). A pinch shows its view once per frame by a
+// transform of the drawing, and sets it when the fingers rest or lift (#267), and every
+// `PINCH_REFRESH_MS` while they move (#274), in a view of `PINCH_TRANSFORM_FROM` objects or more;
+// a smaller view is set in every frame (#271).
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  APPROXIMATE_MEASURE,
+  buildScene,
+  moveObject,
+  type Scene,
+  type ViewNode,
+} from '@webarchi/notation';
+
+import {
+  DEFAULT_GRID,
+  LONG_PRESS_MS,
+  MOVES_MEASURE,
+  PINCH_REFRESH_MS,
+  PINCH_SETTLE_MS,
+  PINCH_TRANSFORM_FROM,
+  UPDATE_MEASURE,
+  mountDiagram,
+  type ConnectionDrawn,
+  type ConnectRules,
+  type Diagram,
+  type DiagramPress,
+  type TouchOptions,
+  type Viewport,
+} from '../src/index.ts';
+
+const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+
+const element = (
+  id: string,
+  bounds: ReturnType<typeof at>,
+  extra: Partial<ViewNode> = {},
+): ViewNode => ({
+  eClass: 'DiagramModelArchimateObject',
+  id,
+  archimateElement: id,
+  bounds,
+  ...extra,
+});
+
+// In happy-dom the diagram lies at (0, 0) and is not zoomed, so client and model points agree.
+const scene = buildScene(
+  {
+    id: 'v',
+    children: [
+      element('a', at(0, 0, 300, 200), {
+        children: [element('r', at(20, 40, 120, 55))],
+      }),
+      element('r2', at(500, 40, 120, 55), {
+        sourceConnections: [
+          {
+            eClass: 'DiagramModelArchimateConnection',
+            id: 'c1',
+            source: 'r2',
+            target: 's',
+            archimateRelationship: 'serves',
+          },
+        ],
+      }),
+      element('s', at(500, 300, 120, 55)),
+    ],
+  },
+  new Map([
+    ['a', { type: 'BusinessActor', name: 'Customer' }],
+    ['r', { type: 'BusinessRole', name: 'Insurant' }],
+    ['r2', { type: 'BusinessRole', name: 'Client' }],
+    ['s', { type: 'BusinessService', name: 'Claims' }],
+    ['serves', { type: 'ServingRelationship', name: '' }],
+  ]),
+  APPROXIMATE_MEASURE,
+);
+
+/** The frames asked for and not run yet; `frame()` runs them as the browser would. */
+let frames: FrameRequestCallback[] = [];
+let mounted: Diagram | undefined;
+beforeEach(() => {
+  frames = [];
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => {
+    frames.push(run);
+    return frames.length;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (asked: number) => {
+    frames[asked - 1] = () => undefined;
+  });
+});
+afterEach(() => {
+  mounted?.destroy();
+  mounted = undefined;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const frame = () => {
+  const due = frames;
+  frames = [];
+  for (const run of due) {
+    run(performance.now());
+  }
+};
+
+function mount(
+  grid = {},
+  extra: {
+    readonly connectRules?: ConnectRules;
+    readonly longPresses?: DiagramPress[];
+    readonly connected?: (ConnectionDrawn | undefined)[];
+    readonly touch?: TouchOptions;
+    readonly viewports?: Viewport[];
+  } = {},
+) {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const changes: Scene[] = [];
+  const { longPresses, connected, viewports } = extra;
+  mounted = mountDiagram(host, scene, {
+    onChange: (changed) => changes.push(changed),
+    grid: { ...DEFAULT_GRID, snap: false, visible: false, guides: false, ...grid },
+    ...(extra.connectRules === undefined ? {} : { connectRules: extra.connectRules }),
+    ...(connected === undefined
+      ? {}
+      : { onConnect: (drawn: ConnectionDrawn | undefined) => connected.push(drawn) }),
+    ...(longPresses === undefined && extra.touch === undefined
+      ? {}
+      : {
+          touch: {
+            ...extra.touch,
+            ...(longPresses === undefined
+              ? {}
+              : { onLongPress: (press: DiagramPress) => longPresses.push(press) }),
+          },
+        }),
+    ...(viewports === undefined
+      ? {}
+      : { onViewport: (viewport: Viewport) => viewports.push(viewport) }),
+  });
+  const [, , feedback, selection] = [...(mounted.svg.firstElementChild?.children ?? [])];
+  return { diagram: mounted, changes, feedback, selection };
+}
+
+function fire(
+  diagram: Diagram,
+  type: string,
+  x: number,
+  y: number,
+  pointerType = 'mouse',
+  pointerId = 1,
+) {
+  diagram.svg.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      pointerId,
+      isPrimary: pointerId === 1,
+      pointerType,
+      button: 0,
+      buttons: type === 'pointerup' ? 0 : 1,
+      clientX: x,
+      clientY: y,
+    }),
+  );
+}
+
+const boundsOf = (diagram: Diagram, id: string) =>
+  diagram.scene().objects.find((object) => object.id === id)?.bounds;
+
+describe('the moves of a pinch (#267)', () => {
+  /**
+   * Two fingers pressed at (700, 500) and (800, 500), with what the view does from then on. The
+   * test's view has four objects; a pinch shows its view by the transform from one object on here,
+   * as it does from `PINCH_TRANSFORM_FROM` on (#271).
+   */
+  const pinchStarted = (hostOverflow = '', pinchTransformFrom: number | 'default' = 1) => {
+    // The test's clock: a pinch catches up after PINCH_REFRESH_MS of it (#274), and only then.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const viewports: Viewport[] = [];
+    const { diagram } = mount(
+      {},
+      {
+        touch:
+          pinchTransformFrom === 'default' ? { pinch: true } : { pinch: true, pinchTransformFrom },
+        viewports,
+      },
+    );
+    const stage = diagram.svg.parentElement;
+    const host = stage?.parentElement;
+    if (!stage || !host) {
+      throw new Error('no element around the SVG element');
+    }
+    host.style.overflow = hostOverflow;
+    // happy-dom lays nothing out: the host of 400 by 300 that a browser would give (#276).
+    Object.defineProperty(host, 'clientWidth', { configurable: true, get: () => 400 });
+    Object.defineProperty(host, 'clientHeight', { configurable: true, get: () => 300 });
+    // The diagram's place at the pinch's start, as a browser gives it: the host's area.
+    const area = vi
+      .spyOn(diagram.svg, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 400, 300));
+    fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
+    fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
+    area.mockRestore();
+    frame();
+    viewports.length = 0;
+    const root = diagram.svg.firstElementChild;
+    return { diagram, viewports, root, stage, host, before: root?.getAttribute('transform') };
+  };
+  /** Moves of both fingers to a distance apart around (750, 500), and their frame. */
+  const spread = (diagram: Diagram, half: number) => {
+    fire(diagram, 'pointermove', 750 - half, 500, 'touch', 1);
+    fire(diagram, 'pointermove', 750 + half, 500, 'touch', 2);
+    frame();
+  };
+  /** Twice as far apart, centred at (750, 500), where the model point (750, 500) stays. */
+  const twice = { x: 750 - 750 * 2, y: 500 - 500 * 2, k: 2 };
+
+  it('set the view in every frame in a view below PINCH_TRANSFORM_FROM objects (#271)', () => {
+    const { diagram, viewports, root, stage, host } = pinchStarted('', 'default');
+    expect(diagram.scene().objects.length).toBeLessThan(PINCH_TRANSFORM_FROM);
+    const place = vi.spyOn(diagram.svg, 'getBoundingClientRect');
+    spread(diagram, 100);
+    // Set at once, once per frame for both fingers, as sharp as the drawing: no transform, no
+    // layer, and no read of the diagram's place.
+    expect(viewports).toEqual([twice]);
+    expect(root?.getAttribute('transform')).toBe('translate(-750,-500) scale(2)');
+    expect(stage.style.transform).toBe('');
+    expect(stage.style.willChange).toBe('');
+    expect(host.style.overflow).toBe('');
+    expect(place).not.toHaveBeenCalled();
+    spread(diagram, 50);
+    expect(viewports).toEqual([twice, { x: 0, y: 0, k: 1 }]);
+    fire(diagram, 'pointerup', 700, 500, 'touch', 1);
+    expect(viewports).toEqual([twice, { x: 0, y: 0, k: 1 }]);
+    fire(diagram, 'pointerup', 800, 500, 'touch', 2);
+  });
+
+  it('show the view once per frame, from both fingers, by a transform of the drawing', () => {
+    const { diagram, viewports, root, stage, host, before } = pinchStarted();
+    const place = vi.spyOn(diagram.svg, 'getBoundingClientRect');
+    fire(diagram, 'pointermove', 650, 500, 'touch', 1);
+    fire(diagram, 'pointermove', 850, 500, 'touch', 2);
+    // One frame is asked for, and the view waits for it.
+    expect(frames).toHaveLength(1);
+    expect(viewports).toHaveLength(0);
+    frame();
+    // One view for both fingers, which the host follows.
+    expect(viewports).toEqual([twice]);
+    expect(diagram.viewport()).toEqual(twice);
+    // The drawing keeps its own view and is laid out as it was: the diagram's own element, which
+    // holds the SVG element, is transformed from the view that is set to the one that the pinch
+    // shows, as a layer of its own, the host holds it within, and the diagram's place is not read.
+    expect(root?.getAttribute('transform')).toBe(before);
+    expect(stage.style.transform).toBe('translate(-750px, -500px) scale(2)');
+    expect(stage.style.transformOrigin).toBe('0 0');
+    expect(stage.style.willChange).toBe('transform');
+    expect(host.style.overflow).toBe('hidden');
+    // The SVG element reaches half the host beyond it on each side, its viewBox keeping the
+    // drawing in place, for a pinch that zooms out (#276).
+    expect(diagram.svg.getAttribute('viewBox')).toBe('-200 -150 800 600');
+    expect(diagram.svg.style.left).toBe('-200px');
+    expect(diagram.svg.style.top).toBe('-150px');
+    expect(diagram.svg.style.width).toBe('800px');
+    expect(diagram.svg.style.height).toBe('600px');
+    expect(place).not.toHaveBeenCalled();
+    // The next frame takes the next moves, again once.
+    spread(diagram, 50);
+    spread(diagram, 100);
+    expect(viewports).toEqual([twice, { x: 0, y: 0, k: 1 }, twice]);
+    // The pinch ends when a finger lifts: its view is set, once for the host, and the element and
+    // the host are as they were.
+    fire(diagram, 'pointerup', 650, 500, 'touch', 1);
+    expect(diagram.viewport()).toEqual(twice);
+    expect(root?.getAttribute('transform')).toBe('translate(-750,-500) scale(2)');
+    expect(viewports).toEqual([twice, { x: 0, y: 0, k: 1 }, twice]);
+    expect(stage.style.transform).toBe('');
+    expect(stage.style.transformOrigin).toBe('');
+    expect(stage.style.willChange).toBe('');
+    expect(host.style.overflow).toBe('');
+    expect(diagram.svg.getAttribute('viewBox')).toBeNull();
+    fire(diagram, 'pointerup', 850, 500, 'touch', 2);
+  });
+
+  it('find the model point under a finger from the view that the pinch shows', () => {
+    const { diagram } = pinchStarted();
+    spread(diagram, 100);
+    // As the browser gives it: the SVG element, half the host beyond it on each side (#276), where
+    // the transform takes it, twice its size.
+    vi.spyOn(diagram.svg, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(-750 - 2 * 200, -500 - 2 * 150, 2 * 800, 2 * 600),
+    );
+    expect(diagram.pointAt({ x: 750, y: 500 })).toEqual({ x: 750, y: 500 });
+    expect(diagram.pointAt({ x: 850, y: 600 })).toEqual({ x: 800, y: 550 });
+    fire(diagram, 'pointercancel', 650, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 850, 500, 'touch', 2);
+  });
+
+  it('set the view once the fingers rest, keep the layer, and go on from it', () => {
+    const { diagram, root, stage, before } = pinchStarted();
+    spread(diagram, 100);
+    // A finger's jitter, and a frame of it, is no change: the wait goes on.
+    vi.advanceTimersByTime(PINCH_SETTLE_MS - 50);
+    fire(diagram, 'pointermove', 650.3, 500, 'touch', 1);
+    frame();
+    vi.advanceTimersByTime(49);
+    expect(root?.getAttribute('transform')).toBe(before);
+    vi.advanceTimersByTime(1);
+    expect(root?.getAttribute('transform')).not.toBe(before);
+    expect(stage.style.transform).toBe('');
+    // The layer stays while the pinch lasts, and the drawing beyond the box with it.
+    expect(stage.style.willChange).toBe('transform');
+    expect(diagram.svg.getAttribute('viewBox')).toBe('-200 -150 800 600');
+    // The pinch goes on from the view that is set: three times the fingers' first distance.
+    spread(diagram, 150);
+    expect(diagram.viewport().k).toBeCloseTo(3);
+    expect(stage.style.transform).toMatch(/scale\(1\.5\d*\)$/);
+    // A real change starts the wait again.
+    vi.advanceTimersByTime(PINCH_SETTLE_MS - 1);
+    spread(diagram, 120);
+    vi.advanceTimersByTime(PINCH_SETTLE_MS - 1);
+    expect(stage.style.transform).not.toBe('');
+    vi.advanceTimersByTime(1);
+    expect(stage.style.transform).toBe('');
+    fire(diagram, 'pointercancel', 630, 500, 'touch', 1);
+    expect(stage.style.willChange).toBe('');
+    fire(diagram, 'pointercancel', 870, 500, 'touch', 2);
+  });
+
+  it('catch up while the fingers move, once PINCH_REFRESH_MS have passed (#274)', () => {
+    const { diagram, root, stage, before } = pinchStarted();
+    // Moves that change the view every 50 ms: no rest, so only the catch-up sets the view.
+    const set: (string | null | undefined)[] = [];
+    let half = 100;
+    for (let elapsed = 0; elapsed < PINCH_REFRESH_MS; elapsed += 50) {
+      spread(diagram, half);
+      // Two pixels a step: past the rest's limit, within the margin around fingers right of the
+      // host (#276).
+      half += 2;
+      set.push(root?.getAttribute('transform'));
+      vi.advanceTimersByTime(50);
+    }
+    // Shown by the transform until then: the drawing kept its view.
+    expect(new Set(set)).toEqual(new Set([before]));
+    expect(stage.style.transform).not.toBe('');
+    // The frame after PINCH_REFRESH_MS sets the view, and the layer stays.
+    spread(diagram, half);
+    const caughtUp = root?.getAttribute('transform');
+    expect(caughtUp).not.toBe(before);
+    expect(stage.style.transform).toBe('');
+    expect(stage.style.willChange).toBe('transform');
+    // The next frame shows the view by the transform again, from the view that is set.
+    vi.advanceTimersByTime(16);
+    spread(diagram, half + 2);
+    expect(root?.getAttribute('transform')).toBe(caughtUp);
+    expect(stage.style.transform).not.toBe('');
+    fire(diagram, 'pointercancel', 750 - half - 2, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 750 + half + 2, 500, 'touch', 2);
+  });
+
+  it('count the catch-up from the first frame shown, not from the view set before a hold', () => {
+    const { diagram, root, stage } = pinchStarted();
+    spread(diagram, 100);
+    // The fingers rest: the view is set.
+    vi.advanceTimersByTime(PINCH_SETTLE_MS);
+    const rested = root?.getAttribute('transform');
+    expect(stage.style.transform).toBe('');
+    // Held still for longer than PINCH_REFRESH_MS, the fingers move on: the first frame shows the
+    // view by the transform, and does not lay the drawing out at once.
+    vi.advanceTimersByTime(PINCH_REFRESH_MS * 2);
+    spread(diagram, 130);
+    expect(root?.getAttribute('transform')).toBe(rested);
+    expect(stage.style.transform).not.toBe('');
+    fire(diagram, 'pointercancel', 620, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 880, 500, 'touch', 2);
+  });
+
+  it('show nothing and set nothing again for the jitter of fingers at rest (#274)', () => {
+    const { diagram, viewports, root, stage } = pinchStarted();
+    spread(diagram, 100);
+    vi.advanceTimersByTime(PINCH_SETTLE_MS);
+    const rested = root?.getAttribute('transform');
+    const heard = viewports.length;
+    // Half a second of a finger's jitter of a third of a pixel, a frame every 50 ms.
+    for (let jitter = 0; jitter < 10; jitter++) {
+      fire(diagram, 'pointermove', 650 + (jitter % 2) * 0.3, 500, 'touch', 1);
+      frame();
+      vi.advanceTimersByTime(50);
+    }
+    expect(root?.getAttribute('transform')).toBe(rested);
+    expect(stage.style.transform).toBe('');
+    expect(viewports).toHaveLength(heard);
+    expect(vi.getTimerCount()).toBe(0);
+    fire(diagram, 'pointercancel', 650, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 850, 500, 'touch', 2);
+  });
+
+  it('set the view at once when the drawing with its margin no longer covers it (#276)', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const { diagram } = mount({}, { touch: { pinch: true, pinchTransformFrom: 1 } });
+    const stage = diagram.svg.parentElement;
+    const root = diagram.svg.firstElementChild;
+    // Fingers around the middle of a host of 400 by 300, at (150, 150) and (250, 150).
+    const area = vi
+      .spyOn(diagram.svg, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 400, 300));
+    fire(diagram, 'pointerdown', 150, 150, 'touch', 1);
+    fire(diagram, 'pointerdown', 250, 150, 'touch', 2);
+    area.mockRestore();
+    const before = root?.getAttribute('transform');
+    const fingers = (centre: number, half: number) => {
+      fire(diagram, 'pointermove', centre - half, 150, 'touch', 1);
+      fire(diagram, 'pointermove', centre + half, 150, 'touch', 2);
+      frame();
+    };
+    // To half the fingers' distance, around the middle: the margin of half the host covers it.
+    fingers(200, 25);
+    expect(root?.getAttribute('transform')).toBe(before);
+    expect(stage?.style.transform).toMatch(/scale\(0\.5\)$/);
+    // To two fifths: no longer covered, so the view is set in this frame.
+    fingers(200, 20);
+    expect(root?.getAttribute('transform')).toBe('translate(120,90) scale(0.4)');
+    expect(stage?.style.transform).toBe('');
+    fire(diagram, 'pointercancel', 180, 150, 'touch', 1);
+    fire(diagram, 'pointercancel', 220, 150, 'touch', 2);
+    diagram.destroy();
+    mounted = undefined;
+
+    // A zoom out to six tenths that also moves 80 px to the right: its scale alone is covered,
+    // but the drawing's left edge would come into the host, so the view is set.
+    const second = mount({}, { touch: { pinch: true, pinchTransformFrom: 1 } });
+    const secondRoot = second.diagram.svg.firstElementChild;
+    const secondArea = vi
+      .spyOn(second.diagram.svg, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 400, 300));
+    fire(second.diagram, 'pointerdown', 150, 150, 'touch', 1);
+    fire(second.diagram, 'pointerdown', 250, 150, 'touch', 2);
+    secondArea.mockRestore();
+    fire(second.diagram, 'pointermove', 250, 150, 'touch', 1);
+    fire(second.diagram, 'pointermove', 310, 150, 'touch', 2);
+    frame();
+    expect(secondRoot?.getAttribute('transform')).toBe('translate(160,60) scale(0.6)');
+    expect(second.diagram.svg.parentElement?.style.transform).toBe('');
+    fire(second.diagram, 'pointercancel', 250, 150, 'touch', 1);
+    fire(second.diagram, 'pointercancel', 310, 150, 'touch', 2);
+  });
+
+  it('keep the grid on the drawing while the SVG element reaches beyond the host (#276)', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const viewports: Viewport[] = [];
+    const { diagram } = mount(
+      { visible: true },
+      { touch: { pinch: true, pinchTransformFrom: 1 }, viewports },
+    );
+    const area = vi
+      .spyOn(diagram.svg, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 400, 300));
+    fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
+    fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
+    area.mockRestore();
+    expect(diagram.svg.style.backgroundPosition).toBe('0px 0px');
+    spread(diagram, 100);
+    // The SVG element begins 200 and 150 before the host: its background moves with it.
+    expect(diagram.svg.style.backgroundPosition).toBe('200px 150px');
+    fire(diagram, 'pointerup', 650, 500, 'touch', 1);
+    expect(diagram.svg.style.backgroundPosition).toBe('-750px -500px');
+    fire(diagram, 'pointerup', 850, 500, 'touch', 2);
+  });
+
+  it('set the shown view before the host zooms from it, or a wheel does', () => {
+    const { diagram, root, stage, host } = pinchStarted();
+    spread(diagram, 100);
+    // The host of 400 by 300: its centre is the model point (475, 325) of the view that the pinch
+    // shows, about which the view takes the new scale.
+    diagram.zoomTo(1.5);
+    expect(diagram.viewport()).toEqual({ x: 200 - 475 * 1.5, y: 150 - 325 * 1.5, k: 1.5 });
+    expect(stage.style.transform).toBe('');
+    spread(diagram, 100);
+    expect(stage.style.transform).not.toBe('');
+    // To the host, which takes a wheel on its way down to d3's zoom on the SVG element.
+    stage.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -1 }));
+    expect(root?.getAttribute('transform')).toBe('translate(-750,-500) scale(2)');
+    expect(stage.style.transform).toBe('');
+    fire(diagram, 'pointercancel', 650, 500, 'touch', 1);
+    fire(diagram, 'pointercancel', 850, 500, 'touch', 2);
+    expect(host.style.overflow).toBe('');
+  });
+
+  it('end by cancel() and setMode() with the view shown set, and the host as it was', () => {
+    const first = pinchStarted('auto');
+    spread(first.diagram, 100);
+    first.diagram.cancel();
+    expect(first.root?.getAttribute('transform')).toBe('translate(-750,-500) scale(2)');
+    expect(first.stage.style.transform).toBe('');
+    expect(first.stage.style.willChange).toBe('');
+    expect(first.host.style.overflow).toBe('auto');
+    expect(first.diagram.svg.getAttribute('viewBox')).toBeNull();
+    first.diagram.destroy();
+    mounted = undefined;
+
+    const second = pinchStarted();
+    spread(second.diagram, 100);
+    expect(second.diagram.svg.getAttribute('viewBox')).toBe('-200 -150 800 600');
+    second.diagram.setMode('select');
+    expect(second.root?.getAttribute('transform')).toBe('translate(-750,-500) scale(2)');
+    expect(second.stage.style.transform).toBe('');
+    expect(second.stage.style.willChange).toBe('');
+    expect(second.host.style.overflow).toBe('');
+    expect(second.diagram.svg.getAttribute('viewBox')).toBeNull();
+  });
+
+  it('take a number of objects that is no number of 0 or more as none (#271)', () => {
+    // NaN, as of a missing setting, keeps the engine's own number: the four objects are set.
+    const viewports: Viewport[] = [];
+    const { diagram } = mount(
+      {},
+      { touch: { pinch: true, pinchTransformFrom: Number.NaN }, viewports },
+    );
+    fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
+    fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
+    spread(diagram, 100);
+    expect(diagram.svg.parentElement?.style.transform).toBe('');
+    expect(diagram.svg.firstElementChild?.getAttribute('transform')).toBe(
+      'translate(-750,-500) scale(2)',
+    );
+    fire(diagram, 'pointerup', 650, 500, 'touch', 1);
+    fire(diagram, 'pointerup', 850, 500, 'touch', 2);
+  });
+
+  it('end with the host as it was when the touch options drop the pinch or the diagram goes', () => {
+    const first = pinchStarted('auto');
+    spread(first.diagram, 100);
+    first.diagram.setTouch({});
+    expect(first.diagram.svg.getAttribute('viewBox')).toBeNull();
+    expect(first.diagram.viewport()).toEqual(twice);
+    expect(first.root?.getAttribute('transform')).toBe('translate(-750,-500) scale(2)');
+    expect(first.stage.style.transform).toBe('');
+    expect(first.stage.style.willChange).toBe('');
+    expect(first.host.style.overflow).toBe('auto');
+    first.diagram.destroy();
+    mounted = undefined;
+
+    const second = pinchStarted('scroll');
+    spread(second.diagram, 100);
+    expect(second.diagram.svg.getAttribute('viewBox')).toBe('-200 -150 800 600');
+    second.diagram.destroy();
+    mounted = undefined;
+    expect(second.host.style.overflow).toBe('scroll');
+    expect(second.diagram.svg.getAttribute('viewBox')).toBeNull();
+    expect(second.host.children).toHaveLength(0);
+    // No wait is left to set a view on the diagram that went.
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('the pointer moves of a drag (E1)', () => {
+  it('handles the moves of a frame together, at the last one, and times them', () => {
+    const { diagram } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    performance.clearMeasures(MOVES_MEASURE);
+    fire(diagram, 'pointermove', 570, 60);
+    fire(diagram, 'pointermove', 580, 70);
+    fire(diagram, 'pointermove', 590, 80);
+    // One frame is asked for, and nothing moves before it comes.
+    expect(frames).toHaveLength(1);
+    expect(boundsOf(diagram, 'r2')).toEqual(at(500, 40, 120, 55));
+    frame();
+    expect(boundsOf(diagram, 'r2')).toEqual(at(530, 60, 120, 55));
+    expect(performance.getEntriesByName(MOVES_MEASURE)).toHaveLength(1);
+    fire(diagram, 'pointerup', 590, 80);
+  });
+
+  it('handles the waiting moves before a release, which ends the drag where they took it', () => {
+    const { diagram, changes } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 600, 100);
+    fire(diagram, 'pointerup', 600, 100);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.objects.find((object) => object.id === 'r2')?.bounds).toEqual(
+      at(540, 80, 120, 55),
+    );
+    // The frame asked for finds nothing left to do.
+    frame();
+    expect(changes).toHaveLength(1);
+  });
+
+  it('handles the waiting moves before a wheel zooms, at the view they were made in', () => {
+    const { diagram } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 590, 80);
+    // To the host, which takes a wheel on its way down to d3's zoom on the SVG element; d3's
+    // own handling needs SVG geometry that happy-dom does not have.
+    diagram.svg.parentElement?.dispatchEvent(
+      new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -100, clientX: 590 }),
+    );
+    // The move was handled at the scale of 1, before the wheel changed it.
+    expect(boundsOf(diagram, 'r2')).toEqual(at(530, 60, 120, 55));
+    fire(diagram, 'pointercancel', 590, 80);
+  });
+
+  it('takes a drag that moved and came back before its frame as no click', () => {
+    const { diagram } = mount();
+    diagram.select(['r2', 's'], 's');
+    // A plain press on a selected object waits for the release to select it alone, unless the
+    // drag moves the objects first: here away and back, both before the frame.
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 600, 60);
+    fire(diagram, 'pointermove', 560, 60);
+    fire(diagram, 'pointerup', 560, 60);
+    // Both stay selected; the press made r2 the primary one.
+    expect(diagram.selection()).toEqual({ ids: ['r2', 's'], primary: 'r2' });
+  });
+
+  it('weighs the passed moves by the grid: one that moves the objects is no click', () => {
+    const { diagram } = mount({ snap: true, size: 12 });
+    diagram.select(['a', 's'], 's');
+    // a lies on the grid: 40 to the right and back before the frame moved it, so no click.
+    fire(diagram, 'pointerdown', 250, 150);
+    fire(diagram, 'pointermove', 290, 150);
+    fire(diagram, 'pointermove', 250, 150);
+    fire(diagram, 'pointerup', 250, 150);
+    expect(diagram.selection().ids).toEqual(['a', 's']);
+    // 3 to the right and back stays on the same place of the grid: a click, which selects a alone.
+    fire(diagram, 'pointerdown', 250, 150);
+    fire(diagram, 'pointermove', 253, 150);
+    fire(diagram, 'pointermove', 250, 150);
+    fire(diagram, 'pointerup', 250, 150);
+    expect(diagram.selection().ids).toEqual(['a']);
+  });
+
+  it('takes a move beyond the slop that a frame took together with one back, as a drag', () => {
+    const { diagram, changes } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 600, 60);
+    fire(diagram, 'pointermove', 561, 60);
+    fire(diagram, 'pointerup', 561, 60);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.objects.find((object) => object.id === 'r2')?.bounds).toEqual(
+      at(501, 40, 120, 55),
+    );
+  });
+
+  it('takes a pen that moved beyond the slop as no long press, before its frame comes', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const longPresses: DiagramPress[] = [];
+    const { diagram } = mount({}, { longPresses });
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60, 'pen');
+    // Within a tap, but beyond the drag's slop: the drag has started, though no frame came yet.
+    fire(diagram, 'pointermove', 565, 60, 'pen');
+    vi.advanceTimersByTime(LONG_PRESS_MS + 100);
+    expect(longPresses).toHaveLength(0);
+    frame();
+    expect(boundsOf(diagram, 'r2')).toEqual(at(505, 40, 120, 55));
+    fire(diagram, 'pointerup', 565, 60, 'pen');
+  });
+
+  it('reports a move that fails after the event that took it, which still runs', () => {
+    const failed = new Error('a rule failed');
+    const later: (() => void)[] = [];
+    vi.stubGlobal('setTimeout', (run: () => void) => {
+      later.push(run);
+      return 0;
+    });
+    const { diagram } = mount(
+      {},
+      {
+        connectRules: {
+          canStart: () => {
+            throw failed;
+          },
+          canConnect: () => false,
+        },
+      },
+    );
+    diagram.setMode('connect');
+    // Over r2, the connect tool asks the rules for the cursor: they fail.
+    fire(diagram, 'pointermove', 560, 60);
+    // A press on the background takes the move first, and still selects nothing.
+    fire(diagram, 'pointerdown', 700, 500);
+    fire(diagram, 'pointerup', 700, 500);
+    expect(diagram.selection().ids).toEqual([]);
+    const thrown = later.map((run) => {
+      try {
+        run();
+        return undefined;
+      } catch (error) {
+        return error;
+      }
+    });
+    expect(thrown).toContain(failed);
+  });
+
+  it('ends a gesture whose move fails without its result', () => {
+    const failed = new Error('a rule failed');
+    const later: (() => void)[] = [];
+    vi.stubGlobal('setTimeout', (run: () => void) => {
+      later.push(run);
+      return 0;
+    });
+    const connected: (ConnectionDrawn | undefined)[] = [];
+    let failing = false;
+    const { diagram, feedback } = mount(
+      {},
+      {
+        connected,
+        connectRules: {
+          canStart: () => true,
+          canConnect: () => {
+            if (failing) {
+              throw failed;
+            }
+            return false;
+          },
+        },
+      },
+    );
+    diagram.setMode('connect');
+    // From r2 to s: the release takes the move, whose rules fail.
+    fire(diagram, 'pointerdown', 560, 60);
+    failing = true;
+    fire(diagram, 'pointermove', 560, 320);
+    fire(diagram, 'pointerup', 560, 320);
+    expect(connected).toHaveLength(0);
+    expect(feedback?.children).toHaveLength(0);
+    expect(
+      later.some((run) => {
+        try {
+          run();
+          return false;
+        } catch (error) {
+          return error === failed;
+        }
+      }),
+    ).toBe(true);
+  });
+
+  it('drops the waiting moves when it is destroyed', () => {
+    const { diagram, changes } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 600, 100);
+    diagram.destroy();
+    mounted = undefined;
+    frame();
+    expect(changes).toHaveLength(0);
+  });
+});
+
+describe('the same snapped place (E2)', () => {
+  it('builds no new scene, but follows the container under the pointer, which the release takes', () => {
+    const { diagram, changes, feedback } = mount({ snap: true, size: 12 });
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    // r2's left edge at 485, snapped to 480.
+    fire(diagram, 'pointermove', 545, 60);
+    frame();
+    const shown = diagram.scene();
+    expect(boundsOf(diagram, 'r2')?.x).toBe(480);
+    // Within the same step of the grid the scene stays the same object.
+    fire(diagram, 'pointermove', 543, 61);
+    frame();
+    expect(diagram.scene()).toBe(shown);
+    expect(feedback?.querySelector('[data-drop-target]')).toBeNull();
+    // Into a: the pointer crosses the edge of a at 300 within one step of the grid of r2's place.
+    fire(diagram, 'pointermove', 302, 130);
+    frame();
+    const before = diagram.scene();
+    fire(diagram, 'pointermove', 299, 131);
+    frame();
+    expect(diagram.scene()).toBe(before);
+    expect(feedback?.querySelector('[data-drop-target]')?.getAttribute('data-drop-target')).toBe(
+      'a',
+    );
+    fire(diagram, 'pointerup', 299, 131);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.objects.find((object) => object.id === 'r2')?.parentId).toBe('a');
+  });
+});
+
+describe('a scene changed during a drag', () => {
+  it('builds the scene again at the same place when a nudge changed it', () => {
+    const { diagram } = mount({ snap: true, size: 12 });
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 585, 60);
+    frame();
+    expect(boundsOf(diagram, 'r2')?.x).toBe(528);
+    diagram.nudge(12, 0);
+    expect(boundsOf(diagram, 'r2')?.x).toBe(540);
+    // The same snapped place as before the nudge: the drag shows its own scene again.
+    fire(diagram, 'pointermove', 586, 61);
+    frame();
+    expect(boundsOf(diagram, 'r2')?.x).toBe(528);
+    fire(diagram, 'pointercancel', 586, 61);
+  });
+});
+
+describe('the handles of the selection (E5)', () => {
+  it('moves the border and handles of a selected object with it, without making them again', () => {
+    const { diagram, selection } = mount();
+    diagram.select(['r2']);
+    const before = [...(selection?.children ?? [])];
+    expect(before).toHaveLength(9);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 590, 80);
+    frame();
+    const after = [...(selection?.children ?? [])];
+    expect(after.every((node, index) => node === before[index])).toBe(true);
+    // The border at the new place, and the handle at its top left corner.
+    expect(after[0]?.getAttribute('x')).toBe('530');
+    expect(after[0]?.getAttribute('y')).toBe('60');
+    expect(after[1]?.getAttribute('x')).toBe('527');
+    fire(diagram, 'pointerup', 590, 80);
+  });
+
+  it('draws them again when the object changes more than its place', () => {
+    const { diagram, selection } = mount();
+    diagram.select(['r2']);
+    const [border] = [...(selection?.children ?? [])];
+    diagram.select(['r2', 's'], 's');
+    // r2 is no longer the primary selection: its handles are drawn light.
+    expect(selection?.firstElementChild).not.toBe(border);
+    expect(selection?.querySelectorAll('[data-handle="secondary"]')).toHaveLength(8);
+  });
+});
+
+describe('the update of a scene (performance plan D6)', () => {
+  it('reports a drag with the time stamp of its release', () => {
+    const ended: (number | undefined)[] = [];
+    const host = document.createElement('div');
+    document.body.append(host);
+    mounted = mountDiagram(host, scene, {
+      onChange: (_changed, _before, endedAt) => ended.push(endedAt),
+      grid: { ...DEFAULT_GRID, snap: false, visible: false, guides: false },
+    });
+    const diagram = mounted;
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    fire(diagram, 'pointermove', 590, 80);
+    frame();
+    let released: number | undefined;
+    diagram.svg.addEventListener('pointerup', (event) => {
+      released = event.timeStamp;
+    });
+    fire(diagram, 'pointerup', 590, 80);
+    expect(ended).toHaveLength(1);
+    expect(ended[0]).toBe(released);
+  });
+
+  it('times the update of a scene taken into use, keeping the latest', () => {
+    const { diagram } = mount();
+    performance.clearMeasures(UPDATE_MEASURE);
+    diagram.update(moveObject(diagram.scene(), 'r2', 12, 0));
+    diagram.update(moveObject(diagram.scene(), 'r2', 12, 0));
+    expect(performance.getEntriesByName(UPDATE_MEASURE)).toHaveLength(1);
+    expect(boundsOf(diagram, 'r2')).toEqual(at(524, 40, 120, 55));
+  });
+
+  it('times a scene held during a drag when the drag ends and takes it', () => {
+    const { diagram } = mount();
+    diagram.select(['r2']);
+    fire(diagram, 'pointerdown', 560, 60);
+    performance.clearMeasures(UPDATE_MEASURE);
+    // A press without a move: the scene from outside waits for the gesture's end.
+    diagram.update(moveObject(diagram.scene(), 's', 0, 12));
+    expect(performance.getEntriesByName(UPDATE_MEASURE)).toHaveLength(0);
+    fire(diagram, 'pointerup', 560, 60);
+    expect(performance.getEntriesByName(UPDATE_MEASURE)).toHaveLength(1);
+  });
+});

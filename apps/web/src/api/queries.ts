@@ -2,14 +2,38 @@
 // holds no truth of its own: everything it shows comes from these calls (AGENTS.md).
 
 import {
+  expectOk,
   AppApiError,
   createAppApi,
   expectData,
   type ImportErrorResponse,
   type ImportResponse,
+  getApiMetamodel,
+  getApiModelsByModelId,
+  getApiModelsByModelIdTree,
+  getApiModelsByModelIdTreeByFolderId,
+  getApiModelsByModelIdSearch,
+  getApiModelsByModelIdPropertyKeys,
+  getApiModelsByModelIdPropertyValues,
+  getApiModelsByModelIdConceptsByConceptId,
+  getApiModelsByModelIdConceptsByConceptIdRelations,
+  getApiModelsByModelIdConceptsByConceptIdViews,
+  getApiModelsByModelIdViewsByViewIdLabelPreview,
+  getApiModelsByModelIdFind,
+  postApiModelsByModelIdViewsByViewIdSnapshot,
+  getApiModelsByModelIdTreeByFolderIdLabelPreview,
+  getApiModelsByModelIdViewsByViewId,
+  getApiModelsByModelIdImages,
+  getApiModelsByModelIdPropertyKeyUsage,
+  getApiModelsByModelIdProfiles,
+  getApiModelsByModelIdTreePathByObjectId,
+  getApiModels,
+  postApiModels,
+  deleteApiModelsByModelId,
 } from '@webarchi/app-api-client';
 import {
   CancelledError,
+  infiniteQueryOptions,
   queryOptions,
   useMutation,
   useQuery,
@@ -57,14 +81,22 @@ export async function uncancelled<T>(read: () => Promise<T>): Promise<T> {
  * A read under way began before the write and answers the state before it; TanStack Query hands
  * that answer to every read of the same query meanwhile and keeps it as fresh, so a folder of the
  * model tree read again after an edit could show the model as it was before. Such a read is
- * cancelled and started again, and whoever waits for it gets the answer after the write.
+ * cancelled and started again, and whoever waits for it gets the answer after the write. A read
+ * of the next page of pages, such as a picker's next matches (#183), is started again after the
+ * pages read again, so that it is not lost.
  */
 export function readAgain(client: QueryClient, filters: QueryFilters): Promise<void> {
   const restarted = new Set<Query>();
   for (const query of client.getQueryCache().findAll({ ...filters, fetchStatus: 'fetching' })) {
     restarted.add(query);
+    const more = query.state.fetchMeta?.fetchMore;
     void query.cancel({ silent: true });
-    query.fetch().catch(() => undefined);
+    query
+      .fetch()
+      .then(() =>
+        more === undefined ? undefined : query.fetch(undefined, { meta: { fetchMore: more } }),
+      )
+      .catch(() => undefined);
   }
   return client.invalidateQueries({
     ...filters,
@@ -170,7 +202,7 @@ export function viewOfKey(queryKey: readonly unknown[]): string | undefined {
 export const metamodelQuery = () =>
   queryOptions({
     queryKey: queryKeys.metamodel,
-    queryFn: ({ signal }) => expectData(api.GET('/api/metamodel', { signal })),
+    queryFn: ({ signal }) => expectData(getApiMetamodel({ client: api, signal })),
     staleTime: Infinity,
   });
 
@@ -178,7 +210,7 @@ export const modelQuery = (modelId: string) =>
   queryOptions({
     queryKey: queryKeys.model(modelId),
     queryFn: ({ signal }) =>
-      expectData(api.GET('/api/models/{modelId}', { params: { path: { modelId } }, signal })),
+      expectData(getApiModelsByModelId({ client: api, path: { modelId }, signal })),
   });
 
 /** The top-level folders of a model. */
@@ -186,7 +218,7 @@ export const treeQuery = (modelId: string) =>
   queryOptions({
     queryKey: queryKeys.tree(modelId),
     queryFn: ({ signal }) =>
-      expectData(api.GET('/api/models/{modelId}/tree', { params: { path: { modelId } }, signal })),
+      expectData(getApiModelsByModelIdTree({ client: api, path: { modelId }, signal })),
   });
 
 /** A folder with its contents, in the order of Archi's model tree. */
@@ -195,10 +227,7 @@ export const folderQuery = (modelId: string, folderId: string) =>
     queryKey: queryKeys.folder(modelId, folderId),
     queryFn: ({ signal }) =>
       expectData(
-        api.GET('/api/models/{modelId}/tree/{folderId}', {
-          params: { path: { modelId, folderId } },
-          signal,
-        }),
+        getApiModelsByModelIdTreeByFolderId({ client: api, path: { modelId, folderId }, signal }),
       ),
   });
 
@@ -211,12 +240,44 @@ export const searchQuery = (modelId: string, query: string) =>
     queryKey: queryKeys.search(modelId, query),
     queryFn: ({ signal }) =>
       expectData(
-        api.GET('/api/models/{modelId}/search', {
-          params: { path: { modelId } },
+        getApiModelsByModelIdSearch({
+          client: api,
+          path: { modelId },
+          // The query is already the search's own string (searchParams of @webarchi/editing); the
+          // client calls a serializer only when there is a query, so an empty one is given.
+          query: {},
           querySerializer: () => query,
           signal,
         }),
       ),
+  });
+
+/**
+ * The pages of a search of the model tree (#183): the first answer of the query, and on request
+ * the matches after those answered, as far as the search counts them. The key lies under the
+ * search's own, so that what changes the search reads the pages again: as many as were read, each
+ * after the matches of the page read again before it.
+ */
+export const searchPagesQuery = (modelId: string, query: string) =>
+  infiniteQueryOptions({
+    queryKey: [...queryKeys.search(modelId, query), 'pages'] as const,
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      expectData(
+        getApiModelsByModelIdSearch({
+          client: api,
+          path: { modelId },
+          query: {},
+          // The first page is the search itself, so that its address is the same.
+          querySerializer: () => (pageParam === 0 ? query : `${query}&offset=${String(pageParam)}`),
+          signal,
+        }),
+      ),
+    getNextPageParam: (last, _pages, offset) => {
+      const next = offset + last.matches.length;
+      // A page without matches ends the pages, also when the model shrank under them.
+      return last.matches.length === 0 || next >= last.total ? undefined : next;
+    },
   });
 
 /** The keys of the user properties in a model, to filter the search on. */
@@ -224,9 +285,7 @@ export const propertyKeysQuery = (modelId: string) =>
   queryOptions({
     queryKey: queryKeys.propertyKeys(modelId),
     queryFn: ({ signal }) =>
-      expectData(
-        api.GET('/api/models/{modelId}/property-keys', { params: { path: { modelId } }, signal }),
-      ),
+      expectData(getApiModelsByModelIdPropertyKeys({ client: api, path: { modelId }, signal })),
   });
 
 /** The values used with a property key, which the properties table offers. */
@@ -235,8 +294,10 @@ export const propertyValuesQuery = (modelId: string, key: string) =>
     queryKey: queryKeys.propertyValues(modelId, key),
     queryFn: ({ signal }) =>
       expectData(
-        api.GET('/api/models/{modelId}/property-values', {
-          params: { path: { modelId }, query: { key } },
+        getApiModelsByModelIdPropertyValues({
+          client: api,
+          path: { modelId },
+          query: { key },
           signal,
         }),
       ),
@@ -248,8 +309,9 @@ export const conceptQuery = (modelId: string, conceptId: string) =>
     queryKey: queryKeys.concept(modelId, conceptId),
     queryFn: ({ signal }) =>
       expectData(
-        api.GET('/api/models/{modelId}/concepts/{conceptId}', {
-          params: { path: { modelId, conceptId } },
+        getApiModelsByModelIdConceptsByConceptId({
+          client: api,
+          path: { modelId, conceptId },
           signal,
         }),
       ),
@@ -261,8 +323,9 @@ export const relationsQuery = (modelId: string, conceptId: string) =>
     queryKey: queryKeys.relations(modelId, conceptId),
     queryFn: ({ signal }) =>
       expectData(
-        api.GET('/api/models/{modelId}/concepts/{conceptId}/relations', {
-          params: { path: { modelId, conceptId } },
+        getApiModelsByModelIdConceptsByConceptIdRelations({
+          client: api,
+          path: { modelId, conceptId },
           signal,
         }),
       ),
@@ -274,8 +337,9 @@ export const conceptViewsQuery = (modelId: string, conceptId: string) =>
     queryKey: queryKeys.conceptViews(modelId, conceptId),
     queryFn: ({ signal }) =>
       expectData(
-        api.GET('/api/models/{modelId}/concepts/{conceptId}/views', {
-          params: { path: { modelId, conceptId } },
+        getApiModelsByModelIdConceptsByConceptIdViews({
+          client: api,
+          path: { modelId, conceptId },
           signal,
         }),
       ),
@@ -296,8 +360,10 @@ export const componentLabelPreviewQuery = (
     queryKey: queryKeys.componentLabelPreview(modelId, viewId, componentId, expression),
     queryFn: ({ signal }) =>
       expectData(
-        api.GET('/api/models/{modelId}/views/{viewId}/label-preview', {
-          params: { path: { modelId, viewId }, query: { component: componentId, expression } },
+        getApiModelsByModelIdViewsByViewIdLabelPreview({
+          client: api,
+          path: { modelId, viewId },
+          query: { component: componentId, expression },
           signal,
         }),
       ),
@@ -327,19 +393,18 @@ export function findInModel(
   limit?: number,
 ) {
   return expectData(
-    api.GET('/api/models/{modelId}/find', {
-      params: {
-        path: { modelId },
-        query: {
-          text: options.text,
-          matchCase: flag(options.caseSensitive),
-          wholeWord: flag(options.wholeWord),
-          folders: flag(options.includeFolders),
-          relations: flag(options.includeRelations),
-          backward: flag(!options.forward),
-          ...(from === undefined ? {} : { from: from ?? '' }),
-          ...(limit === undefined ? {} : { limit }),
-        },
+    getApiModelsByModelIdFind({
+      client: api,
+      path: { modelId },
+      query: {
+        text: options.text,
+        matchCase: flag(options.caseSensitive),
+        wholeWord: flag(options.wholeWord),
+        folders: flag(options.includeFolders),
+        relations: flag(options.includeRelations),
+        backward: flag(!options.forward),
+        ...(from === undefined ? {} : { from: from ?? '' }),
+        ...(limit === undefined ? {} : { limit }),
       },
     }),
   );
@@ -351,8 +416,9 @@ export function findInModel(
  */
 export function readSnapshot(modelId: string, viewId: string, components: readonly string[]) {
   return expectData(
-    api.POST('/api/models/{modelId}/views/{viewId}/snapshot', {
-      params: { path: { modelId, viewId } },
+    postApiModelsByModelIdViewsByViewIdSnapshot({
+      client: api,
+      path: { modelId, viewId },
       body: { components: [...components] },
     }),
   );
@@ -364,8 +430,10 @@ export const folderLabelPreviewQuery = (modelId: string, folderId: string, expre
     queryKey: queryKeys.folderLabelPreview(modelId, folderId, expression),
     queryFn: ({ signal }) =>
       expectData(
-        api.GET('/api/models/{modelId}/tree/{folderId}/label-preview', {
-          params: { path: { modelId, folderId }, query: { expression } },
+        getApiModelsByModelIdTreeByFolderIdLabelPreview({
+          client: api,
+          path: { modelId, folderId },
+          query: { expression },
           signal,
         }),
       ),
@@ -419,10 +487,7 @@ export const viewQuery = (modelId: string, viewId: string) =>
     queryFn: async ({ signal }) => {
       const started = nextEventSequence();
       const answer = await expectData(
-        api.GET('/api/models/{modelId}/views/{viewId}', {
-          params: { path: { modelId, viewId } },
-          signal,
-        }),
+        getApiModelsByModelIdViewsByViewId({ client: api, path: { modelId, viewId }, signal }),
       );
       // Kept before the query records the answer's time, which is at or after this moment.
       const key = `${modelId}\n${viewId}`;
@@ -438,9 +503,7 @@ export const viewQuery = (modelId: string, viewId: string) =>
  * before something else that a replace reads first, such as the versions it expects.
  */
 export function readView(modelId: string, viewId: string) {
-  return expectData(
-    api.GET('/api/models/{modelId}/views/{viewId}', { params: { path: { modelId, viewId } } }),
-  );
+  return expectData(getApiModelsByModelIdViewsByViewId({ client: api, path: { modelId, viewId } }));
 }
 
 /** Where the browser finds an image of a model. */
@@ -479,16 +542,42 @@ async function loadImage(href: string): Promise<SceneImage | undefined> {
   return width > 0 && height > 0 ? { href, width, height } : undefined;
 }
 
+/** The version of the images of each model in this page, by the model: none at first. */
+const imageVersions = new Map<string, number>();
+
+/**
+ * A new version of a model's images: an edit or another tab's change can have put other bytes
+ * under their paths (an import into a model, its inverse, a change of the images or of the profiles;
+ * performance plan C1), so they are read again (`invalidateReads`). Their new addresses make the
+ * objects that show them new in the view's scene, which keeps an object whose drawing did not change
+ * (`views/keepScene.ts`, D1), and the browser loads the new bytes, which it would not do for an
+ * address it loaded before.
+ */
+export function newImageVersion(modelId: string): void {
+  imageVersions.set(modelId, (imageVersions.get(modelId) ?? 0) + 1);
+}
+
+/**
+ * Where an image is loaded from: its address, with the version of the model's images once there
+ * is one (`newImageVersion`). The same bytes keep their address in every view and at every load.
+ */
+function imageLoadUrl(modelId: string, path: string): string {
+  const url = imageUrl(modelId, path);
+  const version = imageVersions.get(modelId);
+  return version === undefined ? url : `${url}&version=${String(version)}`;
+}
+
 /**
  * The images that a view shows, by their path, loaded before it is drawn: an image object takes
- * the size of its image, and the bytes at a path never change.
+ * the size of its image. An ordinary edit never changes the bytes at a path; an import can, and the
+ * images read again then come from the addresses of a new version (`newImageVersion`).
  */
 export const viewImagesQuery = (modelId: string, paths: readonly string[]) =>
   queryOptions({
     queryKey: queryKeys.images(modelId, paths),
     queryFn: async () => {
       const loaded = await Promise.all(
-        paths.map(async (path) => [path, await loadImage(imageUrl(modelId, path))] as const),
+        paths.map(async (path) => [path, await loadImage(imageLoadUrl(modelId, path))] as const),
       );
       return new Map(
         loaded.flatMap(([path, image]) => (image === undefined ? [] : [[path, image] as const])),
@@ -502,9 +591,7 @@ export const modelImagesQuery = (modelId: string) =>
   queryOptions({
     queryKey: queryKeys.imageList(modelId),
     queryFn: ({ signal }) =>
-      expectData(
-        api.GET('/api/models/{modelId}/images', { params: { path: { modelId } }, signal }),
-      ),
+      expectData(getApiModelsByModelIdImages({ client: api, path: { modelId }, signal })),
   });
 
 /** The keys of a model's user properties with their usage: the Properties Manager. */
@@ -512,12 +599,7 @@ export const propertyKeyUsageQuery = (modelId: string) =>
   queryOptions({
     queryKey: queryKeys.propertyKeyUsage(modelId),
     queryFn: ({ signal }) =>
-      expectData(
-        api.GET('/api/models/{modelId}/property-key-usage', {
-          params: { path: { modelId } },
-          signal,
-        }),
-      ),
+      expectData(getApiModelsByModelIdPropertyKeyUsage({ client: api, path: { modelId }, signal })),
   });
 
 /** The specializations of a model with their usage and versions: the Specializations Manager. */
@@ -525,9 +607,7 @@ export const profilesQuery = (modelId: string) =>
   queryOptions({
     queryKey: queryKeys.profiles(modelId),
     queryFn: ({ signal }) =>
-      expectData(
-        api.GET('/api/models/{modelId}/profiles', { params: { path: { modelId } }, signal }),
-      ),
+      expectData(getApiModelsByModelIdProfiles({ client: api, path: { modelId }, signal })),
   });
 
 /** Where a folder, concept, or view is in the model tree. */
@@ -536,8 +616,9 @@ export const treePathQuery = (modelId: string, objectId: string) =>
     queryKey: queryKeys.treePath(modelId, objectId),
     queryFn: ({ signal }) =>
       expectData(
-        api.GET('/api/models/{modelId}/tree-path/{objectId}', {
-          params: { path: { modelId, objectId } },
+        getApiModelsByModelIdTreePathByObjectId({
+          client: api,
+          path: { modelId, objectId },
           signal,
         }),
       ),
@@ -546,7 +627,7 @@ export const treePathQuery = (modelId: string, objectId: string) =>
 export function useModels() {
   return useQuery({
     queryKey: queryKeys.models,
-    queryFn: ({ signal }) => expectData(api.GET('/api/models', { signal })),
+    queryFn: ({ signal }) => expectData(getApiModels({ client: api, signal })),
   });
 }
 
@@ -601,7 +682,7 @@ export async function importArchimateFile(file: File): Promise<ImportResponse> {
 export function useCreateModel() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => expectData(api.POST('/api/models', { body: {} })),
+    mutationFn: () => expectData(postApiModels({ client: api, body: {} })),
     onSettled: () => readAgain(client, { queryKey: queryKeys.models, exact: true }),
   });
 }
@@ -610,23 +691,8 @@ export function useCreateModel() {
 export function useDeleteModel() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (modelId: string) => {
-      const { error, response } = await api.DELETE('/api/models/{modelId}', {
-        params: { path: { modelId } },
-      });
-      if (!response.ok) {
-        const body: unknown = error;
-        const { message, code } =
-          typeof body === 'object' && body !== null
-            ? (body as { message?: unknown; code?: unknown })
-            : {};
-        throw new AppApiError(
-          response.status,
-          typeof message === 'string' ? message : `The app-api answered ${String(response.status)}`,
-          typeof code === 'string' ? code : undefined,
-        );
-      }
-    },
+    mutationFn: (modelId: string) =>
+      expectOk(deleteApiModelsByModelId({ client: api, path: { modelId } })),
     onSettled: (_data, _error, modelId) => {
       client.removeQueries({ queryKey: queryKeys.model(modelId) });
       return readAgain(client, { queryKey: queryKeys.models, exact: true });

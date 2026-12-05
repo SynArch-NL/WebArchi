@@ -35,7 +35,7 @@ The durations are the minimum, the median, and the maximum of five. The exchange
 - **The validation** takes about 0.04 s for Archisurance and about 1.3 s for the large model, with the schema compiled once in the app-api (`libxml2-wasm`). A first measurement with `xmllint-wasm`, which starts a worker and compiles the schema for every file, took 0.27 s for Archisurance and put its export at 0.55 s, above the budget; the app-api now uses `libxml2-wasm` (commit summary of workset 3).
 - **The calls** are those of the `.archimate` export: the model's own triples, its subjects in pages of 1000, and its own triples again, within the bound of ADR-0011.
 - **The import** is HealthyData's write and validation of the model's 7,000 triples, as for an `.archimate` file of the same model (1.6 to 2.0 s in iteration 4, with incremental validation); the validation and reading of the file take about 0.1 s.
-- **The import of the large model** as `.archimate` took 74 s, as in earlier iterations (backlog); its exchange file is not imported here, as that import is the same write.
+- **The import of the large model** as `.archimate` took 74 s, as in earlier iterations ([#94](https://github.com/SynArch-NL/WebArchi/issues/94)); its exchange file is not imported here, as that import is the same write.
 
 ## The acceptance (workset 13)
 
@@ -60,7 +60,7 @@ A clean smoke stack, HealthyData `main` `a7c0f3a`, 2026-10-18, after the smoke s
 | The download of the template with 17 thumbnails (`.architemplate`) | 0.13 / 0.16 / 0.17 s |
 
 - **Within the budgets:** every export of Archisurance within 0.33 s of the 0.5 s, every export of the large model within 5.1 s of the 10 s, and every write but one within 2.6 s of the 5 s: the import of an exchange file, Save As Template, and a new model from a template each write a whole model once, as an `.archimate` import does.
-- **Above the budget:** the import of Archisurance into an empty model, 6.1 to 7.5 s, as in workset 6; accepted by the user on 2026-10-18, as the other large writes of a transaction were (`docs/todo.md`).
+- **Above the budget:** the import of Archisurance into an empty model, 6.1 to 7.5 s, as in workset 6; accepted by the user on 2026-10-18, as the other large writes of a transaction were (the [ADR index](../adr/README.md#other-decisions), "The import of a model into a model").
 - **The thumbnails cost nothing measurable** in the write: 17 PNGs of a few bytes here; the key thumbnail of Archisurance that the web drew in the Playwright flow (453 by 512 pixels) has 33 KB, so a template of its 17 views holds well under 1 MB of thumbnails.
 
 ## What follows

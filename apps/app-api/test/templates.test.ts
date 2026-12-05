@@ -4,12 +4,15 @@
 
 import { readFileSync } from 'node:fs';
 
-import { loadArchimateFile } from '@webarchi/archimate-io';
+import { MAX_XML_DEPTH, loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
 import { ARCHI_MODEL_VERSION, checkModel, visitModel, type ArchimateModel } from '@webarchi/core';
-import { readTemplate } from '@webarchi/exchange';
+import { readTemplate, writeTemplate } from '@webarchi/exchange';
+import { nestedFoldersModel } from '@webarchi/core/testing';
+import { strToU8, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { operationsApp, type OperationsApp } from './operations-app.ts';
+import { withDeclaredSize } from './forged-archive.ts';
+import { IMPORT_MAX_BYTES, operationsApp, type OperationsApp } from './operations-app.ts';
 
 const MODEL = new URL(
   '../../../archi-master/tests/com.archimatetool.editor.tests/testdata/models/model_zipped.archimate',
@@ -230,6 +233,69 @@ describe('template files', () => {
     expect(missing.json<{ code: string; message: string }>()).toMatchObject({
       code: 'InvalidFile',
       message: 'Template manifest is missing.',
+    });
+  });
+
+  it('refuses a template that declares more than the limit when unpacked, and one whose model does (#294)', async () => {
+    const stored = () => context?.healthyData.stored().length;
+    const before = stored();
+    const manifest = strToU8('<manifest type="model"><name>T</name></manifest>');
+    const HUGE = 3 * 1024 * 1024 * 1024;
+    // Some hundred bytes that declare 3 GiB: refused before the entry is unpacked or read.
+    const outer = await postFile(
+      '/api/templates/import',
+      withDeclaredSize(
+        zipSync({ 'manifest.xml': manifest, 'model.archimate': strToU8('not XML') }),
+        'model.archimate',
+        HUGE,
+      ),
+    );
+    expect(outer.statusCode).toBe(400);
+    expect(outer.json()).toMatchObject({
+      code: 'InvalidFile',
+      message: `The template is larger than ${String(IMPORT_MAX_BYTES)} bytes when unpacked.`,
+      issues: [{ code: 'TemplateTooLarge' }],
+    });
+    // The model file inside a template may be an archive itself, held to the same limit.
+    const inner = withDeclaredSize(zipSync({ 'model.xml': strToU8('not XML') }), 'model.xml', HUGE);
+    const nested = await postFile(
+      '/api/templates/import',
+      zipSync({ 'manifest.xml': manifest, 'model.archimate': inner }),
+    );
+    expect(nested.statusCode).toBe(400);
+    const message = `The archive is larger than ${String(IMPORT_MAX_BYTES)} bytes when unpacked.`;
+    expect(nested.json()).toMatchObject({
+      code: 'InvalidFile',
+      // The limit is WebArchi's own, so the answer does not say that Archi cannot open the file.
+      message,
+      issues: [{ code: 'ArchiveTooLarge', message }],
+    });
+    expect(stored()).toBe(before);
+  });
+
+  it('refuses a template whose model nests deeper than the readers take (#290)', async () => {
+    const installed = readTemplate(new Uint8Array(readFileSync(INSTALLED)));
+    const deep = writeTemplate({
+      ...installed,
+      modelFile: new TextEncoder().encode(
+        serializeArchimateXml(nestedFoldersModel(MAX_XML_DEPTH - 1)),
+      ),
+    });
+    const refused = await postFile('/api/templates/import', deep);
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({
+      code: 'InvalidFile',
+      // The limit is WebArchi's own, so the answer does not say that Archi cannot open the file.
+      message: 'The file nests its elements deeper than 256 levels.',
+      issues: [{ code: 'NestingTooDeep' }],
+    });
+    // The same file opened as a model, which the import of a model takes too.
+    const asModel = await postFile('/api/models/import', deep);
+    expect(asModel.statusCode).toBe(400);
+    expect(asModel.json()).toMatchObject({
+      code: 'InvalidFile',
+      message: 'The file nests its elements deeper than 256 levels.',
+      issues: [{ code: 'NestingTooDeep' }],
     });
   });
 });

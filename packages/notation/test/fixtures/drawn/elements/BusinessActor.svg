@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="75" viewBox="-10 -10 316 75">
+  <g data-drawing="figure 1" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#ffffb5" stroke="#5c5c5c" stroke-width="1"/>
+    <g transform="translate(109.5 4.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+    <svg x="13" y="0" width="94" height="55" overflow="hidden">
+      <g transform="translate(-13 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Business Actor</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="figure 2" transform="translate(140 0)">
+    <g transform="translate(0.5 0.5)">
+      <ellipse cx="60" cy="10" rx="9" ry="9" fill="#ffffb5" stroke="#5c5c5c" stroke-width="1"/>
+      <path d="M 60 19 L 60 37 M 60 37 L 42 54 M 60 37 L 78 54 M 42 24 L 78 24" fill="none" stroke="#5c5c5c" stroke-width="1" stroke-linecap="round"/>
+    </g>
+    <svg x="0" y="0" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="52" text-anchor="middle">Business Actor</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="filled icon" transform="translate(280 20)">
+    <g transform="translate(0.5 0.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="3" cy="3" rx="3" ry="3" fill="#ffffb5" stroke="none"/>
+      <ellipse cx="3" cy="3" rx="3" ry="3"/>
+      <path d="M 3 6 L 3 12 L -1 17 M 3 12 L 7 17 M -1 9 L 7 9"/>
+    </g>
+  </g>
+</svg>

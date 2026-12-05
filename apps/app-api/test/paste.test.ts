@@ -677,6 +677,64 @@ describe('the paste operation', { timeout: 60_000 }, () => {
     );
   });
 
+  it('refuses a paste that would add nothing, into another model and into the view referred to (#361)', async () => {
+    // Two references to the Layered View with a connection between them: a connection always
+    // counted as a component that can be pasted, but it comes only with its ends, so a paste that
+    // leaves out both references added nothing, and the empty delete of its inverse answered 500.
+    const { app } = await operationsApp([
+      ['m1', archisurance],
+      ['m2', archisurance],
+    ]);
+    const view = await newView(app);
+    await apply(app, {
+      type: 'addComponents',
+      components: [
+        ...['r1', 'r2'].map((id, index) => ({
+          container: { kind: 'view' as const, id: view },
+          object: {
+            eClass: 'DiagramModelReference',
+            id,
+            referencedModel: LAYERED_VIEW,
+            bounds: { x: 200 * index, y: 0, width: -1, height: -1 },
+          },
+        })),
+        {
+          container: { kind: 'component', id: 'r1' },
+          object: { eClass: 'DiagramModelConnection', id: 'c1', source: 'r1', target: 'r2' },
+        },
+      ],
+    });
+    const snapshot = await snapshotOf(app, view, ['r1', 'r2']);
+    expect([snapshot.objects.length, snapshot.connections.length]).toEqual([2, 1]);
+    const other = await newView(app, 'm2');
+    const layered = counts(componentsOf((await viewOf(app, LAYERED_VIEW)).view));
+
+    for (const [target, modelId] of [
+      [other, 'm2'],
+      [LAYERED_VIEW, 'm1'],
+    ] as const) {
+      const nothing = await refused(
+        app,
+        { type: 'paste', view: target, snapshot, offset: ORIGIN },
+        modelId,
+      );
+      expect([nothing.status, nothing.body.code], JSON.stringify(nothing.body)).toEqual([
+        400,
+        'NotApplicable',
+      ]);
+    }
+    expect(componentsOf((await viewOf(app, other, 'm2')).view)).toEqual([]);
+    expect(counts(componentsOf((await viewOf(app, LAYERED_VIEW)).view))).toEqual(layered);
+
+    // Into another view of the same model both references are pasted, with their connection.
+    const third = await newView(app, 'm1', 'third');
+    await apply(app, { type: 'paste', view: third, snapshot, offset: ORIGIN });
+    expect(counts(componentsOf((await viewOf(app, third)).view))).toEqual({
+      objects: 2,
+      connections: 1,
+    });
+  });
+
   it('refuses another class of view, an unknown view, and a snapshot that is not one', async () => {
     const { app } = await operationsApp([['m1', archisurance]]);
     const [first] = (await viewOf(app, LAYERED_VIEW)).view.children as Fields[];

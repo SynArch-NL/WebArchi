@@ -3,12 +3,14 @@
 // WEBARCHI_SESSION_KEY and WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD, which scripts/stack.mjs sets. Fixed and
 // documented for the disposable smoke stack (docs/testing.md), as its other non-secrets are; the
 // key carries the marker `not-secret:`, which the app-api refuses outside the smoke stack
-// (WEBARCHI_ALLOW_NOT_SECRET_KEYS). Generated once into .cache/ for the preview, mode 0600, as the
-// CA's provisioner password and PostgreSQL's bootstrap password are.
+// (WEBARCHI_ALLOW_NOT_SECRET_KEYS). Generated once into .cache/ for the preview, the production
+// stack (issue #137) and the demo (issue #286), each into files of its own, mode 0600, as the CA's
+// provisioner password and PostgreSQL's bootstrap password are.
 
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+
+import { postgresDataVolume } from './healthydata-database.mjs';
+import { generatedOnce, newSecretCommand, stackFile } from './secret-file.mjs';
 
 /** The smoke stack's session key: marked, so that no other stack can take it by mistake. */
 export const SMOKE_SESSION_KEY =
@@ -54,49 +56,83 @@ export const SMOKE_OIDC_CLIENT_ID = 'webarchi-smoke-sso';
 export const SMOKE_OIDC_CLIENT_SECRET = 'webarchi-smoke-sso-not-secret';
 export const SMOKE_OIDC_NAME = 'Mock provider';
 
-/** The preview's generated files, kept with its volumes and never committed. */
-export function sessionKeyFile(cacheDir) {
-  return join(cacheDir, 'preview-session-key');
+/**
+ * The generated files of the preview, the production stack and the demo
+ * (`.cache/<stack>-session-key` and `.cache/<stack>-admin-password`), kept with the stack's volumes
+ * and never committed; the demo's reset keeps the key and writes the password anew.
+ */
+export function sessionKeyFile(cacheDir, stackName = 'preview') {
+  return stackFile(cacheDir, stackName, 'session-key');
 }
 
-export function adminPasswordFile(cacheDir) {
-  return join(cacheDir, 'preview-admin-password');
-}
-
-function generated(file, make) {
-  if (!existsSync(file)) {
-    mkdirSync(join(file, '..'), { recursive: true });
-    writeFileSync(file, `${make()}\n`, { mode: 0o600 });
-  }
-  const value = readFileSync(file, 'utf8').trim();
-  if (value === '') {
-    throw new Error(
-      `${file} is empty; remove it to generate a new value, or restore it from a copy`,
-    );
-  }
-  return value;
+export function adminPasswordFile(cacheDir, stackName = 'preview') {
+  return stackFile(cacheDir, stackName, 'admin-password');
 }
 
 /**
- * The session key of a stack: fixed for the smoke stack; for the preview generated once (32 random
- * bytes, base64url) into .cache/preview-session-key and read back on every later call. Replacing
- * the file signs everyone out at the next update, which is the rotation (the plan, section 2.8).
+ * The session key of a stack: fixed for the smoke stack; for the preview, the production stack and
+ * the demo generated once (32 random bytes, base64url) into .cache/<stack>-session-key, at the
+ * stack's first start, and read back on every later call. No volume holds the key; it signs the
+ * sessions of the users in OneDB, so while OneDB's volume is there, a missing or empty file stops
+ * every call (issue #321; `generate`, `renew` and `volumePresence` as in
+ * scripts/lib/secret-file.mjs) instead of signing everyone out without a word. A new key is the
+ * rotation (the plan, section 2.8), and is asked for: the file removed, and an update with
+ * `--new-secret session-key`.
  */
-export function sessionKey({ cacheDir, stackName }) {
-  if (stackName !== 'preview') {
+export function sessionKey({ cacheDir, stackName, generate, renew, volumePresence, pending }) {
+  if (stackName === 'test') {
     return SMOKE_SESSION_KEY;
   }
-  return generated(sessionKeyFile(cacheDir), () => randomBytes(32).toString('base64url'));
+  return generatedOnce({
+    cacheDir,
+    stackName,
+    name: 'session-key',
+    volumeOf: postgresDataVolume,
+    holds: 'the users whose sessions the key signs',
+    wayOut:
+      'Restore it from a copy (mode 0600); or, when it is lost, ' +
+      `${newSecretCommand(stackName, 'session-key')} writes a new key, which signs every user out.`,
+    make: () => randomBytes(32).toString('base64url'),
+    generate,
+    renew,
+    volumePresence,
+    pending,
+  });
 }
 
 /**
- * The first admin's password of a stack: fixed for the smoke stack; for the preview generated once
- * into .cache/preview-admin-password, the first password only, which the admin changes at the first
- * login. The same file serves WEBARCHI_BOOTSTRAP_ADMIN_RESET.
+ * The first admin's password of a stack: fixed for the smoke stack; for the preview, the production
+ * stack and the demo generated once into .cache/<stack>-admin-password, the first password only,
+ * which the admin changes at the first login. The same file serves WEBARCHI_BOOTSTRAP_ADMIN_RESET.
+ * While OneDB's volume is there, a missing or empty file stops every call, as the session key's
+ * does (issue #321); the demo's reset writes it anew for the first admin of its empty OneDB, once
+ * it has removed that volume (issue #286).
  */
-export function bootstrapAdminPassword({ cacheDir, stackName }) {
-  if (stackName !== 'preview') {
+export function bootstrapAdminPassword({
+  cacheDir,
+  stackName,
+  generate,
+  renew,
+  volumePresence,
+  pending,
+}) {
+  if (stackName === 'test') {
     return SMOKE_ADMIN_PASSWORD;
   }
-  return generated(adminPasswordFile(cacheDir), () => randomBytes(18).toString('base64url'));
+  return generatedOnce({
+    cacheDir,
+    stackName,
+    name: 'admin-password',
+    volumeOf: postgresDataVolume,
+    holds: 'the users, the first admin among them',
+    wayOut:
+      'Restore it from a copy (mode 0600); or, when it is lost, ' +
+      `${newSecretCommand(stackName, 'admin-password')} writes a new one, which only a stack ` +
+      'without users and the break-glass (WEBARCHI_BOOTSTRAP_ADMIN_RESET) use.',
+    make: () => randomBytes(18).toString('base64url'),
+    generate,
+    renew,
+    volumePresence,
+    pending,
+  });
 }

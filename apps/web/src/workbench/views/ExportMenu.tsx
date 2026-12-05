@@ -5,7 +5,7 @@ import type { Scene } from '@webarchi/notation';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { exportPng, exportSvg, PNG_SCALES } from './exportView.ts';
+import { exportPng, exportSvg, PNG_SCALES } from '../../views/exportView.ts';
 import styles from './ViewEditor.module.css';
 
 export function ExportMenu({

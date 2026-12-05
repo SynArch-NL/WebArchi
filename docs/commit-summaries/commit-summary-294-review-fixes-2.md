@@ -1,0 +1,49 @@
+# Commit summary: the second review fixes of the entry-point limits (#294)
+
+## Scope
+
+The second review of pull request #356 (issue #294), of the first round's fixes (`commit-summary-294-review-fixes.md`): the agent's own review by two reviewers (behaviour; tests and documents), each finding then checked by a refuter. Twenty candidates, of which fourteen were refuted and six hold: one P2 and five P3. This commit fixes five of them; the sixth is about the text of an issue and changes nothing in the repository. It follows the merge of `main` into the branch (`commit-summary-294-merge-main.md`).
+
+Two fixes change behaviour, both in the layout of a generated view: a graph that is too deep for the stack of the layout answers a refusal of its own, `503` `LayoutTooDeep`, where it answered `500`; and a layout process that does not start in time is stopped.
+
+## The findings and what changed
+
+- **A deep graph overflowed the stack of the layout process and answered `500` (P3).** ELK follows the edges of a graph by recursion. On the stack of the layout process a chain of 7,000 objects, each related to the next, is laid out, and one of 8,000 fails after 0.3 s with the engine's `RangeError`; a view within the contract does too (1,000 selected elements, each related to 8 of a chain of 8,000). The layout process answered it as any failure of ELK, and the route as an error of the app-api. Now:
+  - `apps/app-api/src/models/layout-worker.ts` recognises that error (a `RangeError` of the call stack; the engine's other `RangeError`s are about lengths) and answers that the graph was too deep.
+  - `apps/app-api/src/models/layout.ts` rejects the layout with `LayoutTooDeep` and replaces the process, as after a layout stopped for its time: the engine was stopped wherever it was, and is not given the next graph. `replaceWorker` stops the process and starts the next, for this refusal and for the budget's.
+  - `apps/app-api/src/models/operations.ts` answers the operation with the new reason code `LayoutTooDeep`, `503` in `apps/app-api/src/routes/operations.ts` as the other refusals of a layout, with the number of objects and connections that the view would hold and the advice to generate the view for fewer elements. Nothing is written. `packages/editing/src/view-reads.ts` has the code among the refusals (`REFUSAL_CODES`), so the web shows it as a refused edit with the app-api's sentence, as it shows the other three; the web has no text per code.
+  - The description of `generateView` in the contract names the fourth refusal; the OpenAPI document is regenerated (the generated types did not change). ADR-0014 has the row of the status, the row of the limit, and a paragraph with the measurements and why the stack is not made larger; the development agreements name the code among the `503`s.
+  - **A code of its own, not one of the three.** `LayoutOutOfMemory` says that the layout took more than 512 MiB and `LayoutTimeout` that it did not finish within 5 s; neither is what ended this layout, and a message that names the wrong limit sends whoever reads it to the wrong number. `LayoutBusy` tells the user to try again, which would fail again.
+  - **The stack is not made larger.** With the stack of a thread, four times as much, the view above is laid out in 7 to 9 s (measured by the review), beyond its budget of 5 s, so it would be refused either way. The engine's option for a larger stack only tells the engine how much it may use; whether a number is safe depends on the stack that the system gives the process, which was not measured.
+- **A layout process that never said that it was ready was never replaced (P3).** Only the budget stopped a process, and the budget begins once the process is ready; the wait of a layout refused that layout and left the process. `layout.ts` now bounds the start: a process that has not said that it has loaded ELK within 5 s (`LAYOUT_START_MS`; a start takes 0.2 s) is stopped. It is replaced when a layout has the turn and waits for it, and that layout is then made by the next process, or refused as busy at the end of its own wait; without a layout waiting, nothing is started until the next layout, so processes that do not start are not started in a circle. The limits of a layout have `startMs` beside the other three, for a test. ADR-0014 has the row and the reason. No way is known to make a process hang at its start from a request.
+- **No test failed when the layout that ran out its budget was left running (P2).** `apps/app-api/test/layout.test.ts` now holds that the process that had the layout has ended by a kill within 2 s of the refusal, and that the next layout is made by another process. `layout.ts` exports `layoutProcess`, the layout process of the moment, for the tests.
+- **Three stated properties of the queue had no test (P3).** All three have one now, in `layout.test.ts`: four layouts asked for together are made in the order they were asked for; a layout whose process still starts when its wait ends is refused as busy, and the same process makes the next layout; a layout whose process is killed from outside while it runs is refused as out of memory, and the next layout is made. No statement was taken out.
+- **The wording that the first fixes corrected was left in two comments and in the description of the pull request (P3).** The comments of `maxUnpackedBytes` in `apps/app-api/src/models/import.ts` and `templates.ts` said that a file costs no more unpacked than the largest plain file; they now say what the limit bounds, the bytes that are kept and not the time of the unpacking, as `read.ts`, `template.ts`, ADR-0007, and ADR-0010 do. The description of the pull request is corrected in its four sentences.
+
+## The finding not fixed here
+
+- **Issue #359 stated the consequence of a raised capacity budget the other way round (P3).** Nothing changes in the repository: the code and the ADRs say what holds (an edit whose inverse passes the limit of items is refused, as an internal error, not accepted). The text of the issue was corrected.
+
+## Tests
+
+- `apps/app-api/test/layout.test.ts`, with the real layout process: the process of a layout that ran out its budget has ended, killed; the order of four layouts; busy while the process starts; a kill counted as memory; a process stopped by a signal before it is ready is stopped at its bound and the layout that waits is made by the next one, and one that hangs with no layout waiting is stopped and not replaced (not on Windows, which has no signal that stops a process); a chain of 20,000 objects is refused as too deep, its process has ended, and the next layout is made; the four numbers.
+- `apps/app-api/test/generate-view-too-deep.test.ts`: through the operations route, as a dry run and as an edit, a layout that is refused as too deep answers `503` `LayoutTooDeep` with the numbers of the view and the advice, and writes nothing. The layout of this test is a stand-in that refuses as the real one does: a graph of that kind within the contract has 9,000 objects and 16,000 connections, and the route over the store of the tests takes 20 s for a model of that size. Measured once with the real layout through the route, with the model of the finding: `503` `LayoutTooDeep` after 19.5 s, with "The view would hold 9000 objects and 15999 connections".
+
+Each fails without its change. Tried: the replaced process not killed (the tests of the budget and of the depth); the turn given to the layout that waited shortest (the order); no refusal for the layout that has the turn (the layout is made, where busy is expected); a kill not counted as memory (a plain error); no bound on the start (the layout is refused as busy after 10 s); a process that does not start replaced with no layout waiting (a process where none is expected); the engine's error not recognised (a plain error); the process kept after its stack ran out (it has not ended); the editor without the answer for `LayoutTooDeep` (`500` through the route).
+
+Archi sources: none ported.
+
+## Validation
+
+Both on the branch with `main` merged in (`commit-summary-294-merge-main.md`) and these fixes on top:
+
+- `pnpm check` passed, after the last change to code: the generator check, typecheck, lint, formatting, the documents check, the architecture rules, 3626 unit tests with 2 skipped, and the 20 performance tests. This summary was written after it; `pnpm exec prettier --check` on the changed files, `pnpm docs:check`, and `git diff --check` passed after it.
+- On a fresh smoke stack with HealthyData at `main` `f6071c6` (`pnpm healthydata:check` confirmed it): `pnpm smoke:integration` passed, 161 of 161 steps, the steps of this branch and the step of #299 on the two request logs among them (the generated view beyond the layout's limits: `LayoutOutOfMemory` after 1.6 s). The GUI flows `generate-view.spec.ts`, `import-model.spec.ts`, `import-results.spec.ts`, `templates.spec.ts`, and `library.spec.ts` passed (17 tests).
+- Targeted, before them: the tests of the layout with each of the changes above tried, and the tests of Generate View, the refusal codes, the limits of the requests, the imports, and the templates.
+- Not run: the other GUI flows, which CI runs on the pull request; `pnpm compare:archi`, as no drawing changed; the preview, which is updated after the merge.
+
+## Known limitations and follow-up
+
+- **The depth of a graph has no number of its own.** It follows the stack of the layout process, the engine's default; a view whose objects follow one another some thousands deep is refused, with the advice to take fewer elements (recorded in ADR-0014).
+- **The route's answer for a graph that is too deep is tested with a stand-in for the layout** (above); the real layout and the route's answer are each tested, and the two together were measured once.
+- The limitations of the earlier summaries stand, each with its issue (#358 to #361).

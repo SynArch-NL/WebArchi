@@ -5,31 +5,21 @@
 // (TreeModelViewerFindReplaceProvider): the dialog opens with Ctrl+F, a view is searched here and
 // wraps around, the model tree is searched by the app-api's find read, and Replace All is one edit.
 
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { FindResponse, OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { closeFindReplace } from '../src/workbench/findReplace.ts';
+import { keepContentOf } from '../src/browserStorage.ts';
+import { closeFindReplace } from '../src/model/findReplace.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { useLayoutHeight } from './layoutHeight.ts';
 
 const LAYERED = '4056';
 
-// happy-dom lays nothing out; the tree's virtualiser reads the height of its scroll element.
-const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
-beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-    configurable: true,
-    get: () => 4000,
-  });
-});
-afterAll(() => {
-  if (offsetHeight !== undefined) {
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
-  }
-});
+useLayoutHeight(4000);
 useFixtureServer();
 beforeEach(() => {
   window.localStorage.clear();
@@ -440,6 +430,82 @@ describe('Find/Replace in the model tree', { timeout: 30_000 }, () => {
     expect(reads[1]?.get('from')).toBe('');
     // Find All asks for the find read's maximum.
     expect(reads[1]?.get('limit')).toBe('5000');
+  });
+
+  it('leaves the focus in the field that the user took while the find was read (#262)', async () => {
+    await openWorkbench();
+    // The find's answer waits until the test lets it.
+    let answer: (() => void) | undefined;
+    findRoute();
+    server.use(
+      http.get('*/api/models/:modelId/find', async () => {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        const found: FindResponse = { matches: [client, customer], total: 2, next: client };
+        return HttpResponse.json(found);
+      }),
+    );
+    fireEvent.click(row('Layered View'));
+    fireEvent.keyDown(row('Layered View'), { key: 'f', ctrlKey: true });
+    await screen.findByRole('dialog', { name: 'Find/Replace' });
+    fill('Find:', 'c');
+    const replaceField = within(dialog()).getByRole('combobox', { name: 'Replace With:' });
+    press('Find');
+    await waitFor(() => {
+      expect(answer).toBeDefined();
+    });
+    act(() => {
+      replaceField.focus();
+    });
+    answer?.();
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+    expect(document.activeElement).toBe(replaceField);
+  });
+
+  it('offers the texts of the session again, and forgets them when the session ends (#301)', async () => {
+    await openWorkbench();
+    findRoute();
+    fireEvent.click(row('Layered View'));
+    fireEvent.keyDown(row('Layered View'), { key: 'f', ctrlKey: true });
+    await screen.findByRole('dialog', { name: 'Find/Replace' });
+    fill('Find:', 'Client');
+    fill('Replace With:', 'Patron');
+    press('Find');
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+    const texts = () =>
+      (['Find:', 'Replace With:'] as const).map(
+        (field) => within(dialog()).getByRole<HTMLInputElement>('combobox', { name: field }).value,
+      );
+    const offered = () =>
+      [...dialog().querySelectorAll('datalist option')].map((option) =>
+        option.getAttribute('value'),
+      );
+    expect(offered()).toEqual(expect.arrayContaining(['Client', 'Patron']));
+
+    // The workbench of the same session opens the dialog with the texts used last.
+    cleanup();
+    closeFindReplace();
+    await openWorkbench();
+    fireEvent.click(row('Layered View'));
+    fireEvent.keyDown(row('Layered View'), { key: 'f', ctrlKey: true });
+    await screen.findByRole('dialog', { name: 'Find/Replace' });
+    expect(texts()).toEqual(['Client', 'Patron']);
+
+    // The session ends: the next user of the page finds none of them.
+    cleanup();
+    closeFindReplace();
+    keepContentOf(undefined);
+    await openWorkbench();
+    fireEvent.click(row('Layered View'));
+    fireEvent.keyDown(row('Layered View'), { key: 'f', ctrlKey: true });
+    await screen.findByRole('dialog', { name: 'Find/Replace' });
+    expect(texts()).toEqual(['', '']);
+    expect(offered()).toEqual([]);
   });
 
   it('says so when Find All selects only part of the matches', async () => {

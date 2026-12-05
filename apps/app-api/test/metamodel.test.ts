@@ -16,7 +16,7 @@ import { HealthyDataError, type HealthyDataClient } from '../src/healthydata/cli
 import { MetamodelError, loadInstalledMetamodel } from '../src/metamodel/installed-metamodel.ts';
 import { createMetamodelService, type MetamodelService } from '../src/metamodel/service.ts';
 import { createModelReader } from '../src/models/reader.ts';
-import { fakeHealthyData, type QuadLike } from './fake-healthydata.ts';
+import { memoryClient, type QuadLike } from './memory-client.ts';
 import { UNUSED_EDITOR, UNUSED_TEMPLATES, UNUSED_IMPORTER } from './unused-editor.ts';
 
 const AM = 'https://synarch.nl/ns/archimate#';
@@ -30,10 +30,11 @@ function variant(
 ): QuadLike[] {
   return [
     ...ASSETS.filter((quad) => !remove(quad)),
+    // An object that is an IRI here starts with `https://`; any other is a string.
     ...extra.map(([subject, predicate, object]) => ({
       subject: { value: subject },
       predicate: { value: predicate },
-      object: { value: object },
+      object: { termType: object.startsWith('https://') ? 'NamedNode' : 'Literal', value: object },
     })),
   ];
 }
@@ -67,8 +68,8 @@ beforeAll(async () => {
       validate: () => Promise.reject(new Error('unused')),
       readModel: () => Promise.reject(new Error('unused')),
     },
-    healthyData: fakeHealthyData(),
-    reader: createModelReader({ client: fakeHealthyData(), baseIri: 'https://synarch.nl/id/' }),
+    healthyData: memoryClient(),
+    reader: createModelReader({ client: memoryClient(), baseIri: 'https://synarch.nl/id/' }),
     editor: UNUSED_EDITOR,
     templates: UNUSED_TEMPLATES,
     metamodel: {
@@ -91,7 +92,7 @@ afterAll(async () => {
 });
 
 describe('GET /api/metamodel with the installed assets', () => {
-  const healthyData = fakeHealthyData(ASSETS);
+  const healthyData = memoryClient(ASSETS);
 
   it('returns the concept types in Archi’s order with their installed labels', async () => {
     useHealthyData(healthyData);
@@ -201,7 +202,7 @@ describe('GET /api/metamodel with the installed assets', () => {
 
 describe('GET /api/metamodel without a loaded metamodel', () => {
   it('answers 503 MetamodelLoading and never loads it itself', async () => {
-    const healthyData = fakeHealthyData(ASSETS);
+    const healthyData = memoryClient(ASSETS);
     useHealthyData(healthyData);
 
     const response = await appUnderTest().inject({ method: 'GET', url: '/api/metamodel' });
@@ -217,7 +218,7 @@ describe('GET /api/metamodel without a loaded metamodel', () => {
   });
 
   it('answers 503 MetamodelNotInstalled when the assets are missing', async () => {
-    await expect(useHealthyData(fakeHealthyData([])).get()).rejects.toThrow();
+    await expect(useHealthyData(memoryClient([])).get()).rejects.toThrow();
     const response = await appUnderTest().inject({ method: 'GET', url: '/api/metamodel' });
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({ code: 'MetamodelNotInstalled' });
@@ -241,14 +242,14 @@ describe('GET /api/metamodel without a loaded metamodel', () => {
         [`${AM}RelationshipRule-BusinessActor-BusinessPerson`, `${AM}relationshipKeys`, 'o'],
       ],
     );
-    await expect(useHealthyData(fakeHealthyData(quads)).get()).rejects.toThrow();
+    await expect(useHealthyData(memoryClient(quads)).get()).rejects.toThrow();
     const response = await appUnderTest().inject({ method: 'GET', url: '/api/metamodel' });
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({ code: 'MetamodelMismatch' });
   });
 
   it('answers 503 MetamodelUnavailable after a HealthyData error, and 200 after a later load', async () => {
-    const working = fakeHealthyData(ASSETS);
+    const working = memoryClient(ASSETS);
     let failing = true;
     const healthyData: HealthyDataClient = {
       ...working,
@@ -283,7 +284,7 @@ async function expectMismatch(loading: Promise<unknown>, text: string): Promise<
 }
 
 describe('loadInstalledMetamodel rejects a metamodel that does not fit', () => {
-  const load = (quads: readonly QuadLike[]) => loadInstalledMetamodel(fakeHealthyData(quads));
+  const load = (quads: readonly QuadLike[]) => loadInstalledMetamodel(memoryClient(quads));
   const rule = `${AM}RelationshipRule-BusinessActor-BusinessRole`;
   const second = `${AM}RelationshipRule-BusinessActor-BusinessRole-2`;
 

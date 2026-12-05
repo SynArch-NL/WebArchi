@@ -15,19 +15,21 @@ import {
 } from '@webarchi/core';
 import type { ClientCertificate } from '@webarchi/healthydata-client';
 import { modelIri, modelToTriples } from '@webarchi/model-rdf';
-import { describe, expect, it } from 'vitest';
+import { Value } from 'typebox/value';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
 import { buildApp } from '../src/app.ts';
+import { STORAGE_FAILURE_MESSAGES } from '../src/errors.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
 import { createMetamodelService } from '../src/metamodel/service.ts';
 import { createModelCatalog } from '../src/models/catalog.ts';
 import { createModelStore } from '../src/models/model-store.ts';
-import type {
-  Operation,
-  OperationErrorResponse,
+import {
   OperationResult,
-  Target,
+  type Operation,
+  type OperationErrorResponse,
+  type Target,
 } from '../src/models/operations-contract.ts';
 import { createModelEditor } from '../src/models/operations.ts';
 import type { ConceptDetails, ModelDetails } from '../src/models/read-contract.ts';
@@ -37,7 +39,7 @@ import {
   memoryHealthyData,
   type MemoryHealthyData,
   type MemoryHealthyDataOptions,
-} from './memory-healthydata.ts';
+} from '@webarchi/healthydata-client/testing';
 import { UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';
@@ -112,6 +114,7 @@ async function setUp(
       client,
       store,
       baseIri: BASE_IRI,
+      maxUnpackedBytes: 32 * 1024 * 1024,
       now: () => NOW,
       rules: () => Promise.resolve(relationshipsMatrix),
       viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
@@ -179,6 +182,42 @@ describe('the operations route', { timeout: 20_000 }, () => {
     expect((await concept(app, idOf(actor))).name).toBe('Insurant');
     const details = (await app.inject({ url: '/api/models/m1' })).json<ModelDetails>();
     expect(details.lastChange).toEqual(result.lastChange);
+  });
+
+  it('answers an applied operation as JSON that conforms to the contract, compound and inverse included (#76)', async () => {
+    // The route writes the result with JSON.stringify, past the schema's serializer, whose union
+    // of operations cost about half a second at its first use.
+    const { app } = await setUp();
+    const roleTarget: Target = { kind: 'concept', id: idOf(role) };
+    const written = vi.spyOn(JSON, 'stringify');
+    const response = await operate(app, {
+      type: 'compound',
+      operations: [
+        {
+          type: 'rename',
+          target: actorTarget,
+          name: 'Insurant',
+          expected: await versionOf(app, actorTarget),
+        },
+        {
+          type: 'rename',
+          target: roleTarget,
+          name: 'Insured',
+          expected: await versionOf(app, roleTarget),
+        },
+      ],
+    });
+    expect(response.statusCode).toBe(200);
+    // The serializer of the schema would have written it without JSON.stringify.
+    const answers = written.mock.calls.filter(
+      ([value]) => typeof value === 'object' && value !== null && 'inverse' in value,
+    );
+    written.mockRestore();
+    expect(answers).toHaveLength(1);
+    expect(response.headers['content-type']).toBe('application/json; charset=utf-8');
+    const result: unknown = response.json();
+    expect(Value.Check(OperationResult, result)).toBe(true);
+    expect(result).toMatchObject({ changed: true, inverse: { type: 'compound' } });
   });
 
   it("replaces the model's Archi ID, not its class, at the first edit of a model", async () => {
@@ -423,7 +462,7 @@ describe('the operations route', { timeout: 20_000 }, () => {
     expect(response.statusCode).toBe(400);
   });
 
-  it('answers 503 WritesDisabled naming the scope when the client may only read', async () => {
+  it('answers 503 WritesDisabled without the scope when the client may only read (#308)', async () => {
     const { app, healthyData } = await setUp({
       clients: [{ id: 'reader', scopes: ['triples:read', 'validation:read'] }],
       clientCertificate: memoryCertificate('reader'),
@@ -436,10 +475,12 @@ describe('the operations route', { timeout: 20_000 }, () => {
       expected: await versionOf(app, actorTarget),
     });
     expect(response.statusCode).toBe(503);
+    // The scope that HealthyData names is in the log (failure-answers.test.ts), not in the answer.
     expect(response.json<OperationErrorResponse>()).toMatchObject({
       code: 'WritesDisabled',
-      message: expect.stringContaining('triples:transaction scope required') as unknown,
+      message: STORAGE_FAILURE_MESSAGES.WritesDisabled,
     });
+    expect(response.body).not.toContain('triples:transaction');
     expect(healthyData.stored()).toHaveLength(before);
   });
 
@@ -451,7 +492,9 @@ describe('the operations route', { timeout: 20_000 }, () => {
     const response = await app.inject({ url: `/api/models/m1/concepts/${idOf(actor)}` });
     expect(response.statusCode).toBe(503);
     expect(response.json<{ code: string }>().code).toBe('StorageUnavailable');
-    expect(response.body).toContain('HTTP 401');
+    // What HealthyData answered is in the log, not in the answer (#308).
+    expect(response.body).not.toContain('HTTP 401');
+    expect(response.body).not.toContain('certificate');
   });
 
   it('answers 400 ValidationFailed with the violations when the shapes refuse the result', async () => {

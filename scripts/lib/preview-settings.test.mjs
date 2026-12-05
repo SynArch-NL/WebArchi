@@ -15,6 +15,7 @@ import {
 } from './preview-settings.mjs';
 
 describe("the preview's own settings", () => {
+  /** @type {string} */
   let dir;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'webarchi-preview-settings-'));
@@ -22,7 +23,7 @@ describe("the preview's own settings", () => {
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
   });
-  const write = (text) => writeFileSync(previewSettingsFile(dir), text);
+  const write = (/** @type {string} */ text) => writeFileSync(previewSettingsFile(dir), text);
   const settings = (env = {}, required = true) => previewSettings({ cacheDir: dir, env, required });
 
   it('read the name and the proxies from the file, comments and quotes allowed', () => {
@@ -62,15 +63,15 @@ describe("the preview's own settings", () => {
   });
 
   it('check every proxy as the web does, before a rebuild (the review of #48)', () => {
-    write('WEB_NAME=preview.example.org\nWEB_TRUSTED_PROXY=10.0.0.1 0\n');
+    write('WEB_NAME=preview.example.org\nWEB_TRUSTED_PROXY=192.0.2.1 0\n');
     expect(() => settings()).toThrow(/no address or CIDR range/);
     for (const value of [
       '0.0.0.0/0',
       '10.0.0.0/7',
       '::/0',
       'fd00::/15',
-      '10.0.0.0/33',
-      '10.0.0.1/8/8',
+      '192.0.2.0/33',
+      '192.0.2.1/8/8',
     ]) {
       expect(() => settings({ WEBARCHI_WEB_TRUSTED_PROXY: value }), value).toThrow(
         /WEB_TRUSTED_PROXY/,

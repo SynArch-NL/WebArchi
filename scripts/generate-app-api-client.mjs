@@ -1,28 +1,33 @@
 // Generates packages/app-api-client from the app-api's own OpenAPI document: a snapshot of the
-// contract and the TypeScript types of it, which the web app and its fixtures use (development
-// agreements §11: the web client and mocks are derived from the OpenAPI contract).
+// contract and the client of it (its types, one function per operation, and the fetch client;
+// scripts/lib/openapi-client.mjs), which the web app and its fixtures use (development agreements
+// §11: the web client and mocks are derived from the OpenAPI contract).
 //
-//   node scripts/generate-app-api-client.mjs           write the snapshot and the types
+//   node scripts/generate-app-api-client.mjs           write the snapshot and the client
 //   node scripts/generate-app-api-client.mjs --check   fail if they are not current
 //
 // The document comes from the app-api's routes, built with stand-in dependencies: generating the
 // contract calls no HealthyData.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import openapiTS, { astToString } from 'openapi-typescript';
 import { format, resolveConfig } from 'prettier';
 
 import { buildApp } from '../apps/app-api/src/app.ts';
+import { renderClient, staleFiles } from './lib/openapi-client.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SNAPSHOT_PATH = 'packages/app-api-client/openapi/app-api.openapi.json';
-const TYPES_PATH = 'packages/app-api-client/src/generated/app-api.ts';
+const GENERATED_DIR = 'packages/app-api-client/src/generated';
 const check = process.argv.includes('--check');
 
-/** The document with object keys in a fixed order, so that equal contracts are equal text. */
+/**
+ * The document with object keys in a fixed order, so that equal contracts are equal text.
+ * @param {unknown} value
+ * @returns {unknown}
+ */
 function sortedKeys(value) {
   if (Array.isArray(value)) {
     return value.map(sortedKeys);
@@ -33,67 +38,77 @@ function sortedKeys(value) {
   return Object.fromEntries(
     Object.keys(value)
       .sort()
-      .map((key) => [key, sortedKeys(value[key])]),
+      .map((key) => [key, sortedKeys(/** @type {Record<string, unknown>} */ (value)[key])]),
   );
 }
+
+/** @typedef {import('../apps/app-api/src/app.ts').AppDependencies} AppDependencies */
 
 const unused = () => Promise.reject(new Error('Not used while generating the contract'));
 
 async function openApiDocument() {
-  const app = await buildApp({
-    config: { logLevel: 'silent', revision: 'contract', importMaxBytes: 1024 },
-    healthyData: /** @type {never} */ ({}),
-    metamodel: /** @type {never} */ ({ stop() {} }),
-    models: { importFile: unused },
-    catalog: { list: unused, exportFile: unused },
-    reader: /** @type {never} */ ({}),
-    // The session routes (ADR-0016) belong to the contract; their handlers never run here.
-    access: /** @type {never} */ ({
-      authentication: {},
-      authorization: {},
-      grants: {},
-      session: {},
-      users: {},
-      oidc: {},
-      baseIri: 'https://example.invalid/',
-    }),
-  });
+  // The editor and the templates are left out: their routes are registered, and never called.
+  const app = await buildApp(
+    /** @type {AppDependencies} */ (
+      /** @type {Omit<AppDependencies, 'editor' | 'templates'>} */ ({
+        config: { logLevel: 'silent', revision: 'contract', importMaxBytes: 1024 },
+        healthyData: /** @type {never} */ ({}),
+        metamodel: /** @type {never} */ ({ stop() {} }),
+        models: /** @type {never} */ ({ importFile: unused }),
+        catalog: /** @type {never} */ ({ list: unused, exportFile: unused }),
+        reader: /** @type {never} */ ({}),
+        // The event streams (ADR-0019) belong to the contract; no change is announced here.
+        events: {
+          changes: { subscribe: () => () => undefined },
+          baseIri: 'https://example.invalid/',
+        },
+        // The session routes (ADR-0016) belong to the contract; their handlers never run here.
+        access: /** @type {never} */ ({
+          authentication: {},
+          authorization: {},
+          grants: {},
+          session: {},
+          users: {},
+          oidc: {},
+          baseIri: 'https://example.invalid/',
+        }),
+      })
+    ),
+  );
   await app.ready();
   const document = app.swagger();
   await app.close();
   return document;
 }
 
+/**
+ * @param {string} content
+ * @param {string} filePath
+ */
 async function formatted(content, filePath) {
   const config = (await resolveConfig(filePath)) ?? {};
   return format(content, { ...config, filepath: filePath });
 }
 
 const snapshotFile = join(REPO_ROOT, SNAPSHOT_PATH);
-const typesFile = join(REPO_ROOT, TYPES_PATH);
+const generatedFolder = join(REPO_ROOT, GENERATED_DIR);
 const document = sortedKeys(await openApiDocument());
 const snapshot = await formatted(JSON.stringify(document), snapshotFile);
-const header = [
-  '// Generated by scripts/generate-app-api-client.mjs from',
-  `// ${SNAPSHOT_PATH}, the app-api's OpenAPI contract. Do not edit.`,
-  '',
-].join('\n');
-const types = await formatted(
-  `${header}${astToString(await openapiTS(document, { alphabetize: true }))}`,
-  typesFile,
-);
+const generated = await renderClient(document, generatedFolder, [
+  'Generated by scripts/generate-app-api-client.mjs from',
+  `${SNAPSHOT_PATH}, the app-api's OpenAPI contract. Do not edit.`,
+]);
 
-const files = [
-  [SNAPSHOT_PATH, snapshotFile, snapshot],
-  [TYPES_PATH, typesFile, types],
-];
 if (check) {
-  const stale = files.filter(
-    ([, file, content]) => !existsSync(file) || readFileSync(file, 'utf8') !== content,
-  );
+  const stale = [
+    ...(!existsSync(snapshotFile) || readFileSync(snapshotFile, 'utf8') !== snapshot
+      ? [SNAPSHOT_PATH]
+      : []),
+    ...staleFiles(generatedFolder, generated).map((file) => `${GENERATED_DIR}/${file}`),
+  ];
   if (stale.length > 0) {
     console.error(
-      `${stale.map(([path]) => path).join(' and ')} not current with the app-api's routes. ` +
+      `${stale.join(', ')} not current with the app-api's routes. ` +
         'Run "pnpm generate:app-api-client".',
     );
     process.exitCode = 1;
@@ -101,9 +116,12 @@ if (check) {
     console.log('packages/app-api-client is current with the app-api contract.');
   }
 } else {
-  for (const [path, file, content] of files) {
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, content);
-    console.log(`Wrote ${path}.`);
+  mkdirSync(dirname(snapshotFile), { recursive: true });
+  writeFileSync(snapshotFile, snapshot);
+  rmSync(generatedFolder, { recursive: true, force: true });
+  for (const [file, content] of generated) {
+    mkdirSync(dirname(join(generatedFolder, file)), { recursive: true });
+    writeFileSync(join(generatedFolder, file), content);
   }
+  console.log(`Wrote ${SNAPSHOT_PATH} and ${GENERATED_DIR} (${String(generated.size)} files).`);
 }

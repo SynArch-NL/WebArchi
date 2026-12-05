@@ -3,7 +3,7 @@ import { DUBLIN_CORE_TERMS, type DublinCoreTerm } from '@webarchi/exchange';
 import { FULL_ACCESS, accessResponse, isGrantAdministrator } from '../access/authorization.ts';
 import type { GrantStore } from '../access/grants.ts';
 import type { AppInstance } from '../app-instance.ts';
-import { ErrorResponse, errorBody } from '../errors.ts';
+import { ErrorResponse, sendDomainError } from '../errors.ts';
 import {
   ModelCatalogError,
   type ModelCatalog,
@@ -29,7 +29,9 @@ import {
 } from '../models/import.ts';
 import { ModelParams, ValidationQuery, ValidationResponse } from '../models/read-contract.ts';
 import { TemplateError, type TemplateService } from '../models/templates.ts';
+import { alreadyCompressed, asItIs } from './as-it-is.ts';
 import { attachment } from './attachment.ts';
+import { fileBody } from './file-body.ts';
 import { TEMPLATE_ERROR_STATUS } from './templates.ts';
 
 export { attachment } from './attachment.ts';
@@ -83,6 +85,9 @@ const CATALOG_ERROR_STATUS: Readonly<Record<ModelCatalogErrorCode, 404 | 422 | 5
   StorageUnavailable: 503,
 };
 
+/** The statuses of a validation, which writes no exchange file: such a failure is a defect. */
+const VALIDATION_ERROR_STATUS = { ...CATALOG_ERROR_STATUS, ExportInvalid: 500 } as const;
+
 /** The delimiters of a CSV export by their names in the query. */
 const CSV_DELIMITERS = { comma: ',', semicolon: ';', tab: '\t' } as const;
 
@@ -127,20 +132,25 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     },
     async (request, reply) => {
       try {
-        const items = await deps.catalog.list();
         const session = request.session;
-        if (deps.access === undefined || session === undefined) {
+        const access = deps.access;
+        // The models and the caller's grants at once (performance plan F8, #248). The models are
+        // awaited first: their failure is reported at once, as when they were read one after the
+        // other, without waiting for the grants.
+        const granted =
+          access === undefined || session === undefined
+            ? undefined
+            : access.grants.grantsOfUser(session.user.iri);
+        // Handled here as well: a failure of the models leaves the grants unawaited.
+        granted?.catch(() => undefined);
+        const items = await deps.catalog.list();
+        if (granted === undefined || session === undefined) {
           const response: ModelListResponse = {
             items: items.map((item) => toSummaryResponse(item, accessResponse(FULL_ACCESS))),
           };
           return response;
         }
-        const roles = new Map(
-          (await deps.access.grants.grantsOfUser(session.user.iri)).map((grant) => [
-            grant.model,
-            grant.role,
-          ]),
-        );
+        const roles = new Map((await granted).map((grant) => [grant.model, grant.role]));
         const administrator = isGrantAdministrator(session.user.level);
         const response: ModelListResponse = {
           items: items.flatMap((item) => {
@@ -159,7 +169,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
         return response;
       } catch (error: unknown) {
         if (error instanceof ModelCatalogError) {
-          return reply.code(503).send(errorBody(request, 503, error.message, error.code));
+          return sendDomainError(request, reply, error, CATALOG_ERROR_STATUS);
         }
         throw error;
       }
@@ -222,26 +232,32 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
         if (!(error instanceof ModelCatalogError)) {
           throw error;
         }
-        const statusCode = CATALOG_ERROR_STATUS[error.code];
-        if (statusCode === 500) {
-          request.log.error(
-            { err: error, modelId: request.params.modelId },
-            'stored model not readable',
-          );
-        }
-        const body: ModelExportErrorResponse = {
-          ...errorBody(request, statusCode, error.message, error.code),
-          ...(error.issues.length > 0
-            ? {
-                issues: error.issues.map((issue) => ({
-                  code: 'SchemaViolation',
-                  message: issue.message,
-                  ...(issue.line === undefined ? {} : { line: issue.line }),
-                })),
-              }
-            : {}),
-        };
-        return reply.code(statusCode).send(body);
+        const issues: ModelExportErrorResponse['issues'] = error.issues.map((issue) => ({
+          code: 'SchemaViolation',
+          message: issue.message,
+          ...(issue.line === undefined ? {} : { line: issue.line }),
+        }));
+        return sendDomainError(
+          request,
+          reply,
+          error,
+          CATALOG_ERROR_STATUS,
+          issues.length > 0 ? { issues } : {},
+        );
+      }
+      // The Open Exchange file holds the query's Dublin Core metadata and language beside the
+      // model's content (BREACH, #252).
+      if (
+        query.format === 'exchange' &&
+        (Object.keys(exportMetadata(query)).length > 0 || query.language !== undefined)
+      ) {
+        asItIs(reply);
+      }
+      // The web's nginx gzips this route's streams of bytes, the .archimate file of a model without
+      // images (#264); one with images is an archive of the same type, compressed already. The CSV
+      // zip needs no mark: nginx compresses no zip.
+      if (file.compressed && file.contentType === 'application/octet-stream') {
+        alreadyCompressed(reply);
       }
       return reply
         .code(200)
@@ -291,17 +307,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
           throw error;
         }
         // A validation writes no exchange file, so it never fails as an export does.
-        const status = CATALOG_ERROR_STATUS[error.code];
-        const statusCode = status === 422 ? 500 : status;
-        if (statusCode === 500) {
-          request.log.error(
-            { err: error, modelId: request.params.modelId },
-            'stored model not readable',
-          );
-        }
-        return reply
-          .code(statusCode)
-          .send(errorBody(request, statusCode, error.message, error.code));
+        return sendDomainError(request, reply, error, VALIDATION_ERROR_STATUS);
       }
     },
   );
@@ -342,24 +348,14 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
         });
       } catch (error: unknown) {
         if (error instanceof TemplateError) {
-          const status = TEMPLATE_ERROR_STATUS[error.code];
-          if (status === 500) {
-            request.log.error({ err: error }, 'the template of a new model is not readable');
-          }
-          return reply.code(status).send(errorBody(request, status, error.message, error.code));
+          return sendDomainError(request, reply, error, TEMPLATE_ERROR_STATUS);
         }
         if (!(error instanceof ModelImportError)) {
           throw error;
         }
-        const statusCode = IMPORT_ERROR_STATUS[error.code];
-        if (statusCode === 500) {
-          request.log.error({ err: error }, 'HealthyData refused the new model');
-        }
-        const response: ModelImportErrorResponse = {
-          ...errorBody(request, statusCode, error.message, error.code),
-          ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
-        };
-        return reply.code(statusCode).send(response);
+        const refusal: Pick<ModelImportErrorResponse, 'violations'> =
+          error.violations.length > 0 ? { violations: [...error.violations] } : {};
+        return sendDomainError(request, reply, error, IMPORT_ERROR_STATUS, refusal);
       }
       request.log.info({ modelId: result.id }, 'model created');
       const response: ModelImportResponse = {
@@ -416,24 +412,9 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
       },
     },
     async (request, reply) => {
-      // Fastify parses JSON and text itself; the file is accepted only as a file.
-      if (!request.headers['content-type']?.startsWith('application/octet-stream')) {
-        return reply
-          .code(415)
-          .send(
-            errorBody(
-              request,
-              415,
-              'Send the file as application/octet-stream',
-              'UnsupportedMediaType',
-            ),
-          );
-      }
-      const body: unknown = request.body;
-      if (!(body instanceof Uint8Array) || body.length === 0) {
-        return reply
-          .code(400)
-          .send(errorBody(request, 400, 'The request holds no file', 'InvalidFile'));
+      const body = await fileBody(request, reply);
+      if (body === undefined) {
+        return reply;
       }
       const started = performance.now();
       let result: ImportResult;
@@ -447,18 +428,15 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
           throw error;
         }
         const statusCode = IMPORT_ERROR_STATUS[error.code];
-        if (statusCode === 500) {
-          request.log.error({ err: error }, 'HealthyData refused the model import request');
-        } else {
+        if (statusCode < 500) {
           request.log.info({ code: error.code, statusCode }, 'model import refused');
         }
-        const response: ModelImportErrorResponse = {
-          ...errorBody(request, statusCode, error.message, error.code),
+        const refusal: Pick<ModelImportErrorResponse, 'issues' | 'model' | 'violations'> = {
           ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
           ...(error.model === undefined ? {} : { model: error.model }),
           ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
         };
-        return reply.code(statusCode).send(response);
+        return sendDomainError(request, reply, error, IMPORT_ERROR_STATUS, refusal);
       }
       request.log.info(
         {

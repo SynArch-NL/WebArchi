@@ -1,0 +1,792 @@
+// The one-line changes that the tests must notice (issue #325): the list of the quality review of
+// 2026-12 as data, and the rules to apply one. `scripts/mutants.mjs` (`pnpm mutants`) makes each
+// change in a disposable copy of the tree, runs the tests named with it there, and reports whether
+// they failed (killed) or passed (survived). Node built-ins only.
+//
+// A mutant names:
+// - `id`: a short name, to run it alone (`pnpm mutants <id>`);
+// - `rule`: the rule that the change breaks, as the report prints it;
+// - `file`: the source file, relative to the repository;
+// - `find` and `replace`: the text to find in the file and what takes its place. The text is found
+//   exactly once, or exactly `of` times with `occurrence` (counted from 1) naming the one to
+//   replace; anything else is an error, so that a list that no longer fits the code is noticed
+//   (`scripts/lib/mutants.test.mjs` holds every mutant of the list to this, in `pnpm check`);
+// - `tests`: the test files that must fail under the change;
+// - `packages`: the test folders of the packages that use the rule, which `--packages` runs in
+//   place of `tests`, to find out whether anything else notices.
+
+/**
+ * @typedef {object} Mutant
+ * @property {string} id
+ * @property {string} rule
+ * @property {string} file
+ * @property {string} find
+ * @property {string} replace
+ * @property {number} [of]
+ * @property {number} [occurrence]
+ * @property {string[]} tests
+ * @property {string[]} packages
+ */
+
+/**
+ * How one run of the tests under a mutant ended (see `judged`).
+ * @typedef {object} TestRun
+ * @property {boolean | undefined} [interrupted]
+ * @property {string | undefined} [startError]
+ * @property {boolean | undefined} [timedOut]
+ * @property {string | null | undefined} [signal]
+ * @property {number | null | undefined} [status]
+ * @property {number | undefined} [tests]
+ * @property {string[] | undefined} [failed]
+ */
+
+/** @typedef {'killed' | 'survived' | 'error' | 'interrupted'} Verdict */
+
+const OPERATIONS = 'apps/app-api/src/models/operations.ts';
+const READER = 'apps/app-api/src/models/reader.ts';
+const FROM_TRIPLES = 'packages/model-rdf/src/from-triples.ts';
+/** The tests of the order of what HealthyData reads (#324). */
+const READ_ORDER_TESTS = 'apps/app-api/test/read-order.test.ts';
+const APP_API_TESTS = ['apps/app-api/test'];
+const EXCHANGE_IMPORT = 'packages/exchange/src/exchange/import.ts';
+const EXCHANGE_TESTS = ['packages/exchange/test'];
+const COMMAND_STACK = 'packages/editing/src/command-stack.ts';
+const EDITING_TESTS = ['packages/editing/test'];
+/** Everything that reads the table of what an edit can have changed: the package, the app-api, the web. */
+const READS_OF_TESTS = [
+  'packages/editing/test',
+  'apps/app-api/test/reads-of.test.ts',
+  'apps/web/test',
+];
+
+/**
+ * The list. Keep the rule of each mutant in the words of the issue that asked for its test.
+ * @type {Mutant[]}
+ */
+export const MUTANTS = [
+  // The installer's verdict.
+  {
+    id: 'installer-current-either',
+    rule: 'An installation is current only when nothing is missing and nothing is stale',
+    file: 'packages/semantic-install/src/install.ts',
+    find: 'part.missing.length === 0 && part.stale.length === 0',
+    replace: 'part.missing.length === 0 || part.stale.length === 0',
+    tests: ['packages/semantic-install/test/is-current.test.ts'],
+    packages: ['packages/semantic-install/test'],
+  },
+  {
+    id: 'installer-current-some-part',
+    rule: 'An installation is current only when every part of the profile is',
+    file: 'packages/semantic-install/src/install.ts',
+    find: 'return partsOf(state).every(',
+    replace: 'return partsOf(state).some(',
+    tests: ['packages/semantic-install/test/is-current.test.ts'],
+    packages: ['packages/semantic-install/test'],
+  },
+
+  // What an edit makes the screen read again.
+  {
+    id: 'reads-of-reconnect-own-view',
+    rule: 'A reconnected connection is read again in every view, not only the one it was made in',
+    file: 'packages/editing/src/reads-of.ts',
+    find: "  reconnect: 'everything but images',",
+    replace: '  reconnect: OWN_VIEW,',
+    tests: ['packages/editing/test/reads-of-table.test.ts'],
+    packages: READS_OF_TESTS,
+  },
+  {
+    id: 'reads-of-rename-own-view',
+    rule: 'A rename is read again everywhere but in the images',
+    file: 'packages/editing/src/reads-of.ts',
+    find: "  rename: 'everything but images',",
+    replace: '  rename: OWN_VIEW,',
+    tests: ['packages/editing/test/reads-of-table.test.ts'],
+    packages: READS_OF_TESTS,
+  },
+  {
+    id: 'reads-of-delete-image-no-images',
+    rule: 'A deleted image is read again in the images too',
+    file: 'packages/editing/src/reads-of.ts',
+    find: "  deleteImage: 'everything',",
+    replace: "  deleteImage: 'everything but images',",
+    tests: ['packages/editing/test/reads-of-table.test.ts'],
+    packages: READS_OF_TESTS,
+  },
+  {
+    id: 'reads-of-reorder-confirms-gesture',
+    rule: 'A change of the order of components confirms no gesture, so its read does not wait',
+    file: 'packages/editing/src/reads-of.ts',
+    find: '  reorderComponents: OWN_VIEW,',
+    replace: '  reorderComponents: GESTURE,',
+    tests: ['packages/editing/test/reads-of-table.test.ts'],
+    packages: READS_OF_TESTS,
+  },
+
+  // Positions: a new place is the highest place plus one, not the number of places taken.
+  {
+    id: 'position-create-count',
+    rule: 'A created object takes the place after the highest one of its folder',
+    file: OPERATIONS,
+    find: 'position: positions.length === 0 ? 0 : Math.max(...positions) + 1,',
+    replace: 'position: positions.length,',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'position-profile-count',
+    rule: 'A created specialization takes the place after the highest one of the model',
+    file: OPERATIONS,
+    find: 'operation.position ?? Math.max(-1, ...others.map((profile) => profile.position)) + 1;',
+    replace: 'operation.position ?? others.length;',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'position-restore-count',
+    rule: 'A restored object whose place is taken goes after the highest place of its container',
+    file: OPERATIONS,
+    find: '              ? 0\n              : Math.max(...used) + 1;',
+    replace: '              ? 0\n              : used.size;',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'position-restore-target-count',
+    rule: 'A restored connection whose place at its target is taken goes after the highest one',
+    file: OPERATIONS,
+    find: 'const place = used.size === 0 ? 0 : Math.max(...used) + 1;',
+    replace: 'const place = used.size;',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'position-duplicate-count',
+    rule: 'A duplicate takes the place after the highest one of the folder of its original',
+    file: OPERATIONS,
+    find: 'position = Math.max(position, value + 1);',
+    occurrence: 1,
+    of: 3,
+    replace: 'position += 1;',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'position-move-count',
+    rule: 'A moved object takes the place after the highest one of its new folder',
+    file: OPERATIONS,
+    find: 'position = Math.max(position, value + 1);',
+    occurrence: 2,
+    of: 3,
+    replace: 'position += 1;',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'position-reparent-count',
+    rule: 'A diagram object moved into a container takes the place after the highest one there',
+    file: OPERATIONS,
+    find: 'position = Math.max(position, value + 1);',
+    occurrence: 3,
+    of: 3,
+    replace: 'position += 1;',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'position-connection-ends-count',
+    rule: 'A connection that takes new ends goes after the highest place among those of its ends',
+    file: OPERATIONS,
+    find: 'const place = taken.size === 0 ? 0 : Math.max(...taken) + 1;',
+    replace: 'const place = taken.size;',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'position-connection-target-count',
+    rule: 'A connection that takes a new target goes after the highest place among those that end there',
+    file: OPERATIONS,
+    find: 'place.targetPosition ??= after(setOf(takenAtTargets, place.target));',
+    replace: 'place.targetPosition ??= setOf(takenAtTargets, place.target).size;',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'position-paste-profile-count',
+    rule: 'A specialization that a paste brings takes the place after the highest one of the model',
+    file: OPERATIONS,
+    find: '          Math.max(\n            -1,\n            ...profiles.map((graph) => Number(valueIn(graph.triples, RDF_TERMS.position) ?? -1)),\n          ) + 1;',
+    replace: '          profiles.length;',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+
+  // Positions: a given place is taken only when it is free.
+  {
+    id: 'position-move-taken-place',
+    rule: 'A moved object takes a given place only when it is free in its new folder',
+    file: OPERATIONS,
+    find: 'if (move.position !== undefined && !used.has(move.position)) {',
+    occurrence: 1,
+    of: 2,
+    replace: 'if (move.position !== undefined) {',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'position-reparent-taken-place',
+    rule: 'A diagram object moved into a container takes a given place only when it is free there',
+    file: OPERATIONS,
+    find: 'if (move.position !== undefined && !used.has(move.position)) {',
+    occurrence: 2,
+    of: 2,
+    replace: 'if (move.position !== undefined) {',
+    tests: ['apps/app-api/test/positions-after-gap.test.ts'],
+    packages: APP_API_TESTS,
+  },
+
+  // A moved relationship is judged without itself at its old ends.
+  {
+    id: 'moved-relationship-at-old-ends',
+    rule: 'The relationship rules judge a relationship that moves without it at its old ends',
+    file: OPERATIONS,
+    find: 'createRelationshipGraph(refs.filter((ref) => ref.id !== moving))',
+    replace: 'createRelationshipGraph(refs)',
+    tests: ['apps/app-api/test/moved-relationship.test.ts'],
+    packages: APP_API_TESTS,
+  },
+
+  // Deletion impact.
+  {
+    id: 'impact-components-of-deleted-views',
+    rule: 'The impact of a delete lists no component of a view that is deleted itself',
+    file: 'apps/app-api/src/models/deletion.ts',
+    find: "mapping.iriKind === 'component' && !inDeletedView(subject)",
+    replace: "mapping.iriKind === 'component'",
+    tests: ['apps/app-api/test/deletion-impact.test.ts'],
+    packages: APP_API_TESTS,
+  },
+
+  // The order of the tree.
+  {
+    id: 'tree-order-tie-by-id-reversed',
+    rule: 'Nodes that the order of the tree finds equal are ordered by their ID, ascending',
+    file: 'apps/app-api/src/models/reader.ts',
+    find: '(nodeA.node.id < nodeB.node.id ? -1 : nodeA.node.id > nodeB.node.id ? 1 : 0)',
+    replace: '(nodeA.node.id < nodeB.node.id ? 1 : nodeA.node.id > nodeB.node.id ? -1 : 0)',
+    tests: ['apps/app-api/test/tree-order-tie.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'tree-order-id-first',
+    rule: 'The nodes of a folder are ordered by label and place before their ID',
+    file: 'apps/app-api/src/models/reader.ts',
+    find: 'compareTreeNodes(nodeA.key, nodeB.key) ||',
+    replace: '0 ||',
+    tests: ['apps/app-api/test/tree-order-tie.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'tree-order-place-before-label',
+    rule: 'The nodes of a folder are ordered by label before their place',
+    file: 'packages/core/src/tree.ts',
+    find: 'return byLabel !== 0 ? byLabel : a.position - b.position;',
+    replace: 'return a.position !== b.position ? a.position - b.position : byLabel;',
+    tests: ['apps/app-api/test/tree-order-tie.test.ts'],
+    packages: ['packages/core/test', 'apps/app-api/test'],
+  },
+
+  // Exchange and CSV.
+  {
+    id: 'exchange-nested-connection-twice',
+    rule: 'A relationship to a nested element that the view draws gets no second connection',
+    file: EXCHANGE_IMPORT,
+    find: 'relationship.target === childElement && !hasConnection(parent, child, relationship)',
+    replace: 'relationship.target === childElement',
+    tests: ['packages/exchange/test/import-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'exchange-nested-connection-twice-reverse',
+    rule: 'A relationship from a nested element that the view draws gets no second connection',
+    file: EXCHANGE_IMPORT,
+    find: 'relationship.target === parentElement &&\n            !hasConnection(child, parent, relationship)',
+    replace: 'relationship.target === parentElement',
+    tests: ['packages/exchange/test/import-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'exchange-property-key-defined-twice',
+    rule: 'A property key that the model uses twice has one definition in the exchange file',
+    file: 'packages/exchange/src/exchange/export.ts',
+    find: 'if (!keys.has(object.key)) {',
+    replace: 'if (object.key !== undefined) {',
+    tests: ['packages/exchange/test/export-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'csv-property-key-added-twice',
+    rule: 'A CSV property whose key the object has sets its value and adds no second one',
+    file: 'packages/exchange/src/csv/import.ts',
+    find: 'if (existing !== undefined) {',
+    replace: 'if (existing !== undefined && existing.key !== key) {',
+    tests: ['packages/exchange/test/csv-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'csv-element-name-not-normalised',
+    rule: 'The name of an element from a CSV file has its line breaks and tabs as spaces',
+    file: 'packages/exchange/src/csv/import.ts',
+    find: 'element.name = normaliseCsvText(value(record, 2));',
+    replace: 'element.name = value(record, 2);',
+    tests: ['packages/exchange/test/csv-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'csv-relationship-name-not-normalised',
+    rule: 'The name of a relationship from a CSV file has its line breaks and tabs as spaces',
+    file: 'packages/exchange/src/csv/import.ts',
+    find: 'relationship.name = normaliseCsvText(value(record, 2));',
+    replace: 'relationship.name = value(record, 2);',
+    tests: ['packages/exchange/test/csv-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'exchange-element-name-not-normalised',
+    rule: 'The name of an element from an exchange file is normalised',
+    file: EXCHANGE_IMPORT,
+    find: "const name = this.#text(child, 'name', true);",
+    occurrence: 1,
+    of: 2,
+    replace: "const name = this.#text(child, 'name', false);",
+    tests: ['packages/exchange/test/import-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'exchange-relationship-name-not-normalised',
+    rule: 'The name of a relationship from an exchange file is normalised',
+    file: EXCHANGE_IMPORT,
+    find: "const name = this.#text(child, 'name', true);",
+    occurrence: 2,
+    of: 2,
+    replace: "const name = this.#text(child, 'name', false);",
+    tests: ['packages/exchange/test/import-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'exchange-model-name-not-normalised',
+    rule: 'The name of the model from an exchange file is normalised',
+    file: EXCHANGE_IMPORT,
+    find: "const name = this.#text(root, 'name', true);",
+    replace: "const name = this.#text(root, 'name', false);",
+    tests: ['packages/exchange/test/import-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'exchange-view-name-not-normalised',
+    rule: 'The name of a view from an exchange file is normalised',
+    file: EXCHANGE_IMPORT,
+    find: "const name = this.#text(viewElement, 'name', true);",
+    replace: "const name = this.#text(viewElement, 'name', false);",
+    tests: ['packages/exchange/test/import-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'exchange-line-width-lower-bound',
+    rule: 'A line width below zero in an exchange file becomes 1',
+    file: EXCHANGE_IMPORT,
+    find: 'if (width < 0) {',
+    replace: 'if (width < -1) {',
+    tests: ['packages/exchange/test/import-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'exchange-line-width-zero-kept',
+    rule: 'A line width of zero in an exchange file stays zero',
+    file: EXCHANGE_IMPORT,
+    find: 'if (width < 0) {',
+    replace: 'if (width <= 0) {',
+    tests: ['packages/exchange/test/import-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'exchange-line-width-upper-bound',
+    rule: 'A line width above 3 in an exchange file becomes 3',
+    file: EXCHANGE_IMPORT,
+    find: 'if (width > 3) {',
+    replace: 'if (width > 4) {',
+    tests: ['packages/exchange/test/import-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+  {
+    id: 'exchange-line-width-upper-value',
+    rule: 'A line width above 3 in an exchange file becomes 3, not more',
+    file: EXCHANGE_IMPORT,
+    find: '        width = 3;',
+    replace: '        width = 4;',
+    tests: ['packages/exchange/test/import-rules.test.ts'],
+    packages: EXCHANGE_TESTS,
+  },
+
+  // The command stack's hooks, and the arguments handed to its executor.
+  {
+    id: 'command-stack-hooks-swapped',
+    rule: 'An undo calls the hook of the undo, a redo that of the redo',
+    file: COMMAND_STACK,
+    find: "step === 'undo' ? entry.hooks?.undone : entry.hooks?.redone",
+    replace: "step === 'undo' ? entry.hooks?.redone : entry.hooks?.undone",
+    tests: ['packages/editing/test/command-stack-hooks.test.ts'],
+    packages: EDITING_TESTS,
+  },
+  {
+    id: 'command-stack-hooks-lost',
+    rule: 'A command keeps its hooks through every undo and redo',
+    file: COMMAND_STACK,
+    find: 'to.push({ label: entry.label, reverse: result.inverse, hooks: entry.hooks });',
+    replace: 'to.push({ label: entry.label, reverse: result.inverse, hooks: undefined });',
+    tests: ['packages/editing/test/command-stack-hooks.test.ts'],
+    packages: EDITING_TESTS,
+  },
+  {
+    id: 'command-stack-hook-failure-thrown',
+    rule: 'A hook that fails does not take back the undo or redo',
+    file: COMMAND_STACK,
+    find: '    } catch {\n      // What the screen does afterwards does not take back the step.\n    }',
+    replace:
+      '    } finally {\n      // What the screen does afterwards does not take back the step.\n    }',
+    tests: ['packages/editing/test/command-stack-hooks.test.ts'],
+    packages: EDITING_TESTS,
+  },
+  {
+    id: 'command-stack-run-step',
+    rule: 'The executor is told that a new edit is a run',
+    file: COMMAND_STACK,
+    find: "await this.execute(operation, 'run', group);",
+    replace: "await this.execute(operation, 'redo', group);",
+    tests: ['packages/editing/test/command-stack-hooks.test.ts'],
+    packages: EDITING_TESTS,
+  },
+  {
+    id: 'command-stack-run-group',
+    rule: 'The executor is handed the group of a new edit',
+    file: COMMAND_STACK,
+    find: "await this.execute(operation, 'run', group);",
+    replace: "await this.execute(operation, 'run', undefined);",
+    tests: ['packages/editing/test/command-stack-hooks.test.ts'],
+    packages: EDITING_TESTS,
+  },
+  {
+    id: 'command-stack-history-step',
+    rule: 'The executor is told whether a step of the history is an undo or a redo',
+    file: COMMAND_STACK,
+    find: 'await this.execute(entry.reverse, step, undefined);',
+    replace: "await this.execute(entry.reverse, 'run', undefined);",
+    tests: ['packages/editing/test/command-stack-hooks.test.ts'],
+    packages: EDITING_TESTS,
+  },
+  {
+    id: 'command-stack-history-operation',
+    rule: 'A redo sends the inverse that the undo answered, an undo the one that the edit answered',
+    file: COMMAND_STACK,
+    find: 'to.push({ label: entry.label, reverse: result.inverse, hooks: entry.hooks });',
+    replace: 'to.push({ label: entry.label, reverse: entry.reverse, hooks: entry.hooks });',
+    tests: ['packages/editing/test/command-stack-hooks.test.ts'],
+    packages: EDITING_TESTS,
+  },
+
+  // The undo of the view operations: an inverse that restores less than the operation changed.
+  {
+    id: 'undo-set-bounds-keeps-new-bounds',
+    rule: 'The inverse of a move or resize of a diagram object sets its earlier bounds',
+    file: OPERATIONS,
+    find: "back.push({ target: change.target, expected: '', bounds: boundsOf(object) });",
+    replace: "back.push({ target: change.target, expected: '', bounds: change.bounds });",
+    tests: ['apps/app-api/test/operations-undo.property.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'undo-reorder-keeps-new-place',
+    rule: 'The inverse of a change of the order of diagram objects sets their earlier places',
+    file: OPERATIONS,
+    find: "              expected: '',\n              position: currentPosition[index] ?? 0,\n            });\n          });\n          inverse = { type: 'reorderComponents', changes: back };",
+    replace:
+      "              expected: '',\n              position: change.position,\n            });\n          });\n          inverse = { type: 'reorderComponents', changes: back };",
+    tests: ['apps/app-api/test/operations-undo.property.test.ts'],
+    packages: APP_API_TESTS,
+  },
+
+  // A reference to a resource of another model.
+  {
+    id: 'reference-into-another-model',
+    rule: 'A reference to a resource of another model is refused, as one to a missing resource is',
+    file: 'packages/model-rdf/src/from-triples.ts',
+    find: "object.termType === 'iri' && this.#belongsToModel(object.value)",
+    replace: "object.termType === 'iri'",
+    tests: ['packages/model-rdf/test/reference-outside-model.test.ts'],
+    packages: ['packages/model-rdf/test', 'apps/app-api/test'],
+  },
+
+  // The order of what HealthyData reads, which its contract does not promise (#324): what has a
+  // place is put in the order of its positions after the read.
+  {
+    id: 'read-order-label-expression',
+    rule: 'The label expression of a folder is the first of its features by position',
+    file: READER,
+    find: '[...features].sort((a, b) => positionOf(a) - positionOf(b))',
+    replace: '[...features]',
+    tests: [READ_ORDER_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'read-order-object-properties',
+    rule: 'The properties of a concept, view, or component are read in the order of their positions',
+    file: READER,
+    find: '.sort((a, b) => positionOf(a) - positionOf(b))',
+    of: 3,
+    occurrence: 2,
+    replace: '.slice()',
+    tests: [READ_ORDER_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'read-order-folder-properties',
+    rule: 'The properties of a folder are read in the order of their positions',
+    file: READER,
+    find: '.sort((a, b) => a.position - b.position)',
+    of: 2,
+    occurrence: 1,
+    replace: '.slice()',
+    tests: [READ_ORDER_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'read-order-profiles',
+    rule: 'The specializations of a model are read in the order of their positions',
+    file: READER,
+    find: '.sort((a, b) => positionOf(a) - positionOf(b))',
+    of: 3,
+    occurrence: 3,
+    replace: '.slice()',
+    tests: [READ_ORDER_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'read-order-search-properties',
+    rule: 'The properties of a match of a search are in the order of their positions',
+    file: READER,
+    find: 'list.sort((a, b) => a.position - b.position);',
+    replace: 'list.slice();',
+    tests: [READ_ORDER_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'read-order-property-owners',
+    rule: 'The properties that an edit of property keys reads are in the order of their positions',
+    file: OPERATIONS,
+    find: '.sort((a, b) => a.position - b.position)',
+    replace: '.slice()',
+    tests: [READ_ORDER_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'read-order-members',
+    rule: 'The members of a folder, view, or component are read in the order of their positions',
+    file: FROM_TRIPLES,
+    find: 'positioned.sort((a, b) => a.position - b.position);',
+    replace: 'positioned.slice();',
+    tests: [READ_ORDER_TESTS],
+    packages: ['packages/model-rdf/test', 'apps/app-api/test'],
+  },
+  {
+    id: 'read-order-connections',
+    rule: 'The connections of a component are read in the order of their positions',
+    file: FROM_TRIPLES,
+    find: 'connections.sort((a, b) => a.position - b.position);',
+    replace: 'connections.slice();',
+    tests: [READ_ORDER_TESTS],
+    packages: ['packages/model-rdf/test', 'apps/app-api/test'],
+  },
+
+  // A delete takes along the relationships that start or end at a deleted relationship (#324).
+  {
+    id: 'delete-relationships-at-relationships-source',
+    rule: 'A delete takes along every relationship that starts at a deleted relationship',
+    file: 'apps/app-api/src/models/deletion.ts',
+    find: 'byObjects(PREDICATES.source, concepts),',
+    replace: 'byObjects(PREDICATES.source, elements),',
+    tests: ['apps/app-api/test/operations-shacl.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'delete-relationships-at-relationships-target',
+    rule: 'A delete takes along every relationship that ends at a deleted relationship',
+    file: 'apps/app-api/src/models/deletion.ts',
+    find: 'byObjects(PREDICATES.target, concepts),',
+    replace: 'byObjects(PREDICATES.target, elements),',
+    tests: ['apps/app-api/test/operations-shacl.test.ts'],
+    packages: APP_API_TESTS,
+  },
+];
+
+/**
+ * How often `find` is in `text`, counting from the left without overlap.
+ * @param {string} text
+ * @param {string} find
+ */
+export function occurrences(text, find) {
+  if (find === '') {
+    return 0;
+  }
+  let count = 0;
+  for (let at = text.indexOf(find); at >= 0; at = text.indexOf(find, at + find.length)) {
+    count += 1;
+  }
+  return count;
+}
+
+/**
+ * The text of a file with the mutant's change made. Throws when the text to find is not in the
+ * file as often as the mutant says (once, or `of` times), or when the change changes nothing:
+ * the code moved on, and the mutant has to be brought up to date or taken off the list.
+ * @param {string} text
+ * @param {Pick<Mutant, 'id' | 'file' | 'find' | 'replace' | 'of' | 'occurrence'>} mutant
+ */
+export function mutated(text, mutant) {
+  const expected = mutant.of ?? 1;
+  const which = mutant.occurrence ?? 1;
+  const found = occurrences(text, mutant.find);
+  if (found !== expected) {
+    throw new Error(
+      `Mutant ${mutant.id}: ${mutant.file} holds its text ${String(found)} times, not ${String(expected)}. ` +
+        'The code has changed: bring the mutant up to date in scripts/lib/mutants.mjs.',
+    );
+  }
+  if (!Number.isInteger(which) || which < 1 || which > expected) {
+    throw new Error(
+      `Mutant ${mutant.id}: occurrence ${String(which)} of ${String(expected)} does not exist`,
+    );
+  }
+  if (mutant.find === mutant.replace) {
+    throw new Error(`Mutant ${mutant.id} changes nothing`);
+  }
+  let at = -1;
+  for (let seen = 0; seen < which; seen++) {
+    at = text.indexOf(mutant.find, at < 0 ? 0 : at + mutant.find.length);
+  }
+  return text.slice(0, at) + mutant.replace + text.slice(at + mutant.find.length);
+}
+
+/**
+ * What is wrong with the form of the list: a missing field, or an ID used twice. The list is read
+ * as it is written, so a field may be missing or of another type.
+ * @param {readonly Record<string, unknown>[]} mutants
+ */
+export function listProblems(mutants) {
+  const problems = [];
+  const seen = new Set();
+  for (const mutant of mutants) {
+    const name = typeof mutant.id === 'string' && mutant.id !== '' ? mutant.id : '(no id)';
+    if (name === '(no id)') {
+      problems.push('A mutant has no id');
+    } else if (seen.has(name)) {
+      problems.push(`The id ${name} is used twice`);
+    }
+    seen.add(name);
+    for (const field of ['rule', 'file', 'find', 'replace']) {
+      if (typeof mutant[field] !== 'string' || (field !== 'replace' && mutant[field] === '')) {
+        problems.push(`Mutant ${name} has no ${field}`);
+      }
+    }
+    for (const field of ['tests', 'packages']) {
+      const paths = mutant[field];
+      if (!Array.isArray(paths) || paths.length === 0 || paths.some((path) => path === '')) {
+        problems.push(`Mutant ${name} names no ${field}`);
+      }
+    }
+  }
+  return problems;
+}
+
+/**
+ * The mutants that the arguments name, or all; throws for an ID that the list does not have.
+ * @template {{ id: string }} M
+ * @param {readonly M[]} mutants
+ * @param {readonly string[]} ids
+ */
+export function selected(mutants, ids) {
+  if (ids.length === 0) {
+    return [...mutants];
+  }
+  const unknown = ids.filter((id) => !mutants.some((mutant) => mutant.id === id));
+  if (unknown.length > 0) {
+    throw new Error(`No mutant ${unknown.join(', ')} in scripts/lib/mutants.mjs`);
+  }
+  return mutants.filter((mutant) => ids.includes(mutant.id));
+}
+
+/**
+ * The verdict of one run of the tests under a mutant, from how the run ended:
+ * - `interrupted`: whether the whole run was interrupted while the tests ran;
+ * - `startError`: why the test command did not start, when it did not;
+ * - `timedOut`: whether the tests were ended because they took too long;
+ * - `signal`: the signal that ended the test command, when one did;
+ * - `status`: its exit code;
+ * - `tests`: how many tests ran (passed or failed), or undefined when the run left no report;
+ * - `failed`: the names of the tests that failed.
+ *
+ * A mutant is killed only when tests ran and at least one failed, and survived only when tests ran
+ * and the command ended well. Every other end says nothing about the mutant: an interrupted run is
+ * `interrupted`, and the rest is an `error` of the run with its reason in `detail`. So a test
+ * command that was ended, crashed, or ran nothing never counts as a kill.
+ * @param {TestRun} run
+ * @returns {{ verdict: Verdict, detail: string }}
+ */
+export function judged(run) {
+  /** @param {string} detail @returns {{ verdict: Verdict, detail: string }} */
+  const error = (detail) => ({ verdict: 'error', detail });
+  if (run.interrupted === true) {
+    return { verdict: 'interrupted', detail: 'the run was interrupted' };
+  }
+  if (run.startError !== undefined) {
+    return error(`the tests did not start: ${run.startError}`);
+  }
+  if (run.timedOut === true) {
+    return error('the tests took too long and were ended');
+  }
+  if (run.signal !== null && run.signal !== undefined) {
+    return error(`the tests were ended by ${run.signal}`);
+  }
+  if (run.tests === undefined) {
+    return error(`the tests left no report (exit code ${String(run.status)})`);
+  }
+  if (run.tests === 0) {
+    return error('no test ran');
+  }
+  const failed = run.failed ?? [];
+  if (failed.length > 0) {
+    return { verdict: 'killed', detail: '' };
+  }
+  if (run.status !== 0) {
+    return error(`the tests ended with exit code ${String(run.status)} though no test failed`);
+  }
+  return { verdict: 'survived', detail: '' };
+}
+
+/**
+ * The lines of the report: the verdict of every mutant, and the count. A mutant whose tests could
+ * not run is no verdict, and is named apart, as is one whose tests were interrupted.
+ * @param {readonly { mutant: Pick<Mutant, 'id' | 'file' | 'rule'>, verdict: Verdict, seconds: number }[]} results
+ */
+export function report(results) {
+  const lines = results.map(
+    ({ mutant, verdict, seconds }) =>
+      `${verdict.padEnd(8)} ${mutant.id} (${mutant.file}, ${String(seconds)} s): ${mutant.rule}`,
+  );
+  /** @param {Verdict} verdict */
+  const count = (verdict) => results.filter((result) => result.verdict === verdict).length;
+  lines.push(
+    `${String(results.length)} mutants: ${String(count('killed'))} killed, ` +
+      `${String(count('survived'))} survived, ${String(count('error'))} not run` +
+      (count('interrupted') > 0 ? `, ${String(count('interrupted'))} interrupted` : ''),
+  );
+  return lines;
+}

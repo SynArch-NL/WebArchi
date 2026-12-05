@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { startI18n } from '../src/i18n/index.ts';
 import { ContextMenu, type MenuEntry } from '../src/menu/ContextMenu.tsx';
-import type { TreeItem } from '../src/workbench/tree/items.ts';
+import type { TreeItem } from '../src/model/treeItems.ts';
 import { treeMenu } from '../src/workbench/tree/treeMenu.ts';
 
 const i18n = startI18n();
@@ -187,6 +187,8 @@ const folder = (id: string, folderType = 'user'): TreeItem => ({
 
 const labels = (entries: readonly MenuEntry[]) =>
   entries.map((entry) => (entry.kind === 'separator' ? '-' : entry.label));
+/** The menu of an owner of the model; the menu takes no standing by default (#328). */
+const OWNS = { canEdit: true, isOwner: true };
 
 describe("the model tree's menu", () => {
   it("has Archi's items in Archi's order for what is selected", () => {
@@ -195,7 +197,7 @@ describe("the model tree's menu", () => {
       expandable,
       expanded,
     });
-    expect(labels(treeMenu([state(element('a'))], t))).toEqual([
+    expect(labels(treeMenu([state(element('a'))], t, undefined, OWNS))).toEqual([
       'Cut',
       'Paste',
       'Delete',
@@ -218,7 +220,7 @@ describe("the model tree's menu", () => {
       '-',
       'Properties',
     ]);
-    expect(labels(treeMenu([state(element('a')), state(view('v'))], t))).toEqual([
+    expect(labels(treeMenu([state(element('a')), state(view('v'))], t, undefined, OWNS))).toEqual([
       'Open View',
       '-',
       'Cut',
@@ -243,7 +245,7 @@ describe("the model tree's menu", () => {
       '-',
       'Properties',
     ]);
-    expect(labels(treeMenu([state(folder('f'), true, true)], t))).toEqual([
+    expect(labels(treeMenu([state(folder('f'), true, true)], t, undefined, OWNS))).toEqual([
       'Cut',
       'Paste',
       'Delete',
@@ -268,7 +270,7 @@ describe("the model tree's menu", () => {
       '-',
       'Properties',
     ]);
-    expect(labels(treeMenu([state(folder('f'), true, false)], t))).toEqual([
+    expect(labels(treeMenu([state(folder('f'), true, false)], t, undefined, OWNS))).toEqual([
       'Cut',
       'Paste',
       'Delete',
@@ -292,12 +294,14 @@ describe("the model tree's menu", () => {
       '-',
       'Properties',
     ]);
-    expect(treeMenu([], t)).toEqual([]);
-    const [open] = treeMenu([state(view('v'))], t);
+    expect(treeMenu([], t, undefined, OWNS)).toEqual([]);
+    const [open] = treeMenu([state(view('v'))], t, undefined, OWNS);
     expect(open).toMatchObject({ id: 'openViews', keys: 'Ctrl+Shift+O' });
     // Rename... renames one object that can be renamed: not two, not a top-level folder.
     const rename = (selection: Parameters<typeof treeMenu>[0]) =>
-      treeMenu(selection, t).find((entry) => entry.kind === 'action' && entry.id === 'rename');
+      treeMenu(selection, t, undefined, OWNS).find(
+        (entry) => entry.kind === 'action' && entry.id === 'rename',
+      );
     expect(rename([state(element('a'))])).toMatchObject({ keys: 'F2', disabled: false });
     expect(rename([state(element('a')), state(element('b'))])).toMatchObject({ disabled: true });
     expect(rename([state(folder('top', 'business'))])).toMatchObject({

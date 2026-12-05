@@ -7,6 +7,7 @@ import {
   imagePathOf,
   resolveStyle,
   sceneImageHrefs,
+  sceneImageUses,
   sceneSvgDocument,
   viewImagePaths,
   type FigureImage,
@@ -18,7 +19,7 @@ import {
   type ViewInput,
   type ViewNode,
 } from '../src/index.ts';
-import { imageShapes, withImage } from '../src/figure-parts.ts';
+import { fittedImageSize, imageShapes, withImage } from '../src/figure-parts.ts';
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 
@@ -109,6 +110,74 @@ describe('where an image goes (IconicDelegate)', () => {
       y: 0,
       width: 200,
       height: 50,
+    });
+  });
+
+  it('is scaled down to fit in its bounds when it is larger, keeping its proportions (#215)', () => {
+    // A picture of 400 by 200 in an object of 100 by 60: scaled to 100 by 50, at its position.
+    const big = (position: number) =>
+      imagesIn(imageShapes(image(position, 400, 200), { area, clip: area }))[0];
+    expect(big(2)).toEqual({ href: '/image', x: 10, y: 20, width: 100, height: 50 });
+    expect(big(4)).toMatchObject({ x: 10, y: 25, width: 100, height: 50 });
+    expect(big(8)).toMatchObject({ x: 10, y: 30, width: 100, height: 50 });
+    // Taller than wide: the height decides.
+    expect(imagesIn(imageShapes(image(0, 30, 300), { area, clip: area }))[0]).toMatchObject({
+      width: 6,
+      height: 60,
+    });
+    // Within the clip bounds, which may be smaller than the area.
+    expect(
+      imagesIn(imageShapes(image(0, 400, 200), { area, clip: at(10, 20, 50, 60) }))[0],
+    ).toMatchObject({ width: 50, height: 25 });
+  });
+
+  it('fits in the room that its position leaves, as a node or a tab leaves it, rounded exactly', () => {
+    // A node: the area less the box's edge at the top and the right, within the whole bounds.
+    const node = imagesIn(
+      imageShapes(image(0, 1024, 1024), { area: at(0, 14, 106, 41), clip: at(0, 0, 120, 55) }),
+    )[0];
+    expect(node).toMatchObject({ x: 0, y: 14, width: 41, height: 41 });
+    // A group's tab: an offset at the top, which the image lies below.
+    const tab = imagesIn(
+      imageShapes(image(0, 1024, 1024), {
+        area: at(0, 0, 200, 100),
+        clip: at(0, 0, 200, 100),
+        offsets: { top: 18, right: 0, bottom: 0, left: 0 },
+      }),
+    )[0];
+    expect(tab).toMatchObject({ x: 0, y: 18, width: 82, height: 82 });
+    // An offset counts only in the positions at its side: in the middle, the tab's offset does not.
+    const middle = imagesIn(
+      imageShapes(image(4, 1024, 1024), {
+        area: at(0, 0, 200, 100),
+        clip: at(0, 0, 200, 100),
+        offsets: { top: 18, right: 0, bottom: 0, left: 0 },
+      }),
+    )[0];
+    expect(middle).toMatchObject({ x: 50, y: 0, width: 100, height: 100 });
+    // A scaled image lies in its room, also at the right of a clip smaller than its area.
+    const right = imagesIn(
+      imageShapes(image(2, 400, 200), { area: at(10, 20, 100, 60), clip: at(10, 20, 50, 60) }),
+    )[0];
+    expect(right).toMatchObject({ x: 10, y: 20, width: 50, height: 25 });
+    // The side that limits it takes the room's size exactly.
+    expect(fittedImageSize({ width: 300, height: 300 }, { width: 120, height: 55 })).toEqual({
+      width: 55,
+      height: 55,
+    });
+    // Without room, no size.
+    expect(fittedImageSize({ width: 300, height: 300 }, { width: -2, height: 40 })).toEqual({
+      width: 0,
+      height: 0,
+    });
+  });
+
+  it("keeps its natural size when it fits, and Archi's cover in the fill position", () => {
+    expect(fittedImageSize({ width: 20, height: 10 }, area)).toEqual({ width: 20, height: 10 });
+    expect(fittedImageSize({ width: 100, height: 60 }, area)).toEqual({ width: 100, height: 60 });
+    expect(imagesIn(imageShapes(image(9, 400, 200), { area, clip: area }))[0]).toMatchObject({
+      width: 120,
+      height: 60,
     });
   });
 
@@ -347,5 +416,21 @@ describe('the images of a scene', () => {
     });
     expect(markup).toContain('href="data:image/png;base64,AAAA"');
     expect(markup).not.toContain('/i/customer');
+  });
+
+  it('counts how often the figures draw an image, as often as the document holds it', () => {
+    const result = scene([
+      object('a', 'customer'),
+      object('b', 'customer'),
+      object('c', 'server', ownImage),
+      object('d', 'customer'),
+    ]);
+    expect([...sceneImageUses(result)]).toEqual([
+      ['/i/customer', 3],
+      ['/i/own', 1],
+    ]);
+    const { markup } = sceneSvgDocument(result);
+    expect(markup.match(/href="\/i\/customer"/g)).toHaveLength(3);
+    expect(markup.match(/href="\/i\/own"/g)).toHaveLength(1);
   });
 });

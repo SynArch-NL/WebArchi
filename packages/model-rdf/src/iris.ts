@@ -1,8 +1,16 @@
 // The IRIs of a stored model (ADR-0007): the model is `<base>model/<modelId>`, an object with an
 // Archi ID `<model IRI>/<kind>/<archiId>`, an object without one `<owner IRI>/<list>/<index>`, and
-// an image `<model IRI>/image/<path>`. The app-api translates between IRIs and route IDs here only.
+// an image `<model IRI>/image/<path>`. The app-api translates between IRIs and route IDs here only,
+// and with the access IRIs of core (`packages/core/src/access.ts`); its lint refuses slicing or
+// building an IRI by hand elsewhere (development agreements §6).
 
-import { RDF_FEATURES, isSemanticBaseIri, type RdfIriKind } from '@webarchi/core';
+import {
+  MAX_ARCHI_ID_LENGTH,
+  RDF_FEATURES,
+  hasUnpairedSurrogate,
+  isSemanticBaseIri,
+  type RdfIriKind,
+} from '@webarchi/core';
 
 import { ModelRdfError } from './errors.ts';
 
@@ -10,17 +18,52 @@ import { ModelRdfError } from './errors.ts';
 const MODEL_ID = /^[A-Za-z0-9._~-]+$/;
 
 /**
- * Percent-encodes everything but the unreserved characters of RFC 3986, so that any Archi ID or
- * image path is one segment of an IRI.
+ * Whether a text can be a model ID: unreserved characters only, at most as many as the contracts
+ * of the app-api take, and not `.` or `..`, which an address reads as a step in its path and so
+ * can never name (issue #326).
  */
-export function encodeIriSegment(text: string): string {
+export function isModelId(text: string): boolean {
+  return text.length <= MAX_ARCHI_ID_LENGTH && text !== '.' && text !== '..' && MODEL_ID.test(text);
+}
+
+/** Percent-encodes everything but the unreserved characters of RFC 3986. */
+function encodeWellFormed(text: string): string {
   return encodeURIComponent(text).replace(
     /[!'()*]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 }
 
-/** The inverse of {@link encodeIriSegment}. */
+/** An unpaired surrogate as the three bytes that UTF-8 would give it if it were a character. */
+function encodeSurrogate(surrogate: string): string {
+  const code = surrogate.charCodeAt(0);
+  return [0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f)]
+    .map((byte) => `%${byte.toString(16).toUpperCase()}`)
+    .join('');
+}
+
+/**
+ * Percent-encodes everything but the unreserved characters of RFC 3986, so that any Archi ID or
+ * image path is one segment of an IRI.
+ *
+ * It answers for every text. An unpaired surrogate, which is no character and which
+ * `encodeURIComponent` throws on, becomes bytes that no character's encoding gives, so the
+ * segment is that of no other text and {@link decodeIriSegment} refuses it. No stored object has
+ * such an ID (ADR-0007), so a request that names one finds nothing, as for any unknown ID.
+ */
+export function encodeIriSegment(text: string): string {
+  if (!hasUnpairedSurrogate(text)) {
+    return encodeWellFormed(text);
+  }
+  // With the Unicode flag a surrogate pair is one character, so the parts at odd places are the
+  // unpaired surrogates.
+  return text
+    .split(/(\p{Cs})/u)
+    .map((part, index) => (index % 2 === 1 ? encodeSurrogate(part) : encodeWellFormed(part)))
+    .join('');
+}
+
+/** The inverse of {@link encodeIriSegment}; throws `URIError` for a segment that is no text. */
 export function decodeIriSegment(segment: string): string {
   return decodeURIComponent(segment);
 }
@@ -33,10 +76,10 @@ export function modelIri(baseIri: string, modelId: string): string {
       `The base IRI must be an absolute IRI that ends with a slash: ${baseIri}`,
     );
   }
-  if (!MODEL_ID.test(modelId)) {
+  if (!isModelId(modelId)) {
     throw new ModelRdfError(
       'InvalidModelIri',
-      `A model ID may hold only letters, digits, and "-._~": ${modelId}`,
+      `A model ID holds at most ${String(MAX_ARCHI_ID_LENGTH)} letters, digits, and "-._~", and is not "." or "..": ${modelId.slice(0, MAX_ARCHI_ID_LENGTH)}`,
     );
   }
   return `${baseIri}model/${modelId}`;
@@ -49,12 +92,7 @@ export function modelIdOf(baseIri: string, iri: string): string | undefined {
     return undefined;
   }
   const id = iri.slice(prefix.length);
-  return MODEL_ID.test(id) ? id : undefined;
-}
-
-/** Whether a text can be a model ID: unreserved characters only. */
-export function isModelId(text: string): boolean {
-  return MODEL_ID.test(text);
+  return isModelId(id) ? id : undefined;
 }
 
 /** The IRI of an object with an Archi ID. */
@@ -68,7 +106,9 @@ export function imageIri(model: string, path: string): string {
 }
 
 /** The kinds of resource with an Archi ID in their IRI, other than the model. */
-const ARCHI_ID_KINDS: ReadonlySet<string> = new Set([
+export type ArchiIdKind = Exclude<RdfIriKind, 'model'>;
+
+const ARCHI_ID_KINDS: ReadonlySet<string> = new Set<ArchiIdKind>([
   'profile',
   'folder',
   'concept',
@@ -76,11 +116,18 @@ const ARCHI_ID_KINDS: ReadonlySet<string> = new Set([
   'view',
 ]);
 
+/** A resource with an Archi ID, by its IRI: its kind and its Archi ID. */
+export interface IriRef {
+  readonly kind: ArchiIdKind;
+  readonly id: string;
+}
+
 /**
- * The Archi ID in the IRI of a resource of the given model (`<model IRI>/<kind>/<archiId>`), or
- * `undefined` for any other IRI, such as one of another model or of an object without an Archi ID.
+ * The kind and Archi ID in the IRI of a resource of the given model
+ * (`<model IRI>/<kind>/<archiId>`), or `undefined` for any other IRI, such as one of another model
+ * or of an object without an Archi ID.
  */
-export function archiIdOf(model: string, iri: string): string | undefined {
+export function refOf(model: string, iri: string): IriRef | undefined {
   if (!iri.startsWith(`${model}/`)) {
     return undefined;
   }
@@ -92,10 +139,67 @@ export function archiIdOf(model: string, iri: string): string | undefined {
     return undefined;
   }
   try {
-    return decodeIriSegment(segment);
+    return { kind: kind as ArchiIdKind, id: decodeIriSegment(segment) };
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The Archi ID in the IRI of a resource of the given model (`<model IRI>/<kind>/<archiId>`), or
+ * `undefined` for any other IRI, such as one of another model or of an object without an Archi ID.
+ */
+export function archiIdOf(model: string, iri: string): string | undefined {
+  return refOf(model, iri)?.id;
+}
+
+/** Whether an IRI is that of a resource of the given kind in the model, such as a folder. */
+export function isIriOfKind(model: string, iri: string, kind: ArchiIdKind): boolean {
+  return refOf(model, iri)?.kind === kind;
+}
+
+/**
+ * The nearest IRI at or above the given one with an Archi ID in the model: the resource itself, or
+ * the owner of an object without an Archi ID (a property, feature, or bendpoint); `undefined` when
+ * there is none, as for the model's metadata.
+ */
+export function archiIdOwnerOf(model: string, iri: string): string | undefined {
+  for (let owner = iri; owner.startsWith(`${model}/`);) {
+    if (refOf(model, owner) !== undefined) {
+      return owner;
+    }
+    owner = owner.slice(0, owner.lastIndexOf('/'));
+  }
+  return undefined;
+}
+
+/**
+ * The IRI of an object without an Archi ID that the owner holds (ADR-0007):
+ * `<owner IRI>/<segment>/<index>` in a list, `<owner IRI>/<segment>` for a single object.
+ */
+export function ownedIri(owner: string, segment: string, index?: number): string {
+  return index === undefined ? `${owner}/${segment}` : `${owner}/${segment}/${String(index)}`;
+}
+
+/** The IRI of a model's metadata, which holds its entries: `<model IRI>/metadata`. */
+export function metadataIri(model: string): string {
+  return ownedIri(model, 'metadata');
+}
+
+/** The IRI of the property at an index of an object's properties: `<owner IRI>/property/<index>`. */
+export function propertyIri(owner: string, index: number): string {
+  return ownedIri(owner, 'property', index);
+}
+
+/** Whether an IRI is that of one of the owner's own properties. */
+export function isPropertyOf(iri: string, owner: string): boolean {
+  return iri.startsWith(`${owner}/property/`);
+}
+
+/** The IRI of the model that holds an image, from the image's IRI; `undefined` for another IRI. */
+export function modelOfImage(iri: string): string | undefined {
+  const at = iri.lastIndexOf('/image/');
+  return at < 0 ? undefined : iri.slice(0, at);
 }
 
 /** The list segments in the IRIs of objects without an Archi ID: `<owner IRI>/<segment>/<index>`. */

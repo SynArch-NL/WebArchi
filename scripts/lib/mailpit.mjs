@@ -5,9 +5,13 @@
 /** Mailpit's API of the smoke stack (`WEBARCHI_SMOKE_MAILPIT_URL` points elsewhere). */
 export const SMOKE_MAILPIT_URL = process.env.WEBARCHI_SMOKE_MAILPIT_URL ?? 'http://127.0.0.1:8026';
 
-/** The code in a mail's text, or undefined. */
+/**
+ * The code in a mail's text, or undefined: the code of the line "Uw code is <code>." alone, so that
+ * no other text of the mail, such as a display name in the salutation, is taken for it.
+ * @param {string | null | undefined} text
+ */
 export function codeIn(text) {
-  return /code is (\d{6})/.exec(text ?? '')?.[1];
+  return /^Uw code is (\d{6})\.\r?$/m.exec(text ?? '')?.[1];
 }
 
 /**
@@ -29,7 +33,9 @@ export async function mailsTo({
   if (!response.ok) {
     throw new Error(`Mailpit's search answered HTTP ${response.status}`);
   }
-  const { messages = [] } = await response.json();
+  const { messages = [] } = /** @type {{ messages?: Array<{ ID: string, Created: string }> }} */ (
+    await response.json()
+  );
   return messages
     .filter((message) => Date.parse(message.Created) >= after - 1_000)
     .sort((a, b) => Date.parse(b.Created) - Date.parse(a.Created));
@@ -74,7 +80,7 @@ export async function codeFor({
       const full = await doFetch(`${mailpitUrl}/api/v1/message/${newest.ID}`, {
         signal: AbortSignal.timeout(5_000),
       });
-      const code = codeIn((await full.json()).Text);
+      const code = codeIn(/** @type {{ Text?: string }} */ (await full.json()).Text);
       if (code !== undefined) {
         return code;
       }

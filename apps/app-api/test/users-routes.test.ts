@@ -283,6 +283,22 @@ describe('the user routes', () => {
       expect((await post({ email, displayName: 'x', level: 'user' })).statusCode, email).toBe(400);
     }
     expect((await post({ displayName: 'No address', level: 'user' })).statusCode).toBe(400);
+    // The display name is as mandatory as the address, and one without a visible character is
+    // none (#168).
+    expect((await post({ email: 'tom@example.org', level: 'user' })).statusCode).toBe(400);
+    for (const displayName of ['', ' ', '\u200B']) {
+      const unnamed = await post({ email: 'tom@example.org', displayName, level: 'user' });
+      expect(unnamed.statusCode, JSON.stringify(displayName)).toBe(400);
+    }
+    const invisible = await post({
+      email: 'tom@example.org',
+      displayName: ' \u200B ',
+      level: 'user',
+    });
+    expect(invisible.json()).toMatchObject({
+      code: 'ValidationFailed',
+      message: 'The display name needs a visible character',
+    });
     const badLevel = await post({ email: 'tom@example.org', displayName: 'Tom', level: 'root' });
     expect(badLevel.statusCode).toBe(400);
     const list = await app.inject({ method: 'GET', url: '/api/users', headers: auth(admin) });
@@ -294,7 +310,15 @@ describe('the user routes', () => {
     const admin = await tokenOf(ADMIN_EMAIL, ADMIN_PASSWORD);
     const patch = (userId: string, payload: Record<string, unknown>) =>
       app.inject({ method: 'PATCH', url: `/api/users/${userId}`, headers: auth(admin), payload });
-    const renamed = await patch(mila.id, { displayName: 'Mila J.' });
+    // A display name is stored on one line, and one without a visible character is refused (#168).
+    const unnamed = await patch(mila.id, { displayName: '\u200B' });
+    expect(unnamed.statusCode).toBe(400);
+    expect(unnamed.json()).toMatchObject({ code: 'ValidationFailed' });
+    // Told before the user is looked up: the name is wrong for any user.
+    const nobody = await patch('00000000-0000-4000-8000-000000000000', { displayName: ' ' });
+    expect(nobody.statusCode).toBe(400);
+    expect(nobody.json()).toMatchObject({ code: 'ValidationFailed' });
+    const renamed = await patch(mila.id, { displayName: ' Mila\r\n J. ' });
     expect(renamed.statusCode).toBe(200);
     expect(renamed.json()).toMatchObject({
       displayName: 'Mila J.',
@@ -459,8 +483,15 @@ describe('the user routes', () => {
     for (const [method, url, payload] of [
       ['PATCH', `/api/users/${mila.id}`, { displayName: 'x' }],
       ['POST', `/api/users/${mila.id}/password`, {}],
+      // A tombstone's sessions ended with the deletion; nothing is written to it (#385).
+      ['POST', `/api/users/${mila.id}/sessions/end`, undefined],
     ] as const) {
-      const response = await app.inject({ method, url, headers: auth(admin), payload });
+      const response = await app.inject({
+        method,
+        url,
+        headers: auth(admin),
+        ...(payload === undefined ? {} : { payload }),
+      });
       expect(response.statusCode, `${method} ${url}`).toBe(404);
       expect(response.json()).toMatchObject({ code: 'UserNotFound' });
     }
@@ -523,6 +554,15 @@ describe('the user routes of an installation without mail (ADR-0017)', () => {
       expect(created.statusCode).toBe(503);
       expect(created.json()).toMatchObject({ code: 'MailUnavailable' });
       expect(await access.store.userByEmail('nomail@example.org')).toBeUndefined();
+      // A display name that could never be stored is told first, also without mail (#168).
+      const unnamed = await quiet.app.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers,
+        payload: { email: 'nomail@example.org', displayName: '\u200B', level: 'user' },
+      });
+      expect(unnamed.statusCode).toBe(400);
+      expect(unnamed.json()).toMatchObject({ code: 'ValidationFailed' });
       // A user from a sign-in attempt needs no mail (iteration 20b): the identity signs in, and
       // the address is verified as the claim gave it.
       access.attempts.record(
@@ -549,6 +589,22 @@ describe('the user routes of an installation without mail (ADR-0017)', () => {
       expect(fromAttempt.json()).toMatchObject({
         user: { email: 'attempt@example.org', emailVerified: true },
       });
+      // A deleted user's address is refused as for no user, not for the mail (#385).
+      const attemptId = fromAttempt.json<{ user: { id: string } }>().user.id;
+      const deleted = await quiet.app.inject({
+        method: 'DELETE',
+        url: `/api/users/${attemptId}`,
+        headers,
+      });
+      expect(deleted.statusCode).toBe(204);
+      const tombstone = await quiet.app.inject({
+        method: 'PATCH',
+        url: `/api/users/${attemptId}`,
+        headers,
+        payload: { email: 'back@example.org' },
+      });
+      expect(tombstone.statusCode).toBe(404);
+      expect(tombstone.json()).toMatchObject({ code: 'UserNotFound' });
       const me = await adminIdOf(quiet, headers);
       const moved = await quiet.app.inject({
         method: 'PATCH',

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="310" viewBox="-10 -10 220 310">
+  <g data-drawing="solid, no arrows" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,10.5 180.5,10.5" fill="none"/>
+    </g>
+  </g>
+  <g data-drawing="dashed" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,40.5 180.5,40.5" fill="none" stroke-dasharray="4"/>
+    </g>
+  </g>
+  <g data-drawing="dotted" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,70.5 180.5,70.5" fill="none" stroke-dasharray="1 4"/>
+    </g>
+  </g>
+  <g data-drawing="filled arrow at the target" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,100.5 180.5,100.5" fill="none"/>
+      <polygon points="180.5,100.5 170.5,106.5 170.5,94.5" fill="#000000" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="filled arrow at the source" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,130.5 180.5,130.5" fill="none"/>
+      <polygon points="20.5,130.5 30.5,124.5 30.5,136.5" fill="#000000" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="hollow arrow at the target" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,160.5 180.5,160.5" fill="none"/>
+      <polygon points="180.5,160.5 170.5,167.5 170.5,153.5" fill="#ffffff" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="hollow arrow at the source" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,190.5 180.5,190.5" fill="none"/>
+      <polygon points="20.5,190.5 30.5,183.5 30.5,197.5" fill="#ffffff" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="open arrow at the target" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,220.5 180.5,220.5" fill="none"/>
+      <polyline points="172.5,225.5 180.5,220.5 172.5,215.5" fill="none" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="open arrow at the source" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,250.5 180.5,250.5" fill="none"/>
+      <polyline points="28.5,245.5 20.5,250.5 28.5,255.5" fill="none" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="dashed, with a filled arrow at both ends" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,280.5 180.5,280.5" fill="none" stroke-dasharray="4"/>
+      <polygon points="20.5,280.5 30.5,274.5 30.5,286.5" fill="#000000" stroke="#000000"/>
+      <polygon points="180.5,280.5 170.5,286.5 170.5,274.5" fill="#000000" stroke="#000000"/>
+    </g>
+  </g>
+</svg>

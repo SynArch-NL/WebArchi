@@ -249,6 +249,19 @@ describe('the endpoint of a stack, for what is public', () => {
       caFile: join(dir, 'pki', 'preview', 'root_ca.crt'),
     });
   });
+
+  it('refuses the production stack, which publishes no port and has no client for the host (issue #137)', () => {
+    expect(() => healthyDataEndpoint('production', {}, dir)).toThrow(
+      'do not reach HealthyData of the production stack',
+    );
+    expect(() => healthyDataAccess('production', {}, dir)).toThrow('Use preview or test');
+  });
+
+  it('refuses the demo stack likewise (issue #286)', () => {
+    expect(() => healthyDataEndpoint('demo', {}, dir)).toThrow(
+      'do not reach HealthyData of the demo stack',
+    );
+  });
 });
 
 describe("the trust in a stack's root", () => {

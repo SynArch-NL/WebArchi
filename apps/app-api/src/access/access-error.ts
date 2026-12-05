@@ -23,7 +23,10 @@ export type AccessErrorCode =
   | 'ModelNotFound'
   /** The stored triples of a user do not form one (a defect, or a write by another client). */
   | 'StoredUserInvalid'
-  /** The shapes refused the change. */
+  /**
+   * The shapes refused the change, or a value is none that the store takes: a display name
+   * without a visible character.
+   */
   | 'ValidationFailed'
   /** Every attempt met a competing write. */
   | 'ConflictingChange'
@@ -40,8 +43,22 @@ export class AccessError extends Error {
   }
 }
 
-/** The failure of a read or a write of the access data, in the access stores' words. */
-export function accessFailureOf(error: unknown, what: string): AccessError {
+/**
+ * The failure of a read or a write of the access data, in the access stores' words. `topic` names
+ * what a write changes in the user's terms, for the conflict that the user reads and can retry: it
+ * holds no IRI or ID, unlike `what` (#234).
+ *
+ * Only a failure of the storage is mapped: the model store's and the HealthyData client's errors,
+ * the client's network failures and timeouts included, which it throws as `HealthyDataError`. Any
+ * other error is a defect of the app-api's own code (a `TypeError`, a stored value that the
+ * mapping cannot read) and is thrown on as it is, so that it answers `500 InternalError` at
+ * `error` and not `503 StorageUnavailable`, which a retry never cures (#308).
+ */
+export function accessFailureOf(
+  error: unknown,
+  what: string,
+  topic = 'the users or their access',
+): AccessError {
   if (error instanceof ModelStoreError) {
     switch (error.code) {
       case 'ValidationFailed':
@@ -51,9 +68,11 @@ export function accessFailureOf(error: unknown, what: string): AccessError {
           { cause: error },
         );
       case 'ConflictingChange':
-        return new AccessError('ConflictingChange', `Another change of ${what} came in between`, {
-          cause: error,
-        });
+        return new AccessError(
+          'ConflictingChange',
+          `Another change of ${topic} came in between; try again`,
+          { cause: error },
+        );
       case 'WritesDisabled':
         return new AccessError('WritesDisabled', error.message, { cause: error });
       default:
@@ -67,7 +86,8 @@ export function accessFailureOf(error: unknown, what: string): AccessError {
       { cause: error },
     );
   }
-  return error instanceof AccessError
-    ? error
-    : new AccessError('StorageUnavailable', `${what}: ${String(error)}`, { cause: error });
+  if (error instanceof AccessError) {
+    return error;
+  }
+  throw error;
 }

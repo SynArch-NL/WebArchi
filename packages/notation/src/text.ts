@@ -294,23 +294,86 @@ function archiLineMetrics(font: Font): LineMetrics | undefined {
   return ARCHI_LINE_METRICS.get(`${font.family}|${String(font.size)}`);
 }
 
-/** A measure with a canvas: the browser's own font metrics, or Archi's where they are known. */
+/**
+ * How many widths a canvas measure keeps at most: the texts of many large views, without growing for
+ * as long as a tab is open. It keeps them in two halves: when the newer half is full, the older is
+ * forgotten and the newer becomes the older, and a width found in the older moves to the newer.
+ */
+export const KEPT_TEXT_WIDTHS = 20_000;
+
+/**
+ * The longest text whose width a canvas measure keeps. A label's lines and the candidates of its
+ * wrapping are shorter; a word wider than its line is broken by trying ever shorter pieces of it,
+ * and a long one, such as a pasted address, would fill the cache with long keys.
+ */
+export const KEPT_TEXT_LENGTH = 200;
+
+/**
+ * How many fonts' line metrics a canvas measure keeps before it forgets them and starts again. The
+ * fonts come from the models, and a model may give every object a font of its own.
+ */
+export const KEPT_FONT_METRICS = 1_000;
+
+/**
+ * A measure with a canvas: the browser's own font metrics, or Archi's where they are known. A text
+ * measured once with a font is not measured again (performance plan D5, #213): the scene of a view
+ * is built again after every read, and wrapping measures the same labels and their pieces each time.
+ * A font that changes while the page is open changes the widths: make a new measure then.
+ */
 export function canvasMeasure(context: TextContext): TextMeasure {
+  let newer = new Map<string, number>();
+  let older = new Map<string, number>();
+  const keep = (key: string, width: number) => {
+    if (newer.size >= KEPT_TEXT_WIDTHS / 2) {
+      older = newer;
+      newer = new Map();
+    }
+    newer.set(key, width);
+  };
+  const lineMetrics = new Map<string, LineMetrics>();
   const metrics = (font: Font): LineMetrics => {
     const archi = archiLineMetrics(font);
     if (archi !== undefined) {
       return archi;
     }
-    context.font = cssFont(font);
+    const css = cssFont(font);
+    const kept = lineMetrics.get(css);
+    if (kept !== undefined) {
+      return kept;
+    }
+    context.font = css;
     const sample = context.measureText('Mg');
     const ascent = sample.fontBoundingBoxAscent ?? fontPixels(font) * 0.9;
     const descent = sample.fontBoundingBoxDescent ?? fontPixels(font) * 0.25;
-    return { ascent: Math.round(ascent), height: Math.ceil(ascent + descent) };
+    const measured = { ascent: Math.round(ascent), height: Math.ceil(ascent + descent) };
+    if (lineMetrics.size >= KEPT_FONT_METRICS) {
+      lineMetrics.clear();
+    }
+    lineMetrics.set(css, measured);
+    return measured;
   };
   return {
     width(text, font) {
-      context.font = cssFont(font);
-      return context.measureText(text).width;
+      const css = cssFont(font);
+      if (text.length > KEPT_TEXT_LENGTH) {
+        context.font = css;
+        return context.measureText(text).width;
+      }
+      // A character that no font holds, and that XML allows in no text, separates the two.
+      const key = `${css}\u0000${text}`;
+      const recent = newer.get(key);
+      if (recent !== undefined) {
+        return recent;
+      }
+      const earlier = older.get(key);
+      if (earlier !== undefined) {
+        keep(key, earlier);
+        return earlier;
+      }
+      context.font = css;
+      const width = context.measureText(text).width;
+      keep(key, width);
+      return width;
     },
     lineHeight: (font) => metrics(font).height,
     ascent: (font) => metrics(font).ascent,

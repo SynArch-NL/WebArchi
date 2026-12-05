@@ -67,8 +67,8 @@ describe('the mock provider', () => {
       code_challenge: challenge(codeVerifier),
       code_challenge_method: 'S256',
       sub: 'sub-1',
-      email: 'jip@example.org',
-      name: 'Jip',
+      email: 'kim@example.org',
+      name: 'Kim',
       email_verified: 'true',
     });
     expect(back.origin + back.pathname).toBe('https://web.example/api/session/oidc/callback');
@@ -92,8 +92,8 @@ describe('the mock provider', () => {
     expect(payload).toMatchObject({
       sub: 'sub-1',
       nonce: 'the-nonce',
-      email: 'jip@example.org',
-      name: 'Jip',
+      email: 'kim@example.org',
+      name: 'Kim',
       email_verified: true,
     });
     // A code is spent with its exchange.

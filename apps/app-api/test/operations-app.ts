@@ -10,23 +10,27 @@ import {
   type ModelObject,
   type RelationshipsMatrix,
 } from '@webarchi/core';
-import { modelToTriples } from '@webarchi/model-rdf';
+import { modelToTriples, type RdfTriple } from '@webarchi/model-rdf';
+import { Compile } from 'typebox/compile';
+import { expect } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
 import { buildApp } from '../src/app.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
 import { createMetamodelService } from '../src/metamodel/service.ts';
 import { createModelCatalog } from '../src/models/catalog.ts';
+import { createModelChanges, type ModelChanges } from '../src/models/changes.ts';
 import { createModelImporter } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
-import type { Operation, Target } from '../src/models/operations-contract.ts';
+import { OperationResult, type Operation, type Target } from '../src/models/operations-contract.ts';
 import { createModelEditor } from '../src/models/operations.ts';
-import { requestActor } from '../src/models/actor.ts';
+import { onBehalfOfActor, requestActor, systemActor, uriFormOf } from '../src/models/actor.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { createTemplateService } from '../src/models/templates.ts';
 import { createAuthentication, type Authentication } from '../src/access/authentication.ts';
 import { createAuthorization } from '../src/access/authorization.ts';
-import { createGrantStore, type GrantStore } from '../src/access/grants.ts';
+import type { GrantStore } from '../src/access/grants.ts';
+import { createAccessData } from '../src/access/access-data.ts';
 import {
   createCodeRequestLimits,
   createLoginLimiter,
@@ -35,18 +39,19 @@ import {
 import { createAttemptStore, type AttemptStore } from '../src/access/attempts.ts';
 import { createCodeStore } from '../src/access/codes.ts';
 import { createOidcClient } from '../src/access/oidc-client.ts';
-import type { OidcProvision } from '../src/config.ts';
+import type { LogLevel, OidcProvision } from '../src/config.ts';
+import type { LogStream } from '../src/request-log.ts';
 import { STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS } from '../src/routes/oidc.ts';
-import { NO_MAILER, recordingMailer, type MailMessage } from '../src/mail/mailer.ts';
+import { NO_MAILER, recordingMailer, type Mailer, type MailMessage } from '../src/mail/mailer.ts';
 import { randomSessionKeys, type SessionKeys } from '../src/access/session-token.ts';
-import { createAccessStore, type AccessStore } from '../src/access/store.ts';
+import type { AccessStore } from '../src/access/store.ts';
 import {
   memoryCertificate,
   memoryHealthyData,
   type MemoryClient,
   type MemoryHealthyData,
   type MemoryHealthyDataOptions,
-} from './memory-healthydata.ts';
+} from '@webarchi/healthydata-client/testing';
 
 export const BASE_IRI = 'https://synarch.nl/id/';
 /**
@@ -62,6 +67,8 @@ export const APP_API_CLIENT: MemoryClient = {
 export interface OperationsApp {
   readonly app: AppInstance;
   readonly healthyData: MemoryHealthyData;
+  /** The changes that the editor, the grants, and the templates announce (ADR-0019). */
+  readonly changes: ModelChanges;
   /** The end users (ADR-0016), when the app was built with `access`. */
   readonly access?: {
     readonly store: AccessStore;
@@ -79,6 +86,9 @@ export interface OperationsApp {
 /** The system actor of the test app, as the server names it. */
 export const SYSTEM_ACTOR = `${BASE_IRI}actor/system`;
 
+/** The largest body of the routes that take a file (`importMaxBytes`), as the server's default. */
+export const IMPORT_MAX_BYTES = 32 * 1024 * 1024;
+
 /** The app over the given models, by their WebArchi ID. */
 let created = 0;
 
@@ -87,11 +97,32 @@ export async function operationsApp(
   options: {
     /** The app-api's client certificate: {@link APP_API_CLIENT}'s by default, none with `null`. */
     readonly clientCertificate?: null;
+    /** The installation's base IRI; {@link BASE_IRI} by default. */
+    readonly baseIri?: string;
     readonly now?: () => Date;
     /** The installed relationship rules; core's generated matrix by default. */
     readonly rules?: () => Promise<RelationshipsMatrix>;
+    /** The IDs of the installed viewpoints; core's own by default. */
+    readonly viewpoints?: () => Promise<readonly string[]>;
     /** The images of the models, by model ID and then by their path in the archive. */
     readonly images?: Readonly<Record<string, ReadonlyMap<string, Uint8Array>>>;
+    /**
+     * Triples that are stored as they are, beside those of the models: for a model as an earlier
+     * version stored it, which the mapping of today would refuse.
+     */
+    readonly stored?: readonly RdfTriple[];
+    /** The timing and the limit of the event streams (ADR-0019); the app-api's by default. */
+    readonly events?: {
+      readonly heartbeatMs?: number;
+      readonly recheckMs?: number;
+      readonly maxStreamsPerUser?: number;
+    };
+    /** The origins of other shells (`WEBARCHI_APP_API_CORS_ORIGINS`); none by default. */
+    readonly corsOrigins?: readonly string[];
+    /** The limits of the layout of a generated view; the editor's own by default. */
+    readonly layoutLimits?: Parameters<typeof createModelEditor>[0]['layoutLimits'];
+    /** The log, for a test that reads its lines: the level and where they go; silent by default. */
+    readonly log?: { readonly level: LogLevel; readonly stream: LogStream };
     /**
      * The end users: the authentication of every request and the session routes, over the same
      * HealthyData; `nowSeconds` is the clock of the tokens.
@@ -101,6 +132,8 @@ export async function operationsApp(
       readonly cookieSecure?: boolean;
       /** False for an installation without mail: every send is refused (ADR-0017). */
       readonly sendsMail?: boolean;
+      /** The transport that sends, for a test of a transport's failure; one that records by default. */
+      readonly mailer?: Mailer;
       /** The ways to sign in (iteration 20b): the local login on, no provider, by default. */
       readonly localLogin?: boolean;
       readonly provider?: {
@@ -129,21 +162,31 @@ export async function operationsApp(
 ): Promise<OperationsApp> {
   const {
     clientCertificate: certificateOption,
+    baseIri = BASE_IRI,
     now,
     rules,
+    viewpoints,
     images,
+    stored,
     access: accessOption,
+    events,
+    corsOrigins,
+    layoutLimits,
+    log,
     ...memoryOptions
   } = options;
   const healthyData = memoryHealthyData(
-    models.flatMap(([modelId, model]) => {
-      const modelImages = images?.[modelId];
-      return modelToTriples(model, {
-        baseIri: BASE_IRI,
-        modelId,
-        ...(modelImages === undefined ? {} : { images: modelImages }),
-      });
-    }),
+    [
+      ...models.flatMap(([modelId, model]) => {
+        const modelImages = images?.[modelId];
+        return modelToTriples(model, {
+          baseIri,
+          modelId,
+          ...(modelImages === undefined ? {} : { images: modelImages }),
+        });
+      }),
+      ...(stored ?? []),
+    ],
     { clients: [APP_API_CLIENT], ...memoryOptions },
   );
   const client = createHealthyDataClient({
@@ -153,9 +196,10 @@ export async function operationsApp(
     ...(certificateOption === null
       ? {}
       : { clientCertificate: memoryCertificate(APP_API_CLIENT.id) }),
-    // The request's actor, or the system actor, as the server does (ADR-0016).
-    onBehalfOf: () => requestActor(BASE_IRI),
+    // The request's actor, or the system actor, in its URI form, as the server does (ADR-0016).
+    onBehalfOf: () => onBehalfOfActor(baseIri),
   });
+  const changes = createModelChanges();
   const store = createModelStore(client, {
     writeTimeoutMs: 1000,
     maxBodyBytes: 64 * 1024 * 1024,
@@ -164,7 +208,7 @@ export async function operationsApp(
   const catalog = createModelCatalog({
     client,
     store,
-    baseIri: BASE_IRI,
+    baseIri,
     ...(rules === undefined ? {} : { rules }),
     ...(now === undefined ? {} : { now }),
   });
@@ -172,18 +216,15 @@ export async function operationsApp(
     accessOption === undefined
       ? undefined
       : (() => {
-          const accessStore = createAccessStore({
+          // As the server makes them: one queue of writes, and the roles kept beside it.
+          const accessData = createAccessData({
             client,
             store,
-            baseIri: BASE_IRI,
+            baseIri,
+            changes,
             ...(now === undefined ? {} : { now }),
           });
-          const grants = createGrantStore({
-            client,
-            store,
-            baseIri: BASE_IRI,
-            ...(now === undefined ? {} : { now }),
-          });
+          const { access: accessStore, grants } = accessData;
           const keys = randomSessionKeys();
           const cookieName = 'webarchi_session_test';
           const cookieSecure = accessOption.cookieSecure ?? true;
@@ -197,6 +238,7 @@ export async function operationsApp(
           };
           const authentication = createAuthentication({
             store: accessStore,
+            writes: accessData,
             keys,
             cookie: { name: cookieName, secure: cookieSecure },
             methods,
@@ -205,9 +247,16 @@ export async function operationsApp(
           return {
             store: accessStore,
             grants,
+            changes: accessData.changes,
+            relatedTripleIds: accessData.relatedTripleIds,
+            whileDeleting: accessData.whileDeleting,
             keys,
             authentication,
-            authorization: createAuthorization({ grants, client, baseIri: BASE_IRI }),
+            authorization: createAuthorization({
+              grants: accessData.authority,
+              client,
+              baseIri,
+            }),
             cookieName,
             cookieSecure,
             nowSeconds: accessOption.nowSeconds,
@@ -249,7 +298,9 @@ export async function operationsApp(
                     available: false,
                     send: (message: MailMessage) => NO_MAILER.send(message),
                   }
-                : recordingMailer(),
+                : accessOption.mailer === undefined
+                  ? recordingMailer()
+                  : { ...recordingMailer(), ...accessOption.mailer },
           };
         })();
   // The owner's grant of a new model or template, for the request's user, as the server does.
@@ -257,12 +308,21 @@ export async function operationsApp(
     access === undefined
       ? undefined
       : (modelIri: string, at: string) => {
-          const actor = requestActor(BASE_IRI);
-          return actor === SYSTEM_ACTOR ? [] : access.grants.ownerGrantTriples(modelIri, actor, at);
+          const actor = requestActor(baseIri);
+          return actor === systemActor(baseIri)
+            ? []
+            : access.grants.ownerGrantTriples(modelIri, actor, at);
         };
   const app = await buildApp({
-    config: { logLevel: 'silent', revision: 'test', importMaxBytes: 32 * 1024 * 1024 },
+    config: {
+      logLevel: log?.level ?? 'silent',
+      revision: 'test',
+      importMaxBytes: IMPORT_MAX_BYTES,
+      ...(corsOrigins === undefined ? {} : { corsOrigins }),
+    },
+    ...(log === undefined ? {} : { logStream: log.stream }),
     healthyData: client,
+    events: { ...events, changes, baseIri },
     ...(access === undefined
       ? {}
       : {
@@ -270,7 +330,7 @@ export async function operationsApp(
             authentication: access.authentication,
             authorization: access.authorization,
             grants: access.grants,
-            baseIri: BASE_IRI,
+            baseIri,
             session: {
               store: access.store,
               authentication: access.authentication,
@@ -289,6 +349,7 @@ export async function operationsApp(
               store: access.store,
               authentication: access.authentication,
               mailer: access.mailer,
+              ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
             },
             oidc: {
               client: access.oidc?.client,
@@ -303,7 +364,7 @@ export async function operationsApp(
                 access.oidc?.callbackLimit ?? STARTS_PER_CLIENT,
                 STARTS_WINDOW_SECONDS,
               ),
-              systemActor: SYSTEM_ACTOR,
+              systemActor: uriFormOf(systemActor(baseIri)),
               ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
             },
           },
@@ -311,41 +372,47 @@ export async function operationsApp(
     metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
     models: createModelImporter({
       store,
-      baseIri: BASE_IRI,
+      baseIri,
       newModelId: () => `created-${String(++created)}`,
+      maxUnpackedBytes: IMPORT_MAX_BYTES,
       ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
     }),
     catalog,
-    reader: createModelReader({ client, baseIri: BASE_IRI }),
+    reader: createModelReader({ client, baseIri }),
     editor: createModelEditor({
       client,
       store,
-      baseIri: BASE_IRI,
+      baseIri,
+      maxUnpackedBytes: IMPORT_MAX_BYTES,
+      ...(layoutLimits === undefined ? {} : { layoutLimits }),
       rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
-      viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
+      viewpoints:
+        viewpoints ?? (() => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id))),
+      changes: access?.changes ?? changes,
       ...(now === undefined ? {} : { now }),
       ...(access === undefined
         ? {}
-        : { relatedTripleIds: (modelIri: string) => access.grants.tripleIdsOfModel(modelIri) }),
+        : { relatedTripleIds: access.relatedTripleIds, whileDeleting: access.whileDeleting }),
     }),
     templates: createTemplateService({
       client,
       store,
       catalog,
-      baseIri: BASE_IRI,
+      baseIri,
       newTemplateId: () => `template-${String(++created)}`,
+      maxUnpackedBytes: IMPORT_MAX_BYTES,
+      changes: access?.changes ?? changes,
       ...(now === undefined ? {} : { now }),
       ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
       ...(access === undefined
         ? {}
-        : {
-            relatedTripleIds: (templateIri: string) => access.grants.tripleIdsOfModel(templateIri),
-          }),
+        : { relatedTripleIds: access.relatedTripleIds, whileDeleting: access.whileDeleting }),
     }),
   });
   return {
     app,
     healthyData,
+    changes,
     ...(access === undefined
       ? {}
       : {
@@ -362,13 +429,52 @@ export async function operationsApp(
   };
 }
 
-/** Sends one operation to the model, `m1` by default. */
-export function operate(
+/** A schema, and those inside it, with no property beyond the ones that it names. */
+function strictly(schema: unknown): unknown {
+  if (Array.isArray(schema)) {
+    return schema.map(strictly);
+  }
+  if (schema === null || typeof schema !== 'object') {
+    return schema;
+  }
+  const strict: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    strict[key] = strictly(value);
+  }
+  if (
+    strict.type === 'object' &&
+    strict.properties !== undefined &&
+    strict.additionalProperties === undefined
+  ) {
+    strict.additionalProperties = false;
+  }
+  return strict;
+}
+
+/**
+ * The result of an operation with no property beyond the contract's. The routes write it with
+ * JSON.stringify, past the schema's serializer, which used to leave out what the schema does not
+ * name (#76, #112): every answer of the tests is held to this.
+ */
+const exactResult = Compile(strictly(OperationResult) as typeof OperationResult);
+
+/** Expects a `200` answer of an operation to hold no property beyond the contract's. */
+export function expectExactResult(response: { readonly statusCode: number; json(): unknown }) {
+  if (response.statusCode === 200) {
+    const answer = response.json();
+    expect(exactResult.Check(answer), JSON.stringify([...exactResult.Errors(answer)][0])).toBe(
+      true,
+    );
+  }
+}
+
+/** Sends one operation to the model, `m1` by default, and holds its answer to the contract. */
+export async function operate(
   app: AppInstance,
   operation: Operation,
   options: { readonly dryRun?: boolean; readonly modelId?: string } = {},
 ) {
-  return app.inject({
+  const response = await app.inject({
     method: 'POST',
     url: `/api/models/${options.modelId ?? 'm1'}/operations`,
     payload: {
@@ -376,6 +482,8 @@ export function operate(
       ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }),
     },
   });
+  expectExactResult(response);
+  return response;
 }
 
 /** The read route that gives an object's details with its version. */

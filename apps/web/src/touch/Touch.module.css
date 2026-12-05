@@ -1,0 +1,1264 @@
+/* The touch shell (touch-shell-plan §2.2 and §2.11): one bar, the view on the rest of the screen,
+   targets of at least 44 pixels, clear of the device's safe areas. Compact below 600 pixels,
+   medium from 600, expanded from 1024: only the places of the sheet and the picker change. */
+
+.shell {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: var(--color-bg);
+  color: var(--color-text);
+  overflow: hidden;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: env(safe-area-inset-top) max(4px, env(safe-area-inset-right)) 0
+    max(4px, env(safe-area-inset-left));
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  flex: none;
+}
+
+.barTitle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.barHeading {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.barButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1.25rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.barButton:hover,
+.barButton[data-hovered] {
+  background: var(--color-hover);
+}
+
+.barTitleButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.barModel {
+  color: var(--color-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 40vw;
+}
+
+.barView {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A menu taller than the room on the screen scrolls within it (#204): React Aria gives the popover
+   the height that is left beside its trigger, inline, and the content scrolls within that height,
+   not the page. A scroll bar that takes room keeps a gutter of its own, so that the labels keep
+   their width. */
+.popover {
+  min-width: 200px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+}
+
+.menu {
+  padding: 4px;
+  outline: none;
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  outline: none;
+}
+
+.menuItem[data-focused],
+.menuItem[data-hovered] {
+  background: var(--color-selection);
+}
+
+.menuSeparator {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--color-border);
+}
+
+.menuItem[data-disabled] {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+/* The user's name over the account's entries in `⋯`. */
+.menuHeader {
+  padding: 6px 12px 2px;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* The point where a context menu was asked, which its popover is placed at. */
+.pointAnchor {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+/* On a phone, a menu is a sheet from the bottom edge, in reach of the thumb. */
+.overlay.sheetOverlay {
+  align-items: flex-end;
+}
+
+.menuSheet {
+  width: 100%;
+  max-height: 80dvh;
+  overflow: auto;
+  border-radius: 12px 12px 0 0;
+  background: var(--color-surface);
+  padding-bottom: env(safe-area-inset-bottom);
+  outline: none;
+}
+
+.menuSheetDialog {
+  outline: none;
+}
+
+.saving {
+  align-self: center;
+  padding: 0 4px;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+/* The message after an edit, with "Undo": low in the middle, above the details sheet's edge
+   and the action bar docked on a phone. */
+.undoOffer {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(128px + env(safe-area-inset-bottom));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 0 4px 0 16px;
+  border-radius: var(--radius);
+  background: var(--color-text);
+  color: var(--color-surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+}
+
+.undoOfferButton {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.actionBar {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+}
+
+/* On a phone: docked at the bottom, above the details sheet's edge, in reach of the thumb. */
+.actionBarDocked {
+  left: max(12px, env(safe-area-inset-left));
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  max-width: calc(100% - 80px);
+  overflow-x: auto;
+}
+
+/* On wider screens: below or above the selection, its middle at the selection's. */
+.actionBarFloating {
+  transform: translateX(-50%);
+}
+
+.action {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.action:hover {
+  background: var(--color-hover);
+}
+
+.action:disabled {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+/* The banner while selecting several, at the top of the view, with "Done": as wide as its text,
+   up to the view's width, so that it stays low on a phone. */
+.selecting {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--color-accent);
+  border-radius: 12px;
+  background: var(--color-surface);
+  font-size: 0.9rem;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+}
+
+/* The questions after `⊕`: a sheet from the bottom edge on a phone, a panel from 600 px. */
+.choiceSheet {
+  width: 100%;
+  max-height: 80dvh;
+  overflow: auto;
+  align-self: flex-end;
+  border-radius: 12px 12px 0 0;
+  background: var(--color-surface);
+  padding-bottom: env(safe-area-inset-bottom);
+  outline: none;
+}
+
+.choiceHeading {
+  padding: 12px 12px 4px;
+}
+
+/* The search's filters: groups that open in place, with options as rows of 44 pixels. */
+.filters {
+  max-height: 45dvh;
+  overflow: auto;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.groupRow {
+  font-weight: 600;
+}
+
+.groupBody {
+  padding-left: 12px;
+}
+
+.checkRow input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex: none;
+}
+
+/* The actions of an object that the search or Browse chose, under its name. */
+.objectActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.objectBody {
+  padding: 0 4px;
+}
+
+/* The search's two panes: Search and Browse, as a segmented control. */
+.segments {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.segment {
+  flex: 1;
+  min-height: 44px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.segment[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-selection);
+  font-weight: 600;
+}
+
+/* Browse: the path of folders above the rows. */
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0 8px;
+}
+
+.crumbItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.crumb {
+  min-height: 44px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.crumb[aria-current='page'] {
+  color: inherit;
+  font-weight: 600;
+}
+
+/* A concept that no view shows, in italics as in the classic shell's tree. */
+.unused .rowText {
+  font-style: italic;
+}
+
+/* A concept that the open view's viewpoint does not allow, grey as in the classic shell's tree. */
+.outside .rowText {
+  color: var(--color-ghost);
+}
+
+.page {
+  flex: 1;
+  overflow: auto;
+  padding: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
+    max(8px, env(safe-area-inset-left));
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 4px 12px;
+  border: none;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--color-hover);
+}
+
+.rowText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rowAside {
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
+
+/* A row of two lines, such as a user's address over the name, level, and state. */
+.rowStack {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rowSub {
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A deleted user, shown on request. */
+.gone .rowText {
+  color: var(--color-muted);
+  text-decoration: line-through;
+}
+
+/* The library's statuses above its list: creating, importing, and deleting, and their failures. */
+.libraryStatus:empty {
+  display: none;
+}
+
+.libraryStatus p {
+  margin: 4px 0 8px;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.emptyStage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.primary {
+  min-height: 44px;
+  padding: 0 20px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.canvasArea {
+  position: absolute;
+  inset: 0;
+}
+
+.canvas {
+  width: 100%;
+  height: 100%;
+  background: #ffffff;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+/* The view takes the keys; a ring shows it has them only after the keyboard moved there. */
+.canvas:focus {
+  outline: none;
+}
+
+.canvas:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.stageMessage {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+}
+
+/* Find/Replace and the managers over the sheets, whose overlay is at 10 (#176). */
+.topLayer {
+  position: relative;
+  z-index: 30;
+}
+
+/* A row that Show in Model marks in the folder view (#200). */
+.row.marked {
+  background: var(--color-selection);
+}
+
+/* The Validator's issues (#176): the issue, its object below it, and its explanation on request. */
+.issue {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.issue .row {
+  border-bottom: none;
+}
+
+.issueObject {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+.issueExplanation {
+  padding: 0 12px 8px;
+  white-space: normal;
+}
+
+/* "About this type" (#176), folded until it is asked for. */
+.aboutToggle {
+  font-weight: 600;
+}
+
+.aboutTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The model's default colours (#176): a group opens its items. */
+.colourGroup {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.defaultColour {
+  margin: 4px 0;
+}
+
+/* `Open Specializations Manager...` under the specialization (#176). */
+.manage {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+/* The Validator's count beside `⤢` (#176), which it follows to its places. */
+.validatorCount {
+  position: absolute;
+  right: calc(56px + max(12px, env(safe-area-inset-right)));
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 22px;
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+  cursor: pointer;
+}
+
+.fit {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: inherit;
+  font-size: 1.2rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+  cursor: pointer;
+}
+
+.sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 56px;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--color-border);
+  border-radius: 12px 12px 0 0;
+  background: var(--color-surface);
+  box-shadow: 0 -2px 12px rgb(0 0 0 / 15%);
+}
+
+.sheetOpen {
+  max-height: min(60%, 520px);
+}
+
+/* The full sheet, the screen under the bar, which a swipe up from expanded reaches (#229): all of
+   it, also with a short body, as a phone's bottom sheets take the screen, and over the view's own
+   banners, such as that of selecting several, as a swiping sheet is. */
+.sheetFull {
+  z-index: 7;
+  height: 100%;
+  max-height: 100%;
+}
+
+.sheetHead {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 max(4px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+  flex: none;
+  /* A finger's vertical move on the head swipes the sheet (#226), not the page, nor selects. */
+  touch-action: none;
+  user-select: none;
+}
+
+/* While a swipe drags it, the sheet lies over the view's controls, which give way to it once it
+   expanded: the action bar (4) and the message after an edit (6), under the overlays (10). */
+.sheetSwiping {
+  z-index: 7;
+}
+
+/* The sign that the head swipes the sheet: a short bar at its top. */
+.sheetGrip {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--color-border);
+}
+
+.sheetIcon {
+  flex: none;
+}
+
+.sheetTitle {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetBody {
+  overflow: auto;
+  padding: 0 max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
+}
+
+.section {
+  margin-top: 12px;
+}
+
+.sectionHeading {
+  margin: 0 0 4px;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.prose {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.listItem,
+.listButton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.listButton {
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.listIcon {
+  flex: none;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  background: rgb(0 0 0 / 30%);
+}
+
+.picker {
+  display: flex;
+  width: 100%;
+  height: 100dvh;
+  background: var(--color-surface);
+  outline: none;
+}
+
+.pickerDialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom)
+    max(8px, env(safe-area-inset-left));
+  outline: none;
+}
+
+.pickerHead {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+}
+
+.pickerTitle {
+  flex: 1;
+  margin: 0 0 0 4px;
+  font-size: 1.1rem;
+}
+
+.searchField {
+  display: flex;
+  margin-bottom: 8px;
+}
+
+.searchInput {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: inherit;
+  font: inherit;
+  /* At least 16 pixels, so that a phone does not zoom the page into the field. */
+  font-size: max(1rem, 16px);
+}
+
+.pickerBody {
+  flex: 1;
+  overflow: auto;
+}
+
+.notice,
+.muted {
+  color: var(--color-muted);
+}
+
+.error {
+  color: var(--color-error);
+}
+
+.pickerNote {
+  margin: 0;
+  padding: 12px;
+}
+
+.virtualRows {
+  position: relative;
+  width: 100%;
+}
+
+.virtualRow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+
+.virtualRow .sectionHeading {
+  padding: 12px 12px 4px;
+}
+
+.pickRow {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.pickRow .row {
+  border-bottom: none;
+}
+
+.moreRow {
+  color: var(--color-accent);
+}
+
+.plus {
+  flex: none;
+  width: 16px;
+  color: var(--color-accent);
+  font-weight: 700;
+  text-align: center;
+}
+
+.inView {
+  flex: none;
+  color: var(--color-ok);
+  font-weight: 700;
+}
+
+/* The search field, and the choice of layer beside it (#227). */
+.searchRow {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.searchRow > .searchField {
+  flex: 1;
+  min-width: 120px;
+  margin-bottom: 0;
+}
+
+/* The choice of layer beside the search field (#227): the layer chosen, with its colour. */
+.layerChoice {
+  flex: none;
+  max-width: 60%;
+}
+
+.layerButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.layerValue {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The layer chosen, in the open list. */
+.menuItem[data-selected] {
+  background: var(--color-selection);
+  font-weight: 600;
+}
+
+/* A layer's colour, as Archi's default fill of its elements, beside its name. */
+.layerMark {
+  flex: none;
+  width: 0;
+  height: 1.1em;
+  margin-right: 8px;
+  border-left: 6px solid var(--color-border);
+  border-radius: 3px;
+}
+
+/* Archi's default colours of the layers. */
+.layer-strategy {
+  border-left-color: #f5deaa;
+}
+
+.layer-business {
+  border-left-color: var(--layer-business);
+}
+
+.layer-application {
+  border-left-color: var(--layer-application);
+}
+
+.layer-technologyPhysical {
+  border-left-color: var(--layer-technology);
+}
+
+.layer-motivation {
+  border-left-color: #ccccff;
+}
+
+.layer-implementationMigration {
+  border-left-color: #ffe0e0;
+}
+
+.layer-other {
+  border-left-color: #fbb875;
+}
+
+/* Medium and expanded: the picker is a panel in the middle, not the whole screen. */
+@media (min-width: 600px) {
+  .overlay {
+    align-items: flex-start;
+    padding-top: 8vh;
+  }
+
+  .choiceSheet {
+    align-self: flex-start;
+    width: min(480px, 92vw);
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgb(0 0 0 / 30%);
+  }
+
+  .picker {
+    width: min(560px, 92vw);
+    height: auto;
+    max-height: 80vh;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgb(0 0 0 / 30%);
+  }
+}
+
+/* Expanded: the sheet is a panel at the right, under the bar. The breakpoint is `useExpanded`'s of
+   `compact.ts` too, by which the action bar, `⤢`, and the message after an edit give way to the
+   sheet below it and keep beside the panel from it (#186); a change goes into both. */
+@media (min-width: 1024px) {
+  /* The add picker is a panel at the point where it was opened. */
+  .pickerAt {
+    position: fixed;
+    left: var(--picker-x);
+    top: var(--picker-y);
+    width: 400px;
+    max-height: min(560px, 90vh);
+  }
+
+  .sheet {
+    left: auto;
+    top: 0;
+    width: 360px;
+    max-height: 52px;
+    border-top: none;
+    border-left: 1px solid var(--color-border);
+    border-radius: 0 0 0 12px;
+  }
+
+  .sheetOpen {
+    max-height: none;
+    bottom: 0;
+  }
+
+  /* Beside the view the panel does not swipe: its head leaves the browser its gestures. */
+  .sheetGrip {
+    display: none;
+  }
+
+  .sheetHead {
+    touch-action: auto;
+    user-select: auto;
+  }
+
+  .fit,
+  .validatorCount {
+    bottom: max(16px, env(safe-area-inset-bottom));
+  }
+
+  /* Beside the open panel: its width, 360 px, as `DETAILS_PANEL_WIDTH` of `TouchView.tsx`. */
+  .fitBeside {
+    right: calc(360px + max(12px, env(safe-area-inset-right)));
+  }
+
+  .validatorBeside {
+    right: calc(360px + 56px + max(12px, env(safe-area-inset-right)));
+  }
+
+  .undoOfferBeside {
+    right: calc(360px + 16px);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .canvas {
+    background: #ffffff;
+  }
+}
+
+/* The fields of the details (#173): a label above each, and text of at least 16 pixels, so that a
+   phone does not zoom the page into the field. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.fieldHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fieldLabel {
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* Style (#175): a colour's swatch with its value and "Default", the figures, and an image. */
+.colourRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.swatch {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  cursor: pointer;
+}
+
+.swatch[data-blank='true'] {
+  opacity: 0.4;
+}
+
+.figureChoice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+}
+
+.figureChoice img {
+  max-width: 100%;
+  max-height: 72px;
+}
+
+.imagePreview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 72px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.imagePreview img {
+  max-width: 100%;
+  max-height: 120px;
+}
+
+.sheetTabs {
+  margin-top: 4px;
+}
+
+.fieldSwitch {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.fieldSwitch[aria-pressed='true'] {
+  background: var(--color-selection);
+}
+
+.input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: inherit;
+  font: inherit;
+  font-size: max(1rem, 16px);
+}
+
+/* A reader's field, and a name that a top-level folder keeps. */
+.input[readonly],
+.input:disabled {
+  background: transparent;
+}
+
+.textArea {
+  min-height: 96px;
+  padding: 8px 12px;
+  resize: vertical;
+}
+
+.markdown {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+.labelPreview {
+  display: block;
+  min-height: 1.5em;
+}
+
+/* The user properties: a row of a name and a value, with its link and its actions. */
+.propertyRows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.propertyRow {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.propertyTools {
+  display: flex;
+}
+
+.dialogActions {
+  justify-content: flex-end;
+  margin: 8px 0 0;
+}
+
+/* Browse: the path of folders, and New for the folder shown. */
+.browseHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.segmentAside {
+  border: 1px solid var(--color-border);
+}
+
+/* The folder view (#191): a row's handle to drag it onto a folder, the label that follows the
+   finger, and a folder under it that takes it or not. */
+.dragHandle {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--color-muted);
+  font: inherit;
+  cursor: grab;
+  touch-action: none;
+}
+
+.dragGhost {
+  position: fixed;
+  z-index: 30;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+  pointer-events: none;
+}
+
+/* Beside the folder view, the label says what a release does there (#194). */
+.dragGhost[data-over='true'] {
+  border-color: var(--color-accent);
+}
+
+.dragAction {
+  display: block;
+  color: var(--color-accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.row[data-over='true'],
+.crumb[data-over='true'] {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.row[data-over='false'],
+.crumb[data-over='false'] {
+  cursor: not-allowed;
+}

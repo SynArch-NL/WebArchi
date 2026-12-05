@@ -8,6 +8,7 @@ import { loadArchimateFile } from '@webarchi/archimate-io';
 import { buildLargeModel } from '@webarchi/core/testing';
 import {
   ACCESS_TYPES,
+  RDF_FEATURES,
   RDF_TERMS,
   createModel,
   createObject,
@@ -47,7 +48,7 @@ import {
   type ModelReader,
 } from '../src/models/reader.ts';
 import { objectVersion } from '../src/models/versions.ts';
-import { memoryHealthyData } from './memory-healthydata.ts';
+import { memoryHealthyData } from '@webarchi/healthydata-client/testing';
 
 const BASE_IRI = 'https://synarch.nl/id/';
 const KITCHEN_SINK = new URL(
@@ -475,6 +476,53 @@ describe('the read models over Archisurance', () => {
     }
   }
 
+  /**
+   * The searches of what a view refers to (performance plan F5, #248): one beside the search of
+   * each level after a level that refers to a concept or view not met above it.
+   */
+  function referenceSearches(model: string, viewId: string): number {
+    const contents = new Map<string, string[]>();
+    const refers = new Map<string, string[]>();
+    const predicates = new Set(
+      [
+        'DiagramModelArchimateObject.archimateElement',
+        'DiagramModelArchimateConnection.archimateRelationship',
+        'DiagramModelReference.referencedModel',
+      ].map((feature) => {
+        const mapping = RDF_FEATURES[feature];
+        return mapping !== undefined && 'predicate' in mapping ? mapping.predicate : feature;
+      }),
+    );
+    for (const triple of triples) {
+      if (triple.object.termType !== 'iri') {
+        continue;
+      }
+      if (triple.predicate === RDF_TERMS.container) {
+        contents.set(triple.object.value, [
+          ...(contents.get(triple.object.value) ?? []),
+          triple.subject,
+        ]);
+      } else if (predicates.has(triple.predicate)) {
+        refers.set(triple.subject, [...(refers.get(triple.subject) ?? []), triple.object.value]);
+      }
+    }
+    const met = new Set<string>();
+    let level = contents.get(resourceIri(model, 'view', viewId)) ?? [];
+    let searches = 0;
+    while (level.length > 0) {
+      const found = level
+        .flatMap((subject) => refers.get(subject) ?? [])
+        .map((target) => archiIdOf(model, target))
+        .filter((id): id is string => id !== undefined && !met.has(id));
+      found.forEach((id) => met.add(id));
+      searches += found.length > 0 ? 1 : 0;
+      level = level
+        .filter((subject) => archiIdOf(model, subject) !== undefined)
+        .flatMap((container) => contents.get(container) ?? []);
+    }
+    return searches;
+  }
+
   it('reads every view whole, with the concepts and views it refers to', async () => {
     for (const view of views) {
       const id = str(view, 'id');
@@ -496,11 +544,11 @@ describe('the read models over Archisurance', () => {
         id,
       ).toEqual([...referenced].sort());
       // The view, its first level, and the profiles; one search per further level that holds
-      // resources with an Archi ID; and one for what it refers to.
+      // resources with an Archi ID; and one beside it for what each level newly refers to.
       expect(calls, id).toBe(
         3 +
           furtherLevels(modelIri(BASE_IRI, 'm1'), id) +
-          (referenced.size > 0 ? 1 : 0) +
+          referenceSearches(modelIri(BASE_IRI, 'm1'), id) +
           READ_CHECK_CALLS,
       );
     }
@@ -611,6 +659,34 @@ describe('the read models over Archisurance', () => {
     expect(limited.folders.map((folder) => folder.id).sort()).toEqual([...shown].sort());
   });
 
+  it('answers the matches after an offset, page by page, each with the folders above them', async () => {
+    const all = await reader.search('m1', { text: 'a' });
+    expect(all.total).toBeGreaterThan(5);
+    const pages = [];
+    for (let offset = 0; offset < all.total; offset += 3) {
+      pages.push(await reader.search('m1', { text: 'a', limit: 3, offset }));
+    }
+    expect(pages.flatMap((page) => page.matches)).toEqual(all.matches);
+    for (const page of pages) {
+      expect(page.total).toBe(all.total);
+      const shown = new Set([
+        ...page.matches.filter((match) => match.kind === 'folder').map((match) => match.id),
+        ...page.matches.flatMap((match) => match.path),
+      ]);
+      // In the order of the tree, as the folders of the whole answer have them.
+      expect(page.folders.map((folder) => folder.id)).toEqual(
+        all.folders.map((folder) => folder.id).filter((id) => shown.has(id)),
+      );
+    }
+    // Past the last match, none, with the count of all of them.
+    const past = await reader.search('m1', { text: 'a', offset: all.total });
+    expect(past).toEqual({ matches: [], total: all.total, folders: [] });
+    // Every folder is answered with allFolders, whatever the page.
+    const every = await reader.search('m1', { text: 'a', allFolders: true });
+    const page = await reader.search('m1', { text: 'a', allFolders: true, limit: 2, offset: 2 });
+    expect(page.folders).toEqual(every.folders);
+  });
+
   it('gives a relationship in the tree the classes of its ends', async () => {
     const { matches } = await reader.search('m1', { types: ['AssignmentRelationship'] });
     expect(matches.length).toBeGreaterThan(0);
@@ -701,6 +777,17 @@ describe('the search criteria of Archi', () => {
     await expect(reader.search('s1', { text: '(?=a)', regex: true })).rejects.toMatchObject({
       code: 'InvalidSearch',
     });
+  });
+
+  it('refuses lookbehind, which re2js matched in quadratic time before 2.8.7', async () => {
+    // GHSA-gg6h-894w-4m9c: with re2js's opt-in flag LOOKBEHINDS, a find over alternating text
+    // restarted at the start of the value. The search never sets that flag and finds once per
+    // value; the refusal of lookbehind is what keeps it out of the advisory's reach.
+    for (const text of ['(?<=a)b', '(?<!a)b']) {
+      await expect(reader.search('s1', { text, regex: true })).rejects.toMatchObject({
+        code: 'InvalidSearch',
+      });
+    }
   });
 
   it('answers every folder when asked, also those without matches', async () => {

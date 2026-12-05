@@ -37,13 +37,14 @@ import {
 
 import {
   ExchangeImportError,
-  TemplateReadError,
   isExchangeXml,
   isTemplateFile,
   modelFromTemplate,
   parseExchangeXml,
   readTemplate,
+  TemplateReadError,
   validateExchangeXml,
+  XmlReadError,
 } from '@webarchi/exchange';
 import type { HealthyDataViolation } from '../healthydata/client.ts';
 import { requestActor } from './actor.ts';
@@ -85,9 +86,11 @@ export class ModelImportError extends Error {
       readonly issues?: readonly ImportIssue[];
       readonly violations?: readonly HealthyDataViolation[];
       readonly model?: string;
+      /** The error behind this one, for the log (#308). */
+      readonly cause?: unknown;
     } = {},
   ) {
-    super(message);
+    super(message, details.cause === undefined ? undefined : { cause: details.cause });
     this.code = code;
     this.issues = details.issues ?? [];
     this.violations = details.violations ?? [];
@@ -182,6 +185,14 @@ export interface ModelImporterOptions {
   readonly baseIri: string;
   /** A new model ID for every import. */
   readonly newModelId: () => string;
+  /**
+   * The most bytes that an uploaded archive may unpack to: its model and its images, or the
+   * entries of a template and then the model file inside it, each archive on its own. The server
+   * passes its limit on the file itself (`WEBARCHI_IMPORT_MAX_BYTES`), so that no more bytes of
+   * an archive are kept than the largest plain file has. The limit is on those bytes, not on the
+   * time of the unpacking (ADR-0010, issue #294).
+   */
+  readonly maxUnpackedBytes: number;
   readonly now?: () => Date;
   /**
    * Triples that join the batch of a new model (ADR-0016: the creator's owner grant), given the
@@ -259,6 +270,20 @@ function readExchangeFile(bytes: Uint8Array): ArchimateModel {
         ],
       });
     }
+    // What the reader itself refuses and the validation let through, such as a DOCTYPE, which
+    // the XSDs do not see: a refusal of the file, never a failure of the app-api. (A file that
+    // nests too deep does not get here: libxml2 refuses the same depth in the validation.)
+    if (error instanceof XmlReadError) {
+      throw new ModelImportError('InvalidFile', 'The file is no Open Exchange file', {
+        issues: [
+          {
+            code: 'XmlError',
+            message: error.message,
+            ...(error.line === undefined ? {} : { line: error.line }),
+          },
+        ],
+      });
+    }
     throw error;
   }
 }
@@ -319,7 +344,10 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
       await options.store.write([...triples, ...extra]);
     } catch (error: unknown) {
       if (error instanceof ModelStoreError) {
-        throw new ModelImportError(error.code, error.message, { violations: error.violations });
+        throw new ModelImportError(error.code, error.message, {
+          violations: error.violations,
+          cause: error.cause,
+        });
       }
       throw error;
     }
@@ -416,7 +444,9 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
         // Archi's Open... of New Model From Template: the template's model with new IDs and the
         // name "(new) <name>", without keeping the template.
         try {
-          modelBytes = readTemplate(bytes).modelFile;
+          modelBytes = readTemplate(bytes, {
+            maxUnpackedBytes: options.maxUnpackedBytes,
+          }).modelFile;
         } catch (error: unknown) {
           if (error instanceof TemplateReadError) {
             throw new ModelImportError('InvalidFile', error.message, {
@@ -428,12 +458,14 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
       }
       let file;
       try {
-        file = loadArchimateFile(modelBytes);
+        file = loadArchimateFile(modelBytes, { maxUnpackedBytes: options.maxUnpackedBytes });
       } catch (error: unknown) {
         if (error instanceof ArchimateParseError) {
-          throw new ModelImportError('InvalidFile', 'The file is no model that Archi opens', {
-            issues: error.issues.map(toIssue),
-          });
+          throw new ModelImportError(
+            'InvalidFile',
+            error.ownLimitMessage ?? 'The file is no model that Archi opens',
+            { issues: error.issues.map(toIssue) },
+          );
         }
         throw error;
       }

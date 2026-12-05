@@ -52,6 +52,7 @@ import {
   literal,
   modelIdOf,
   modelIri,
+  modelOfImage,
   templateMarkOf,
   templateToTriples,
   triplesToModel,
@@ -68,6 +69,7 @@ import {
 } from '../healthydata/client.ts';
 import { ModelCatalogError, storedExtra, type ModelCatalog } from './catalog.ts';
 import { requestActor } from './actor.ts';
+import type { ModelChanges } from './changes.ts';
 import {
   ModelStoreError,
   toTripleInput,
@@ -117,9 +119,11 @@ export class TemplateError extends Error {
     details: {
       readonly issues?: readonly { readonly code: string; readonly message: string }[];
       readonly violations?: readonly HealthyDataViolation[];
+      /** The error behind this one, for the log (#308). */
+      readonly cause?: unknown;
     } = {},
   ) {
-    super(message);
+    super(message, details.cause === undefined ? undefined : { cause: details.cause });
     this.code = code;
     this.issues = details.issues ?? [];
     this.violations = details.violations ?? [];
@@ -193,6 +197,14 @@ export interface TemplateServiceOptions {
   readonly baseIri: string;
   /** A new ID for every template stored. */
   readonly newTemplateId: () => string;
+  /**
+   * The most bytes that an uploaded archive may unpack to: its model and its images, or the
+   * entries of a template and then the model file inside it, each archive on its own. The server
+   * passes its limit on the file itself (`WEBARCHI_IMPORT_MAX_BYTES`), so that no more bytes of
+   * an archive are kept than the largest plain file has. The limit is on those bytes, not on the
+   * time of the unpacking (ADR-0010, issue #294).
+   */
+  readonly maxUnpackedBytes: number;
   /** New Archi IDs for the copy of a model. */
   readonly newArchiId?: () => string;
   readonly now?: () => Date;
@@ -203,11 +215,21 @@ export interface TemplateServiceOptions {
   readonly extraTriples?: (templateIri: string, at: string) => readonly RdfTriple[];
   /** The IDs of the triples outside the template's scope that go with it when it is deleted (its grants). */
   readonly relatedTripleIds?: (templateIri: string) => Promise<readonly string[]>;
+  /**
+   * Runs the template's deletion, which takes those triples along (#245: the kept roles hold while
+   * it runs, and after it fails).
+   */
+  readonly whileDeleting?: <T>(work: () => Promise<T>) => Promise<T>;
+  /** Hears the deletion of a template's model (ADR-0019), for its open streams. */
+  readonly changes?: Pick<ModelChanges, 'publish'>;
 }
 
 function storageFailure(error: unknown): unknown {
   if (error instanceof ModelStoreError) {
-    return new TemplateError(error.code, error.message, { violations: error.violations });
+    return new TemplateError(error.code, error.message, {
+      violations: error.violations,
+      cause: error.cause,
+    });
   }
   if (error instanceof HealthyDataError) {
     return new TemplateError('StorageUnavailable', error.message);
@@ -252,7 +274,8 @@ function catalogFailure(error: unknown): unknown {
         return new TemplateError('ModelNotFound', error.message);
       case 'StorageUnavailable':
       case 'MetamodelUnavailable':
-        return new TemplateError('StorageUnavailable', error.message);
+        // The catalog's error is the cause: the failed load behind it is for the log (#308).
+        return new TemplateError('StorageUnavailable', error.message, { cause: error });
       default:
         return new TemplateError('StoredModelInvalid', error.message);
     }
@@ -261,18 +284,21 @@ function catalogFailure(error: unknown): unknown {
 }
 
 /** The model of a template file, opened as Archi opens a `.archimate` file and checked. */
-function loadTemplateModel(bytes: Uint8Array): {
+function loadTemplateModel(
+  bytes: Uint8Array,
+  maxUnpackedBytes: number,
+): {
   model: ArchimateModel;
   images: ReadonlyMap<string, Uint8Array>;
 } {
   let file;
   try {
-    file = loadArchimateFile(bytes);
+    file = loadArchimateFile(bytes, { maxUnpackedBytes });
   } catch (error: unknown) {
     if (error instanceof ArchimateParseError) {
       throw new TemplateError(
         'InvalidFile',
-        'The model of the template is no model that Archi opens',
+        error.ownLimitMessage ?? 'The model of the template is no model that Archi opens',
         {
           issues: error.issues.map((issue) => ({ code: issue.code, message: issue.message })),
         },
@@ -312,11 +338,10 @@ export function createTemplateService(options: TemplateServiceOptions): Template
     const found = new Map<string, number[]>();
     for (const triple of paths) {
       const number = thumbnailNumberOf(triple.object);
-      const at = triple.subject.lastIndexOf('/image/');
-      if (number === undefined || at < 0) {
+      const owner = modelOfImage(triple.subject);
+      if (number === undefined || owner === undefined) {
         continue;
       }
-      const owner = triple.subject.slice(0, at);
       found.set(owner, [...(found.get(owner) ?? []), number]);
     }
     for (const numbers of found.values()) {
@@ -544,7 +569,7 @@ export function createTemplateService(options: TemplateServiceOptions): Template
     async importFile(bytes, importOptions = {}) {
       let template;
       try {
-        template = readTemplate(bytes);
+        template = readTemplate(bytes, { maxUnpackedBytes: options.maxUnpackedBytes });
       } catch (error: unknown) {
         if (error instanceof TemplateReadError) {
           throw new TemplateError('InvalidFile', error.message, {
@@ -553,7 +578,7 @@ export function createTemplateService(options: TemplateServiceOptions): Template
         }
         throw error;
       }
-      const file = loadTemplateModel(template.modelFile);
+      const file = loadTemplateModel(template.modelFile, options.maxUnpackedBytes);
       checkText('InvalidName', 'name', template.manifest.name);
       checkText('InvalidName', 'description', template.manifest.description);
       const images = usedImages(file.model, file.images);
@@ -643,25 +668,29 @@ export function createTemplateService(options: TemplateServiceOptions): Template
 
     async delete(id) {
       const subject = templateIri(id);
+      const deleting = options.whileDeleting ?? ((work) => work());
       await guarded(() =>
-        options.store.change(async () => {
-          const [own, graphs, related] = await Promise.all([
-            options.client.triplesOfSubject(subject),
-            options.client.subjectGraphsWith(RDF_TERMS.model, subject),
-            options.relatedTripleIds?.(subject) ?? Promise.resolve([]),
-          ]);
-          if (templateMarkOf(own) === undefined) {
-            throw new TemplateError('TemplateNotFound', `No template ${id} is stored`);
-          }
-          return {
-            deleteTripleIds: [
-              ...[...own, ...graphs.flatMap((graph) => graph.triples)].map((triple) => triple.id),
-              ...related,
-            ],
-            insert: [],
-          };
-        }),
+        deleting(() =>
+          options.store.change(async () => {
+            const [own, graphs, related] = await Promise.all([
+              options.client.triplesOfSubject(subject),
+              options.client.subjectGraphsWith(RDF_TERMS.model, subject),
+              options.relatedTripleIds?.(subject) ?? Promise.resolve([]),
+            ]);
+            if (templateMarkOf(own) === undefined) {
+              throw new TemplateError('TemplateNotFound', `No template ${id} is stored`);
+            }
+            return {
+              deleteTripleIds: [
+                ...[...own, ...graphs.flatMap((graph) => graph.triples)].map((triple) => triple.id),
+                ...related,
+              ],
+              insert: [],
+            };
+          }),
+        ),
       );
+      options.changes?.publish({ kind: 'deleted', model: subject });
     },
 
     async newModel(id) {

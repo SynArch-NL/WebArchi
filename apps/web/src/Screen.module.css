@@ -1,0 +1,167 @@
+/* What the full-page screens of both shells share: the brand of the sign-in and the library, and the
+   panels, tables, links, and states of the library and of the administration of users. A shell's
+   own screens keep their own layout (library/ModelLibrary.module.css); the shared folders import
+   none of it (dependency-cruiser, `shared-web-not-to-shells`). */
+
+.tagline {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.layers {
+  display: flex;
+  width: 96px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.layers span {
+  flex: 1;
+}
+
+.business {
+  background: var(--layer-business);
+}
+
+.application {
+  background: var(--layer-application);
+}
+
+.technology {
+  background: var(--layer-technology);
+}
+
+.panel {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 20px 24px;
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.titleRow h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.intro,
+.state {
+  color: var(--color-muted);
+}
+
+/* A button that reads as the links beside it, such as Delete. */
+.link {
+  border: none;
+  padding: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link:disabled {
+  color: var(--color-muted);
+  cursor: progress;
+}
+
+.error {
+  color: var(--color-error);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  padding: 8px 12px 8px 0;
+  border-top: 1px solid var(--color-border);
+  text-align: left;
+  font-weight: normal;
+}
+
+.table thead th {
+  border-top: none;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.table tbody th {
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  gap: 16px;
+  justify-content: flex-end;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* On a narrow screen every row of a table becomes a block: its name, the cells, and the actions
+   below each other, so that nothing scrolls sideways. */
+@media (max-width: 640px) {
+  .panel {
+    padding: 16px;
+  }
+
+  .titleRow {
+    flex-wrap: wrap;
+  }
+
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table,
+  .table tbody,
+  .table tr,
+  .table th,
+  .table td {
+    display: block;
+  }
+
+  .table tbody tr {
+    padding: 10px 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .table th,
+  .table td {
+    padding: 2px 0;
+    border-top: none;
+    overflow-wrap: anywhere;
+  }
+
+  .table td {
+    color: var(--color-muted);
+    font-size: 0.875rem;
+  }
+
+  .table td.actions {
+    display: flex;
+    justify-content: flex-start;
+    padding-top: 6px;
+    font-size: 1rem;
+  }
+}

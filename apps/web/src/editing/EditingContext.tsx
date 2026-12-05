@@ -9,6 +9,10 @@
 // a view holds the reads (`hold`), and, for a read that only confirms what a gesture put on the
 // screen, a quiet moment has passed (performance plan, phase C, decision 2). A refusal that asks
 // for a re-read, and an edit whose outcome is not known, read everything at once, as before.
+//
+// Another tab's change comes through the model's event stream (ADR-0019) and is read the same way:
+// what its operations can have changed is marked stale and read once the user's own edits and
+// gestures leave the reads free, so that an edit under way keeps its place on the screen.
 
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
@@ -27,6 +31,7 @@ import {
   outcomeOf,
   READ_KINDS,
   readsChangedBy,
+  readsChangedByTypes,
   type CommandHooks,
   type ReadKind,
   type ReadsChanged,
@@ -47,7 +52,18 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { nextEventSequence, queryKeys, readAgain, readKindOf, viewOfKey } from '../api/queries.ts';
+import { followModel, sameChange } from '../api/modelEvents.ts';
+import {
+  modelQuery,
+  newImageVersion,
+  nextEventSequence,
+  queryKeys,
+  readAgain,
+  readKindOf,
+  uncancelled,
+  viewOfKey,
+} from '../api/queries.ts';
+import { markDeleted } from '../model/lostAccess.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 
 /** A message about an edit that was not made. */
@@ -56,8 +72,35 @@ export interface Notice {
   readonly text: string;
 }
 
-export interface Editing {
+// The editing of a model is split by how often its parts change (performance plan D3, #212), so
+// that what uses a part renders only when that part changes:
+// - the functions (`EditingActions`, `useEditingActions`) never change while the model is open;
+// - the labels of Undo and Redo (`HistoryLabels`, `useHistoryLabels`) change with the history;
+// - the revision and the stale reads (`EditingRevision`, `useEditingRevision`) change with the
+//   reads after the edits;
+// - the stack's state, with its busy flag, and the notices (`EditingStatus`, `useEditingStatus`)
+//   change with every step of every edit.
+// A component takes the parts it shows, so that the busy flag renders only what shows it.
+
+/** The stack's state, with its busy flag, and the notices: they change with every step of an edit. */
+export interface EditingStatus {
   readonly state: StackState;
+  readonly notices: readonly Notice[];
+}
+
+/** The labels of Undo and Redo, which change with the history and not with the busy flag. */
+export interface HistoryLabels {
+  readonly undo: string | undefined;
+  readonly redo: string | undefined;
+}
+
+/** The functions of the editing, which stay the same while the model is open. */
+export interface EditingActions {
+  /**
+   * The stack's state now, for what reads it when it is used rather than when it renders, such as a
+   * menu as it opens.
+   */
+  readonly current: () => StackState;
   /**
    * Applies an edit under its label (Archi's command label) and keeps it for Undo. A refused edit
    * shows its reason as a notice and resolves to nothing.
@@ -92,6 +135,21 @@ export interface Editing {
    */
   readonly settled: () => Promise<void>;
   /**
+   * Keeps the reads after the edits waiting while a gesture or the preparation of an edit is
+   * under way in a view, so that they start when the user's hand is still (performance plan,
+   * phase C); the answer releases the hold, once.
+   */
+  readonly hold: () => () => void;
+  /** Shows a message, as a refused edit shows its reason. */
+  readonly notice: (text: string) => void;
+  readonly dismiss: (id: number) => void;
+  /** Shows why an edit under its label could not start, as a refused edit shows it. */
+  readonly report: (label: string, error: unknown) => void;
+}
+
+/** What changes with the reads after the edits. */
+export interface EditingRevision {
+  /**
    * Grows each time the reads after the edits are marked stale, also after a refused edit that
    * found the model changed: what resets on an edit, such as a text field, follows it.
    */
@@ -102,18 +160,6 @@ export interface Editing {
    * since it looked, whatever the renders in between.
    */
   readonly stale: Readonly<Record<ReadKind, number>>;
-  /**
-   * Keeps the reads after the edits waiting while a gesture or the preparation of an edit is
-   * under way in a view, so that they start when the user's hand is still (performance plan,
-   * phase C); the answer releases the hold, once.
-   */
-  readonly hold: () => () => void;
-  /** Shows a message, as a refused edit shows its reason. */
-  readonly notice: (text: string) => void;
-  readonly notices: readonly Notice[];
-  readonly dismiss: (id: number) => void;
-  /** Shows why an edit under its label could not start, as a refused edit shows it. */
-  readonly report: (label: string, error: unknown) => void;
 }
 
 /** At most this many notices show at once; the oldest goes first. */
@@ -128,6 +174,17 @@ const MAX_NOTICES = 3;
  * the budget of the development agreements §9.
  */
 export const CONFIRMING_READ_QUIET_MS = 200;
+
+/**
+ * The reads of the user's standing on the model (ADR-0016): the model's details with its `access`,
+ * the grants, and the list of models; read again when the event stream says the grant changed, and
+ * when it was refused or connected again, so that a session or a grant that ended shows.
+ */
+const ACCESS_READ: ReadsChanged = {
+  kinds: new Set<ReadKind>(['model', 'access', 'models']),
+  ownViewOnly: false,
+  confirmsGesture: false,
+};
 
 /** The reads marked stale by the edits since the last flush, and what scopes them. */
 interface Stale {
@@ -153,6 +210,9 @@ const viewOfGroup = (group: string | undefined): string | undefined =>
  * made in when every edit says so.
  */
 export function invalidateReads(client: QueryClient, modelId: string, stale: Stale): void {
+  if (stale.kinds.has('images')) {
+    newImageVersion(modelId);
+  }
   void readAgain(client, {
     predicate: ({ queryKey }) => {
       const kind = readKindOf(queryKey);
@@ -233,16 +293,21 @@ export function failureText(label: string, error: unknown, t: TFunction): string
   });
 }
 
-const EditingContext = createContext<Editing | undefined>(undefined);
+const ActionsContext = createContext<EditingActions | undefined>(undefined);
+const StatusContext = createContext<EditingStatus | undefined>(undefined);
+const HistoryContext = createContext<HistoryLabels | undefined>(undefined);
+const RevisionContext = createContext<EditingRevision | undefined>(undefined);
+/** The model whose editing the nearest provider holds. */
+const EditingModelContext = createContext<string | undefined>(undefined);
 
 export function EditingProvider({
   modelId,
-  canEdit = true,
+  canEdit,
   children,
 }: {
   modelId: string;
-  /** Whether the user may change the model (ADR-0016); without it, no edit is sent. */
-  canEdit?: boolean;
+  /** Whether the user may change the model (ADR-0016); when not, no edit is sent. */
+  canEdit: boolean;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -258,7 +323,7 @@ export function EditingProvider({
   const dropped = useRef(new Map<string, number>());
   /** When the last edit of each group was answered, in the order of events, before the reads that followed began. */
   const answered = useRef(new Map<string, number>());
-  const [{ stack, hold, tryFlush }] = useState(() => {
+  const [{ stack, hold, tryFlush, remote, reread, takeLastChange }] = useState(() => {
     /** The reads marked stale by the edits since the last flush. */
     let stale: Stale | undefined;
     /** The gestures and preparations of the views that hold the reads. */
@@ -364,6 +429,28 @@ export function EditingProvider({
       stale = current;
       lastEventAt = Date.now();
     };
+    /**
+     * Another tab's change (ADR-0019): its reads are marked stale as an edit's, for every view, and
+     * read once the user's own edits and gestures leave the reads free.
+     */
+    const remote = (reads: ReadsChanged) => {
+      const current = stale ?? {
+        kinds: new Set<ReadKind>(),
+        views: new Set<string>(),
+        allViews: false,
+        confirmsOnly: false,
+      };
+      for (const kind of reads.kinds) {
+        current.kinds.add(kind);
+      }
+      if (reads.kinds.has('view') || reads.kinds.has('componentLabelPreview')) {
+        current.allViews = true;
+      }
+      current.confirmsOnly = false;
+      stale = current;
+      lastEventAt = Date.now();
+      tryFlush();
+    };
     /** Everything at once: after a refusal that found the model changed, or an outcome not known. */
     const reread = () => {
       stale = undefined;
@@ -431,7 +518,7 @@ export function EditingProvider({
         throw error;
       }
     });
-    return { stack, hold, tryFlush };
+    return { stack, hold, tryFlush, remote, reread, takeLastChange };
   });
   const state = useSyncExternalStore(stack.subscribe, stack.getState);
   // The reads after the edits start once the stack has nothing under way.
@@ -443,6 +530,51 @@ export function EditingProvider({
         }
       }),
     [stack, tryFlush],
+  );
+
+  // The changes that other tabs make (ADR-0019), while the model is open.
+  useEffect(
+    () =>
+      followModel(modelId, {
+        hello: (data, again) => {
+          // A last change other than the one read means that changes were missed: before the
+          // stream opened, or while it was away. Without a read yet, the comparison waits for the
+          // first read, which may have begun before a change that the stream no longer tells.
+          const compare = (read: ModelDetails) => {
+            if (!sameChange(read.lastChange, data.lastChange)) {
+              remote(EVERYTHING_READ);
+            } else if (again) {
+              remote(ACCESS_READ);
+            }
+          };
+          const read = client.getQueryData<ModelDetails>(queryKeys.model(modelId));
+          if (read !== undefined) {
+            compare(read);
+            return;
+          }
+          // The read under way, not a second one (a restarted read is waited for again); a failed
+          // read shows itself on the workbench.
+          uncancelled(() => client.query({ ...modelQuery(modelId), staleTime: 'static' })).then(
+            compare,
+            () => undefined,
+          );
+        },
+        change: (data) => {
+          takeLastChange(data.lastChange);
+          remote(readsChangedByTypes(data.operations));
+        },
+        access: () => {
+          remote(ACCESS_READ);
+        },
+        deleted: () => {
+          markDeleted(modelId);
+          reread();
+        },
+        refused: () => {
+          remote(ACCESS_READ);
+        },
+      }),
+    [modelId, client, remote, reread, takeLastChange],
   );
 
   const notify = useCallback((text: string) => {
@@ -502,50 +634,96 @@ export function EditingProvider({
   const lastAnswerAt = useCallback((group: string) => answered.current.get(group), []);
   const undo = useCallback(() => step('undo'), [step]);
   const redo = useCallback(() => step('redo'), [step]);
+  const current = useCallback(() => stack.getState(), [stack]);
 
-  const value = useMemo(
+  const actions = useMemo<EditingActions>(
     () => ({
-      state,
+      current,
       run,
       takeDropped,
       lastAnswerAt,
       undo,
       redo,
       settled,
-      revision,
-      stale: staleCounts,
       hold,
       notice: notify,
-      notices,
       dismiss,
       report,
     }),
-    [
-      state,
-      run,
-      takeDropped,
-      lastAnswerAt,
-      undo,
-      redo,
-      settled,
-      revision,
-      staleCounts,
-      hold,
-      notify,
-      notices,
-      dismiss,
-      report,
-    ],
+    [current, run, takeDropped, lastAnswerAt, undo, redo, settled, hold, notify, dismiss, report],
   );
-  return <EditingContext.Provider value={value}>{children}</EditingContext.Provider>;
+  const status = useMemo<EditingStatus>(() => ({ state, notices }), [state, notices]);
+  const history = useMemo<HistoryLabels>(
+    () => ({ undo: state.undo, redo: state.redo }),
+    [state.undo, state.redo],
+  );
+  const reads = useMemo<EditingRevision>(
+    () => ({ revision, stale: staleCounts }),
+    [revision, staleCounts],
+  );
+  return (
+    <EditingModelContext.Provider value={modelId}>
+      <ActionsContext.Provider value={actions}>
+        <RevisionContext.Provider value={reads}>
+          <HistoryContext.Provider value={history}>
+            <StatusContext.Provider value={status}>{children}</StatusContext.Provider>
+          </HistoryContext.Provider>
+        </RevisionContext.Provider>
+      </ActionsContext.Provider>
+    </EditingModelContext.Provider>
+  );
 }
 
-export function useEditing(): Editing {
-  const editing = useContext(EditingContext);
-  if (editing === undefined) {
-    throw new Error('useEditing is used outside the editing of a model');
+/**
+ * The editing of a model, unless a provider above holds the editing of that model already, as the
+ * open model does for both shells, so that a switch between them keeps the command stack and the
+ * event stream (ADR-0020). A test of a panel, without the open model, gets its own.
+ */
+export function EditingFor({
+  modelId,
+  canEdit,
+  children,
+}: {
+  modelId: string;
+  canEdit: boolean;
+  children: ReactNode;
+}) {
+  const outer = useContext(EditingModelContext);
+  return outer === modelId ? (
+    children
+  ) : (
+    <EditingProvider key={modelId} modelId={modelId} canEdit={canEdit}>
+      {children}
+    </EditingProvider>
+  );
+}
+
+/** A part of the editing of the open model, which a provider above must hold. */
+function part<T>(value: T | undefined, hook: string): T {
+  if (value === undefined) {
+    throw new Error(`${hook} is used outside the editing of a model`);
   }
-  return editing;
+  return value;
+}
+
+/** The functions of the editing, which never render what uses them. */
+export function useEditingActions(): EditingActions {
+  return part(useContext(ActionsContext), 'useEditingActions');
+}
+
+/** The revision and the stale reads, which change with the reads after the edits. */
+export function useEditingRevision(): EditingRevision {
+  return part(useContext(RevisionContext), 'useEditingRevision');
+}
+
+/** The labels of Undo and Redo, which change with the history and not with the busy flag. */
+export function useHistoryLabels(): HistoryLabels {
+  return part(useContext(HistoryContext), 'useHistoryLabels');
+}
+
+/** The stack's state, with its busy flag, and the notices, which change with every step. */
+export function useEditingStatus(): EditingStatus {
+  return part(useContext(StatusContext), 'useEditingStatus');
 }
 
 const NOT_TEXT_INPUTS: ReadonlySet<string> = new Set([
@@ -576,7 +754,7 @@ export function isTextField(target: EventTarget | null): boolean {
  * platform's Undo and Redo keys). Inside a text field the keys act on the text, as Archi's
  * property sections let them (TextControlGlobalActionDisablementListener).
  */
-export function useUndoKeys(editing: Pick<Editing, 'undo' | 'redo'>): void {
+export function useUndoKeys(editing: Pick<EditingActions, 'undo' | 'redo'>): void {
   const { undo, redo } = editing;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

@@ -12,11 +12,17 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { CERTIFICATE_LIFETIME_MS } from './healthydata-access.mjs';
 import { STACKS, serviceContainer } from './healthydata.mjs';
+import {
+  UNUSED_SECRET_PLACEHOLDER,
+  generatedOnce,
+  newSecretCommand,
+  stackFile,
+} from './secret-file.mjs';
 
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -75,46 +81,61 @@ const POSTGRES_IMAGE = 'postgres:16-alpine';
  */
 export const SMOKE_POSTGRES_PASSWORD = 'webarchi-smoke-postgres-password-not-secret';
 
-/** The preview's superuser password, generated once by scripts/stack.mjs (W6). */
-export function postgresPasswordFile(cacheDir) {
-  return join(cacheDir, 'preview-postgres-password');
+/**
+ * The superuser password of the preview, the production stack or the demo, generated once by
+ * scripts/stack.mjs into .cache/<stack>-postgres-password (W6; issues #137 and #286).
+ */
+export function postgresPasswordFile(cacheDir, stackName = 'preview') {
+  return stackFile(cacheDir, stackName, 'postgres-password');
 }
 
 /**
- * What scripts/stack.mjs passes as the preview's password for the actions that start nothing
- * (`stop`, `down`, `destroy`, `certificate`), for which Compose needs the variable but not its
- * value, when the preview has no generated password yet.
+ * What scripts/stack.mjs passes as the password of the preview, the production stack or the demo
+ * for the actions that start nothing (`stop`, `down`, `destroy`, `certificate`), for which Compose
+ * needs the variable but not its value, when the stack has neither a generated password nor a
+ * volume yet.
  */
-export const POSTGRES_PASSWORD_PLACEHOLDER = 'not-used-by-this-action';
+export const POSTGRES_PASSWORD_PLACEHOLDER = UNUSED_SECRET_PLACEHOLDER;
 
 /**
  * The password of PostgreSQL's bootstrap superuser (`POSTGRES_PASSWORD`, W6): fixed for the smoke
- * stack; for the preview generated once into .cache/preview-postgres-password and read back on
- * every later call. Only `generate` (the actions that start the stack) writes the file; the others
- * get {@link POSTGRES_PASSWORD_PLACEHOLDER} without it. On an existing volume it is not used:
- * initdb set the password once (the preview's rollout of W6 sets it to this value by hand, and so
- * after a lost file was generated again).
+ * stack; for the preview, the production stack and the demo generated once into
+ * .cache/<stack>-postgres-password, at the stack's first start, and read back on every later call.
+ * Only `generate` (the actions that start the stack) writes the file; the others get
+ * {@link POSTGRES_PASSWORD_PLACEHOLDER} without it. On an existing volume it is not used: initdb
+ * set the password once. So while OneDB's volume is there, a missing or empty file stops every
+ * call (issue #321; `renew` and `volumePresence` as in scripts/lib/secret-file.mjs): a new file
+ * would no longer say what the superuser's password is. An update with
+ * `--new-secret postgres-password` writes a new one, which the volume gets by hand
+ * (infra/docker/README.md, "A lost file of a stack").
  */
-export function postgresPassword({ cacheDir, stackName, generate = true }) {
-  if (stackName !== 'preview') {
+export function postgresPassword({
+  cacheDir,
+  stackName,
+  generate = true,
+  renew,
+  volumePresence,
+  pending,
+}) {
+  if (stackName === 'test') {
     return SMOKE_POSTGRES_PASSWORD;
   }
-  const file = postgresPasswordFile(cacheDir);
-  if (!existsSync(file)) {
-    if (!generate) {
-      return POSTGRES_PASSWORD_PLACEHOLDER;
-    }
-    mkdirSync(cacheDir, { recursive: true });
-    writeFileSync(file, `${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
-  }
-  const password = readFileSync(file, 'utf8').trim();
-  if (password === '') {
-    throw new Error(
-      `${file} is empty. Restore it from a copy, or remove it to generate a new one (an existing ` +
-        "volume keeps the superuser's earlier password until it is set by hand).",
-    );
-  }
-  return password;
+  return generatedOnce({
+    cacheDir,
+    stackName,
+    name: 'postgres-password',
+    volumeOf: postgresDataVolume,
+    holds: "OneDB, with the superuser's password that initdb set",
+    wayOut:
+      'Restore it from a copy (mode 0600); or, when it is lost, ' +
+      `${newSecretCommand(stackName, 'postgres-password')} writes a new one, which the volume ` +
+      'gets by hand (infra/docker/README.md, "A lost file of a stack").',
+    make: () => randomBytes(32).toString('hex'),
+    generate,
+    renew,
+    volumePresence,
+    pending,
+  });
 }
 
 /** The TLS mode HealthyData must use towards PostgreSQL in WebArchi's stacks. */
@@ -631,6 +652,14 @@ export function parseHbaFile(text) {
 }
 
 /**
+ * The Docker volume of a stack's OneDB: the compose files' `healthydata_postgres_data`, which Compose
+ * names after the project. The demo's reset removes it (issue #286).
+ */
+export function postgresDataVolume(stackName) {
+  return `${STACKS[stackName].project}_healthydata_postgres_data`;
+}
+
+/**
  * What the PostgreSQL volume of a stack lacks for the stack files of W6 ({@link missingForRoles}),
  * or null for a stack without one (the init scripts give a new volume everything). A running
  * PostgreSQL is asked over its local socket; of a stopped one, only the `pg_hba.conf` in its volume
@@ -644,7 +673,7 @@ export function readMissingForRoles(stackName) {
       rules: JSON.parse(queryPostgres(stackName, HBA_RULES_QUERY)),
     });
   }
-  const volume = `${STACKS[stackName].project}_healthydata_postgres_data`;
+  const volume = postgresDataVolume(stackName);
   if (spawnSync('docker', ['volume', 'inspect', volume], { stdio: 'ignore' }).status !== 0) {
     return null;
   }

@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_FONT,
   ESTIMATED_MEASURE,
+  KEPT_FONT_METRICS,
+  KEPT_TEXT_LENGTH,
+  KEPT_TEXT_WIDTHS,
   canvasMeasure,
   cssFont,
   drawLabel,
@@ -207,5 +210,98 @@ describe('measuring with a canvas', () => {
     expect(measure.ascent?.(DEFAULT_FONT)).toBe(12);
     expect(measure.lineHeight({ ...DEFAULT_FONT, bold: true })).toBe(15);
     expect(measure.lineHeight({ ...DEFAULT_FONT, size: 10 })).toBe(16);
+  });
+
+  describe('keeps what it measured (performance plan D5)', () => {
+    /** A context that counts its measurements, by font and text. */
+    function countingContext() {
+      const measured: string[] = [];
+      const context = {
+        font: '',
+        measureText(text: string) {
+          measured.push(`${this.font}|${text}`);
+          return {
+            width: text.length * (this.font.includes('bold') ? 8 : 7),
+            fontBoundingBoxAscent: 11.6,
+            fontBoundingBoxDescent: 3.2,
+          };
+        },
+      };
+      return { context, measured };
+    }
+    const arial = { family: 'Arial', size: 9, bold: false, italic: false };
+
+    it('measures a text once with a font, and again with another font', () => {
+      const { context, measured } = countingContext();
+      const measure = canvasMeasure(context);
+      expect(measure.width('Customer', arial)).toBe(56);
+      expect(measure.width('Customer', arial)).toBe(56);
+      expect(measure.width('Customer', { ...arial, bold: true })).toBe(64);
+      expect(measure.width('Client', arial)).toBe(42);
+      expect(measured).toEqual([
+        '12px Arial, sans-serif|Customer',
+        'bold 12px Arial, sans-serif|Customer',
+        '12px Arial, sans-serif|Client',
+      ]);
+    });
+
+    it("measures a font's line once", () => {
+      const { context, measured } = countingContext();
+      const measure = canvasMeasure(context);
+      expect(measure.lineHeight(arial)).toBe(15);
+      expect(measure.ascent?.(arial)).toBe(12);
+      expect(measure.lineHeight(arial)).toBe(15);
+      expect(measured).toEqual(['12px Arial, sans-serif|Mg']);
+    });
+
+    it('gives the same lines when it wraps a text again, without measuring it again', () => {
+      const { context, measured } = countingContext();
+      const measure = canvasMeasure(context);
+      const first = wrapText('Customer Information Service', 80, arial, measure);
+      const count = measured.length;
+      expect(wrapText('Customer Information Service', 80, arial, measure)).toEqual(first);
+      expect(measured).toHaveLength(count);
+    });
+
+    it(`keeps the last ${String(KEPT_TEXT_WIDTHS)} texts, and measures older ones again`, () => {
+      const { context, measured } = countingContext();
+      const measure = canvasMeasure(context);
+      for (let index = 0; index < KEPT_TEXT_WIDTHS; index += 1) {
+        measure.width(`text ${String(index)}`, arial);
+      }
+      measure.width(`text ${String(KEPT_TEXT_WIDTHS - 1)}`, arial);
+      measure.width('text 0', arial);
+      expect(measured).toHaveLength(KEPT_TEXT_WIDTHS);
+      for (let index = 0; index < KEPT_TEXT_WIDTHS; index += 1) {
+        measure.width(`other ${String(index)}`, arial);
+      }
+      measure.width('text 5', arial);
+      expect(measured).toHaveLength(2 * KEPT_TEXT_WIDTHS + 1);
+    });
+
+    it(`keeps the line metrics of at most ${String(KEPT_FONT_METRICS)} fonts`, () => {
+      const { context, measured } = countingContext();
+      const measure = canvasMeasure(context);
+      const sized = (size: number) => ({ ...arial, size });
+      for (let size = 1; size <= KEPT_FONT_METRICS; size += 1) {
+        measure.lineHeight(sized(size));
+      }
+      measure.lineHeight(sized(1));
+      expect(measured).toHaveLength(KEPT_FONT_METRICS);
+      measure.lineHeight(sized(KEPT_FONT_METRICS + 1));
+      measure.lineHeight(sized(1));
+      expect(measured).toHaveLength(KEPT_FONT_METRICS + 2);
+    });
+
+    it(`does not keep a text longer than ${String(KEPT_TEXT_LENGTH)} characters`, () => {
+      const { context, measured } = countingContext();
+      const measure = canvasMeasure(context);
+      const long = 'x'.repeat(KEPT_TEXT_LENGTH + 1);
+      const longest = 'y'.repeat(KEPT_TEXT_LENGTH);
+      expect(measure.width(long, arial)).toBe(measure.width(long, arial));
+      measure.width(longest, arial);
+      measure.width(longest, arial);
+      expect(measured).toHaveLength(3);
+    });
   });
 });

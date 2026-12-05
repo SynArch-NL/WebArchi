@@ -1,7 +1,7 @@
 // The read smoke (ADR-0011, development agreements §9): every read route on stored models,
 // compared with the in-memory model of the same file as the oracle, with the HealthyData calls of
-// Server-Timing within the bounds of the route table. A dataset fingerprint before and after the
-// group proves that reading writes nothing.
+// Server-Timing within the bounds of the route table, and the event stream of each model (ADR-0019).
+// A dataset fingerprint before and after the group proves that reading writes nothing.
 
 import { createHash } from 'node:crypto';
 
@@ -26,6 +26,7 @@ import {
 } from '../../packages/core/src/index.ts';
 import { modelToTriples } from '../../packages/model-rdf/src/index.ts';
 import { markdownText } from '../../apps/app-api/src/models/markdown-text.ts';
+import { openEventStream } from './model-events-smoke.mjs';
 
 /** The calls of the check of a read against the model's last change: before and after (ADR-0011). */
 const READ_CHECK_CALLS = 2;
@@ -427,6 +428,25 @@ export async function readSmoke({
       return `${folders.length} folders, at most ${maxCalls} calls`;
     });
 
+    // The event stream of an open model (ADR-0019) opens with the model's last change, and opening
+    // it writes nothing: it is inside the fingerprint's window.
+    await step(`the event stream of ${label} opens with its last change`, async () => {
+      const { json: details } = await read(`/api/models/${id}`);
+      const stream = await openEventStream(`${appApiUrl}/api/models/${id}/events`);
+      try {
+        assert(stream.status === 200, `the stream answered HTTP ${stream.status}`);
+        const hello = await stream.next(readBudgetMs);
+        assert(hello !== 'end' && hello.event === 'hello', `the stream began with ${hello}`);
+        assert(
+          JSON.stringify(hello.data.lastChange) === JSON.stringify(details.lastChange ?? null),
+          `the stream's last change ${JSON.stringify(hello.data.lastChange)} is not the model's`,
+        );
+        return hello.data.lastChange === null ? 'no last change' : hello.data.lastChange.at;
+      } finally {
+        stream.close();
+      }
+    });
+
     await step(`every concept of ${label} reads as in its file`, async () => {
       let maxCalls = 0;
       await mapLimit(concepts, 8, async (concept) => {
@@ -595,12 +615,14 @@ export async function readSmoke({
           same(json.labels, expected),
           `view ${view.name} renders other labels than its file: ${JSON.stringify(json.labels)}`,
         );
-        // Four, plus one per further level: two levels per nesting of diagram objects at most;
-        // label expressions may reach eight more.
+        // Three (the view, its first level, the profiles), one per further level (two per nesting
+        // of diagram objects at most), and one per level for what it newly refers to, beside the
+        // next level's search (performance plan F5): 4 + 4 × depth. Label expressions may reach
+        // nine more (ADR-0011).
         const bound =
           4 +
-          2 * (index.depthOf.get(view.id) ?? 0) +
-          (Object.keys(expected).length > 0 ? 8 : 0) +
+          4 * (index.depthOf.get(view.id) ?? 0) +
+          (Object.keys(expected).length > 0 ? 9 : 0) +
           OVERHEAD_CALLS;
         assert(calls <= bound, `view ${view.name} took ${calls} calls, more than ${bound}`);
         slowest = Math.max(slowest, durationMs);
@@ -822,7 +844,37 @@ export async function readSmoke({
         'the regular expression found other nodes',
       );
       assert(same(ids(regex.json.folders), ids(folderOrder)), 'not every folder was answered');
-      return `${actual.length} matches in ${calls} calls, ${regex.json.matches.length} by regular expression`;
+
+      // Page by page (#183): the matches after an offset, each page with the folders above its
+      // own matches, together the matches of one answer, and none past the last.
+      const size = Math.max(1, Math.ceil(json.total / 4));
+      const pages = [];
+      for (let offset = 0; offset < json.total; offset += size) {
+        pages.push(
+          (await read(`/api/models/${id}/search?text=a&limit=${size}&offset=${offset}`)).json,
+        );
+      }
+      assert(
+        same(ids(pages.flatMap((page) => page.matches)), ids(json.matches)),
+        'the pages hold other matches than the whole answer',
+      );
+      for (const page of pages) {
+        assert(page.total === json.total, `a page counted ${page.total}, not ${json.total}`);
+        const above = new Set([
+          ...ids(page.matches.filter((match) => match.kind === 'folder')),
+          ...page.matches.flatMap((match) => match.path),
+        ]);
+        assert(
+          same(ids(page.folders), ids(folderOrder.filter((node) => above.has(node.id)))),
+          'the folders of a page differ',
+        );
+      }
+      const past = await read(`/api/models/${id}/search?text=a&offset=${json.total}`);
+      assert(
+        past.json.matches.length === 0 && past.json.total === json.total,
+        'a page past the last match answered matches',
+      );
+      return `${actual.length} matches in ${calls} calls, in ${pages.length} pages, ${regex.json.matches.length} by regular expression`;
     });
 
     await step(`the find of ${label} answers its matches in the order of the tree`, async () => {

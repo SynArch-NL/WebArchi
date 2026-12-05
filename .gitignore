@@ -5,7 +5,11 @@ coverage/
 *.tsbuildinfo
 .vite/
 
-# Local state managed by scripts (HealthyData clone, generated preview token)
+# Local state managed by scripts, and not a cache alone: beside what can be made again (the
+# HealthyData clone, the exported certificates) it holds what cannot, the generated secrets and
+# the settings and credentials of the stacks of this checkout, and by default the production
+# stack's backups. A clean of ignored files (git clean -x) removes all of it (docs/testing.md,
+# "What .cache/ holds").
 .cache/
 
 # Test evidence

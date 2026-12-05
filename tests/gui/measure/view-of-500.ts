@@ -3,7 +3,8 @@
 // processes in four rows, with 599 relationships between neighbours in a row, between rows, and
 // between groups, as the synthetic view of the engine measurement of iteration 6. The model is
 // imported into the smoke stack once, as `view-of-500-objects.archimate`, by whichever measurement
-// runs first.
+// runs first. The touch gestures' measurement may take a view of another number of groups, of 25
+// objects each (`generatedViewModelId`, #271).
 
 import { expect, type APIRequestContext } from '@playwright/test';
 
@@ -12,8 +13,12 @@ import { MUTATION_HEADERS } from '../auth.ts';
 export const VIEW_OF_500_FILE = 'view-of-500-objects.archimate';
 export const VIEW_OF_500 = 'id-view-500';
 
+/** The number of objects in a generated view: the groups and their business processes. */
+export const objectsOf = (groups: number, rows = 4, columns = 6) => groups * (rows * columns + 1);
+
 /** The model, as Archi saves one: business processes, their relationships, and the view. */
 export function generatedModel(groups = 20, rows = 4, columns = 6): string {
+  const name = `A view of ${String(objectsOf(groups, rows, columns))} objects`;
   const elements: string[] = [];
   const relationships: string[] = [];
   const targets = new Map<string, string[]>();
@@ -85,7 +90,7 @@ export function generatedModel(groups = 20, rows = 4, columns = 6): string {
   }
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="A view of 500 objects" id="id-model-500" version="5.0.0">',
+    `<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="${name}" id="id-model-500" version="5.0.0">`,
     '  <folder name="Strategy" id="id-strategy" type="strategy"/>',
     '  <folder name="Business" id="id-business" type="business">',
     ...elements,
@@ -99,7 +104,7 @@ export function generatedModel(groups = 20, rows = 4, columns = 6): string {
     ...relationships,
     '  </folder>',
     '  <folder name="Views" id="id-views" type="diagrams">',
-    `    <element xsi:type="archimate:ArchimateDiagramModel" name="A view of 500 objects" id="${VIEW_OF_500}">`,
+    `    <element xsi:type="archimate:ArchimateDiagramModel" name="${name}" id="${VIEW_OF_500}">`,
     ...children,
     '    </element>',
     '  </folder>',
@@ -108,21 +113,26 @@ export function generatedModel(groups = 20, rows = 4, columns = 6): string {
   ].join('\n');
 }
 
-/** The ID of the stored model, imported first when the smoke stack has none. */
-export async function viewOf500ModelId(request: APIRequestContext): Promise<string> {
+/** The ID of the stored model of a view of that many groups, imported first when it is missing. */
+export async function generatedViewModelId(
+  request: APIRequestContext,
+  groups = 20,
+): Promise<string> {
+  const file =
+    groups === 20 ? VIEW_OF_500_FILE : `view-of-${String(objectsOf(groups))}-objects.archimate`;
   const list = (await (await request.get('/api/models')).json()) as {
     items: { id: string; source?: string }[];
   };
-  const stored = list.items.find((item) => item.source === VIEW_OF_500_FILE);
+  const stored = list.items.find((item) => item.source === file);
   if (stored !== undefined) {
     return stored.id;
   }
-  const response = await request.post(`/api/models/import?fileName=${VIEW_OF_500_FILE}`, {
+  const response = await request.post(`/api/models/import?fileName=${file}`, {
     headers: {
       ...MUTATION_HEADERS,
       'content-type': 'application/octet-stream',
     },
-    data: Buffer.from(generatedModel(), 'utf8'),
+    data: Buffer.from(generatedModel(groups), 'utf8'),
     timeout: 120_000,
   });
   expect(response.ok(), await response.text()).toBe(true);

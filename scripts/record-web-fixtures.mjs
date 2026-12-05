@@ -289,9 +289,9 @@ const metamodelSource = [
   '// Recorded by scripts/record-web-fixtures.mjs from the app-api of the smoke stack: the metamodel',
   '// that the semantic installation put in OneDB. Frozen: record again only deliberately. Do not edit.',
   '',
-  "import type { GetResponse } from '@webarchi/app-api-client';",
+  "import type { MetamodelResponse } from '@webarchi/app-api-client';",
   '',
-  constant('metamodel', "GetResponse<'/api/metamodel'>", await get('/api/metamodel')),
+  constant('metamodel', 'MetamodelResponse', await get('/api/metamodel')),
 ].join('\n');
 const metamodelFile = join(REPO_ROOT, METAMODEL_TARGET);
 writeFileSync(metamodelFile, await format(metamodelSource, { ...config, filepath: metamodelFile }));

@@ -31,7 +31,8 @@ import {
   type User,
 } from '../access/store.ts';
 import type { AppInstance } from '../app-instance.ts';
-import { errorBody } from '../errors.ts';
+import { errorBody, sendFailure } from '../errors.ts';
+import { DISPLAY_NAME_PROBLEM, oneLineName } from '../access/display-name.ts';
 import type { Mailer } from '../mail/mailer.ts';
 import type { ModelCatalog } from '../models/catalog.ts';
 import type { TemplateService } from '../models/templates.ts';
@@ -158,10 +159,20 @@ export const NewIdentity = Type.Object(
   { description: 'An identity to link to the user; unique among the users that are not deleted.' },
 );
 
+const DisplayName = Type.String({
+  minLength: 1,
+  maxLength: 256,
+  description:
+    'The name the user is shown and addressed by, mandatory as the address is. Stored on one ' +
+    'line: every run of white space and control characters becomes one space, and the controls ' +
+    'of the direction of text are left out. An empty one is refused by the schema, and one ' +
+    'without a visible character with 400 ValidationFailed.',
+});
+
 export const NewUserRequest = Type.Object(
   {
     email: EmailAddress,
-    displayName: Type.String({ minLength: 1, maxLength: 256 }),
+    displayName: DisplayName,
     level: Level,
     password: Type.Optional(Password),
     generatePassword: Type.Optional(GeneratePassword),
@@ -188,7 +199,7 @@ export const UserWithPasswordResponse = Type.Object({
 });
 
 export const UserPatch = Type.Object({
-  displayName: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+  displayName: Type.Optional(DisplayName),
   email: Type.Optional(EmailAddress),
   level: Type.Optional(Level),
   enabled: Type.Optional(Type.Boolean()),
@@ -313,6 +324,8 @@ export interface UserRouteDependencies {
    * user is created and no address changed (503 MailUnavailable; ADR-0017).
    */
   readonly mailer: Pick<Mailer, 'available'>;
+  /** Seconds since the epoch: the clock that the sign-in attempts are kept by. */
+  readonly now?: () => number;
 }
 
 const NO_MAIL_FOR_ADDRESSES =
@@ -368,6 +381,8 @@ function matches(user: User, query: string | undefined): boolean {
 }
 
 export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies): void {
+  const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
+
   /** The stored user of the route's parameter, or a 404. */
   async function storedUser(userId: string): Promise<User> {
     const user = await deps.store.userById(userId);
@@ -442,14 +457,23 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
     },
     async (request, reply) => {
       const session = sessionOf(request);
-      const { displayName, level } = request.body;
+      const { level } = request.body;
       const email = request.body.email.trim().toLowerCase();
+      // Refused before anything else: a body that could never be stored needs no mail and no hash.
+      const displayName = oneLineName(request.body.displayName);
+      if (displayName === undefined) {
+        return reply
+          .code(400)
+          .send(errorBody(request, 400, DISPLAY_NAME_PROBLEM, 'ValidationFailed'));
+      }
       // A user with an identity signs in through the provider: only a user who must verify the
       // address by mail needs the mail.
       if (!deps.mailer.available && request.body.identity === undefined) {
-        return reply
-          .code(503)
-          .send(errorBody(request, 503, NO_MAIL_FOR_ADDRESSES, 'MailUnavailable'));
+        return sendFailure(request, reply, {
+          statusCode: 503,
+          code: 'MailUnavailable',
+          message: NO_MAIL_FOR_ADDRESSES,
+        });
       }
       if (request.body.password !== undefined && request.body.generatePassword === true) {
         return reply
@@ -489,7 +513,7 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
         const attempt =
           identity === undefined
             ? undefined
-            : deps.attempts?.peek(identity.issuer, identity.subject, Math.floor(Date.now() / 1000));
+            : deps.attempts?.peek(identity.issuer, identity.subject, now());
         const emailVerified =
           attempt?.emailVerified === true && attempt.email?.toLowerCase() === email;
         const user = await deps.store.createUser(
@@ -595,7 +619,8 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
         description:
           'For admins: the display name, the address (unverified again when it changes, and ' +
           'free among the users that are not deleted: 409 EmailTaken; without mail, 503 ' +
-          'MailUnavailable), the level, or the state. ' +
+          'MailUnavailable), the level, or the state. A display name without a visible character ' +
+          'is refused (400 ValidationFailed). ' +
           'Disabling ends every session of the user. An admin never changes their own level or ' +
           'disables their own account (400 OwnAccount); the last enabled admin is never demoted ' +
           'or disabled (400 LastAdmin).',
@@ -617,6 +642,11 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
       const session = sessionOf(request);
       const { userId } = request.params;
       const changes = request.body;
+      if (changes.displayName !== undefined && oneLineName(changes.displayName) === undefined) {
+        return reply
+          .code(400)
+          .send(errorBody(request, 400, DISPLAY_NAME_PROBLEM, 'ValidationFailed'));
+      }
       if (
         userId === session.user.id &&
         ((changes.level !== undefined && changes.level !== session.user.level) ||
@@ -636,10 +666,17 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
       try {
         if (changes.email !== undefined && !deps.mailer.available) {
           const stored = await storedUser(userId);
+          // A tombstone is refused as for no user before its missing address counts as a change
+          // (#385), as the store refuses it.
+          if (stored.deletedAt !== undefined) {
+            throw new AccessError('UserNotFound', `User ${userId} is deleted`);
+          }
           if (stored.email !== changes.email.trim().toLowerCase()) {
-            return await reply
-              .code(503)
-              .send(errorBody(request, 503, NO_MAIL_FOR_ADDRESSES, 'MailUnavailable'));
+            return await sendFailure(request, reply, {
+              statusCode: 503,
+              code: 'MailUnavailable',
+              message: NO_MAIL_FOR_ADDRESSES,
+            });
           }
         }
         const user = await deps.store.updateUser(userId, changes, session.user.iri);
@@ -838,8 +875,10 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
         'x-access': { level: 'admin' },
         summary: 'Unlink an external identity',
         description:
-          'For admins: the user no longer signs in through the provider with it. The index is ' +
-          'a non-negative integer (400 otherwise); 409 when every attempt met a competing write.',
+          'For admins: the user no longer signs in through the provider with it, and every ' +
+          "session of the user ends, as the user's credential version is raised in the same " +
+          'change: the sessions that began through the identity end with it. The index is a ' +
+          'non-negative integer (400 otherwise); 409 when every attempt met a competing write.',
         tags: ['users'],
         params: IdentityParams,
         response: {
@@ -856,11 +895,12 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
     async (request, reply) => {
       const session = sessionOf(request);
       try {
-        await deps.store.unlinkIdentity(
+        const user = await deps.store.unlinkIdentity(
           request.params.userId,
           request.params.index,
           session.user.iri,
         );
+        deps.authentication.forget(user.id);
         request.log.info(
           { userId: request.params.userId, index: request.params.index, by: session.user.id },
           'an external identity was unlinked by an admin',

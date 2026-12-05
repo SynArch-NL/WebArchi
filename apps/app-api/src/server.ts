@@ -6,7 +6,7 @@ import type { RdfTriple } from '@webarchi/model-rdf';
 import { currentActor } from './access/actor-context.ts';
 import { createAuthentication } from './access/authentication.ts';
 import { createAuthorization } from './access/authorization.ts';
-import { createGrantStore } from './access/grants.ts';
+import { createAccessData } from './access/access-data.ts';
 import { bootstrapAccess, shouldRetryBootstrap } from './access/bootstrap.ts';
 import {
   createCodeRequestLimits,
@@ -22,7 +22,6 @@ import {
 } from './access/session-token.ts';
 import { createAttemptStore } from './access/attempts.ts';
 import { createOidcClient } from './access/oidc-client.ts';
-import { createAccessStore } from './access/store.ts';
 import { buildApp } from './app.ts';
 import { STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS } from './routes/oidc.ts';
 import { createGraphMailer } from './mail/graph.ts';
@@ -32,8 +31,10 @@ import { createHealthyDataClient } from './healthydata/client.ts';
 import { loadInstalledMetamodel } from './metamodel/installed-metamodel.ts';
 import { createMetamodelService } from './metamodel/service.ts';
 import { createModelCatalog } from './models/catalog.ts';
+import { createModelChanges } from './models/changes.ts';
 import { createModelImporter } from './models/import.ts';
 import { createTemplateService } from './models/templates.ts';
+import { onBehalfOfActor } from './models/actor.ts';
 import { createModelStore } from './models/model-store.ts';
 import { createModelEditor } from './models/operations.ts';
 import { createModelReader } from './models/reader.ts';
@@ -50,8 +51,9 @@ const healthyData = createHealthyDataClient({
   onClientCertificateReloadFailure: (error) => {
     app.log.warn({ err: error }, 'HealthyData client certificate not reloaded');
   },
-  // The signed-in user of the request that runs, or the system actor (ADR-0016).
-  onBehalfOf: () => currentActor(config.systemActor),
+  // The signed-in user of the request that runs, or the system actor (ADR-0016), in the URI form
+  // that the configuration measured at start (ADR-0015).
+  onBehalfOf: () => onBehalfOfActor(config.semanticBaseIri),
 });
 const metamodel = createMetamodelService(() => loadInstalledMetamodel(healthyData), {
   onLoaded: (installed, durationMs) => {
@@ -75,15 +77,34 @@ const store = createModelStore(healthyData, {
 });
 // The grants (ADR-0016): the owner's grant of a new model or template travels in its batch, for
 // the request's user; nothing is granted outside a request (the installer writes no models here).
-const grants = createGrantStore({ client: healthyData, store, baseIri: config.semanticBaseIri });
+// The changes of the models as they happen (ADR-0019): the editor, the grants, and the templates
+// announce them, and the event stream of every open model follows them.
+const changes = createModelChanges({
+  onListenerError: (error) => {
+    app.log.error({ err: error }, 'an event stream failed on a change');
+  },
+});
+// The access store and the grant store, whose transactional writes wait for each other (#234).
+const accessData = createAccessData({
+  client: healthyData,
+  store,
+  baseIri: config.semanticBaseIri,
+  changes,
+  // A write to HealthyData that timed out may be committed until its limit has passed (#245).
+  unknownOutcomeHoldMs: config.healthyDataWriteTimeoutMs,
+});
+const { grants } = accessData;
 function ownerGrant(modelIri: string, at: string): RdfTriple[] {
   const actor = currentActor(config.systemActor);
   return actor === config.systemActor ? [] : grants.ownerGrantTriples(modelIri, actor, at);
 }
+// What an uploaded archive may unpack to is what the file itself may be (ADR-0010, issue #294).
+const maxUnpackedBytes = config.importMaxBytes;
 const models = createModelImporter({
   store,
   baseIri: config.semanticBaseIri,
   newModelId: randomUUID,
+  maxUnpackedBytes,
   extraTriples: ownerGrant,
 });
 const catalog = createModelCatalog({
@@ -97,9 +118,14 @@ const editor = createModelEditor({
   client: healthyData,
   store,
   baseIri: config.semanticBaseIri,
+  maxUnpackedBytes,
   rules: async () => (await metamodel.get()).matrix,
   viewpoints: async () => (await metamodel.get()).viewpoints.map((viewpoint) => viewpoint.id),
-  relatedTripleIds: (modelIri) => grants.tripleIdsOfModel(modelIri),
+  // A deleted model's grants go with it: the kept roles hold while it is deleted, and its
+  // announcement forgets them (#245).
+  relatedTripleIds: accessData.relatedTripleIds,
+  whileDeleting: accessData.whileDeleting,
+  changes: accessData.changes,
 });
 const templates = createTemplateService({
   client: healthyData,
@@ -107,16 +133,15 @@ const templates = createTemplateService({
   catalog,
   baseIri: config.semanticBaseIri,
   newTemplateId: randomUUID,
+  maxUnpackedBytes,
   extraTriples: ownerGrant,
-  relatedTripleIds: (templateIri) => grants.tripleIdsOfModel(templateIri),
+  relatedTripleIds: accessData.relatedTripleIds,
+  whileDeleting: accessData.whileDeleting,
+  changes: accessData.changes,
 });
 // The end users (ADR-0016): the store over HealthyData, the keys that sign the session tokens, the
 // authentication of every request, and the limits on failed logins.
-const accessStore = createAccessStore({
-  client: healthyData,
-  store,
-  baseIri: config.semanticBaseIri,
-});
+const accessStore = accessData.access;
 const sessionKeys = loadSessionKeys();
 // Mail (ADR-0017): SMTP when configured; without it, whatever needs mail answers 503 MailUnavailable.
 const mailer =
@@ -133,6 +158,7 @@ const signInMethods = {
 };
 const authentication = createAuthentication({
   store: accessStore,
+  writes: accessData,
   keys: sessionKeys,
   cookie: { name: config.sessionCookieName, secure: config.sessionCookieSecure },
   methods: signInMethods,
@@ -146,8 +172,10 @@ const oidcClient =
         config: config.oidc,
         readSecret: () => readSecretFile(config.oidc?.clientSecretFile),
       });
+// A user's role on a model is looked up once for requests that arrive together and kept for a few
+// seconds, forgotten at every write of users and grants (performance plan F1, #245).
 const authorization = createAuthorization({
-  grants,
+  grants: accessData.authority,
   client: healthyData,
   baseIri: config.semanticBaseIri,
 });
@@ -160,6 +188,7 @@ const app = await buildApp({
   reader,
   editor,
   templates,
+  events: { changes, baseIri: config.semanticBaseIri },
   access: {
     authentication,
     authorization,

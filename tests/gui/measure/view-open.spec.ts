@@ -19,7 +19,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 
 import { expect, test } from '@playwright/test';
 
-import { VIEW_OF_500 as VIEW, viewOf500ModelId } from './view-of-500.ts';
+import { VIEW_OF_500 as VIEW, generatedViewModelId } from './view-of-500.ts';
 
 const RUNS = 5;
 /** The budget of opening a view of 500 objects in the workbench (development agreements §9). */
@@ -41,7 +41,7 @@ const median = (values: readonly number[]) => {
 
 test('a view of 500 objects opens within its budget', async ({ browser, request }) => {
   test.setTimeout(300_000);
-  const id = await viewOf500ModelId(request);
+  const id = await generatedViewModelId(request);
   const runs: Run[] = [];
   for (let run = 0; run < RUNS; run++) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -57,7 +57,8 @@ test('a view of 500 objects opens within its budget', async ({ browser, request 
         const start = performance.now();
         window.location.hash = path;
         const drawn = () =>
-          document.querySelectorAll(`[data-view="${view}"] > svg > g > g:first-child > g`).length;
+          document.querySelectorAll(`[data-view="${view}"] > div > svg > g > g:first-child > g`)
+            .length;
         await new Promise<void>((resolve, reject) => {
           const timeout = window.setTimeout(() => {
             reject(new Error(`only ${String(drawn())} objects drawn`));
@@ -88,7 +89,7 @@ test('a view of 500 objects opens within its budget', async ({ browser, request 
           draw: timing('webarchi:draw'),
           objects: drawn(),
           connections: document.querySelectorAll(
-            `[data-view="${view}"] > svg > g > g:nth-child(2) > *`,
+            `[data-view="${view}"] > div > svg > g > g:nth-child(2) > *`,
           ).length,
         };
       },

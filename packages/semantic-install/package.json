@@ -5,7 +5,8 @@
   "type": "module",
   "description": "The semantic assets of WebArchi (vocabularies, rules, viewpoints, shapes) and their installation in HealthyData.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./testing/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
@@ -15,17 +16,17 @@
     "@webarchi/core": "workspace:*",
     "@webarchi/healthydata-client": "workspace:*",
     "@webarchi/model-rdf": "workspace:*",
-    "n3": "^1.26.0"
+    "n3": "^2.13.12"
   },
   "devDependencies": {
-    "@rdfjs/data-model": "2.1.1",
-    "@rdfjs/dataset": "2.0.2",
+    "@rdfjs/data-model": "2.1.2",
+    "@rdfjs/dataset": "2.0.3",
     "@rdfjs/types": "^2.0.1",
-    "@types/n3": "^1.26.0",
-    "@types/node": "^24.0.0",
-    "fast-check": "^4.10.2",
-    "shacl-engine": "1.1.2",
-    "typescript": "~6.0.2",
-    "vitest": "^5.0.0"
+    "@types/n3": "^1.26.6",
+    "@types/node": "^24.19.2",
+    "fast-check": "^4.10.3",
+    "shacl-engine": "1.1.3",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.1"
   }
 }

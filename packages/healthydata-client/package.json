@@ -5,18 +5,18 @@
   "type": "module",
   "description": "Typed client of the HealthyData API, generated from its OpenAPI contract; for server-side code only.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./testing/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -b"
   },
   "dependencies": {
-    "openapi-fetch": "^0.17.0",
-    "undici": "^7.30.1"
+    "undici": "^7.30.2"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
-    "typescript": "~6.0.2",
-    "vitest": "^5.0.0"
+    "@types/node": "^24.19.2",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.1"
   }
 }

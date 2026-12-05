@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { closeExchangeDialog } from '../src/exchange/exchangeDialogs.ts';
 import { ModelLibrary } from '../src/library/ModelLibrary.tsx';
-import { forgetCreated, wasCreated } from '../src/library/newModel.ts';
+import { forgetCreated, wasCreated } from '../src/model/newModel.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 

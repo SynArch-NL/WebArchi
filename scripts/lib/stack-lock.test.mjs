@@ -46,13 +46,17 @@ describe('the check', () => {
 });
 
 describe('the paths with the check', () => {
-  const source = (path) => readFileSync(join(REPO_ROOT, path), 'utf8');
+  const source = (/** @type {string} */ path) => readFileSync(join(REPO_ROOT, path), 'utf8');
 
-  it('stack.mjs checks up, update and reset, and nothing else', () => {
+  it('stack.mjs checks up, update and reset, of the production stack and the demo where the machine has the lock', () => {
     const text = source('scripts/stack.mjs');
     expect(text.match(/requireStackLock\(\)/g)).toHaveLength(1);
+    // The production stack and the demo run on a host without the development stacks, where
+    // STACK_LOCK_DIR is not set; on a machine with the lock, a test run takes it too (issues #137
+    // and #286).
+    expect(text).toMatch(/^const hosted = isHostedStack\(stackName\);$/m);
     expect(text).toMatch(
-      /if \(\['up', 'update', 'reset'\]\.includes\(action\)\) \{\s+requireStackLock\(\);/,
+      /const needsLock = !hosted \|\| \(process\.env\.STACK_LOCK_DIR \?\? ''\) !== '';\s+if \(needsLock && \['up', 'update', 'reset'\]\.includes\(action\)\) \{\s+requireStackLock\(\);/,
     );
   });
 
@@ -77,7 +81,7 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', () => {
   let directory = '';
   let file = '';
   const free = () => spawnSync('flock', ['-n', file, 'true']).status === 0;
-  const run = (args, env = {}) =>
+  const run = (/** @type {string[]} */ args, env = {}) =>
     spawnSync('bash', [SCRIPT, ...args], {
       env: { PATH: process.env.PATH, ...env },
       encoding: 'utf8',

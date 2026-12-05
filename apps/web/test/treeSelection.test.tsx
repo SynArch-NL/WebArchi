@@ -5,10 +5,10 @@
 // and its property sheet behave.
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
-import type { TreeItem } from '../src/workbench/tree/items.ts';
+import type { TreeItem } from '../src/model/treeItems.ts';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import { MAX_VIEWS_AT_ONCE, useOpenItems } from '../src/workbench/tree/TreeRows.tsx';
 import {
@@ -18,21 +18,10 @@ import {
   type Selected,
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
-import { renderWithProviders, useFixtureServer } from './render.tsx';
+import { OWNER, renderWithProviders, useFixtureServer } from './render.tsx';
+import { useLayoutHeight } from './layoutHeight.ts';
 
-// happy-dom lays nothing out; the tree's virtualiser reads the height of its scroll element.
-const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
-beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-    configurable: true,
-    get: () => 2000,
-  });
-});
-afterAll(() => {
-  if (offsetHeight !== undefined) {
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
-  }
-});
+useLayoutHeight(2000);
 useFixtureServer();
 afterEach(() => {
   cleanup();
@@ -47,7 +36,12 @@ function renderTree() {
   const openView = vi.fn<(view: OpenView) => void>();
   const showPanel = vi.fn();
   renderWithProviders(
-    <WorkbenchProvider modelId={fixtures.MODEL_ID} openView={openView} showPanel={showPanel}>
+    <WorkbenchProvider
+      access={OWNER}
+      modelId={fixtures.MODEL_ID}
+      openView={openView}
+      showPanel={showPanel}
+    >
       <ModelTree />
       <SelectionProbe />
     </WorkbenchProvider>,
@@ -296,7 +290,7 @@ describe('opening many views at once', () => {
   it('asks first, as Archi does from 100 views on, and opens them only on Yes', () => {
     const openView = vi.fn();
     renderWithProviders(
-      <WorkbenchProvider modelId={fixtures.MODEL_ID} openView={openView}>
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID} openView={openView}>
         <Opener views={views} />
       </WorkbenchProvider>,
     );
@@ -348,7 +342,7 @@ describe('the properties of several objects', () => {
 
   function renderPanel(chosen: readonly Selected[]) {
     renderWithProviders(
-      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
         <Choose selection={chosen} />
         <PropertiesPanel />
       </WorkbenchProvider>,

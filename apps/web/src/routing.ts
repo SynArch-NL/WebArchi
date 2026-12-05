@@ -5,6 +5,8 @@
 
 import { useEffect, useState } from 'react';
 
+import { openWithinPage } from './shells/backLayers.tsx';
+
 export type Route =
   | { readonly screen: 'library' }
   | { readonly screen: 'admin' }
@@ -18,10 +20,25 @@ export function routeOf(hash: string): Route {
   if (match?.[1] === undefined) {
     return { screen: 'library' };
   }
-  const modelId = decodeURIComponent(match[1]);
-  return match[2] === undefined
+  const modelId = decoded(match[1]);
+  const viewId = match[2] === undefined ? undefined : decoded(match[2]);
+  // A link with a broken escape, such as `#/models/%`, names no model or view: it shows the
+  // library, as every other hash that is no route does (#328).
+  if (modelId === undefined || (match[2] !== undefined && viewId === undefined)) {
+    return { screen: 'library' };
+  }
+  return viewId === undefined
     ? { screen: 'workbench', modelId }
-    : { screen: 'workbench', modelId, viewId: decodeURIComponent(match[2]) };
+    : { screen: 'workbench', modelId, viewId };
+}
+
+/** A part of a hash as it was written, or nothing for one whose escapes are no text. */
+function decoded(part: string): string | undefined {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return undefined;
+  }
 }
 
 export function hrefOf(route: Route): string {
@@ -49,6 +66,10 @@ export function useRoute(): Route {
   return route;
 }
 
+/**
+ * Opens a screen. In the touch shell, from the entry of its layers of back (#220), such as a picker
+ * that chose the screen, the screen takes that entry's place (`openWithinPage`).
+ */
 export function navigate(route: Route): void {
-  window.location.hash = hrefOf(route);
+  openWithinPage(hrefOf(route));
 }

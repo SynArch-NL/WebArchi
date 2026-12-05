@@ -1,0 +1,288 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="950" height="510" viewBox="0 10 950 510">
+  <g transform="translate(180 20)">
+    <rect x="0.5" y="0.5" width="119" height="39" rx="10" ry="10" fill="#008040" stroke="#00592c" stroke-width="1"/>
+    <g transform="translate(100.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="16" height="9" rx="4" ry="4"/>
+    </g>
+    <svg x="18" y="0" width="84" height="40" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">File Service</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(330 20)">
+    <rect x="0.5" y="0.5" width="119" height="39" rx="10" ry="10" fill="#008040" stroke="#00592c" stroke-width="1"/>
+    <g transform="translate(100.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="16" height="9" rx="4" ry="4"/>
+    </g>
+    <svg x="18" y="0" width="84" height="40" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Network</text>
+          <text x="60" y="31" text-anchor="middle">Service</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(30 20)">
+    <rect x="0.5" y="0.5" width="119" height="39" rx="10" ry="10" fill="#008040" stroke="#00592c" stroke-width="1"/>
+    <g transform="translate(100.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="16" height="9" rx="4" ry="4"/>
+    </g>
+    <svg x="18" y="0" width="84" height="40" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Database</text>
+          <text x="60" y="31" text-anchor="middle">Service</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(468 264)">
+    <rect x="0.5" y="0.5" width="79" height="39" fill="#c9e7b7" stroke="#8ca180" stroke-width="1"/>
+    <g transform="translate(62.5 14.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="2.5" cy="2.5" rx="2.5" ry="2.5"/>
+      <ellipse cx="4.5" cy="-5.5" rx="2.5" ry="2.5"/>
+      <ellipse cx="12.5" cy="-5.5" rx="2.5" ry="2.5"/>
+      <ellipse cx="10.5" cy="2.5" rx="2.5" ry="2.5"/>
+      <path d="M 3 0 L 4 -3 M 11 0 L 12 -3 M 5 2.5 L 8 2.5 M 7 -5.5 L 10 -5.5"/>
+    </g>
+    <svg x="18" y="0" width="44" height="40" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="40" y="16" text-anchor="middle">BIBIT</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(570 210)">
+    <rect x="0.5" y="0.5" width="184" height="18" fill="#c4e4b6" stroke="none" stroke-width="1"/>
+    <rect x="0.5" y="18.5" width="369" height="111" fill="#dafecb" stroke="#98b18e" stroke-width="1"/>
+    <path d="M 0.5 18.5 L 0.5 0.5 L 183.5 0.5 L 183.5 18.5" fill="none" stroke="#98b18e" stroke-width="1"/>
+    <svg x="0" y="-2" width="370" height="130" overflow="hidden">
+      <g transform="translate(0 2)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="4" y="14" text-anchor="start">Intermediary</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(846 258)">
+    <rect x="0.5" y="0.5" width="79" height="41" rx="15" ry="15" fill="#c9e7b7" stroke="#8ca180" stroke-width="1"/>
+    <path d="M 1.5 49.5 L 16.5 41.5 L 64.5 41.5 L 78.5 49.5 Z" fill="#b4cfa4" stroke="#8ca180" stroke-width="1"/>
+    <svg x="0" y="0" width="80" height="50" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="40" y="16" text-anchor="middle">Admin</text>
+          <text x="40" y="31" text-anchor="middle">Server</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(590 253)">
+    <path d="M 0.5 14.5 L 14.5 0.5 L 89.5 0.5 L 89.5 45.5 L 75.5 59.5 L 0.5 59.5 Z" fill="#e57373" stroke="none" stroke-width="1"/>
+    <rect x="0.5" y="14.5" width="75" height="45" fill="#ff8080" stroke="none"/>
+    <path d="M 0.5 14.5 L 14.5 0.5 L 89.5 0.5 L 89.5 45.5 L 75.5 59.5 L 0.5 59.5 Z" fill="none" stroke="#b25959" stroke-width="1"/>
+    <path d="M 0.5 14.5 L 75.5 14.5 L 89.5 0.5 M 75.5 14.5 L 75.5 59.5" fill="none" stroke="#b25959" stroke-width="1"/>
+    <svg x="0" y="14" width="75" height="60" overflow="hidden">
+      <g transform="translate(0 -14)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="37.5" y="30" text-anchor="middle">Firewall</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(710 263)">
+    <rect x="0.5" y="0.5" width="79" height="39" fill="#c9e7b7" stroke="#8ca180" stroke-width="1"/>
+    <g transform="translate(62.5 14.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="2.5" cy="2.5" rx="2.5" ry="2.5"/>
+      <ellipse cx="4.5" cy="-5.5" rx="2.5" ry="2.5"/>
+      <ellipse cx="12.5" cy="-5.5" rx="2.5" ry="2.5"/>
+      <ellipse cx="10.5" cy="2.5" rx="2.5" ry="2.5"/>
+      <path d="M 3 0 L 4 -3 M 11 0 L 12 -3 M 5 2.5 L 8 2.5 M 7 -5.5 L 10 -5.5"/>
+    </g>
+    <svg x="18" y="0" width="44" height="40" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="40" y="16" text-anchor="middle">LAN</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(10 90)">
+    <rect x="0.5" y="0.5" width="224" height="18" fill="#c4e4b6" stroke="none" stroke-width="1"/>
+    <rect x="0.5" y="18.5" width="449" height="401" fill="#dafecb" stroke="#98b18e" stroke-width="1"/>
+    <path d="M 0.5 18.5 L 0.5 0.5 L 223.5 0.5 L 223.5 18.5" fill="none" stroke="#98b18e" stroke-width="1"/>
+    <svg x="0" y="-2" width="450" height="420" overflow="hidden">
+      <g transform="translate(0 2)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="4" y="14" text-anchor="start">Archisurance</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(200 263)">
+    <rect x="0.5" y="0.5" width="79" height="39" fill="#c9e7b7" stroke="#8ca180" stroke-width="1"/>
+    <g transform="translate(62.5 14.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="2.5" cy="2.5" rx="2.5" ry="2.5"/>
+      <ellipse cx="4.5" cy="-5.5" rx="2.5" ry="2.5"/>
+      <ellipse cx="12.5" cy="-5.5" rx="2.5" ry="2.5"/>
+      <ellipse cx="10.5" cy="2.5" rx="2.5" ry="2.5"/>
+      <path d="M 3 0 L 4 -3 M 11 0 L 12 -3 M 5 2.5 L 8 2.5 M 7 -5.5 L 10 -5.5"/>
+    </g>
+    <svg x="18" y="0" width="44" height="40" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="40" y="16" text-anchor="middle">LAN</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(30 183)">
+    <path d="M 0.5 14.5 L 14.5 0.5 L 119.5 0.5 L 119.5 185.5 L 105.5 199.5 L 0.5 199.5 Z" fill="#007339" stroke="none" stroke-width="1"/>
+    <rect x="0.5" y="14.5" width="105" height="185" fill="#008040" stroke="none"/>
+    <path d="M 0.5 14.5 L 14.5 0.5 L 119.5 0.5 L 119.5 185.5 L 105.5 199.5 L 0.5 199.5 Z" fill="none" stroke="#00592c" stroke-width="1"/>
+    <path d="M 0.5 14.5 L 105.5 14.5 L 119.5 0.5 M 105.5 14.5 L 105.5 199.5" fill="none" stroke="#00592c" stroke-width="1"/>
+    <svg x="0" y="14" width="105" height="200" overflow="hidden">
+      <g transform="translate(0 -14)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="52.5" y="30" text-anchor="middle">Mainframe</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(38 323)">
+    <rect x="0.5" y="0.5" width="92" height="37" fill="#c9e7b7" stroke="#8ca180" stroke-width="1"/>
+    <g transform="translate(76.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="5.5" cy="5.5" rx="5.5" ry="5.5"/>
+      <path d="M 10.25 8.263 A 5.5 5.5 0 1 0 2.737 0.75"/>
+    </g>
+    <svg x="16" y="0" width="61" height="38" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="46.5" y="16" text-anchor="middle">Message</text>
+          <text x="46.5" y="31" text-anchor="middle">Queing</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(40 223)">
+    <rect x="0.5" y="0.5" width="89" height="39" fill="#c9e7b7" stroke="#8ca180" stroke-width="1"/>
+    <g transform="translate(73.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="5.5" cy="5.5" rx="5.5" ry="5.5"/>
+      <path d="M 10.25 8.263 A 5.5 5.5 0 1 0 2.737 0.75"/>
+    </g>
+    <svg x="16" y="0" width="58" height="40" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="45" y="16" text-anchor="middle">CICS</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(40 273)">
+    <rect x="0.5" y="0.5" width="89" height="39" fill="#c9e7b7" stroke="#8ca180" stroke-width="1"/>
+    <g transform="translate(73.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="5.5" cy="5.5" rx="5.5" ry="5.5"/>
+      <path d="M 10.25 8.263 A 5.5 5.5 0 1 0 2.737 0.75"/>
+    </g>
+    <svg x="16" y="0" width="58" height="40" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="45" y="16" text-anchor="middle">DBMS</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(190 133)">
+    <rect x="0.5" y="0.5" width="99" height="49" rx="15" ry="15" fill="#c9e7b7" stroke="#8ca180" stroke-width="1"/>
+    <path d="M 1.5 59.5 L 16.5 49.5 L 84.5 49.5 L 98.5 59.5 Z" fill="#b4cfa4" stroke="#8ca180" stroke-width="1"/>
+    <svg x="0" y="0" width="100" height="60" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="50" y="16" text-anchor="middle">NAS File Server</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(130 393)">
+    <path d="M 0.5 14.5 L 14.5 0.5 L 219.5 0.5 L 219.5 75.5 L 205.5 89.5 L 0.5 89.5 Z" fill="#007339" stroke="none" stroke-width="1"/>
+    <rect x="0.5" y="14.5" width="205" height="75" fill="#008040" stroke="none"/>
+    <path d="M 0.5 14.5 L 14.5 0.5 L 219.5 0.5 L 219.5 75.5 L 205.5 89.5 L 0.5 89.5 Z" fill="none" stroke="#00592c" stroke-width="1"/>
+    <path d="M 0.5 14.5 L 205.5 14.5 L 219.5 0.5 M 205.5 14.5 L 205.5 89.5" fill="none" stroke="#00592c" stroke-width="1"/>
+    <svg x="0" y="14" width="205" height="90" overflow="hidden">
+      <g transform="translate(0 -14)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="102.5" y="30" text-anchor="middle">Unix Server Farm</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(240 423)">
+    <rect x="0.5" y="0.5" width="79" height="41" rx="15" ry="15" fill="#c9e7b7" stroke="#8ca180" stroke-width="1"/>
+    <path d="M 1.5 49.5 L 16.5 41.5 L 64.5 41.5 L 78.5 49.5 Z" fill="#b4cfa4" stroke="#8ca180" stroke-width="1"/>
+    <svg x="0" y="0" width="80" height="50" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="40" y="16" text-anchor="middle">Unix Server</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(140 423)">
+    <rect x="0.5" y="0.5" width="79" height="41" rx="15" ry="15" fill="#c9e7b7" stroke="#8ca180" stroke-width="1"/>
+    <path d="M 1.5 49.5 L 16.5 41.5 L 64.5 41.5 L 78.5 49.5 Z" fill="#b4cfa4" stroke="#8ca180" stroke-width="1"/>
+    <svg x="0" y="0" width="80" height="50" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="40" y="16" text-anchor="middle">Unix Server</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(340 253)">
+    <path d="M 0.5 14.5 L 14.5 0.5 L 99.5 0.5 L 99.5 45.5 L 85.5 59.5 L 0.5 59.5 Z" fill="#e57373" stroke="none" stroke-width="1"/>
+    <rect x="0.5" y="14.5" width="85" height="45" fill="#ff8080" stroke="none"/>
+    <path d="M 0.5 14.5 L 14.5 0.5 L 99.5 0.5 L 99.5 45.5 L 85.5 59.5 L 0.5 59.5 Z" fill="none" stroke="#b25959" stroke-width="1"/>
+    <path d="M 0.5 14.5 L 85.5 14.5 L 99.5 0.5 M 85.5 14.5 L 85.5 59.5" fill="none" stroke="#b25959" stroke-width="1"/>
+    <svg x="0" y="14" width="85" height="60" overflow="hidden">
+      <g transform="translate(0 -14)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="42.5" y="30" text-anchor="middle">Firewall</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="548.5,284.5 590.5,284.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="680.5,283.5 710.5,283.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="790.5,283.5 846.5,283.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="280.5,283.5 340.5,283.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="90.5,183.5 90.5,60.5" fill="none" stroke-dasharray="2"/>
+    <polygon points="90.5,60.5 97.5,70.5 83.5,70.5" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="150.5,283.5 200.5,283.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="240.5,133.5 240.5,60.5" fill="none" stroke-dasharray="2"/>
+    <polygon points="240.5,60.5 247.5,70.5 233.5,70.5" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="390.5,253.5 390.5,60.5" fill="none" stroke-dasharray="2"/>
+    <polygon points="390.5,60.5 397.5,70.5 383.5,70.5" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="440.5,284.5 468.5,284.5" fill="none"/>
+  </g>
+</svg>

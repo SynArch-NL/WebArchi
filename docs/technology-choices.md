@@ -50,9 +50,9 @@ Useful, however, is **Archi itself as a test oracle.** Archi's headless command 
 
 ### Language and runtime settings
 
-- TypeScript with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and `verbatimModuleSyntax`; ESM everywhere.
+- TypeScript 6.0 with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and `verbatimModuleSyntax`; ESM everywhere. TypeScript 7 waits until typescript-eslint, dependency-cruiser, and `@hey-api/openapi-ts`, which read the compiler's API, support it, which is expected with TypeScript 7.1 (#140 and #163, the decision table of the [ADR index](adr/README.md)).
 - Runtime validation at every system boundary: HealthyData responses, imports, and request bodies.
-- **Node.js 26**: scheduled to become LTS in October 2026. Until that promotion, Node 24 LTS is the fallback. From Node 27 onwards, Node.js releases one major per year (in April, with LTS in October). Deno and Bun offer no advantage that outweighs Node's broader compatibility with Docker images, Playwright, and tooling.
+- **Node.js 26**: LTS since October 2026. The repository runs on Node 24 LTS until it moves to 26 ([#91](https://github.com/SynArch-NL/WebArchi/issues/91)). From Node 27 onwards, Node.js releases one major per year (in April, with LTS in October). Deno and Bun offer no advantage that outweighs Node's broader compatibility with Docker images, Playwright, and tooling.
 
 ## 3. Diagram engine
 
@@ -75,7 +75,7 @@ Small helper libraries for an own engine:
 
 - `d3-zoom` (ISC) for pan and zoom;
 - `rbush` (MIT) as a spatial index for hit testing and marquee selection;
-- `elkjs` (`EPL-2.0 OR GPL-3.0-or-later`, as the package declares it; used unmodified as a library; no code of it is copied) for automatic layout: since iteration 14 (version 0.12, added with the user's approval on 2026-10-16), the app-api lays out a generated view with ELK's layered algorithm.
+- `elkjs` (`EPL-2.0 OR GPL-3.0-or-later`, as the package declares it; used unmodified as a library; no code of it is copied) for automatic layout: since iteration 14 (version 0.12, added with the user's approval on 2026-10-16), the app-api lays out a generated view with ELK's layered algorithm, since issue #294 in a process of its own, one layout at a time, within a budget of time and of memory (ADR-0014).
 
 ## 4. Frontend
 
@@ -85,11 +85,11 @@ Small helper libraries for an own engine:
 | Build | Vite | Fast, standard, works well on Windows. |
 | Docking layout | `dockview` (MIT) | Panels as in Archi (tree, properties, outline, palette). |
 | Model tree | `headless-tree` or `react-arborist` | Virtualised, for models with thousands of nodes. |
-| Accessible primitives | React Aria Components (Apache-2.0) | Focus and keyboard management for menus, context menus, and dialogs. |
+| Accessible primitives | React Aria Components (Apache-2.0) | Focus and keyboard management for menus, context menus, and dialogs. In use in the touch shell since its T2 ([ADR-0020](adr/0020-touch-shell.md)): presses that treat touch, mouse, pen, and keyboard alike, menus, popovers, dialogs, and search fields; the classic shell keeps its own. |
 | Server state | TanStack Query | Caching and invalidation of read models. |
 | Editor state and undo | An own command stack (adopting the GEF `Command` pattern) on an immutable model; Immer `produceWithPatches` provides inverse patches. | Undo/redo without a database rollback. The app-api operations remain authoritative. |
 | i18n | Lingui or i18next | Archi's `messages.properties` can be converted. |
-| Markdown in documentation | `markdown-it` with DOMPurify | Archi supports Markdown in documentation fields. |
+| Markdown in documentation | `markdown-it` with DOMPurify | Archi supports Markdown in documentation fields. The rendered text holds a closed list of tags and attributes and loads no image ([ADR-0022](adr/0022-rendered-documentation.md)). |
 | Styling | CSS Modules with CSS custom properties | Themes and a dark theme, like the Archi themes, without a heavy CSS framework. |
 
 A generic form layer such as JSON Forms adds little here. Properties panels follow directly from the metamodel metadata per concept type.
@@ -100,11 +100,12 @@ A generic form layer such as JSON Forms adds little here. Properties panels foll
 | --- | --- | --- |
 | HTTP framework | Fastify | Schema-first: one schema provides validation, serialisation, and OpenAPI (`@fastify/swagger`). Hono is a lighter alternative. NestJS adds DI and decorator layers that an orchestration layer does not need. |
 | Schemas | TypeBox (or Zod 4, but choose one) | TypeBox is JSON Schema directly, so nothing is lost when generating OpenAPI. |
-| HealthyData client | `packages/healthydata-client` (since iteration 5): types generated with `openapi-typescript` from a committed snapshot of HealthyData's `/docs/openapi.json`, without its Dutch prose, and typed calls through `openapi-fetch`. The app-api and the semantic installation build on it. | Typed calls; the smoke suite shows when the HealthyData contract changes. |
+| HealthyData client | `packages/healthydata-client` (since iteration 5): a client generated with `@hey-api/openapi-ts` (since issue #157; before it `openapi-typescript` and `openapi-fetch`, which their maintainer stopped maintaining on 2026-09-19) from a committed snapshot of HealthyData's `/docs/openapi.json`, without its Dutch prose and its operation tags: the types, one function per operation that takes the caller's client (`scripts/lib/openapi-client.mjs`), and the fetch client, which is generated too, so that no package of it is needed at run time. The app-api and the semantic installation build on it. | Typed calls; the smoke suite shows when the HealthyData contract changes; a maintained generator. |
 | Web client for the app-api | The same generation from the app-api OpenAPI | Contract changes become compile errors. |
 | XML | `saxes` (streaming) for import; an own deterministic serialiser for export; `libxml2-wasm` (MIT, libxml2) for XSD validation, with the schema compiled once (since iteration 17; `xmllint-wasm` compiled it again for every file and took about 0.27 s per export); `fflate` for zipped `.archimate` archives | Large models, stable round-trip diffs, XSD validation without a native dependency. |
-| RDF | N3.js for Turtle; `shacl-engine` in the same version as HealthyData on `main` (currently 1.1.2) | Validate assets and mapped models already in unit tests, without Docker, with the same engine as production. The contract check in CI reports a version difference with HealthyData `main`. |
+| RDF | N3.js for Turtle; `shacl-engine` in the same version as HealthyData on `main` (currently 1.1.3) | Validate assets and mapped models already in unit tests, without Docker, with the same engine as production. No check compares the version with HealthyData `main`: a dependency update follows HealthyData's `package-lock.json`, its transitive versions included, with an override in `pnpm-workspace.yaml` where `shacl-engine`'s range would take a newer one (rdf-validation, ADR-0007). |
 | CSV | an own reader and writer in `packages/exchange` (since iteration 17), where `csv-parse` and `csv-stringify` were planned | Archi's import depends on how Apache Commons CSV reads (the delimiter found through one particular error, `#` comments, white space after a quoted field), and its export quotes every field with its own Excel rules; both are a few dozen lines to port exactly. |
+| Regular expressions | `re2js` (MIT, pure JavaScript; since iteration 7) for the search of the model tree, in RE2's syntax | RE2 matches in linear time, so a pattern from a request cannot hold the app-api up, as one in JavaScript's own engine can; it has no backreferences or lookaround, which the search refuses ([ADR-0011](adr/0011-read-models-over-healthydata.md), "Search"). |
 | Logging and tracing | pino (built into Fastify), a `Server-Timing` header, and later OpenTelemetry | Read model performance visible from day one. |
 
 ## 6. Testing and quality
@@ -112,7 +113,7 @@ A generic form layer such as JSON Forms adds little here. Properties panels foll
 | Tool | Use |
 | --- | --- |
 | Vitest | Unit tests, also in browser mode for figure rendering. |
-| Playwright | E2E, traces, visual comparison. |
+| Playwright | E2E, traces, screenshots to look at, and the comparison with Archi's images by hand (`pnpm compare:archi`). |
 | **fast-check** (property-based) | Random models: import → RDF → export must produce the same model. Random command sequences followed by a full undo must produce the original state. This fits a port with round-trip requirements particularly well. |
 | MSW (Mock Service Worker) | The mock/fixture step of the GUI slices, with the same handlers in tests and local development. |
 | **dependency-cruiser** | Enforce layer rules automatically: `web` must not import app-api internals, the app-api must not import database drivers, and `core` must not use DOM or network I/O. |
@@ -121,7 +122,7 @@ A generic form layer such as JSON Forms adds little here. Properties panels foll
 | Testcontainers (optional) | Isolated integration tests on temporary ports in CI. The fixed smoke stack stays for flows. |
 | autocannon (MIT) | API performance budgets. |
 
-Visual comparison with Archi exports: pixel diffs differ because of font rendering. We therefore compare the geometry (bounds from the SVG DOM against the model) exactly, and images with a tolerance. After review, the golden images come from our own renderer.
+Visual comparison with Archi exports: pixel diffs differ because of font rendering. We therefore compare the geometry (bounds from the SVG DOM against the model) exactly, and images with a tolerance. Our own renderer's drawings are not compared as images: since issue #293 they are frozen as SVG markup, reviewed, and compared in `pnpm check` (`docs/testing.md`, "The frozen drawings"), so the only golden images are Archi's, in the comparison by hand.
 
 ## 7. Monorepo and way of working
 
@@ -135,7 +136,7 @@ Visual comparison with Archi exports: pixel diffs differ because of font renderi
 
 | Area | Choice | Status |
 | --- | --- | --- |
-| Language and runtime | TypeScript (strict, ESM), Node.js 26 LTS (fallback 24 LTS) | recommended |
+| Language and runtime | TypeScript 6.0 (strict, ESM; 7 waits, see above), Node.js 26 LTS (fallback 24 LTS) | recommended |
 | Architecture | isomorphic core (`core`, `notation`, `archimate-io`) shared by web and app-api | recommended |
 | Workspaces | pnpm, with TypeScript project references | decided ([ADR-0002](adr/0002-pnpm-workspaces.md)) |
 | App-api | Fastify, TypeBox, OpenAPI, generated HealthyData client | recommended |

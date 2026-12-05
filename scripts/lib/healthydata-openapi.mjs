@@ -1,18 +1,19 @@
 // The HealthyData contract that WebArchi builds on: a snapshot of HealthyData's OpenAPI document
 // (`/docs/openapi.json` on `main`) and the TypeScript types generated from it for
-// packages/healthydata-client (docs/technology-choices.md, HealthyData client).
+// packages/healthydata-client (docs/technology-choices.md, HealthyData client), with
+// @hey-api/openapi-ts (scripts/lib/openapi-client.mjs).
 //
 // HealthyData describes its API in Dutch, and repository content is in English (AGENTS.md), so the
-// snapshot keeps the contract and leaves out the prose: descriptions, summaries, and examples.
+// snapshot keeps the contract and leaves out the prose: descriptions, summaries, and examples. It
+// also leaves out the tags that group operations in HealthyData's Swagger UI: they shape no request,
+// answer, or generated type, so a renamed tag is no change of the contract.
 
-import openapiTS, { astToString } from 'openapi-typescript';
 import { format, resolveConfig } from 'prettier';
+
+import { renderClient } from './openapi-client.mjs';
 
 /** The snapshot of the contract, relative to the repository root. */
 export const OPENAPI_SNAPSHOT_PATH = 'packages/healthydata-client/openapi/healthydata.openapi.json';
-
-/** The generated types, relative to the repository root. */
-export const OPENAPI_TYPES_PATH = 'packages/healthydata-client/src/generated/healthydata-api.ts';
 
 /** The directory whose files are all generated from the snapshot. */
 export const OPENAPI_GENERATED_DIR = 'packages/healthydata-client/src/generated';
@@ -20,17 +21,80 @@ export const OPENAPI_GENERATED_DIR = 'packages/healthydata-client/src/generated'
 /** Prose in an OpenAPI document that is no part of the contract. */
 const PROSE_KEYS = new Set(['description', 'summary', 'example', 'examples', 'externalDocs']);
 
+/** The keys of a path item that hold an operation (OpenAPI 3, Path Item Object). */
+const OPERATION_KEYS = new Set([
+  'get',
+  'put',
+  'post',
+  'delete',
+  'options',
+  'head',
+  'patch',
+  'trace',
+]);
+
 /**
- * The contract of an OpenAPI document without its prose, with object keys in a fixed order, so
- * that two documents with the same contract are equal as text.
+ * The contract of an OpenAPI document without its prose and its operation tags, with object keys
+ * in a fixed order, so that two documents with the same contract are equal as text.
+ * @param {unknown} document the OpenAPI document as HealthyData serves it
+ * @returns {unknown}
+ */
+export function contractOf(document) {
+  return withoutProse(withoutTags(document));
+}
+
+/**
+ * A copy of a document without the document's `tags` list and without the `tags` of its
+ * operations. A property named `tags` in a schema stays: only these two places are touched.
+ * @param {unknown} document
+ * @returns {unknown}
+ */
+function withoutTags(document) {
+  if (typeof document !== 'object' || document === null || Array.isArray(document)) {
+    return document;
+  }
+  const rest = { .../** @type {Record<string, unknown>} */ (document) };
+  delete rest.tags;
+  const paths = rest.paths;
+  if (typeof paths !== 'object' || paths === null || Array.isArray(paths)) {
+    return rest;
+  }
+  /** @type {Record<string, unknown>} */
+  const result = {};
+  for (const [path, item] of Object.entries(paths)) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      result[path] = item;
+      continue;
+    }
+    result[path] = Object.fromEntries(
+      Object.entries(item).map(([key, operation]) => {
+        if (
+          !OPERATION_KEYS.has(key) ||
+          typeof operation !== 'object' ||
+          operation === null ||
+          Array.isArray(operation)
+        ) {
+          return [key, operation];
+        }
+        const kept = { .../** @type {Record<string, unknown>} */ (operation) };
+        delete kept.tags;
+        return [key, kept];
+      }),
+    );
+  }
+  return { ...rest, paths: result };
+}
+
+/**
+ * A value without its prose, with object keys in a fixed order.
  * @param {unknown} value
  * @param {boolean} [keysAreNames] whether the keys of `value` are property names (the value of
  *   `properties`), so that a property called `description` stays in the contract
  * @returns {unknown}
  */
-export function contractOf(value, keysAreNames = false) {
+function withoutProse(value, keysAreNames = false) {
   if (Array.isArray(value)) {
-    return value.map((item) => contractOf(item));
+    return value.map((item) => withoutProse(item));
   }
   if (typeof value !== 'object' || value === null) {
     return value;
@@ -42,7 +106,7 @@ export function contractOf(value, keysAreNames = false) {
     if (!keysAreNames && PROSE_KEYS.has(key)) {
       continue;
     }
-    result[key] = contractOf(record[key], !keysAreNames && key === 'properties');
+    result[key] = withoutProse(record[key], !keysAreNames && key === 'properties');
   }
   return result;
 }
@@ -59,20 +123,17 @@ export async function renderSnapshot(document, filePath) {
 }
 
 /**
- * The TypeScript module with the types of the contract in a snapshot.
+ * The generated client of the contract in a snapshot: each file of the generated folder, relative
+ * to it, with its content.
  * @param {string} snapshot the snapshot file
- * @param {string} filePath the absolute path of the module, for the formatting configuration
- * @returns {Promise<string>}
+ * @param {string} folder the absolute path of the generated folder
+ * @returns {Promise<Map<string, string>>}
  */
-export async function renderTypes(snapshot, filePath) {
-  const ast = await openapiTS(JSON.parse(snapshot), { alphabetize: true });
-  const header = [
-    '// Generated by scripts/generate-healthydata-client.mjs from',
-    `// ${OPENAPI_SNAPSHOT_PATH}, the contract of HealthyData's OpenAPI document. Do not edit.`,
-    '',
-  ].join('\n');
-  const config = (await resolveConfig(filePath)) ?? {};
-  return format(`${header}${astToString(ast)}`, { ...config, filepath: filePath });
+export function renderGeneratedClient(snapshot, folder) {
+  return renderClient(JSON.parse(snapshot), folder, [
+    'Generated by scripts/generate-healthydata-client.mjs from',
+    `${OPENAPI_SNAPSHOT_PATH}, the contract of HealthyData's OpenAPI document. Do not edit.`,
+  ]);
 }
 
 /**

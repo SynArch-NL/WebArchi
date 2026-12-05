@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="75" viewBox="-10 -10 316 75">
+  <g data-drawing="figure 1" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="119" height="54" rx="10" ry="10" fill="#f5deaa" stroke="#5c5c5c" stroke-width="1"/>
+    <g transform="translate(101.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <polygon points="0,0 10,0 15,5 10,10 0,10 5,5"/>
+    </g>
+    <svg x="21" y="0" width="78" height="55" overflow="hidden">
+      <g transform="translate(-21 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Value</text>
+          <text x="60" y="31" text-anchor="middle">Stream</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="figure 2" transform="translate(140 0)">
+    <path d="M 1 0.5 L 27.5 27.5 L 1 54.5 L 92.5 54.5 L 119.5 27.5 L 92.5 0.5 Z" fill="#f5deaa" stroke="#5c5c5c" stroke-width="1"/>
+    <svg x="0" y="0" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Value Stream</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="filled icon" transform="translate(280 20)">
+    <g transform="translate(0.5 0.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <polygon points="0,0 10,0 15,5 10,10 0,10 5,5" fill="#f5deaa" stroke="none"/>
+      <polygon points="0,0 10,0 15,5 10,10 0,10 5,5"/>
+    </g>
+  </g>
+</svg>

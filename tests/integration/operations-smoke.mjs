@@ -71,6 +71,20 @@ export async function operationsSmoke({
   const [actor] = find('BusinessActor');
   const actorTarget = { kind: 'concept', id: actor.id };
 
+  /**
+   * The export of an edited model imports again (#235): the app-api reads and maps it, and
+   * HealthyData's shapes accept it. This is where the tests take an edited model's export back; the
+   * GUI flows check theirs with Archi's checker only. The suite deletes the copy with its other
+   * models.
+   */
+  async function importsAgain(exported, what) {
+    const again = await importModel(new Uint8Array(exported), 'Edited.archimate');
+    assert(
+      again.response.status === 201,
+      `the export ${what} imports again with HTTP ${again.response.status}: ${again.json.code ?? ''}`,
+    );
+  }
+
   async function readJson(url) {
     const response = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
     assert(response.ok, `GET ${url} answered HTTP ${response.status}`);
@@ -203,7 +217,7 @@ export async function operationsSmoke({
     );
     assert(json.valid === true, `the dry run found ${JSON.stringify(json.violations)}`);
     assert(
-      json.impact?.concepts.some((item) => item.id === actor.id),
+      json.impact?.concepts.some((item) => item.id === actor.id) === true,
       'the impact lacks the concept',
     );
     assert((await concept()).version === current.version, 'the dry run deleted');
@@ -230,6 +244,7 @@ export async function operationsSmoke({
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(exported.ok, `the export after the delete answered HTTP ${exported.status}`);
+      await importsAgain(await exported.arrayBuffer(), 'after the delete');
       const restored = await operate(deleted.json.inverse);
       assert(
         restored.response.status === 200,
@@ -852,6 +867,41 @@ export async function operationsSmoke({
   );
 
   await step(
+    'app-api refuses an operation whose objects nest deeper than a model file may, with 400',
+    async () => {
+      // A restore of a group with five thousand groups inside one another, some hundred
+      // kilobytes: it overflowed the stack of the walks over the model and answered 500 (issue
+      // #294). As text, since a serialiser may refuse to write what nests this deep.
+      const [view] = find('ArchimateDiagramModel');
+      assert(view !== undefined, 'the model has no ArchiMate view');
+      const depth = 5000;
+      let object = '';
+      for (let level = 1; level <= depth; level++) {
+        object +=
+          `{"eClass":"DiagramModelGroup","id":"smoke-nested-${level}","name":"G",` +
+          '"bounds":{"eClass":"Bounds","x":1,"y":1,"width":10,"height":10},"children":[';
+      }
+      object += ']}'.repeat(depth);
+      const response = await fetch(`${base}/operations`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body:
+          '{"dryRun":true,"operation":{"type":"restore",' +
+          '"targets":[{"kind":"component","id":"smoke-nested-1"}],' +
+          `"objects":[{"container":{"kind":"view","id":${JSON.stringify(view.id)}},` +
+          `"object":${object}}],"targetPositions":{}}}`,
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      const json = await response.json();
+      assert(
+        response.status === 400 && json.code === 'InvalidObject',
+        `the operation answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      return json.message;
+    },
+  );
+
+  await step(
     'app-api sets the viewpoint of a view to an installed one, and refuses one that is not',
     async () => {
       const [view] = find('ArchimateDiagramModel');
@@ -1130,7 +1180,7 @@ export async function operationsSmoke({
         true,
       );
       assert(
-        dryRun.impact?.components?.some((component) => component.id === objectTarget.id),
+        dryRun.impact?.components?.some((component) => component.id === objectTarget.id) === true,
         'the dry run of a delete from the view does not report the object',
       );
       await apply({
@@ -1629,7 +1679,9 @@ export async function operationsSmoke({
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(exported.ok, `the export answered HTTP ${exported.status}`);
-      load(new Uint8Array(await exported.arrayBuffer()));
+      const withFormats = await exported.arrayBuffer();
+      load(new Uint8Array(withFormats));
+      await importsAgain(withFormats, 'with the formats');
 
       for (const inverse of inverses) {
         const { response, json } = await operate(inverse);
@@ -1833,7 +1885,7 @@ export async function operationsSmoke({
 
       const added = await ok({ type: 'addImage', path: pngPath, data: base64(PNG) });
       assert(
-        added.changed && added.image === pngPath && added.inverse.type === 'deleteImage',
+        added.changed === true && added.image === pngPath && added.inverse.type === 'deleteImage',
         'addImage did not add the image under its path, with deleteImage as its inverse',
       );
       // The same bytes under another name: nothing changes, and the answer names their path.
@@ -1883,13 +1935,15 @@ export async function operationsSmoke({
       const exported = await fetch(`${base}/export`, {
         signal: AbortSignal.timeout(writeBudgetMs),
       });
-      const file = loadFile(new Uint8Array(await exported.arrayBuffer()));
+      const archive = await exported.arrayBuffer();
+      const file = loadFile(new Uint8Array(archive));
       assert(
         file.modelCheck.length === 0 &&
           [...file.images.keys()].join() === svgPath &&
           Buffer.compare(Buffer.from(file.images.get(svgPath)), Buffer.from(SVG)) === 0,
         `the export does not hold the image in use alone: ${[...file.images.keys()].join(', ')}`,
       );
+      await importsAgain(archive, 'with the image');
       // The inverse of the compound takes the image away again; the inverse of addImage deletes
       // the other one, and the undo of that delete puts it back as it was (restore).
       await ok(shown.inverse);
@@ -1901,7 +1955,7 @@ export async function operationsSmoke({
       const etag = image.headers.get('etag');
       assert(
         deleted.inverse.restore === true &&
-          restored.changed &&
+          restored.changed === true &&
           restored.image === pngPath &&
           Buffer.compare(Buffer.from(await image.arrayBuffer()), Buffer.from(PNG)) === 0,
         'the undo of deleteImage did not put the image back under its path',
@@ -2037,8 +2091,10 @@ export async function operationsSmoke({
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(exported.ok, `the export answered HTTP ${exported.status}`);
-      const checked = loadFile(new Uint8Array(await exported.arrayBuffer()));
+      const merged = await exported.arrayBuffer();
+      const checked = loadFile(new Uint8Array(merged));
       assert(checked.modelCheck.length === 0, "the export has problems of Archi's checker");
+      await importsAgain(merged, 'with the imported model');
       const { response: undo } = await operate(json.inverse);
       assert(undo.status === 200, `the undo answered HTTP ${undo.status}`);
       const after = load(
@@ -2073,7 +2129,7 @@ export async function operationsSmoke({
     });
     assert(response.status === 200, `the CSV import answered HTTP ${response.status}`);
     assert(
-      json.importLog?.some((line) => line.code === 'ElementAdded'),
+      json.importLog?.some((line) => line.code === 'ElementAdded') === true,
       'the CSV import logs no added element',
     );
     const { response: undo } = await operate(json.inverse);
@@ -2198,12 +2254,14 @@ export async function operationsSmoke({
         expected: (await concept()).version,
       });
 
-      // The model with every edit exports as a file that Archi's checker accepts.
+      // The model with every edit exports as a file that Archi's checker accepts, and imports again.
       const exported = await fetch(`${base}/export`, {
         signal: AbortSignal.timeout(writeBudgetMs),
       });
       assert(exported.ok, `the export answered HTTP ${exported.status}`);
-      const file = load(new Uint8Array(await exported.arrayBuffer()));
+      const edited = await exported.arrayBuffer();
+      const file = load(new Uint8Array(edited));
+      await importsAgain(edited, 'with the other types');
       const names = [];
       const visit = (object) => {
         if (typeof object?.name === 'string') {
