@@ -153,16 +153,16 @@ describe('the limits on code requests', () => {
   it('refuse a client beyond its limit before an address is counted', () => {
     const limits = createCodeRequestLimits();
     for (let request = 0; request < CODE_REQUESTS_PER_CLIENT; request++) {
-      expect(takeCodeRequest(limits, `user${String(request)}@example.org`, '10.0.0.1', NOW)).toBe(
+      expect(takeCodeRequest(limits, `user${String(request)}@example.org`, '192.0.2.1', NOW)).toBe(
         0,
       );
     }
     // Refused by the client's limit: the victim's address keeps all of its requests.
-    expect(takeCodeRequest(limits, 'victim@example.org', '10.0.0.1', NOW)).toBeGreaterThan(0);
+    expect(takeCodeRequest(limits, 'victim@example.org', '192.0.2.1', NOW)).toBeGreaterThan(0);
     for (let request = 0; request < CODE_REQUESTS_PER_ADDRESS; request++) {
-      expect(takeCodeRequest(limits, 'Victim@Example.org', '10.0.0.2', NOW)).toBe(0);
+      expect(takeCodeRequest(limits, 'Victim@Example.org', '192.0.2.2', NOW)).toBe(0);
     }
-    expect(takeCodeRequest(limits, 'victim@example.org', '10.0.0.2', NOW)).toBeGreaterThan(0);
+    expect(takeCodeRequest(limits, 'victim@example.org', '192.0.2.2', NOW)).toBeGreaterThan(0);
   });
 
   it("give the verification mail of a password sign-in the address's limits in a count of its own, which counts no client (#297)", () => {
@@ -171,10 +171,10 @@ describe('the limits on code requests', () => {
     // A stranger's code requests fill the requests' count of the address, not the mail's.
     for (let request = 0; request < CODE_REQUESTS_PER_ADDRESS; request++) {
       expect(
-        takeCodeRequest(requests, 'pending@example.org', `10.0.0.${String(request)}`, NOW),
+        takeCodeRequest(requests, 'pending@example.org', `192.0.2.${String(request)}`, NOW),
       ).toBe(0);
     }
-    expect(takeCodeRequest(requests, 'pending@example.org', '10.0.0.9', NOW)).toBeGreaterThan(0);
+    expect(takeCodeRequest(requests, 'pending@example.org', '192.0.2.9', NOW)).toBeGreaterThan(0);
     for (let mail = 0; mail < CODE_REQUESTS_PER_ADDRESS; mail++) {
       expect(takeAddressCode(mails, 'Pending@Example.org', NOW)).toBe(0);
     }
@@ -199,12 +199,12 @@ describe('the limits on code requests', () => {
     let granted = 0;
     // Three per window, a window after another, from changing clients.
     while (at < NOW + 24 * 60 * 60) {
-      if (takeCodeRequest(limits, 'kim@example.org', `10.0.${String(at % 250)}.1`, at) === 0) {
+      if (takeCodeRequest(limits, 'kim@example.org', `203.0.113.${String(at % 250)}`, at) === 0) {
         granted += 1;
       }
       at += CODE_REQUEST_WINDOW_SECONDS / CODE_REQUESTS_PER_ADDRESS;
     }
     expect(granted).toBe(CODE_REQUESTS_PER_ADDRESS_PER_DAY);
-    expect(takeCodeRequest(limits, 'kim@example.org', '10.9.9.9', NOW + 24 * 60 * 60)).toBe(0);
+    expect(takeCodeRequest(limits, 'kim@example.org', '198.51.100.9', NOW + 24 * 60 * 60)).toBe(0);
   });
 });

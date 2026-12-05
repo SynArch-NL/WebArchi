@@ -31,7 +31,7 @@ describe('loadConfig', () => {
       loadConfig({ WEBARCHI_APP_API_TRUST_PROXY: ' 10.231.17.0/24, 127.0.0.1,::1 ,10.231.17.0/24' })
         .trustProxy,
     ).toEqual(['10.231.17.0/24', '127.0.0.1', '::1']);
-    for (const value of ['nginx', '10.231.17.0/33', '10.231.17.0/24/8', '::1/129', '10.0.0.0/x']) {
+    for (const value of ['nginx', '10.231.17.0/33', '10.231.17.0/24/8', '::1/129', '192.0.2.0/x']) {
       expect(() => loadConfig({ WEBARCHI_APP_API_TRUST_PROXY: value }), value).toThrow(ConfigError);
     }
   });

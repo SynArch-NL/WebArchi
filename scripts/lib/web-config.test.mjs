@@ -69,9 +69,9 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
     for (const value of [
       'caddy',
       '10.0.0.0/8x',
-      '10.0.0.0/',
+      '192.0.2.0/',
       '8',
-      '10.0.0.1; include /x',
+      '192.0.2.1; include /x',
       '/8',
       // Catch-all ranges, which would make every client a proxy.
       '0.0.0.0/0',
@@ -82,7 +82,7 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
       '*',
       '10.0.0.?',
       // A space inside an entry, a comma forgotten, is never joined into another address.
-      '10.0.0.1 0',
+      '192.0.2.1 0',
       '10.231.18.1 10.231.18.2',
     ]) {
       const result = run({ WEBARCHI_WEB_TRUSTED_PROXY: value });

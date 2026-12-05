@@ -68,10 +68,10 @@ const FAILURES = {
   'a network error with its cause': {
     answer: (): Response => {
       throw new TypeError('fetch failed', {
-        cause: new Error('connect ECONNREFUSED 10.9.8.7:3000 (healthydata.internal.example)'),
+        cause: new Error('connect ECONNREFUSED 198.51.100.7:3000 (healthydata.internal.example)'),
       });
     },
-    says: ['ECONNREFUSED', '10.9.8.7', 'healthydata.internal.example'],
+    says: ['ECONNREFUSED', '198.51.100.7', 'healthydata.internal.example'],
   },
   'an answer 500 with a message': {
     answer: (request: Request) =>

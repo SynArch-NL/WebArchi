@@ -2,7 +2,7 @@
 
 ## Scope
 
-Workset E8 of iteration 20c (ADR-0017), on `email-login` in pull request #47, after the user's decision of 2026-11-02 on the preview's mail provider (decision 9.8): Microsoft 365, the tenant of `synarch.nl`. Exchange Online no longer takes SMTP with a password, so the app-api gets a second transport, Microsoft Graph, beside SMTP. The user also named the addresses: the first admin `info@synarch.nl`, `adminjip` as `jipfransen@synarch.nl`, which it already holds (checked read-only), and `demo` as `demo@synarch.nl`, an alias the user makes later.
+Workset E8 of iteration 20c (ADR-0017), on `email-login` in pull request #47, after the user's decision of 2026-11-02 on the preview's mail provider (decision 9.8): Microsoft 365, the tenant of `<tenant-domain>`. Exchange Online no longer takes SMTP with a password, so the app-api gets a second transport, Microsoft Graph, beside SMTP. The user also named the addresses: the first admin `<first-admin-address>`, `<admin-account>` as `<personal-address>`, which it already holds (checked read-only), and `<demo-account>` as `<demo-address>`, an alias the user makes later.
 
 The transports stay generic for any installation: SMTP serves every provider with a relay, Microsoft Graph a Microsoft 365 tenant, and a provider with only an API of its own would be one more transport behind the `Mailer` interface.
 
@@ -23,10 +23,12 @@ None.
 
 - `pnpm check`: generation, typecheck, lint, format, and depcruise clean; 2641 of 2642 unit tests passed. The one failure was the load-sensitive deadline test of `apps/app-api/test/healthydata-client.test.ts` (already noted in `docs/todo.md`), which passes alone (28 of 28). The 10 performance tests pass on their own run.
 - Not run: the stack run. The smoke stack still sends through SMTP to Mailpit, its compose file is unchanged, and the Graph transport is not reachable from it; the CI run of the pull request runs the smoke suite and the GUI tests on the smoke stack with HealthyData `main`.
-- Read-only checks: the preview's stored address of `adminjip` is `jipfransen@synarch.nl`; SPF, DKIM, and DMARC of `synarch.nl` (public DNS).
+- Read-only checks: the preview's stored address of `<admin-account>` is `<personal-address>`; SPF, DKIM, and DMARC of `<tenant-domain>` (public DNS).
 
 ## Known limitations and follow-up
 
 - Microsoft Graph was tested against a fake Entra and Graph only; the first real send is the preview's rollout, once the user has made the app registration and its scope.
 - The client secret expires (at most after 24 months); a certificate credential instead of the secret is possible later without a change of the design.
 - The SMTP transport authenticates with a user and a password only, not with OAuth 2.0 (XOAUTH2); a provider that requires that for SMTP is served through its API instead.
+
+The installation's values in this summary were replaced by placeholders on 2026-12-04 (#291).
