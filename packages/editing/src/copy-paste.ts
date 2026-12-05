@@ -35,12 +35,13 @@ const asCore = (snapshot: CopySnapshot) => snapshot as unknown as CoreSnapshot;
 
 /**
  * Whether a view can take the copy held (PasteAction.calculateEnabled, canPasteToDiagram): a view
- * of the class copied from, and a component it can take. A view reference counts only within its
- * model; the app-api leaves out one whose view is gone.
+ * of the class copied from, and a top-level object it can take. A view reference counts only
+ * within its model and not in the view that it refers to, as the app-api pastes it; the app-api
+ * also leaves out one whose view is gone.
  */
 export function canPasteInto(
   held: HeldCopy | undefined,
-  view: { readonly eClass?: unknown } | undefined,
+  view: { readonly eClass?: unknown; readonly id?: unknown } | undefined,
   modelId: string,
 ): boolean {
   return (
@@ -48,7 +49,7 @@ export function canPasteInto(
     view !== undefined &&
     canPaste(asCore(held.snapshot), {
       viewClass: String(view.eClass),
-      hasView: () => held.snapshot.model === modelId,
+      hasView: (id) => held.snapshot.model === modelId && id !== view.id,
     })
   );
 }

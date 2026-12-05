@@ -382,6 +382,23 @@ describe('deleting from the model, as DeleteCommandHandlerTests', { timeout: 20_
     expect(response.json<OperationErrorResponse>().code).toBe('InvalidText');
   });
 
+  it('refuses a restore without targets, whose inverse would delete nothing (#361)', async () => {
+    const { app, healthyData } = await setUp();
+    const deleted = await remove(app, ['concept', ID.contract]);
+    const restore = deleted.json<OperationResult>().inverse as RestoreOperation;
+    const before = contentOf(healthyData);
+    const untargeted: RestoreOperation = { ...restore, targets: [] };
+    for (const operation of [
+      untargeted,
+      { type: 'compound', operations: [untargeted] },
+    ] as Operation[]) {
+      const response = await operate(app, operation);
+      expect(response.statusCode, JSON.stringify(response.json())).toBe(400);
+      expect(response.json<OperationErrorResponse>().code).toBe('InvalidRequest');
+      expect(contentOf(healthyData)).toEqual(before);
+    }
+  });
+
   it('refuses to restore into a container that is gone', async () => {
     const { app } = await setUp();
     const deleted = await remove(app, ['concept', ID.applicationComponent]);

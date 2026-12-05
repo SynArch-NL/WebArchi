@@ -5923,7 +5923,7 @@
                                   "type": "object"
                                 },
                                 "targets": {
-                                  "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
+                                  "description": "What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.",
                                   "items": {
                                     "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                     "properties": {
@@ -5946,6 +5946,7 @@
                                     "type": "object"
                                   },
                                   "maxItems": 100000,
+                                  "minItems": 1,
                                   "type": "array"
                                 },
                                 "type": { "enum": ["restore"], "type": "string" }
@@ -8473,7 +8474,7 @@
                                         "type": "object"
                                       },
                                       "targets": {
-                                        "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
+                                        "description": "What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.",
                                         "items": {
                                           "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                           "properties": {
@@ -8496,6 +8497,7 @@
                                           "type": "object"
                                         },
                                         "maxItems": 100000,
+                                        "minItems": 1,
                                         "type": "array"
                                       },
                                       "type": { "enum": ["restore"], "type": "string" }
@@ -12152,7 +12154,7 @@
                                 "type": "object"
                               },
                               "targets": {
-                                "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
+                                "description": "What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.",
                                 "items": {
                                   "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                   "properties": {
@@ -12175,6 +12177,7 @@
                                   "type": "object"
                                 },
                                 "maxItems": 100000,
+                                "minItems": 1,
                                 "type": "array"
                               },
                               "type": { "enum": ["restore"], "type": "string" }
@@ -14696,7 +14699,7 @@
                                       "type": "object"
                                     },
                                     "targets": {
-                                      "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
+                                      "description": "What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.",
                                       "items": {
                                         "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                         "properties": {
@@ -14719,6 +14722,7 @@
                                         "type": "object"
                                       },
                                       "maxItems": 100000,
+                                      "minItems": 1,
                                       "type": "array"
                                     },
                                     "type": { "enum": ["restore"], "type": "string" }
@@ -17380,7 +17384,7 @@
                                   "type": "object"
                                 },
                                 "targets": {
-                                  "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
+                                  "description": "What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.",
                                   "items": {
                                     "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                     "properties": {
@@ -17403,6 +17407,7 @@
                                     "type": "object"
                                   },
                                   "maxItems": 100000,
+                                  "minItems": 1,
                                   "type": "array"
                                 },
                                 "type": { "enum": ["restore"], "type": "string" }
@@ -19930,7 +19935,7 @@
                                         "type": "object"
                                       },
                                       "targets": {
-                                        "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
+                                        "description": "What the delete deleted on purpose: the inverse of the restore deletes it again, so there is at least one, as a delete has.",
                                         "items": {
                                           "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                           "properties": {
@@ -19953,6 +19958,7 @@
                                           "type": "object"
                                         },
                                         "maxItems": 100000,
+                                        "minItems": 1,
                                         "type": "array"
                                       },
                                       "type": { "enum": ["restore"], "type": "string" }

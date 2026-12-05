@@ -280,16 +280,17 @@ function isValidPasteComponent(component: Fields, target: PasteTarget): boolean 
 }
 
 /**
- * Whether a snapshot can be pasted into a view (`canPasteToDiagram`): it holds a component, the
- * view is of the class copied from, and one of the components can be pasted there, since a view
- * reference needs its view in the target's model.
+ * Whether a snapshot can be pasted into a view (`canPasteToDiagram`): the view is of the class
+ * copied from, and one of the top-level objects can be pasted there, since a view reference needs
+ * its view in the target's model. Archi asks it of any component, a connection or a nested child
+ * included, and then pastes nothing when no top-level object can be pasted: a connection comes only
+ * with its ends, a child only with its parent (`pastePlan`). Here the paste is refused instead
+ * (#361), since a paste that adds nothing would be an edit with nothing to undo.
  */
 export function canPaste(snapshot: CopySnapshot, target: PasteTarget): boolean {
-  const components = snapshotComponents(snapshot);
   return (
-    components.length > 0 &&
     snapshot.viewClass === target.viewClass &&
-    components.some((component) => isValidPasteComponent(component, target))
+    snapshot.objects.some((object) => isValidPasteComponent(fields(object), target))
   );
 }
 

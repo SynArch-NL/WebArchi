@@ -220,6 +220,41 @@ describe('the copy snapshot (Archi CopySnapshotTests)', () => {
     expect(canPaste(copySnapshot(withReference, all, conceptOf), otherModel)).toBe(true);
   });
 
+  it('refuses a paste of which no top-level object can be pasted, unlike Archi (#361)', () => {
+    // Two view references with a connection between them, into a model without their view:
+    // Archi counts the connection, then pastes nothing, since a connection comes with its ends.
+    const references = view('v', [
+      object(
+        'DiagramModelReference',
+        'r1',
+        bounds(0, 0),
+        { referencedModel: 'w' },
+        [],
+        [connection('c', 'r1', 'r2')],
+      ),
+      object('DiagramModelReference', 'r2', bounds(200, 0), { referencedModel: 'w' }),
+    ]);
+    const snapshot = copySnapshot(references, ['r1', 'r2'], conceptOf);
+    expect([snapshot.objects.length, snapshot.connections.length]).toEqual([2, 1]);
+    const otherModel = { viewClass: 'ArchimateDiagramModel', hasView: () => false };
+    expect(canPaste(snapshot, otherModel)).toBe(false);
+    expect(counts(pastePlan(snapshot, options(otherModel)))).toEqual({
+      objects: 0,
+      connections: 0,
+    });
+    expect(canPaste(snapshot, SAME_MODEL_TARGET)).toBe(true);
+
+    // A reference nested in a group comes with the group, which can be pasted, without it.
+    const grouped = view('v', [
+      object('DiagramModelGroup', 'g', bounds(0, 0, 400, 200), {}, [
+        object('DiagramModelReference', 'r', bounds(10, 10), { referencedModel: 'w' }),
+      ]),
+    ]);
+    const group = copySnapshot(grouped, ['g'], conceptOf);
+    expect(canPaste(group, otherModel)).toBe(true);
+    expect(counts(pastePlan(group, options(otherModel)))).toEqual({ objects: 1, connections: 0 });
+  });
+
   it('testNestedConnectionIsCopied: a connection to a nested child comes with its parent', () => {
     const source = view('v', [
       element('parent', 'actor', bounds(0, 0, 200, 200), {

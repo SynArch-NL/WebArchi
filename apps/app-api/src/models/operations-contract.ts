@@ -337,9 +337,11 @@ export const RestoreOperation = Type.Object(
   {
     type: Type.Literal('restore'),
     targets: Type.Array(ObjectTarget, {
+      minItems: 1,
       maxItems: MAX_OPERATION_ITEMS,
       description:
-        'What the delete deleted on purpose: the inverse of the restore deletes it again.',
+        'What the delete deleted on purpose: the inverse of the restore deletes it again, so ' +
+        'there is at least one, as a delete has.',
     }),
     objects: Type.Array(RestoredObject, { minItems: 1, maxItems: MAX_OPERATION_ITEMS }),
     targetPositions: Type.Record(Type.String(), Type.Integer({ minimum: 0 }), {
