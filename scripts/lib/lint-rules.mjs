@@ -4,7 +4,9 @@
 // number of violations, and that list only shrinks: ESLint fails on a file with more violations
 // than listed, and on a listed violation that is gone (scripts/lib/lint-listing.test.mjs holds the
 // totals). The issue that removes them is named with each rule. A violation that has to stay gets
-// a disable comment that names the rule and gives its reason; the same test counts those per rule.
+// a disable comment for its line that names the rule and gives its reason; the same test counts
+// those per rule. A raw invisible character gets none, as `pnpm docs:check` reads no comment: it
+// is written as an escape.
 
 import { INVISIBLE } from './invisible-characters.mjs';
 

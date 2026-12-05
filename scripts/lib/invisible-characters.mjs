@@ -3,7 +3,9 @@
 // ESLint reads; `scripts/check-docs.mjs` (`pnpm docs:check`) refuses them in every text file that
 // Git tracks or would add, documents, styles, HTML, compose files, and shell scripts among them,
 // with Node's built-ins only, so that a pull request of documents alone is checked as well. A file
-// may hold as many as the lint rule's list allows it.
+// may hold as many as the lint rule's list allows it. A disable comment does not count here, so the
+// rule has none (scripts/lib/lint-listing.test.mjs refuses one): a character that has to stay is
+// written as an escape or an entity.
 
 /**
  * Characters that show nothing, or not what they are, in an editor and a diff: the format

@@ -9,9 +9,11 @@ import webarchi from './scripts/lib/lint-rules.mjs';
 // The rules that the quality review of 2026-12 asked for (#332). What broke one when it came is
 // listed in eslint-suppressions.json, file by file with its number of violations; ESLint fails on
 // more than listed and on a listed one that is gone, so the list only shrinks
-// (scripts/lib/lint-listing.test.mjs). A violation that has to stay gets a disable comment that
-// names the rule and gives its reason, which that test counts per rule; it refuses a disable
-// comment that names no rule, and a comment that configures one of these rules.
+// (scripts/lib/lint-listing.test.mjs). A violation that has to stay gets a disable comment for its
+// line that names the rule and gives its reason, which that test counts per rule; it refuses a
+// disable comment that names no rule or holds to the end of the file, a comment that configures
+// one of these rules, and any that switches off the rule on invisible characters, which
+// `pnpm docs:check` holds as well: such a character is written as an escape.
 const APP_AND_PACKAGE_SOURCES = ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.{ts,tsx}'];
 /** The size of a function that a reader still takes in as one, in lines of code (#306, #315, #317). */
 export const MAX_FUNCTION_LINES = 150;

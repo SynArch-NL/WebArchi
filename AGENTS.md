@@ -290,7 +290,7 @@ Local development servers (`pnpm dev`: app-api 3202, web 5272) use the HealthyDa
 
 The rules of this file that say "always", "never", or "every" about the code, the documents, or the stacks are of two kinds (#309, #332): those that a check holds, in the first list below, and those that only the reviews hold, in the second. A check runs in CI unless its item names the script that refuses at run time. The rules about how to work (issues, branches, pull requests, reviews, the user's approval, and when to run the smoke suite or update the preview) are held by the reviews and by the protection of `main`.
 
-A check that came after the code it judges lists the violations that the code had then, and the list only goes down: a fixed violation leaves it in the same change, and the issue that removes the rest is named beside it. A new violation fails at once in a file that the list does not name. The lint rules count per file and rule, in `eslint-suppressions.json`, which ESLint reads and writes itself (`pnpm exec eslint . --prune-suppressions` after a fix): in a listed file, a new violation that replaces a fixed one passes, and a listed function may grow. A violation that has to stay gets a disable comment that names the rule and gives its reason, which `scripts/lib/lint-listing.test.mjs` counts per rule. Nothing fails yet when the issue named beside a list is closed while the list still holds entries (#403).
+A check that came after the code it judges lists the violations that the code had then, and the list only goes down: a fixed violation leaves it in the same change, and the issue that removes the rest is named beside it. A new violation fails at once in a file that the list does not name. The lint rules count per file and rule, in `eslint-suppressions.json`, which ESLint reads and writes itself (`pnpm exec eslint . --prune-suppressions` after a fix): in a listed file, a new violation that replaces a fixed one passes, and a listed function may grow. A violation that has to stay gets a disable comment for its line that names the rule and gives its reason, which `scripts/lib/lint-listing.test.mjs` counts per rule; a raw invisible character gets none, as `pnpm docs:check` reads no comment, and is written as an escape. Nothing fails yet when the issue named beside a list is closed while the list still holds entries (#403).
 
 Held by a check:
 
@@ -307,11 +307,13 @@ Held by a check:
 
 Held by the reviews alone:
 
+- **Language:** all repository content in English, but the texts that the product shows or sends, in the language decided for them.
 - **Secrets:** none in web code or in Git. No check scans for keys or passwords; `pnpm docs:check` finds an installation's addresses and host paths only.
-- **The web:** no truth of its own about relationship rules, validation, or deletion impact.
-- **Archi:** every ported part names its Archi sources in a header comment and in the commit summary; no code from draw2d, GEF, or another EPL library; no Archi or ArchiMate trademark in a product name, logo, or branding.
+- **Personal data:** no real patient or personal data in fixtures, logs, screenshots, or messages. `pnpm docs:check` finds e-mail addresses, not names.
+- **The web:** no truth of its own about relationship rules, validation, or deletion impact; it shows and hides from the app-api's `access` answers and never decides.
+- **Archi:** every ported part names its Archi sources in a header comment and in the commit summary, and every deviation from Archi is recorded there with its reason; no code from draw2d, GEF, or another EPL library; no Archi or ArchiMate trademark in a product name, logo, or branding.
 - **Commits:** every workset has its commit summary in the same commit, which names the HealthyData commit used for testing.
-- **Stacks:** no HealthyData instance or database shared with another application; the local development servers never use the preview's HealthyData; nothing in `.cache/healthydata/` edited by hand; the preview's data never reset for a migration.
+- **Stacks:** never started or updated with plain `docker compose` commands; no HealthyData instance or database shared with another application; the local development servers never use the preview's HealthyData; nothing in `.cache/healthydata/` edited by hand; the preview's data never reset for a migration.
 
 ## Sources
 

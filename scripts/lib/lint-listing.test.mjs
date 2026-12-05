@@ -5,7 +5,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 
 import { ESLint, Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
@@ -46,9 +46,12 @@ const LISTED = {
 const suppressions = JSON.parse(readFileSync(join(REPO_ROOT, SUPPRESSIONS), 'utf8'));
 
 /**
- * The disable comments that switch a rule of #332 off for a line or more, by rule. Each gives its
- * reason after ` -- `, and the number only changes with a review of this list: such a comment is
- * a violation that stays, as the list above holds those that are to go.
+ * The disable comments that switch a rule of #332 off for their line or the next, by rule. Each
+ * gives its reason after ` -- `, and the number only changes with a review of this list: such a
+ * comment is a violation that stays, as the list above holds those that are to go. A comment that
+ * switches a rule off from there on is refused, as it would hide every later violation of its
+ * file. `webarchi/no-invisible-characters` has no such comment: `pnpm docs:check` reads none and
+ * refuses the raw character anyway, so it is written as an escape.
  * @type {Readonly<Record<string, number>>}
  */
 const DISABLED = {
@@ -56,7 +59,6 @@ const DISABLED = {
   'webarchi/show-modal-in-dialog-hook': 0,
   'webarchi/no-unknown-cast': 0,
   'webarchi/no-translate-cast': 0,
-  'webarchi/no-invisible-characters': 0,
   'max-lines-per-function': 0,
 };
 
@@ -78,12 +80,15 @@ function lintedFiles() {
 
 /**
  * The comments of a source that switch a rule of #332 off, as ESLint reads them: a disable comment
- * (for its line, the next line, or from there on) that names the rule, or that names no rule and so
- * means every rule, with its reason after ` -- `; and a comment that configures the rule.
+ * for its line or the next line (`disable`) or from there on (`block`) that names the rule, or that
+ * names no rule and so means every rule, with its reason after ` -- `; and a comment that
+ * configures the rule. The source is parsed as its file's extension says, as ESLint parses it: a
+ * `.ts` file may hold a generic arrow function, which TSX reads as an element.
  * @param {string} text
- * @returns {{ line: number, kind: 'disable' | 'configure', rules: string[], reason: string }[]}
+ * @param {string} [file] the file's path, which names its language and the file in an error
+ * @returns {{ line: number, kind: 'disable' | 'block' | 'configure', rules: string[], reason: string }[]}
  */
-function switchingOff(text) {
+function switchingOff(text, file = 'example.tsx') {
   /** @type {import('eslint').AST.Program['comments']} */
   let comments = [];
   const collector = {
@@ -102,7 +107,7 @@ function switchingOff(text) {
     text,
     [
       {
-        files: ['**/*.tsx'],
+        files: [`**/*${extname(file)}`],
         plugins: { collector },
         languageOptions: { parser: tseslint.parser },
         // No comment of the text configures this run: it is read, not obeyed.
@@ -110,11 +115,11 @@ function switchingOff(text) {
         rules: { 'collector/comments': 'error' },
       },
     ],
-    'example.tsx',
+    `example${extname(file)}`,
   );
   const fatal = messages.find((message) => message.fatal);
   if (fatal !== undefined) {
-    throw new Error(`The source was not parsed: ${fatal.message}`);
+    throw new Error(`${file}:${fatal.line}: the source was not parsed: ${fatal.message}`);
   }
   /** @type {ReturnType<typeof switchingOff>} */
   const found = [];
@@ -140,7 +145,10 @@ function switchingOff(text) {
       .filter((rule) => rule !== '');
     const rules = named.length === 0 ? ['every rule'] : named.filter((rule) => rule in LISTED);
     if (rules.length > 0) {
-      found.push({ line, kind: 'disable', rules, reason: reason.trim() });
+      // `eslint-disable` holds until an `eslint-enable` or the end of the file: one comment would
+      // hide every later violation of its rules there.
+      const kind = directive[1] === '-disable' ? 'block' : 'disable';
+      found.push({ line, kind, rules, reason: reason.trim() });
     }
   }
   return found;
@@ -284,17 +292,26 @@ describe('the comments that switch a rule of #332 off', () => {
       const text = readFileSync(join(REPO_ROOT, file), 'utf8');
       // Only a text that names ESLint can hold a directive of it.
       if (text.includes('eslint') && !(await eslint.isPathIgnored(join(REPO_ROOT, file)))) {
-        found.push(...switchingOff(text).map((each) => ({ file, ...each })));
+        found.push(...switchingOff(text, file).map((each) => ({ file, ...each })));
       }
     }
   });
 
-  it('name the rule, never every rule, and no comment configures one', () => {
-    // A disable comment without a rule, or a configuration in a comment, hides a new violation of
-    // any rule; ESLint's ignores and the configuration are the places for a folder.
+  it('name the rule, never every rule, hold for a line, and no comment configures one', () => {
+    // A disable comment without a rule, one that holds to the end of its file, or a configuration
+    // in a comment, hides the new violations that come after it; ESLint's ignores and the
+    // configuration are the places for a folder.
     expect(
       found
-        .filter((each) => each.kind === 'configure' || each.rules.includes('every rule'))
+        .filter((each) => each.kind !== 'disable' || each.rules.includes('every rule'))
+        .map(({ file, line }) => `${file}:${line}`),
+    ).toEqual([]);
+  });
+
+  it('never switch off the rule on invisible characters, which docs:check holds as well', () => {
+    expect(
+      found
+        .filter((each) => each.rules.includes('webarchi/no-invisible-characters'))
         .map(({ file, line }) => `${file}:${line}`),
     ).toEqual([]);
   });
@@ -319,11 +336,12 @@ describe('the comments that switch a rule of #332 off', () => {
   it('are known from the comments that do not switch one off, and from text that is no comment', () => {
     const cases = [
       ['// eslint-disable-next-line webarchi/no-unknown-cast -- the type of a library', 'disable'],
-      ['/* eslint-disable max-lines-per-function */', 'disable'],
-      ['/* eslint-disable */', 'disable'],
+      ['/* eslint-disable max-lines-per-function */', 'block'],
+      ['/* eslint-disable */', 'block'],
       ['a(); // eslint-disable-line', 'disable'],
       ['// eslint-disable-next-line no-console, webarchi/fetch-in-one-module', 'disable'],
-      ['/* eslint-disable\n  webarchi/no-invisible-characters -- a fixture */', 'disable'],
+      ['/* eslint-disable\n  webarchi/no-invisible-characters -- a fixture */', 'block'],
+      ['/* eslint-disable-line webarchi/no-unknown-cast -- a reason */', 'disable'],
       ["/* eslint webarchi/show-modal-in-dialog-hook: 'off' */", 'configure'],
       ['// eslint-disable-next-line react-hooks/exhaustive-deps', undefined],
       [
@@ -344,6 +362,24 @@ describe('the comments that switch a rule of #332 off', () => {
       { line: 1, kind: 'disable', rules: ['webarchi/no-unknown-cast'], reason: 'a reason' },
     ]);
     expect(switchingOff('/* eslint-disable */')[0]?.rules).toEqual(['every rule']);
+  });
+
+  it('are read from each file as its extension says, and a file that is not read is named', () => {
+    // A generic arrow function, which a `.ts` file may hold and TSX refuses.
+    const generic = [
+      '// eslint-disable-next-line webarchi/no-unknown-cast -- a reason',
+      'const read = <T>(call: () => Promise<T>) => call();',
+    ].join('\n');
+    expect(switchingOff(generic, 'apps/app-api/src/a.ts')[0]?.kind).toBe('disable');
+    expect(switchingOff('/* eslint-disable */\nmodule.exports = {};', 'a.cjs')[0]?.kind).toBe(
+      'block',
+    );
+    expect(switchingOff('// eslint-disable\nconst a = <b>c</b>;', 'apps/web/src/a.tsx')).toEqual([
+      { line: 1, kind: 'block', rules: ['every rule'], reason: '' },
+    ]);
+    expect(() => switchingOff(generic, 'apps/web/src/a.tsx')).toThrow(
+      /^apps\/web\/src\/a\.tsx:2: the source was not parsed: /u,
+    );
   });
 });
 

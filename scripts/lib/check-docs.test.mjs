@@ -154,15 +154,26 @@ describe('pnpm docs:check', () => {
     );
   });
 
-  it('fails on a notice that names a file that no Archi plugin has (#332)', () => {
+  it('fails on a notice that names a file that no Archi plugin has, or a folder (#332)', () => {
     const result = check({
-      'THIRD_PARTY_NOTICES.md':
-        '# Notices\n\nFrom `model/archimate.ecore` and `src/com/archimatetool/Gone.java`.\n',
+      'THIRD_PARTY_NOTICES.md': [
+        '# Notices',
+        '',
+        'From `model/archimate.ecore` and `src/com/archimatetool/Gone.java`.',
+        '',
+        'From `src/com/archimatetool/model`, a folder.',
+        '',
+      ].join('\n'),
       'archi-master/com.archimatetool.model/model/archimate.ecore': '<ecore/>\n',
+      'archi-master/com.archimatetool.model/src/com/archimatetool/model/IFolder.java': '\n',
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toBe(
-      'THIRD_PARTY_NOTICES.md:3: `src/com/archimatetool/Gone.java` is no file of a plugin of archi-master/\n',
+      [
+        'THIRD_PARTY_NOTICES.md:3: `src/com/archimatetool/Gone.java` is no file of a plugin of archi-master/',
+        'THIRD_PARTY_NOTICES.md:5: `src/com/archimatetool/model` is no file of a plugin of archi-master/',
+        '',
+      ].join('\n'),
     );
   });
 

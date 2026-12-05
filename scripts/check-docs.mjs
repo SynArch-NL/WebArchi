@@ -163,8 +163,11 @@ try {
         .map((plugin) => `${ARCHI}/${plugin}`)
     : [];
   const notices = documents.has(NOTICES)
-    ? missingPluginPaths(documents.get(NOTICES) ?? '', plugins, (path) =>
-        existsSync(join(ROOT, path)),
+    ? missingPluginPaths(
+        documents.get(NOTICES) ?? '',
+        plugins,
+        // A file, not a folder: a notice credits a file of Archi (#332).
+        (path) => existsSync(join(ROOT, path)) && statSync(join(ROOT, path)).isFile(),
       )
     : [];
   for (const { line, path } of notices) {
