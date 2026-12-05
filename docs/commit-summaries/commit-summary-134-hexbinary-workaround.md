@@ -12,7 +12,7 @@ The branch also holds a merge of `main` (a plain merge commit, conflicts resolve
 - **What keeps the bytes valid meanwhile**, checked for every path that writes `mdl:imageData`:
   - every new value is made by `toHex` from bytes (`imageToTriples` in `packages/model-rdf`, used by the import of a file, the import into a model and its inverse, templates, the demo model, and `addImage` with its restore), after the base64 check of the operation and the limit of 8 MiB;
   - a paste into another model copies a stored value only after `imageBytes` has read it back as hexadecimal (`fromHex`), and leaves the image out otherwise;
-  - `packages/model-rdf` reads the bytes only as an `xsd:hexBinary` literal with hexadecimal digits, and refuses another datatype;
+  - `packages/model-rdf` reads the bytes only as hexadecimal digits and refuses another value; it does not see the stored datatype, since the app-api's HealthyData client keeps only the value and `storedObject` types it `xsd:hexBinary` by its predicate (corrected by the review fixes of `commit-summary-134-review-fixes-3.md`, which said that another datatype was refused);
   - HealthyData checks the digits of an `xsd:hexBinary` value itself when it stores it (its pattern has no capturing group and takes 16 MiB, measured in Node).
 - **The installer** finds the old shape's `sh:datatype` stale and the new `sh:nodeKind` missing, as it does for any changed asset triple, and replaces them in one transaction at the next start of a stack; the preview's next update and production's next rollout therefore install it. A test in `packages/semantic-install/test/install.test.ts` stores the shape as the assets before this commit had it and checks that an installation replaces it (`inserted: 1, deleted: 1`) and is then current.
 - **Tests:** `packages/semantic-install/test/modelling-shapes.test.ts` validates an image of 8 MiB (`MAX_IMAGE_BYTES`) with shacl-engine 1.1.3 and rdf-validation 0.1.1, as HealthyData does: without the change it fails with "Maximum call stack size exceeded" from `rdf-validation`'s `PatternValidation`, as HealthyData did. The test of the image shapes now checks the literal with an IRI as bytes (`NodeKind`), since a plain literal is no longer refused by the shape.
@@ -33,7 +33,7 @@ None.
 
 ## Limitations and follow-up
 
-- Until the revert (#420), SHACL does not refuse a plain literal or one of another datatype as the bytes of an image. Only the app-api writes model data, and the checks above keep such a value out; a value of another datatype would be refused when a model is read, as before.
+- Until the revert (#420), SHACL does not refuse a plain literal or one of another datatype as the bytes of an image. The app-api's own writes and HealthyData's check of the digits of an `xsd:hexBinary` value keep such a value out, and the only other clients that may write triples, the installer and the test scripts, also hold the scope to replace the shapes, so the shape never bound them. A value of another datatype is not refused for its datatype when a model is read: the app-api reads it as hexadecimal, and one that is not hexadecimal makes the model unreadable (corrected by `commit-summary-134-review-fixes-3.md`, which said that such a value would be refused when a model is read).
 - The revert waits for SynArch-NL/HealthyData#89 on HealthyData's `main`; the installer then replaces the shape again by itself.
 
 (The message of commit `887fe6d` names the follow-up issue as `#ISSUE-revert`; it is #420.)
