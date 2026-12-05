@@ -5,12 +5,13 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { ESLint, Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { eslintDirectives } from './eslint-directives.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
 import webarchi from './lint-rules.mjs';
 
@@ -79,76 +80,27 @@ function lintedFiles() {
 }
 
 /**
- * The comments of a source that switch a rule of #332 off, as ESLint reads them: a disable comment
- * for its line or the next line (`disable`) or from there on (`block`) that names the rule, or that
- * names no rule and so means every rule, with its reason after ` -- `; and a comment that
- * configures the rule. The source is parsed as its file's extension says, as ESLint parses it: a
- * `.ts` file may hold a generic arrow function, which TSX reads as an element.
+ * The comments of a source that switch a rule of #332 off, as ESLint reads them
+ * (`eslint-directives.mjs`): a disable comment for its line or the next line (`disable`) or from
+ * there on (`block`) that names the rule, or that names no rule and so means every rule, with its
+ * reason after ` -- `; and a comment that configures the rule.
  * @param {string} text
  * @param {string} [file] the file's path, which names its language and the file in an error
  * @returns {{ line: number, kind: 'disable' | 'block' | 'configure', rules: string[], reason: string }[]}
  */
-function switchingOff(text, file = 'example.tsx') {
-  /** @type {import('eslint').AST.Program['comments']} */
-  let comments = [];
-  const collector = {
-    rules: {
-      comments: {
-        meta: { schema: [] },
-        create: (/** @type {import('eslint').Rule.RuleContext} */ context) => ({
-          Program() {
-            comments = context.sourceCode.getAllComments();
-          },
-        }),
-      },
-    },
-  };
-  const messages = new Linter({ configType: 'flat' }).verify(
-    text,
-    [
-      {
-        files: [`**/*${extname(file)}`],
-        plugins: { collector },
-        languageOptions: { parser: tseslint.parser },
-        // No comment of the text configures this run: it is read, not obeyed.
-        linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'off' },
-        rules: { 'collector/comments': 'error' },
-      },
-    ],
-    `example${extname(file)}`,
-  );
-  const fatal = messages.find((message) => message.fatal);
-  if (fatal !== undefined) {
-    throw new Error(`${file}:${fatal.line}: the source was not parsed: ${fatal.message}`);
-  }
+function switchingOff(text, file) {
   /** @type {ReturnType<typeof switchingOff>} */
   const found = [];
-  for (const comment of comments) {
-    const value = comment.value.trim();
-    const directive = /^eslint(-disable(?:-next-line|-line)?)?\s/u.exec(`${value} `);
-    if (directive === null) {
-      continue;
-    }
-    const [body = '', reason = ''] = value.slice(directive[0].length - 1).split(/\s-{2,}\s/u);
-    const line = comment.loc?.start.line ?? 0;
-    if (directive[1] === undefined) {
-      // A configuration: `/* eslint rule: "off" */`.
-      const rules = Object.keys(LISTED).filter((rule) => body.includes(rule));
-      if (rules.length > 0) {
-        found.push({ line, kind: 'configure', rules, reason: reason.trim() });
-      }
-      continue;
-    }
-    const named = body
-      .split(',')
-      .map((rule) => rule.trim())
-      .filter((rule) => rule !== '');
-    const rules = named.length === 0 ? ['every rule'] : named.filter((rule) => rule in LISTED);
+  for (const { line, kind, rules: named, reason } of eslintDirectives(text, file)) {
+    const rules =
+      named.length === 0 && kind !== 'configure'
+        ? ['every rule']
+        : named.filter((rule) => rule in LISTED);
     if (rules.length > 0) {
       // `eslint-disable` holds until an `eslint-enable` or the end of the file: one comment would
       // hide every later violation of its rules there.
-      const kind = directive[1] === '-disable' ? 'block' : 'disable';
-      found.push({ line, kind, rules, reason: reason.trim() });
+      const as = kind === 'configure' ? kind : kind === 'disable' ? 'block' : 'disable';
+      found.push({ line, kind: as, rules, reason });
     }
   }
   return found;
@@ -364,6 +316,24 @@ describe('the comments that switch a rule of #332 off', () => {
     expect(switchingOff('/* eslint-disable */')[0]?.rules).toEqual(['every rule']);
   });
 
+  it('read the names of the rules as ESLint does, in quotes and with escapes', () => {
+    // ESLint takes a name in quotes, and a configuration as JSON with its escapes: each of these
+    // switches the rule off, under a name that the text does not hold as it is.
+    expect(switchingOff("/* eslint-disable 'webarchi/no-unknown-cast' */")).toEqual([
+      { line: 1, kind: 'block', rules: ['webarchi/no-unknown-cast'], reason: '' },
+    ]);
+    expect(switchingOff('// eslint-disable-next-line "max-lines-per-function"')).toEqual([
+      { line: 1, kind: 'disable', rules: ['max-lines-per-function'], reason: '' },
+    ]);
+    expect(switchingOff('/* eslint "webarchi/no-unknown\\u002Dcast": "off" */')).toEqual([
+      { line: 1, kind: 'configure', rules: ['webarchi/no-unknown-cast'], reason: '' },
+    ]);
+    // A line comment is a directive for its line or the next alone: ESLint does not read these.
+    expect(switchingOff('// eslint-disable\n// eslint webarchi/no-unknown-cast: "off"')).toEqual(
+      [],
+    );
+  });
+
   it('are read from each file as its extension says, and a file that is not read is named', () => {
     // A generic arrow function, which a `.ts` file may hold and TSX refuses.
     const generic = [
@@ -374,9 +344,9 @@ describe('the comments that switch a rule of #332 off', () => {
     expect(switchingOff('/* eslint-disable */\nmodule.exports = {};', 'a.cjs')[0]?.kind).toBe(
       'block',
     );
-    expect(switchingOff('// eslint-disable\nconst a = <b>c</b>;', 'apps/web/src/a.tsx')).toEqual([
-      { line: 1, kind: 'block', rules: ['every rule'], reason: '' },
-    ]);
+    expect(switchingOff('/* eslint-disable */\nconst a = <b>c</b>;', 'apps/web/src/a.tsx')).toEqual(
+      [{ line: 1, kind: 'block', rules: ['every rule'], reason: '' }],
+    );
     expect(() => switchingOff(generic, 'apps/web/src/a.tsx')).toThrow(
       /^apps\/web\/src\/a\.tsx:2: the source was not parsed: /u,
     );

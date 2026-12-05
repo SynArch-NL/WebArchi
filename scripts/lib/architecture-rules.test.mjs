@@ -14,6 +14,7 @@ import { ESLint, Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { eslintDirectives } from './eslint-directives.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
 
 const require = createRequire(import.meta.url);
@@ -238,31 +239,14 @@ describe("the lint rule that keeps the browser's storage to one module of the we
 
   /**
    * The comments of a source text that switch the rule off, which the configuration does not
-   * show: a disable comment that names the rule, or names no rule and so means every rule, for a
-   * line, for the next line, or from there on; and a comment that configures the rule.
+   * show, as ESLint reads them (`eslint-directives.mjs`): a disable comment that names the rule,
+   * or names no rule and so means every rule, for a line, for the next line, or from there on; and
+   * a comment that configures the rule.
    */
-  function switchingOff(text) {
-    const found = [];
-    for (const [comment, rules] of text.matchAll(
-      /eslint-disable(?:-next-line|-line)?(?![\w-])([^\n]*)/g,
-    )) {
-      const named = rules
-        // What follows the rules: the end of a block comment, and the reason after ` -- `.
-        .replace(/\*\/.*$/, '')
-        .split(/\s--\s/)[0]
-        .split(',')
-        .map((rule) => rule.trim())
-        .filter((rule) => rule !== '');
-      if (named.length === 0 || named.includes(RULE)) {
-        found.push(comment.trim());
-      }
-    }
-    for (const [comment] of text.matchAll(
-      new RegExp(`/\\*\\s*eslint\\s[^*]*${RULE}[^*]*\\*/`, 'g'),
-    )) {
-      found.push(comment);
-    }
-    return found;
+  function switchingOff(text, file) {
+    return eslintDirectives(text, file).filter(
+      ({ kind, rules }) => rules.includes(RULE) || (kind !== 'configure' && rules.length === 0),
+    );
   }
 
   let linter;
@@ -331,7 +315,7 @@ describe("the lint rule that keeps the browser's storage to one module of the we
   it('is switched off by no comment in any of them', () => {
     const switching = sources
       .filter((file) => !ignored.includes(file))
-      .filter((file) => switchingOff(readFileSync(join(REPO_ROOT, file), 'utf8')).length > 0);
+      .filter((file) => switchingOff(readFileSync(join(REPO_ROOT, file), 'utf8'), file).length > 0);
     expect(switching).toEqual(MAY_SWITCH_OFF);
   });
 
@@ -347,6 +331,10 @@ describe("the lint rule that keeps the browser's storage to one module of the we
       '/* eslint-disable\n  no-restricted-syntax */',
       '/* eslint no-restricted-syntax: "off" */',
       "/* eslint no-console: 'off', no-restricted-syntax: 0 */",
+      // As ESLint reads the names: in quotes, and with an escape in a configuration.
+      "/* eslint-disable 'no-restricted-syntax' */",
+      '// eslint-disable-next-line "no-restricted-syntax" -- a reason',
+      '/* eslint "no-restricted\\u002Dsyntax": "off" */',
     ]) {
       expect(switchingOff(code), code).not.toEqual([]);
     }
@@ -357,6 +345,9 @@ describe("the lint rule that keeps the browser's storage to one module of the we
       '/* eslint-enable */',
       "/* eslint no-console: 'off' */",
       '// The rule no-restricted-syntax refuses the stores (eslint.config.mjs).',
+      "const text = '/* eslint-disable no-restricted-syntax */';",
+      // A line comment is a directive for its line or the next alone: ESLint does not read these.
+      '// eslint-disable no-restricted-syntax',
     ]) {
       expect(switchingOff(code), code).toEqual([]);
     }
