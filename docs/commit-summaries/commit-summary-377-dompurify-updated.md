@@ -23,7 +23,7 @@ The changelogs of 3.5.0 and 3.5.1, read against what the sanitiser relies on: an
 
 - Not used by the sanitiser, so without effect on it: the fixes of `SAFE_FOR_TEMPLATES`, of `IN_PLACE`, of `CUSTOM_ELEMENT_HANDLING`, and of `WHOLE_DOCUMENT`; the removal of a `textarea` or `title` with an element child and of a void element with children, which only a tree built by hand holds (the sanitiser gives a string); a `body` or `html` element given as input.
 - Touching the hooks, with no change for them: an `uponSanitizeAttribute` hook that removes several attributes of one element no longer crashes the loop over the attributes (the hook here sets `keepAttr` and removes nothing itself), and a `sanitize()` called from inside a hook no longer changes the settings of the outer call (no hook here calls it).
-- The type of `sanitize()` with `RETURN_DOM` is now `Element | null`, where it was the element without `null`. The rendering already handles `null` and casts the result to `HTMLElement | null`; the typecheck and lint accept it unchanged.
+- The type of `sanitize()` with `RETURN_DOM` is now `Element | null`, where it was `Node` (3.5.0 corrected the types of `RETURN_DOM`, 3.5.1 added `null`). The rendering already handles `null` and casts the result to `HTMLElement | null`; the typecheck and lint accept it unchanged.
 - The list of tags that go with their content, which ADR-0022 names as DOMPurify's own, is unchanged between the versions.
 
 ## Archi sources
@@ -41,4 +41,4 @@ Nothing ported.
 
 ## Known limitations and follow-up
 
-- `pnpm audit` without `--prod` still reports seven advisories of development dependencies, none of which ships to a user: `js-yaml` below 4.3.2 under `@hey-api/openapi-ts` (three, high), `cross-spawn` below 7.1.1 under `eslint` (one critical, two high), and `minimatch` 11.0.6 to 11.0.9 under `eslint` (low). They do not fail the daily audit, which reads production dependencies only, and are outside this issue; the update bot is #92.
+- `pnpm audit` without `--prod` still reports seven advisories of development dependencies, none of which ships to a user: `js-yaml` below 4.3.2 under `@hey-api/openapi-ts` (three, high), `cross-spawn` below 7.1.1 under `eslint` and `@hey-api/openapi-ts` (one critical, two high), and `minimatch` 11.0.6 to 11.0.9 under `eslint` (low). They do not fail the daily audit, which fails on production dependencies only and reports these as warnings, and are outside this issue; the update bot is #92.
