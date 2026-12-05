@@ -102,6 +102,7 @@ import {
   compareFingerprints,
   exportRoot,
   forgetCa,
+  keptPinProblem,
   pinFingerprint,
   readPinnedFingerprint,
   rootFingerprint,
@@ -624,31 +625,28 @@ async function upHosted(env) {
 }
 
 /**
- * Refuses, before the demo's reset removes anything, a pin that names another root than the CA
- * serves: the reset keeps the CA, and the start after the removal would stop at that pin with
- * OneDB's volume gone. Only a CA that runs can be asked; of a stopped one, the start compares the
- * root, after the removal. Nothing is started or written here.
+ * Refuses, before the demo's reset removes anything, a pin that names another root than the CA's
+ * (scripts/lib/pki.mjs, `keptPinProblem`): the reset keeps the CA, and the start after the removal
+ * would stop at that pin with OneDB's volume gone. The root is asked of the running CA, or read
+ * from the CA's volume when the CA does not run (issue #374). Nothing of the stack is started or
+ * written here.
  */
-function requirePinOfRunningCa(env) {
-  const pinned = readPinnedFingerprint(CACHE_DIR, stackName);
-  if (pinned === null || serviceContainer(stackName, 'ca') === null) {
-    return;
-  }
-  const actual = rootFingerprint(composeOutput(['exec', '-T', 'ca', 'cat', CA_ROOT_PATH], env));
-  if (actual !== pinned) {
-    throw new Error(
-      `${stackName}: the CA's root has the fingerprint ${actual}, but ` +
-        `.cache/${stackName}-ca-fingerprint pins ${pinned}, so the start after this reset would ` +
-        'stop. Restore the file from a copy; or, only when the CA was replaced deliberately, ' +
-        'write that fingerprint into the file. The stack has not been changed.',
-    );
+function requirePinOfKeptCa(env) {
+  const problem = keptPinProblem({
+    stackName,
+    pinned: readPinnedFingerprint(CACHE_DIR, stackName),
+    caRuns: () => serviceContainer(stackName, 'ca') !== null,
+    readServed: () => composeOutput(['exec', '-T', 'ca', 'cat', CA_ROOT_PATH], env),
+  });
+  if (problem !== null) {
+    throw new Error(problem);
   }
 }
 
 /**
  * The demo's reset (issue #286), in the order of scripts/lib/demo-reset.mjs: everything that a
  * start would refuse or could fail at (the profile, a lost generated secret or pin of the CA's
- * root, the settings and the mail, a pin of another root than the running CA serves, the checkout,
+ * root, the settings and the mail, a pin of another root than the CA's, the checkout,
  * then HealthyData's sync and role files, and the build of every image) while the demo still runs;
  * then the containers and OneDB's volume, with the models and the users in it; then a new first
  * password in .cache/demo-admin-password, so that a first password known from before does not come back; then
@@ -665,9 +663,9 @@ async function resetDemo() {
     check: () => {
       chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
       // The reset keeps the CA's volume, so a lost pin of its root is refused here, and a pin of
-      // another root than the running CA serves, as the start after the removal would refuse
-      // them (issue #321).
-      requirePinOfRunningCa(composeEnv(readSyncState(), undefined, 'check', { keepsCa: true }));
+      // another root than the CA's, running or not, as the start after the removal would refuse
+      // them (issues #321 and #374).
+      requirePinOfKeptCa(composeEnv(readSyncState(), undefined, 'check', { keepsCa: true }));
       requireBuildableCheckout();
     },
     prepare: () => prepareStart({ checkRoles: false }),
