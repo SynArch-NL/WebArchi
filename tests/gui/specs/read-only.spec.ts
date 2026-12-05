@@ -1,19 +1,22 @@
 // A reader's workbench (ADR-0016, iteration 20 workset 8b): a user made for the test, given `reader`
 // on an imported model, signs in and opens a view: no palette, a view whose objects a drag neither
 // moves nor resizes while the selection tool stays and a double click on the background does not
-// zoom (#300), no edits in the tree's menu, the name field disabled, and Delete refused with a
-// message. Then the admin takes the grant away, and the reader's next read sends them back to the
-// library with a message. The user and the model are made and deleted by the test.
+// zoom (#300), no drag from the model tree to the view or to a folder (#357), no edits in the
+// tree's menu, the name field disabled, and Delete refused with a message. Then the admin takes
+// the grant away, and the reader's next read sends them back to the library with a message. The
+// user and the model are made and deleted by the test.
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 
 import { MUTATION_HEADERS, SIGNED_OUT, WEB_URL } from '../auth.ts';
 import { GUI_MAIL_DOMAIN, firstSignIn } from '../mailpit.ts';
 import {
   boxOf,
+  closeFolders,
   deleteModel,
   figure,
   importArchisurance,
+  openFolders,
   treeRow,
   viewCanvas,
   viewRoot,
@@ -131,6 +134,53 @@ test('shows a reader the model without the palette and the edits, and sends them
     await expect.poll(() => marks.count()).toBeGreaterThan(18);
     await expect(viewRoot(theirs, LAYERED)).toHaveAttribute('transform', shown ?? '');
     await expect(client).toHaveAttribute('transform', place ?? '');
+
+    // A drag from the model tree is not started (#357): a row dropped on the view adds nothing,
+    // and dropped on a folder of its layer moves nothing; neither reads for an edit nor says why.
+    // Each row is selected first, so that the reads of its properties are done.
+    const recordEditReads = () => {
+      const seen: string[] = [];
+      const onRequest = (sent: Request) => {
+        const path = new URL(sent.url()).pathname;
+        if (path.includes('/concepts/') || path.endsWith('/operations')) {
+          seen.push(`${sent.method()} ${path}`);
+        }
+      };
+      theirs.on('request', onRequest);
+      return async () => {
+        // Longer than an editor's drop or move takes to read what it changes.
+        await theirs.waitForTimeout(500);
+        theirs.off('request', onRequest);
+        return seen;
+      };
+    };
+    await openFolders(theirs, ['Business', 2], ['Actors', 3]);
+    const customer = treeRow(theirs, 'Customer', 4);
+    await customer.click();
+    await expect(
+      theirs.getByRole('heading', { level: 2, name: 'Customer (Business Role)' }),
+    ).toBeVisible();
+    const dropReads = recordEditReads();
+    await customer.dragTo(viewCanvas(theirs, LAYERED), {
+      targetPosition: { x: area.width / 2, y: area.height / 2 },
+    });
+    expect(await dropReads()).toEqual([]);
+    await expect(figure(theirs, LAYERED, 'Customer')).toHaveCount(0);
+    // Functions and Processes are small: both stay in sight, as the drag needs.
+    await closeFolders(theirs, ['Actors', 3]);
+    await openFolders(theirs, ['Functions', 3]);
+    const asset = treeRow(theirs, 'Asset Management', 4);
+    await asset.click();
+    await expect(
+      theirs.getByRole('heading', { level: 2, name: 'Asset Management (Business Function)' }),
+    ).toBeVisible();
+    const moveReads = recordEditReads();
+    await asset.dragTo(treeRow(theirs, 'Processes', 3));
+    expect(await moveReads()).toEqual([]);
+    await expect(treeRow(theirs, 'Processes', 3)).toHaveAttribute('aria-expanded', 'false');
+    await expect(asset).toBeVisible();
+    await expect(theirs.getByText(READ_ONLY)).toHaveCount(0);
+    await closeFolders(theirs, ['Functions', 3], ['Business', 2]);
 
     await treeRow(theirs, 'Views', 2).click({ button: 'right' });
     const menu = theirs.getByRole('menu');

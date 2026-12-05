@@ -4,11 +4,12 @@
 // menus, the fields of the Properties panel disabled, and the edit keys refused with a message;
 // a view whose engine is read-only (#300): no drag moves, resizes, or adds anything on the screen,
 // the selection tool stays, the engine follows a role that changes while the view is open, and
-// the Format Painter in hand at such a change takes no press of a reader;
+// the Format Painter in hand at such a change takes no press of a reader; no drag from the model
+// tree, which a view does not take either, and nothing read for one (#357);
 // Save As Template... for an owner only; no edit until the access is read (#328); and the way back to the library when the model can no
 // longer be read.
 
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { TREE_DRAG_FORMAT } from '@webarchi/editing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -122,10 +123,96 @@ function drag(from: { x: number; y: number }, dx: number, dy: number) {
   pointer('pointermove', from.x + dx, from.y + dy);
   pointer('pointerup', from.x + dx, from.y + dy);
 }
+/**
+ * A drag event with the drag data as given, dispatched as the browser does; testing-library would
+ * copy the data into a DataTransfer of its own, read-only. Handed back, to see whether it was taken.
+ */
+function dispatchDrag(
+  target: Element,
+  type: string,
+  dataTransfer: object,
+  init: MouseEventInit = {},
+) {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+  Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+  target.dispatchEvent(event);
+  return event;
+}
+/** The drag data that the tree's drag start fills, with what it was given. */
+function treeTransfer() {
+  const data = new Map<string, string>();
+  const transfer = {
+    get types() {
+      return [...data.keys()];
+    },
+    effectAllowed: 'uninitialized',
+    dropEffect: 'none',
+    setData: (format: string, value: string) => data.set(format, value),
+    getData: (format: string) => data.get(format) ?? '',
+    setDragImage: () => undefined,
+  };
+  return { data, transfer };
+}
+/** The drag data of a drag of the model's tree, as it reaches a view. */
+const viewTransfer = (items: readonly { id: string; kind: string; type: string }[]) => ({
+  types: [TREE_DRAG_FORMAT],
+  dropEffect: 'move',
+  getData: () => JSON.stringify({ modelId: fixtures.MODEL_ID, items }),
+});
+// Above and left of the view's origin: no object there, so a drop would land in the view itself.
+const OUTSIDE = { clientX: -50, clientY: -50 };
+/**
+ * Records the reads of concepts from now on, which a drop on a view (their relationships) and a
+ * move in the tree (their versions) make before their edit; `stop` ends it and hands them back.
+ */
+function recordReads() {
+  const reads: string[] = [];
+  const onStart = ({ request }: { request: Request }) => {
+    const path = new URL(request.url).pathname;
+    if (request.method === 'GET' && path.includes('/concepts/')) {
+      reads.push(path);
+    }
+  };
+  server.events.on('request:start', onStart);
+  return {
+    stop: () => {
+      server.events.removeListener('request:start', onStart);
+      return reads;
+    },
+  };
+}
+/** Gives the work that a gesture started the time to make its reads and edits. */
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  });
+}
+/** A row of the folder Actors of the business layer, which is opened for it. */
+async function actorsRow(name: string) {
+  const twisty = row('Business').firstElementChild;
+  if (twisty === null) {
+    throw new Error('The folder has no twisty');
+  }
+  fireEvent.click(twisty);
+  fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Actors' }));
+  return screen.findByRole('treeitem', { name });
+}
 /** The title of the properties panel; the hints panel has a heading of its own. */
 const heading = () =>
   [...document.querySelectorAll('h2')].find((each) => each.closest('article') === null)
     ?.textContent;
+/**
+ * Selects a row of the tree as a click does, and waits for its properties: the reads of the
+ * selection are done before a test counts the reads of a gesture.
+ */
+async function selected(found: HTMLElement) {
+  fireEvent.click(found);
+  await waitFor(() => {
+    expect(heading()).toBe(`${found.title} (Business Actor)`);
+  });
+  await settle();
+  return found;
+}
 /** The Client (1337) of the Layered View, the business actor that the tests drag. */
 const CLIENT = '1337';
 
@@ -279,35 +366,82 @@ describe("a reader's workbench", () => {
     expect(sent).toEqual([]);
   }, 30_000);
 
-  it('adds nothing to a view by a drop from the model tree, and says why', async () => {
+  it('starts no drag from the model tree, and a view takes no drop and reads nothing for it (#357)', async () => {
     withRole('reader');
     const sent = refusedOperations();
     await openLayeredView();
+    const client = await selected(await actorsRow('Client'));
     const objects = layer(0).length;
+    const reads = recordReads();
+
+    // The tree starts no drag: the browser's drag is cancelled, and it carries nothing.
+    const carried = treeTransfer();
+    expect(dispatchDrag(client, 'dragstart', carried.transfer).defaultPrevented).toBe(true);
+    expect([...carried.data.keys()]).toEqual([]);
+
+    // A drag of the model's objects from elsewhere, as another window's tree of this model: the
+    // view refuses it, so the browser shows that it drops nothing there, and a drop adds nothing.
     const host = document.querySelector(`[data-view="${LAYERED}"]`);
-    // Customer (521) is not in the view.
-    const dataTransfer = {
-      types: [TREE_DRAG_FORMAT],
-      dropEffect: 'move',
-      getData: () =>
-        JSON.stringify({
-          modelId: fixtures.MODEL_ID,
-          items: [{ id: '521', kind: 'element', type: 'BusinessRole' }],
-        }),
-    };
-    for (const type of ['dragover', 'drop']) {
-      const event = new MouseEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        clientX: -50,
-        clientY: -50,
-      });
-      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
-      host?.dispatchEvent(event);
+    if (host === null) {
+      throw new Error('No view');
     }
-    expect((await screen.findByText(READ_ONLY)).textContent).toBe(READ_ONLY);
+    // Customer (521) is not in the view.
+    const customer = viewTransfer([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
+    dispatchDrag(host, 'dragover', customer, OUTSIDE);
+    expect(customer.dropEffect).toBe('none');
+    // A browser that sends the drop all the same reaches a view that takes nothing from it.
+    dispatchDrag(host, 'drop', customer, OUTSIDE);
+    await settle();
     expect(layer(0)).toHaveLength(objects);
     expect(sent).toEqual([]);
+    expect(reads.stop()).toEqual([]);
+    // Nothing was tried, so no message says that it was refused.
+    expect(screen.queryByText(READ_ONLY)).toBeNull();
+  }, 30_000);
+
+  it("moves nothing in the tree by a reader's drag, also when the role changes during the drag (#357)", async () => {
+    FakeEventSource.opened.length = 0;
+    vi.stubGlobal('EventSource', FakeEventSource);
+    withRole('reader');
+    const sent = refusedOperations();
+    await openLayeredView();
+    const client = await selected(await actorsRow('Client'));
+    // Processes is a folder of the business layer, so it takes Client from Actors.
+    const processes = row('Processes');
+    const reads = recordReads();
+    const drop = (transfer: object) => {
+      dispatchDrag(processes, 'dragover', transfer);
+      return dispatchDrag(processes, 'drop', transfer);
+    };
+
+    expect(dispatchDrag(client, 'dragstart', treeTransfer().transfer).defaultPrevented).toBe(true);
+    expect(drop(treeTransfer().transfer).defaultPrevented).toBe(false);
+    await settle();
+    expect(sent).toEqual([]);
+    expect(reads.stop()).toEqual([]);
+    expect(processes.getAttribute('aria-expanded')).toBe('false');
+
+    // An editor starts the drag, and is made a reader before the drop: the drop moves nothing.
+    withRole('editor');
+    FakeEventSource.opened.at(-1)?.emit('access', {});
+    await screen.findByRole('complementary', { name: 'Palette' });
+    const editors = treeTransfer();
+    expect(dispatchDrag(client, 'dragstart', editors.transfer).defaultPrevented).toBe(false);
+    expect([...editors.data.keys()]).toEqual([TREE_DRAG_FORMAT]);
+    // The tree takes the drag over the folder while the user may edit.
+    expect(dispatchDrag(processes, 'dragover', editors.transfer).defaultPrevented).toBe(true);
+    withRole('reader');
+    FakeEventSource.opened.at(-1)?.emit('access', {});
+    await waitFor(() => {
+      expect(screen.queryByRole('complementary', { name: 'Palette' })).toBeNull();
+    });
+    const later = recordReads();
+    expect(dispatchDrag(processes, 'drop', editors.transfer).defaultPrevented).toBe(false);
+    await settle();
+    expect(sent).toEqual([]);
+    expect(later.stop()).toEqual([]);
+    expect(processes.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText(READ_ONLY)).toBeNull();
   }, 30_000);
 
   it('follows in a view a role that changes while it is open', async () => {

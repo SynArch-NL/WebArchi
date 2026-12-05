@@ -4,7 +4,7 @@
 // (#200), on the Layered View of Archisurance: Zoom, Show in Model of an element and of the view,
 // a failed Show in Model, Generate View For… and Ctrl+G, Delete from View (keep children),
 // Find/Replace from the canvas's menu, Shift+Delete, Alt+Enter, Shift+F10 and the menu key, and a
-// reader's edit keys.
+// reader's edit keys, and a reader's folder view without handles to drag by (#357).
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
@@ -194,6 +194,8 @@ describe("the rest of the touch shell's menus", () => {
     const folders = await screen.findByRole('dialog', { name: 'Folders' });
     const row = await within(folders).findByRole('button', { name: 'Client', current: true });
     expect(row).toBeTruthy();
+    // A reader's rows have no handle to drag them by, to a folder or to the view (#357).
+    expect(within(folders).queryAllByRole('button', { name: /^Drag / })).toEqual([]);
   });
 
   it('shows the view itself in the model from the menu of the empty canvas', async () => {
