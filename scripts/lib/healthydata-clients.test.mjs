@@ -82,10 +82,11 @@ describe('every stack (W5d)', () => {
 
   it('gives the production stack the app-api and the installer only, no client for scripts (issue #137)', () => {
     expect([...PRODUCTION_CLIENT_IDS]).toEqual([APP_API_CLIENT_ID, INSTALLER_CLIENT_ID]);
-    expect(JSON.parse(authClients(PRODUCTION_CLIENT_IDS)).map((client) => client.id)).toEqual([
-      APP_API_CLIENT_ID,
-      INSTALLER_CLIENT_ID,
-    ]);
+    expect(
+      JSON.parse(authClients(PRODUCTION_CLIENT_IDS)).map(
+        (/** @type {{ id: string }} */ client) => client.id,
+      ),
+    ).toEqual([APP_API_CLIENT_ID, INSTALLER_CLIENT_ID]);
     expect(productionCompose()).not.toContain(SCRIPTS_CLIENT_ID);
     expect(demoCompose()).not.toContain(SCRIPTS_CLIENT_ID);
   });

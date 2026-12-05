@@ -35,15 +35,25 @@ export function noWebName(stackName = 'production') {
 /** The production stack's {@link noWebName}. */
 export const NO_PRODUCTION_WEB_NAME = noWebName('production');
 
-/** The settings file of a hosted stack: `.cache/<stack>-settings`. */
+/**
+ * The settings file of a hosted stack: `.cache/<stack>-settings`.
+ * @param {string} cacheDir
+ * @param {string} [stackName]
+ */
 export function productionSettingsFile(cacheDir, stackName = 'production') {
   hostedStack(stackName);
   return join(cacheDir, `${stackName}-settings`);
 }
 
-/** Parses a settings file; `stackName` names the stack in a refusal. */
+/**
+ * Parses a settings file; `stackName` names the stack in a refusal.
+ * @param {string} text
+ * @param {string} [stackName]
+ * @returns {Record<string, string>}
+ */
 export function parseProductionSettings(text, stackName = 'production') {
   const what = `${stackName} settings`;
+  /** @type {Record<string, string>} */
   const values = {};
   text.split(/\r?\n/).forEach((line, index) => {
     const trimmed = line.trim();
@@ -51,13 +61,13 @@ export function parseProductionSettings(text, stackName = 'production') {
       return;
     }
     const match = /^([A-Z_]+)=(.*)$/.exec(trimmed);
-    if (match === null || !PRODUCTION_SETTINGS_KEYS.includes(match[1])) {
+    if (match === null || !PRODUCTION_SETTINGS_KEYS.includes(match[1] ?? '')) {
       throw new Error(
         `line ${index + 1} of the ${what} is no KEY=VALUE of ${PRODUCTION_SETTINGS_KEYS.join(', ')}`,
       );
     }
-    refuseRepeatedKey(values, match[1], index + 1, what);
-    values[match[1]] = match[2].trim().replace(/^(['"])(.*)\1$/, '$2');
+    refuseRepeatedKey(values, match[1] ?? '', index + 1, what);
+    values[match[1] ?? ''] = (match[2] ?? '').trim().replace(/^(['"])(.*)\1$/, '$2');
   });
   return values;
 }

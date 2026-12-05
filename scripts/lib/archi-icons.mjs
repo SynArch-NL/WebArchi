@@ -81,12 +81,15 @@ export const ICON_PLUGINS = [
  * @returns {Map<string, string>}
  */
 export function parseImageConstants(source) {
+  /** @type {Map<string, string>} */
   const expressions = new Map();
   for (const match of source.matchAll(/\bString\s+(\w+)\s*=\s*([^;]+);/g)) {
-    expressions.set(match[1], match[2].trim());
+    expressions.set(match[1] ?? '', (match[2] ?? '').trim());
   }
+  /** @type {Map<string, string>} */
   const values = new Map();
-  const resolve = (/** @type {string} */ name, /** @type {Set<string>} */ seen) => {
+  /** @type {(name: string, seen: Set<string>) => string} */
+  const resolve = (name, seen) => {
     const known = values.get(name);
     if (known !== undefined) {
       return known;
@@ -101,7 +104,7 @@ export function parseImageConstants(source) {
       .map((part) => part.trim())
       .map((part) => {
         const literal = /^"([^"]*)"$/.exec(part);
-        return literal === null ? resolve(part, seen) : literal[1];
+        return literal === null ? resolve(part, seen) : (literal[1] ?? '');
       })
       .join('');
     values.set(name, value);
@@ -129,12 +132,12 @@ export function parseProvider(source) {
   if (provided === null || body === null) {
     return undefined;
   }
-  const images = [...body[1].matchAll(/\.getImage\(\s*(\w+)\.(\w+)\s*\)/g)];
+  const images = [...(body[1] ?? '').matchAll(/\.getImage\(\s*(\w+)\.(\w+)\s*\)/g)];
   const last = images.at(-1);
   if (last === undefined) {
     return undefined;
   }
-  return { className: provided[1], imageInterface: last[1], constant: last[2] };
+  return { className: provided[1] ?? '', imageInterface: last[1] ?? '', constant: last[2] ?? '' };
 }
 
 function javaFiles(/** @type {string} */ dir) {
@@ -148,7 +151,7 @@ function javaFiles(/** @type {string} */ dir) {
  * @property {string} className the metamodel class, such as BusinessActor
  * @property {string} file the icon's path under the web app's icons, such as archimate/business-actor.png
  * @property {string} source the image in archi-master/
- * @property {string | undefined} hidpiSource its @2x variant in archi-master/, if Archi has one
+ * @property {string | undefined} hidpiSource its `@2x` variant in archi-master/, if Archi has one
  */
 
 /**

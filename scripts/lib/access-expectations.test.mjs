@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { expectedAnswer, pathWithIds } from './access-expectations.mjs';
 
 const ROLES = ['anonymous', 'nobody', 'reader', 'editor', 'owner', 'modeladmin', 'admin'];
-const table = (declaration) => ROLES.map((role) => expectedAnswer(declaration, role));
+const table = (/** @type {Record<string, unknown>} */ declaration) =>
+  ROLES.map((role) => expectedAnswer(declaration, role));
 
 describe('the oracle of the access matrix', () => {
   it('follows the matrix of the plan (section 2.2) per declaration', () => {

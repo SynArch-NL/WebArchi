@@ -79,6 +79,7 @@ export function generatedSecretsEnv({
     };
   }
   const generate = kind === 'start';
+  /** @type {(() => void)[]} */
   const pending = [];
   const shared = { cacheDir, stackName, generate, volumePresence, pending };
   const makers = {
@@ -90,6 +91,7 @@ export function generatedSecretsEnv({
     WEBARCHI_BOOTSTRAP_ADMIN_PASSWORD: () =>
       bootstrapAdminPassword({ ...shared, renew: newSecrets.includes('admin-password') }),
   };
+  /** @type {Record<string, string>} */
   const values = {};
   const problems = [];
   for (const [variable, make] of Object.entries(makers)) {
@@ -108,7 +110,11 @@ export function generatedSecretsEnv({
   }
   if (keepsCa && kind === 'check' && stackName !== 'test') {
     try {
-      const problem = lostPinProblem({ cacheDir, stackName, volumePresence });
+      const problem = lostPinProblem({
+        cacheDir,
+        stackName,
+        ...(volumePresence === undefined ? {} : { volumePresence }),
+      });
       if (problem !== null) {
         problems.push(problem);
       }

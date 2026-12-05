@@ -34,6 +34,8 @@ export const CHECK_INTERVAL_MS = 60_000;
 
 /**
  * Reads a file of a stack's `smoke-cert` with `docker exec … cat`.
+ * @param {string} stackName
+ * @param {string} path
  * @returns {string}
  */
 export function readFromSidecar(stackName, path) {
@@ -71,6 +73,7 @@ export function exportScriptsCertificate({ cacheDir, stackName, read = readFromS
 /**
  * The state of a stack's copy of the scripts' certificate: `missing`; `current` before the
  * sidecar's renewal point; `renewal-due` from it (the sidecar holds a newer one); `expired`.
+ * @param {{ cacheDir: string, stackName: string, now?: number }} options
  * @returns {{ state: 'missing' } | { state: 'current' | 'renewal-due' | 'expired',
  *   validFrom: string, validTo: string, renewalAt: string }}
  */
@@ -157,6 +160,7 @@ export class ScriptsCertificate extends ClientCertificate {
       (refresh ?? refreshScriptsCertificate)({ cacheDir, stackName, now: this.#now() });
   }
 
+  /** @override */
   dispatcher() {
     const now = this.#now();
     if (now - this.#checkedAt >= CHECK_INTERVAL_MS) {

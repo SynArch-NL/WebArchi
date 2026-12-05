@@ -30,8 +30,12 @@ const ALLOWED_TAGS = new Set([
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
+/** @param {string} text */
 function decodeEntities(text) {
-  return text.replace(/&(amp|lt|gt|quot|apos);/g, (_, name) => ENTITIES[name]);
+  return text.replace(
+    /&(amp|lt|gt|quot|apos);/g,
+    (_, /** @type {keyof typeof ENTITIES} */ name) => ENTITIES[name],
+  );
 }
 
 /**
@@ -46,7 +50,7 @@ export function parseProperties(source) {
   for (const line of source.split(/\r?\n/)) {
     const match = /^\s*([^#!=\s][^=]*?)\s*=\s*(.*)$/.exec(line);
     if (match !== null) {
-      entries.set(match[1], match[2].trim());
+      entries.set(match[1], (match[2] ?? '').trim());
     }
   }
   return entries;
@@ -60,7 +64,8 @@ export function parseProperties(source) {
  */
 export function parseHintRegistrations(source) {
   return [...source.matchAll(/<hint\b([^>]*)>/g)].map((match) => {
-    const attribute = (name) => new RegExp(`\\b${name}="([^"]*)"`).exec(match[1])?.[1];
+    const attribute = (/** @type {string} */ name) =>
+      new RegExp(`\\b${name}="([^"]*)"`).exec(match[1] ?? '')?.[1];
     const className = attribute('className');
     const file = attribute('file');
     const title = attribute('title');
@@ -85,7 +90,10 @@ export function hintBody(page, name) {
     throw new Error(`${name} has no body`);
   }
   for (const tag of body.matchAll(/<\/?([a-zA-Z0-9]+)([^>]*)>/g)) {
-    if (!ALLOWED_TAGS.has(tag[1].toLowerCase()) || tag[2].trim().replace(/\/$/, '') !== '') {
+    if (
+      !ALLOWED_TAGS.has((tag[1] ?? '').toLowerCase()) ||
+      (tag[2] ?? '').trim().replace(/\/$/, '') !== ''
+    ) {
       throw new Error(`${name} has a tag that a hint may not have: ${tag[0]}`);
     }
   }

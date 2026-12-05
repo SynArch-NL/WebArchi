@@ -15,9 +15,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { composeBlock, composeService, composeValue, unquote } from './compose-text.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../../infra/docker/web-config.sh', import.meta.url));
-const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+const read = (/** @type {string} */ path) =>
+  readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
 describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
+  /** @type {string} */
   let dir;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'webarchi-web-config-'));
@@ -26,13 +28,13 @@ describe("the web's nginx settings (infra/docker/web-config.sh)", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const run = (env) =>
+  const run = (/** @type {Record<string, string>} */ env) =>
     spawnSync('sh', [SCRIPT, dir], {
       env: { PATH: process.env.PATH, ...env },
       encoding: 'utf8',
     });
   /** The directives of a written file, without its comment. */
-  const directives = (name) =>
+  const directives = (/** @type {string} */ name) =>
     readFileSync(join(dir, name), 'utf8')
       .split('\n')
       .filter((line) => line !== '' && !line.startsWith('#'));

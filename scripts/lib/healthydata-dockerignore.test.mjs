@@ -19,7 +19,10 @@ const STACKS = [
   'infra/docker/docker-compose.demo.yml',
 ];
 
-/** The Dockerfile of a stack's HealthyData API, as a path from the repository's root. */
+/**
+ * The Dockerfile of a stack's HealthyData API, as a path from the repository's root.
+ * @param {string} file
+ */
 function healthydataDockerfile(file) {
   const compose = parse(readFileSync(join(REPO_ROOT, file), 'utf8'), { merge: true });
   const build = compose.services['healthydata-api']?.build;
@@ -27,7 +30,10 @@ function healthydataDockerfile(file) {
   return { context, dockerfile: join(context, build.dockerfile) };
 }
 
-/** The patterns of an ignore file, without its comments and empty lines. */
+/**
+ * The patterns of an ignore file, without its comments and empty lines.
+ * @param {string} path
+ */
 function patterns(path) {
   return readFileSync(join(REPO_ROOT, path), 'utf8')
     .split('\n')
@@ -35,7 +41,11 @@ function patterns(path) {
     .filter((line) => line !== '' && !line.startsWith('#'));
 }
 
-/** Whether a pattern of the ignore file leaves out a path of the clone (literal or `*` globs). */
+/**
+ * Whether a pattern of the ignore file leaves out a path of the clone (literal or `*` globs).
+ * @param {string} pattern
+ * @param {string} path
+ */
 function leavesOut(pattern, path) {
   const expression = new RegExp(
     `^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')}(/.*)?$`,

@@ -15,6 +15,33 @@
 // - `packages`: the test folders of the packages that use the rule, which `--packages` runs in
 //   place of `tests`, to find out whether anything else notices.
 
+/**
+ * @typedef {object} Mutant
+ * @property {string} id
+ * @property {string} rule
+ * @property {string} file
+ * @property {string} find
+ * @property {string} replace
+ * @property {number} [of]
+ * @property {number} [occurrence]
+ * @property {string[]} tests
+ * @property {string[]} packages
+ */
+
+/**
+ * How one run of the tests under a mutant ended (see `judged`).
+ * @typedef {object} TestRun
+ * @property {boolean | undefined} [interrupted]
+ * @property {string | undefined} [startError]
+ * @property {boolean | undefined} [timedOut]
+ * @property {string | null | undefined} [signal]
+ * @property {number | null | undefined} [status]
+ * @property {number | undefined} [tests]
+ * @property {string[] | undefined} [failed]
+ */
+
+/** @typedef {'killed' | 'survived' | 'error' | 'interrupted'} Verdict */
+
 const OPERATIONS = 'apps/app-api/src/models/operations.ts';
 const APP_API_TESTS = ['apps/app-api/test'];
 const EXCHANGE_IMPORT = 'packages/exchange/src/exchange/import.ts';
@@ -28,7 +55,10 @@ const READS_OF_TESTS = [
   'apps/web/test',
 ];
 
-/** The list. Keep the rule of each mutant in the words of the issue that asked for its test. */
+/**
+ * The list. Keep the rule of each mutant in the words of the issue that asked for its test.
+ * @type {Mutant[]}
+ */
 export const MUTANTS = [
   // The installer's verdict.
   {
@@ -492,7 +522,11 @@ export const MUTANTS = [
   },
 ];
 
-/** How often `find` is in `text`, counting from the left without overlap. */
+/**
+ * How often `find` is in `text`, counting from the left without overlap.
+ * @param {string} text
+ * @param {string} find
+ */
 export function occurrences(text, find) {
   if (find === '') {
     return 0;
@@ -508,6 +542,8 @@ export function occurrences(text, find) {
  * The text of a file with the mutant's change made. Throws when the text to find is not in the
  * file as often as the mutant says (once, or `of` times), or when the change changes nothing:
  * the code moved on, and the mutant has to be brought up to date or taken off the list.
+ * @param {string} text
+ * @param {Pick<Mutant, 'id' | 'file' | 'find' | 'replace' | 'of' | 'occurrence'>} mutant
  */
 export function mutated(text, mutant) {
   const expected = mutant.of ?? 1;
@@ -534,7 +570,11 @@ export function mutated(text, mutant) {
   return text.slice(0, at) + mutant.replace + text.slice(at + mutant.find.length);
 }
 
-/** What is wrong with the form of the list: a missing field, or an ID used twice. */
+/**
+ * What is wrong with the form of the list: a missing field, or an ID used twice. The list is read
+ * as it is written, so a field may be missing or of another type.
+ * @param {readonly Record<string, unknown>[]} mutants
+ */
 export function listProblems(mutants) {
   const problems = [];
   const seen = new Set();
@@ -561,7 +601,12 @@ export function listProblems(mutants) {
   return problems;
 }
 
-/** The mutants that the arguments name, or all; throws for an ID that the list does not have. */
+/**
+ * The mutants that the arguments name, or all; throws for an ID that the list does not have.
+ * @template {{ id: string }} M
+ * @param {readonly M[]} mutants
+ * @param {readonly string[]} ids
+ */
 export function selected(mutants, ids) {
   if (ids.length === 0) {
     return [...mutants];
@@ -587,8 +632,11 @@ export function selected(mutants, ids) {
  * and the command ended well. Every other end says nothing about the mutant: an interrupted run is
  * `interrupted`, and the rest is an `error` of the run with its reason in `detail`. So a test
  * command that was ended, crashed, or ran nothing never counts as a kill.
+ * @param {TestRun} run
+ * @returns {{ verdict: Verdict, detail: string }}
  */
 export function judged(run) {
+  /** @param {string} detail @returns {{ verdict: Verdict, detail: string }} */
   const error = (detail) => ({ verdict: 'error', detail });
   if (run.interrupted === true) {
     return { verdict: 'interrupted', detail: 'the run was interrupted' };
@@ -621,12 +669,14 @@ export function judged(run) {
 /**
  * The lines of the report: the verdict of every mutant, and the count. A mutant whose tests could
  * not run is no verdict, and is named apart, as is one whose tests were interrupted.
+ * @param {readonly { mutant: Pick<Mutant, 'id' | 'file' | 'rule'>, verdict: Verdict, seconds: number }[]} results
  */
 export function report(results) {
   const lines = results.map(
     ({ mutant, verdict, seconds }) =>
       `${verdict.padEnd(8)} ${mutant.id} (${mutant.file}, ${String(seconds)} s): ${mutant.rule}`,
   );
+  /** @param {Verdict} verdict */
   const count = (verdict) => results.filter((result) => result.verdict === verdict).length;
   lines.push(
     `${String(results.length)} mutants: ${String(count('killed'))} killed, ` +

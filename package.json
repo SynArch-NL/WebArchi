@@ -11,7 +11,8 @@
   "scripts": {
     "dev": "pnpm --parallel --filter \"./apps/*\" dev",
     "build": "pnpm -r --if-present build",
-    "typecheck": "pnpm -r --if-present typecheck",
+    "typecheck": "pnpm -r --if-present typecheck && pnpm typecheck:scripts",
+    "typecheck:scripts": "node scripts/typecheck-scripts.mjs",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -30,7 +31,8 @@
     "generate:icons": "node scripts/generate-icons.mjs",
     "generate:hints": "node scripts/generate-hints.mjs",
     "generate:exchange-xsd": "node scripts/generate-exchange-xsd.mjs",
-    "generate:check": "node scripts/generate-metamodel.mjs --check && node scripts/generate-healthydata-client.mjs --check && node scripts/generate-app-api-client.mjs --check && node scripts/generate-icons.mjs --check && node scripts/generate-hints.mjs --check && node scripts/generate-exchange-xsd.mjs --check",
+    "generate:check": "node scripts/generate-check.mjs",
+    "audit:dependencies": "node scripts/audit-dependencies.mjs",
     "healthydata:sync": "node scripts/healthydata-sync.mjs",
     "healthydata:check": "node scripts/healthydata-check.mjs",
     "healthydata:certificates": "node scripts/healthydata-certificates.mjs",
@@ -73,6 +75,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@hey-api/openapi-ts": "^0.99.0",
+    "@types/node": "^24.19.2",
     "dependency-cruiser": "^18.8.0",
     "eslint": "^10.15.0",
     "eslint-plugin-react-hooks": "^7.1.1",

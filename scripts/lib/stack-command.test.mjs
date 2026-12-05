@@ -24,10 +24,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { COPIES_DIR, HEALTHYDATA_COPIES } from './healthydata-copies.mjs';
 import { postgresDataVolume } from './healthydata-database.mjs';
 import { CACHE_DIR_VARIABLE, REPO_ROOT, cacheDirectory } from './healthydata.mjs';
 import { caDataVolume } from './pki.mjs';
@@ -161,6 +162,24 @@ describe.runIf(process.platform === 'linux')(
       ...extra,
     });
 
+    /** Runs git in a stand-in HealthyData. */
+    const gitIn = (folder, ...args) =>
+      execFileSync(
+        'git',
+        [
+          '-c',
+          'init.defaultBranch=main',
+          '-c',
+          'user.name=test',
+          '-c',
+          'user.email=test@example.org',
+          '-c',
+          'commit.gpgsign=false',
+          ...args,
+        ],
+        { cwd: folder, stdio: 'pipe' },
+      );
+
     beforeAll(() => {
       bin = mkdtempSync(join(tmpdir(), 'webarchi-stack-bin-'));
       writeFileSync(join(bin, 'docker'), STAND_IN);
@@ -171,22 +190,12 @@ describe.runIf(process.platform === 'linux')(
       writeFileSync(join(healthyData, 'Dockerfile'), 'FROM node:22-bookworm-slim\n');
       writeFileSync(join(healthyData, 'sql', 'OneDB Owner Role.sql'), '-- stand-in\n');
       writeFileSync(join(healthyData, 'sql', 'OneDB API Role.sql'), '-- stand-in\n');
-      const git = (...args) =>
-        execFileSync(
-          'git',
-          [
-            '-c',
-            'init.defaultBranch=main',
-            '-c',
-            'user.name=test',
-            '-c',
-            'user.email=test@example.org',
-            '-c',
-            'commit.gpgsign=false',
-            ...args,
-          ],
-          { cwd: healthyData, stdio: 'pipe' },
-        );
+      // The shell scripts that the stacks hold copies of, as the copies are (#320).
+      for (const [name, source] of Object.entries(HEALTHYDATA_COPIES)) {
+        mkdirSync(dirname(join(healthyData, source)), { recursive: true });
+        writeFileSync(join(healthyData, source), readFileSync(join(REPO_ROOT, COPIES_DIR, name)));
+      }
+      const git = (...args) => gitIn(healthyData, ...args);
       git('init', '--quiet');
       git('add', '.');
       git('commit', '--quiet', '--message', 'stand-in');
@@ -210,13 +219,13 @@ describe.runIf(process.platform === 'linux')(
     });
 
     /** Runs the script; `lock: false` leaves STACK_LOCK_DIR out, as on the host of a hosted stack. */
-    const stack = (args, { lock = true } = {}) => {
+    const stack = (args, { lock = true, env = {} } = {}) => {
       if (!safe) {
         throw new Error('The stand-in for docker is not the docker on the PATH: nothing was run');
       }
       return spawnSync(process.execPath, [join(REPO_ROOT, 'scripts/stack.mjs'), ...args], {
         encoding: 'utf8',
-        env: environment(lock ? { STACK_LOCK_DIR: 'none' } : {}),
+        env: environment({ ...(lock ? { STACK_LOCK_DIR: 'none' } : {}), ...env }),
         timeout: 60_000,
       });
     };
@@ -662,6 +671,73 @@ describe.runIf(process.platform === 'linux')(
         expect(result.stderr).toContain('--new-secret applies to up and update');
         expect(calls()).toEqual([]);
         expect(generatedThere(args[0])).toEqual([]);
+      });
+    });
+
+    describe('the shell scripts copied from HealthyData (#320)', () => {
+      let changed;
+      /** A HealthyData whose `main`, or whose branch alone, changed one of the copied scripts. */
+      const changedHealthyData = ({ branch } = {}) => {
+        changed = mkdtempSync(join(tmpdir(), 'webarchi-stack-healthydata-changed-'));
+        gitIn(changed, 'clone', '--quiet', healthyData, '.');
+        if (branch !== undefined) {
+          gitIn(changed, 'switch', '--quiet', '--create', branch);
+        }
+        writeFileSync(
+          join(changed, HEALTHYDATA_COPIES['ca-entrypoint.sh']),
+          `${readFileSync(join(REPO_ROOT, COPIES_DIR, 'ca-entrypoint.sh'), 'utf8')}echo changed\n`,
+        );
+        gitIn(changed, 'commit', '--quiet', '--all', '--message', 'a changed script');
+        return { HEALTHYDATA_REPO_URL: changed };
+      };
+      afterEach(() => {
+        rmSync(changed, { recursive: true, force: true });
+      });
+
+      // The production stack and the demo start through the same check (`prepareStart`); they
+      // are built from a clean checkout only, which a test cannot give them.
+      it.each([
+        ['preview', 'up'],
+        ['preview', 'update'],
+        ['test', 'up'],
+      ])(
+        '%s %s is refused when HealthyData changed one, with the difference, before anything changes',
+        (stackName, action) => {
+          previewFiles();
+          const result = stack([stackName, action], { env: changedHealthyData() });
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain(
+            '1 of the shell scripts copied from HealthyData differs from HealthyData origin/main',
+          );
+          expect(result.stderr).toContain(
+            '- infra/docker/pki/ca-entrypoint.sh is not scripts/pki/ca-entrypoint.sh of',
+          );
+          expect(result.stderr).toContain('-echo changed');
+          expect(result.stderr).toContain('No container has been changed.');
+          expect(composeCalls()).toEqual([]);
+          expect(generatedThere(stackName)).toEqual([]);
+        },
+      );
+
+      it('only warns on a readiness run of the smoke stack against another branch, and goes on', () => {
+        const result = stack(['test', 'up'], {
+          env: {
+            ...changedHealthyData({ branch: 'feat/other' }),
+            WEBARCHI_HEALTHYDATA_REF: 'feat/other',
+          },
+        });
+        expect(result.stderr).toContain(
+          'test: warning: 1 of the shell scripts copied from HealthyData differs from HealthyData origin/feat/other',
+        );
+        expect(result.stderr).not.toContain('No container has been changed.');
+        // The start went on to its first change, which the stand-in fails.
+        expect(result.stderr).toMatch(/docker compose up .* ca failed/);
+      });
+
+      it('goes on when the branch has the scripts of main', () => {
+        const result = stack(['test', 'up']);
+        expect(result.stderr).not.toContain('copied from HealthyData');
+        expect(result.stderr).toMatch(/docker compose up .* ca failed/);
       });
     });
 

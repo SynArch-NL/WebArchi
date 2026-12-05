@@ -13,6 +13,15 @@ import { expectedAnswer, pathWithIds } from '../../scripts/lib/access-expectatio
 /**
  * Runs the matrix as one step. `roles` maps a role to its bearer token (`anonymous` to nothing);
  * `ids` names the matrix model, the template the owner saved from it, and a user.
+ * @param {{
+ *   step: import('../../scripts/lib/smoke-runner.mjs').Step,
+ *   assert: (condition: boolean, message: string) => void,
+ *   anonymous: (init?: RequestInit) => RequestInit,
+ *   appApiUrl: string,
+ *   readBudgetMs: number,
+ *   roles: Record<string, string | undefined>,
+ *   ids: Record<string, string>,
+ * }} options
  */
 export async function accessMatrix({
   step,
@@ -34,7 +43,11 @@ export async function accessMatrix({
         }),
       );
       assert(response.status === 200, `the OpenAPI document answered HTTP ${response.status}`);
-      const document = await response.json();
+      const document =
+        /** @type {{ paths: Record<string, Record<string, { 'x-access'?: Record<string, unknown> }>> }} */ (
+          await response.json()
+        );
+      /** @type {string[]} */
       const failures = [];
       let checks = 0;
       let operations = 0;
@@ -45,7 +58,10 @@ export async function accessMatrix({
           assert(declaration !== undefined, `${method.toUpperCase()} ${path} declares no x-access`);
           const read = method === 'get' || method === 'head';
           for (const [role, token] of Object.entries(roles)) {
-            const expected = expectedAnswer(declaration, role);
+            const expected = expectedAnswer(
+              /** @type {Record<string, unknown>} */ (declaration),
+              role,
+            );
             if (expected === 'ok' && !read) {
               continue; // a mutation as a role that may do it would do it
             }

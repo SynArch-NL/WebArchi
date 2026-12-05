@@ -89,6 +89,7 @@ import {
   syncHealthyData,
 } from './lib/healthydata.mjs';
 import { SCRIPTS_CLIENT_ID, formerPreviewSecretsFile } from './lib/healthydata-clients.mjs';
+import { compareCopies, describeDifferences } from './lib/healthydata-copies.mjs';
 import {
   missingRoleFiles,
   postgresDataVolume,
@@ -407,10 +408,33 @@ function requireBuildableCheckout() {
 }
 
 /**
+ * Refuses a start while a shell script copied from HealthyData (infra/docker/pki) differs from the
+ * HealthyData that was just synced: the stack's own images would run another script than the
+ * HealthyData they are built beside (#320). A readiness run against another branch than main only
+ * warns: it tests that branch, with the copies of main.
+ * @param {{ branch: string, revision: string }} state
+ */
+function requireCurrentCopies(state) {
+  const problem = describeDifferences(
+    compareCopies({ repoRoot: REPO_ROOT, healthyDataDir: HEALTHYDATA_DIR }),
+    state,
+  );
+  if (problem === null) {
+    return;
+  }
+  if (state.branch !== HEALTHYDATA_BRANCH) {
+    console.warn(`${stackName}: warning: ${problem}`);
+    return;
+  }
+  throw new Error(`${stackName}: ${problem} No container has been changed.`);
+}
+
+/**
  * What a start checks and fetches before it changes any container: the profile, the checkout of
  * the production stack or the demo (whose vetted revision the start compares after its build), the
  * database roles of an existing volume (not before a reset, which removes the volume), and
- * HealthyData at the branch the stack follows, with its role files.
+ * HealthyData at the branch the stack follows, with its role files and the shell scripts that are
+ * copies of its own.
  * @returns {{ profile: string, source: string, branch: string, state: object, revision?: string }}
  */
 function prepareStart({ checkRoles = true } = {}) {
@@ -443,6 +467,7 @@ function prepareStart({ checkRoles = true } = {}) {
         'has been changed.',
     );
   }
+  requireCurrentCopies(state);
   return { profile, source, branch, state, revision };
 }
 
