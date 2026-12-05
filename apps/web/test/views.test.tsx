@@ -2685,6 +2685,12 @@ describe('the in-place editor of a connection without a text (#368)', { timeout:
     // A label right of the middle begins 5 right of it.
     expect(await editorAt(1, 16)).toEqual({ left: -30 + 5 - 60, top: 20 - 10 });
   });
+
+  it('reads a stored relative position that is not an integer as the centre, as the scene does', async () => {
+    // An imported or edited model may hold any string in the feature. The scene places a label
+    // with 1.5 in the centre; read as a number, 1.5 would test as north (above the middle).
+    expect(await editorAt(1, 1.5)).toEqual({ left: -30 - 60, top: 20 - 10 });
+  });
 });
 
 describe('dropping objects of the tree on a zoomed view', { timeout: 30_000 }, () => {
