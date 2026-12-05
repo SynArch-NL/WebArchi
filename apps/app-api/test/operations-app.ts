@@ -51,7 +51,7 @@ import {
   type MemoryClient,
   type MemoryHealthyData,
   type MemoryHealthyDataOptions,
-} from './memory-healthydata.ts';
+} from '@webarchi/healthydata-client/testing';
 
 export const BASE_IRI = 'https://synarch.nl/id/';
 /**

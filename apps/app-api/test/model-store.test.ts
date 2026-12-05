@@ -28,13 +28,14 @@ import {
   toTripleInput,
   type ModelStoreErrorCode,
 } from '../src/models/model-store.ts';
-import { FAKE_CAPABILITIES, fakeHealthyData } from './fake-healthydata.ts';
+import { memoryClient } from './memory-client.ts';
 import {
+  MEMORY_CAPABILITIES,
   memoryCertificate,
   memoryHealthyData,
   type MemoryClient,
   type MemoryHealthyData,
-} from './memory-healthydata.ts';
+} from '@webarchi/healthydata-client/testing';
 
 const BASE = 'https://synarch.nl/id/';
 const OPTIONS = { writeTimeoutMs: 1000, maxBodyBytes: 64 * 1024 * 1024, tripleBudget: 120_000 };
@@ -83,7 +84,7 @@ async function codeOf(run: () => Promise<unknown>): Promise<ModelStoreErrorCode 
 
 /** A client whose writes fail with the given error. */
 function failingClient(error: Error): HealthyDataClient {
-  return { ...fakeHealthyData(), insertAll: () => Promise.reject(error) };
+  return { ...memoryClient(), insertAll: () => Promise.reject(error) };
 }
 
 describe('the model store', () => {
@@ -91,7 +92,7 @@ describe('the model store', () => {
     const { model, images } = load(url);
     const iri = modelIri(BASE, 'm1');
     const triples = modelToTriples(model, { baseIri: BASE, modelId: 'm1', images });
-    const healthyData = fakeHealthyData();
+    const healthyData = memoryClient();
     const store = createModelStore(healthyData, OPTIONS);
 
     await store.write(triples);
@@ -105,7 +106,7 @@ describe('the model store', () => {
 
   it('reads only the predicates of the mapping, unless told how to read others', async () => {
     const iri = modelIri(BASE, 'm1');
-    const healthyData = fakeHealthyData();
+    const healthyData = memoryClient();
     const store = createModelStore(healthyData, OPTIONS);
     await store.write([
       {
@@ -163,14 +164,19 @@ describe('the reasons why a model is not stored', () => {
   ];
 
   it('refuses a model with more triples than the dataset may hold, without writing', async () => {
-    const healthyData = fakeHealthyData([], undefined, { ...FAKE_CAPABILITIES, maxDataTriples: 0 });
+    const healthyData = memoryClient([], {
+      capabilities: {
+        ...MEMORY_CAPABILITIES,
+        limits: { ...MEMORY_CAPABILITIES.limits, maxDataTriples: 0 },
+      },
+    });
     const store = createModelStore(healthyData, OPTIONS);
     expect(await codeOf(() => store.write(triples))).toBe('ModelAboveCapacity');
     expect(healthyData.stored()).toEqual([]);
   });
 
   it('refuses a model above the capacity budget although HealthyData allows more', async () => {
-    const healthyData = fakeHealthyData();
+    const healthyData = memoryClient();
     const store = createModelStore(healthyData, { ...OPTIONS, tripleBudget: triples.length - 1 });
     const error = await store.write(triples).catch((failure: unknown) => failure);
     expect(error).toMatchObject({

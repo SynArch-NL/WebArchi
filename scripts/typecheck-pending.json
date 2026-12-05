@@ -19,7 +19,6 @@
   "scripts/lib/healthydata-database.mjs",
   "scripts/lib/healthydata-database.test.mjs",
   "scripts/lib/healthydata.mjs",
-  "scripts/lib/install-profile.test.mjs",
   "scripts/lib/pki.mjs",
   "scripts/lib/pki.test.mjs",
   "scripts/lib/preview-mail.mjs",

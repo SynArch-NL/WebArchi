@@ -7,7 +7,7 @@ import { RDF_TERMS } from '@webarchi/core';
 import { describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
-import type { MemoryHealthyData } from './memory-healthydata.ts';
+import type { MemoryHealthyData } from '@webarchi/healthydata-client/testing';
 import { operate, operationsApp } from './operations-app.ts';
 import { placeOf, rulesModel, subjectOf } from './rules-model.ts';
 

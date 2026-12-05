@@ -19,7 +19,7 @@ import type {
   SingleOperation,
   ObjectTarget,
 } from '../src/models/operations-contract.ts';
-import type { MemoryHealthyData } from './memory-healthydata.ts';
+import type { MemoryHealthyData } from '@webarchi/healthydata-client/testing';
 import { operate, operationsApp, versionOf } from './operations-app.ts';
 import { rulesModel, topFolderId } from './rules-model.ts';
 

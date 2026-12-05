@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
 import { createModelStore } from '../src/models/model-store.ts';
 import { READ_ATTEMPTS, READ_CHECK_CALLS, createModelReader } from '../src/models/reader.ts';
-import { memoryHealthyData } from './memory-healthydata.ts';
+import { memoryHealthyData } from '@webarchi/healthydata-client/testing';
 
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',

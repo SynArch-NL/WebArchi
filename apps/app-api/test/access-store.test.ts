@@ -13,7 +13,7 @@ import {
   memoryHealthyData,
   type MemoryHealthyData,
   type MemoryHealthyDataOptions,
-} from './memory-healthydata.ts';
+} from '@webarchi/healthydata-client/testing';
 import { APP_API_CLIENT, BASE_IRI } from './operations-app.ts';
 
 const SYSTEM = `${BASE_IRI}actor/system`;

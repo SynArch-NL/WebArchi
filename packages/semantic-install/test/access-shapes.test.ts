@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { parseAsset } from '../src/index.ts';
 import { VALID_MODEL } from './model-data.ts';
-import { assetQuads, violationsOf as validateData } from './shacl.ts';
+import { assetQuads, violationsOf as validateData } from '../testing/shacl.ts';
 
 const SH = 'http://www.w3.org/ns/shacl#';
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';

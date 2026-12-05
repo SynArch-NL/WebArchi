@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
 import type { Operation, OperationResult } from '../src/models/operations-contract.ts';
-import type { MemoryHealthyData } from './memory-healthydata.ts';
+import type { MemoryHealthyData } from '@webarchi/healthydata-client/testing';
 import { operate, operationsApp, versionOf } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(

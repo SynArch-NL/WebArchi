@@ -35,7 +35,7 @@ import { createModelStore } from '../src/models/model-store.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { createTemplateService } from '../src/models/templates.ts';
 import { attachment } from '../src/routes/models.ts';
-import { fakeHealthyData } from './fake-healthydata.ts';
+import { memoryClient } from './memory-client.ts';
 import { withDeclaredSize } from './forged-archive.ts';
 import { UNUSED_EDITOR } from './unused-editor.ts';
 
@@ -58,7 +58,7 @@ const ZIPPED = new URL(
 );
 const EDGE_CASES = new URL('archi-5.5/edge-cases.archimate', FIXTURES);
 
-const healthyData = fakeHealthyData();
+const healthyData = memoryClient();
 /** A failure that the next writes meet, set by a test. */
 let writeFailure: Error | undefined;
 let writes = 0;

@@ -44,6 +44,7 @@ import {
   createArchiId,
   defaultFolderType,
   defaultName,
+  getFeature,
   getViewpoint,
   isAllowedConcept,
   legendOptionsString,
@@ -54,6 +55,7 @@ import {
   type ArmOffer,
   type ComponentKind,
   type ConceptType,
+  type Feature,
   type NestedRelationshipOption,
   type RelationshipGraph,
   type RelationshipsMatrix,
@@ -1220,6 +1222,20 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       textAlignment: (componentId) => {
         const value = componentIn(stored ?? {}, componentId)?.textAlignment;
         return typeof value === 'number' ? value : undefined;
+      },
+      textPosition: (connectionId) => {
+        const value = componentIn(stored ?? {}, connectionId)?.textPosition;
+        return typeof value === 'number' ? value : undefined;
+      },
+      // A feature, read as the scene reads it for the label (buildScene).
+      textRelativePosition: (connectionId) => {
+        const features = componentIn(stored ?? {}, connectionId)?.features;
+        const relative = Number(
+          Array.isArray(features)
+            ? getFeature(features as readonly Feature[], 'textRelativePosition')?.value
+            : undefined,
+        );
+        return Number.isInteger(relative) ? relative : undefined;
       },
       font: (componentId) => {
         const component = componentIn(stored ?? {}, componentId) ?? {};

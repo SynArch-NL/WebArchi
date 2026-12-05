@@ -932,7 +932,10 @@ describe('documentation as Markdown', () => {
         '<audio>audio text</audio><iframe>frame text</iframe><noscript>noscript text</noscript>' +
         '<noembed>noembed text</noembed><noframes>noframes text</noframes>' +
         '<template>template text</template><style>style text</style><script>script text</script>' +
-        '<xmp>xmp text</xmp><selectedcontent>selected text</selectedcontent>c',
+        '<xmp>xmp text</xmp><selectedcontent>selected text</selectedcontent>c' +
+        // A `plaintext` takes all that follows it as text, so it comes last, in a block of its
+        // own that holds no markup: only the list drops it then.
+        '\n\n<plaintext>\nplaintext text',
     );
     expect(rendered.textContent.trim()).toBe('abc');
     expect(outsideTheList(rendered)).toEqual([]);

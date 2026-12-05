@@ -5,7 +5,7 @@ import { buildApp } from '../src/app.ts';
 import type { HealthyDataProbe } from '../src/healthydata/client.ts';
 import { createMetamodelService, type MetamodelStatus } from '../src/metamodel/service.ts';
 import { createModelReader } from '../src/models/reader.ts';
-import { fakeHealthyData } from './fake-healthydata.ts';
+import { memoryClient } from './memory-client.ts';
 import { UNUSED_EDITOR, UNUSED_TEMPLATES, UNUSED_IMPORTER } from './unused-editor.ts';
 
 let probe: HealthyDataProbe = { status: 'up', durationMs: 1 };
@@ -31,8 +31,8 @@ beforeAll(async () => {
       validate: () => Promise.reject(new Error('unused')),
       readModel: () => Promise.reject(new Error('unused')),
     },
-    healthyData: { ...fakeHealthyData(), probeHealth: () => Promise.resolve(probe) },
-    reader: createModelReader({ client: fakeHealthyData(), baseIri: 'https://synarch.nl/id/' }),
+    healthyData: { ...memoryClient(), probeHealth: () => Promise.resolve(probe) },
+    reader: createModelReader({ client: memoryClient(), baseIri: 'https://synarch.nl/id/' }),
     editor: UNUSED_EDITOR,
     templates: UNUSED_TEMPLATES,
     metamodel: {

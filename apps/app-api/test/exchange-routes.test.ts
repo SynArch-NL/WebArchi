@@ -18,7 +18,7 @@ import { createModelCatalog } from '../src/models/catalog.ts';
 import { createModelImporter, importFormatOf } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
 import { createModelReader } from '../src/models/reader.ts';
-import { fakeHealthyData } from './fake-healthydata.ts';
+import { memoryClient } from './memory-client.ts';
 import { UNUSED_EDITOR, UNUSED_TEMPLATES } from './unused-editor.ts';
 
 const BASE = 'https://synarch.nl/id/';
@@ -33,7 +33,7 @@ const SAMPLE = new URL(
   ARCHI_TESTS,
 );
 
-const healthyData = fakeHealthyData();
+const healthyData = memoryClient();
 const store = createModelStore(healthyData, {
   writeTimeoutMs: 1000,
   maxBodyBytes: 64 * 1024 * 1024,
