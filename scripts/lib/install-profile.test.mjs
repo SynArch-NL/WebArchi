@@ -447,7 +447,7 @@ describe('the profile noted by an update with --profile (issue #401)', () => {
     }
   });
 
-  it('settles before a removal at once, and says that an update that still runs settles itself', () => {
+  it('settles before a removal at once, and writes the note again without the container when the installer had not started', () => {
     keepProfile({ cacheDir, stackName: 'preview', profile: 'empty' });
     const started = container('a1', '2026-12-05T10:00:02Z', 'demo');
     // A note of round two of this pull request held the update's process: it is ignored.
@@ -467,10 +467,60 @@ describe('the profile noted by an update with --profile (issue #401)', () => {
     expect(warnings.at(-1)).toBe(
       'preview: an update that did not settle its note had not started the installer with the ' +
         'profile demo, so the preview keeps its earlier profile empty, which a plain update ' +
-        'installs; give -- --profile demo again to switch it. An update that still runs settles ' +
-        'what its installer starts from here itself (issue #401).',
+        'installs; give -- --profile demo again to switch it. The note stays, without the ' +
+        'container that this removes: an update that still runs, or the next update when that ' +
+        'one is interrupted, keeps demo once an installer starts with it from here (issue #401).',
     );
+    // The `pid` field is gone, and so is the container, which the removal is about to remove.
+    expect(readFileSync(pendingFile(cacheDir, 'preview'), 'utf8')).toBe(
+      '{"profile":"demo","installer":null}\n',
+    );
+    // Such a note never gives `unknown`: with no container, the installer did not start after
+    // it; with one that ran with the profile, it did.
+    for (const [now, outcome, profile] of /** @type {const} */ ([
+      [null, 'not-started', 'empty\n'],
+      [container('b2', '2026-12-05T10:00:02Z', 'empty'), 'not-started', 'empty\n'],
+      [started, 'started', 'demo\n'],
+    ])) {
+      note('demo', null);
+      expect(
+        settlePending({
+          cacheDir,
+          stackName: 'preview',
+          when: 'earlier',
+          inspect: () => now,
+          warn,
+        }),
+      ).toBe(outcome);
+      expect(kept()).toBe(profile);
+      expect(existsSync(pendingFile(cacheDir, 'preview'))).toBe(false);
+    }
+    keepProfile({ cacheDir, stackName: 'preview', profile: 'empty' });
+    // A removal with the volumes forgets the note with the data.
+    note('demo', before);
+    expect(
+      settlePending({
+        cacheDir,
+        stackName: 'preview',
+        when: 'removal',
+        withVolumes: true,
+        inspect: () => container('a1', before.startedAt, 'demo'),
+        warn,
+      }),
+    ).toBe('not-started');
     expect(existsSync(pendingFile(cacheDir, 'preview'))).toBe(false);
+    expect(warnings.at(-1)).toContain(
+      'to switch it. An update that still runs settles what its installer starts from here ' +
+        'itself (issue #401).',
+    );
+    // A note written again by a removal, settled by the next removal, stays as it is.
+    note('demo', null);
+    expect(
+      settlePending({ cacheDir, stackName: 'preview', when: 'removal', inspect: () => null, warn }),
+    ).toBe('not-started');
+    expect(readFileSync(pendingFile(cacheDir, 'preview'), 'utf8')).toBe(
+      '{"profile":"demo","installer":null}\n',
+    );
     note('demo', before);
     expect(
       settlePending({

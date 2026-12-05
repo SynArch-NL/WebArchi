@@ -203,8 +203,8 @@ function webarchiRevision() {
  *
  * `stop`, `down` and `destroy` do not come here: they read no secret, setting or credential
  * ({@link haltEnv}); of the preview, `down` and `destroy` read only the note of an update with
- * --profile that did not finish, and the kept profile that settling it may write
- * ({@link settleBeforeDown}).
+ * --profile that did not finish, and the kept profile, which settling the note may write, as
+ * `down` may write the note again ({@link settleBeforeDown}).
  *
  * Whatever the kind, a generated secret that is missing while the stack has the volume
  * that depends on it stops the action here, before anything changes (issue #321). The generated
@@ -796,14 +796,18 @@ function requireConfirmation() {
 
 /**
  * Settles, before `down`, `destroy` or `reset` removes the installer's container, a profile that
- * an update noted and has not settled, at once: an update that still runs settles what its
- * installer starts from there itself (issue #401). It reads the note and the kept profile under
- * .cache/ and asks Docker for the installer; whatever happens, a damaged file or a Docker that
- * cannot answer included, the removal goes on.
+ * an update noted and has not settled, at once (issue #401). When the installer had not started
+ * with it, `down` writes the note again without the container, so that an installer that an
+ * update that still runs starts after it counts as started, for that update or, when it is
+ * interrupted, for the next one; `destroy` and `reset` (`withVolumes`) forget the note with the
+ * data, and an update that still runs settles what its installer starts from there itself. It
+ * reads the note and the kept profile under .cache/ and asks Docker for the installer; whatever
+ * happens, a damaged file or a Docker that cannot answer included, the removal goes on.
+ * @param {{ withVolumes?: boolean }} [options]
  */
-function settleBeforeDown() {
+function settleBeforeDown({ withVolumes = false } = {}) {
   try {
-    settlePending({ cacheDir: CACHE_DIR, stackName, when: 'removal' });
+    settlePending({ cacheDir: CACHE_DIR, stackName, when: 'removal', withVolumes });
   } catch (error) {
     console.warn(
       `${stackName}: the profile of an update that did not finish could not be settled ` +
@@ -816,7 +820,7 @@ function settleBeforeDown() {
 function downWithVolumes() {
   // Settled first, as `down` does, so that the profile a reset installs, or the next start after
   // `destroy`, does not depend on whether that update failed or was interrupted (issue #401).
-  settleBeforeDown();
+  settleBeforeDown({ withVolumes: true });
   compose(['down', '--volumes', '--remove-orphans'], haltEnv());
   forgetCa({ cacheDir: CACHE_DIR, stackName });
   // A note that could not be settled is forgotten: no model is left for it to keep (issue #401).

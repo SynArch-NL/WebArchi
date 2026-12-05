@@ -8,9 +8,10 @@
 // started with it, as the installer may have installed it, also when the update failed or was
 // interrupted after that, and the earlier one when it had not (issue #401). `down`, `destroy` and
 // `reset` settle the note before they remove the installer's container. `down` and `destroy` take
-// no stack lock, so they may settle the note of an update that still runs: that update keeps what
-// it noted in memory, and when its start then fails, it settles from the installer's container as
-// it then is.
+// no stack lock, so they may settle the note of an update that still runs: a `down` that finds the
+// installer not started writes the note again without the container, which a later start of the
+// installer then settles; that update also keeps what it noted in memory, and when its start then
+// fails with its note gone, it settles from the installer's container as it then is.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -366,17 +367,23 @@ const UPDATE_WORDS = {
  * 'failed'`); before the next update of the preview when an earlier update ended without settling
  * it, interrupted by a signal for example (`when: 'earlier'`; `asked` is the profile that this next
  * update names itself, if any, which its messages then name instead of the flag to give); or before
- * `down`, `destroy` or `reset` removes the installer's container (`when: 'removal'`), at once, also
- * when the update that noted it still runs, which then settles what its installer starts from
- * there itself ({@link settleFailedStart}). When the installer started with the profile, as it may
- * have installed it already (the demo model, which a plain update under the earlier profile
- * `empty` would remove again, with the edits made to it; issue #401), the profile is kept; when it
- * did not, the earlier one stays, as an update that changed nothing switches no later one (issue
- * #370). Either way the note goes, and a warning says what the preview keeps. When the note or
+ * `down`, `destroy` or `reset` removes the installer's container (`when: 'removal'`, with
+ * `withVolumes` for `destroy` and `reset`), at once, also when the update that noted it still runs.
+ * When the installer started with the profile, as it may have installed it already (the demo
+ * model, which a plain update under the earlier profile `empty` would remove again, with the edits
+ * made to it; issue #401), the profile is kept; when it did not, the earlier one stays, as an
+ * update that changed nothing switches no later one (issue #370). The note then goes, except after
+ * a removal without the volumes that finds the installer not started: that note is written again
+ * without the container, which the removal is about to remove, so that an installer that starts
+ * with the profile after it counts as started, for an update that still runs or, when that one is
+ * interrupted, for the next action; such a note never gives `unknown`. A removal with the volumes
+ * forgets it, and an update that still runs then settles what its installer starts from there
+ * itself ({@link settleFailedStart}). A warning says what the preview keeps. When the note or
  * Docker cannot say, the note stays, so that the next action asks again, and the result is
  * `unknown`. Nothing for another stack, or without a note.
  * @param {{ cacheDir: string, stackName: string, when: 'failed' | 'earlier' | 'removal',
- *   asked?: string | undefined, inspect?: (stackName: string) => Installer | null,
+ *   asked?: string | undefined, withVolumes?: boolean,
+ *   inspect?: (stackName: string) => Installer | null,
  *   warn?: (message: string) => void }} options
  * @returns {'none' | 'started' | 'not-started' | 'unknown'}
  */
@@ -385,6 +392,7 @@ export function settlePending({
   stackName,
   when,
   asked,
+  withVolumes = false,
   inspect = inspectInstaller,
   warn = console.warn,
 }) {
@@ -417,7 +425,17 @@ export function settlePending({
   if (outcome === 'started') {
     keepProfile({ cacheDir, stackName, profile: noted.profile });
   }
-  forgetPending({ cacheDir, stackName });
+  // A `down` while the update that noted the profile still runs, before its installer started,
+  // removes the container that the note names: the note is written again without it, so that an
+  // installer that starts with the profile from here counts as started, for that update or, when
+  // it is interrupted, for the next action, and such a note never gives `unknown`. A removal with
+  // the volumes forgets it with the data.
+  const stays = when === 'removal' && outcome === 'not-started' && !withVolumes;
+  if (stays) {
+    writePending(cacheDir, stackName, { profile: noted.profile, installer: null });
+  } else {
+    forgetPending({ cacheDir, stackName });
+  }
   const notStarted =
     when === 'removal'
       ? `${update} had not started the installer with the profile ${noted.profile}`
@@ -432,9 +450,13 @@ export function settlePending({
       : `${notStarted}, so the ${stackName} ` +
         `${keptAfterNoStart(cacheDir, stackName, noted.profile, asked)}.`;
   // A removal may come while the update that noted the profile still runs (`down` and `destroy`
-  // take no stack lock); that update settles from here what its installer starts.
-  const running =
-    when === 'removal'
+  // take no stack lock); what its installer starts from here is settled from the note that stays,
+  // or, after a removal with the volumes, by that update itself when its start fails.
+  const running = stays
+    ? ` The note stays, without the container that this removes: an update that still runs, or ` +
+      `the next update when that one is interrupted, keeps ${noted.profile} once an installer ` +
+      `starts with it from here (issue #401).`
+    : when === 'removal'
       ? ' An update that still runs settles what its installer starts from here itself (issue #401).'
       : '';
   warn(`${stackName}: ${said}${running}`);
@@ -444,9 +466,10 @@ export function settlePending({
 /**
  * After this update's start failed: settles the profile that it noted ({@link notePending}),
  * which it kept in memory as `noted` (null when it noted none, as for another stack). While its
- * note is there, as {@link settlePending} does. When the note is gone, a `down` or `destroy` that
- * ran meanwhile settled it (they take no stack lock), from the installer's container as it was
- * then, maybe before the installer started; this update then asks Docker for that container
+ * note is there, as {@link settlePending} does, also when a `down` that ran meanwhile wrote it
+ * again without the container. When the note is gone, a `down` that found the installer started,
+ * or a `destroy`, ran meanwhile and settled it (they take no stack lock), from the installer's
+ * container as it was then, maybe before the installer started; this update then asks Docker for that container
  * itself, and tells from the container it noted before its start whether the installer started
  * with its profile since: when it did, the profile is kept, as {@link settlePending} would. When the container is
  * gone too, or Docker cannot say, that cannot be told, and no note is left to tell it later: the

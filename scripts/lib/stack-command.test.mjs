@@ -986,21 +986,24 @@ describe.runIf(process.platform === 'linux')(
             meanwhile('preview down');
             const failed = stack(['preview', 'update', '--profile', 'demo']);
             expect(failed.status).toBe(1);
-            // The installer had not started yet: down settled the note so, and removed it.
+            // The installer had not started yet: down settled the note so, wrote it again
+            // without the container, and removed the container.
             expect(meanwhileSaid()).toContain(
               'an update that did not settle its note had not started the installer with the ' +
                 'profile demo, so the preview keeps its earlier profile empty',
             );
             expect(meanwhileSaid()).toContain(
-              'An update that still runs settles what its installer starts from here itself',
+              'The note stays, without the container that this removes: an update that still ' +
+                'runs, or the next update when that one is interrupted, keeps demo once an ' +
+                'installer starts with it from here',
             );
             expect(calls()).toContain(
               `compose --project-name webarchi-preview --file ${join(REPO_ROOT, 'infra', 'docker', 'docker-compose.preview.yml')} down --remove-orphans`,
             );
-            // The update tells from the container it noted that its installer started since.
+            // The update settles its note, which counts the installer that started since.
             expect(failed.stderr).toContain(
-              'the installer started with the profile demo in this update (a down or destroy that ' +
-                "ran meanwhile settled this update's note), so the preview keeps demo",
+              'the installer started with the profile demo in this update, so the preview keeps ' +
+                'demo: a plain update installs it again',
             );
             expect(kept()).toBe('demo\n');
             expect(existsSync(pending())).toBe(false);
@@ -1046,16 +1049,74 @@ describe.runIf(process.platform === 'linux')(
           preview();
           meanwhile('preview down');
           const failed = stack(['preview', 'update', '--profile', 'demo']);
+          // The note that down wrote again without the container tells that none started since.
+          expect(failed.stderr).not.toContain('not known');
           expect(failed.stderr).toContain(
-            'whether the installer started with the profile demo in this update is not known',
-          );
-          expect(failed.stderr).toContain(
-            'The preview keeps its earlier profile empty, which a plain update installs; give ' +
-              '-- --profile demo again to switch it (issue #401).',
+            'this update stopped before the installer started with the profile demo, so the ' +
+              'preview keeps its earlier profile empty, which a plain update installs; give ' +
+              '-- --profile demo again to switch it.',
           );
           expect(kept()).toBe('empty\n');
           expect(existsSync(pending())).toBe(false);
         });
+
+        it.each(before)(
+          'keeps the profile when down settles before the installer starts and the update is then interrupted (%s)',
+          (_, arrange) => {
+            installer(arrange(), ran('demo'));
+            writeFileSync(join(bin, 'interrupt'), 'TERM');
+            preview();
+            meanwhile('preview down');
+            const interrupted = stack(['preview', 'update', '--profile', 'demo']);
+            expect(interrupted.signal).toBe('SIGTERM');
+            rmSync(join(bin, 'interrupt'));
+            rmSync(join(bin, 'nested-down'));
+            expect(meanwhileSaid()).toContain(
+              'had not started the installer with the profile demo, so the preview keeps its ' +
+                'earlier profile empty',
+            );
+            // The note stays, without the container that down removed; the installer started
+            // after it with demo, and the interrupted update settled nothing.
+            expect(kept()).toBe('empty\n');
+            expect(JSON.parse(readFileSync(pending(), 'utf8'))).toEqual({
+              profile: 'demo',
+              installer: null,
+            });
+            const next = stack(['preview', 'update']);
+            expect(next.stderr).toContain(
+              'the installer started with the profile demo in an earlier update that did not finish',
+            );
+            expect(next.stdout).toContain('preview: install profile demo (kept)');
+            expect(installs()).toEqual(['demo', 'demo']);
+            expect(existsSync(pending())).toBe(false);
+          },
+        );
+
+        it.each(before)(
+          'keeps the profile when a second down removes the installer that started after the first (%s)',
+          (_, arrange) => {
+            installer(arrange(), ran('demo'));
+            preview();
+            meanwhile('preview down');
+            // The installer starts with demo, and a second down removes it.
+            const one = readFileSync(join(bin, 'nested-down'), 'utf8');
+            writeFileSync(join(bin, 'nested-down'), `${one}${installerStartsFirst()}${one}`);
+            const failed = stack(['preview', 'update', '--profile', 'demo']);
+            expect(failed.status).toBe(1);
+            rmSync(join(bin, 'nested-down'));
+            // The second down settled the note that the first wrote again: the installer started.
+            expect(meanwhileSaid()).toContain(
+              'the installer started with the profile demo in an update that did not settle its ' +
+                'note, so the preview keeps demo',
+            );
+            expect(existsSync(join(bin, 'installer'))).toBe(false);
+            expect(kept()).toBe('demo\n');
+            expect(existsSync(pending())).toBe(false);
+            const next = stack(['preview', 'update']);
+            expect(next.stdout).toContain('preview: install profile demo (kept)');
+            expect(installs()).toEqual(['demo', 'demo']);
+          },
+        );
 
         it('lets destroy settle at once while the update starts, which then keeps what its installer started', () => {
           installer(container(BEFORE, 'empty'), ran('demo'));
@@ -1063,7 +1124,11 @@ describe.runIf(process.platform === 'linux')(
           meanwhile('preview destroy --confirm');
           const failed = stack(['preview', 'update', '--profile', 'demo']);
           expect(meanwhileSaid()).toContain('had not started the installer with the profile demo');
-          expect(meanwhileSaid()).not.toContain('so the note stays');
+          // The note goes with the data; the update settles from what it noted.
+          expect(meanwhileSaid()).not.toContain('The note stays');
+          expect(meanwhileSaid()).toContain(
+            'An update that still runs settles what its installer starts from here itself',
+          );
           expect(calls().some((call) => / down --volumes --remove-orphans$/.test(call))).toBe(true);
           expect(failed.stderr).toContain(
             "ran meanwhile settled this update's note), so the preview keeps demo",
