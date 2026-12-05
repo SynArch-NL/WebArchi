@@ -16,7 +16,7 @@ Whether the user may edit comes from the app-api's `access` answer on the model,
 - **Tests:**
   - `apps/web/test/readOnly.test.tsx`: the test that expected a reader's drop on a view to be refused with the message after its reads is replaced by two. The first: a reader's drag start on a tree row is cancelled and carries no data; a view sets the drop effect `none` for a drag of the model's objects, and a drop sent all the same adds nothing, sends no operation, reads no concept, and gives no message. The second: a reader's drag of Client from Actors to Processes is not started, and its drop moves nothing, reads nothing, and leaves the folder closed; then an editor starts the same drag, which the folder takes, is made a reader before the drop, and the drop moves and reads nothing.
   - `apps/web/test/touchMenus.test.tsx`: a reader's folder view has no drag handles (the editor's handles are tested in `touchModel.test.tsx`).
-  - `tests/gui/specs/read-only.spec.ts`: the reader drags Customer from the tree onto the view and onto Processes: no figure added, the folder stays closed, the row stays, no concept read and no operation sent, and no message. `docs/testing.md` describes the new step.
+  - `tests/gui/specs/read-only.spec.ts`: the reader drags Customer from the tree onto the view, and Asset Management from Functions onto Processes: no figure added, the folder stays closed, the row stays, no concept read and no operation sent, and no message. `docs/testing.md` describes the new step.
 
 ## Archi sources
 
@@ -31,4 +31,4 @@ None ported. Archi has no reader; its tree's drag (`TreeModelViewerDragDropHandl
 
 ## Known limitations
 
-- An editor's view still takes a drag of another model's tree over it, and the drop then adds nothing, as before this change; the browser cannot read a drag's data before its drop, so which model it comes from is only known then.
+- An editor's view still takes a drag of another model's tree over it, and the drop then adds nothing, as before this change; Archi refuses such a drag while it is over the view. The data of a drag can only be read at its drop, but its types can be read while it is over the view, so the tree's drag start could add a type that names the model; that is #414.

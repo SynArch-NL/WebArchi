@@ -786,7 +786,10 @@ function ViewEditor({
   const openTarget = useRef(open);
   openTarget.current = open;
 
-  /** Whether a drag over the canvas is the tree's, of this model (checked again at the drop). */
+  /**
+   * Whether a drag over the canvas is the tree's, by its format only: which model it comes from is
+   * known only at the drop, where `dropAt` ignores another model's objects (#414).
+   */
   const isTreeDrag = (event: DragEvent) => event.dataTransfer.types.includes(TREE_DRAG_FORMAT);
   /**
    * Whether the view takes a drag of the tree: only from a user who may edit the model, by the
