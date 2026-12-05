@@ -12,10 +12,12 @@
 // container as `<id> <StartedAt> <environment>`: `docker ps --all` names its ID, as Docker lists an
 // exited container only with `--all`, and `docker inspect` answers with the rest, or fails with
 // the switch `inspect-fails`. Every start of the whole stack notes the profile it was handed in
-// `installs`, then replaces `installer` with `installer-started` when that is there (the installer
-// started in this start), makes `inspect-fails` from `inspect-fails-after`, and is killed with the
-// signal that `interrupt` names (`TERM`, `INT`), as an update that is interrupted; `compose down` removes the
-// installer's container (issue #401). As Compose does for every command, it refuses a `compose` call
+// `installs`, runs the shell script `nested-down` when that is there (another command of the
+// stack, such as a `down` while the update runs, its output in `nested-out`), then replaces
+// `installer` with `installer-started` when that is there (the installer started in this start),
+// makes `inspect-fails` from `inspect-fails-after`, and is killed with the signal that `interrupt`
+// names (`TERM`, `INT`), as an update that is interrupted; `compose down` removes the installer's
+// container (issue #401). As Compose does for every command, it refuses a `compose` call
 // while a variable that the compose file it is given requires (written `${NAME:?...}`) is unset or
 // empty; Compose itself is never run here.
 //
@@ -134,6 +136,9 @@ if [ "$1" = compose ]; then
       fi
       if [ "$last" != ca ]; then
         echo "\${WEBARCHI_INSTALL_PROFILE-<unset>}" >> "$dir/installs"
+        if [ -f "$dir/nested-down" ]; then
+          sh "$dir/nested-down" > "$dir/nested-out" 2>&1
+        fi
         if [ -f "$dir/installer-started" ]; then
           mv "$dir/installer-started" "$dir/installer"
         fi
@@ -283,6 +288,8 @@ describe.runIf(process.platform === 'linux')(
         'inspect-fails-after',
         'interrupt',
         'installs',
+        'nested-down',
+        'nested-out',
       ]) {
         rmSync(join(bin, name), { force: true });
       }
@@ -419,23 +426,30 @@ describe.runIf(process.platform === 'linux')(
         ['production', 'stop'],
         ['demo', 'stop'],
         ['test', 'down'],
-      ])('%s %s reads no file of the stack: damaged ones do not stop it', (stackName, ...args) => {
-        volumes(stackName);
-        // A pin that is empty, and settings, credentials and a sync state that do not parse.
-        writeFileSync(file(stackName, 'ca-fingerprint'), '');
-        for (const name of ['settings', 'dns-credentials', 'mail-credentials']) {
-          writeFileSync(file(stackName, name), 'not a line of this file\n');
-        }
-        writeFileSync(join(cache, 'healthydata.json'), '{');
-        for (const name of GENERATED) {
-          writeFileSync(file(stackName, name), '', { mode: 0o644 });
-        }
-        const result = stack([stackName, ...args], { lock: stackName === 'preview' });
-        expect(result.stderr).not.toContain('fingerprint');
-        expect(result.stderr).not.toContain('could not be read');
-        expect(result.status, result.stderr).toBe(0);
-        expect(composeCalls()).toHaveLength(1);
-      });
+      ])(
+        '%s %s reads no secret, setting or state: damaged files do not stop it',
+        (stackName, ...args) => {
+          volumes(stackName);
+          // A pin that is empty, and settings, credentials and a sync state that do not parse; of
+          // the preview, a kept variant and a note of an update with --profile that do not either,
+          // which its `down` and `destroy` read (issue #401).
+          writeFileSync(file(stackName, 'ca-fingerprint'), '');
+          writeFileSync(file(stackName, 'install-profile'), 'not a profile\n');
+          writeFileSync(file(stackName, 'install-profile-pending'), '{');
+          for (const name of ['settings', 'dns-credentials', 'mail-credentials']) {
+            writeFileSync(file(stackName, name), 'not a line of this file\n');
+          }
+          writeFileSync(join(cache, 'healthydata.json'), '{');
+          for (const name of GENERATED) {
+            writeFileSync(file(stackName, name), '', { mode: 0o644 });
+          }
+          const result = stack([stackName, ...args], { lock: stackName === 'preview' });
+          expect(result.stderr).not.toContain('fingerprint');
+          expect(result.stderr).not.toContain('could not be read');
+          expect(result.status, result.stderr).toBe(0);
+          expect(composeCalls()).toHaveLength(1);
+        },
+      );
 
       it('the stand-in refuses, as Compose does, a call without a variable that the file requires', () => {
         const composeFile = join(REPO_ROOT, 'infra', 'docker', 'docker-compose.preview.yml');
@@ -799,6 +813,7 @@ describe.runIf(process.platform === 'linux')(
             expect(JSON.parse(readFileSync(pending(), 'utf8'))).toEqual({
               profile: 'demo',
               installer: null,
+              pid: interrupted.pid,
             });
             rmSync(join(bin, 'interrupt'));
             const next = stack(['preview', 'update']);
@@ -869,6 +884,125 @@ describe.runIf(process.platform === 'linux')(
           writeFileSync(pending(), '{');
           expect(stack(['preview', 'destroy', '--confirm']).status).toBe(0);
           expect(existsSync(pending())).toBe(false);
+        });
+
+        it('forgets the note once a start succeeded, so the next update finds no earlier one', () => {
+          installer(container(BEFORE, 'empty'), ran('demo'));
+          preview();
+          writeFileSync(join(bin, 'starts'), '');
+          const started = stack(['preview', 'update', '--profile', 'demo']);
+          // The action fails after the start, at the export of the scripts' certificate.
+          expect(composeCalls().some((call) => / up .* --remove-orphans$/.test(call))).toBe(true);
+          expect(started.stderr).not.toContain('not known');
+          expect(kept()).toBe('demo\n');
+          expect(existsSync(pending())).toBe(false);
+          const next = stack(['preview', 'update']);
+          expect(next.stderr).not.toContain('an earlier update that did not finish');
+          expect(next.stdout).toContain('preview: install profile demo (kept)');
+        });
+
+        it.each([
+          ['was interrupted', 'TERM'],
+          ['failed', null],
+        ])(
+          'lets a reset install the profile that the installer started with, also when the update %s',
+          (_, signal) => {
+            installer(null, ran('demo'));
+            if (signal === null) {
+              failedUpdate();
+            } else {
+              writeFileSync(join(bin, 'interrupt'), signal);
+              preview();
+              expect(stack(['preview', 'update', '--profile', 'demo']).signal).toBe(`SIG${signal}`);
+              rmSync(join(bin, 'interrupt'));
+            }
+            const reset = stack(['preview', 'reset', '--confirm']);
+            expect(
+              composeCalls().some((call) => / down --volumes --remove-orphans$/.test(call)),
+            ).toBe(true);
+            // The start after the removal chooses the profile, before the stand-in stops it.
+            expect(reset.stdout).toContain('preview: install profile demo (kept)');
+            expect(kept()).toBe('demo\n');
+            expect(existsSync(pending())).toBe(false);
+          },
+        );
+
+        it('lets destroy keep the profile that the installer of an interrupted update started with', () => {
+          installer(null, ran('demo'));
+          writeFileSync(join(bin, 'interrupt'), 'TERM');
+          preview();
+          expect(stack(['preview', 'update', '--profile', 'demo']).signal).toBe('SIGTERM');
+          rmSync(join(bin, 'interrupt'));
+          const destroy = stack(['preview', 'destroy', '--confirm']);
+          expect(destroy.status).toBe(0);
+          expect(destroy.stderr).toContain('the installer started with the profile demo');
+          expect(kept()).toBe('demo\n');
+          expect(existsSync(pending())).toBe(false);
+        });
+
+        it('lets a reset go on past a note it cannot settle, which it forgets with the volumes', () => {
+          // The noted container is there when the update is interrupted; Docker then cannot say.
+          installer(container(BEFORE, 'empty'), ran('demo'));
+          writeFileSync(join(bin, 'interrupt'), 'TERM');
+          preview();
+          expect(stack(['preview', 'update', '--profile', 'demo']).signal).toBe('SIGTERM');
+          rmSync(join(bin, 'interrupt'));
+          writeFileSync(join(bin, 'inspect-fails'), '');
+          rmSync(join(bin, 'calls'));
+          const reset = stack(['preview', 'reset', '--confirm']);
+          expect(reset.stderr).toContain(
+            'whether the installer started with the profile demo in an earlier update',
+          );
+          // Without the forgetting, the reset would stop here, with the volumes removed already.
+          expect(reset.stderr).not.toContain('Name the profile');
+          expect(composeCalls()[0]).toMatch(/ down --volumes --remove-orphans$/);
+          expect(reset.stdout).toContain('preview: install profile empty (kept)');
+          expect(existsSync(pending())).toBe(false);
+        });
+
+        it('leaves the note to an update that still runs when down comes meanwhile', () => {
+          // `down` takes no stack lock: it runs while the update starts the stack, before the
+          // installer starts with demo; the start then fails.
+          installer(container(BEFORE, 'empty'), ran('demo'));
+          preview();
+          writeFileSync(
+            join(bin, 'nested-down'),
+            `PATH='${bin}:${process.env.PATH}' WEBARCHI_CACHE_DIR='${cache}' ` +
+              `DOCKER_HOST='${environment().DOCKER_HOST}' HEALTHYDATA_REPO_URL='${healthyData}' ` +
+              `'${process.execPath}' '${join(REPO_ROOT, 'scripts/stack.mjs')}' preview down\n`,
+          );
+          const failed = stack(['preview', 'update', '--profile', 'demo']);
+          const down = readFileSync(join(bin, 'nested-out'), 'utf8');
+          expect(down).toContain(
+            `the update with -- --profile demo that noted ${pending()} still runs (process ${failed.pid})`,
+          );
+          expect(down).not.toContain('stopped before the installer started');
+          expect(calls()).toContain(
+            `compose --project-name webarchi-preview --file ${join(REPO_ROOT, 'infra', 'docker', 'docker-compose.preview.yml')} down --remove-orphans`,
+          );
+          // The update settles its own note: its installer started with demo.
+          expect(failed.stderr).toContain(
+            'the installer started with the profile demo in this update',
+          );
+          expect(kept()).toBe('demo\n');
+          expect(existsSync(pending())).toBe(false);
+        });
+
+        it('names the profile of the update that settles an earlier one, not the flag to give', () => {
+          installer(container(BEFORE, 'empty'), null);
+          writeFileSync(join(bin, 'interrupt'), 'TERM');
+          preview();
+          expect(stack(['preview', 'update', '--profile', 'demo']).signal).toBe('SIGTERM');
+          rmSync(join(bin, 'interrupt'));
+          const second = stack(['preview', 'update', '--profile', 'demo']);
+          expect(second.stderr).toContain(
+            'an earlier update that did not finish stopped before the installer started with the ' +
+              'profile demo, so the preview keeps its earlier profile empty; this update goes on ' +
+              'with -- --profile demo, which it notes in turn.',
+          );
+          const settled = second.stderr.split('\n').find((line) => line.includes('earlier update'));
+          expect(settled).not.toContain('again to switch it');
+          expect(second.stdout).toContain('preview: install profile demo (flag)');
         });
       });
 

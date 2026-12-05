@@ -78,6 +78,7 @@ import {
   forgetPending,
   keepProfile,
   notePending,
+  settleBeforeRemoval,
   settleEarlierPending,
   settlePending,
 } from './lib/install-profile.mjs';
@@ -200,7 +201,10 @@ function webarchiRevision() {
  *     `keepsCa`: the reset keeps the CA's volume, so a lost pin of its root is refused too.
  *   - `read`: the action reads the stack; a lost generated secret stops it, nothing else is required.
  *
- * `stop`, `down` and `destroy` do not come here: they read no file ({@link haltEnv}).
+ * `stop`, `down` and `destroy` do not come here: they read no secret, setting or credential
+ * ({@link haltEnv}); of the preview, `down` and `destroy` read only the note of an update with
+ * --profile that did not finish, and the kept profile that settling it may write
+ * ({@link settleBeforeDown}).
  *
  * Whatever the kind, a generated secret that is missing while the stack has the volume
  * that depends on it stops the action here, before anything changes (issue #321). The generated
@@ -790,12 +794,14 @@ function requireConfirmation() {
 }
 
 /**
- * Settles, before `down` removes the installer's container, a profile that an update which did not
- * finish noted (issue #401); whatever happens, the removal goes on.
+ * Settles, before `down`, `destroy` or `reset` removes the installer's container, a profile that
+ * an update which did not finish noted, unless that update still runs (issue #401). It reads the
+ * note and the kept profile under .cache/ and asks Docker for the installer; whatever happens, a
+ * damaged file or a Docker that cannot answer included, the removal goes on.
  */
 function settleBeforeDown() {
   try {
-    settlePending({ cacheDir: CACHE_DIR, stackName, when: 'earlier' });
+    settleBeforeRemoval({ cacheDir: CACHE_DIR, stackName });
   } catch (error) {
     console.warn(
       `${stackName}: the profile of an update that did not finish could not be settled ` +
@@ -806,9 +812,12 @@ function settleBeforeDown() {
 
 /** Removes the stack with its volumes, the CA's included, and forgets that CA. */
 function downWithVolumes() {
+  // Settled first, as `down` does, so that the profile a reset installs, or the next start after
+  // `destroy`, does not depend on whether that update failed or was interrupted (issue #401).
+  settleBeforeDown();
   compose(['down', '--volumes', '--remove-orphans'], haltEnv());
   forgetCa({ cacheDir: CACHE_DIR, stackName });
-  // No model is left for a profile noted by an update that did not finish (issue #401).
+  // A note that could not be settled is forgotten: no model is left for it to keep (issue #401).
   forgetPending({ cacheDir: CACHE_DIR, stackName });
 }
 
@@ -854,8 +863,9 @@ try {
       await up();
       break;
     // `stop`, `down` and `destroy` stop or remove what is there and use no secret's value: they
-    // read no file of the stack, so one whose files are lost or damaged can still be stopped and
-    // removed.
+    // read no secret, setting or credential, so a stack whose files are lost or damaged can still
+    // be stopped and removed. Of the preview, `down` and `destroy` read the note of an update with
+    // --profile that did not finish, and the kept profile, which never stops them (issue #401).
     case 'stop':
       compose(['stop'], haltEnv());
       break;

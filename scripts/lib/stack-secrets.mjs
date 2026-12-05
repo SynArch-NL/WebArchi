@@ -16,10 +16,12 @@
 //   read    `certificate`, which reads the stack: refuses a lost file as a start does, and writes
 //           nothing.
 //   halt    `stop`, `down` and `destroy`: they stop or remove what is there and use no secret's
-//           value, so they read no file of the stack at all (no generated file, no pin, no
-//           setting or credential, no state of HealthyData's sync), ask Docker for no volume, and
-//           refuse nothing: a stack whose files are lost or damaged can still be stopped and
-//           removed. Compose refuses a compose file while a variable that the file requires
+//           value, so this kind reads no file of the stack at all (no generated file, no pin, no
+//           setting or credential, no state of HealthyData's sync), asks Docker for no volume, and
+//           refuses nothing: a stack whose files are lost or damaged can still be stopped and
+//           removed. Apart from it, the preview's `down` and `destroy` read the note of an update
+//           with --profile that did not finish and the kept profile, which never stops them
+//           (scripts/lib/install-profile.mjs, issue #401). Compose refuses a compose file while a variable that the file requires
 //           (written `${NAME:?...}`) has no value, so each of those gets a placeholder that no
 //           container takes (haltVariables below; scripts/lib/stack-secrets.test.mjs holds them
 //           against the compose files). The Compose secrets (the CA's password, the session key,

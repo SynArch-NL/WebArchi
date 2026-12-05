@@ -6,7 +6,10 @@
 // beside it always installs `demo` (issue #286). An update of the preview with `--profile` notes
 // the profile before it starts, and settles it after: it keeps the profile once the installer has
 // started with it, as the installer may have installed it, also when the update failed or was
-// interrupted after that, and the earlier one when it had not (issue #401).
+// interrupted after that, and the earlier one when it had not (issue #401). `down`, `destroy` and
+// `reset` settle a note that an interrupted update left before they remove the installer's
+// container, but not while the update that wrote it still runs: `down` and `destroy` take no stack
+// lock, and that update settles its own note.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -149,8 +152,8 @@ export const INSTALLER_SERVICE = 'semantic-install';
 
 /**
  * The file in which an update of the preview with `--profile` notes, before it starts any
- * container, the profile asked for and the installer's container as it was then, until the update
- * has settled which profile the preview keeps (issue #401).
+ * container, the profile asked for, the installer's container as it was then, and the update's
+ * process, until the update has settled which profile the preview keeps (issue #401).
  * @param {string} cacheDir
  * @param {string} stackName
  */
@@ -212,15 +215,24 @@ export function installerOutcome(before, now, profile) {
 }
 
 /**
- * Before an update of the preview with `--profile` starts any container: notes the profile and the
- * installer's container as it is, so that the update, or the next action when it was interrupted,
- * can tell whether the installer started with that profile ({@link settlePending}). Nothing for
- * another source of the profile (the default is kept before the start, a kept one is there) or
- * another stack. Throws, before any container changes, when Docker cannot say.
+ * Before an update of the preview with `--profile` starts any container: notes the profile, the
+ * installer's container as it is, and the update's process, so that the update, or the next action
+ * when it was interrupted, can tell whether the installer started with that profile
+ * ({@link settlePending}), and a removal can tell that the update still runs
+ * ({@link settleBeforeRemoval}). Nothing for another source of the profile (the default is kept
+ * before the start, a kept one is there) or another stack. Throws, before any container changes,
+ * when Docker cannot say.
  * @param {{ cacheDir: string, stackName: string, profile: string, source: string,
- *   inspect?: (stackName: string) => Installer | null }} options
+ *   inspect?: (stackName: string) => Installer | null, pid?: number }} options
  */
-export function notePending({ cacheDir, stackName, profile, source, inspect = inspectInstaller }) {
+export function notePending({
+  cacheDir,
+  stackName,
+  profile,
+  source,
+  inspect = inspectInstaller,
+  pid = process.pid,
+}) {
   if (stackName !== 'preview' || source !== 'flag') {
     return;
   }
@@ -239,7 +251,7 @@ export function notePending({ cacheDir, stackName, profile, source, inspect = in
   mkdirSync(cacheDir, { recursive: true });
   writeFileSync(
     pendingFile(cacheDir, stackName),
-    `${JSON.stringify({ profile, installer: noted })}\n`,
+    `${JSON.stringify({ profile, installer: noted, pid })}\n`,
   );
 }
 
@@ -252,10 +264,13 @@ export function forgetPending({ cacheDir, stackName }) {
   rmSync(pendingFile(cacheDir, stackName), { force: true });
 }
 
+/** @typedef {{ profile: string, installer: { id: string, startedAt: string } | null, pid: number | null }} Note */
+
 /**
- * The noted profile, or the reason it cannot be read.
+ * The noted profile, or the reason it cannot be read. A note without the update's process counts
+ * as one whose update no longer runs.
  * @param {string} file
- * @returns {{ profile: string, installer: { id: string, startedAt: string } | null } | string}
+ * @returns {Note | string}
  */
 function readPending(file) {
   /** @type {unknown} */
@@ -265,10 +280,11 @@ function readPending(file) {
   } catch (error) {
     return `${file} cannot be read (${error instanceof Error ? error.message : String(error)})`;
   }
-  const { profile, installer } =
+  const { profile, installer, pid } =
     typeof noted === 'object' && noted !== null
-      ? /** @type {{ profile?: unknown, installer?: unknown }} */ (noted)
+      ? /** @type {{ profile?: unknown, installer?: unknown, pid?: unknown }} */ (noted)
       : {};
+  const owner = Number.isSafeInteger(pid) && Number(pid) > 0 ? Number(pid) : null;
   const container =
     typeof installer === 'object' && installer !== null
       ? /** @type {{ id?: unknown, startedAt?: unknown }} */ (installer)
@@ -277,24 +293,40 @@ function readPending(file) {
     return `${file} names no known profile`;
   }
   if (installer === null) {
-    return { profile, installer: null };
+    return { profile, installer: null, pid: owner };
   }
   if (typeof container?.id !== 'string' || typeof container.startedAt !== 'string') {
     return `${file} names no container`;
   }
-  return { profile, installer: { id: container.id, startedAt: container.startedAt } };
+  return {
+    profile,
+    installer: { id: container.id, startedAt: container.startedAt },
+    pid: owner,
+  };
 }
 
 /**
  * What the preview keeps after an update with `profile` that stopped before its installer
- * started, in words: the kept file decides the next plain update.
+ * started, in words: the kept file decides the next plain update. When the action that settles it
+ * names a profile itself (`asked`), what a plain update would do is left out, and the message says
+ * that the action goes on with its own.
  * @param {string} cacheDir
  * @param {string} stackName
  * @param {string} profile
+ * @param {string | undefined} asked
  */
-function keptAfterNoStart(cacheDir, stackName, profile) {
+function keptAfterNoStart(cacheDir, stackName, profile, asked) {
   const file = profileFile(cacheDir, stackName);
   const kept = existsSync(file) ? readFileSync(file, 'utf8').trim() : null;
+  if (asked !== undefined) {
+    const what =
+      kept === profile
+        ? `keeps ${profile}, the profile asked for`
+        : kept !== null && INSTALL_PROFILES.includes(kept)
+          ? `keeps its earlier profile ${kept}`
+          : 'keeps no profile';
+    return `${what}; ${goesOnWith(asked)}`;
+  }
   if (kept === profile) {
     return `keeps ${profile}, the profile asked for, so a plain update installs it`;
   }
@@ -311,16 +343,25 @@ function keptAfterNoStart(cacheDir, stackName, profile) {
 }
 
 /**
+ * The words for an action that settles an earlier note and names a profile itself.
+ * @param {string} asked
+ */
+function goesOnWith(asked) {
+  return `this update goes on with -- --profile ${asked}, which it notes in turn`;
+}
+
+/**
  * Settles a profile noted by {@link notePending}: after this update's start failed (`when:
  * 'failed'`), or before the next action of the preview when an earlier update ended without
- * settling it, interrupted by a signal for example (`when: 'earlier'`). When the installer started
+ * settling it, interrupted by a signal for example (`when: 'earlier'`; `asked` is the profile that
+ * this next action names itself, if any, which its messages then name instead of the flag to give). When the installer started
  * with the profile, as it may have installed it already (the demo model, which a plain update
  * under the earlier profile `empty` would remove again, with the edits made to it; issue #401),
  * the profile is kept; when it did not, the earlier one stays, as an update that changed nothing
  * switches no later one (issue #370). Either way the note goes, and a warning says what the
  * preview keeps. When the note or Docker cannot say, the note stays, so that the next action asks
  * again, and the result is `unknown`. Nothing for another stack, or without a note.
- * @param {{ cacheDir: string, stackName: string, when: 'failed' | 'earlier',
+ * @param {{ cacheDir: string, stackName: string, when: 'failed' | 'earlier', asked?: string | undefined,
  *   inspect?: (stackName: string) => Installer | null, warn?: (message: string) => void }} options
  * @returns {'none' | 'started' | 'not-started' | 'unknown'}
  */
@@ -328,6 +369,7 @@ export function settlePending({
   cacheDir,
   stackName,
   when,
+  asked,
   inspect = inspectInstaller,
   warn = console.warn,
 }) {
@@ -347,12 +389,13 @@ export function settlePending({
     }
   }
   if (typeof noted === 'string' || outcome === undefined || outcome === 'unknown') {
-    const asked = typeof noted === 'string' ? 'a profile' : `the profile ${noted.profile}`;
+    const which = typeof noted === 'string' ? 'a profile' : `the profile ${noted.profile}`;
     warn(
-      `${stackName}: whether the installer started with ${asked} in ${update} is not known ` +
+      `${stackName}: whether the installer started with ${which} in ${update} is not known ` +
         `(${reason || 'its container is gone'}). ${file} stays, so the next update asks again; ` +
-        `until it knows, a plain update stops before it changes anything, and -- --profile ` +
-        'names the profile to install.',
+        'until it knows, or for good when the container is gone, a plain update stops before it ' +
+        'changes anything, and -- --profile names the profile to install' +
+        (asked === undefined ? '.' : `; ${goesOnWith(asked)}.`),
     );
     return 'unknown';
   }
@@ -363,11 +406,65 @@ export function settlePending({
   warn(
     outcome === 'started'
       ? `${stackName}: the installer started with the profile ${noted.profile} in ${update}, ` +
-          `so the ${stackName} keeps ${noted.profile}: a plain update installs it again (issue #401).`
+          `so the ${stackName} keeps ${noted.profile}` +
+          (asked === undefined
+            ? ': a plain update installs it again (issue #401).'
+            : `; ${goesOnWith(asked)}.`)
       : `${stackName}: ${update} stopped before the installer started with the profile ` +
-          `${noted.profile}, so the ${stackName} ${keptAfterNoStart(cacheDir, stackName, noted.profile)}.`,
+          `${noted.profile}, so the ${stackName} ` +
+          `${keptAfterNoStart(cacheDir, stackName, noted.profile, asked)}.`,
   );
   return outcome;
+}
+
+/**
+ * Whether the process `pid` still runs: also one of another user, which may not be signalled.
+ * @param {number} pid
+ */
+function processRuns(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return /** @type {NodeJS.ErrnoException} */ (error).code === 'EPERM';
+  }
+}
+
+/**
+ * Before `down`, `destroy` or `reset` removes the installer's container: settles a note that an
+ * update which did not finish left ({@link settlePending}), so that what the preview keeps does
+ * not depend on how that update ended. Not while the update that wrote the note still runs: `down`
+ * and `destroy` take no stack lock, so they may run while an update builds, and that update
+ * settles its own note when its start fails, from the installer's container as it then is. The
+ * note then stays, and a warning says so; the update's process is told by its ID, so a process
+ * that took that ID after the update ended leaves the note to the next update, which settles it.
+ * @param {{ cacheDir: string, stackName: string,
+ *   inspect?: (stackName: string) => Installer | null, warn?: (message: string) => void,
+ *   runs?: (pid: number) => boolean }} options
+ * @returns {'none' | 'running' | 'started' | 'not-started' | 'unknown'}
+ */
+export function settleBeforeRemoval({
+  cacheDir,
+  stackName,
+  inspect = inspectInstaller,
+  warn = console.warn,
+  runs = processRuns,
+}) {
+  const file = pendingFile(cacheDir, stackName);
+  if (stackName !== 'preview' || !existsSync(file)) {
+    return 'none';
+  }
+  const noted = readPending(file);
+  if (typeof noted !== 'string' && noted.pid !== null && noted.pid !== process.pid) {
+    if (runs(noted.pid)) {
+      warn(
+        `${stackName}: the update with -- --profile ${noted.profile} that noted ${file} still ` +
+          `runs (process ${noted.pid}), so the note stays for that update to settle (issue #401).`,
+      );
+      return 'running';
+    }
+  }
+  return settlePending({ cacheDir, stackName, when: 'earlier', inspect, warn });
 }
 
 /**
@@ -385,8 +482,9 @@ export function settleEarlierPending({
   inspect = inspectInstaller,
   warn = console.warn,
 }) {
-  const outcome = settlePending({ cacheDir, stackName, when: 'earlier', inspect, warn });
-  if (outcome === 'unknown' && profileFlag(flags) === undefined) {
+  const asked = profileFlag(flags);
+  const outcome = settlePending({ cacheDir, stackName, when: 'earlier', asked, inspect, warn });
+  if (outcome === 'unknown' && asked === undefined) {
     throw new Error(
       `${stackName}: an earlier update with --profile did not finish, and whether its installer ` +
         'started is not known. Name the profile: pnpm stack:session pnpm stack:preview:update -- ' +
