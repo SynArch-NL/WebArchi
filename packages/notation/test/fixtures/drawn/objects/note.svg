@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="205" height="100" viewBox="-10 -10 205 100">
+  <g data-drawing="note" transform="translate(0 0)">
+    <path d="M 0.5 0.5 L 184.5 0.5 L 184.5 66.5 L 171.5 79.5 L 0.5 79.5 Z" fill="#ffffff" stroke="#b2b2b2" stroke-width="1"/>
+    <svg x="0" y="0" width="185" height="80" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="92.5" y="17" text-anchor="middle">A note with a text that takes</text>
+          <text x="92.5" y="32" text-anchor="middle">more than one line</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+</svg>

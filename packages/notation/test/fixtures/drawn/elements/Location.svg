@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="75" viewBox="-10 -10 316 75">
+  <g data-drawing="figure 1" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#edcfe2" stroke="#5c5c5c" stroke-width="1"/>
+    <g transform="translate(111.5 20.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 4.698 -8.29 A 5 5 0 1 0 -4.698 -8.29 L 0 0 Z"/>
+    </g>
+    <svg x="12" y="0" width="96" height="55" overflow="hidden">
+      <g transform="translate(-12 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Location</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="figure 2" transform="translate(140 0)">
+    <g transform="translate(0.5 0.5)">
+      <path d="M 74.973 31.685 A 19.5 19.5 0 1 0 43.027 31.685 L 59 54 Z" fill="#edcfe2" stroke="#5c5c5c" stroke-width="1"/>
+    </g>
+    <svg x="0" y="0" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="52" text-anchor="middle">Location</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="filled icon" transform="translate(280 20)">
+    <g transform="translate(0.5 0.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 4.698 -8.29 A 5 5 0 1 0 -4.698 -8.29 L 0 0 Z" fill="#edcfe2" stroke="none"/>
+      <path d="M 4.698 -8.29 A 5 5 0 1 0 -4.698 -8.29 L 0 0 Z"/>
+    </g>
+  </g>
+</svg>

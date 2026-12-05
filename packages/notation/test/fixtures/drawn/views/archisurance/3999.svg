@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="690" height="400" viewBox="30 20 690 400">
+  <g transform="translate(200 30)">
+    <rect x="0.5" y="0.5" width="119" height="49" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(102.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 2.5 0 A 2.5 4 0 0 0 2.5 8 L 12 8 M 2 0 L 12 0"/>
+      <ellipse cx="12.5" cy="4" rx="2.5" ry="4"/>
+    </g>
+    <svg x="16" y="0" width="88" height="50" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Customer</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(211 120)">
+    <ellipse cx="48.5" cy="24.5" rx="48" ry="24" fill="#ccccff" stroke="#8e8eb2" stroke-width="1"/>
+    <svg x="0" y="0" width="97" height="49" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="48.5" y="16" text-anchor="middle">Be Insured</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(40 200)">
+    <rect x="0.5" y="0.5" width="334" height="18" fill="#bdc1c1" stroke="none" stroke-width="1"/>
+    <rect x="0.5" y="18.5" width="669" height="191" fill="#d2d7d7" stroke="#939696" stroke-width="1"/>
+    <path d="M 0.5 18.5 L 0.5 0.5 L 333.5 0.5 L 333.5 18.5" fill="none" stroke="#939696" stroke-width="1"/>
+    <svg x="0" y="-2" width="670" height="210" overflow="hidden">
+      <g transform="translate(0 2)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="4" y="14" text-anchor="start">Travel Insurance</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(376 251)">
+    <rect x="0.5" y="0.5" width="103" height="52" rx="10" ry="10" fill="#008080" stroke="#005959" stroke-width="1"/>
+    <g transform="translate(84.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="16" height="9" rx="4" ry="4"/>
+    </g>
+    <svg x="18" y="0" width="68" height="53" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="52" y="16" text-anchor="middle">Customer</text>
+          <text x="52" y="31" text-anchor="middle">Informatio</text>
+          <text x="52" y="46" text-anchor="middle">n Service</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(520 283)">
+    <rect x="0.5" y="0.5" width="149" height="79" fill="#0080c0" stroke="#005986" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 149.5 12.5" fill="none" stroke="#005986" stroke-width="1"/>
+    <g transform="translate(0.5 0.5)">
+      <path d="M 0 68 L 150 68" fill="none" stroke="#005986" stroke-width="1"/>
+    </g>
+    <svg x="0" y="8" width="150" height="80" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="75" y="24" text-anchor="middle">Travel Insurance Policy</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(376 331)">
+    <rect x="0.5" y="0.5" width="103" height="52" rx="10" ry="10" fill="#008080" stroke="#005959" stroke-width="1"/>
+    <g transform="translate(84.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="16" height="9" rx="4" ry="4"/>
+    </g>
+    <svg x="18" y="0" width="68" height="53" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="52" y="16" text-anchor="middle">Claims</text>
+          <text x="52" y="31" text-anchor="middle">Payment</text>
+          <text x="52" y="46" text-anchor="middle">Service</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(210 331)">
+    <rect x="0.5" y="0.5" width="99" height="52" rx="10" ry="10" fill="#008080" stroke="#005959" stroke-width="1"/>
+    <g transform="translate(80.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="16" height="9" rx="4" ry="4"/>
+    </g>
+    <svg x="18" y="0" width="64" height="53" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="50" y="16" text-anchor="middle">Customer</text>
+          <text x="50" y="31" text-anchor="middle">data</text>
+          <text x="50" y="46" text-anchor="middle">mutation</text>
+          <text x="50" y="61" text-anchor="middle">Service</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(60 251)">
+    <rect x="0.5" y="0.5" width="112" height="52" rx="10" ry="10" fill="#008080" stroke="#005959" stroke-width="1"/>
+    <g transform="translate(93.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="16" height="9" rx="4" ry="4"/>
+    </g>
+    <svg x="18" y="0" width="77" height="53" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="56.5" y="16" text-anchor="middle">Insurance</text>
+          <text x="56.5" y="31" text-anchor="middle">Application</text>
+          <text x="56.5" y="46" text-anchor="middle">Service</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(210 251)">
+    <rect x="0.5" y="0.5" width="99" height="52" rx="10" ry="10" fill="#008080" stroke="#005959" stroke-width="1"/>
+    <g transform="translate(80.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="16" height="9" rx="4" ry="4"/>
+    </g>
+    <svg x="18" y="0" width="64" height="53" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="50" y="16" text-anchor="middle">Premium</text>
+          <text x="50" y="31" text-anchor="middle">Payment</text>
+          <text x="50" y="46" text-anchor="middle">Service</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(60 331)">
+    <rect x="0.5" y="0.5" width="112" height="52" rx="10" ry="10" fill="#008080" stroke="#005959" stroke-width="1"/>
+    <g transform="translate(93.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="16" height="9" rx="4" ry="4"/>
+    </g>
+    <svg x="18" y="0" width="77" height="53" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="56.5" y="16" text-anchor="middle">Claim</text>
+          <text x="56.5" y="31" text-anchor="middle">Registration</text>
+          <text x="56.5" y="46" text-anchor="middle">Service</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="259.5,80.5 259.5,120.5" fill="none"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="259.5,169.5 259.5,251.5" fill="none"/>
+  </g>
+</svg>

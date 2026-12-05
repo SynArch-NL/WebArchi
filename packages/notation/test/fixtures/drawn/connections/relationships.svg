@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="460" viewBox="-10 -10 220 460">
+  <g data-drawing="composition" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,10.5 180.5,10.5" fill="none"/>
+      <polygon points="20.5,10.5 30.5,4.5 40.5,10.5 30.5,16.5" fill="#000000" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="aggregation" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,40.5 180.5,40.5" fill="none"/>
+      <polygon points="20.5,40.5 30.5,34.5 40.5,40.5 30.5,46.5" fill="#ffffff" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="assignment" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,70.5 180.5,70.5" fill="none"/>
+      <circle cx="23.5" cy="70.5" r="3.5" fill="#000000" stroke="none"/>
+      <polygon points="180.5,70.5 173.5,73.5 173.5,67.5" fill="#000000" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="realization" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,100.5 180.5,100.5" fill="none" stroke-dasharray="2"/>
+      <polygon points="180.5,100.5 170.5,107.5 170.5,93.5" fill="#ffffff" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="serving" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,130.5 180.5,130.5" fill="none"/>
+      <polyline points="173.5,133.5 180.5,130.5 173.5,127.5" fill="none" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="access, write" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,160.5 180.5,160.5" fill="none" stroke-dasharray="2"/>
+      <polyline points="173.5,163.5 180.5,160.5 173.5,157.5" fill="none" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="access, read" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,190.5 180.5,190.5" fill="none" stroke-dasharray="2"/>
+      <polyline points="27.5,187.5 20.5,190.5 27.5,193.5" fill="none" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="access, unspecified" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,220.5 180.5,220.5" fill="none" stroke-dasharray="2"/>
+    </g>
+  </g>
+  <g data-drawing="access, read and write" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,250.5 180.5,250.5" fill="none" stroke-dasharray="2"/>
+      <polyline points="27.5,247.5 20.5,250.5 27.5,253.5" fill="none" stroke="#000000"/>
+      <polyline points="173.5,253.5 180.5,250.5 173.5,247.5" fill="none" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="influence, with a label" transform="translate(0 0)">
+    <g>
+      <defs>
+        <clipPath id="webarchi-label-c9">
+          <path d="M 0 253 H 200 V 308 H 0 Z M 95 273 h 10 v 15 h -10 Z" clip-rule="evenodd"/>
+        </clipPath>
+      </defs>
+      <g stroke="#000000" stroke-width="1">
+        <polyline points="20.5,280.5 180.5,280.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-c9)"/>
+        <polyline points="173.5,283.5 180.5,280.5 173.5,277.5" fill="none" stroke="#000000"/>
+      </g>
+      <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+        <text x="96" y="285">+</text>
+      </g>
+    </g>
+  </g>
+  <g data-drawing="triggering" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,310.5 180.5,310.5" fill="none"/>
+      <polygon points="180.5,310.5 173.5,313.5 173.5,307.5" fill="#000000" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="flow" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,340.5 180.5,340.5" fill="none" stroke-dasharray="6 3"/>
+      <polygon points="180.5,340.5 173.5,343.5 173.5,337.5" fill="#000000" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="specialization" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,370.5 180.5,370.5" fill="none"/>
+      <polygon points="180.5,370.5 170.5,377.5 170.5,363.5" fill="#ffffff" stroke="#000000"/>
+    </g>
+  </g>
+  <g data-drawing="association" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,400.5 180.5,400.5" fill="none"/>
+    </g>
+  </g>
+  <g data-drawing="association, directed" transform="translate(0 0)">
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="20.5,430.5 180.5,430.5" fill="none"/>
+      <polyline points="180.5,430.5 171.5,426.5" fill="none" stroke="#000000"/>
+    </g>
+  </g>
+</svg>

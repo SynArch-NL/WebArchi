@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="75" viewBox="-10 -10 316 75">
+  <g data-drawing="figure 1" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#c9e7b7" stroke="#5c5c5c" stroke-width="1"/>
+    <g transform="translate(102.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="9" cy="5" rx="5" ry="5"/>
+      <ellipse cx="5" cy="5" rx="5" ry="5"/>
+    </g>
+    <svg x="16" y="0" width="88" height="55" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Technology</text>
+          <text x="60" y="31" text-anchor="middle">Collaboration</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="figure 2" transform="translate(140 0)">
+    <g transform="translate(0.5 0.5)">
+      <ellipse cx="46.333" cy="27.5" rx="26.333" ry="26.333" fill="#c9e7b7" stroke="none"/>
+      <ellipse cx="72.667" cy="27.5" rx="26.333" ry="26.333" fill="#c9e7b7" stroke="none"/>
+      <ellipse cx="46.333" cy="27.5" rx="26.333" ry="26.333" fill="none" stroke="#5c5c5c" stroke-width="1"/>
+      <ellipse cx="72.667" cy="27.5" rx="26.333" ry="26.333" fill="none" stroke="#5c5c5c" stroke-width="1"/>
+    </g>
+    <svg x="16" y="0" width="88" height="55" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Technology</text>
+          <text x="60" y="31" text-anchor="middle">Collaboration</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="filled icon" transform="translate(280 20)">
+    <g transform="translate(0.5 0.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <ellipse cx="9" cy="5" rx="5" ry="5" fill="#c9e7b7" stroke="none"/>
+      <ellipse cx="5" cy="5" rx="5" ry="5" fill="#c9e7b7" stroke="none"/>
+      <ellipse cx="9" cy="5" rx="5" ry="5"/>
+      <ellipse cx="5" cy="5" rx="5" ry="5"/>
+    </g>
+  </g>
+</svg>

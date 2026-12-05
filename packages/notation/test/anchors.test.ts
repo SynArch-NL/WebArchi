@@ -7,6 +7,7 @@ import {
   lineAnchor,
   midpoint,
   orthogonalAnchor,
+  type Point,
 } from '../src/index.ts';
 
 const bounds = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
@@ -124,5 +125,36 @@ describe('the points of a connection along its bendpoints', () => {
       { x: 100, y: 50 },
       { x: 300, y: 200 },
     ]);
+  });
+});
+
+describe('the orthogonal anchor, around a figure with rounded corners', () => {
+  // A box from (100, 100) to (220, 160) with corners of radius 10 (issue #293): one reference
+  // per zone that Archi's anchor tells apart, three across by five down on each side. On a
+  // corner's arc, 4 from the box's edge is 6 from the corner's centre, and the arc lies 8 from
+  // that centre on the other axis (6, 8, 10); in a diagonal zone the anchor is the point of the
+  // arc at 45 degrees, 7 from the centre on both axes ((int) of 7.07).
+  const box = bounds(100, 100, 120, 60);
+  const anchor = orthogonalAnchor(box, { width: 20, height: 20 });
+  const cases: readonly (readonly [string, Point, Point])[] = [
+    ['above and left', { x: 0, y: 0 }, { x: 103, y: 103 }],
+    ['above the left corner', { x: 104, y: 0 }, { x: 104, y: 102 }],
+    ['above the middle', { x: 150, y: 0 }, { x: 150, y: 100 }],
+    ['above the right corner', { x: 216, y: 0 }, { x: 216, y: 102 }],
+    ['above and right', { x: 300, y: 0 }, { x: 217, y: 103 }],
+    ['left of the top corner', { x: 0, y: 104 }, { x: 102, y: 104 }],
+    ['right of the top corner', { x: 300, y: 104 }, { x: 218, y: 104 }],
+    ['left of the middle', { x: 0, y: 130 }, { x: 100, y: 130 }],
+    ['right of the middle', { x: 300, y: 130 }, { x: 220, y: 130 }],
+    ['left of the bottom corner', { x: 0, y: 156 }, { x: 102, y: 156 }],
+    ['right of the bottom corner', { x: 300, y: 156 }, { x: 218, y: 156 }],
+    ['below and left', { x: 0, y: 300 }, { x: 103, y: 157 }],
+    ['below the left corner', { x: 104, y: 300 }, { x: 104, y: 158 }],
+    ['below the middle', { x: 150, y: 300 }, { x: 150, y: 160 }],
+    ['below the right corner', { x: 216, y: 300 }, { x: 216, y: 158 }],
+    ['below and right', { x: 300, y: 300 }, { x: 217, y: 157 }],
+  ];
+  it.each(cases)('anchors a reference %s', (_name, reference, expected) => {
+    expect(anchor.location(reference)).toEqual(expected);
   });
 });

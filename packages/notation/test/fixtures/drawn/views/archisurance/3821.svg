@@ -1,0 +1,253 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="778" height="505" viewBox="2 20 778 505">
+  <g transform="translate(330 460)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#80ffff" stroke="#59b2b2" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 119.5 12.5" fill="none" stroke="#59b2b2" stroke-width="1"/>
+    <svg x="0" y="8" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="24" text-anchor="middle">Insurance Policy</text>
+          <text x="60" y="39" text-anchor="middle">Data</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(20 230)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#80ffff" stroke="#59b2b2" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 119.5 12.5" fill="none" stroke="#59b2b2" stroke-width="1"/>
+    <svg x="0" y="8" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="24" text-anchor="middle">Insurance Request</text>
+          <text x="60" y="39" text-anchor="middle">Data</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(640 330)">
+    <rect x="0.5" y="0.5" width="129" height="54" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 129.5 12.5" fill="none" stroke="#b2b259" stroke-width="1"/>
+    <svg x="0" y="8" width="130" height="55" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="65" y="24" text-anchor="middle">Legal aid  Insurance</text>
+          <text x="65" y="39" text-anchor="middle">Policy</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(170 230)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 119.5 12.5" fill="none" stroke="#b2b259" stroke-width="1"/>
+    <svg x="0" y="8" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="24" text-anchor="middle">Insurance Request</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(480 330)">
+    <rect x="0.5" y="0.5" width="132" height="54" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 132.5 12.5" fill="none" stroke="#b2b259" stroke-width="1"/>
+    <svg x="0" y="8" width="133" height="55" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="66.5" y="24" text-anchor="middle">Liability  Insurance</text>
+          <text x="66.5" y="39" text-anchor="middle">Policy</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(330 230)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 119.5 12.5" fill="none" stroke="#b2b259" stroke-width="1"/>
+    <svg x="0" y="8" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="24" text-anchor="middle">Insurance Policy</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(650 230)">
+    <path d="M 0.5 0.5 L 0.5 47.5 Q 29.5 60.5 60.5 48.5 Q 90.5 41.5 119.5 48.5 L 119.5 0.5 Z" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 119.5 12.5" fill="none" stroke="#b2b259" stroke-width="1"/>
+    <svg x="0" y="7" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 -7)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="23" text-anchor="middle">Claim Form</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(330 30)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 119.5 12.5" fill="none" stroke="#b2b259" stroke-width="1"/>
+    <svg x="0" y="8" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="24" text-anchor="middle">Customer</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(12 330)">
+    <rect x="0.5" y="0.5" width="127" height="54" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 127.5 12.5" fill="none" stroke="#b2b259" stroke-width="1"/>
+    <svg x="0" y="8" width="128" height="55" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="64" y="24" text-anchor="middle">Travel  Insurance</text>
+          <text x="64" y="39" text-anchor="middle">Policy</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(20 130)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#80ffff" stroke="#59b2b2" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 119.5 12.5" fill="none" stroke="#59b2b2" stroke-width="1"/>
+    <svg x="0" y="8" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="24" text-anchor="middle">Customer File Data</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(330 130)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 119.5 12.5" fill="none" stroke="#b2b259" stroke-width="1"/>
+    <svg x="0" y="8" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="24" text-anchor="middle">Customer File</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(490 230)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 119.5 12.5" fill="none" stroke="#b2b259" stroke-width="1"/>
+    <svg x="0" y="8" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="24" text-anchor="middle">Damage Claim</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(160 330)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 119.5 12.5" fill="none" stroke="#b2b259" stroke-width="1"/>
+    <svg x="0" y="8" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="24" text-anchor="middle">Car Insurance Policy</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(327 330)">
+    <rect x="0.5" y="0.5" width="125" height="54" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 125.5 12.5" fill="none" stroke="#b2b259" stroke-width="1"/>
+    <svg x="0" y="8" width="126" height="55" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="63" y="24" text-anchor="middle">Home Insurance</text>
+          <text x="63" y="39" text-anchor="middle">Policy</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(490 130)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#80ffff" stroke="#59b2b2" stroke-width="1"/>
+    <path d="M 0.5 12.5 L 119.5 12.5" fill="none" stroke="#59b2b2" stroke-width="1"/>
+    <svg x="0" y="8" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 -8)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="24" text-anchor="middle">Damage Claim Data</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="330.5,460.5 280.5,385.5" fill="none" stroke-dasharray="2"/>
+    <polygon points="280.5,385.5 291.871,389.938 280.223,397.703" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="450.5,460.5 640.5,385.5" fill="none" stroke-dasharray="2"/>
+    <polygon points="640.5,385.5 633.769,395.683 628.628,382.661" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="390.5,460.5 390.5,385.5" fill="none" stroke-dasharray="2"/>
+    <polygon points="390.5,385.5 397.5,395.5 383.5,395.5" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="330.5,460.5 140.5,385.5" fill="none" stroke-dasharray="2"/>
+    <polygon points="140.5,385.5 152.372,382.661 147.231,395.683" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="450.5,460.5 480.5,385.5" fill="none" stroke-dasharray="2"/>
+    <polygon points="480.5,385.5 483.285,397.385 470.287,392.185" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="140.5,257.5 170.5,257.5" fill="none" stroke-dasharray="2"/>
+    <polygon points="170.5,257.5 160.5,264.5 160.5,250.5" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="640.5,330.5 450.5,285.5" fill="none"/>
+    <polygon points="450.5,285.5 461.844,280.993 458.618,294.616" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="480.5,330.5 450.5,285.5" fill="none"/>
+    <polygon points="450.5,285.5 461.871,289.938 450.223,297.703" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="450.5,257.5 490.5,257.5" fill="none"/>
+    <polygon points="450.5,257.5 460.5,251.5 470.5,257.5 460.5,263.5" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="330.5,257.5 290.5,257.5" fill="none"/>
+    <polygon points="330.5,257.5 320.5,263.5 310.5,257.5 320.5,251.5" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="650.5,257.5 610.5,257.5" fill="none" stroke-dasharray="2"/>
+    <polygon points="610.5,257.5 620.5,250.5 620.5,264.5" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="390.5,85.5 390.5,130.5" fill="none"/>
+    <polygon points="390.5,85.5 396.5,95.5 390.5,105.5 384.5,95.5" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="140.5,330.5 330.5,285.5" fill="none"/>
+    <polygon points="330.5,285.5 322.382,294.616 319.156,280.993" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="140.5,157.5 330.5,157.5" fill="none" stroke-dasharray="2"/>
+    <polygon points="330.5,157.5 320.5,164.5 320.5,150.5" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="330.5,185.5 290.5,230.5" fill="none"/>
+    <polygon points="330.5,185.5 328.341,196.96 317.213,200.448 319.372,188.988" fill="#000000" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="390.5,185.5 390.5,230.5" fill="none"/>
+    <polygon points="390.5,185.5 396.5,195.5 390.5,205.5 384.5,195.5" fill="#000000" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="450.5,185.5 490.5,230.5" fill="none"/>
+    <polygon points="450.5,185.5 461.628,188.988 463.787,200.448 452.659,196.96" fill="#000000" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="280.5,330.5 330.5,285.5" fill="none"/>
+    <polygon points="330.5,285.5 327.75,297.393 318.384,286.987" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="390.5,330.5 390.5,285.5" fill="none"/>
+    <polygon points="390.5,285.5 397.5,295.5 383.5,295.5" fill="#ffffff" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="550.5,185.5 550.5,230.5" fill="none" stroke-dasharray="2"/>
+    <polygon points="550.5,230.5 543.5,220.5 557.5,220.5" fill="#ffffff" stroke="#000000"/>
+  </g>
+</svg>

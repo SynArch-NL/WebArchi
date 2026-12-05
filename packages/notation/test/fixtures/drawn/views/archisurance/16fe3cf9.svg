@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="672" viewBox="26 2 420 672">
+  <g transform="translate(36 12)">
+    <rect x="0.5" y="0.5" width="199" height="18" fill="#bdc1c1" stroke="none" stroke-width="1"/>
+    <rect x="0.5" y="18.5" width="399" height="177" fill="#d2d7d7" stroke="#939696" stroke-width="1"/>
+    <path d="M 0.5 18.5 L 0.5 0.5 L 198.5 0.5 L 198.5 18.5" fill="none" stroke="#939696" stroke-width="1"/>
+    <svg x="0" y="-2" width="400" height="196" overflow="hidden">
+      <g transform="translate(0 2)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="4" y="14" text-anchor="start">Products &amp; Services Goals</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(60 84)">
+    <path d="M 10.5 0.5 L 129.5 0.5 L 139.5 10.5 L 139.5 44.5 L 129.5 54.5 L 10.5 54.5 L 0.5 44.5 L 0.5 10.5 Z" fill="#ccccff" stroke="#8e8eb2" stroke-width="1"/>
+    <g transform="translate(120.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="12" height="14" rx="2" ry="2"/>
+      <path d="M 5.5 2 L 5.5 9 M 6.5 2 L 6.5 9 M 5.5 10.5 L 5.5 12.5 M 6.5 10.5 L 6.5 12.5"/>
+    </g>
+    <svg x="19" y="0" width="102" height="55" overflow="hidden">
+      <g transform="translate(-19 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="70" y="16" text-anchor="middle">Client</text>
+          <text x="70" y="31" text-anchor="middle">Satisfaction Goal</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(240 48)">
+    <path d="M 10.5 0.5 L 129.5 0.5 L 139.5 10.5 L 139.5 44.5 L 129.5 54.5 L 10.5 54.5 L 0.5 44.5 L 0.5 10.5 Z" fill="#ccccff" stroke="#8e8eb2" stroke-width="1"/>
+    <g transform="translate(120.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="12" height="14" rx="2" ry="2"/>
+      <path d="M 5.5 2 L 5.5 9 M 6.5 2 L 6.5 9 M 5.5 10.5 L 5.5 12.5 M 6.5 10.5 L 6.5 12.5"/>
+    </g>
+    <svg x="19" y="0" width="102" height="55" overflow="hidden">
+      <g transform="translate(-19 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="70" y="16" text-anchor="middle">One Stop</text>
+          <text x="70" y="31" text-anchor="middle">Principle</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(240 120)">
+    <path d="M 10.5 0.5 L 129.5 0.5 L 139.5 10.5 L 139.5 44.5 L 129.5 54.5 L 10.5 54.5 L 0.5 44.5 L 0.5 10.5 Z" fill="#ccccff" stroke="#8e8eb2" stroke-width="1"/>
+    <g transform="translate(120.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="12" height="14" rx="2" ry="2"/>
+      <path d="M 5.5 2 L 5.5 9 M 6.5 2 L 6.5 9 M 5.5 10.5 L 5.5 12.5 M 6.5 10.5 L 6.5 12.5"/>
+    </g>
+    <svg x="19" y="0" width="102" height="55" overflow="hidden">
+      <g transform="translate(-19 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="70" y="16" text-anchor="middle">Treatment Time</text>
+          <text x="70" y="31" text-anchor="middle">Principle</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(36 228)">
+    <rect x="0.5" y="0.5" width="199" height="18" fill="#bdc1c1" stroke="none" stroke-width="1"/>
+    <rect x="0.5" y="18.5" width="399" height="177" fill="#d2d7d7" stroke="#939696" stroke-width="1"/>
+    <path d="M 0.5 18.5 L 0.5 0.5 L 198.5 0.5 L 198.5 18.5" fill="none" stroke="#939696" stroke-width="1"/>
+    <svg x="0" y="-2" width="400" height="196" overflow="hidden">
+      <g transform="translate(0 2)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="4" y="14" text-anchor="start">Financial Goals</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(60 300)">
+    <path d="M 10.5 0.5 L 129.5 0.5 L 139.5 10.5 L 139.5 44.5 L 129.5 54.5 L 10.5 54.5 L 0.5 44.5 L 0.5 10.5 Z" fill="#ccccff" stroke="#8e8eb2" stroke-width="1"/>
+    <g transform="translate(120.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="12" height="14" rx="2" ry="2"/>
+      <path d="M 5.5 2 L 5.5 9 M 6.5 2 L 6.5 9 M 5.5 10.5 L 5.5 12.5 M 6.5 10.5 L 6.5 12.5"/>
+    </g>
+    <svg x="19" y="0" width="102" height="55" overflow="hidden">
+      <g transform="translate(-19 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="70" y="16" text-anchor="middle">Costs Goal</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(240 264)">
+    <path d="M 10.5 0.5 L 129.5 0.5 L 139.5 10.5 L 139.5 44.5 L 129.5 54.5 L 10.5 54.5 L 0.5 44.5 L 0.5 10.5 Z" fill="#ccccff" stroke="#8e8eb2" stroke-width="1"/>
+    <g transform="translate(120.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="12" height="14" rx="2" ry="2"/>
+      <path d="M 5.5 2 L 5.5 9 M 6.5 2 L 6.5 9 M 5.5 10.5 L 5.5 12.5 M 6.5 10.5 L 6.5 12.5"/>
+    </g>
+    <svg x="19" y="0" width="102" height="55" overflow="hidden">
+      <g transform="translate(-19 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="70" y="16" text-anchor="middle">Occupancy</text>
+          <text x="70" y="31" text-anchor="middle">Principle</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(240 336)">
+    <path d="M 10.5 0.5 L 129.5 0.5 L 139.5 10.5 L 139.5 44.5 L 129.5 54.5 L 10.5 54.5 L 0.5 44.5 L 0.5 10.5 Z" fill="#ccccff" stroke="#8e8eb2" stroke-width="1"/>
+    <g transform="translate(120.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="12" height="14" rx="2" ry="2"/>
+      <path d="M 5.5 2 L 5.5 9 M 6.5 2 L 6.5 9 M 5.5 10.5 L 5.5 12.5 M 6.5 10.5 L 6.5 12.5"/>
+    </g>
+    <svg x="19" y="0" width="102" height="55" overflow="hidden">
+      <g transform="translate(-19 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="70" y="16" text-anchor="middle">Licence Principle</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(36 468)">
+    <rect x="0.5" y="0.5" width="199" height="18" fill="#bdc1c1" stroke="none" stroke-width="1"/>
+    <rect x="0.5" y="18.5" width="399" height="177" fill="#d2d7d7" stroke="#939696" stroke-width="1"/>
+    <path d="M 0.5 18.5 L 0.5 0.5 L 198.5 0.5 L 198.5 18.5" fill="none" stroke="#939696" stroke-width="1"/>
+    <svg x="0" y="-2" width="400" height="196" overflow="hidden">
+      <g transform="translate(0 2)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="4" y="14" text-anchor="start">ICT-Goals</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(60 540)">
+    <path d="M 10.5 0.5 L 129.5 0.5 L 139.5 10.5 L 139.5 44.5 L 129.5 54.5 L 10.5 54.5 L 0.5 44.5 L 0.5 10.5 Z" fill="#ccccff" stroke="#8e8eb2" stroke-width="1"/>
+    <g transform="translate(120.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="12" height="14" rx="2" ry="2"/>
+      <path d="M 5.5 2 L 5.5 9 M 6.5 2 L 6.5 9 M 5.5 10.5 L 5.5 12.5 M 6.5 10.5 L 6.5 12.5"/>
+    </g>
+    <svg x="19" y="0" width="102" height="55" overflow="hidden">
+      <g transform="translate(-19 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="70" y="16" text-anchor="middle">TCO Goal</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(240 504)">
+    <path d="M 10.5 0.5 L 129.5 0.5 L 139.5 10.5 L 139.5 44.5 L 129.5 54.5 L 10.5 54.5 L 0.5 44.5 L 0.5 10.5 Z" fill="#ccccff" stroke="#8e8eb2" stroke-width="1"/>
+    <g transform="translate(120.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="12" height="14" rx="2" ry="2"/>
+      <path d="M 5.5 2 L 5.5 9 M 6.5 2 L 6.5 9 M 5.5 10.5 L 5.5 12.5 M 6.5 10.5 L 6.5 12.5"/>
+    </g>
+    <svg x="19" y="0" width="102" height="55" overflow="hidden">
+      <g transform="translate(-19 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="70" y="16" text-anchor="middle">Component</text>
+          <text x="70" y="31" text-anchor="middle">Principle</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(240 576)">
+    <path d="M 10.5 0.5 L 129.5 0.5 L 139.5 10.5 L 139.5 44.5 L 129.5 54.5 L 10.5 54.5 L 0.5 44.5 L 0.5 10.5 Z" fill="#ccccff" stroke="#8e8eb2" stroke-width="1"/>
+    <g transform="translate(120.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="12" height="14" rx="2" ry="2"/>
+      <path d="M 5.5 2 L 5.5 9 M 6.5 2 L 6.5 9 M 5.5 10.5 L 5.5 12.5 M 6.5 10.5 L 6.5 12.5"/>
+    </g>
+    <svg x="19" y="0" width="102" height="55" overflow="hidden">
+      <g transform="translate(-19 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="70" y="16" text-anchor="middle">Infrastructure</text>
+          <text x="70" y="31" text-anchor="middle">Principle</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+</svg>

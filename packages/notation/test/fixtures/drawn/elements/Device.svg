@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="75" viewBox="-10 -10 316 75">
+  <g data-drawing="figure 1" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="119" height="54" fill="#c9e7b7" stroke="#5c5c5c" stroke-width="1"/>
+    <g transform="translate(104.5 5.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="11" height="8" rx="1.5" ry="1.5"/>
+      <polygon points="-1,12 2,8 9,8 12,12"/>
+    </g>
+    <svg x="16" y="0" width="88" height="55" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Device</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="figure 2" transform="translate(140 0)">
+    <rect x="0.5" y="0.5" width="119" height="45" rx="15" ry="15" fill="#c9e7b7" stroke="#5c5c5c" stroke-width="1"/>
+    <path d="M 1.5 54.5 L 16.5 45.5 L 104.5 45.5 L 118.5 54.5 Z" fill="#b4cfa4" stroke="#5c5c5c" stroke-width="1"/>
+    <svg x="0" y="0" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Device</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="filled icon" transform="translate(280 20)">
+    <g transform="translate(0.5 0.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <rect x="0" y="0" width="11" height="8" rx="1.5" ry="1.5" fill="#c9e7b7" stroke="none"/>
+      <polygon points="-1,12 2,8 9,8 12,12" fill="#c9e7b7" stroke="none"/>
+      <rect x="0" y="0" width="11" height="8" rx="1.5" ry="1.5"/>
+      <polygon points="-1,12 2,8 9,8 12,12"/>
+    </g>
+  </g>
+</svg>

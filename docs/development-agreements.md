@@ -218,16 +218,21 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 
 | Layer | Contents | Environment |
 | --- | --- | --- |
-| Unit | metamodel, relationship rules, XML↔RDF mapping, view models, command stack; property-based tests (random models, random command sequences with undo) | no Docker |
+| Unit | metamodel, relationship rules, XML↔RDF mapping, view models, command stack; property-based tests (random models, random command sequences with undo); the drawings of the notation against their frozen markup (below) | no Docker |
 | Contract / round-trip | import `.archimate` → RDF → export and compare canonically; fixtures: Archisurance, `compatibility_test1..3`, `testmodel1`, and `model_zipped` from `archi-master/tests` | no Docker for the pure mapping; smoke for the storage round trip |
 | HealthyData contract | the snapshot of HealthyData's OpenAPI equals that of the current HealthyData `main` (a smoke step); the client types are current with the snapshot (`pnpm generate:check`); validate assets with the same SHACL engine version as HealthyData | CI |
 | Integration / smoke | installation, Archisurance import, read models, mutations with 400/404/409 paths, concurrency conflict, deletion impact, `POST /validation/dataset` | `webarchi-smoke` |
-| E2E / GUI | Playwright in Chromium, on a desktop and, for the touch shell, a phone, a tablet, and a PC with touch; the views of the test models compared with the images that Archi 5.5 drew of them (`pnpm compare:archi`, by hand, with a tolerance; [#293](https://github.com/SynArch-NL/WebArchi/issues/293) makes a comparison part of CI) | `webarchi-smoke` |
+| E2E / GUI | Playwright in Chromium, on a desktop and, for the touch shell, a phone, a tablet, and a PC with touch; its screenshots (`tests/gui/specs/visual.spec.ts`) are evidence to look at and are compared with nothing | `webarchi-smoke` |
+| Comparison with Archi | the views of the reference models, as the workbench exports them, compared with the images that Archi 5.5 drew of them (`pnpm compare:archi`), with a tolerance; run by hand, not in CI | `webarchi-smoke`, on a machine with Archi's font |
 | Performance | triples per model, duration of a single mutation at increasing dataset size, view opening time, number of HealthyData calls per read model (through `Server-Timing`) | `webarchi-smoke` |
 
 Further:
 
-- **Frozen fixtures:** an Archisurance baseline and a generated large model. A fixture update is deliberate and must be reviewed; the same applies to Archi's reference images (`tests/gui/fixtures/archi-5.5/`).
+- **Frozen fixtures:** an Archisurance baseline and a generated large model. A fixture update is deliberate and must be reviewed; the same applies to Archi's reference images (`tests/gui/fixtures/archi-5.5/`) and to the frozen drawings below.
+- **What is compared with what a view draws** (issue #293), in three places, and nowhere else:
+  - **The frozen markup, in `pnpm check`:** the SVG markup of both figures and the icon of every element, of the other objects, of the connections with their ends, and of every view of the demo model as `drawScene` draws it, against reviewed files (`packages/notation/test/fixtures/drawn/`, with an index of what a review against Archi's images found). It needs no browser and no font, fails on a change of one point of what it holds, and says nothing about whether a drawing equals Archi's: the index does, per drawing, as of its review, against Archi 5.5's images or, where Archi's source changed after 5.5, the pinned source (which of the two is the reference is open, #389). It holds every element at one size with its text centred; what it does not hold (other sizes and alignments, a label beside its connection, the formats, Manhattan routing) is listed in the index (#393), and a change to it passes. A drawing that changed on purpose is frozen again by a documented command, never by a test run (`docs/testing.md`, "The frozen drawings").
+  - **The screenshots of the GUI suite compare nothing:** they are attached to the report for a person to look at.
+  - **The comparison with Archi's images** is the only one of pixels, and the only one that has golden images. It runs by hand (`pnpm compare:archi`), on a machine with Archi's font, so no gate holds a change to it; who runs it, and with which tolerance, is open (#388).
 - **Reading writes nothing:** a database fingerprint before and after the navigation group proves that opening and navigating do not write.
 - **Minimum checks per change:**
   - documentation: `git diff --check` and `pnpm docs:check`;

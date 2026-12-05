@@ -1,0 +1,336 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="470" viewBox="10 20 760 470">
+  <g transform="translate(610 360)">
+    <rect x="0.5" y="0.5" width="149" height="119" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(132.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 2.5 0 A 2.5 4 0 0 0 2.5 8 L 12 8 M 2 0 L 12 0"/>
+      <ellipse cx="12.5" cy="4" rx="2.5" ry="4"/>
+    </g>
+    <svg x="16" y="0" width="118" height="120" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="75" y="16" text-anchor="middle">Customer's Bank</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(200 120)">
+    <rect x="0.5" y="0.5" width="359" height="359" fill="#ffff80" stroke="#b2b259" stroke-width="1"/>
+    <g transform="translate(342.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 2.5 0 A 2.5 4 0 0 0 2.5 8 L 12 8 M 2 0 L 12 0"/>
+      <ellipse cx="12.5" cy="4" rx="2.5" ry="4"/>
+    </g>
+    <svg x="16" y="0" width="328" height="360" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="180" y="16" text-anchor="middle">Insurer</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(215 380)">
+    <rect x="0.5" y="0.5" width="149" height="59" rx="10" ry="10" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(134.5 19.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <polygon points="0,0 0,-9 6,-14 12,-9 12,0 6,-6"/>
+    </g>
+    <svg x="16" y="0" width="118" height="60" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="75" y="16" text-anchor="middle">Asset Management</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(220 260)">
+    <rect x="0.5" y="0.5" width="139" height="59" rx="10" ry="10" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(124.5 19.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <polygon points="0,0 0,-9 6,-14 12,-9 12,0 6,-6"/>
+    </g>
+    <svg x="16" y="0" width="108" height="60" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="70" y="16" text-anchor="middle">Contracting</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(220 140)">
+    <rect x="0.5" y="0.5" width="139" height="59" rx="10" ry="10" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(124.5 19.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <polygon points="0,0 0,-9 6,-14 12,-9 12,0 6,-6"/>
+    </g>
+    <svg x="16" y="0" width="108" height="60" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="70" y="16" text-anchor="middle">Maintaining</text>
+          <text x="70" y="31" text-anchor="middle">Intermediary</text>
+          <text x="70" y="46" text-anchor="middle">Relations</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(400 140)">
+    <rect x="0.5" y="0.5" width="139" height="59" rx="10" ry="10" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(124.5 19.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <polygon points="0,0 0,-9 6,-14 12,-9 12,0 6,-6"/>
+    </g>
+    <svg x="16" y="0" width="108" height="60" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="70" y="16" text-anchor="middle">Maintaining</text>
+          <text x="70" y="31" text-anchor="middle">Customer</text>
+          <text x="70" y="46" text-anchor="middle">Relations</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(400 260)">
+    <rect x="0.5" y="0.5" width="139" height="59" rx="10" ry="10" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(124.5 19.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <polygon points="0,0 0,-9 6,-14 12,-9 12,0 6,-6"/>
+    </g>
+    <svg x="16" y="0" width="108" height="60" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="70" y="16" text-anchor="middle">Claims Handling</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(396 380)">
+    <rect x="0.5" y="0.5" width="146" height="59" rx="10" ry="10" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(131.5 19.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <polygon points="0,0 0,-9 6,-14 12,-9 12,0 6,-6"/>
+    </g>
+    <svg x="16" y="0" width="115" height="60" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="73.5" y="16" text-anchor="middle">Financial Handling</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(20 30)">
+    <rect x="0.5" y="0.5" width="119" height="449" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(102.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 2.5 0 A 2.5 4 0 0 0 2.5 8 L 12 8 M 2 0 L 12 0"/>
+      <ellipse cx="12.5" cy="4" rx="2.5" ry="4"/>
+    </g>
+    <svg x="16" y="0" width="88" height="450" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Intermediary</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g transform="translate(610 30)">
+    <rect x="0.5" y="0.5" width="149" height="299" fill="#ffffb5" stroke="#b2b27e" stroke-width="1"/>
+    <g transform="translate(132.5 7.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 2.5 0 A 2.5 4 0 0 0 2.5 8 L 12 8 M 2 0 L 12 0"/>
+      <ellipse cx="12.5" cy="4" rx="2.5" ry="4"/>
+    </g>
+    <svg x="16" y="0" width="118" height="300" overflow="hidden">
+      <g transform="translate(-16 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="75" y="16" text-anchor="middle">Customer</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="610.5,433.5 578.5,433.5 578.5,433.5 578.5,433.5 578.5,433.5 578.5,433.5 578.5,433.5 578.5,433.5 542.5,433.5" fill="none" stroke-dasharray="6 3"/>
+    <polygon points="542.5,433.5 549.5,430.5 549.5,436.5" fill="#000000" stroke="#000000"/>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-3745">
+        <path d="M 247 300 H 333 V 400 H 247 Z M 266 343 h 48 v 14 h -48 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="290.5,380.5 290.5,320.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-3745)"/>
+      <polygon points="290.5,320.5 293.5,327.5 287.5,327.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+      <text x="267" y="353">asset info</text>
+    </g>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="365.5,410.5 396.5,410.5" fill="none" stroke-dasharray="6 3"/>
+    <polygon points="396.5,410.5 389.5,413.5 389.5,407.5" fill="#000000" stroke="#000000"/>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-3743">
+        <path d="M 241 180 H 340 V 280 H 241 Z M 260 223 h 61 v 14 h -61 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="290.5,260.5 290.5,200.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-3743)"/>
+      <polygon points="290.5,200.5 293.5,207.5 287.5,207.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+      <text x="261" y="233">contract info</text>
+    </g>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-3744">
+        <path d="M 302 299 H 404 V 400 H 302 Z M 321 343 h 64 v 14 h -64 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="353.5,319.5 353.5,350.5 353.5,350.5 353.5,350.5 353.5,350.5 353.5,350.5 353.5,350.5 353.5,350.5 353.5,380.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-3744)"/>
+      <polygon points="353.5,380.5 350.5,373.5 356.5,373.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+      <text x="322" y="353">contract info.</text>
+    </g>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-3742">
+        <path d="M 279 180 H 419 V 280 H 279 Z M 298 210 h 102 v 14 h -102 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="349.5,200.5 350.5,217.5 350.5,217.5 350.5,217.5 350.5,217.5 350.5,217.5 350.5,217.5 350.5,217.5 349.5,260.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-3742)"/>
+      <polygon points="349.5,260.5 346.5,253.5 352.5,253.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+      <text x="299" y="220">customer information</text>
+    </g>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-3759">
+        <path d="M 120 143 H 240 V 197 H 120 Z M 150 163 h 61 v 14 h -61 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="220.5,170.5 140.5,170.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-3759)"/>
+      <polygon points="140.5,170.5 147.5,167.5 147.5,173.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+      <text x="151" y="173">product info.</text>
+    </g>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="448.5,200.5 448.5,230.5 448.5,230.5 448.5,230.5 448.5,230.5 448.5,230.5 448.5,230.5 448.5,230.5 448.5,260.5" fill="none" stroke-dasharray="6 3"/>
+    <polygon points="448.5,260.5 445.5,253.5 451.5,253.5" fill="#000000" stroke="#000000"/>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-3754">
+        <path d="M 517 177 H 635 V 235 H 517 Z M 547 201 h 69 v 14 h -69 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="537.5,197.5 580.5,207.5 580.5,208.5 581.5,208.5 581.5,208.5 582.5,208.5 582.5,208.5 583.5,208.5 610.5,208.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-3754)"/>
+      <polygon points="610.5,208.5 603.5,211.5 603.5,205.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+      <text x="548" y="211">insurance info</text>
+    </g>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="445.5,320.5 445.5,348.5 445.5,348.5 445.5,348.5 445.5,348.5 445.5,348.5 445.5,348.5 445.5,348.5 445.5,380.5" fill="none" stroke-dasharray="6 3"/>
+    <polygon points="445.5,380.5 442.5,373.5 448.5,373.5" fill="#000000" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="494.5,260.5 494.5,231.5 494.5,231.5 494.5,231.5 494.5,231.5 494.5,231.5 494.5,231.5 494.5,231.5 494.5,200.5" fill="none" stroke-dasharray="6 3"/>
+    <polygon points="494.5,200.5 497.5,207.5 491.5,207.5" fill="#000000" stroke="#000000"/>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-3760">
+        <path d="M 520 263 H 630 V 317 H 520 Z M 551 283 h 48 v 14 h -48 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="540.5,290.5 610.5,290.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-3760)"/>
+      <polygon points="610.5,290.5 603.5,293.5 603.5,287.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+      <text x="552" y="293">claim info</text>
+    </g>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-3751">
+        <path d="M 341 417 H 419 V 485 H 341 Z M 360 451 h 35 v 14 h -35 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="399.5,437.5 384.5,451.5 382.5,453.5 380.5,453.5 377.5,453.5 375.5,453.5 373.5,452.5 371.5,450.5 362.5,437.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-3751)"/>
+      <polygon points="362.5,437.5 369.01,441.452 364.127,444.94" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+      <text x="361" y="461">money</text>
+    </g>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="497.5,380.5 497.5,349.5 497.5,349.5 497.5,349.5 497.5,349.5 497.5,349.5 497.5,349.5 497.5,349.5 497.5,320.5" fill="none" stroke-dasharray="6 3"/>
+    <polygon points="497.5,320.5 500.5,327.5 494.5,327.5" fill="#000000" stroke="#000000"/>
+  </g>
+  <g stroke="#000000" stroke-width="1">
+    <polyline points="543.5,398.5 575.5,398.5 575.5,398.5 575.5,398.5 575.5,398.5 575.5,398.5 575.5,398.5 575.5,398.5 610.5,398.5" fill="none" stroke-dasharray="6 3"/>
+    <polygon points="610.5,398.5 603.5,401.5 603.5,395.5" fill="#000000" stroke="#000000"/>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-3758">
+        <path d="M 120 143 H 240 V 197 H 120 Z M 145 163 h 45 v 14 h -45 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="140.5,170.5 167.5,171.5 167.5,171.5 167.5,171.5 167.5,171.5 167.5,171.5 167.5,171.5 167.5,171.5 220.5,170.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-3758)"/>
+      <polygon points="220.5,170.5 213.5,173.5 213.5,167.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+      <text x="146" y="173">cust. info</text>
+    </g>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-3753">
+        <path d="M 120 35 H 630 V 89 H 120 Z M 304 55 h 96 v 14 h -96 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="140.5,61.5 173.5,61.5 173.5,61.5 173.5,61.5 173.5,61.5 173.5,61.5 173.5,61.5 173.5,61.5 352.5,62.5 352.5,62.5 352.5,62.5 352.5,62.5 352.5,62.5 352.5,62.5 352.5,62.5 546.5,62.5 546.5,62.5 546.5,62.5 546.5,62.5 546.5,62.5 546.5,62.5 546.5,62.5 610.5,62.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-3753)"/>
+      <polygon points="610.5,62.5 603.5,65.5 603.5,59.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+      <text x="305" y="65">Product Information</text>
+    </g>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-3755">
+        <path d="M 517 108 H 630 V 163 H 517 Z M 569 128 h 33 v 14 h -33 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="610.5,135.5 586.5,135.5 586.5,135.5 585.5,135.5 585.5,135.5 585.5,135.5 584.5,135.5 584.5,135.5 537.5,143.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-3755)"/>
+      <polygon points="537.5,143.5 543.912,139.39 544.898,145.308" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+      <text x="570" y="138">claims</text>
+    </g>
+  </g>
+  <g>
+    <defs>
+      <clipPath id="webarchi-label-3752">
+        <path d="M 120 61 H 630 V 115 H 120 Z M 298 81 h 105 v 14 h -105 Z" clip-rule="evenodd"/>
+      </clipPath>
+    </defs>
+    <g stroke="#000000" stroke-width="1">
+      <polyline points="610.5,88.5 549.5,88.5 549.5,88.5 549.5,88.5 549.5,88.5 549.5,88.5 549.5,88.5 549.5,88.5 350.5,88.5 350.5,88.5 350.5,88.5 350.5,88.5 350.5,88.5 350.5,88.5 350.5,88.5 183.5,85.5 183.5,85.5 183.5,85.5 183.5,85.5 183.5,85.5 183.5,85.5 183.5,85.5 140.5,85.5" fill="none" stroke-dasharray="6 3" clip-path="url(#webarchi-label-3752)"/>
+      <polygon points="140.5,85.5 147.5,82.5 147.5,88.5" fill="#000000" stroke="#000000"/>
+    </g>
+    <g font-family="Arial, sans-serif" font-size="10.667" fill="#000000">
+      <text x="299" y="91">Customer Information</text>
+    </g>
+  </g>
+</svg>

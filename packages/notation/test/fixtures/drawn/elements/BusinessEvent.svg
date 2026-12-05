@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="75" viewBox="-10 -10 316 75">
+  <g data-drawing="figure 1" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="119" height="54" rx="10" ry="10" fill="#ffffb5" stroke="#5c5c5c" stroke-width="1"/>
+    <g transform="translate(100.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 0 9 A 4 4.5 0 0 0 0 0"/>
+      <path d="M 12 9 A 4 4.5 0 0 0 12 0"/>
+      <path d="M 0 0 L 12 0 M 0 9 L 12 9"/>
+    </g>
+    <svg x="18" y="0" width="84" height="55" overflow="hidden">
+      <g transform="translate(-18 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Business</text>
+          <text x="60" y="31" text-anchor="middle">Event</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="figure 2" transform="translate(140 0)">
+    <path d="M 1 0.5 L 18.5 26.5 L 1 54.5 L 101.5 54.5 L 101.5 54.5 A 18 27 0 0 0 101.5 0.5 Z" fill="#ffffb5" stroke="#5c5c5c" stroke-width="1"/>
+    <svg x="0" y="0" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Business Event</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="filled icon" transform="translate(280 20)">
+    <g transform="translate(0.5 0.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 12 9 A 4 4.5 0 0 0 12 0 Z M 0 0 L 12 0 L 12 9 L 0 9 Z M 0 9 A 4 4.5 0 0 0 0 0 Z" fill-rule="evenodd" fill="#ffffb5" stroke="none"/>
+      <path d="M 0 9 A 4 4.5 0 0 0 0 0"/>
+      <path d="M 12 9 A 4 4.5 0 0 0 12 0"/>
+      <path d="M 0 0 L 12 0 M 0 9 L 12 9"/>
+    </g>
+  </g>
+</svg>

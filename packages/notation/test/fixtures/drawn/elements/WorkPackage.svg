@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="75" viewBox="-10 -10 316 75">
+  <g data-drawing="figure 1" transform="translate(0 0)">
+    <rect x="0.5" y="0.5" width="119" height="54" rx="10" ry="10" fill="#ffe0e0" stroke="#5c5c5c" stroke-width="1"/>
+    <g transform="translate(103.5 6.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 8.729 6.039 A 4.5 4.5 0 1 0 4.892 8.983 M 4.5 9 L 11 9"/>
+      <path d="M 11 6 L 15 9 L 11 12 Z" fill="currentColor" stroke="none"/>
+    </g>
+    <svg x="15" y="0" width="90" height="55" overflow="hidden">
+      <g transform="translate(-15 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="16" text-anchor="middle">Work Package</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="figure 2" transform="translate(140 0)">
+    <g transform="translate(0.5 0.5)">
+      <path d="M 69.095 30.905 A 19 19 0 1 0 51.875 41.875 L 75.125 41.875" fill="none" stroke="#5c5c5c" stroke-width="7" stroke-linecap="round"/>
+      <path d="M 75.125 41.875 L 75.125 30.25 L 90.625 41.875 L 75.125 53.5 Z" fill="#5c5c5c" stroke="none"/>
+    </g>
+    <svg x="0" y="0" width="120" height="55" overflow="hidden">
+      <g transform="translate(0 0)">
+        <g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" fill="#000000">
+          <text x="60" y="48" text-anchor="middle">Work Package</text>
+        </g>
+      </g>
+    </svg>
+  </g>
+  <g data-drawing="filled icon" transform="translate(280 20)">
+    <g transform="translate(0.5 0.5)" fill="none" stroke="#000000" color="#000000" stroke-width="1">
+      <path d="M 8.729 6.039 A 4.5 4.5 0 1 0 4.892 8.983 M 4.5 9 L 11 9"/>
+      <path d="M 11 6 L 15 9 L 11 12 Z" fill="currentColor" stroke="none"/>
+    </g>
+  </g>
+</svg>

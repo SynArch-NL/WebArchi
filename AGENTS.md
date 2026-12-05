@@ -230,7 +230,13 @@ HealthyData changes must stay generic and broadly reusable; do not add WebArchi-
 
 When fixing an issue or bug, always investigate whether the underlying cause also occurs in other parts of the application, mutation paths, read models, import/export paths, or interfaces. Apply the fix application-wide where needed and add targeted regression tests. A local symptom fix is only sufficient once the comparable paths have demonstrably been checked. The scope of a bug's issue therefore names the comparable places that have to change too: a pull request does no more than its issue says.
 
-For every change, check whether it affects existing smoke tests, round-trip tests, GUI tests, or the comparison of the views with Archi's images (`pnpm compare:archi`, run by hand; `docs/testing.md`). If so, adjust those tests so they keep working after the intended code change, without reducing their function or coverage. Frozen fixtures and Archi's reference images (`tests/gui/fixtures/archi-5.5/`) are only updated deliberately and reviewably.
+For every change, check whether it affects existing smoke tests, round-trip tests, GUI tests, the frozen drawings, or the comparison of the views with Archi's images. If so, adjust those tests so they keep working after the intended code change, without reducing their function or coverage. Frozen fixtures and Archi's reference images (`tests/gui/fixtures/archi-5.5/`) are only updated deliberately and reviewably.
+
+What a view draws is compared in these places, and in no other (`docs/testing.md`):
+
+- **The frozen drawings, in `pnpm check`:** the SVG markup of every figure, icon, and connection end, and of the demo model's views, against the files in `packages/notation/test/fixtures/drawn/`. A change to what they hold fails there; what they do not hold (a figure at another size or with another text alignment, a label beside its connection, the formats, Manhattan routing) passes, and their index lists it (#393). When the change is meant, freeze the drawings again with `node packages/notation/test/drawn/freeze-drawings.ts`, look at every file that changed, and update their index in the same commit; never let a test run write them.
+- **The screenshots of the GUI suite** (`tests/gui/specs/visual.spec.ts`) are evidence to look at; nothing compares them.
+- **The comparison with Archi's images** (`pnpm compare:archi`) runs by hand on the smoke stack, on a machine with Archi's font, not in CI. Run it after a change to figures, connections, text, or formatting; who runs it, and with which tolerance, is open (#388).
 
 ### Layered smoke testing
 
