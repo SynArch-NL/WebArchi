@@ -37,5 +37,6 @@ Issue #359, found by the review of pull request #356 (#294): three operations gr
 
 ## Known limitations
 
-- `move`, `reparentComponents`, and `setConnectionEnds` still place every object at the end of its list by a walk over the list, so a move of many objects into one folder grows with the square of their number; and `addComponents` finds the view of each component through the components it is nested in. Not part of this issue.
-- The smaller limits (1,000 bendpoints of a connection, 1,000 operations in a compound) are still asked of an inverse by the contract alone, as `500 StoredModelInvalid`.
+- `move`, `reparentComponents`, and `setConnectionEnds` still place every object at the end of its list by a walk over the list, so a move of many objects into one folder grows with the square of their number ([#426](https://github.com/SynArch-NL/WebArchi/issues/426)); and `addComponents` finds the view of each component through the components it is nested in ([#427](https://github.com/SynArch-NL/WebArchi/issues/427)). Not part of this issue.
+- The smaller limits (1,000 bendpoints of a connection, 1,000 operations in a compound) are still asked of an inverse by the contract alone, as `500 StoredModelInvalid`; the review fixes answer them with `413` (`commit-summary-359-review-fixes.md`).
+- Found by the review: the later operations of a compound read the pending changes of the earlier ones by a walk over all of them, for every subject they read, so a compound grows with the square of its items ([#425](https://github.com/SynArch-NL/WebArchi/issues/425)).

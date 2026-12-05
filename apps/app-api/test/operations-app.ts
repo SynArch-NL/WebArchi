@@ -23,7 +23,7 @@ import { createModelChanges, type ModelChanges } from '../src/models/changes.ts'
 import { createModelImporter } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
 import { OperationResult, type Operation, type Target } from '../src/models/operations-contract.ts';
-import { createModelEditor } from '../src/models/operations.ts';
+import { createModelEditor, type ModelEditor } from '../src/models/operations.ts';
 import { onBehalfOfActor, requestActor, systemActor, uriFormOf } from '../src/models/actor.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { createTemplateService } from '../src/models/templates.ts';
@@ -67,6 +67,8 @@ export const APP_API_CLIENT: MemoryClient = {
 export interface OperationsApp {
   readonly app: AppInstance;
   readonly healthyData: MemoryHealthyData;
+  /** The editor behind the operations route, for a test that calls it without the route. */
+  readonly editor: ModelEditor;
   /** The changes that the editor, the grants, and the templates announce (ADR-0019). */
   readonly changes: ModelChanges;
   /** The end users (ADR-0016), when the app was built with `access`. */
@@ -313,6 +315,20 @@ export async function operationsApp(
             ? []
             : access.grants.ownerGrantTriples(modelIri, actor, at);
         };
+  const editor = createModelEditor({
+    client,
+    store,
+    baseIri,
+    maxUnpackedBytes: IMPORT_MAX_BYTES,
+    ...(layoutLimits === undefined ? {} : { layoutLimits }),
+    rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
+    viewpoints: viewpoints ?? (() => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id))),
+    changes: access?.changes ?? changes,
+    ...(now === undefined ? {} : { now }),
+    ...(access === undefined
+      ? {}
+      : { relatedTripleIds: access.relatedTripleIds, whileDeleting: access.whileDeleting }),
+  });
   const app = await buildApp({
     config: {
       logLevel: log?.level ?? 'silent',
@@ -379,21 +395,7 @@ export async function operationsApp(
     }),
     catalog,
     reader: createModelReader({ client, baseIri }),
-    editor: createModelEditor({
-      client,
-      store,
-      baseIri,
-      maxUnpackedBytes: IMPORT_MAX_BYTES,
-      ...(layoutLimits === undefined ? {} : { layoutLimits }),
-      rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
-      viewpoints:
-        viewpoints ?? (() => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id))),
-      changes: access?.changes ?? changes,
-      ...(now === undefined ? {} : { now }),
-      ...(access === undefined
-        ? {}
-        : { relatedTripleIds: access.relatedTripleIds, whileDeleting: access.whileDeleting }),
-    }),
+    editor,
     templates: createTemplateService({
       client,
       store,
@@ -412,6 +414,7 @@ export async function operationsApp(
   return {
     app,
     healthyData,
+    editor,
     changes,
     ...(access === undefined
       ? {}

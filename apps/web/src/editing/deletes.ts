@@ -6,7 +6,7 @@
 
 import type { QueryClient } from '@tanstack/react-query';
 import type { DeleteImpact, Operation, OperationResult } from '@webarchi/app-api-client';
-import type { Addressable } from '@webarchi/editing';
+import { targetOf, type Addressable } from '@webarchi/editing';
 
 import type { EditingActions } from './EditingContext.tsx';
 import { applyOperation, readExpected } from './operations.ts';
@@ -25,13 +25,38 @@ export interface DeleteQuestion {
   readonly confirm: () => void;
 }
 
-/** Reads the versions that the delete of the objects expects, and the impact of its dry run. */
+/**
+ * The objects, each once by what an operation names (issue #359): a selection in a view holds one
+ * entry per figure, so two figures of one concept name the concept twice, and the app-api refuses
+ * an operation that names a target twice. Archi's DeleteFromModelAction collects its concepts in
+ * a set, and its model tree, where DuplicateCommandHandler takes its objects, selects each once.
+ */
+export function distinctObjects<T extends Addressable>(objects: readonly T[]): T[] {
+  const named = new Set<string>();
+  return objects.filter((object) => {
+    const target = targetOf(object);
+    if (target === undefined) {
+      return true;
+    }
+    const key = target.kind === 'model' ? 'model' : `${target.kind} ${target.id}`;
+    if (named.has(key)) {
+      return false;
+    }
+    named.add(key);
+    return true;
+  });
+}
+
+/**
+ * Reads the versions that the delete of the objects expects, and the impact of its dry run; an
+ * object named twice is deleted once.
+ */
 export async function prepareDelete(
   modelId: string,
   client: QueryClient,
   objects: readonly Addressable[],
 ): Promise<PreparedDelete> {
-  const expected = await readExpected(modelId, client, objects);
+  const expected = await readExpected(modelId, client, distinctObjects(objects));
   const operation: DeleteOperation = {
     type: 'delete',
     targets: expected.map(({ target, expected: version }) => ({

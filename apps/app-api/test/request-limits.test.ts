@@ -3,17 +3,21 @@
 // document of the app-api describes them from the TypeBox contracts of its routes. An array
 // without `maxItems`, or a record without `maxProperties`, would be bounded by the size of the
 // request's body alone. The objects of the model that an operation carries are the only objects
-// open to any key: they nest as deep as a model file may, and no deeper, and the items of the
-// arrays inside them count together against the limit of an operation's items (#359).
+// that the contract declares open to any key: they nest as deep as a model file may, and no deeper,
+// and the items of the arrays inside them count together against the limit of an operation's items
+// (#359). The other objects do not close their keys, so a request may hold keys that the contract
+// does not name; the editor bounds every array and object under them by the same limit, and the
+// body's limit bounds their total.
 
 import { readFileSync } from 'node:fs';
 
 import { MAX_XML_DEPTH, loadArchimateFile } from '@webarchi/archimate-io';
+import { createObject, visitModel, type ModelObject } from '@webarchi/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
 import { MAX_OPERATION_ITEMS, ModelObjectJson } from '../src/models/operations-contract.ts';
-import { operationsApp, type OperationsApp } from './operations-app.ts';
+import { operate, operationsApp, versionOf, type OperationsApp } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
@@ -336,7 +340,31 @@ describe('the limits of every request', () => {
     expect(atLimit.json<{ message: string }>().message).toContain('names no class');
   }, 60_000);
 
-  it('refuses a delete or a restore that names a target twice, before it reads one', async () => {
+  it('refuses an object inside a carried object with more keys than an operation takes, before it reads one', async () => {
+    const keys = (count: number) =>
+      `{${Array.from({ length: count }, (_, index) => `"k-${String(index)}":0`).join(',')}}`;
+    // The contract does not describe what a carried object holds, so it bounds none of its keys.
+    const restore = (count: number) =>
+      '{"type":"restore","targets":[{"kind":"concept","id":"r"}],' +
+      `"objects":[{"container":{"kind":"folder","id":"f"},"object":{"eClass":"NoClass","x":${keys(count)}}}],` +
+      '"targetPositions":{}}';
+    const before = edited.healthyData.calls();
+
+    const refused = await dryRun(restore(MAX_OPERATION_ITEMS + 1));
+
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({
+      code: 'InvalidObject',
+      message: `An object of the operation has ${String(MAX_OPERATION_ITEMS + 1)} keys; an operation takes at most ${String(MAX_OPERATION_ITEMS)}`,
+    });
+    expect(edited.healthyData.calls()).toBe(before);
+    // As many keys as an operation takes pass: refused for the class, which no object of the model has.
+    const atLimit = await dryRun(restore(MAX_OPERATION_ITEMS));
+    expect(atLimit.statusCode).toBe(400);
+    expect(atLimit.json<{ message: string }>().message).toContain('names no class');
+  }, 60_000);
+
+  it('refuses a delete, a restore, or a duplicate that names a target twice, before it reads one', async () => {
     const view = `{"kind":"view","id":"${LAYERED}"}`;
     const before = edited.healthyData.calls();
 
@@ -347,10 +375,14 @@ describe('the limits of every request', () => {
       `{"type":"restore","targets":[${view},${view}],"objects":[{"container":{"kind":"folder","id":"f"},` +
         `"object":{"eClass":"ArchimateDiagramModel","id":"${LAYERED}"}}],"targetPositions":{}}`,
     );
+    const duplicated = await dryRun(
+      `{"type":"duplicate","targets":[{"target":${view},"id":"c1"},{"target":${view},"id":"c2"}]}`,
+    );
 
     for (const [refused, what] of [
       [deleted, 'delete'],
       [restored, 'restore'],
+      [duplicated, 'duplicate'],
     ] as const) {
       expect(refused.statusCode).toBe(400);
       expect(refused.json()).toMatchObject({
@@ -360,4 +392,43 @@ describe('the limits of every request', () => {
     }
     expect(edited.healthyData.calls()).toBe(before);
   });
+});
+
+describe('an edit whose inverse holds a list longer than the contract takes for it', () => {
+  it('is refused as too large, before anything is written (#359)', async () => {
+    // A connection with more bendpoints than a setBendpoints takes, as a model file may bring.
+    const model = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
+    let connection: { id: string; bendpoints: ModelObject[] } | undefined;
+    visitModel(model, (object) => {
+      if (connection === undefined && object.eClass === 'DiagramModelArchimateConnection') {
+        connection = object as unknown as { id: string; bendpoints: ModelObject[] };
+      }
+    });
+    if (connection === undefined) {
+      throw new Error('Archisurance has no connection');
+    }
+    connection.bendpoints = Array.from({ length: 1001 }, (_, index) =>
+      createObject('DiagramModelBendpoint', { startX: index, startY: 0, endX: index, endY: 0 }),
+    );
+    const { app, healthyData } = await operationsApp([['m1', model]]);
+    const target = { kind: 'component' as const, id: connection.id };
+    const operation = {
+      type: 'setBendpoints' as const,
+      changes: [{ target, expected: await versionOf(app, target), bendpoints: [] }],
+    };
+    const before = healthyData.stored().length;
+
+    for (const dryRun of [true, false]) {
+      const refused = await operate(app, operation, { dryRun });
+      expect(refused.statusCode, refused.body.slice(0, 300)).toBe(413);
+      expect(refused.json()).toMatchObject({
+        code: 'RequestTooLarge',
+        message:
+          'The setBendpoints that would undo this edit is larger than an operation may be: a ' +
+          'list of it holds more items than the operations contract takes for that list',
+      });
+    }
+    expect(healthyData.stored().length).toBe(before);
+    await app.close();
+  }, 60_000);
 });

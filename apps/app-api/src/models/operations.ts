@@ -187,7 +187,7 @@ import type {
   Target,
   TargetVersion,
 } from './operations-contract.ts';
-import { isOperation } from './operations-contract.ts';
+import { fitsOperationWhenListsCut, isOperation } from './operations-contract.ts';
 import { operationSizeProblem } from './operation-size.ts';
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
@@ -641,9 +641,13 @@ function assertSize(operation: unknown): void {
 /**
  * Refuses an edit whose inverse the route could not answer, before anything is written: a stored
  * value that the contract does not take would otherwise leave the edit stored without an undo.
- * An inverse that is larger than an operation may be, which a model can hold when its dataset has
- * a capacity budget far above the default (ADR-0010), is refused as too large, which the user can
- * act on by editing less at once (issue #359).
+ * An inverse that is larger than an operation may be is refused as too large (issue #359): one
+ * with more items than an operation takes, which a model can hold when its dataset has a capacity
+ * budget far above the default (ADR-0010), or one with a list longer than the contract takes for
+ * it, as the bendpoints of a connection that a model file brought can be. An edit of fewer objects
+ * avoids it only where the inverse grows with the objects edited: not for an import, whose inverse
+ * carries the whole model, nor for the undo of an import, nor for the delete or edit of one object
+ * that alone holds too much.
  */
 function assertInverse(built: { readonly inverse: Operation }): void {
   const problem = operationSizeProblem(built.inverse);
@@ -653,7 +657,15 @@ function assertInverse(built: { readonly inverse: Operation }): void {
       `The ${built.inverse.type} that would undo this edit is larger than an operation may be: ${problem}`,
     );
   }
-  if (!isOperation(built.inverse)) {
+  const fits = isOperation(built.inverse);
+  if (!fits && fitsOperationWhenListsCut(built.inverse)) {
+    throw new OperationError(
+      'RequestTooLarge',
+      `The ${built.inverse.type} that would undo this edit is larger than an operation may be: ` +
+        'a list of it holds more items than the operations contract takes for that list',
+    );
+  }
+  if (!fits) {
     throw new OperationError(
       'StoredModelInvalid',
       `The ${built.inverse.type} that would undo this edit does not fit the operations contract`,
@@ -761,9 +773,9 @@ function withProperties(object: ModelObject, items: readonly PropertyItem[]): Mo
 /**
  * The places taken in lists, by the key of the list, with the end of each list: an object placed
  * at the end of a list finds it without a walk over the list, so that placing many objects in one
- * list costs as many steps as there are objects (issue #359).
+ * list costs as many steps as there are objects (issue #359). Exported for its test.
  */
-class ListPlaces {
+export class ListPlaces {
   readonly #taken: Map<string, Set<number>>;
   readonly #ends = new Map<string, number>();
 
@@ -3373,6 +3385,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       operation: DuplicateOperation,
       at: string,
     ): Promise<Built> {
+      // Each copy reads and copies its original: a target named twice would be read and copied
+      // again, as many times as the request names it (issue #359).
+      refuseTwice(
+        operation.targets.map(({ target }) => target),
+        'duplicate',
+      );
       const roots = operation.targets.map(({ target }) =>
         resourceIri(model, target.kind, target.id),
       );

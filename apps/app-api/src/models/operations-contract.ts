@@ -1700,6 +1700,58 @@ export function isOperation(value: unknown): boolean {
   operationCheck ??= Compile(Operation);
   return operationCheck.Check(value);
 }
+
+let shortestList: number | undefined;
+
+/** The fewest items that a list of the contract takes at most: its smallest `maxItems`. */
+function shortestListLimit(): number {
+  if (shortestList === undefined) {
+    let least = MAX_OPERATION_ITEMS;
+    const seen = new Set<unknown>();
+    const waiting: unknown[] = [Operation];
+    while (waiting.length > 0) {
+      const schema = waiting.pop();
+      if (typeof schema !== 'object' || schema === null || seen.has(schema)) {
+        continue;
+      }
+      seen.add(schema);
+      const { maxItems } = schema as { readonly maxItems?: unknown };
+      if (typeof maxItems === 'number') {
+        least = Math.min(least, maxItems);
+      }
+      waiting.push(...Object.values(schema as Readonly<Record<string, unknown>>));
+    }
+    shortestList = least;
+  }
+  return shortestList;
+}
+
+/**
+ * Whether a value that the contract refuses would fit it with every list cut to the fewest items
+ * that a list of the contract takes: then a list is longer than the contract takes, as a stored
+ * model's list can be, such as the bendpoints of a connection that a model file brought (issue
+ * #359). A value refused for anything in the first items of its lists still does not fit. The
+ * walk does not recurse: the value nests as deep as a model may.
+ */
+export function fitsOperationWhenListsCut(value: unknown): boolean {
+  const limit = shortestListLimit();
+  const cut: unknown = structuredClone(value);
+  const waiting: unknown[] = [cut];
+  while (waiting.length > 0) {
+    const next = waiting.pop();
+    if (typeof next !== 'object' || next === null) {
+      continue;
+    }
+    const items = Array.isArray(next) ? next : Object.values(next);
+    if (Array.isArray(next) && next.length > limit) {
+      next.length = limit;
+    }
+    for (const item of items) {
+      waiting.push(item);
+    }
+  }
+  return isOperation(cut);
+}
 export type Operation = Static<typeof Operation>;
 export type SingleOperation = Static<typeof SingleOperation>;
 export type CompoundOperation = Static<typeof CompoundOperation>;
