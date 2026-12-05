@@ -960,9 +960,21 @@ describe.runIf(process.platform === 'linux')(
         generatedFiles('demo');
         demoFiles();
         writeFileSync(file('demo', 'ca-fingerprint'), `${ROOT_FINGERPRINT}\n`);
+        // The step after the check of the pin is the check of the checkout. An empty index, in
+        // the scripts' temporary folder, makes every file of the checkout a change, so that the
+        // reset stops there in any checkout, clean or not, and nothing further runs.
+        const index = { GIT_INDEX_FILE: join(cache, 'empty-index') };
+        /** The reset passed the check of the pin and stopped at the checkout's. */
+        const passedThePin = (result) => {
+          expect(result.status).toBe(1);
+          expect(result.stderr).not.toContain('The stack has not been changed.');
+          expect(result.stderr).toMatch(/demo: The checkout has \d+ changes? that/);
+          expect(result.stderr).toContain('Nothing has been changed.');
+        };
         // No CA runs: the root is read from its volume, and the reset goes on to the checkout.
         writeFileSync(join(bin, 'volume-root.pem'), ROOT_PEM);
-        let result = stack(['demo', 'reset'], { lock: false });
+        let result = stack(['demo', 'reset'], { lock: false, env: index });
+        passedThePin(result);
         expect(result.stderr).not.toContain('pins');
         expect(result.stderr).not.toContain("the CA's root could not be read");
         expect(calls().filter(readsTheVolume)).toHaveLength(1);
@@ -970,7 +982,8 @@ describe.runIf(process.platform === 'linux')(
         // The CA runs and serves the pinned root: it is asked, and its volume is not read.
         rmSync(join(bin, 'calls'));
         writeFileSync(join(bin, 'root.pem'), ROOT_PEM);
-        result = stack(['demo', 'reset'], { lock: false });
+        result = stack(['demo', 'reset'], { lock: false, env: index });
+        passedThePin(result);
         expect(result.stderr).not.toContain('pins');
         expect(composeCalls().filter(readsTheRoot)).toHaveLength(1);
         expect(calls().filter(readsTheVolume)).toEqual([]);
