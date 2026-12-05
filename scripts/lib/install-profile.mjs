@@ -71,8 +71,9 @@ export function profileFlag(flags) {
 /**
  * The profile that a stack installs: the one asked for with `--profile`, or else the one the
  * preview kept, or else its default. The smoke stack and the demo always install `demo`, the
- * production stack always `empty`. Choosing writes nothing; `keepProfile` keeps a profile once the
- * stack has installed it.
+ * production stack always `empty`. Choosing writes nothing; `keepProfile` keeps the default before
+ * the start and every profile once the stack has started, so a kept file is no proof that an
+ * installation ran.
  *
  * A preview without a kept profile (the file is missing or names no known profile) gets its
  * default only while it has no OneDB volume, at its first start or after a removal with its
