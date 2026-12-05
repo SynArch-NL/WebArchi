@@ -6,15 +6,20 @@
 // shows the model reads it again after an edit. The app-api's answers are recorded
 // (fixtures/operations.ts).
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { useRef } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { Activity, useEffect, useRef, useState } from 'react';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
-import { useModel, viewQuery } from '../src/api/queries.ts';
-import { useEditingActions, useUndoKeys } from '../src/editing/EditingContext.tsx';
+import { FRESH_FOR_MS, folderQuery, uncancelled, useModel, viewQuery } from '../src/api/queries.ts';
+import {
+  CONFIRMING_READ_QUIET_MS,
+  EditingProvider,
+  useEditingActions,
+  useUndoKeys,
+} from '../src/editing/EditingContext.tsx';
 import { ConfirmDialog } from '../src/dialog/ConfirmDialog.tsx';
 import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
 import { readVersions } from '../src/editing/operations.ts';
@@ -377,6 +382,26 @@ function MoveHarness() {
   );
 }
 
+/** Closes the model's workbench and opens it again in one go, as the user does. */
+function Reopen() {
+  const [opened, setOpened] = useState(0);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setOpened((current) => current + 1);
+        }}
+      >
+        Reopen
+      </button>
+      <WorkbenchProvider key={opened} access={OWNER} modelId={fixtures.MODEL_ID}>
+        <MoveHarness />
+      </WorkbenchProvider>
+    </>
+  );
+}
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('reading again what an edit changed, once the hand is still', { timeout: 20_000 }, () => {
@@ -394,6 +419,73 @@ describe('reading again what an edit changed, once the hand is still', { timeout
       }),
     );
     return reads;
+  }
+
+  /** Counts, from now on until the test ends, the reads begun and the marks in the query cache. */
+  function watchCache(client: QueryClient) {
+    const seen = { fetched: 0, invalidated: 0 };
+    onTestFinished(
+      client.getQueryCache().subscribe((event) => {
+        if (event.type === 'updated' && event.action.type === 'fetch') {
+          seen.fetched += 1;
+        }
+        if (event.type === 'updated' && event.action.type === 'invalidate') {
+          seen.invalidated += 1;
+        }
+      }),
+    );
+    return seen;
+  }
+
+  /**
+   * Counts, from now on until the test ends, the state updates that React is asked for outside a
+   * transition and outside a priority that React has set itself (an event it dispatches, a
+   * `flushSync`, a commit): React DOM's development build then asks `window.event` for the update's
+   * priority (`requestUpdateLane`), also for a component that is gone (#415: after the test
+   * environment is torn down, that is where a late update fails). The provider's late updates come
+   * from the answers of its requests, so they are counted; an update in a transition would not be.
+   * React's other uses of `window.event`, as a commit's passive effects, do not count. The control
+   * test below shows that the count sees a state update at all.
+   */
+  function countStateUpdates() {
+    const count = { updates: 0 };
+    const own = Object.getOwnPropertyDescriptor(window, 'event');
+    Object.defineProperty(window, 'event', {
+      configurable: true,
+      get() {
+        if (new Error().stack?.includes('requestUpdateLane') === true) {
+          count.updates += 1;
+        }
+        return undefined;
+      },
+    });
+    onTestFinished(() => {
+      if (own === undefined) {
+        Reflect.deleteProperty(window, 'event');
+      } else {
+        Object.defineProperty(window, 'event', own);
+      }
+    });
+    return count;
+  }
+
+  /** Holds the answers of the operations route until the test gives them. */
+  function heldOperations() {
+    const held: { requests: number; answer: (response: Response) => void } = {
+      requests: 0,
+      answer: () => undefined,
+    };
+    server.use(
+      http.post(
+        '*/api/models/:modelId/operations',
+        () =>
+          new Promise<Response>((resolve) => {
+            held.requests += 1;
+            held.answer = resolve;
+          }),
+      ),
+    );
+    return held;
   }
 
   it('reads the view alone again after a move, after a quiet moment', async () => {
@@ -474,6 +566,290 @@ describe('reading again what an edit changed, once the hand is still', { timeout
     await pause(600);
     expect(reads.view).toBe(before);
     fireEvent.click(button('Release'));
+    await waitFor(() => {
+      expect(reads.view).toBe(before + 1);
+    });
+  });
+
+  it('leaves no timer behind when it ends with a confirming read pending: the read is marked stale, not read (#415)', async () => {
+    operationsRoute(HttpResponse.json(moveResult));
+    const reads = countReads();
+    const { client, unmount } = renderHarness(<MoveHarness />);
+    await screen.findByText('Layered View');
+    fireEvent.click(button('Hold'));
+    fireEvent.click(button('Move'));
+    await screen.findByRole('button', { name: 'Undo Move' });
+    const viewKey = ['models', fixtures.MODEL_ID, 'views', LAYERED];
+    expect(client.getQueryState(viewKey)?.isInvalidated).toBe(false);
+    const before = { ...reads };
+    const cache = watchCache(client);
+    // The release starts the quiet time, and the model's editing closes within it.
+    fireEvent.click(button('Release'));
+    unmount();
+    // What waited to be read is marked stale at the end, so that the view, which stays in the
+    // cache, is read when the model opens again; no read begins for the closed workbench.
+    expect(client.getQueryState(viewKey)?.isInvalidated).toBe(true);
+    const marks = cache.invalidated;
+    const updates = countStateUpdates();
+    await pause(CONFIRMING_READ_QUIET_MS + 200);
+    // After the quiet time, nothing: no timer fired, so no read was marked stale or made, and no
+    // state was set.
+    expect(cache).toEqual({ fetched: 0, invalidated: marks });
+    expect(reads).toEqual(before);
+    expect(updates.updates).toBe(0);
+  });
+
+  it('keeps the mark of the end over a read of the view under way as the workbench closes, which it cancels (#415)', async () => {
+    operationsRoute(HttpResponse.json(moveResult));
+    let slow = false;
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}/views/${LAYERED}`, async () => {
+        if (slow) {
+          await pause(600);
+        }
+        return HttpResponse.json(fixtures.views[LAYERED]);
+      }),
+    );
+    const { client, unmount } = renderHarness(<MoveHarness />);
+    await screen.findByText('Layered View');
+    fireEvent.click(button('Hold'));
+    fireEvent.click(button('Move'));
+    await screen.findByRole('button', { name: 'Undo Move' });
+    const viewKey = ['models', fixtures.MODEL_ID, 'views', LAYERED];
+    // A read of the view is under way (a read on focus, say) as the workbench closes.
+    slow = true;
+    void client.refetchQueries({ queryKey: viewKey, exact: true });
+    await waitFor(() => {
+      expect(client.getQueryState(viewKey)?.fetchStatus).toBe('fetching');
+    });
+    fireEvent.click(button('Release'));
+    unmount();
+    expect(client.getQueryState(viewKey)).toMatchObject({
+      isInvalidated: true,
+      fetchStatus: 'idle',
+    });
+    // Its answer would have come by now; the mark stays, for the model opened again.
+    await pause(CONFIRMING_READ_QUIET_MS + 800);
+    expect(client.getQueryState(viewKey)).toMatchObject({
+      isInvalidated: true,
+      fetchStatus: 'idle',
+    });
+  });
+
+  it('only marks what an edit answered after the end changed: nothing is read and no state is set (#415)', async () => {
+    const held = heldOperations();
+    const reads = countReads();
+    const { client, unmount } = renderHarness(<MoveHarness />);
+    await screen.findByText('Layered View');
+    fireEvent.click(button('Move'));
+    await waitFor(() => {
+      expect(held.requests).toBe(1);
+    });
+    unmount();
+    const viewKey = ['models', fixtures.MODEL_ID, 'views', LAYERED];
+    expect(client.getQueryState(viewKey)?.isInvalidated).toBe(false);
+    const before = { ...reads };
+    const cache = watchCache(client);
+    const updates = countStateUpdates();
+    held.answer(HttpResponse.json(moveResult));
+    await waitFor(() => {
+      expect(client.getQueryState(viewKey)?.isInvalidated).toBe(true);
+    });
+    await pause(CONFIRMING_READ_QUIET_MS + 100);
+    expect(cache.fetched).toBe(0);
+    expect(reads).toEqual(before);
+    expect(updates.updates).toBe(0);
+  });
+
+  it('only marks the model after a refusal answered after the end: nothing is read, no notice and no state is set (#415)', async () => {
+    const held = heldOperations();
+    const reads = countReads();
+    const { client, unmount } = renderHarness(<MoveHarness />);
+    await screen.findByText('Layered View');
+    await waitFor(() => {
+      expect(reads.model).toBeGreaterThan(0);
+    });
+    fireEvent.click(button('Move'));
+    await waitFor(() => {
+      expect(held.requests).toBe(1);
+    });
+    unmount();
+    const modelKey = ['models', fixtures.MODEL_ID];
+    expect(client.getQueryState(modelKey)?.isInvalidated).toBe(false);
+    const before = { ...reads };
+    const cache = watchCache(client);
+    const updates = countStateUpdates();
+    // The model is not as it was read: the refusal asks for everything to be read again.
+    held.answer(HttpResponse.json(recorded.conflictError, { status: 409 }));
+    await waitFor(() => {
+      expect(client.getQueryState(modelKey)?.isInvalidated).toBe(true);
+    });
+    await pause(CONFIRMING_READ_QUIET_MS + 100);
+    expect(cache.fetched).toBe(0);
+    expect(reads).toEqual(before);
+    expect(updates.updates).toBe(0);
+  });
+
+  it('counts a state update asked of a component that is gone, the control of the count of state updates', async () => {
+    const setter: { set?: (value: number) => void } = {};
+    function Gone() {
+      const [value, setValue] = useState(0);
+      useEffect(() => {
+        setter.set = setValue;
+      }, []);
+      return <output aria-label="gone">{value}</output>;
+    }
+    const { unmount } = renderWithProviders(<Gone />);
+    await screen.findByRole('status', { name: 'gone' });
+    unmount();
+    const updates = countStateUpdates();
+    // As the provider's late updates do: from the answer of a request, after the unmount.
+    await Promise.resolve().then(() => {
+      setter.set?.(1);
+    });
+    expect(setter.set).toBeDefined();
+    expect(updates.updates).toBe(1);
+  });
+
+  it('reads at once what a workbench opened again shows, after a refusal answered after the end, as before it (#415)', async () => {
+    const held = heldOperations();
+    const reads = countReads();
+    const { client } = renderWithProviders(<Reopen />);
+    await screen.findByText('Layered View');
+    await waitFor(() => {
+      expect(reads.model).toBeGreaterThan(0);
+    });
+    fireEvent.click(button('Move'));
+    await waitFor(() => {
+      expect(held.requests).toBe(1);
+    });
+    // The reads are still fresh as the model opens again, as in the product: it reads nothing.
+    client.setDefaultOptions({ queries: { retry: false, staleTime: FRESH_FOR_MS } });
+    fireEvent.click(button('Reopen'));
+    await screen.findByText('Layered View');
+    await pause(100);
+    const before = { ...reads };
+    // The first workbench's move is refused: the model is not as it was read.
+    held.answer(HttpResponse.json(recorded.conflictError, { status: 409 }));
+    await waitFor(() => {
+      expect(reads).toEqual({ model: before.model + 1, view: before.view + 1 });
+    });
+    const modelKey = ['models', fixtures.MODEL_ID];
+    await waitFor(() => {
+      expect(client.getQueryState(modelKey)).toMatchObject({
+        isInvalidated: false,
+        fetchStatus: 'idle',
+      });
+    });
+  });
+
+  it('starts a read made outside a component under way again, as the model tree reads its folders, after a refusal answered after the end (#415)', async () => {
+    const held = heldOperations();
+    const folders = Object.entries(fixtures.folders).find(([, folder]) =>
+      folder.items.some((item) => item.id === CLIENT),
+    );
+    if (folders === undefined) {
+      throw new Error('The fixtures have no folder with Client');
+    }
+    const [folderId, folder] = folders;
+    const renamedFolder = {
+      ...folder,
+      items: folder.items.map((item) =>
+        item.id === CLIENT ? { ...item, name: 'Client (renamed)', text: 'Client (renamed)' } : item,
+      ),
+    };
+    // The first read of the folder waits until the test answers it, with the folder as it was;
+    // a read begun after the other change answers the folder after it.
+    const folderReads: { count: number; answer: () => void } = {
+      count: 0,
+      answer: () => undefined,
+    };
+    let changed = false;
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}/tree/${folderId}`, () => {
+        folderReads.count += 1;
+        if (folderReads.count > 1) {
+          return HttpResponse.json(changed ? renamedFolder : folder);
+        }
+        return new Promise<Response>((resolve) => {
+          folderReads.answer = () => {
+            resolve(HttpResponse.json(folder));
+          };
+        });
+      }),
+    );
+    const reads = countReads();
+    const { client } = renderWithProviders(<Reopen />);
+    await screen.findByText('Layered View');
+    fireEvent.click(button('Move'));
+    await waitFor(() => {
+      expect(held.requests).toBe(1);
+    });
+    client.setDefaultOptions({ queries: { retry: false, staleTime: FRESH_FOR_MS } });
+    fireEvent.click(button('Reopen'));
+    await screen.findByText('Layered View');
+    // The workbench opened again reads a folder as its model tree does, outside a component, with
+    // no observer; the read is under way as the first workbench's move is refused.
+    const read = uncancelled(() =>
+      client.query({ ...folderQuery(fixtures.MODEL_ID, folderId), staleTime: FRESH_FOR_MS }),
+    );
+    await waitFor(() => {
+      expect(folderReads.count).toBe(1);
+    });
+    const before = { ...reads };
+    changed = true;
+    held.answer(HttpResponse.json(recorded.conflictError, { status: 409 }));
+    // The refusal reads the model again, which the workbench opened again shows.
+    await waitFor(() => {
+      expect(reads.model).toBe(before.model + 1);
+    });
+    // The read begun before the other change answers now, with the folder as it was.
+    folderReads.answer();
+    const items = (await read).items.map((item) => item.name);
+    expect(items).toContain('Client (renamed)');
+    expect(
+      client
+        .getQueryData(folderQuery(fixtures.MODEL_ID, folderId).queryKey)
+        ?.items.map((item) => item.name),
+    ).toContain('Client (renamed)');
+  });
+
+  it('still reads after an edit when the provider ends and begins again with its state, as Strict Mode and a hidden Activity make it', async () => {
+    operationsRoute(HttpResponse.json(moveResult));
+    const reads = countReads();
+    /** Hides the editing and shows it again: its effects end and begin, its state stays. */
+    function Toggle() {
+      const [shown, setShown] = useState(true);
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              setShown((current) => !current);
+            }}
+          >
+            Toggle
+          </button>
+          <Activity mode={shown ? 'visible' : 'hidden'}>
+            <EditingProvider modelId={fixtures.MODEL_ID} canEdit>
+              <MoveHarness />
+            </EditingProvider>
+          </Activity>
+        </>
+      );
+    }
+    const { client } = renderWithProviders(<Toggle />);
+    await screen.findByText('Layered View');
+    fireEvent.click(button('Toggle'));
+    fireEvent.click(button('Toggle'));
+    // The view shown again reads what went stale while it was hidden; then the edit.
+    await waitFor(() => {
+      expect(
+        client.getQueryState(['models', fixtures.MODEL_ID, 'views', LAYERED])?.fetchStatus,
+      ).toBe('idle');
+    });
+    const before = reads.view;
+    fireEvent.click(button('Move'));
     await waitFor(() => {
       expect(reads.view).toBe(before + 1);
     });

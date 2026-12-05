@@ -14,7 +14,7 @@
 // what its operations can have changed is marked stale and read once the user's own edits and
 // gestures leave the reads free, so that an edit under way keeps its place on the screen.
 
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient, type QueryFilters } from '@tanstack/react-query';
 import {
   AppApiError,
   type ModelDetails,
@@ -205,33 +205,68 @@ const viewOfGroup = (group: string | undefined): string | undefined =>
   group?.startsWith('view:') === true ? group.slice('view:'.length) : undefined;
 
 /**
+ * How reads marked stale are read again: `read`, at once by what shows them, and every read of
+ * them under way, also one made outside a component as the model tree's folders, started again
+ * (`readAgain`; #415: also what a refusal or an unknown outcome answered after the provider ended
+ * asks to be read again, as a workbench opened again shows it); `mark`, only marked, so that
+ * whoever shows them next reads them (#415: what else a provider that ended leaves behind); or
+ * `close`, as `mark` after a read under way is cancelled, as the reads of the workbench that
+ * closes are.
+ */
+type Invalidation = 'read' | 'mark' | 'close';
+
+/** Marks the reads that the filters name stale, as `how` says. */
+function invalidate(client: QueryClient, filters: QueryFilters, how: Invalidation): void {
+  if (how === 'read') {
+    void readAgain(client, filters);
+    return;
+  }
+  if (how === 'close') {
+    // A read under way began before the write. Its last observer leaves with the workbench and
+    // cancels it, and TanStack Query then restores the state from before it, without the mark: so
+    // it is cancelled first and marked after, and cannot answer the state before the write either.
+    void client.cancelQueries(filters);
+  }
+  void client.invalidateQueries({ ...filters, refetchType: 'none' });
+}
+
+/**
  * Marks the reads that the edits can have changed stale, so that what shows them reads them
  * again; a read under way is started again (`readAgain`). Of the views, only those the edits were
  * made in when every edit says so.
  */
-export function invalidateReads(client: QueryClient, modelId: string, stale: Stale): void {
+export function invalidateReads(
+  client: QueryClient,
+  modelId: string,
+  stale: Stale,
+  how: Invalidation = 'read',
+): void {
   if (stale.kinds.has('images')) {
     newImageVersion(modelId);
   }
-  void readAgain(client, {
-    predicate: ({ queryKey }) => {
-      const kind = readKindOf(queryKey);
-      if (kind === undefined || !stale.kinds.has(kind)) {
-        return false;
-      }
-      if (kind === 'models') {
+  invalidate(
+    client,
+    {
+      predicate: ({ queryKey }) => {
+        const kind = readKindOf(queryKey);
+        if (kind === undefined || !stale.kinds.has(kind)) {
+          return false;
+        }
+        if (kind === 'models') {
+          return true;
+        }
+        if (queryKey[1] !== modelId) {
+          return false;
+        }
+        if ((kind === 'view' || kind === 'componentLabelPreview') && !stale.allViews) {
+          const viewId = viewOfKey(queryKey);
+          return viewId !== undefined && stale.views.has(viewId);
+        }
         return true;
-      }
-      if (queryKey[1] !== modelId) {
-        return false;
-      }
-      if ((kind === 'view' || kind === 'componentLabelPreview') && !stale.allViews) {
-        const viewId = viewOfKey(queryKey);
-        return viewId !== undefined && stale.views.has(viewId);
-      }
-      return true;
+      },
     },
-  });
+    how,
+  );
 }
 
 /**
@@ -239,12 +274,20 @@ export function invalidateReads(client: QueryClient, modelId: string, stale: Sta
  * reads them again; a read under way is started again (`readAgain`). The bytes of an image never
  * change, so images stay.
  */
-export function invalidateModel(client: QueryClient, modelId: string): void {
-  void readAgain(client, {
-    predicate: ({ queryKey }) =>
-      queryKey[0] === 'models' &&
-      (queryKey.length === 1 || (queryKey[1] === modelId && queryKey[2] !== 'images')),
-  });
+export function invalidateModel(
+  client: QueryClient,
+  modelId: string,
+  how: Invalidation = 'read',
+): void {
+  invalidate(
+    client,
+    {
+      predicate: ({ queryKey }) =>
+        queryKey[0] === 'models' &&
+        (queryKey.length === 1 || (queryKey[1] === modelId && queryKey[2] !== 'images')),
+    },
+    how,
+  );
 }
 
 /** Whether a refusal says that the model is not as it was read, so that it is read again. */
@@ -323,7 +366,7 @@ export function EditingProvider({
   const dropped = useRef(new Map<string, number>());
   /** When the last edit of each group was answered, in the order of events, before the reads that followed began. */
   const answered = useRef(new Map<string, number>());
-  const [{ stack, hold, tryFlush, remote, reread, takeLastChange }] = useState(() => {
+  const [{ stack, hold, tryFlush, remote, reread, takeLastChange, life }] = useState(() => {
     /** The reads marked stale by the edits since the last flush. */
     let stale: Stale | undefined;
     /** The gestures and preparations of the views that hold the reads. */
@@ -331,6 +374,15 @@ export function EditingProvider({
     /** When the last answer came or the last hold was released. */
     let lastEventAt = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    /**
+     * Whether the provider has ended (#415): what is read again after that, by an edit, undo, or
+     * redo answered late or a hold released as its view goes, is only marked stale, for whoever
+     * shows it next. Nothing waits, no read of what the edits changed starts (only the last
+     * change's, `takeLastChange`), and no state of the provider is set, a notice included. A
+     * refusal or an unknown outcome answered late reads the model again as before the end
+     * (`reread`).
+     */
+    let ended = false;
     const bump = (kinds: Iterable<ReadKind>) => {
       setStaleCounts((current) => {
         const next = { ...current };
@@ -341,20 +393,35 @@ export function EditingProvider({
       });
       setRevision((current) => current + 1);
     };
-    const flush = () => {
+    /**
+     * Reads again what the edits changed; after the end, only marks it stale, and at the end itself
+     * (`close`) cancels a read of it under way first, as that read is the closing workbench's.
+     */
+    const flush = (how: 'mark' | 'close' = 'mark') => {
       const pending = stale;
       if (pending === undefined) {
         return;
       }
       stale = undefined;
+      if (ended) {
+        invalidateReads(client, modelId, pending, how);
+        return;
+      }
       invalidateReads(client, modelId, pending);
       bump(pending.kinds);
     };
-    /** Reads again what the edits changed, once the stack is idle and nothing holds the reads. */
+    /**
+     * Reads again what the edits changed, once the stack is idle and nothing holds the reads; after
+     * the end, marks it stale at once.
+     */
     const tryFlush = () => {
       if (timer !== undefined) {
         clearTimeout(timer);
         timer = undefined;
+      }
+      if (ended) {
+        flush();
+        return;
       }
       if (stale === undefined || holds > 0 || stack.getState().busy) {
         return;
@@ -385,7 +452,9 @@ export function EditingProvider({
      * The model's last change, which every operation rewrites and the validator and the list of
      * models show, comes with the answer: it goes into what is read, without a read, and a read
      * of the model or the list under way is started again, so that it cannot bring the state
-     * before the write over it.
+     * before the write over it. So also after the end (#415): a read under way then is not the
+     * closed workbench's, whose observers cancelled it as they left, but one of what shows the
+     * model or the list now, as the library's list of models.
      */
     const takeLastChange = (lastChange: OperationResult['lastChange']) => {
       if (lastChange === undefined) {
@@ -428,6 +497,9 @@ export function EditingProvider({
       current.confirmsOnly &&= step === 'run' && reads.confirmsGesture;
       stale = current;
       lastEventAt = Date.now();
+      if (ended) {
+        flush();
+      }
     };
     /**
      * Another tab's change (ADR-0019): its reads are marked stale as an edit's, for every view, and
@@ -451,7 +523,15 @@ export function EditingProvider({
       lastEventAt = Date.now();
       tryFlush();
     };
-    /** Everything at once: after a refusal that found the model changed, or an outcome not known. */
+    /**
+     * Everything at once: after a refusal that found the model changed, or an outcome not known.
+     * So also after the end, as before it: what shows the model now (a workbench opened again, the
+     * library's list) reads it at once, and a read of it under way, also one made outside a
+     * component as a folder that the model tree of a workbench opened again reads, is started
+     * again (`readAgain`): the closed workbench's reads were cancelled as it closed, so such a
+     * read is of what shows the model now. What nobody shows is only marked, and the stale counts
+     * of the provider that ended are not raised.
+     */
     const reread = () => {
       stale = undefined;
       if (timer !== undefined) {
@@ -459,8 +539,30 @@ export function EditingProvider({
         timer = undefined;
       }
       invalidateModel(client, modelId);
-      bump(EVERYTHING_READ.kinds);
+      if (!ended) {
+        bump(EVERYTHING_READ.kinds);
+      }
     };
+    /**
+     * The end of the provider, as its model's editing closes: no timer is left behind, and what
+     * waits to be read again is marked stale at once, so that the model's reads, which stay in the
+     * cache, are read when the model opens again; nothing is read now, and a read of it under way
+     * is cancelled, so that the mark stays. A provider that begins again, as Strict Mode remounts
+     * it, takes up what waits.
+     */
+    const end = () => {
+      ended = true;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      flush('close');
+    };
+    const begin = () => {
+      ended = false;
+      tryFlush();
+    };
+    const life = { begin, end, ended: () => ended };
     const hold = () => {
       holds += 1;
       let released = false;
@@ -518,7 +620,7 @@ export function EditingProvider({
         throw error;
       }
     });
-    return { stack, hold, tryFlush, remote, reread, takeLastChange };
+    return { stack, hold, tryFlush, remote, reread, takeLastChange, life };
   });
   const state = useSyncExternalStore(stack.subscribe, stack.getState);
   // The reads after the edits start once the stack has nothing under way.
@@ -531,6 +633,11 @@ export function EditingProvider({
       }),
     [stack, tryFlush],
   );
+  // The provider leaves no timer and no read behind when it unmounts (#415).
+  useEffect(() => {
+    life.begin();
+    return life.end;
+  }, [life]);
 
   // The changes that other tabs make (ADR-0019), while the model is open.
   useEffect(
@@ -577,11 +684,18 @@ export function EditingProvider({
     [modelId, client, remote, reread, takeLastChange],
   );
 
-  const notify = useCallback((text: string) => {
-    serial.current += 1;
-    const id = serial.current;
-    setNotices((current) => [...current, { id, text }].slice(-MAX_NOTICES));
-  }, []);
+  // After the end (#415), as an edit refused late, nobody sees a notice and none is set.
+  const notify = useCallback(
+    (text: string) => {
+      if (life.ended()) {
+        return;
+      }
+      serial.current += 1;
+      const id = serial.current;
+      setNotices((current) => [...current, { id, text }].slice(-MAX_NOTICES));
+    },
+    [life],
+  );
   const dismiss = useCallback((id: number) => {
     setNotices((current) => current.filter((notice) => notice.id !== id));
   }, []);
