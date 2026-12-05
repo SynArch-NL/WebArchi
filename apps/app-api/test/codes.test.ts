@@ -171,7 +171,7 @@ describe('the limits on code requests', () => {
     // A stranger's code requests fill the requests' count of the address, not the mail's.
     for (let request = 0; request < CODE_REQUESTS_PER_ADDRESS; request++) {
       expect(
-        takeCodeRequest(requests, 'pending@example.org', `10.0.0.${String(request)}`, NOW),
+        takeCodeRequest(requests, 'pending@example.org', `192.0.2.${String(request)}`, NOW),
       ).toBe(0);
     }
     expect(takeCodeRequest(requests, 'pending@example.org', '192.0.2.9', NOW)).toBeGreaterThan(0);
@@ -199,7 +199,7 @@ describe('the limits on code requests', () => {
     let granted = 0;
     // Three per window, a window after another, from changing clients.
     while (at < NOW + 24 * 60 * 60) {
-      if (takeCodeRequest(limits, 'kim@example.org', `10.0.${String(at % 250)}.1`, at) === 0) {
+      if (takeCodeRequest(limits, 'kim@example.org', `203.0.113.${String(at % 250)}`, at) === 0) {
         granted += 1;
       }
       at += CODE_REQUEST_WINDOW_SECONDS / CODE_REQUESTS_PER_ADDRESS;

@@ -106,6 +106,7 @@ describe('the addresses of a private network', () => {
 
   it("fails just past each end of the allow-list's ranges, which hold no example ranges", () => {
     for (const address of [
+      dotted('10', '230', '255', '255'),
       dotted('10', '231', '2', '0'),
       dotted('10', '231', '19', '255'),
       dotted('10', '231', '30', '0'),
@@ -182,6 +183,13 @@ describe('the host paths', () => {
     const home = `/${slash('home', 'someone')}`;
     expect(found(`file://${home}/x`)).toEqual([`1:8 ${KINDS.path}`]);
     expect(found(`file:///C:/${slash('Users', 'someone')}`)).toEqual([`1:9 ${KINDS.path}`]);
+    // A file URL with a host, and its scheme in another case.
+    expect(found(`file://localhost${home}/x`)).toEqual([`1:17 ${KINDS.path}`]);
+    expect(found(`file://localhost/C:/${slash('Users', 'someone')}`)).toEqual([
+      `1:18 ${KINDS.path}`,
+    ]);
+    expect(found(`FILE://${home}/x`)).toEqual([`1:8 ${KINDS.path}`]);
+    expect(found(`File:///D:/${slash('Users', 'someone')}`)).toEqual([`1:9 ${KINDS.path}`]);
     expect(found(`docker run -v${home}:/x`)).toEqual([`1:14 ${KINDS.path}`]);
     expect(found(`-I${home}/include`)).toEqual([`1:3 ${KINDS.path}`]);
   });

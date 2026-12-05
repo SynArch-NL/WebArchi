@@ -113,9 +113,11 @@ const IPV4 = /(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?:\/(\d{1,3}))?(?!\.?\d)/g;
 // A home folder on Linux or macOS, or a user's folder on Windows in any case (also with the
 // backslashes of a string literal, with forward slashes, or under WSL's /mnt), with a name after it:
 // the folder alone (`/home/`) or a placeholder (`/home/<user>`) names nobody. Not inside a web URL or
-// a longer path, but after a file URL's `file://` and right after an option's letter (`-v/home/…`).
+// a longer path, but after a file URL's `file://` (in any case, with or without a host) and right
+// after an option's letter (`-v/home/…`). A URL of another scheme is not searched: a web URL's
+// `/home/` is a route.
 const HOME_PATH =
-  /(?:(?<![\w.~/\\-])|(?<=file:\/\/\/?)|(?<=(?:^|[^\w-])-[A-Za-z]))(?:\/home\/|\/Users\/|\/mnt\/[a-z]\/[Uu][Ss][Ee][Rr][Ss]\/|[A-Za-z]:(?:\\{1,2}|\/)[Uu][Ss][Ee][Rr][Ss](?:\\{1,2}|\/))(?=[\w.-])/g;
+  /(?:(?<![\w.~/\\-])|(?<=[Ff][Ii][Ll][Ee]:\/\/[\w.-]*\/?)|(?<=(?:^|[^\w-])-[A-Za-z]))(?:\/home\/|\/Users\/|\/mnt\/[a-z]\/[Uu][Ss][Ee][Rr][Ss]\/|[A-Za-z]:(?:\\{1,2}|\/)[Uu][Ss][Ee][Rr][Ss](?:\\{1,2}|\/))(?=[\w.-])/g;
 
 /**
  * The number of an IPv4 address, or undefined for one with an octet above 255.
