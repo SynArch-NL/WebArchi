@@ -483,8 +483,15 @@ describe('the user routes', () => {
     for (const [method, url, payload] of [
       ['PATCH', `/api/users/${mila.id}`, { displayName: 'x' }],
       ['POST', `/api/users/${mila.id}/password`, {}],
+      // A tombstone's sessions ended with the deletion; nothing is written to it (#385).
+      ['POST', `/api/users/${mila.id}/sessions/end`, undefined],
     ] as const) {
-      const response = await app.inject({ method, url, headers: auth(admin), payload });
+      const response = await app.inject({
+        method,
+        url,
+        headers: auth(admin),
+        ...(payload === undefined ? {} : { payload }),
+      });
       expect(response.statusCode, `${method} ${url}`).toBe(404);
       expect(response.json()).toMatchObject({ code: 'UserNotFound' });
     }
@@ -582,6 +589,22 @@ describe('the user routes of an installation without mail (ADR-0017)', () => {
       expect(fromAttempt.json()).toMatchObject({
         user: { email: 'attempt@example.org', emailVerified: true },
       });
+      // A deleted user's address is refused as for no user, not for the mail (#385).
+      const attemptId = fromAttempt.json<{ user: { id: string } }>().user.id;
+      const deleted = await quiet.app.inject({
+        method: 'DELETE',
+        url: `/api/users/${attemptId}`,
+        headers,
+      });
+      expect(deleted.statusCode).toBe(204);
+      const tombstone = await quiet.app.inject({
+        method: 'PATCH',
+        url: `/api/users/${attemptId}`,
+        headers,
+        payload: { email: 'back@example.org' },
+      });
+      expect(tombstone.statusCode).toBe(404);
+      expect(tombstone.json()).toMatchObject({ code: 'UserNotFound' });
       const me = await adminIdOf(quiet, headers);
       const moved = await quiet.app.inject({
         method: 'PATCH',

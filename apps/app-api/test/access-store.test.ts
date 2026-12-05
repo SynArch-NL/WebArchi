@@ -542,3 +542,134 @@ describe('setEnabled and the last enabled admin (#327)', () => {
     expect(await store.setEnabled(plain.id, false, SYSTEM)).toMatchObject({ enabled: false });
   });
 });
+
+describe('no write but the deletion reaches a deleted user (#385)', () => {
+  const ISSUER = 'https://login.example/tenant/v2.0';
+
+  /** A store with an admin and a deleted user, Kim, whose tombstone the admin left. */
+  async function withTombstone(memoryOptions: MemoryHealthyDataOptions = {}) {
+    const { store, healthyData } = storeOver(memoryOptions);
+    await store.ensureRegistry(SYSTEM);
+    const admin = await store.createUser(
+      { ...NEW_USER, email: 'admin@example.org', displayName: 'Admin', level: 'admin' },
+      SYSTEM,
+    );
+    const kim = await store.createUser(NEW_USER, SYSTEM);
+    await store.linkIdentity(kim.id, { issuer: ISSUER, subject: 'sub-kim' }, SYSTEM);
+    const tombstone = await store.deleteUser(kim.id, admin.iri);
+    return { store, healthyData, admin, tombstone };
+  }
+
+  /** The stored triples and the transactions so far, to show that a refusal wrote nothing. */
+  function written(healthyData: MemoryHealthyData) {
+    return {
+      stored: healthyData.stored().map((item) => item.id),
+      transactions: healthyData.audit().filter((line) => line.route === 'POST /triples/transaction')
+        .length,
+    };
+  }
+
+  it('refuses to enable or to disable a tombstone, and writes nothing', async () => {
+    const { store, healthyData, admin, tombstone } = await withTombstone();
+    expect(tombstone).toMatchObject({ enabled: false, deletedAt: NOW.toISOString() });
+    const before = written(healthyData);
+    for (const enabled of [true, false]) {
+      await expect(
+        store.setEnabled(tombstone.id, enabled, admin.iri),
+        String(enabled),
+      ).rejects.toMatchObject({ code: 'UserNotFound' });
+    }
+    expect(written(healthyData)).toEqual(before);
+    expect(await store.userById(tombstone.id)).toEqual(tombstone);
+    // Not counted as an enabled admin either: the admin stays the last one.
+    await expect(store.setEnabled(admin.id, false, SYSTEM)).rejects.toMatchObject({
+      code: 'LastAdmin',
+    });
+  });
+
+  it('refuses every other write of the user to a tombstone, and writes nothing', async () => {
+    const { store, healthyData, admin, tombstone } = await withTombstone();
+    // A tombstone of before iteration 20c may still hold its address, unverified.
+    healthyData.insert([
+      {
+        subject: tombstone.iri,
+        predicate: ACC_TERMS.email,
+        object: {
+          termType: 'literal',
+          value: 'kim@example.org',
+          datatype: 'http://www.w3.org/2001/XMLSchema#string',
+        },
+      },
+    ]);
+    const stored = await store.userById(tombstone.id);
+    expect(stored).toMatchObject({ email: 'kim@example.org', deletedAt: NOW.toISOString() });
+    const before = written(healthyData);
+    const writes: Record<string, () => Promise<unknown>> = {
+      setPassword: () =>
+        store.setPassword(tombstone.id, 'scrypt$1$1$1$c2FsdA$aGFzaA', false, SYSTEM),
+      endSessions: () => store.endSessions(tombstone.id, admin.iri),
+      markEmailVerified: () => store.markEmailVerified(tombstone.id, SYSTEM),
+      setVerifiedEmail: () => store.setVerifiedEmail(tombstone.id, 'back@example.org', SYSTEM),
+      // Refused for the tombstone before the address is weighed, which the admin holds.
+      updateUser: () => store.updateUser(tombstone.id, { email: 'admin@example.org' }, admin.iri),
+    };
+    for (const [name, write] of Object.entries(writes)) {
+      await expect(write(), name).rejects.toMatchObject({ code: 'UserNotFound' });
+    }
+    expect(written(healthyData)).toEqual(before);
+    expect(await store.userById(tombstone.id)).toEqual(stored);
+    expect(await store.credentialOf(tombstone)).toBeUndefined();
+    // Its identities went with the deletion, so an unlinking finds none and writes nothing.
+    await expect(store.unlinkIdentity(tombstone.id, 0, admin.iri)).rejects.toMatchObject({
+      code: 'IdentityNotFound',
+    });
+    // The deletion itself answers the tombstone unchanged.
+    expect(await store.deleteUser(tombstone.id, admin.iri)).toEqual(stored);
+    expect(written(healthyData)).toEqual(before);
+  });
+
+  it('refuses to enable a user whose deletion commits between the read and the dry run', async () => {
+    // The break-glass enables the admin it reset while another admin deletes that user: the
+    // deletion replaces the registry, the dry run meets a 409, and the read again finds the tombstone.
+    const race: { deletion: (() => Promise<unknown>) | undefined } = { deletion: undefined };
+    const { store, healthyData } = storeOver({
+      beforeDryRun: async () => {
+        const deletion = race.deletion;
+        race.deletion = undefined;
+        await deletion?.();
+      },
+    });
+    await store.ensureRegistry(SYSTEM);
+    const admin = await store.createUser(
+      { ...NEW_USER, email: 'admin@example.org', displayName: 'Admin', level: 'admin' },
+      SYSTEM,
+    );
+    const kim = await store.createUser({ ...NEW_USER, enabled: false }, SYSTEM);
+    const client = createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test'),
+      timeoutMs: 1000,
+      fetch: healthyData.fetch,
+      clientCertificate: memoryCertificate(APP_API_CLIENT.id),
+      onBehalfOf: SYSTEM,
+    });
+    const competitor = createAccessStore({
+      client,
+      store: createModelStore(client, {
+        writeTimeoutMs: 1000,
+        maxBodyBytes: 64 * 1024 * 1024,
+        tripleBudget: 200_000,
+      }),
+      baseIri: BASE_IRI,
+      now: () => NOW,
+    });
+    race.deletion = () => competitor.deleteUser(kim.id, admin.iri);
+    await expect(store.setEnabled(kim.id, true, SYSTEM)).rejects.toMatchObject({
+      code: 'UserNotFound',
+    });
+    expect(race.deletion).toBeUndefined();
+    expect(await store.userById(kim.id)).toMatchObject({
+      enabled: false,
+      deletedAt: NOW.toISOString(),
+    });
+  });
+});
