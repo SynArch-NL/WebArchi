@@ -14,11 +14,11 @@ Refs #415. The own review of pull request #419 in its full form (reviewers per a
 
 ### How the tests see a state update
 
-React DOM asks `window.event` for the priority of every state update (`requestUpdateLane`), also of a component that is gone; that read is where a late update fails once the test environment is torn down. The tests replace `window.event` with a getter that counts the reads that come from `requestUpdateLane`, until the test ends. React's other reads of it, as the passive effects of a commit scheduled before, are not counted: under load one of those once fell inside the window of the #415 test.
+React DOM asks `window.event` for the priority of a state update made outside a transition and outside a priority that React set itself (`requestUpdateLane`), as the provider's late updates from the answers of its requests are, also of a component that is gone; that read is where a late update fails once the test environment is torn down (corrected by the second review fixes, `commit-summary-415-review-fixes-2.md`; this first said every state update). The tests replace `window.event` with a getter that counts the reads that come from `requestUpdateLane`, until the test ends. React's other reads of it, as the passive effects of a commit scheduled before, are not counted: under load one of those once fell inside the window of the #415 test.
 
 ## Not fixed
 
-- **A late answer's mark on a workbench opened again** (P3): an answer that arrives after the user closed the model and opened it again only marks the reads that the new workbench shows, and its provider does not hear of the change. No regression (on `main` such an answer was never flushed), and outside #415's timers: #423.
+- **A late answer's mark on a workbench opened again** (P3): an answer that arrives after the user closed the model and opened it again only marks the reads that the new workbench shows, and its provider does not hear of the change. For an edit answered late, no regression (on `main` such an answer was never flushed), and outside #415's timers: #423. A refusal or an unknown outcome answered late was a regression of this pull request, as `main` read what showed the model then; the second review fixes restore that (`commit-summary-415-review-fixes-2.md`; this item first called the whole path no regression).
 - **The two zero-delay timers of `ViewEditor.tsx`** (P3): outside the editing provider; the first summary now names their issue instead of "reported as a finding": #424.
 
 ## Refuted

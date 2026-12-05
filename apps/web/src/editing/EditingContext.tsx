@@ -206,16 +206,23 @@ const viewOfGroup = (group: string | undefined): string | undefined =>
 
 /**
  * How reads marked stale are read again: `read`, at once by what shows them, a read under way
- * started again (`readAgain`); `mark`, only marked, so that whoever shows them next reads them
- * (#415: what a provider that ended leaves behind, read by nobody now); or `close`, as `mark`
- * after a read under way is cancelled, as the reads of the workbench that closes are.
+ * started again (`readAgain`); `shown`, at once by what shows them now, and only that, a read of
+ * it under way started again (#415: after the provider ended, everything that a refusal or an
+ * unknown outcome asks to be read again, as a workbench opened again shows it); `mark`, only
+ * marked, so that whoever shows them next reads them (#415: what else a provider that ended leaves
+ * behind); or `close`, as `mark` after a read under way is cancelled, as the reads of the workbench
+ * that closes are.
  */
-type Invalidation = 'read' | 'mark' | 'close';
+type Invalidation = 'read' | 'shown' | 'mark' | 'close';
 
 /** Marks the reads that the filters name stale, as `how` says. */
 function invalidate(client: QueryClient, filters: QueryFilters, how: Invalidation): void {
   if (how === 'read') {
     void readAgain(client, filters);
+    return;
+  }
+  if (how === 'shown') {
+    void client.invalidateQueries({ ...filters, refetchType: 'active' });
     return;
   }
   if (how === 'close') {
@@ -373,10 +380,11 @@ export function EditingProvider({
     let timer: ReturnType<typeof setTimeout> | undefined;
     /**
      * Whether the provider has ended (#415): what is read again after that, by an edit, undo, or
-     * redo answered late (a refusal or an unknown outcome included) or a hold released as its view
-     * goes, is only marked stale, for whoever shows it next. Nothing waits, no read of what the
-     * edits changed starts (only the last change's, `takeLastChange`), and no state of the
-     * provider is set, a notice included.
+     * redo answered late or a hold released as its view goes, is only marked stale, for whoever
+     * shows it next. Nothing waits, no read of what the edits changed starts (only the last
+     * change's, `takeLastChange`), and no state of the provider is set, a notice included. A
+     * refusal or an unknown outcome answered late reads the model again as before the end, but
+     * only what shows it now (`reread`).
      */
     let ended = false;
     const bump = (kinds: Iterable<ReadKind>) => {
@@ -519,7 +527,11 @@ export function EditingProvider({
       lastEventAt = Date.now();
       tryFlush();
     };
-    /** Everything at once: after a refusal that found the model changed, or an outcome not known. */
+    /**
+     * Everything at once: after a refusal that found the model changed, or an outcome not known.
+     * After the end, what shows the model now (a workbench opened again, the library's list) reads
+     * it at once, as before the end; what nobody shows is only marked.
+     */
     const reread = () => {
       stale = undefined;
       if (timer !== undefined) {
@@ -527,7 +539,7 @@ export function EditingProvider({
         timer = undefined;
       }
       if (ended) {
-        invalidateModel(client, modelId, 'mark');
+        invalidateModel(client, modelId, 'shown');
         return;
       }
       invalidateModel(client, modelId);

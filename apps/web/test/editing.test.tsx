@@ -10,10 +10,10 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { Activity, useRef, useState } from 'react';
+import { Activity, useEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
-import { useModel, viewQuery } from '../src/api/queries.ts';
+import { FRESH_FOR_MS, useModel, viewQuery } from '../src/api/queries.ts';
 import {
   CONFIRMING_READ_QUIET_MS,
   EditingProvider,
@@ -418,11 +418,14 @@ describe('reading again what an edit changed, once the hand is still', { timeout
   }
 
   /**
-   * Counts, from now on until the test ends, the state updates that React is asked for: each asks
-   * `window.event` for its priority (`requestUpdateLane` of React DOM's development build), also
-   * one of a component that is gone (#415: after the test environment is torn down, that is where
-   * a late update fails). React's other uses of `window.event`, as a commit's passive effects, do
-   * not count.
+   * Counts, from now on until the test ends, the state updates that React is asked for outside a
+   * transition and outside a priority that React has set itself (an event it dispatches, a
+   * `flushSync`, a commit): React DOM's development build then asks `window.event` for the update's
+   * priority (`requestUpdateLane`), also for a component that is gone (#415: after the test
+   * environment is torn down, that is where a late update fails). The provider's late updates come
+   * from the answers of its requests, so they are counted; an update in a transition would not be.
+   * React's other uses of `window.event`, as a commit's passive effects, do not count. The control
+   * test below shows that the count sees a state update at all.
    */
   function countStateUpdates() {
     const count = { updates: 0 };
@@ -665,6 +668,78 @@ describe('reading again what an edit changed, once the hand is still', { timeout
     expect(cache.fetched).toBe(0);
     expect(reads).toEqual(before);
     expect(updates.updates).toBe(0);
+  });
+
+  it('counts a state update asked of a component that is gone, the control of the count of state updates', async () => {
+    const setter: { set?: (value: number) => void } = {};
+    function Gone() {
+      const [value, setValue] = useState(0);
+      useEffect(() => {
+        setter.set = setValue;
+      }, []);
+      return <output aria-label="gone">{value}</output>;
+    }
+    const { unmount } = renderWithProviders(<Gone />);
+    await screen.findByRole('status', { name: 'gone' });
+    unmount();
+    const updates = countStateUpdates();
+    // As the provider's late updates do: from the answer of a request, after the unmount.
+    await Promise.resolve().then(() => {
+      setter.set?.(1);
+    });
+    expect(setter.set).toBeDefined();
+    expect(updates.updates).toBe(1);
+  });
+
+  it('reads at once what a workbench opened again shows, after a refusal answered after the end, as before it (#415)', async () => {
+    const held = heldOperations();
+    const reads = countReads();
+    /** Closes the model's workbench and opens it again in one go, as the user does. */
+    function Reopen() {
+      const [opened, setOpened] = useState(0);
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              setOpened((current) => current + 1);
+            }}
+          >
+            Reopen
+          </button>
+          <WorkbenchProvider key={opened} access={OWNER} modelId={fixtures.MODEL_ID}>
+            <MoveHarness />
+          </WorkbenchProvider>
+        </>
+      );
+    }
+    const { client } = renderWithProviders(<Reopen />);
+    await screen.findByText('Layered View');
+    await waitFor(() => {
+      expect(reads.model).toBeGreaterThan(0);
+    });
+    fireEvent.click(button('Move'));
+    await waitFor(() => {
+      expect(held.requests).toBe(1);
+    });
+    // The reads are still fresh as the model opens again, as in the product: it reads nothing.
+    client.setDefaultOptions({ queries: { retry: false, staleTime: FRESH_FOR_MS } });
+    fireEvent.click(button('Reopen'));
+    await screen.findByText('Layered View');
+    await pause(100);
+    const before = { ...reads };
+    // The first workbench's move is refused: the model is not as it was read.
+    held.answer(HttpResponse.json(recorded.conflictError, { status: 409 }));
+    await waitFor(() => {
+      expect(reads).toEqual({ model: before.model + 1, view: before.view + 1 });
+    });
+    const modelKey = ['models', fixtures.MODEL_ID];
+    await waitFor(() => {
+      expect(client.getQueryState(modelKey)).toMatchObject({
+        isInvalidated: false,
+        fetchStatus: 'idle',
+      });
+    });
   });
 
   it('still reads after an edit when the provider ends and begins again with its state, as Strict Mode and a hidden Activity make it', async () => {
