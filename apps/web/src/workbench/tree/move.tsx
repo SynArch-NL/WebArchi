@@ -56,10 +56,12 @@ export function draggedData(modelId: string, items: readonly TreeItem[]): Dragge
  * Archi's drag in the tree (TreeModelViewerDragDropHandler), for headless-tree's drag and drop:
  * no reordering, a drop on a folder only, and the move of the dragged objects, after which the
  * folder is open so that they stay in sight and selected. The drag also carries the objects to a
- * view, as a move or, with Ctrl, a copy (which adds no connections there).
+ * view, as a move or, with Ctrl, a copy (which adds no connections there). A user who may not
+ * edit the model, by the app-api's `access` answer, starts no drag and drops nothing (#357): a
+ * drag can only move in the tree or add to a view of the same model, and both are edits.
  */
 export function useTreeDrag(move: ReturnType<typeof useMove>) {
-  const { modelId } = useWorkbench();
+  const { modelId, canEdit } = useWorkbench();
   return useMemo(
     () => ({
       canReorder: false,
@@ -73,15 +75,15 @@ export function useTreeDrag(move: ReturnType<typeof useMove>) {
         ),
         effectAllowed: 'copyMove' as const,
       }),
-      canDrag: (items: ItemInstance<TreeItem>[]) => canDrag(items.map(placedOf)),
+      canDrag: (items: ItemInstance<TreeItem>[]) => canEdit && canDrag(items.map(placedOf)),
       canDrop: (items: ItemInstance<TreeItem>[], target: DragTarget<TreeItem>) =>
-        canDropOn(items.map(placedOf), placedOf(target.item)),
+        canEdit && canDropOn(items.map(placedOf), placedOf(target.item)),
       onDrop: (items: ItemInstance<TreeItem>[], target: DragTarget<TreeItem>) => {
         target.item.expand();
         move(items.map(placedOf), placedOf(target.item));
       },
     }),
-    [move, modelId],
+    [move, modelId, canEdit],
   );
 }
 

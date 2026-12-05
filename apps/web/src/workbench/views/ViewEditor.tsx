@@ -786,8 +786,16 @@ function ViewEditor({
   const openTarget = useRef(open);
   openTarget.current = open;
 
-  /** Whether a drag over the canvas is the tree's, of this model (checked again at the drop). */
-  const acceptsDrag = (event: DragEvent) => event.dataTransfer.types.includes(TREE_DRAG_FORMAT);
+  /**
+   * Whether a drag over the canvas is the tree's, by its format only: which model it comes from is
+   * known only at the drop, where `dropAt` ignores another model's objects (#414).
+   */
+  const isTreeDrag = (event: DragEvent) => event.dataTransfer.types.includes(TREE_DRAG_FORMAT);
+  /**
+   * Whether the view takes a drag of the tree: only from a user who may edit the model, by the
+   * app-api's `access` answer. A reader's view takes none and reads nothing for one (#357).
+   */
+  const acceptsDrag = (event: DragEvent) => workbench.canEdit && isTreeDrag(event);
 
   /**
    * A drop of objects of the model tree (Archi: ArchimateDNDEditPolicy, "Add Elements"), in the
@@ -1454,6 +1462,10 @@ function ViewEditor({
             if (acceptsDrag(event)) {
               event.preventDefault();
               event.dataTransfer.dropEffect = event.ctrlKey ? 'copy' : 'move';
+            } else if (isTreeDrag(event)) {
+              // The dock around the view takes every drag over its panels; `none` refuses this one,
+              // so the browser shows that it does not drop here and sends no drop.
+              event.dataTransfer.dropEffect = 'none';
             }
           }}
           onDrop={(event) => {
