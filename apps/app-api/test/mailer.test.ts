@@ -9,8 +9,7 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { fastify } from 'fastify';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AccessError } from '../src/access/access-error.ts';
 import {
@@ -20,6 +19,7 @@ import {
   recordingMailer,
   reducedMailError,
 } from '../src/mail/mailer.ts';
+import { loggedError as logged } from './logged-error.ts';
 
 interface Received {
   readonly from: string;
@@ -229,16 +229,6 @@ describe("the app-api's mail", () => {
       return { port: (server.address() as { port: number }).port, said };
     }
 
-    /** What the real logger writes of an error, as the routes log it. */
-    function logged(error: unknown): string {
-      const lines: string[] = [];
-      const app = fastify({
-        logger: { level: 'info', stream: { write: (raw: string) => lines.push(raw) } },
-      });
-      app.log.error({ err: error }, 'the code could not be mailed');
-      return lines.join('');
-    }
-
     const mailerOf = (port: number) =>
       createSmtpMailer({
         transport: 'smtp',
@@ -338,7 +328,11 @@ describe("the app-api's mail", () => {
         message: 'The mail could not be sent (no error was given)',
       });
       expect(Object.keys(reduced)).toEqual(['name']);
+      // Logged at a time whose digits hold the code and the status code that the line must not.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Math.floor(Date.now() / 1e9) * 1e9 + 123_456_550);
       const line = logged(reduced).toLowerCase();
+      vi.useRealTimers();
       for (const part of ['kim@', '123456', 'eyj0', '550', 'failed for']) {
         expect(line).not.toContain(part);
       }
