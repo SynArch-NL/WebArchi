@@ -278,8 +278,11 @@ export function registerModelEventRoutes(
       /** A check asked for while one ran, and whether it announces; it runs after that one. */
       let queued: boolean | undefined;
       /**
-       * The changes heard while a check runs: told once it finds the caller may still read the
-       * model, dropped when it does not, so that a revoked caller hears nothing after (fail closed).
+       * The changes and the deletion heard while a check runs or another is queued after it: told
+       * once the last of those checks finds that the caller may still read the model, dropped when
+       * one does not, so that a revoked caller hears nothing after (fail closed; issue #383). A
+       * check that passes says nothing of what came after a later change of the grant, which its
+       * read may not have seen.
        */
       let held: ModelChange[] | undefined;
       // The heartbeat and the recheck below are set before anything calls end().
@@ -312,7 +315,17 @@ export function registerModelEventRoutes(
           return false;
         }
       }
-      /** Checks the stream again; `announce` tells the client to read its `access` again. */
+      /** The check queued behind the one that ran, taken up by the same run; none once ended. */
+      function takeQueued(): boolean | undefined {
+        const next = ended ? undefined : queued;
+        queued = undefined;
+        return next;
+      }
+      /**
+       * Checks the stream again; `announce` tells the client to read its `access` again. Checks
+       * asked for while one runs follow it in the same run, one at a time, and nothing is told
+       * until the last has passed.
+       */
       async function checkAgain(announce: boolean): Promise<void> {
         if (ended) {
           return;
@@ -323,38 +336,49 @@ export function registerModelEventRoutes(
         }
         checking = true;
         held = [];
-        let still = false;
+        let announcing = announce;
+        let still: boolean;
         try {
-          still = await allowed();
-          if (announce || !still) {
-            send({ event: 'access', data: {} });
-          }
-          if (!still) {
-            end();
+          for (;;) {
+            still = await allowed();
+            const next = still ? takeQueued() : undefined;
+            if (next === undefined) {
+              break;
+            }
+            // The grant changed again, or the periodic check came, while this check ran: its read
+            // may predate that change, so what is held waits for the next check, which announces
+            // in this one's place when either asked for it.
+            announcing ||= next;
           }
         } finally {
           checking = false;
-          const kept = held;
-          held = undefined;
-          if (still) {
-            for (const change of kept) {
-              heard(change);
-            }
-          }
         }
-        if (queued !== undefined) {
-          const next = queued;
+        if (!still) {
+          // What came during this check, or during an earlier one of the same run, is never told.
+          held = undefined;
           queued = undefined;
-          await checkAgain(next);
+          send({ event: 'access', data: {} });
+          end();
+          return;
+        }
+        if (announcing) {
+          send({ event: 'access', data: {} });
+        }
+        const kept = held;
+        held = undefined;
+        for (const change of kept) {
+          heard(change);
         }
       }
 
       function heard(change: ModelChange): void {
+        if (change.kind !== 'access' && held !== undefined) {
+          held.push(change);
+          return;
+        }
         switch (change.kind) {
           case 'change':
-            if (held !== undefined) {
-              held.push(change);
-            } else if (change.origin !== stream) {
+            if (change.origin !== stream) {
               send({
                 event: 'change',
                 data: { lastChange: change.lastChange, operations: [...change.operations] },

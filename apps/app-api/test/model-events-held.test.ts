@@ -1,13 +1,14 @@
 // What an event stream tells while it checks the caller's access again (ADR-0019; issue #323):
 // the changes that come during a check are held, told in their order once the check finds that
 // the caller may still read the model, and never told when it does not, whether the check answers
-// no, fails, was asked for by a change of the grant, or is the periodic one. The route alone, with
+// no, fails, was asked for by a change of the grant, or is the periodic one. A check asked for while
+// one runs holds them too, and a deletion is held the same way (issue #383). The route alone, with
 // a check that the test releases, so that the changes come while it is under way.
 
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import Fastify from 'fastify';
 import { modelIri } from '@webarchi/model-rdf';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createModelChanges, type ModelChanges } from '../src/models/changes.ts';
 import { registerModelEventRoutes } from '../src/routes/model-events.ts';
@@ -25,6 +26,27 @@ interface Message {
 type Release = (answer: boolean | Error) => void;
 
 /**
+ * The period of the periodic check in the tests that cause it. Those tests fake the interval
+ * timers alone (HTTP and `setTimeout` stay real), so that the periodic check comes exactly when the
+ * test advances them by this period, and never by itself while the test waits.
+ */
+const PERIOD_MS = 60_000;
+
+/** Fakes the interval timers alone, before the stream sets its own; undone after every test. */
+function fakeIntervals(): void {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+}
+
+/** The periodic check of a stream opened after {@link fakeIntervals}, now. */
+function periodicCheck(): void {
+  vi.advanceTimersByTime(PERIOD_MS);
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/**
  * A stream of `m1` whose first check, at the opening, passes, and whose later checks wait for the
  * test; with the messages after `hello` as they come.
  */
@@ -32,9 +54,19 @@ async function openStream(options: { readonly recheckMs?: number } = {}) {
   const changes: ModelChanges = createModelChanges();
   const waiting: Release[] = [];
   let checks = 0;
+  let listening = false;
   const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
   registerModelEventRoutes(app, {
-    changes,
+    changes: {
+      subscribe: (model, listener) => {
+        const unsubscribe = changes.subscribe(model, listener);
+        listening = true;
+        return () => {
+          listening = false;
+          unsubscribe();
+        };
+      },
+    },
     reader: { lastChange: () => Promise.resolve(undefined) },
     baseIri: BASE_IRI,
     newStreamId: () => 'own-stream',
@@ -111,11 +143,17 @@ async function openStream(options: { readonly recheckMs?: number } = {}) {
         ),
     ended: () => ended,
     checks: () => checks,
+    /** Whether the stream still listens to the changes: it stops when it ends, on either side. */
+    listening: () => listening,
     until,
     /** Waits for the check that is under way and answers it. */
     async release(answer: boolean | Error): Promise<void> {
       await until('a check', () => waiting.length > 0);
       waiting.shift()?.(answer);
+    },
+    /** The client leaves: it closes its connection, and the app-api goes on. */
+    leave(): void {
+      controller.abort();
     },
     async close(): Promise<void> {
       controller.abort();
@@ -194,10 +232,12 @@ describe('the changes that come while a stream checks access again (issue #323)'
   });
 
   it('are never told when the periodic check finds the grant gone, which no change announced', async () => {
-    const stream = await openStream({ recheckMs: 30 });
+    fakeIntervals();
+    const stream = await openStream({ recheckMs: PERIOD_MS });
     try {
       // No change of the grant is heard: the check of every interval starts by itself.
-      await stream.until('the periodic check', () => stream.checks() === 2);
+      periodicCheck();
+      expect(stream.checks()).toBe(2);
       stream.changes.publish(change('first'));
       await settle();
       expect(stream.told()).toEqual([]);
@@ -210,9 +250,11 @@ describe('the changes that come while a stream checks access again (issue #323)'
   });
 
   it('are told without `access` once the periodic check passes', async () => {
-    const stream = await openStream({ recheckMs: 30 });
+    fakeIntervals();
+    const stream = await openStream({ recheckMs: PERIOD_MS });
     try {
-      await stream.until('the periodic check', () => stream.checks() === 2);
+      periodicCheck();
+      expect(stream.checks()).toBe(2);
       stream.changes.publish(change('first'));
       await stream.release(true);
       await stream.until('the change', () => stream.told().length === 1);
@@ -247,16 +289,214 @@ describe('the changes that come while a stream checks access again (issue #323)'
       stream.changes.publish(grantChanged);
       await stream.release(true);
       await stream.until('the second check', () => stream.checks() === 3);
+      // The first check passed, but the grant changed after its read began: nothing is told yet,
+      // not even `access`, which the second check tells in its place (issue #383).
+      await settle();
+      expect(stream.told()).toEqual([]);
       stream.changes.publish(change('during the second'));
       await stream.release(false);
       await stream.until('the end', () => stream.ended());
-      // What came during the check that answered no is never told, and the stream ends with
-      // `access`. Whether and when the change of the first check is told is left open here: the
-      // order of a replay and a queued check is issue #383.
-      expect(stream.told()).not.toContain('change during the second');
-      expect(stream.told().at(-1)).toBe('access');
+      // Neither change is told, and the stream ends with `access` alone.
+      expect(stream.told()).toEqual(['access']);
       await settle();
-      expect(stream.told()).not.toContain('change during the second');
+      expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('are held through a second check that a change of the grant asked for, and told once it passes (issue #383)', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('during the first'));
+      stream.changes.publish(grantChanged);
+      await stream.release(true);
+      await stream.until('the second check', () => stream.checks() === 3);
+      stream.changes.publish(change('during the second'));
+      await settle();
+      expect(stream.told()).toEqual([]);
+      await stream.release(true);
+      await stream.until('the changes', () => stream.told().length === 3);
+      // One `access` for both changes of the grant, then the changes in their order.
+      expect(stream.told()).toEqual([
+        'access',
+        'change during the first',
+        'change during the second',
+      ]);
+      expect(stream.ended()).toBe(false);
+    } finally {
+      await stream.close();
+    }
+  });
+});
+
+describe('what a stream tells after its caller lost the grant while a check was under way (issue #383)', () => {
+  it('tells no change that came after a second change of the grant, when the first check passes and the second does not', async () => {
+    const stream = await openStream();
+    try {
+      // A check runs; the grant is taken away meanwhile; another tab then changes the model.
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('after the revocation'));
+      // The first check read the grant before it was taken away and answers yes.
+      await stream.release(true);
+      await stream.until('the second check', () => stream.checks() === 3);
+      await settle();
+      expect(stream.told()).toEqual([]);
+      await stream.release(false);
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('holds what came after a change of the grant during a periodic check the same way', async () => {
+    fakeIntervals();
+    const stream = await openStream({ recheckMs: PERIOD_MS });
+    try {
+      periodicCheck();
+      expect(stream.checks()).toBe(2);
+      // The grant changes during the periodic check, and the model after it.
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('after the revocation'));
+      await stream.release(true);
+      await stream.until('the check of the grant', () => stream.checks() === 3);
+      await settle();
+      expect(stream.told()).toEqual([]);
+      await stream.release(false);
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('tells `access` for a change of the grant during a periodic check once the check of the grant passes, then what it held', async () => {
+    fakeIntervals();
+    const stream = await openStream({ recheckMs: PERIOD_MS });
+    try {
+      periodicCheck();
+      expect(stream.checks()).toBe(2);
+      // The grant changes during the periodic check, which does not announce; the check of the
+      // grant queued behind it does, in its place.
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('after the change of the grant'));
+      await stream.release(true);
+      await stream.until('the check of the grant', () => stream.checks() === 3);
+      await settle();
+      expect(stream.told()).toEqual([]);
+      await stream.release(true);
+      await stream.until('the changes', () => stream.told().length === 2);
+      expect(stream.told()).toEqual(['access', 'change after the change of the grant']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('tells `access` for a change of the grant once a periodic check that came during its check passes, then what it held', async () => {
+    fakeIntervals();
+    const stream = await openStream({ recheckMs: PERIOD_MS });
+    try {
+      expect(stream.checks()).toBe(1);
+      stream.changes.publish(grantChanged);
+      expect(stream.checks()).toBe(2);
+      // The periodic check comes during the check of the grant and is queued behind it.
+      periodicCheck();
+      expect(stream.checks()).toBe(2);
+      await stream.release(true);
+      await stream.until('the periodic check', () => stream.checks() === 3);
+      await settle();
+      // The check of the grant passed with the periodic one queued: nothing is told yet, not even
+      // its `access`, which the periodic check tells in its place.
+      expect(stream.told()).toEqual([]);
+      stream.changes.publish(change('during the periodic check'));
+      await stream.release(true);
+      await stream.until('the change', () => stream.told().length === 2);
+      expect(stream.told()).toEqual(['access', 'change during the periodic check']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('tells no deletion that came during a check that answers no: the stream ends with `access` alone', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      stream.changes.publish({ kind: 'deleted', model: MODEL });
+      await stream.until('the check', () => stream.checks() === 2);
+      await settle();
+      expect(stream.told()).toEqual([]);
+      expect(stream.ended()).toBe(false);
+      await stream.release(false);
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('tells a deletion that came during a check once it passes, after what came before it, and ends', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('before the deletion'));
+      stream.changes.publish({ kind: 'deleted', model: MODEL });
+      await stream.until('the check', () => stream.checks() === 2);
+      await settle();
+      expect(stream.told()).toEqual([]);
+      await stream.release(true);
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['access', 'change before the deletion', 'deleted']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('tells no deletion that came during a second check of the grant which answers no', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(grantChanged);
+      stream.changes.publish({ kind: 'deleted', model: MODEL });
+      await stream.release(true);
+      await stream.until('the second check', () => stream.checks() === 3);
+      await settle();
+      expect(stream.told()).toEqual([]);
+      await stream.release(false);
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('runs no queued check once the client has left during a check', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      await stream.until('the check', () => stream.checks() === 2);
+      // The grant changes again during the check, and the client leaves before it answers.
+      stream.changes.publish(grantChanged);
+      stream.leave();
+      await stream.until('the end of the stream', () => !stream.listening());
+      await stream.release(true);
+      await settle();
+      // The check queued behind it would read the storage for a stream that is gone.
+      expect(stream.checks()).toBe(2);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('tells a deletion at once when no check is under way', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish({ kind: 'deleted', model: MODEL });
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['deleted']);
+      expect(stream.checks()).toBe(1);
     } finally {
       await stream.close();
     }

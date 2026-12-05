@@ -744,6 +744,50 @@ describe('the event stream of a model', () => {
     }
   });
 
+  it('checks again before hello while the grant keeps changing, and tells nothing that came before a check that answers no (issue #383)', async () => {
+    const changes = createModelChanges();
+    const model = modelIri(BASE_IRI, 'm1');
+    let checks = 0;
+    const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
+    registerModelEventRoutes(app, {
+      changes,
+      reader: {
+        lastChange: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          changes.publish({ kind: 'access', model, user: 'someone' });
+          return undefined;
+        },
+      },
+      baseIri: BASE_IRI,
+      allowed: async () => {
+        checks += 1;
+        if (checks === 2) {
+          // The second check read the grant before it was taken away again; another tab then
+          // changes and deletes the model. The check answers yes, the third no.
+          changes.publish({ kind: 'access', model, user: 'someone' });
+          changes.publish({
+            kind: 'change',
+            model,
+            lastChange: { by: 'someone else', at: '2026-12-05T12:00:00.000Z', operation: 'rename' },
+            operations: ['rename'],
+            origin: undefined,
+          });
+          changes.publish({ kind: 'deleted', model });
+        }
+        await Promise.resolve();
+        return checks < 3;
+      },
+    });
+    try {
+      const response = await app.inject({ url: '/api/models/m1/events' });
+      expect(response.statusCode).toBe(403);
+      expect(response.body).not.toContain('event:');
+      expect(checks).toBe(3);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('tells no change that comes while a revoked grant is checked, and ends', async () => {
     const changes = createModelChanges();
     let release: (allowed: boolean) => void = () => undefined;
