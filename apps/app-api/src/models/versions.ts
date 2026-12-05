@@ -13,7 +13,13 @@
 import { createHash } from 'node:crypto';
 
 import { RDF_CLASSES, RDF_TERMS } from '@webarchi/core';
-import { isOwnedBy, storedObject, type RdfTriple, type StoredRdfTriple } from '@webarchi/model-rdf';
+import {
+  isOwnedBy,
+  ownersOf,
+  storedObject,
+  type RdfTriple,
+  type StoredRdfTriple,
+} from '@webarchi/model-rdf';
 
 import type { StoredTriple } from '../healthydata/client.ts';
 
@@ -48,25 +54,70 @@ export function belongsTo(owner: string, subject: string): boolean {
   return subject === owner || isOwnedBy(subject, owner);
 }
 
+/** The key of a triple in the hash of a version. */
+function versionKey(triple: RdfTriple): string {
+  const { object } = triple;
+  return JSON.stringify([
+    triple.subject,
+    triple.predicate,
+    object.termType,
+    object.value,
+    object.termType === 'literal' ? object.datatype : null,
+  ]);
+}
+
+function versionOfKeys(keys: string[]): string {
+  keys.sort();
+  return createHash('sha256').update(keys.join('\n')).digest('hex').slice(0, 32);
+}
+
 /** The version of the object `owner` from triples that hold at least all of its own. */
 export function objectVersion(owner: string, triples: Iterable<RdfTriple>): string {
   const keys: string[] = [];
   for (const triple of triples) {
     if (belongsTo(owner, triple.subject)) {
-      const { object } = triple;
-      keys.push(
-        JSON.stringify([
-          triple.subject,
-          triple.predicate,
-          object.termType,
-          object.value,
-          object.termType === 'literal' ? object.datatype : null,
-        ]),
-      );
+      keys.push(versionKey(triple));
     }
   }
-  keys.sort();
-  return createHash('sha256').update(keys.join('\n')).digest('hex').slice(0, 32);
+  return versionOfKeys(keys);
+}
+
+/**
+ * The version of each of the objects `owners` from triples that hold at least all of their own,
+ * by owner, as {@link objectVersion} gives each: in one pass over the triples, so that the cost
+ * follows the triples and not the triples times the owners (issue #359). A triple goes to each
+ * owner that it belongs to (`ownersOf`): its subject, and an owner above it in its IRI that owns it.
+ */
+export function objectVersions(
+  owners: Iterable<string>,
+  triples: Iterable<RdfTriple>,
+): Map<string, string> {
+  const keys = new Map<string, string[]>();
+  for (const owner of owners) {
+    keys.set(owner, []);
+  }
+  for (const triple of triples) {
+    let key: string | undefined;
+    for (const owner of ownersOf(triple.subject)) {
+      const list = keys.get(owner);
+      if (list !== undefined) {
+        key ??= versionKey(triple);
+        list.push(key);
+      }
+    }
+  }
+  return new Map([...keys].map(([owner, list]) => [owner, versionOfKeys(list)]));
+}
+
+/** The version of each of the objects `owners` from stored triples, as a read model answers it. */
+export function storedVersions(
+  owners: Iterable<string>,
+  triples: Iterable<StoredTriple>,
+): Map<string, string> {
+  return objectVersions(
+    owners,
+    storedRdf(triples).map(({ triple }) => triple),
+  );
 }
 
 /** The version of an object from stored triples, as a read model answers it. */

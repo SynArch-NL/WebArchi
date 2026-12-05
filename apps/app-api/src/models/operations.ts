@@ -187,7 +187,8 @@ import type {
   Target,
   TargetVersion,
 } from './operations-contract.ts';
-import { isOperation } from './operations-contract.ts';
+import { isOperation, refusedOnlyForListLength } from './operations-contract.ts';
+import { operationSizeProblem } from './operation-size.ts';
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
 import {
@@ -208,7 +209,7 @@ import {
 import { unknownClassAt } from './model-classes.ts';
 import { modelReplacement, type ImportProblem } from './model-import.ts';
 import { overlayClient } from './overlay.ts';
-import { belongsTo, objectVersion, storedRdf, storedVersion } from './versions.ts';
+import { belongsTo, objectVersion, objectVersions, storedRdf, storedVersions } from './versions.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
 
 export type OperationErrorCode =
@@ -626,11 +627,46 @@ function assertNesting(operation: unknown): void {
 }
 
 /**
+ * Refuses an operation that is larger than an operation may be, before anything is read: the
+ * items inside the objects of the model that it carries, which the contract does not describe
+ * (issue #359). The arrays and records of the contract are refused by its schema first.
+ */
+function assertSize(operation: unknown): void {
+  const problem = operationSizeProblem(operation);
+  if (problem !== undefined) {
+    throw new OperationError('InvalidObject', problem);
+  }
+}
+
+/**
  * Refuses an edit whose inverse the route could not answer, before anything is written: a stored
  * value that the contract does not take would otherwise leave the edit stored without an undo.
+ * An inverse that is larger than an operation may be is refused as too large (issue #359): one
+ * with more items than an operation takes, which a model can hold when its dataset has a capacity
+ * budget far above the default (ADR-0010), or one with a list longer than the contract takes for
+ * it, as the bendpoints of a connection that a model file brought can be, when that is all the
+ * contract refuses in it; any other stored value that it refuses is 500, wherever it is. An edit of fewer objects
+ * avoids it only where the inverse grows with the objects edited: not for an import, whose inverse
+ * carries the whole model, nor for the undo of an import, nor for the delete or edit of one object
+ * that alone holds too much.
  */
 function assertInverse(built: { readonly inverse: Operation }): void {
-  if (!isOperation(built.inverse)) {
+  const problem = operationSizeProblem(built.inverse);
+  if (problem !== undefined) {
+    throw new OperationError(
+      'RequestTooLarge',
+      `The ${built.inverse.type} that would undo this edit is larger than an operation may be: ${problem}`,
+    );
+  }
+  const fits = isOperation(built.inverse);
+  if (!fits && refusedOnlyForListLength(built.inverse)) {
+    throw new OperationError(
+      'RequestTooLarge',
+      `The ${built.inverse.type} that would undo this edit is larger than an operation may be: ` +
+        'a list of it holds more items than the operations contract takes for that list',
+    );
+  }
+  if (!fits) {
     throw new OperationError(
       'StoredModelInvalid',
       `The ${built.inverse.type} that would undo this edit does not fit the operations contract`,
@@ -735,6 +771,46 @@ function withProperties(object: ModelObject, items: readonly PropertyItem[]): Mo
   } as unknown as ModelObject;
 }
 
+/**
+ * The places taken in lists, by the key of the list, with the end of each list: an object placed
+ * at the end of a list finds it without a walk over the list, so that placing many objects in one
+ * list costs as many steps as there are objects (issue #359). Exported for its test.
+ */
+export class ListPlaces {
+  readonly #taken: Map<string, Set<number>>;
+  readonly #ends = new Map<string, number>();
+
+  constructor(taken = new Map<string, Set<number>>()) {
+    this.#taken = taken;
+  }
+
+  /** The place that is wanted when no object has it, else the end of the list; now taken. */
+  claim(key: string, wanted?: number): number {
+    const used = this.#taken.get(key) ?? new Set<number>();
+    this.#taken.set(key, used);
+    let end = this.#ends.get(key);
+    if (end === undefined) {
+      end = 0;
+      for (const place of used) {
+        end = Math.max(end, place + 1);
+      }
+    }
+    const place = wanted !== undefined && !used.has(wanted) ? wanted : end;
+    used.add(place);
+    this.#ends.set(key, Math.max(end, place + 1));
+    return place;
+  }
+
+  /** Takes the place when no object has it; whether it did. */
+  claimIfFree(key: string, wanted: number): boolean {
+    if (this.#taken.get(key)?.has(wanted) === true) {
+      return false;
+    }
+    this.claim(key, wanted);
+    return true;
+  }
+}
+
 function assertIndex(index: number, size: number, what: string): void {
   if (index >= size) {
     throw new OperationError(
@@ -837,6 +913,23 @@ function describe(target: VersionedTarget): string {
   return target.kind === 'model' ? 'the model' : `${target.kind} ${target.id}`;
 }
 
+/**
+ * The version of each target, the first given for it, found without a walk over the versions
+ * (issue #359); empty for a target without one.
+ */
+function versionsByTarget(
+  versions: readonly { readonly target: VersionedTarget; readonly version: string }[],
+): (target: VersionedTarget) => string {
+  const found = new Map<string, string>();
+  for (const { target, version } of versions) {
+    const key = describe(target);
+    if (!found.has(key)) {
+      found.set(key, version);
+    }
+  }
+  return (target) => found.get(describe(target)) ?? '';
+}
+
 /** What a component or folder is, for a message: its class, with that of its concept. */
 function kindName(kind: ComponentKind): string {
   if (kind.legend === true) {
@@ -856,6 +949,21 @@ function refuseComponents(targets: readonly Target[], what: string): void {
       'NotApplicable',
       `${describe(component)} is a diagram component, which is ${what}`,
     );
+  }
+}
+
+/**
+ * Refuses an operation that names a target twice, before it reads anything (issue #359): each
+ * would be read again, and the inverse of an edit names each object once.
+ */
+function refuseTwice(targets: readonly VersionedTarget[], what: string): void {
+  const named = new Set<string>();
+  for (const target of targets) {
+    const key = describe(target);
+    if (named.has(key)) {
+      throw new OperationError('InvalidObject', `The ${what} names ${key} twice`);
+    }
+    named.add(key);
   }
 }
 
@@ -2545,6 +2653,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       at: string,
     ): Promise<Built> {
       const { targets } = operation;
+      refuseTwice(
+        targets.map(({ target }) => target),
+        'delete',
+      );
       const [owns, modelOwn] = await read(() =>
         Promise.all([
           Promise.all(
@@ -2571,8 +2683,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const deletion = await read(() => gatherDeletion(client, model, roots));
       const deleted = [...deletion.values()].flat();
       const conflicts: Conflict[] = [];
+      const versions = storedVersions(
+        targets.map(({ target }) => subjectOf(model, target)),
+        deleted,
+      );
       for (const { target, expected } of targets) {
-        const version = storedVersion(subjectOf(model, target), deleted);
+        const version = versions.get(subjectOf(model, target)) ?? '';
         if (version !== expected) {
           conflicts.push({ target, expected, version });
         }
@@ -2618,6 +2734,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       /** The name of the operation in the model's last change: a restore, or an addComponents. */
       as: string = operation.type,
     ): Promise<Built> {
+      refuseTwice(operation.targets, 'restore');
       operation.objects.forEach((item, index) => {
         assertModelClasses(item.object, `restored object ${String(index)}`);
         assertXmlTexts(item.object, `restored object ${String(index)}`);
@@ -2728,17 +2845,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           taken.set(key, (taken.get(key) ?? new Set()).add(Number(position.object)));
         }
       }
+      const places = new ListPlaces(taken);
       const placed = objects.map(({ container, position, object }) => {
         const containerIri = resourceIri(model, container.kind, container.id);
-        const key = listKey(containerIri, object.eClass);
-        const used = taken.get(key) ?? new Set<number>();
-        const place =
-          position !== undefined && !used.has(position)
-            ? position
-            : used.size === 0
-              ? 0
-              : Math.max(...used) + 1;
-        taken.set(key, used.add(place));
+        const place = places.claim(listKey(containerIri, object.eClass), position);
         return { object, container: containerIri, position: place };
       });
       // A connection to a stored component takes its place among the connections that end there:
@@ -2758,22 +2868,16 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           );
         }
       }
+      const placesAt = new ListPlaces(takenAt);
       const unplaced: string[] = [];
       for (const [id, target] of connectionTargets) {
-        const used = takenAt.get(target) ?? new Set<number>();
         const wanted = targetPositions.get(id);
-        if (wanted !== undefined && !used.has(wanted)) {
-          takenAt.set(target, used.add(wanted));
-        } else {
+        if (wanted === undefined || !placesAt.claimIfFree(target, wanted)) {
           unplaced.push(id);
         }
       }
       for (const id of unplaced) {
-        const target = connectionTargets.get(id) ?? '';
-        const used = takenAt.get(target) ?? new Set<number>();
-        const place = used.size === 0 ? 0 : Math.max(...used) + 1;
-        takenAt.set(target, used.add(place));
-        targetPositions.set(id, place);
+        targetPositions.set(id, placesAt.claim(connectionTargets.get(id) ?? ''));
       }
       let next: RdfTriple[];
       try {
@@ -2790,9 +2894,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         throw error;
       }
       await checkRestoredReferences(model, next);
+      const versionOf = objectVersions(
+        operation.targets.map((target) => subjectOf(model, target)),
+        next,
+      );
       const versions = operation.targets.map((target) => ({
         target,
-        version: objectVersion(subjectOf(model, target), next),
+        version: versionOf.get(subjectOf(model, target)) ?? '',
       }));
       const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: as });
       return {
@@ -3278,6 +3386,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       operation: DuplicateOperation,
       at: string,
     ): Promise<Built> {
+      // Each copy reads and copies its original: a target named twice would be read and copied
+      // again, as many times as the request names it (issue #359).
+      refuseTwice(
+        operation.targets.map(({ target }) => target),
+        'duplicate',
+      );
       const roots = operation.targets.map(({ target }) =>
         resourceIri(model, target.kind, target.id),
       );
@@ -3348,17 +3462,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         }
       }
       // Archi appends each copy to the folder of its original (fParent.getElements().add).
-      const taken = await takenPositions([...new Set(copies.map((copy) => copy.container))]);
-      const placed = copies.map((copy) => {
-        const key = `${copy.container} ${listOf(copy.className)}`;
-        const used = taken.get(key) ?? new Set<number>();
-        let position = 0;
-        for (const value of used) {
-          position = Math.max(position, value + 1);
-        }
-        taken.set(key, used.add(position));
-        return { object: copy.object, container: copy.container, position };
-      });
+      const places = new ListPlaces(
+        await takenPositions([...new Set(copies.map((copy) => copy.container))]),
+      );
+      const placed = copies.map((copy) => ({
+        object: copy.object,
+        container: copy.container,
+        position: places.claim(`${copy.container} ${listOf(copy.className)}`),
+      }));
       let next: RdfTriple[];
       try {
         next = objectsToTriples(placed, { baseIri: options.baseIri, modelId });
@@ -3368,11 +3479,15 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         }
         throw error;
       }
+      const versionOf = objectVersions(
+        copies.map((copy) => resourceIri(model, copy.kind, copy.copyId)),
+        next,
+      );
       const targets = copies.map((copy) => {
         const target = { kind: copy.kind, id: copy.copyId } as const;
         return {
           target,
-          expected: objectVersion(resourceIri(model, copy.kind, copy.copyId), next),
+          expected: versionOf.get(resourceIri(model, copy.kind, copy.copyId)) ?? '',
         };
       });
       const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: operation.type });
@@ -3423,13 +3538,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         operation.moves.map(({ target }) => target),
         'moved within its view by a view operation',
       );
-      const named = new Set<string>();
-      for (const { target } of operation.moves) {
-        if (named.has(describe(target))) {
-          throw new OperationError('InvalidObject', `The move names ${describe(target)} twice`);
-        }
-        named.add(describe(target));
-      }
+      refuseTwice(
+        operation.moves.map(({ target }) => target),
+        'move',
+      );
       const reads = await Promise.all(
         operation.moves.map((move) => snapshot(model, modelId, move.target)),
       );
@@ -5103,9 +5215,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         versions.push({ target, version: objectVersion(read.subject, next) });
         return tripleChange(read.stored, next);
       });
-      // The inverse expects the versions that this edit produces.
-      const versionOf = (target: Target) =>
-        versions.find((item) => describe(item.target) === describe(target))?.version ?? '';
+      // The inverse expects the versions that this edit produces, found by target (issue #359).
+      const versionOf = versionsByTarget(versions);
       if (
         inverse.type === 'setBounds' ||
         inverse.type === 'reorderComponents' ||
@@ -5522,8 +5633,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         versions.push({ target: item.target, version: objectVersion(snap.subject, next) });
         sets.push(tripleChange(snap.stored, next));
       });
-      const versionOf = (target: Target) =>
-        versions.find((each) => describe(each.target) === describe(target))?.version ?? '';
+      const versionOf = versionsByTarget(versions);
       const inverse: Operation = {
         type: 'setConnectionEnds',
         relationships: relationships.map(({ item, before }) => ({
@@ -6278,6 +6388,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     // The reads of an edit share one set of permits, and none starts once the edit has answered.
     async apply(modelId, request, caller) {
       assertNesting(request.operation);
+      assertSize(request.operation);
       const calls: EditCalls = { permits: new Permits(), ended: false };
       try {
         return await editCalls.run(calls, () => editor.apply(modelId, request, caller));

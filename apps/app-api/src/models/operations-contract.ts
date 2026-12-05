@@ -74,12 +74,14 @@ export type VersionedTarget = Static<typeof VersionedTarget>;
  * carries what the model held, not what the client selected, and an edit whose inverse did not
  * fit would be refused (ADR-0014). That holds up to a budget of about 500,000 triples: an
  * installation that raises the budget beyond it can hold a model with more items of one kind
- * than this (issue #359).
+ * than this, and an edit whose inverse would carry more is refused as `RequestTooLarge` (issue
+ * #359).
  *
- * Every array that the contract describes has a `maxItems`, this one or a smaller one of its own
- * (issue #294; `request-limits.test.ts`). The objects of the model that an operation carries
- * (`ModelObjectJson`) are open objects: the arrays inside them, and the keys of a record, are
- * bounded by the limit on the body alone (issue #359). The app-api reads the objects of an
+ * Every array that the contract describes has a `maxItems`, and every record a `maxProperties`,
+ * this one or a smaller one of its own (issues #294 and #359; `request-limits.test.ts`). The
+ * objects of the model that an operation carries (`ModelObjectJson`) are open objects: the items
+ * of the arrays inside them, at any depth, count together against this limit, which the editor
+ * checks before it reads (`operation-size.ts`, issue #359). The app-api reads the objects of an
  * operation a few at a time (`CALLS_AT_ONCE`), however many it names.
  */
 export const MAX_OPERATION_ITEMS = 100_000;
@@ -309,7 +311,8 @@ export const ModelObjectJson = Type.Unsafe<Record<string, unknown>>({
   description:
     'An object of the model with what it contains, as the in-memory model of @webarchi/core ' +
     'holds it: eClass, the features of its class, and the objects it contains. References are ' +
-    'Archi IDs.',
+    'Archi IDs. The items of the lists inside the objects that one operation carries, at any ' +
+    'depth, count together: at most 100,000 (400 InvalidObject beyond).',
 });
 
 export const RestoredObject = Type.Object({
@@ -327,6 +330,7 @@ export const RestoredObject = Type.Object({
 export type RestoredObject = Static<typeof RestoredObject>;
 
 const StoredPositions = Type.Record(ArchiId, Type.Integer({ minimum: 0 }), {
+  maxProperties: MAX_OPERATION_ITEMS,
   description:
     'The stored place of every object within a restored object, by its Archi ID, as the delete ' +
     'gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within ' +
@@ -345,6 +349,7 @@ export const RestoreOperation = Type.Object(
     }),
     objects: Type.Array(RestoredObject, { minItems: 1, maxItems: MAX_OPERATION_ITEMS }),
     targetPositions: Type.Record(Type.String(), Type.Integer({ minimum: 0 }), {
+      maxProperties: MAX_OPERATION_ITEMS,
       description:
         'The places of the restored connections among the connections that end at their target, ' +
         'by Archi ID.',
@@ -677,6 +682,7 @@ export const AddComponentsOperation = Type.Object(
     ),
     targetPositions: Type.Optional(
       Type.Record(ArchiId, Type.Integer({ minimum: 0 }), {
+        maxProperties: MAX_OPERATION_ITEMS,
         description:
           'The place of an added connection among the connections that end at its target, by ' +
           'Archi ID; at the end without it.',
@@ -1660,12 +1666,14 @@ export const SingleOperation = Type.Union(
   { description: 'One edit of a model.' },
 );
 
+/** How many operations a compound holds. */
+const COMPOUND_OPERATIONS = { minItems: 1, maxItems: 1000 } as const;
+
 export const CompoundOperation = Type.Object(
   {
     type: Type.Literal('compound'),
     operations: Type.Array(SingleOperation, {
-      minItems: 1,
-      maxItems: 1000,
+      ...COMPOUND_OPERATIONS,
       description: 'The operations in their order; each sees the changes of the ones before it.',
     }),
   },
@@ -1694,6 +1702,68 @@ export function isOperation(value: unknown): boolean {
   operationCheck ??= Compile(Operation);
   return operationCheck.Check(value);
 }
+
+/** A compound without its operations, which `refusedOnlyForListLength` checks one by one. */
+const CompoundShell = Type.Object({
+  type: Type.Literal('compound'),
+  operations: Type.Array(Type.Unknown(), COMPOUND_OPERATIONS),
+});
+
+const variantChecks = new Map<
+  unknown,
+  { Errors(value: unknown): readonly { keyword: string }[] }
+>();
+
+/**
+ * The errors of a value against the operation that its `type` names, or `undefined` when no
+ * operation has that type. The union of every operation reports the errors of every operation;
+ * this reports only the named one's.
+ */
+function operationErrors(value: unknown): readonly { keyword: string }[] | undefined {
+  const type = (value as { readonly type?: unknown } | null | undefined)?.type;
+  const schema =
+    type === 'compound'
+      ? CompoundShell
+      : SingleOperation.anyOf.find((variant) => variant.properties.type.const === type);
+  if (typeof value !== 'object' || schema === undefined) {
+    return undefined;
+  }
+  let check = variantChecks.get(schema);
+  if (check === undefined) {
+    check = Compile(schema);
+    variantChecks.set(schema, check);
+  }
+  return check.Errors(value);
+}
+
+/**
+ * Whether a value that the contract refuses is refused only because a list of it is longer than
+ * the contract takes for that list, as a stored model's list can be, such as the bendpoints of a
+ * connection that a model file brought (issue #359): every error of the operation, and of each
+ * operation of a compound, is a `maxItems` error. A value refused for anything else, at any place
+ * of any list, is not. No union inside an operation holds a list with a `maxItems`
+ * (`request-limits.test.ts`), so every `maxItems` error is one of the value's own lists.
+ */
+export function refusedOnlyForListLength(value: unknown): boolean {
+  const errors = operationErrors(value);
+  if (errors === undefined) {
+    return false;
+  }
+  const all = [...errors];
+  if ((value as { readonly type: unknown }).type === 'compound') {
+    const { operations } = value as { readonly operations?: unknown };
+    for (const operation of Array.isArray(operations) ? (operations as unknown[]) : []) {
+      // A compound holds no compound: the contract refuses it for more than its length.
+      const inner = operationErrors(operation);
+      if (inner === undefined || (operation as { readonly type: unknown }).type === 'compound') {
+        return false;
+      }
+      all.push(...inner);
+    }
+  }
+  return all.length > 0 && all.every((error) => error.keyword === 'maxItems');
+}
+
 export type Operation = Static<typeof Operation>;
 export type SingleOperation = Static<typeof SingleOperation>;
 export type CompoundOperation = Static<typeof CompoundOperation>;

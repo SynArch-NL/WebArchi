@@ -23,6 +23,7 @@ import {
   modelOfImage,
   modelToTriples,
   ownedIri,
+  ownersOf,
   propertyIri,
   refOf,
   resourceIri,
@@ -72,6 +73,29 @@ describe('the owner of an object without an Archi ID', () => {
     expect(
       archiIdOwnerOf(M, propertyIri(resourceIri(modelIri(BASE, 'm2'), 'concept', 'a'), 0)),
     ).toBeUndefined();
+  });
+});
+
+describe('the owners of a resource (issue #359)', () => {
+  it('are the resource and every resource above it that owns it, nearest first', () => {
+    const line = resourceIri(M, 'component', 'line');
+    const feature = ownedIri(line, 'feature', 1);
+    expect(ownersOf(ownedIri(feature, 'property', 2))).toEqual([
+      ownedIri(feature, 'property', 2),
+      feature,
+      line,
+    ]);
+    expect(ownersOf(ownedIri(metadataIri(M), 'entry', 0))).toEqual([
+      ownedIri(metadataIri(M), 'entry', 0),
+      metadataIri(M),
+      M,
+    ]);
+  });
+
+  it('are the resource alone for an object with an Archi ID, which nothing owns', () => {
+    const concept = resourceIri(M, 'concept', 'a/b c');
+    expect(ownersOf(concept)).toEqual([concept]);
+    expect(ownersOf(M)).toEqual([M]);
   });
 });
 

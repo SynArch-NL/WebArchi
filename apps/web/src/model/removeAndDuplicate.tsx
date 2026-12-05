@@ -18,7 +18,12 @@ import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { DeleteDialog } from '../editing/DeleteDialog.tsx';
-import { prepareDelete, runDelete, type DeleteQuestion } from '../editing/deletes.ts';
+import {
+  distinctObjects,
+  prepareDelete,
+  runDelete,
+  type DeleteQuestion,
+} from '../editing/deletes.ts';
 import { useEditingActions } from '../editing/EditingContext.tsx';
 import type { TreeItem } from './treeItems.ts';
 import { canMove } from './treeMove.ts';
@@ -149,7 +154,8 @@ export function useDuplicate(input: DuplicateInput) {
   const { select, openView, closeViews } = input;
   return useCallback(
     (objects: readonly TreeItem[]) => {
-      const originals = objects.filter(canDuplicate);
+      // Each object once: the app-api refuses a duplicate that names a target twice (issue #359).
+      const originals = distinctObjects(objects.filter(canDuplicate));
       if (originals.length === 0) {
         return;
       }
