@@ -2581,6 +2581,93 @@ describe('the clip paths of labels in the view and its outline', { timeout: 30_0
   });
 });
 
+describe('the in-place editor of a connection without a text (#368)', { timeout: 30_000 }, () => {
+  // The assignment from 4071 to 4072 (connection 4140) has no name. The two figures are 40 high
+  // and side by side, 60 apart, so its route runs along their middle from the left side of 4071
+  // to the right side of 4072. A label at an end sits 14 along the line from that end, its top 4
+  // below the line (Archi 5.5's images of the formatting model, iteration 13); the editor, 120 by
+  // 20, is centred on the label, which without a text has no width.
+  const withTextPosition = (nodes: readonly unknown[], textPosition: number): unknown[] =>
+    nodes.map((node) => {
+      const each = node as {
+        id?: string;
+        children?: unknown[];
+        sourceConnections?: unknown[];
+      };
+      return {
+        ...each,
+        ...(each.id === '4140' ? { textPosition } : {}),
+        ...(each.children === undefined
+          ? {}
+          : { children: withTextPosition(each.children, textPosition) }),
+        ...(each.sourceConnections === undefined
+          ? {}
+          : { sourceConnections: withTextPosition(each.sourceConnections, textPosition) }),
+      };
+    });
+  /** Where the editor of the connection's name, opened with F2, is, from the source figure. */
+  const editorAt = async (textPosition: number) => {
+    const content = fixtures.views[LAYERED];
+    if (content === undefined) {
+      throw new Error('No Layered View');
+    }
+    const view = content.view as { children?: unknown[] };
+    const served = {
+      ...content,
+      view: { ...view, children: withTextPosition(view.children ?? [], textPosition) },
+    };
+    server.use(http.get(`*/api/models/:modelId/views/${LAYERED}`, () => HttpResponse.json(served)));
+    await openLayeredView();
+    const source = layer(0).find((node) => node.getAttribute('data-id') === '4071');
+    const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(source?.getAttribute('transform') ?? '');
+    if (match === null) {
+      throw new Error('No figure 4071');
+    }
+    const figure = { x: Number(match[1]), y: Number(match[2]) };
+    // On the line, half way between the two figures.
+    const at = { clientX: figure.x - 30, clientY: figure.y + 20 };
+    for (const type of ['pointerdown', 'pointerup']) {
+      canvas()?.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at }),
+      );
+    }
+    await waitFor(() => {
+      expect(heading()).toMatch(/Assignment/);
+    });
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    fireEvent.keyDown(host, { key: 'F2' });
+    const field = await waitFor(() => {
+      const found = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Label"]');
+      if (found === null) {
+        throw new Error('No label editor');
+      }
+      return found;
+    });
+    return {
+      left: Number.parseFloat(field.style.left) - figure.x,
+      top: Number.parseFloat(field.style.top) - figure.y,
+    };
+  };
+
+  it('opens on the middle of the route for a text in the middle', async () => {
+    // Centred on the middle of the line: 30 left of 4071 and 20 below its top.
+    expect(await editorAt(1)).toEqual({ left: -30 - 60, top: 20 - 10 });
+  });
+
+  it('opens where the label would be at the source', async () => {
+    // The line leaves the left side of 4071: the label ends 14 left of it, its top 4 below the line.
+    expect(await editorAt(0)).toEqual({ left: -14 - 60, top: 24 });
+  });
+
+  it('opens where the label would be at the target', async () => {
+    // The line reaches the right side of 4072, 60 left of 4071: the label begins 14 right of it.
+    expect(await editorAt(2)).toEqual({ left: -60 + 14 - 60, top: 24 });
+  });
+});
+
 describe('dropping objects of the tree on a zoomed view', { timeout: 30_000 }, () => {
   it('sends whole bounds for a drop on a view that is zoomed in', async () => {
     await openLayeredView();

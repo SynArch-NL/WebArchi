@@ -1221,6 +1221,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         const value = componentIn(stored ?? {}, componentId)?.textAlignment;
         return typeof value === 'number' ? value : undefined;
       },
+      textPosition: (connectionId) => {
+        const value = componentIn(stored ?? {}, connectionId)?.textPosition;
+        return typeof value === 'number' ? value : undefined;
+      },
       font: (componentId) => {
         const component = componentIn(stored ?? {}, componentId) ?? {};
         const font = textOf(component, 'font');

@@ -123,7 +123,10 @@ describe('what a direct edit changes', () => {
   // Two notes side by side, 200 apart, joined by a plain connection whose route runs along y 25
   // from x 100 to x 300: the places below are read from that drawing, not computed as the code
   // computes them (#328).
-  const between = (connection: Record<string, unknown>) =>
+  const between = (
+    connection: Record<string, unknown>,
+    right = { x: 300, y: 0, width: 100, height: 50 },
+  ) =>
     buildScene(
       {
         ...stored,
@@ -145,15 +148,19 @@ describe('what a direct edit changes', () => {
           {
             eClass: 'DiagramModelNote',
             id: 'right',
-            bounds: { x: 300, y: 0, width: 100, height: 50 },
+            bounds: right,
           },
         ],
       },
       concepts,
       MONO,
     );
-  const centreOf = (built: ReturnType<typeof buildScene>) => {
-    const bounds = labelEditOf(built, 'line', texts)?.bounds;
+  // The text position goes to the edit as the view stores it, as the web reads it.
+  const centreOf = (built: ReturnType<typeof buildScene>, textPosition?: number) => {
+    const bounds = labelEditOf(built, 'line', {
+      ...texts,
+      textPosition: () => textPosition,
+    })?.bounds;
     if (bounds === undefined) {
       throw new Error('No edit of the connection');
     }
@@ -188,6 +195,31 @@ describe('what a direct edit changes', () => {
     const atTarget = centreOf(between({ name: 'flows', textPosition: 2 }));
     expect(atTarget.x).toBeGreaterThan(250);
     expect(atTarget.x).toBeLessThan(300);
+  });
+
+  // A label at an end of a line that leaves a figure's side sits 14 along the line from the end and
+  // 4 beside it: below a line that leaves a left or right side, right of one that leaves a top or
+  // bottom side (Archi 5.5's images of the formatting model, iteration 13). A connection without a
+  // text has no width to its label, so its editor is centred on where the label's text begins at
+  // the source and ends at the target, half an editor below the label's top (#368).
+  it('puts the editor of a connection without a text where its label would be, at either end', () => {
+    // The route runs along y 25 from x 100 to x 300: the label's top is at y 29, its text begins
+    // at x 114 at the source and ends at x 286 at the target.
+    expect(centreOf(between({ textPosition: 0 }), 0)).toEqual({ x: 114, y: 39 });
+    expect(centreOf(between({ textPosition: 2 }), 2)).toEqual({ x: 286, y: 39 });
+    // The same with a name that is not shown: its label is placed, empty, as Archi places it.
+    const hidden = { name: 'flows', features: [{ name: 'nameVisible', value: 'false' }] };
+    expect(centreOf(between({ ...hidden, textPosition: 2 }), 2)).toEqual({ x: 286, y: 39 });
+    // In the middle, or without a stored position, it stays on the middle of the route.
+    expect(centreOf(between({ textPosition: 1 }), 1)).toEqual(centreOf(between({})));
+  });
+
+  it('puts the editor of a connection without a text by the side its line leaves, also above and below', () => {
+    // A note 150 below the other: the route runs along x 50 from y 50 to y 200, so the label's
+    // left edge is at x 54, its top at y 64 at the source and its bottom at y 186 at the target.
+    const below = { x: 0, y: 200, width: 100, height: 50 };
+    expect(centreOf(between({ textPosition: 0 }, below), 0)).toEqual({ x: 54, y: 74 });
+    expect(centreOf(between({ textPosition: 2 }, below), 2)).toEqual({ x: 54, y: 176 });
   });
 
   it('commits a name as a rename and a content as a setContent, at the expected version', () => {
