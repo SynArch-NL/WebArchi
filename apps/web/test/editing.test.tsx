@@ -10,11 +10,16 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
-import { useRef } from 'react';
+import { Activity, useRef, useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { useModel, viewQuery } from '../src/api/queries.ts';
-import { useEditingActions, useUndoKeys } from '../src/editing/EditingContext.tsx';
+import {
+  CONFIRMING_READ_QUIET_MS,
+  EditingProvider,
+  useEditingActions,
+  useUndoKeys,
+} from '../src/editing/EditingContext.tsx';
 import { ConfirmDialog } from '../src/dialog/ConfirmDialog.tsx';
 import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
 import { readVersions } from '../src/editing/operations.ts';
@@ -474,6 +479,77 @@ describe('reading again what an edit changed, once the hand is still', { timeout
     await pause(600);
     expect(reads.view).toBe(before);
     fireEvent.click(button('Release'));
+    await waitFor(() => {
+      expect(reads.view).toBe(before + 1);
+    });
+  });
+
+  it('leaves no timer behind when it ends with a confirming read pending: the read is marked stale, not read (#415)', async () => {
+    operationsRoute(HttpResponse.json(moveResult));
+    const reads = countReads();
+    const { client, unmount } = renderHarness(<MoveHarness />);
+    await screen.findByText('Layered View');
+    fireEvent.click(button('Hold'));
+    fireEvent.click(button('Move'));
+    await screen.findByRole('button', { name: 'Undo Move' });
+    const viewKey = ['models', fixtures.MODEL_ID, 'views', LAYERED];
+    expect(client.getQueryState(viewKey)?.isInvalidated).toBe(false);
+    const before = { ...reads };
+    // The release starts the quiet time, and the model's editing closes within it.
+    fireEvent.click(button('Release'));
+    unmount();
+    // What waited to be read is marked stale at the end, so that the view, which stays in the
+    // cache, is read when the model opens again.
+    expect(client.getQueryState(viewKey)?.isInvalidated).toBe(true);
+    let invalidated = 0;
+    const unsubscribe = client.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'invalidate') {
+        invalidated += 1;
+      }
+    });
+    await pause(CONFIRMING_READ_QUIET_MS + 200);
+    unsubscribe();
+    // After the quiet time, nothing: no timer fired, so no read was marked stale or made.
+    expect(invalidated).toBe(0);
+    expect(reads).toEqual(before);
+  });
+
+  it('still reads after an edit when the provider ends and begins again with its state, as Strict Mode and a hidden Activity make it', async () => {
+    operationsRoute(HttpResponse.json(moveResult));
+    const reads = countReads();
+    /** Hides the editing and shows it again: its effects end and begin, its state stays. */
+    function Toggle() {
+      const [shown, setShown] = useState(true);
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              setShown((current) => !current);
+            }}
+          >
+            Toggle
+          </button>
+          <Activity mode={shown ? 'visible' : 'hidden'}>
+            <EditingProvider modelId={fixtures.MODEL_ID} canEdit>
+              <MoveHarness />
+            </EditingProvider>
+          </Activity>
+        </>
+      );
+    }
+    const { client } = renderWithProviders(<Toggle />);
+    await screen.findByText('Layered View');
+    fireEvent.click(button('Toggle'));
+    fireEvent.click(button('Toggle'));
+    // The view shown again reads what went stale while it was hidden; then the edit.
+    await waitFor(() => {
+      expect(
+        client.getQueryState(['models', fixtures.MODEL_ID, 'views', LAYERED])?.fetchStatus,
+      ).toBe('idle');
+    });
+    const before = reads.view;
+    fireEvent.click(button('Move'));
     await waitFor(() => {
       expect(reads.view).toBe(before + 1);
     });
