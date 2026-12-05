@@ -1,6 +1,7 @@
 // The SHACL Core shapes on the tool structure of model data (ADR-0007), validated as HealthyData
 // does (test/shacl.ts), on the hand-made model of test/model-data.ts.
 
+import { MAX_IMAGE_BYTES } from '@webarchi/core';
 import { describe, expect, it } from 'vitest';
 
 import { VALID_MODEL, int } from './model-data.ts';
@@ -135,8 +136,8 @@ describe('shapes of the tool structure', () => {
       <${M}/image/images%2Fboth.svg> a mdl:Image ; mdl:model models:m1 ;
           mdl:imagePath "images/both.svg" ; mdl:imageData "00"^^xsd:hexBinary ;
           mdl:imageSvg "<svg/>" .
-      <${M}/image/images%2Ftext.png> a mdl:Image ; mdl:model models:m1 ;
-          mdl:imagePath "images/text.png" ; mdl:imageData "89504E47" .
+      <${M}/image/images%2Firi.png> a mdl:Image ; mdl:model models:m1 ;
+          mdl:imagePath "images/iri.png" ; mdl:imageData c:actor .
       <${M}/image/images%2Fnameless.svg> a mdl:Image ; mdl:model models:m1 ;
           mdl:imageSvg "<svg/>", "<svg></svg>" .
     `);
@@ -144,12 +145,27 @@ describe('shapes of the tool structure', () => {
       expect.arrayContaining([
         violation('m:image/images%2Fempty.png', 'Xone', 'shape:Image'),
         violation('m:image/images%2Fboth.svg', 'Xone', 'shape:Image'),
-        violation('m:image/images%2Ftext.png', 'Datatype', 'shape:Image-imageData'),
+        violation('m:image/images%2Firi.png', 'NodeKind', 'shape:Image-imageData'),
         violation('m:image/images%2Fnameless.svg', 'MinCount', 'shape:Image-imagePath'),
         violation('m:image/images%2Fnameless.svg', 'MaxCount', 'shape:Image-imageSvg'),
       ]),
     );
     expect(violations).toHaveLength(5);
+  });
+
+  // The bytes are checked as a literal, not as xsd:hexBinary, until HealthyData's SHACL validation
+  // takes a large value of that datatype (SynArch-NL/HealthyData#89; the revert is #ISSUE-revert):
+  // rdf-validation 0.1.1 checks it with a pattern that overflows the stack from 4,194,288 bytes, and
+  // HealthyData then refuses the write. The app-api writes only hexadecimal that it made from bytes,
+  // and HealthyData checks the digits when it stores the value.
+  it('take the bytes of an image of the largest size (8 MiB)', { timeout: 60_000 }, async () => {
+    const hex = '89'.repeat(MAX_IMAGE_BYTES);
+    expect(
+      await violationsOf(`
+        <${M}/image/images%2Flarge.png> a mdl:Image ; mdl:model models:m1 ;
+            mdl:imagePath "images/large.png" ; mdl:imageData "${hex}"^^xsd:hexBinary .
+      `),
+    ).toEqual([]);
   });
 
   it('take a template: a model with a name, a description, a key thumbnail, and thumbnails', async () => {

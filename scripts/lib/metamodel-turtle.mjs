@@ -61,12 +61,22 @@ export const DATATYPES = new Map([
  * refuses every character outside the Basic Multilingual Plane, such as an emoji. A name with an
  * emoji would be refused. HealthyData's lockfile holds 0.1.1, and so does the override in
  * pnpm-workspace.yaml for the tests; 0.1.2 adds the flag. packages/model-rdf writes text as `xsd:string` and refuses other
- * datatypes when it reads. Other datatypes keep `sh:datatype`.
+ * datatypes when it reads.
+ *
+ * The bytes of an image (`xsd:hexBinary`, `mdl:imageData`) are only checked to be a literal too,
+ * until HealthyData's `main` validates them of any size (SynArch-NL/HealthyData#89; the revert is
+ * #ISSUE-revert): rdf-validation 0.1.1 checks `xsd:hexBinary` with the pattern
+ * `^(([0-9a-fA-F]{2})*)$`, which overflows the stack from 4,194,288 bytes, so HealthyData refuses
+ * an image from about 4 MiB with `503`. The app-api writes only hexadecimal that it made from
+ * bytes, and HealthyData checks the digits itself when it stores the value. Other datatypes keep
+ * `sh:datatype`.
  * @param {string} datatype a prefixed name, for example `xsd:int`
  * @returns {[string, string]}
  */
 export function literalConstraint(datatype) {
-  return datatype === 'xsd:string' ? ['sh:nodeKind', 'sh:Literal'] : ['sh:datatype', datatype];
+  return datatype === 'xsd:string' || datatype === 'xsd:hexBinary'
+    ? ['sh:nodeKind', 'sh:Literal']
+    : ['sh:datatype', datatype];
 }
 
 /** The class name in the am: vocabulary of an archimate.ecore class or the matrix pseudo concept. */
