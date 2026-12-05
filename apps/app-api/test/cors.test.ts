@@ -9,7 +9,7 @@ import type { AppInstance } from '../src/app-instance.ts';
 import { buildApp } from '../src/app.ts';
 import { createMetamodelService } from '../src/metamodel/service.ts';
 import { createModelReader } from '../src/models/reader.ts';
-import { fakeHealthyData } from './fake-healthydata.ts';
+import { memoryClient } from './memory-client.ts';
 import { UNUSED_EDITOR, UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
 
 const SHELL = 'https://shell.example';
@@ -24,8 +24,8 @@ async function appWith(corsOrigins: readonly string[]): Promise<AppInstance> {
       validate: () => Promise.reject(new Error('unused')),
       readModel: () => Promise.reject(new Error('unused')),
     },
-    healthyData: fakeHealthyData(),
-    reader: createModelReader({ client: fakeHealthyData(), baseIri: 'https://synarch.nl/id/' }),
+    healthyData: memoryClient(),
+    reader: createModelReader({ client: memoryClient(), baseIri: 'https://synarch.nl/id/' }),
     editor: UNUSED_EDITOR,
     templates: UNUSED_TEMPLATES,
     metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),

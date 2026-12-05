@@ -1,0 +1,170 @@
+// The HealthyData in memory of `testing/` (#324), through the generated client: the order of its
+// reads, the metadata of its values, its transaction, and its validation. Its types are held by the
+// typecheck: its answers are declared with the generated response types.
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  createHealthyDataApi,
+  send,
+  triplesControllerFindSubjectGraphs,
+  triplesControllerFindTriples,
+  tripleTransactionControllerExecute,
+  validationControllerAudit,
+  type SubjectGraphResponse,
+  type TransactionResult,
+  type TripleResponse,
+  type ValidationResult,
+} from '../src/index.ts';
+import { memoryHealthyData, type MemoryTriple } from '../testing/index.ts';
+
+const XSD = 'http://www.w3.org/2001/XMLSchema#';
+const POSITION = 'https://example.org/position';
+const TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+const ITEM = 'https://example.org/Item';
+
+/** Item `n` at position `n`, written in the order of its positions, as a model is. */
+const item = (n: number): MemoryTriple[] => [
+  {
+    subject: `https://example.org/item/${String(n)}`,
+    predicate: TYPE,
+    object: { termType: 'iri', value: ITEM },
+  },
+  {
+    subject: `https://example.org/item/${String(n)}`,
+    predicate: POSITION,
+    object: { termType: 'literal', value: String(n), datatype: `${XSD}int` },
+  },
+];
+
+function setUp(triples: readonly MemoryTriple[], validate?: () => { message: string }[]) {
+  const memory = memoryHealthyData(triples, validate === undefined ? {} : { validate });
+  const api = createHealthyDataApi({ baseUrl: 'http://healthydata.test', fetch: memory.fetch });
+  const search = (limit: number, cursor?: string, includeMetadata = false) =>
+    send<{ items: SubjectGraphResponse[]; nextCursor?: string }>(
+      'POST /triples/subjects/search',
+      (signal) =>
+        triplesControllerFindSubjectGraphs({
+          client: api,
+          body: {
+            patterns: [
+              {
+                predicate: { termType: 'iri', value: TYPE },
+                objects: [{ termType: 'iri', value: ITEM }],
+              },
+            ],
+            limit,
+            includeMetadata,
+            ...(cursor === undefined ? {} : { cursor }),
+          },
+          signal,
+        }),
+      1000,
+    );
+  const find = (query: {
+    subjectValue?: string;
+    predicateValue?: string;
+    includeMetadata?: boolean;
+  }) =>
+    send<{ items: TripleResponse[] }>(
+      'GET /triples',
+      (signal) => triplesControllerFindTriples({ client: api, query, signal }),
+      1000,
+    );
+  const transaction = (body: Parameters<typeof tripleTransactionControllerExecute>[0]['body']) =>
+    send<TransactionResult>(
+      'POST /triples/transaction',
+      (signal) => tripleTransactionControllerExecute({ client: api, body, signal }),
+      1000,
+    );
+  return { memory, api, search, find, transaction };
+}
+
+const subjectsOf = (page: { items: SubjectGraphResponse[] }) =>
+  page.items.map((graph) => String(graph.subject.rawValue).slice(-1));
+
+describe('the HealthyData in memory', () => {
+  it('reads subjects newest first, not in the order of their positions, across pages', async () => {
+    const { search } = setUp([...item(1), ...item(2), ...item(3)]);
+    const first = await search(2);
+    expect(subjectsOf(first)).toEqual(['3', '2']);
+    expect(first.nextCursor).toBeDefined();
+    const second = await search(2, first.nextCursor);
+    expect(subjectsOf(second)).toEqual(['1']);
+    expect(second.nextCursor).toBeUndefined();
+  });
+
+  it('reads the triples of GET /triples newest first', async () => {
+    const { find } = setUp([...item(1), ...item(2)]);
+    const page = await find({ predicateValue: POSITION });
+    expect(page.items.map((triple) => triple.object.rawValue)).toEqual([2, 1]);
+  });
+
+  it('answers the RDF terms only with metadata, as HealthyData does', async () => {
+    const { search, find } = setUp(item(1));
+    const [bare] = (await search(10)).items;
+    expect(bare?.triples.map((triple) => 'rdfTermType' in triple.object)).toEqual([false, false]);
+    const full = await find({ subjectValue: 'https://example.org/item/1', includeMetadata: true });
+    expect(full.items.map((triple) => triple.object)).toEqual([
+      expect.objectContaining({
+        dataType: 'dtInt',
+        rawValue: 1,
+        rdfTermType: 'literal',
+        rdfDatatype: 'xsd:int',
+      }),
+      expect.objectContaining({ dataType: 'dtIri', rawValue: ITEM, rdfTermType: 'iri' }),
+    ]);
+  });
+
+  it('keeps a triple that a transaction deletes and writes again', async () => {
+    const { memory, transaction } = setUp(item(1));
+    const [typeTriple] = memory.stored();
+    const change = {
+      deleteTripleIds: [typeTriple?.id ?? ''],
+      insert: [
+        {
+          subject: { termType: 'iri' as const, value: 'https://example.org/item/1' },
+          predicate: { termType: 'iri' as const, value: TYPE },
+          object: { termType: 'iri' as const, value: ITEM },
+        },
+      ],
+    };
+    const dryRun = await transaction({ ...change, dryRun: true });
+    await transaction({ ...change, dryRun: false, expectedStateHash: dryRun.expectedStateHash });
+    expect(memory.stored().map((stored) => stored.triple)).toEqual([item(1)[1], item(1)[0]]);
+  });
+
+  it('refuses a commit whose touched subjects changed after its dry run', async () => {
+    const { memory, transaction } = setUp(item(1));
+    const change = { deleteTripleIds: [memory.stored()[0]?.id ?? ''], insert: [] };
+    const dryRun = await transaction({ ...change, dryRun: true });
+    memory.insert([
+      {
+        subject: 'https://example.org/item/1',
+        predicate: TYPE,
+        object: { termType: 'iri', value: `${ITEM}2` },
+      },
+    ]);
+    await expect(
+      transaction({ ...change, dryRun: false, expectedStateHash: dryRun.expectedStateHash }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('reports the violations of its validation in a dry run, refuses the commit, and audits', async () => {
+    const violation = { message: 'Less than 1 values' };
+    const { memory, api, transaction } = setUp(item(1), () => [violation]);
+    const change = { deleteTripleIds: [memory.stored()[0]?.id ?? ''], insert: [] };
+    const dryRun = await transaction({ ...change, dryRun: true });
+    expect(dryRun.validation).toEqual({ valid: false, errors: [violation] });
+    await expect(
+      transaction({ ...change, dryRun: false, expectedStateHash: dryRun.expectedStateHash }),
+    ).rejects.toMatchObject({ status: 400, violations: [violation] });
+    expect(memory.stored()).toHaveLength(2);
+    const audit = await send<ValidationResult>(
+      'POST /validation/dataset',
+      (signal) => validationControllerAudit({ client: api, signal }),
+      1000,
+    );
+    expect(audit).toEqual({ valid: false, errors: [violation] });
+  });
+});

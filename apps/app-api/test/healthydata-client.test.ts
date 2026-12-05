@@ -8,7 +8,7 @@ import {
   memoryHealthyData,
   type MemoryClient,
   type MemoryHealthyData,
-} from './memory-healthydata.ts';
+} from '@webarchi/healthydata-client/testing';
 
 function fakeClock(...timestamps: number[]): () => number {
   let index = 0;
@@ -586,7 +586,7 @@ describe('the client certificate (ADR-0015, W5d)', () => {
     });
     expect(memory.stored()).toHaveLength(1);
     expect(memory.audit().map((line) => [line.route, line.status, line.client])).toEqual([
-      ['POST /triples/batch', 200, 'webarchi-app-api'],
+      ['POST /triples/batch', 201, 'webarchi-app-api'],
       ['GET /triples', 200, 'webarchi-app-api'],
       ['POST /triples/batch', 403, 'webarchi-app-api'],
     ]);

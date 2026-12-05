@@ -5,6 +5,12 @@
 // suite read them.
 
 import type { Quad } from '@rdfjs/types';
+import {
+  ALL_SCOPES,
+  memoryCertificate,
+  memoryHealthyData,
+  memoryTriple,
+} from '@webarchi/healthydata-client/testing';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -18,7 +24,6 @@ import {
   type PartState,
   type StoredTriple,
 } from '../src/index.ts';
-import { FakeHealthyData, fakeCertificate } from './fake-healthydata.ts';
 
 const QUAD = {} as Quad;
 const STORED = {} as StoredTriple;
@@ -100,10 +105,12 @@ describe('the verdict of what HealthyData holds', { timeout: 30_000 }, () => {
   } as const;
 
   function setup() {
-    const healthyData = new FakeHealthyData({ certificateSubject: 'webarchi-installer' });
+    const healthyData = memoryHealthyData([], {
+      clients: [{ id: 'webarchi-installer', scopes: ALL_SCOPES }],
+    });
     const client = new HealthyDataClient('http://healthydata.test/', {
       fetch: healthyData.fetch,
-      clientCertificate: fakeCertificate('webarchi-installer'),
+      clientCertificate: memoryCertificate('webarchi-installer'),
     });
     return { healthyData, client };
   }
@@ -122,7 +129,11 @@ describe('the verdict of what HealthyData holds', { timeout: 30_000 }, () => {
     const { healthyData, client } = setup();
     // A label: its subject keeps its type, so the triple is found missing.
     const label = EXPECTED.find((quad) => quad.predicate.value.endsWith('rdf-schema#label'));
-    healthyData.add(EXPECTED.filter((quad) => quad !== label).map(toTripleInput));
+    healthyData.insert(
+      EXPECTED.filter((quad) => quad !== label)
+        .map(toTripleInput)
+        .map(memoryTriple),
+    );
     const state = await readInstallationState(client, 'empty');
     expect(state.assets.missing).toHaveLength(1);
     expect(state.assets.stale).toHaveLength(0);
@@ -131,8 +142,8 @@ describe('the verdict of what HealthyData holds', { timeout: 30_000 }, () => {
 
   it('is not current with one stale triple beside the assets', async () => {
     const { healthyData, client } = setup();
-    healthyData.add(EXPECTED.map(toTripleInput));
-    healthyData.add([RETIRED_VIEWPOINT]);
+    healthyData.insert(EXPECTED.map(toTripleInput).map(memoryTriple));
+    healthyData.insert([memoryTriple(RETIRED_VIEWPOINT)]);
     const state = await readInstallationState(client, 'empty');
     expect(state.assets.missing).toHaveLength(0);
     expect(state.assets.stale).toHaveLength(1);

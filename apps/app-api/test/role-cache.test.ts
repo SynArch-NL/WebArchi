@@ -15,7 +15,7 @@ import { createAccessData } from '../src/access/access-data.ts';
 import { createRoleCache, ROLE_KEPT_MS, ROLES_KEPT } from '../src/access/role-cache.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
 import { createModelStore } from '../src/models/model-store.ts';
-import { memoryCertificate, memoryHealthyData } from './memory-healthydata.ts';
+import { memoryCertificate, memoryHealthyData } from '@webarchi/healthydata-client/testing';
 import { APP_API_CLIENT, BASE_IRI } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(

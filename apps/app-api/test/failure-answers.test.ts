@@ -31,7 +31,7 @@ import { MetamodelError, loadInstalledMetamodel } from '../src/metamodel/install
 import { createMetamodelService, type MetamodelStatus } from '../src/metamodel/service.ts';
 import { STORE_REFUSAL_MESSAGES } from '../src/models/model-store.ts';
 import { createModelReader } from '../src/models/reader.ts';
-import { fakeHealthyData } from './fake-healthydata.ts';
+import { memoryClient } from './memory-client.ts';
 import { SYSTEM_ACTOR, operationsApp, versionOf, type OperationsApp } from './operations-app.ts';
 import { UNUSED_EDITOR, UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
 
@@ -863,8 +863,8 @@ describe('the health route and the metamodel route, which name no reason', () =>
         validate: () => Promise.reject(new Error('unused')),
         readModel: () => Promise.reject(new Error('unused')),
       },
-      healthyData: { ...fakeHealthyData(), probeHealth: () => Promise.resolve(probe) },
-      reader: createModelReader({ client: fakeHealthyData(), baseIri: 'https://synarch.nl/id/' }),
+      healthyData: { ...memoryClient(), probeHealth: () => Promise.resolve(probe) },
+      reader: createModelReader({ client: memoryClient(), baseIri: 'https://synarch.nl/id/' }),
       editor: UNUSED_EDITOR,
       templates: UNUSED_TEMPLATES,
       metamodel: {

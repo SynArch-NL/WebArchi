@@ -40,7 +40,7 @@ import { modelIri } from '@webarchi/model-rdf';
 
 import { predicateOf } from '../src/models/mapping.ts';
 
-import type { MemoryHealthyData } from './memory-healthydata.ts';
+import type { MemoryHealthyData } from '@webarchi/healthydata-client/testing';
 import { BASE_IRI } from './operations-app.ts';
 
 const bounds = (x: number, y: number, width = 120, height = 55) =>

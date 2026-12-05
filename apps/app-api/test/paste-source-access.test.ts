@@ -23,7 +23,7 @@ import { createModelStore } from '../src/models/model-store.ts';
 import type { PasteOperation } from '../src/models/operations-contract.ts';
 import { copySourcesOf, createModelEditor } from '../src/models/operations.ts';
 import { codeFor } from './mail-codes.ts';
-import { memoryHealthyData, type MemoryHealthyData } from './memory-healthydata.ts';
+import { memoryHealthyData, type MemoryHealthyData } from '@webarchi/healthydata-client/testing';
 import { BASE_IRI, SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(

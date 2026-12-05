@@ -21,7 +21,7 @@ import { issueToken, randomSessionKeys } from '../src/access/session-token.ts';
 import type { Credential, User } from '../src/access/store.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
 import { createModelStore } from '../src/models/model-store.ts';
-import { memoryCertificate, memoryHealthyData } from './memory-healthydata.ts';
+import { memoryCertificate, memoryHealthyData } from '@webarchi/healthydata-client/testing';
 import { APP_API_CLIENT, BASE_IRI } from './operations-app.ts';
 
 const SYSTEM = `${BASE_IRI}actor/system`;
