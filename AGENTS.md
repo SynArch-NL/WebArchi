@@ -286,6 +286,35 @@ The smoke/test stack may be rebuilt and may write test data. Do not use it for m
 
 Local development servers (`pnpm dev`: app-api 3202, web 5272) use the HealthyData of the smoke stack (3011) by default, never the one of the preview.
 
+## The checks behind the rules
+
+The rules of this file that say "always", "never", or "every" about the code, the documents, or the stacks are of two kinds (#309, #332): those that a check holds, in the first list below, and those that only the reviews hold, in the second. A check runs in CI unless its item names the script that refuses at run time. The rules about how to work (issues, branches, pull requests, reviews, the user's approval, and when to run the smoke suite or update the preview) are held by the reviews and by the protection of `main`.
+
+A check that came after the code it judges lists the violations that the code had then, and the list only goes down: a fixed violation leaves it in the same change, and the issue that removes the rest is named beside it. A new violation fails at once in a file that the list does not name. The lint rules count per file and rule, in `eslint-suppressions.json`, which ESLint reads and writes itself (`pnpm exec eslint . --prune-suppressions` after a fix): in a listed file, a new violation that replaces a fixed one passes, and a listed function may grow. A violation that has to stay gets a disable comment for its line that names the rule and gives its reason, which `scripts/lib/lint-listing.test.mjs` counts per rule; a raw invisible character gets none, as `pnpm docs:check` reads no comment, and is written as an escape. Nothing fails yet when the issue named beside a list is closed while the list still holds entries (#403).
+
+Held by a check:
+
+- **The app-api and storage:** no database driver, and the HealthyData client only in the app-api, the installation, the scripts, and the tests, so the web writes no triples itself (dependency-cruiser, `.dependency-cruiser.cjs`); no IRI sliced or built by hand (ESLint, `eslint.config.mjs`); every array of a request has a maximum (`apps/app-api/test/request-limits.test.ts`).
+- **Routes:** every route is under `/api`, where the app refuses one without its declaration (`apps/app-api/test/route-table.test.ts`), and the enforcement fails closed (`apps/app-api/test/authorization.test.ts`); every read route of a model's content has its row in ADR-0011's table (the same route-table test, with the export listed, #405), whose counts the unit tests that it names check. CI counts a change of ADR-0011 alone as documentation, so a row removed alone fails at the next change of code or the daily run (#404). GET routes write nothing: the read smoke's fingerprint of the dataset (`tests/integration/read-smoke.mjs`, in the smoke suite of CI).
+- **The web:** the browser's storage in one module (ESLint); no `fetch(` outside one module (#318) and no `showModal(` outside the dialog hook (#305), rules of `scripts/lib/lint-rules.mjs`; every text of the catalogue used, but a listed few (#318; `scripts/lib/text-keys.test.mjs`).
+- **The source of the apps and the packages:** no cast through `unknown` (#314, #315, #318), no cast of the translate function (#318), and no function over 150 lines of code (#306, #315, #317), by ESLint with their lists.
+- **Text files:** no raw invisible character or non-character (#330): the lint rule of `scripts/lib/lint-rules.mjs` in the files that ESLint reads, and `pnpm docs:check` in every text file that Git tracks, documents included.
+- **Packages:** code outside a package reaches it through an entry of its `package.json`, but the imports listed in `.dependency-cruiser.cjs` (#406), and only the app-api's tests import the mock provider of OpenID Connect (dependency-cruiser).
+- **Archi:** nothing imports `archi-master/` (dependency-cruiser); the generated assets equal their generators' output (`pnpm generate:check`); the names of the exchange format cover the generated metamodel (`packages/exchange/test/names.test.ts`); the notices name files that exist (`pnpm docs:check`).
+- **Stacks:** the preview's and the smoke stack's compose files equal production's but for the listed differences (`scripts/lib/compose-parity.test.mjs`), and the demo's too (`scripts/lib/demo-stack.test.mjs`); a stack is started, updated, or reset only in a session of the stack lock, and the preview's data is deleted only with `--confirm` (`scripts/stack.mjs`, at run time); the running HealthyData is `main` (`pnpm healthydata:check`, and a step of the smoke suite).
+- **Documents:** every path in backticks exists, the layout lists name every package, no value of an installation is in a tracked file, and no paragraph of the reference documents is longer than 1,000 characters beyond the listed ones (#310); all in `pnpm docs:check` (`scripts/check-docs.mjs`).
+- **CI and the scripts:** every job and step of the workflow, and what may skip them (`scripts/lib/ci-workflow.test.mjs`); the scripts' types (`pnpm typecheck`, with the list `scripts/typecheck-pending.json`).
+
+Held by the reviews alone:
+
+- **Language:** all repository content in English, but the texts that the product shows or sends, in the language decided for them.
+- **Secrets:** none in web code or in Git. No check scans for keys or passwords; `pnpm docs:check` finds an installation's addresses and host paths only.
+- **Personal data:** no real patient or personal data in fixtures, logs, screenshots, or messages. `pnpm docs:check` finds e-mail addresses, not names.
+- **The web:** no truth of its own about relationship rules, validation, or deletion impact; it shows and hides from the app-api's `access` answers and never decides.
+- **Archi:** every ported part names its Archi sources in a header comment and in the commit summary, and every deviation from Archi is recorded there with its reason; no code from draw2d, GEF, or another EPL library; no Archi or ArchiMate trademark in a product name, logo, or branding.
+- **Commits:** every workset has its commit summary in the same commit, which names the HealthyData commit used for testing.
+- **Stacks:** never started or updated with plain `docker compose` commands; no HealthyData instance or database shared with another application; the local development servers never use the preview's HealthyData; nothing in `.cache/healthydata/` edited by hand; the preview's data never reset for a migration.
+
 ## Sources
 
 - GitHub issues and milestones: what has to be done and where it stands

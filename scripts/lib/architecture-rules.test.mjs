@@ -14,6 +14,7 @@ import { ESLint, Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { eslintDirectives } from './eslint-directives.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
 
 const require = createRequire(import.meta.url);
@@ -238,31 +239,14 @@ describe("the lint rule that keeps the browser's storage to one module of the we
 
   /**
    * The comments of a source text that switch the rule off, which the configuration does not
-   * show: a disable comment that names the rule, or names no rule and so means every rule, for a
-   * line, for the next line, or from there on; and a comment that configures the rule.
+   * show, as ESLint reads them (`eslint-directives.mjs`): a disable comment that names the rule,
+   * or names no rule and so means every rule, for a line, for the next line, or from there on; and
+   * a comment that configures the rule.
    */
-  function switchingOff(text) {
-    const found = [];
-    for (const [comment, rules] of text.matchAll(
-      /eslint-disable(?:-next-line|-line)?(?![\w-])([^\n]*)/g,
-    )) {
-      const named = rules
-        // What follows the rules: the end of a block comment, and the reason after ` -- `.
-        .replace(/\*\/.*$/, '')
-        .split(/\s--\s/)[0]
-        .split(',')
-        .map((rule) => rule.trim())
-        .filter((rule) => rule !== '');
-      if (named.length === 0 || named.includes(RULE)) {
-        found.push(comment.trim());
-      }
-    }
-    for (const [comment] of text.matchAll(
-      new RegExp(`/\\*\\s*eslint\\s[^*]*${RULE}[^*]*\\*/`, 'g'),
-    )) {
-      found.push(comment);
-    }
-    return found;
+  function switchingOff(text, file) {
+    return eslintDirectives(text, file).filter(
+      ({ kind, rules }) => rules.includes(RULE) || (kind !== 'configure' && rules.length === 0),
+    );
   }
 
   let linter;
@@ -331,7 +315,7 @@ describe("the lint rule that keeps the browser's storage to one module of the we
   it('is switched off by no comment in any of them', () => {
     const switching = sources
       .filter((file) => !ignored.includes(file))
-      .filter((file) => switchingOff(readFileSync(join(REPO_ROOT, file), 'utf8')).length > 0);
+      .filter((file) => switchingOff(readFileSync(join(REPO_ROOT, file), 'utf8'), file).length > 0);
     expect(switching).toEqual(MAY_SWITCH_OFF);
   });
 
@@ -347,6 +331,10 @@ describe("the lint rule that keeps the browser's storage to one module of the we
       '/* eslint-disable\n  no-restricted-syntax */',
       '/* eslint no-restricted-syntax: "off" */',
       "/* eslint no-console: 'off', no-restricted-syntax: 0 */",
+      // As ESLint reads the names: in quotes, and with an escape in a configuration.
+      "/* eslint-disable 'no-restricted-syntax' */",
+      '// eslint-disable-next-line "no-restricted-syntax" -- a reason',
+      '/* eslint "no-restricted\\u002Dsyntax": "off" */',
     ]) {
       expect(switchingOff(code), code).not.toEqual([]);
     }
@@ -357,6 +345,9 @@ describe("the lint rule that keeps the browser's storage to one module of the we
       '/* eslint-enable */',
       "/* eslint no-console: 'off' */",
       '// The rule no-restricted-syntax refuses the stores (eslint.config.mjs).',
+      "const text = '/* eslint-disable no-restricted-syntax */';",
+      // A line comment is a directive for its line or the next alone: ESLint does not read these.
+      '// eslint-disable no-restricted-syntax',
     ]) {
       expect(switchingOff(code), code).toEqual([]);
     }
@@ -485,6 +476,137 @@ describe("the lint rule that keeps the browser's storage to one module of the we
       'void (navigator as Navigator).storage.getDirectory();',
     ]) {
       expect(refused(code), code).toBe(0);
+    }
+  });
+});
+
+describe('the rule that code outside a package reaches it through its entries (#332)', () => {
+  /** Files laid out as in the repository, each importing the files it names. */
+  const files = {
+    'packages/core/package.json': null,
+    'packages/core/src/index.ts': ['./model.ts'],
+    'packages/core/src/model.ts': [],
+    'packages/core/src/namespaces.ts': [],
+    'packages/core/testing/index.ts': ['../src/model.ts'],
+    'packages/core/test/model.test.ts': ['../src/model.ts', '../testing/index.ts'],
+    'packages/editing/src/index.ts': ['../../core/src/index.ts'],
+    'packages/editing/src/stack.ts': ['../../core/src/model.ts'],
+    'packages/editing/test/stack.test.ts': ['../src/stack.ts', '../../core/testing/index.ts'],
+    'packages/oidc-mock/src/index.ts': [],
+    'apps/app-api/src/app.ts': ['../../../packages/core/src/index.ts'],
+    'apps/app-api/src/sso.ts': ['../../../packages/oidc-mock/src/index.ts'],
+    'apps/app-api/test/sso.test.ts': ['../../../packages/oidc-mock/src/index.ts'],
+    'apps/web/src/api.ts': ['../../../packages/editing/src/stack.ts'],
+    'apps/web/test/api.test.ts': ['../../../packages/core/src/model.ts'],
+    // A generator of core's modules reads its namespaces, and nothing else of core's own.
+    'scripts/lib/metamodel-turtle.mjs': [
+      '../../packages/core/src/namespaces.ts',
+      '../../packages/core/src/model.ts',
+    ],
+    'scripts/lib/other.mjs': ['../../packages/core/src/namespaces.ts'],
+    'scripts/lib/archi-hints.test.mjs': [
+      '../../packages/core/src/generated/metamodel.ts',
+      '../../packages/core/src/model.ts',
+    ],
+    'packages/core/src/generated/metamodel.ts': [],
+    'tests/integration/smoke.mjs': [
+      '../../packages/core/src/index.ts',
+      '../../packages/core/testing/index.ts',
+      '../../packages/core/src/model.ts',
+      '../../packages/oidc-mock/src/index.ts',
+    ],
+  };
+  let dir;
+  let violations;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'webarchi-depcruise-entries-'));
+    for (const [path, imports] of Object.entries(files)) {
+      mkdirSync(join(dir, dirname(path)), { recursive: true });
+      writeFileSync(
+        join(dir, path),
+        imports === null
+          ? '{}\n'
+          : `${imports.map((target) => `import '${target}';`).join('\n')}\nexport {};\n`,
+      );
+    }
+    const result = await cruise(
+      ['apps', 'packages', 'scripts', 'tests'],
+      {
+        baseDir: dir,
+        validate: true,
+        ruleSet: { forbidden: depcruiseConfig.forbidden },
+        tsPreCompilationDeps: true,
+        doNotFollow: { path: 'node_modules' },
+      },
+      { extensions: ['.ts', '.tsx', '.mjs', '.json'] },
+    );
+    violations = result.output.summary.violations
+      .filter(
+        (violation) =>
+          ['packages-through-entries', 'oidc-mock-tests-only'].includes(violation.rule.name) &&
+          violation.rule.severity === 'error',
+      )
+      .map((violation) => `${violation.rule.name}: ${violation.from} -> ${violation.to}`)
+      .sort();
+  });
+
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("refuses an import of another package's own files, from anywhere but the listed ones", () => {
+    expect(violations).toEqual([
+      'oidc-mock-tests-only: apps/app-api/src/sso.ts -> packages/oidc-mock/src/index.ts',
+      'oidc-mock-tests-only: tests/integration/smoke.mjs -> packages/oidc-mock/src/index.ts',
+      'packages-through-entries: apps/web/src/api.ts -> packages/editing/src/stack.ts',
+      'packages-through-entries: apps/web/test/api.test.ts -> packages/core/src/model.ts',
+      'packages-through-entries: packages/editing/src/stack.ts -> packages/core/src/model.ts',
+      'packages-through-entries: scripts/lib/archi-hints.test.mjs -> packages/core/src/model.ts',
+      'packages-through-entries: scripts/lib/metamodel-turtle.mjs -> packages/core/src/model.ts',
+      'packages-through-entries: scripts/lib/other.mjs -> packages/core/src/namespaces.ts',
+      'packages-through-entries: tests/integration/smoke.mjs -> packages/core/src/model.ts',
+    ]);
+  });
+
+  it('reads the entries of the packages only, not of a folder that another branch left', () => {
+    const root = mkdtempSync(join(tmpdir(), 'webarchi-depcruise-packages-'));
+    try {
+      mkdirSync(join(root, 'packages/core'), { recursive: true });
+      writeFileSync(
+        join(root, 'packages/core/package.json'),
+        JSON.stringify({ exports: { '.': './src/index.ts', './testing': './testing/index.ts' } }),
+      );
+      mkdirSync(join(root, 'packages/old-package/node_modules'), { recursive: true });
+      writeFileSync(join(root, 'packages/README.md'), '# Packages\n');
+      expect(depcruiseConfig.packageEntries(root)).toEqual([
+        '^packages/core/src/index\\.ts$',
+        '^packages/core/testing/index\\.ts$',
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('lists imports that the repository still has, so that the list only shrinks', async () => {
+    const listed = depcruiseConfig.THROUGH_ENTRIES_LISTED;
+    expect(listed.length).toBe(3);
+    const result = await cruise(
+      [...new Set(listed.map(([from]) => from))],
+      {
+        baseDir: REPO_ROOT,
+        maxDepth: 1,
+        tsPreCompilationDeps: true,
+        doNotFollow: { path: 'node_modules' },
+      },
+      { extensions: ['.ts', '.tsx', '.mjs'] },
+    );
+    for (const [from, to] of listed) {
+      const module = result.output.modules.find((found) => found.source === from);
+      expect(
+        module?.dependencies.map((dependency) => dependency.resolved),
+        `${from} -> ${to}`,
+      ).toContain(to);
     }
   });
 });

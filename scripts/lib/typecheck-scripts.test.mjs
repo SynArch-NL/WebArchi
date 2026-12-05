@@ -101,7 +101,9 @@ describe('the files of the two folders', () => {
       .split('\0')
       .filter((file) => file !== '' && existsSync(join(REPO_ROOT, file)));
     expect(files.length).toBeGreaterThan(100);
+    // Beside the scripts: the lock's shell script, and the lists that two checks read.
     expect(files.filter((file) => !isChecked(file)).sort()).toEqual([
+      'scripts/paragraph-lengths.json',
       'scripts/stack-lock.sh',
       PENDING_LIST,
     ]);

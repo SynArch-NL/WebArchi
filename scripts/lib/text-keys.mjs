@@ -1,0 +1,115 @@
+// The keys of the text catalogue (`packages/texts/src/en.ts`, ADR-0013) against the sources that
+// use them (#318, #332): a text that no source names is found, and so is a key built from a prefix
+// of the catalogue that names no group of it. A use is the key as a string, or a template literal
+// that builds keys from a prefix of it (`views.menu.${id}`); a plural of i18next (`_one`, `_other`)
+// is used with its key. A key that is built from a prefix outside a template, or through a scope of
+// its own (`c('arrows.' + …)`), is not seen; the typed prefix helpers of #318 cover those.
+
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { REPO_ROOT } from './healthydata.mjs';
+
+/**
+ * The source folders under a root that may use a text: the web app's and those of the packages. A
+ * folder of `packages/` without a `src` folder has no sources, such as the `node_modules` that Git
+ * leaves of a package that another branch has.
+ * @param {string} root
+ */
+export function textSourceFolders(root) {
+  return [
+    'apps/web/src',
+    ...readdirSync(join(root, 'packages'))
+      .map((name) => `packages/${name}/src`)
+      .filter((folder) => existsSync(join(root, folder))),
+  ];
+}
+
+/** The source folders of this repository that may use a text. */
+export const TEXT_SOURCE_FOLDERS = textSourceFolders(REPO_ROOT);
+
+/** The catalogue itself, which names its keys without using them. */
+const CATALOGUE_FILE = 'packages/texts/src/en.ts';
+
+/** The suffixes of i18next's plurals. */
+const PLURAL = /_(zero|one|two|few|many|other)$/u;
+
+/**
+ * The dotted keys of the texts of a catalogue.
+ * @param {unknown} catalogue
+ * @param {string} [prefix]
+ * @returns {string[]}
+ */
+export function keysOf(catalogue, prefix = '') {
+  if (typeof catalogue !== 'object' || catalogue === null) {
+    return [];
+  }
+  return Object.entries(catalogue).flatMap(([key, value]) =>
+    typeof value === 'string' ? [`${prefix}${key}`] : keysOf(value, `${prefix}${key}.`),
+  );
+}
+
+/**
+ * What a source text names as a text: its strings that could be keys, and the prefixes from which
+ * its template literals build keys.
+ * @param {string} text
+ * @returns {{ strings: Set<string>, prefixes: Set<string> }}
+ */
+export function namedIn(text) {
+  return {
+    strings: new Set(
+      [...text.matchAll(/(['"`])([A-Za-z][\w.-]*)\1/gu)].map(([, , string = '']) => string),
+    ),
+    prefixes: new Set(
+      [...text.matchAll(/`([A-Za-z][\w-]*(?:\.[\w-]+)*\.)\$\{/gu)].map(([, prefix = '']) => prefix),
+    ),
+  };
+}
+
+/**
+ * The keys that no source names, and the prefixes that build keys under a group of the catalogue
+ * that it lacks.
+ * @param {readonly string[]} keys
+ * @param {Iterable<string>} texts
+ * @returns {{ unused: string[], prefixesWithoutText: string[] }}
+ */
+export function judgeKeys(keys, texts) {
+  const strings = new Set();
+  const prefixes = new Set();
+  for (const text of texts) {
+    const named = namedIn(text);
+    named.strings.forEach((string) => strings.add(string));
+    named.prefixes.forEach((prefix) => prefixes.add(prefix));
+  }
+  const unused = keys
+    .filter((key) => {
+      const base = key.replace(PLURAL, '');
+      return (
+        !strings.has(key) &&
+        !strings.has(base) &&
+        ![...prefixes].some((prefix) => base.startsWith(prefix))
+      );
+    })
+    .sort();
+  // A prefix counts as one of the catalogue when its first part is a group of it; the scopes of
+  // their own (`arrows.`) and the strings that are no keys (`dc.`) are left alone.
+  const groups = new Set(keys.map((key) => key.slice(0, key.indexOf('.') + 1)));
+  const prefixesWithoutText = [...prefixes]
+    .filter((prefix) => groups.has(prefix.slice(0, prefix.indexOf('.') + 1)))
+    .filter((prefix) => !keys.some((key) => key.startsWith(prefix)))
+    .sort();
+  return { unused, prefixesWithoutText };
+}
+
+/**
+ * The source texts of the folders, the catalogue left out.
+ * @returns {string[]}
+ */
+export function textSources() {
+  return TEXT_SOURCE_FOLDERS.flatMap((folder) =>
+    readdirSync(join(REPO_ROOT, folder), { recursive: true, encoding: 'utf8' })
+      .map((file) => `${folder}/${file.replaceAll('\\', '/')}`)
+      .filter((file) => /\.tsx?$/u.test(file) && file !== CATALOGUE_FILE)
+      .map((file) => readFileSync(join(REPO_ROOT, file), 'utf8')),
+  );
+}

@@ -6,7 +6,14 @@
 //   and packages/, and none that is gone (scripts/lib/repository-layout.mjs);
 // - no file that Git tracks or would add, but the Archi reference source, holds an installation's
 //   e-mail address, private network address, or host path (issue #291; the patterns and the
-//   allow-lists: scripts/lib/installation-values.mjs), commit summaries included.
+//   allow-lists: scripts/lib/installation-values.mjs), commit summaries included;
+// - no paragraph, list item, or table cell of the reference documents is longer than its limit,
+//   beyond the number that each document had when the check came, which only goes down (issues
+//   #310 and #332; scripts/lib/paragraph-lengths.mjs, scripts/paragraph-lengths.json);
+// - the notices name files of Archi that exist, also those named from the folder of an Archi
+//   plugin (issues #292 and #332; scripts/lib/third-party-notices.mjs);
+// - no text file holds a raw invisible character or non-character beyond what the lint rule's list
+//   allows it (issues #330 and #332; scripts/lib/invisible-characters.mjs).
 // Exits 1 and names each document, line, and problem when one fails.
 //
 //   pnpm docs:check
@@ -15,7 +22,7 @@
 // installing the dependencies.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,13 +32,20 @@ import {
   missingPaths,
   TOP_LEVEL_FOLDERS,
 } from './lib/doc-paths.mjs';
+import { invisibleCharacters, SUPPRESSIONS } from './lib/invisible-characters.mjs';
 import {
   composeSubnets,
   installationValues,
   isComposeFile,
   isSearched,
 } from './lib/installation-values.mjs';
+import {
+  MAX_PARAGRAPH_LENGTH,
+  OVER_LONG_LIST,
+  paragraphProblems,
+} from './lib/paragraph-lengths.mjs';
 import { foldersOf, LAYOUT_LISTS, layoutProblems } from './lib/repository-layout.mjs';
+import { ARCHI, isArchiPlugin, missingPluginPaths, NOTICES } from './lib/third-party-notices.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -126,7 +140,61 @@ try {
     );
   }
 
-  if (missing.length > 0 || layout.length > 0 || values.length > 0) {
+  /** @type {Record<string, number>} */
+  const overLongListed = JSON.parse(read(OVER_LONG_LIST));
+  const referenceDocuments = new Map(
+    Object.keys(overLongListed)
+      .filter((document) => existsSync(join(ROOT, document)))
+      .map((document) => [document, read(document)]),
+  );
+  const paragraphs = paragraphProblems(overLongListed, referenceDocuments);
+  if (paragraphs.problems.length > 0) {
+    for (const { document, line, length } of paragraphs.overLong) {
+      console.error(`${document}:${line}: ${length} characters`);
+    }
+    for (const problem of paragraphs.problems) {
+      console.error(problem);
+    }
+  }
+
+  const plugins = existsSync(join(ROOT, ARCHI))
+    ? readdirSync(join(ROOT, ARCHI))
+        .filter(isArchiPlugin)
+        .map((plugin) => `${ARCHI}/${plugin}`)
+    : [];
+  const notices = documents.has(NOTICES)
+    ? missingPluginPaths(
+        documents.get(NOTICES) ?? '',
+        plugins,
+        // A file, not a folder: a notice credits a file of Archi (#332).
+        (path) => existsSync(join(ROOT, path)) && statSync(join(ROOT, path)).isFile(),
+      )
+    : [];
+  for (const { line, path } of notices) {
+    console.error(`${NOTICES}:${line}: \`${path}\` is no file of a plugin of ${ARCHI}/`);
+  }
+
+  /** @type {Parameters<typeof invisibleCharacters>[1]} */
+  const suppressions = existsSync(join(ROOT, SUPPRESSIONS)) ? JSON.parse(read(SUPPRESSIONS)) : {};
+  const invisible = invisibleCharacters(texts, suppressions);
+  for (const { file, line, column, code } of invisible) {
+    console.error(`${file}:${line}:${column}: raw U+${code}`);
+  }
+  if (invisible.length > 0) {
+    console.error(
+      `${invisible.length} raw invisible character(s) or non-character(s): write each as an ` +
+        'escape or an entity, or take it out (#330).',
+    );
+  }
+
+  if (
+    missing.length > 0 ||
+    layout.length > 0 ||
+    values.length > 0 ||
+    paragraphs.problems.length > 0 ||
+    notices.length > 0 ||
+    invisible.length > 0
+  ) {
     process.exitCode = 1;
   } else {
     console.log(
@@ -136,6 +204,14 @@ try {
     console.log(
       `No e-mail address, private network address, or host path of an installation in ` +
         `${texts.size} files.`,
+    );
+    console.log(
+      `The paragraphs of ${referenceDocuments.size} reference documents keep to ` +
+        `${MAX_PARAGRAPH_LENGTH} characters, but the ${paragraphs.overLong.length} listed.`,
+    );
+    console.log(
+      `No raw invisible character beyond the lint rule's list in ${texts.size} files, and the ` +
+        `notices name files of Archi that exist.`,
     );
   }
 } catch (error) {
