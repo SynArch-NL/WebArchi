@@ -1666,12 +1666,14 @@ export const SingleOperation = Type.Union(
   { description: 'One edit of a model.' },
 );
 
+/** How many operations a compound holds. */
+const COMPOUND_OPERATIONS = { minItems: 1, maxItems: 1000 } as const;
+
 export const CompoundOperation = Type.Object(
   {
     type: Type.Literal('compound'),
     operations: Type.Array(SingleOperation, {
-      minItems: 1,
-      maxItems: 1000,
+      ...COMPOUND_OPERATIONS,
       description: 'The operations in their order; each sees the changes of the ones before it.',
     }),
   },
@@ -1701,57 +1703,67 @@ export function isOperation(value: unknown): boolean {
   return operationCheck.Check(value);
 }
 
-let shortestList: number | undefined;
+/** A compound without its operations, which `refusedOnlyForListLength` checks one by one. */
+const CompoundShell = Type.Object({
+  type: Type.Literal('compound'),
+  operations: Type.Array(Type.Unknown(), COMPOUND_OPERATIONS),
+});
 
-/** The fewest items that a list of the contract takes at most: its smallest `maxItems`. */
-function shortestListLimit(): number {
-  if (shortestList === undefined) {
-    let least = MAX_OPERATION_ITEMS;
-    const seen = new Set<unknown>();
-    const waiting: unknown[] = [Operation];
-    while (waiting.length > 0) {
-      const schema = waiting.pop();
-      if (typeof schema !== 'object' || schema === null || seen.has(schema)) {
-        continue;
-      }
-      seen.add(schema);
-      const { maxItems } = schema as { readonly maxItems?: unknown };
-      if (typeof maxItems === 'number') {
-        least = Math.min(least, maxItems);
-      }
-      waiting.push(...Object.values(schema as Readonly<Record<string, unknown>>));
-    }
-    shortestList = least;
+const variantChecks = new Map<
+  unknown,
+  { Errors(value: unknown): readonly { keyword: string }[] }
+>();
+
+/**
+ * The errors of a value against the operation that its `type` names, or `undefined` when no
+ * operation has that type. The union of every operation reports the errors of every operation;
+ * this reports only the named one's.
+ */
+function operationErrors(value: unknown): readonly { keyword: string }[] | undefined {
+  const type = (value as { readonly type?: unknown } | null | undefined)?.type;
+  const schema =
+    type === 'compound'
+      ? CompoundShell
+      : SingleOperation.anyOf.find((variant) => variant.properties.type.const === type);
+  if (typeof value !== 'object' || schema === undefined) {
+    return undefined;
   }
-  return shortestList;
+  let check = variantChecks.get(schema);
+  if (check === undefined) {
+    check = Compile(schema);
+    variantChecks.set(schema, check);
+  }
+  return check.Errors(value);
 }
 
 /**
- * Whether a value that the contract refuses would fit it with every list cut to the fewest items
- * that a list of the contract takes: then a list is longer than the contract takes, as a stored
- * model's list can be, such as the bendpoints of a connection that a model file brought (issue
- * #359). A value refused for anything in the first items of its lists still does not fit. The
- * walk does not recurse: the value nests as deep as a model may.
+ * Whether a value that the contract refuses is refused only because a list of it is longer than
+ * the contract takes for that list, as a stored model's list can be, such as the bendpoints of a
+ * connection that a model file brought (issue #359): every error of the operation, and of each
+ * operation of a compound, is a `maxItems` error. A value refused for anything else, at any place
+ * of any list, is not. No union inside an operation holds a list with a `maxItems`
+ * (`request-limits.test.ts`), so every `maxItems` error is one of the value's own lists.
  */
-export function fitsOperationWhenListsCut(value: unknown): boolean {
-  const limit = shortestListLimit();
-  const cut: unknown = structuredClone(value);
-  const waiting: unknown[] = [cut];
-  while (waiting.length > 0) {
-    const next = waiting.pop();
-    if (typeof next !== 'object' || next === null) {
-      continue;
-    }
-    const items = Array.isArray(next) ? next : Object.values(next);
-    if (Array.isArray(next) && next.length > limit) {
-      next.length = limit;
-    }
-    for (const item of items) {
-      waiting.push(item);
+export function refusedOnlyForListLength(value: unknown): boolean {
+  const errors = operationErrors(value);
+  if (errors === undefined) {
+    return false;
+  }
+  const all = [...errors];
+  if ((value as { readonly type: unknown }).type === 'compound') {
+    const { operations } = value as { readonly operations?: unknown };
+    for (const operation of Array.isArray(operations) ? (operations as unknown[]) : []) {
+      // A compound holds no compound: the contract refuses it for more than its length.
+      const inner = operationErrors(operation);
+      if (inner === undefined || (operation as { readonly type: unknown }).type === 'compound') {
+        return false;
+      }
+      all.push(...inner);
     }
   }
-  return isOperation(cut);
+  return all.length > 0 && all.every((error) => error.keyword === 'maxItems');
 }
+
 export type Operation = Static<typeof Operation>;
 export type SingleOperation = Static<typeof SingleOperation>;
 export type CompoundOperation = Static<typeof CompoundOperation>;

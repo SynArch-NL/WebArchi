@@ -16,7 +16,12 @@ import { createObject, visitModel, type ModelObject } from '@webarchi/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
-import { MAX_OPERATION_ITEMS, ModelObjectJson } from '../src/models/operations-contract.ts';
+import {
+  MAX_OPERATION_ITEMS,
+  ModelObjectJson,
+  SingleOperation,
+  refusedOnlyForListLength,
+} from '../src/models/operations-contract.ts';
 import { operate, operationsApp, versionOf, type OperationsApp } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
@@ -394,41 +399,178 @@ describe('the limits of every request', () => {
   });
 });
 
-describe('an edit whose inverse holds a list longer than the contract takes for it', () => {
-  it('is refused as too large, before anything is written (#359)', async () => {
-    // A connection with more bendpoints than a setBendpoints takes, as a model file may bring.
-    const model = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
-    let connection: { id: string; bendpoints: ModelObject[] } | undefined;
-    visitModel(model, (object) => {
-      if (connection === undefined && object.eClass === 'DiagramModelArchimateConnection') {
-        connection = object as unknown as { id: string; bendpoints: ModelObject[] };
-      }
-    });
-    if (connection === undefined) {
-      throw new Error('Archisurance has no connection');
+/** A connection of Archisurance with `count` bendpoints, as a model file may bring. */
+function withBendpoints(count: number) {
+  const model = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
+  let connection: { id: string; bendpoints: ModelObject[] } | undefined;
+  visitModel(model, (object) => {
+    if (connection === undefined && object.eClass === 'DiagramModelArchimateConnection') {
+      connection = object as unknown as { id: string; bendpoints: ModelObject[] };
     }
-    connection.bendpoints = Array.from({ length: 1001 }, (_, index) =>
-      createObject('DiagramModelBendpoint', { startX: index, startY: 0, endX: index, endY: 0 }),
-    );
+  });
+  if (connection === undefined) {
+    throw new Error('Archisurance has no connection');
+  }
+  connection.bendpoints = Array.from({ length: count }, (_, index) =>
+    createObject('DiagramModelBendpoint', { startX: index, startY: 0, endX: index, endY: 0 }),
+  );
+  return { model, connection: connection.id };
+}
+
+/** An inverse of a setBendpoints of one connection with `bendpoints`. */
+const bendpointsInverse = (bendpoints: readonly unknown[]) => ({
+  type: 'setBendpoints',
+  changes: [{ target: { kind: 'component', id: 'c1' }, expected: 'v1', bendpoints }],
+});
+
+const bendpoint = (x: number) => ({ startX: x, startY: 0, endX: x, endY: 0 });
+
+/** An inverse of a setBounds of `count` objects, the last with `lastWidth`. */
+const boundsInverse = (count: number, lastWidth: number) => ({
+  type: 'setBounds',
+  changes: Array.from({ length: count }, (_, index) => ({
+    target: { kind: 'component', id: `o${String(index)}` },
+    expected: 'v1',
+    bounds: { x: 0, y: 0, width: index === count - 1 ? lastWidth : 10, height: 10 },
+  })),
+});
+
+describe('an edit whose inverse the contract refuses (#359)', () => {
+  it('is refused as too large when a list of it is longer than the contract takes for it, before anything is written', async () => {
+    const { model, connection } = withBendpoints(1001);
     const { app, healthyData } = await operationsApp([['m1', model]]);
-    const target = { kind: 'component' as const, id: connection.id };
-    const operation = {
+    const target = { kind: 'component' as const, id: connection };
+    const single = {
       type: 'setBendpoints' as const,
       changes: [{ target, expected: await versionOf(app, target), bendpoints: [] }],
     };
     const before = healthyData.stored().length;
 
-    for (const dryRun of [true, false]) {
-      const refused = await operate(app, operation, { dryRun });
-      expect(refused.statusCode, refused.body.slice(0, 300)).toBe(413);
-      expect(refused.json()).toMatchObject({
-        code: 'RequestTooLarge',
-        message:
-          'The setBendpoints that would undo this edit is larger than an operation may be: a ' +
-          'list of it holds more items than the operations contract takes for that list',
-      });
+    for (const operation of [single, { type: 'compound' as const, operations: [single] }]) {
+      for (const dryRun of [true, false]) {
+        const refused = await operate(app, operation, { dryRun });
+        expect(refused.statusCode, refused.body.slice(0, 300)).toBe(413);
+        expect(refused.json()).toMatchObject({
+          code: 'RequestTooLarge',
+          message:
+            `The ${operation.type} that would undo this edit is larger than an operation may ` +
+            'be: a list of it holds more items than the operations contract takes for that list',
+        });
+      }
     }
     expect(healthyData.stored().length).toBe(before);
     await app.close();
   }, 60_000);
+
+  it('is refused as a stored model that the contract does not take when a value of it is invalid, past the first items of a list too', async () => {
+    // A view of twelve objects, the twelfth with a stored width that the contract refuses, as a
+    // model file may bring: no list is too long, so the edit is not too large.
+    const model = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
+    let objects: { id: string; bounds: { width: number } }[] | undefined;
+    visitModel(model, (object) => {
+      const children = (object as { children?: unknown }).children;
+      if (
+        objects === undefined &&
+        object.eClass === 'ArchimateDiagramModel' &&
+        Array.isArray(children) &&
+        children.length >= 12
+      ) {
+        objects = (children as { id: string; bounds: { width: number } }[]).slice(0, 12);
+      }
+    });
+    if (objects === undefined) {
+      throw new Error('Archisurance has no view of twelve objects');
+    }
+    const twelfth = objects[11];
+    if (twelfth === undefined) {
+      throw new Error('the view has no twelfth object');
+    }
+    twelfth.bounds.width = -5;
+    const { app, healthyData } = await operationsApp([['m1', model]]);
+    const changes = await Promise.all(
+      objects.map(async (object, index) => {
+        const target = { kind: 'component' as const, id: object.id };
+        return {
+          target,
+          expected: await versionOf(app, target),
+          bounds: { x: 10 * index, y: 10, width: 120, height: 55 },
+        };
+      }),
+    );
+    const before = healthyData.stored().length;
+
+    for (const dryRun of [true, false]) {
+      const refused = await operate(app, { type: 'setBounds', changes }, { dryRun });
+      expect(refused.statusCode, refused.body.slice(0, 300)).toBe(500);
+      expect(refused.json()).toMatchObject({ code: 'StoredModelInvalid' });
+    }
+    expect(healthyData.stored().length).toBe(before);
+    await app.close();
+  }, 60_000);
+
+  it('counts as too large only an inverse whose every error is a list longer than its own limit', () => {
+    const long = Array.from({ length: 1001 }, (_, index) => bendpoint(index));
+    expect(refusedOnlyForListLength(bendpointsInverse(long))).toBe(true);
+    expect(
+      refusedOnlyForListLength({ type: 'compound', operations: [bendpointsInverse(long)] }),
+    ).toBe(true);
+    // A compound of more operations than it takes, each of which the contract takes.
+    expect(
+      refusedOnlyForListLength({
+        type: 'compound',
+        operations: Array.from({ length: 1001 }, () => bendpointsInverse([])),
+      }),
+    ).toBe(true);
+
+    // Any other error, at any place of any list, also beside a list that is too long.
+    expect(refusedOnlyForListLength(boundsInverse(12, -5))).toBe(false);
+    expect(refusedOnlyForListLength(boundsInverse(1200, -5))).toBe(false);
+    expect(refusedOnlyForListLength(bendpointsInverse([...long, { startX: 0.5 }]))).toBe(false);
+    expect(
+      refusedOnlyForListLength({
+        type: 'compound',
+        operations: [bendpointsInverse(long), boundsInverse(12, -5)],
+      }),
+    ).toBe(false);
+    // A value the contract takes, an unknown type, a compound in a compound, and no object.
+    expect(refusedOnlyForListLength(boundsInverse(12, 10))).toBe(false);
+    expect(refusedOnlyForListLength({ type: 'unknown', changes: long })).toBe(false);
+    expect(
+      refusedOnlyForListLength({
+        type: 'compound',
+        operations: [{ type: 'compound', operations: [bendpointsInverse(long)] }],
+      }),
+    ).toBe(false);
+    expect(refusedOnlyForListLength(null)).toBe(false);
+    expect(refusedOnlyForListLength(long)).toBe(false);
+  });
+
+  it('finds no list with a maxItems inside a union of an operation, so that every maxItems error is the list of the value itself', () => {
+    // A union reports the errors of each of its members; a list of a member that the value does
+    // not take could then be reported as too long.
+    const listsInUnions: string[] = [];
+    const walk = (schema: unknown, path: string, inUnion: boolean, seen: Set<unknown>) => {
+      if (typeof schema !== 'object' || schema === null || seen.has(schema)) {
+        return;
+      }
+      seen.add(schema);
+      const node = schema as Schema;
+      if (inUnion && typeof node.maxItems === 'number') {
+        listsInUnions.push(path);
+      }
+      for (const [key, value] of Object.entries(node)) {
+        walk(value, `${path}/${key}`, inUnion || Array.isArray(node.anyOf), seen);
+      }
+    };
+    // The walk finds the lists of the operations inside the union of them all.
+    walk(SingleOperation, '', false, new Set());
+    expect(listsInUnions).toContain('/anyOf/28/properties/changes');
+    listsInUnions.length = 0;
+
+    for (const operation of SingleOperation.anyOf) {
+      walk(operation, operation.properties.type.const, false, new Set());
+    }
+    expect(SingleOperation.anyOf).toHaveLength(49);
+    expect(listsInUnions).toEqual([]);
+  });
 });

@@ -187,7 +187,7 @@ import type {
   Target,
   TargetVersion,
 } from './operations-contract.ts';
-import { fitsOperationWhenListsCut, isOperation } from './operations-contract.ts';
+import { isOperation, refusedOnlyForListLength } from './operations-contract.ts';
 import { operationSizeProblem } from './operation-size.ts';
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
@@ -644,7 +644,8 @@ function assertSize(operation: unknown): void {
  * An inverse that is larger than an operation may be is refused as too large (issue #359): one
  * with more items than an operation takes, which a model can hold when its dataset has a capacity
  * budget far above the default (ADR-0010), or one with a list longer than the contract takes for
- * it, as the bendpoints of a connection that a model file brought can be. An edit of fewer objects
+ * it, as the bendpoints of a connection that a model file brought can be, when that is all the
+ * contract refuses in it; any other stored value that it refuses is 500, wherever it is. An edit of fewer objects
  * avoids it only where the inverse grows with the objects edited: not for an import, whose inverse
  * carries the whole model, nor for the undo of an import, nor for the delete or edit of one object
  * that alone holds too much.
@@ -658,7 +659,7 @@ function assertInverse(built: { readonly inverse: Operation }): void {
     );
   }
   const fits = isOperation(built.inverse);
-  if (!fits && fitsOperationWhenListsCut(built.inverse)) {
+  if (!fits && refusedOnlyForListLength(built.inverse)) {
     throw new OperationError(
       'RequestTooLarge',
       `The ${built.inverse.type} that would undo this edit is larger than an operation may be: ` +
