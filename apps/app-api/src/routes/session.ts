@@ -9,6 +9,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Type, type Static } from 'typebox';
 
+import { AccessError } from '../access/access-error.ts';
 import { SESSION_HEADER, type Authentication } from '../access/authentication.ts';
 import {
   breakGlassHolds as breakGlassHeld,
@@ -220,6 +221,11 @@ function canSignIn(user: User | undefined): user is User & { readonly email: str
   );
 }
 
+/** Whether the store refused a write of a user for no user or a tombstone (#385). */
+function userGone(error: unknown): boolean {
+  return error instanceof AccessError && error.code === 'UserNotFound';
+}
+
 export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDependencies): void {
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
   // The local login's reach (decision 10.2; access/local-login.ts): decided on the address alone
@@ -286,6 +292,22 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       to: user.email,
       ...codeMail(code, user, deps.mailer.publicWebUrl),
     });
+  }
+
+  /**
+   * The answer to a write of the session's own user that the store refused because an admin
+   * deleted the user while the request ran, after the authentication had read it: the session has
+   * ended, as the deleted user's next request is told (ADR-0016; #385). The cookie is cleared as
+   * the authentication clears it.
+   */
+  function endedByDeletion(request: FastifyRequest, reply: FastifyReply, userId: string) {
+    deps.authentication.forget(userId);
+    deps.authentication.revoke(reply);
+    request.log.info({ userId }, 'the user was deleted during their request');
+    return reply
+      .code(401)
+      .header('www-authenticate', 'Bearer')
+      .send(errorBody(request, 401, 'The session has ended', 'Unauthenticated'));
   }
 
   function tooMany(request: FastifyRequest, reply: FastifyReply, retryAfter: number) {
@@ -600,6 +622,13 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
         );
         return await reply.code(200).send(signedIn(reply, user, credential, bearer, at, true));
       } catch (error: unknown) {
+        // An admin deleted the user after the code was checked: the address has no user now, and
+        // the answer is the one for an address without a user (ADR-0017; #385).
+        if (userGone(error)) {
+          return await reply
+            .code(401)
+            .send(errorBody(request, 401, 'The code is wrong or no longer valid', 'InvalidCode'));
+        }
         return await accessFailure(request, reply, error);
       }
     },
@@ -824,6 +853,11 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           ...(session.carrier === 'bearer' ? { token } : {}),
         });
       } catch (error: unknown) {
+        // The password's write, or the end of the sessions after the fifth wrong current
+        // password, met the user's deletion.
+        if (userGone(error)) {
+          return await endedByDeletion(request, reply, session.user.id);
+        }
         return await accessFailure(request, reply, error);
       }
     },
@@ -846,6 +880,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       try {
         await deps.store.endSessions(session.user.id, session.user.iri);
       } catch (error: unknown) {
+        if (userGone(error)) {
+          return await endedByDeletion(request, reply, session.user.id);
+        }
         return await accessFailure(request, reply, error);
       }
       deps.authentication.forget(session.user.id);

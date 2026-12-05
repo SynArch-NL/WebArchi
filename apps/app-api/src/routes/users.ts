@@ -666,6 +666,11 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
       try {
         if (changes.email !== undefined && !deps.mailer.available) {
           const stored = await storedUser(userId);
+          // A tombstone is refused as for no user before its missing address counts as a change
+          // (#385), as the store refuses it.
+          if (stored.deletedAt !== undefined) {
+            throw new AccessError('UserNotFound', `User ${userId} is deleted`);
+          }
           if (stored.email !== changes.email.trim().toLowerCase()) {
             return await sendFailure(request, reply, {
               statusCode: 503,
