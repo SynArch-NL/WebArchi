@@ -18,6 +18,18 @@ import {
 const NOW = 1_800_000_000;
 const USER = { userId: '0f8fad5b-d9cb-469f-a165-70867728950e', credentialVersion: 2 };
 
+/**
+ * A signature with one bit of its first or its last byte flipped (#416): it differs from the real
+ * one for every signature, where a fixed replacement of its last characters gives the real one
+ * back when it already ends in them.
+ */
+function forgedSignature(signature: string, at: 'first' | 'last'): string {
+  const bytes = Buffer.from(signature, 'base64url');
+  const index = at === 'first' ? 0 : bytes.length - 1;
+  bytes.writeUInt8(bytes.readUInt8(index) ^ 0x01, index);
+  return bytes.toString('base64url');
+}
+
 describe('the session keys', () => {
   it('read one or two keys in base64url or hex, the first current, and refuse short or many', () => {
     const a = randomBytes(32);
@@ -121,9 +133,11 @@ describe('session tokens', () => {
     const [, payload, signature] = token.split('.') as [string, string, string];
     const other = randomSessionKeys();
     expect(verifyToken(other, token, NOW)).toEqual({ problem: 'BadSignature' });
-    expect(verifyToken(keys, `v1.${payload}.${signature.slice(0, -2)}AA`, NOW)).toEqual({
-      problem: 'BadSignature',
-    });
+    for (const at of ['first', 'last'] as const) {
+      expect(verifyToken(keys, `v1.${payload}.${forgedSignature(signature, at)}`, NOW)).toEqual({
+        problem: 'BadSignature',
+      });
+    }
     const tampered = Buffer.from(
       JSON.stringify({ u: USER.userId, v: 9, a: NOW, i: NOW, e: NOW + 10 }),
     ).toString('base64url');
@@ -133,6 +147,28 @@ describe('session tokens', () => {
     expect(verifyToken(keys, 'nonsense', NOW)).toEqual({ problem: 'Malformed' });
     expect(verifyToken(keys, 'v2.a.b', NOW)).toEqual({ problem: 'Malformed' });
     expect(verifyToken(keys, 'v1.a!b.c', NOW)).toEqual({ problem: 'Malformed' });
+  });
+
+  it('refuse a forged signature also when the real one ends in `AA` (#416)', () => {
+    // A fixed key and a login time at which the real signature ends in `AA`: replacing its last
+    // two characters by `AA`, as this test once forged, gave the real token back.
+    const key = Buffer.alloc(32, 7);
+    const fixed = { current: key, accepted: [key] };
+    const at = 1_800_001_294;
+    const { token, claims } = issueToken(fixed, USER, at);
+    const [, payload, signature] = token.split('.') as [string, string, string];
+    expect(signature).toMatch(/AA$/);
+    expect(`${signature.slice(0, -2)}AA`).toBe(signature);
+    expect(verifyToken(fixed, token, at)).toEqual({ claims });
+    for (const end of ['first', 'last'] as const) {
+      const forged = forgedSignature(signature, end);
+      expect(Buffer.from(forged, 'base64url').equals(Buffer.from(signature, 'base64url'))).toBe(
+        false,
+      );
+      expect(verifyToken(fixed, `v1.${payload}.${forged}`, at)).toEqual({
+        problem: 'BadSignature',
+      });
+    }
   });
 
   it('accept a token signed with the previous key during a rotation', () => {
