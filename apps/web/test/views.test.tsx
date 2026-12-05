@@ -2587,7 +2587,8 @@ describe('the in-place editor of a connection without a text (#368)', { timeout:
   // to the right side of 4072. A label at an end sits 14 along the line from that end, its top 4
   // below the line (Archi 5.5's images of the formatting model, iteration 13); the editor, 120 by
   // 20, is centred on the label, which without a text has no width.
-  const withTextPosition = (nodes: readonly unknown[], textPosition: number): unknown[] =>
+  // The connection with the fields given, as the view stores them.
+  const withFields = (nodes: readonly unknown[], fields: Record<string, unknown>): unknown[] =>
     nodes.map((node) => {
       const each = node as {
         id?: string;
@@ -2596,17 +2597,15 @@ describe('the in-place editor of a connection without a text (#368)', { timeout:
       };
       return {
         ...each,
-        ...(each.id === '4140' ? { textPosition } : {}),
-        ...(each.children === undefined
-          ? {}
-          : { children: withTextPosition(each.children, textPosition) }),
+        ...(each.id === '4140' ? fields : {}),
+        ...(each.children === undefined ? {} : { children: withFields(each.children, fields) }),
         ...(each.sourceConnections === undefined
           ? {}
-          : { sourceConnections: withTextPosition(each.sourceConnections, textPosition) }),
+          : { sourceConnections: withFields(each.sourceConnections, fields) }),
       };
     });
   /** Where the editor of the connection's name, opened with F2, is, from the source figure. */
-  const editorAt = async (textPosition: number) => {
+  const editorAt = async (textPosition: number, relative?: number) => {
     const content = fixtures.views[LAYERED];
     if (content === undefined) {
       throw new Error('No Layered View');
@@ -2614,7 +2613,16 @@ describe('the in-place editor of a connection without a text (#368)', { timeout:
     const view = content.view as { children?: unknown[] };
     const served = {
       ...content,
-      view: { ...view, children: withTextPosition(view.children ?? [], textPosition) },
+      view: {
+        ...view,
+        children: withFields(view.children ?? [], {
+          textPosition,
+          features:
+            relative === undefined
+              ? []
+              : [{ name: 'textRelativePosition', value: String(relative) }],
+        }),
+      },
     };
     server.use(http.get(`*/api/models/:modelId/views/${LAYERED}`, () => HttpResponse.json(served)));
     await openLayeredView();
@@ -2665,6 +2673,17 @@ describe('the in-place editor of a connection without a text (#368)', { timeout:
   it('opens where the label would be at the target', async () => {
     // The line reaches the right side of 4072, 60 left of 4071: the label begins 14 right of it.
     expect(await editorAt(2)).toEqual({ left: -60 + 14 - 60, top: 24 });
+  });
+
+  it('opens where the label would be above the middle, by its relative position', async () => {
+    // A label above the middle has its bottom 5 above the line; without a text it is one editor
+    // high, so the editor is 25 to 5 above the line.
+    expect(await editorAt(1, 1)).toEqual({ left: -30 - 60, top: 20 - 25 });
+  });
+
+  it('opens where the label would be right of the middle, by its relative position', async () => {
+    // A label right of the middle begins 5 right of it.
+    expect(await editorAt(1, 16)).toEqual({ left: -30 + 5 - 60, top: 20 - 10 });
   });
 });
 

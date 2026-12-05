@@ -64,6 +64,11 @@ export interface LabelTexts {
    * if any: where the label of a connection without a text would be placed.
    */
   readonly textPosition?: (connectionId: string) => number | undefined;
+  /**
+   * The relative position stored on a connection (`textRelativePosition`), if any: where the label
+   * of a connection without a text would be placed beside the middle of its route.
+   */
+  readonly textRelativePosition?: (connectionId: string) => number | undefined;
   /** The font and font colour stored on a component, if any. */
   readonly font?: (componentId: string) => {
     readonly font?: string;
@@ -134,7 +139,11 @@ export function labelEditOf(scene: Scene, id: string, texts: LabelTexts): LabelE
   if (connection === undefined || connection.hidden) {
     return undefined;
   }
-  const bounds = connectionEditorBounds(connection, texts.textPosition?.(id));
+  const bounds = connectionEditorBounds(
+    connection,
+    texts.textPosition?.(id),
+    texts.textRelativePosition?.(id),
+  );
   if (connection.relationshipId !== undefined) {
     return {
       id,
@@ -177,21 +186,25 @@ const RELATIVE_CENTRE = 2;
  * the scene, but Archi still places its hidden label by the text position
  * (AbstractDiagramConnectionFigure.setLabelLocator and setText) and opens the cell editor on it
  * (MultiLineTextDirectEditManager, its cell editor locator, on the label's bounds). So the editor
- * is centred on a label without width, one editor high, placed by the stored text position: at the
- * source or the target just past the figure at that end, where the first text then appears (#368),
- * and in the middle on the middle of the route, which for a route without bendpoints is the middle
- * between its two ends. A route of one point, which can carry no label, puts the editor on it.
+ * is centred on a label without width, one editor high, placed by the stored text position and
+ * relative position: at the source or the target just past the figure at that end, where the first
+ * text then appears (#368), and in the middle on the middle of the route, which for a route without
+ * bendpoints is the middle between its two ends, or beside it by the relative position: 5 past
+ * half the editor's height above or below it, over the line of a text placed there, or 5 left or
+ * right of it, where such a text begins or ends. A route of one point, which can carry no label,
+ * puts the editor on it.
  */
 function connectionEditorBounds(
   connection: SceneConnection,
   textPosition: number | undefined,
+  relative: number | undefined,
 ): Bounds {
   const { points, ends } = connection;
   const label = connection.label ?? {
     width: 0,
     height: EDITOR_HEIGHT,
     position: textPosition ?? CONNECTION_TEXT_MIDDLE,
-    relative: RELATIVE_CENTRE,
+    relative: relative ?? RELATIVE_CENTRE,
   };
   const placed = placeConnectionLabel(label, points, ends);
   return centredOn(

@@ -21,7 +21,7 @@ Followed, not ported (no code is copied; the places come from the label placemen
 - `com.archimatetool.editor/src/com/archimatetool/editor/diagram/editparts/DiagramConnectionEditPart.java`: `createDirectEditManager` opens the cell editor on the connection's label.
 - `com.archimatetool.editor/src/com/archimatetool/editor/diagram/directedit/MultiLineTextDirectEditManager.java`: its cell editor locator takes the label's bounds, at least 100 wide.
 
-Deviation from Archi, kept from #328: Archi's editor begins at the label's left edge and grows to the right, so for a label at an end on the left of its figure it lies over the figure; here the editor is centred on the label, as for a label with a text, and keeps its fixed size of 120 by 20. A connection in the middle without a text whose relative position is not the centre gets its editor on the middle of the route; Archi moves the hidden label 5 beside it (see Known limitations).
+Deviation from Archi, kept from #328: Archi's editor begins at the label's left edge and grows to the right (at least 100 wide), so for a label at an end it lies over the figure only when the label is on the left of the figure or above it, and wholly outside it on the right or below. Here the editor is centred on the label, as for a label with a text, and keeps its fixed size of 120 by 20; for a connection without a text, whose label has no width, that puts about half the editor over the figure at that end whatever side the line leaves, and the first text, typed centred in the editor, moves by half its width when the label grows away from the figure on commit. A connection in the middle without a text whose relative position is not the centre gets its editor on the middle of the route; Archi moves the hidden label 5 beside it (see Known limitations).
 
 ## Validation
 
@@ -32,4 +32,4 @@ Deviation from Archi, kept from #328: Archi's editor begins at the label's left 
 
 ## Known limitations
 
-- For a connection without a text in the middle, the editor ignores the relative position (`textRelativePosition`): Archi would move the hidden label by the gap of 5 and half the label's height beside the middle. The editor of 120 by 20 covers that place either way; the issue covers the ends only.
+- For a connection without a text in the middle, the editor ignores the relative position (`textRelativePosition`): Archi would move the hidden label by the gap of 5 and half the label's height beside the middle. The editor of 120 by 20 does not cover that place: above or below the middle it covers only part of a one-line label, and right or left of it a name appears by half its width away from the editor's centre. The review of this pull request found this the same defect as the issue's at a comparable place; its fixes place the editor by the relative position (`commit-summary-368-review-fixes.md`).
