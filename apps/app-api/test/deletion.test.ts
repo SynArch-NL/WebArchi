@@ -31,7 +31,7 @@ import type {
 } from '../src/models/operations-contract.ts';
 import { createModelEditor } from '../src/models/operations.ts';
 import { createModelReader } from '../src/models/reader.ts';
-import { memoryHealthyData, type MemoryHealthyData } from './memory-healthydata.ts';
+import { memoryHealthyData, type MemoryHealthyData } from '@webarchi/healthydata-client/testing';
 import { UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';

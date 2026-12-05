@@ -4,6 +4,15 @@ import { describe, expect, it } from 'vitest';
 
 import type { ClientCertificate } from '@webarchi/healthydata-client';
 import {
+  ALL_SCOPES,
+  MEMORY_CAPABILITIES,
+  memoryCertificate,
+  memoryHealthyData,
+  memoryTriple,
+  type MemoryHealthyData,
+  type MemoryHealthyDataOptions,
+} from '@webarchi/healthydata-client/testing';
+import {
   DEMO_MODEL_ID,
   HealthyDataClient,
   demoModelTriples,
@@ -15,8 +24,8 @@ import {
   toQuads,
   toTripleInput,
   uniqueQuads,
+  type TripleInput,
 } from '../src/index.ts';
-import { FakeHealthyData, fakeCertificate } from './fake-healthydata.ts';
 
 const EXPECTED = profileTriples('empty');
 const DEMO = uniqueQuads(toQuads(demoModelTriples(DEFAULT_SEMANTIC_BASE_IRI)));
@@ -29,17 +38,15 @@ const RETIRED_VIEWPOINT = {
 } as const;
 
 /** The installer's client (ADR-0015): every installation below runs with HealthyData requiring it. */
-const INSTALLER = fakeCertificate('webarchi-installer');
+const INSTALLER = memoryCertificate('webarchi-installer');
+const INSTALLER_CLIENT = { id: 'webarchi-installer', scopes: ALL_SCOPES };
 
 function setup(
-  options: ConstructorParameters<typeof FakeHealthyData>[0] = {},
+  options: MemoryHealthyDataOptions = { clients: [INSTALLER_CLIENT] },
   /** The installer's client certificate; `null` for a client without one. */
   certificate: ClientCertificate | null = INSTALLER,
 ) {
-  const healthyData = new FakeHealthyData({
-    certificateSubject: 'webarchi-installer',
-    ...options,
-  });
+  const healthyData = memoryHealthyData([], options);
   const client = new HealthyDataClient('http://healthydata.test/', {
     fetch: healthyData.fetch,
     ...(certificate === null ? {} : { clientCertificate: certificate }),
@@ -47,20 +54,53 @@ function setup(
   return { healthyData, client };
 }
 
-function writes(healthyData: FakeHealthyData): string[] {
-  return healthyData.requests.filter(
-    (request) => request.includes('/triples/batch') || request.includes('/triples/transaction'),
+/** HealthyData with capabilities of its own. */
+function withLimits(profile: string, maxDataTriples: number): MemoryHealthyDataOptions {
+  return {
+    clients: [INSTALLER_CLIENT],
+    capabilities: {
+      ...MEMORY_CAPABILITIES,
+      profile,
+      limits: { ...MEMORY_CAPABILITIES.limits, maxDataTriples },
+    },
+  };
+}
+
+/** Stores triples as an earlier installation or model data would have. */
+function add(healthyData: MemoryHealthyData, items: readonly TripleInput[]): void {
+  healthyData.insert(items.map(memoryTriple));
+}
+
+/** The stored triples. */
+const stored = (healthyData: MemoryHealthyData) => healthyData.stored().map(({ triple }) => triple);
+
+/** The number of calls that {@link writes} leaves out, per HealthyData. */
+const forgotten = new WeakMap<MemoryHealthyData, number>();
+
+/** The routes of the calls so far, after those that {@link forget} left out. */
+function routes(healthyData: MemoryHealthyData): string[] {
+  return healthyData
+    .audit()
+    .slice(forgotten.get(healthyData) ?? 0)
+    .map((line) => line.route);
+}
+
+/** Leaves the calls so far out of {@link routes} and {@link writes}. */
+function forget(healthyData: MemoryHealthyData): void {
+  forgotten.set(healthyData, healthyData.audit().length);
+}
+
+function writes(healthyData: MemoryHealthyData): string[] {
+  return routes(healthyData).filter(
+    (route) => route.includes('/triples/batch') || route.includes('/triples/transaction'),
   );
 }
 
 describe('installProfile', { timeout: 30_000 }, () => {
   it('fails without writing when HealthyData requires a client certificate it was not given', async () => {
-    const healthyData = new FakeHealthyData({ certificateSubject: 'webarchi-installer' });
-    const client = new HealthyDataClient('http://healthydata.test/', {
-      fetch: healthyData.fetch,
-    });
+    const { healthyData, client } = setup(undefined, null);
     await expect(installProfile(client, 'empty')).rejects.toMatchObject({ status: 401 });
-    expect(healthyData.triples.size).toBe(0);
+    expect(healthyData.stored().length).toBe(0);
   });
 
   it('installs every triple of a profile in an empty dataset', async () => {
@@ -74,16 +114,16 @@ describe('installProfile', { timeout: 30_000 }, () => {
       inserted: EXPECTED.length,
       deleted: 0,
     });
-    expect(healthyData.triples.size).toBe(EXPECTED.length);
+    expect(healthyData.stored().length).toBe(EXPECTED.length);
     expect(writes(healthyData)).toEqual(['POST /triples/batch']);
-    expect(healthyData.requests).toContain('POST /validation/dataset');
+    expect(routes(healthyData)).toContain('POST /validation/dataset');
     expect(isCurrent(await readInstallationState(client, 'empty'))).toBe(true);
   });
 
   it('changes nothing when the assets are current', async () => {
     const { healthyData, client } = setup();
     await installProfile(client, 'empty');
-    healthyData.requests.length = 0;
+    forget(healthyData);
 
     const result = await installProfile(client, 'empty');
     expect(result.outcome).toBe('current');
@@ -92,39 +132,48 @@ describe('installProfile', { timeout: 30_000 }, () => {
 
   it('adds missing triples in one batch', async () => {
     const { healthyData, client } = setup();
-    healthyData.add(EXPECTED.slice(0, 100).map(toTripleInput));
+    add(healthyData, EXPECTED.slice(0, 100).map(toTripleInput));
 
     const result = await installProfile(client, 'empty');
     expect(result).toMatchObject({ outcome: 'installed', inserted: EXPECTED.length - 100 });
-    expect(healthyData.triples.size).toBe(EXPECTED.length);
+    expect(healthyData.stored().length).toBe(EXPECTED.length);
   });
 
   it('needs the client certificate to replace stale triples of older assets', async () => {
-    const { healthyData, client } = setup({ certificateSubject: undefined }, null);
-    healthyData.add(EXPECTED.map(toTripleInput));
-    healthyData.add([RETIRED_VIEWPOINT]);
+    const { healthyData, client } = setup({}, null);
+    add(healthyData, EXPECTED.map(toTripleInput));
+    add(healthyData, [RETIRED_VIEWPOINT]);
 
     await expect(installProfile(client, 'empty')).rejects.toThrow('1 installed triples are stale');
     expect(writes(healthyData)).toEqual([]);
   });
 
   it('replaces stale triples with the certificate, without a token header', async () => {
-    const { healthyData, client } = setup();
-    healthyData.add(EXPECTED.map(toTripleInput));
-    healthyData.add([RETIRED_VIEWPOINT]);
+    const transactionTokens: (string | null)[] = [];
+    const { healthyData, client } = setup({
+      clients: [INSTALLER_CLIENT],
+      beforeCall: (request) => {
+        if (new URL(request.url).pathname === '/triples/transaction') {
+          transactionTokens.push(request.headers.get('x-triple-mutation-token'));
+        }
+        return Promise.resolve();
+      },
+    });
+    add(healthyData, EXPECTED.map(toTripleInput));
+    add(healthyData, [RETIRED_VIEWPOINT]);
 
     const result = await installProfile(client, 'empty');
     expect(result).toMatchObject({ outcome: 'updated', deleted: 1 });
     expect(writes(healthyData)).toEqual(['POST /triples/transaction', 'POST /triples/transaction']);
-    expect(healthyData.transactionTokens).toEqual([null, null]);
+    expect(transactionTokens).toEqual([null, null]);
   });
 
   it('replaces stale triples and adds missing ones in one transaction', async () => {
     const { healthyData, client } = setup();
     // Leave out a label: its subject keeps its type, so the triple is found missing.
     const label = EXPECTED.find((quad) => quad.predicate.value.endsWith('rdf-schema#label'));
-    healthyData.add(EXPECTED.filter((quad) => quad !== label).map(toTripleInput));
-    healthyData.add([RETIRED_VIEWPOINT]);
+    add(healthyData, EXPECTED.filter((quad) => quad !== label).map(toTripleInput));
+    add(healthyData, [RETIRED_VIEWPOINT]);
 
     const result = await installProfile(client, 'empty');
     expect(result).toMatchObject({ outcome: 'updated', inserted: 1, deleted: 1 });
@@ -134,7 +183,7 @@ describe('installProfile', { timeout: 30_000 }, () => {
 
   it('leaves model data alone', async () => {
     const { healthyData, client } = setup();
-    healthyData.add([
+    add(healthyData, [
       {
         subject: { termType: 'iri', value: 'https://synarch.nl/id/model/m1/value/v1' },
         predicate: { termType: 'iri', value: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type' },
@@ -146,16 +195,16 @@ describe('installProfile', { timeout: 30_000 }, () => {
     expect(state.assets.stale).toEqual([]);
     expect(state.demoModel).toBeUndefined();
     await installProfile(client, 'empty');
-    expect(healthyData.triples.size).toBe(EXPECTED.length + 1);
+    expect(healthyData.stored().length).toBe(EXPECTED.length + 1);
   });
 
   it('requires SHACL Core 1.0 and room for the assets', async () => {
-    await expect(installProfile(setup({ profile: 'SHACL Lite' }).client, 'empty')).rejects.toThrow(
-      'WebArchi needs "SHACL Core 1.0"',
-    );
-    await expect(installProfile(setup({ maxDataTriples: 1000 }).client, 'empty')).rejects.toThrow(
-      'HealthyData allows 1000 triples',
-    );
+    await expect(
+      installProfile(setup(withLimits('SHACL Lite', 250_000)).client, 'empty'),
+    ).rejects.toThrow('WebArchi needs "SHACL Core 1.0"');
+    await expect(
+      installProfile(setup(withLimits('SHACL Core 1.0', 1000)).client, 'empty'),
+    ).rejects.toThrow('HealthyData allows 1000 triples');
   });
 });
 
@@ -171,7 +220,7 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
       inserted: EXPECTED.length + DEMO.length,
       deleted: 0,
     });
-    expect(healthyData.triples.size).toBe(EXPECTED.length + DEMO.length);
+    expect(healthyData.stored().length).toBe(EXPECTED.length + DEMO.length);
     expect(writes(healthyData)).toEqual(['POST /triples/batch', 'POST /triples/batch']);
     expect(isCurrent(await readInstallationState(client, 'demo'))).toBe(true);
   });
@@ -179,18 +228,18 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
   it('recognises the installed demo model and writes no second copy', async () => {
     const { healthyData, client } = setup();
     await installProfile(client, 'demo');
-    healthyData.requests.length = 0;
+    forget(healthyData);
 
     const result = await installProfile(client, 'demo');
     expect(result).toMatchObject({ outcome: 'current', inserted: 0, deleted: 0 });
     expect(writes(healthyData)).toEqual([]);
-    expect(healthyData.triples.size).toBe(EXPECTED.length + DEMO.length);
+    expect(healthyData.stored().length).toBe(EXPECTED.length + DEMO.length);
   });
 
   it('adds the demo model to installed assets in one batch', async () => {
     const { healthyData, client } = setup();
     await installProfile(client, 'empty');
-    healthyData.requests.length = 0;
+    forget(healthyData);
 
     const result = await installProfile(client, 'demo');
     expect(result).toMatchObject({ outcome: 'installed', inserted: DEMO.length });
@@ -207,10 +256,10 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
     const resource = DEMO.find((quad) => quad.predicate.value === RDF_TERMS.model)?.subject.value;
     expect(label).toBeDefined();
     expect(resource).toBeDefined();
-    const older = (healthyData: FakeHealthyData) => {
-      healthyData.add(EXPECTED.map(toTripleInput));
-      healthyData.add(DEMO.filter((quad) => quad !== label).map(toTripleInput));
-      healthyData.add([
+    const older = (healthyData: MemoryHealthyData) => {
+      add(healthyData, EXPECTED.map(toTripleInput));
+      add(healthyData, DEMO.filter((quad) => quad !== label).map(toTripleInput));
+      add(healthyData, [
         RETIRED_VIEWPOINT,
         {
           subject: { termType: 'iri', value: DEMO_MODEL },
@@ -225,7 +274,7 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
       ]);
     };
 
-    const withoutCertificate = setup({ certificateSubject: undefined }, null);
+    const withoutCertificate = setup({}, null);
     older(withoutCertificate.healthyData);
     await expect(installProfile(withoutCertificate.client, 'demo')).rejects.toThrow(
       '1 installed triples are stale',
@@ -243,24 +292,20 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
     expect(result).toMatchObject({ outcome: 'updated', inserted: 0, deleted: 1 });
     expect(isCurrent(await readInstallationState(client, 'demo'))).toBe(true);
     // The older demo model is still there, with its name and the property.
-    expect(healthyData.triples.size).toBe(EXPECTED.length + DEMO.length + 1);
-    expect(
-      [...healthyData.triples.values()].some(
-        (triple) => triple.object.rawValue === 'Archisurance (old)',
-      ),
-    ).toBe(true);
+    expect(healthyData.stored().length).toBe(EXPECTED.length + DEMO.length + 1);
+    expect(stored(healthyData).some((triple) => triple.object.value === 'Archisurance (old)')).toBe(
+      true,
+    );
   });
 
   it('keeps an edit of the demo model through a repeated installation', async () => {
     const { healthyData, client } = setup();
     await installProfile(client, 'demo');
-    const label = [...healthyData.triples.entries()].find(
-      ([, triple]) =>
-        triple.subject.rawValue === DEMO_MODEL && triple.predicate.rawValue === RDFS_LABEL,
-    );
-    expect(label).toBeDefined();
-    healthyData.remove(label?.[0] ?? '');
-    healthyData.add([
+    const isLabel = (triple: { subject: string; predicate: string }) =>
+      triple.subject === DEMO_MODEL && triple.predicate === RDFS_LABEL;
+    expect(stored(healthyData).filter(isLabel)).toHaveLength(1);
+    healthyData.remove(isLabel);
+    add(healthyData, [
       {
         subject: { termType: 'iri', value: DEMO_MODEL },
         predicate: { termType: 'iri', value: RDFS_LABEL },
@@ -274,9 +319,7 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
     expect(result.outcome).toBe('current');
     expect(writes(healthyData)).toHaveLength(before);
     expect(
-      [...healthyData.triples.values()].some(
-        (triple) => triple.object.rawValue === 'Archisurance, edited',
-      ),
+      stored(healthyData).some((triple) => triple.object.value === 'Archisurance, edited'),
     ).toBe(true);
   });
 
@@ -284,13 +327,14 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
     // Resources of the demo model without its model resource: no demo model, so the file's is
     // installed and the remnants are replaced.
     const { healthyData, client } = setup();
-    healthyData.add(EXPECTED.map(toTripleInput));
-    healthyData.add(
+    add(healthyData, EXPECTED.map(toTripleInput));
+    add(
+      healthyData,
       DEMO.filter((quad) => quad.subject.value !== DEMO_MODEL)
         .slice(0, 3)
         .map(toTripleInput),
     );
-    healthyData.add([
+    add(healthyData, [
       {
         subject: { termType: 'iri', value: `${DEMO_MODEL}/concept/remnant` },
         predicate: { termType: 'iri', value: RDF_TERMS.model },
@@ -305,7 +349,7 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
 
     expect(result.outcome).toBe('updated');
     expect(isCurrent(await readInstallationState(client, 'demo'))).toBe(true);
-    expect(healthyData.triples.size).toBe(EXPECTED.length + DEMO.length);
+    expect(healthyData.stored().length).toBe(EXPECTED.length + DEMO.length);
   });
 
   it('stores the demo model under the configured base IRI', async () => {
@@ -317,14 +361,14 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
     const underDefault = await readInstallationState(client, 'demo');
     expect(underDefault.demoModel?.missing).toHaveLength(DEMO.length);
     expect(
-      [...healthyData.triples.values()].some((triple) =>
-        triple.subject.rawValue.startsWith(`${semanticBaseIri}model/${DEMO_MODEL_ID}`),
+      stored(healthyData).some((triple) =>
+        triple.subject.startsWith(`${semanticBaseIri}model/${DEMO_MODEL_ID}`),
       ),
     ).toBe(true);
   });
 
   it('removes the demo model when installing the profile empty, and only with the certificate', async () => {
-    const withoutCertificate = setup({ certificateSubject: undefined }, null);
+    const withoutCertificate = setup({}, null);
     await installProfile(withoutCertificate.client, 'demo');
     await expect(installProfile(withoutCertificate.client, 'empty')).rejects.toThrow(
       `${DEMO.length} installed triples are stale`,
@@ -332,20 +376,20 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
 
     const { healthyData, client } = setup();
     await installProfile(client, 'demo');
-    healthyData.add([
+    add(healthyData, [
       {
         subject: { termType: 'iri', value: 'https://synarch.nl/id/model/m1' },
         predicate: { termType: 'iri', value: 'http://www.w3.org/2000/01/rdf-schema#label' },
         object: { termType: 'literal', value: 'An imported model', datatype: 'xsd:string' },
       },
     ]);
-    healthyData.requests.length = 0;
+    forget(healthyData);
 
     const result = await installProfile(client, 'empty');
     expect(result).toMatchObject({ outcome: 'updated', inserted: 0, deleted: DEMO.length });
     expect(writes(healthyData)).toEqual(['POST /triples/transaction', 'POST /triples/transaction']);
     // The assets and the imported model stay.
-    expect(healthyData.triples.size).toBe(EXPECTED.length + 1);
+    expect(healthyData.stored().length).toBe(EXPECTED.length + 1);
     const state = await readInstallationState(client, 'empty');
     expect(isCurrent(state)).toBe(true);
     expect(state.demoModel).toBeUndefined();
@@ -386,15 +430,15 @@ describe('the grants on the demo model (#327)', { timeout: 60_000 }, () => {
   const DEMO_GRANT = grant('0f8fad5b-d9cb-469f-a165-708677289502', DEMO_MODEL);
   const OTHER_GRANT = grant('0f8fad5b-d9cb-469f-a165-708677289503', IMPORTED_MODEL);
 
-  const grantsOn = (healthyData: FakeHealthyData, model: string) =>
-    [...healthyData.triples.values()].filter(
-      (triple) => triple.predicate.rawValue === ACC_TERMS.model && triple.object.rawValue === model,
+  const grantsOn = (healthyData: MemoryHealthyData, model: string) =>
+    stored(healthyData).filter(
+      (triple) => triple.predicate === ACC_TERMS.model && triple.object.value === model,
     ).length;
 
   it('go with the demo model when the profile empty removes it, so that a later demo model has none', async () => {
     const { healthyData, client } = setup();
     await installProfile(client, 'demo');
-    healthyData.add([...DEMO_GRANT, ...OTHER_GRANT]);
+    add(healthyData, [...DEMO_GRANT, ...OTHER_GRANT]);
 
     // Under `demo` the stored model is kept, with its grants.
     expect(await installProfile(client, 'demo')).toMatchObject({ outcome: 'current', deleted: 0 });
@@ -409,7 +453,7 @@ describe('the grants on the demo model (#327)', { timeout: 60_000 }, () => {
     expect(grantsOn(healthyData, DEMO_MODEL)).toBe(0);
     // The grant on another model stays, whole.
     expect(grantsOn(healthyData, IMPORTED_MODEL)).toBe(1);
-    expect(healthyData.triples.size).toBe(EXPECTED.length + OTHER_GRANT.length);
+    expect(healthyData.stored().length).toBe(EXPECTED.length + OTHER_GRANT.length);
     expect(isCurrent(await readInstallationState(client, 'empty'))).toBe(true);
 
     // The demo model that `demo` installs afterwards is nobody's yet.
@@ -425,7 +469,7 @@ describe('the grants on the demo model (#327)', { timeout: 60_000 }, () => {
     for (const profile of ['empty', 'demo'] as const) {
       const { healthyData, client } = setup();
       await installProfile(client, 'empty');
-      healthyData.add([...DEMO_GRANT, ...OTHER_GRANT]);
+      add(healthyData, [...DEMO_GRANT, ...OTHER_GRANT]);
       const state = await readInstallationState(client, profile);
       expect(state.demoModel?.stale, profile).toHaveLength(DEMO_GRANT.length);
       expect(state.demoModelKept, profile).toBeUndefined();

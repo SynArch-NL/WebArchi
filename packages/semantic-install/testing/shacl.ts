@@ -1,5 +1,7 @@
 // Validates data the way HealthyData does: shacl-engine 1.1.3 with @rdfjs/data-model and
-// @rdfjs/dataset, with the shapes stored in the same graph as the data.
+// @rdfjs/dataset, with the shapes stored in the same graph as the data. For the tests of this
+// package and, through `@webarchi/semantic-install/testing`, of the app-api (#324), whose
+// tsconfig includes `rdfjs-modules.d.ts` for the types of these packages.
 
 import dataModel from '@rdfjs/data-model';
 import datasets from '@rdfjs/dataset';
@@ -93,6 +95,14 @@ export async function validate(turtle: string): Promise<Violation[]> {
 /** The quads of triples that packages/model-rdf maps a model to. */
 export function toQuads(triples: readonly RdfTriple[]): Quad[] {
   return toQuadsWith(triples, factory);
+}
+
+/**
+ * Validates the assets plus the given triples, as packages/model-rdf maps a model to them or as
+ * HealthyData stores them, and returns the violations.
+ */
+export async function validateTriples(triples: readonly RdfTriple[]): Promise<Violation[]> {
+  return validateQuads(toQuads(triples));
 }
 
 /** Validates the assets plus the given quads of model data and returns the violations. */

@@ -39,7 +39,7 @@ import {
   memoryHealthyData,
   type MemoryHealthyData,
   type MemoryHealthyDataOptions,
-} from './memory-healthydata.ts';
+} from '@webarchi/healthydata-client/testing';
 import { UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';

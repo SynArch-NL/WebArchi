@@ -43,6 +43,10 @@
 /** @typedef {'killed' | 'survived' | 'error' | 'interrupted'} Verdict */
 
 const OPERATIONS = 'apps/app-api/src/models/operations.ts';
+const READER = 'apps/app-api/src/models/reader.ts';
+const FROM_TRIPLES = 'packages/model-rdf/src/from-triples.ts';
+/** The tests of the order of what HealthyData reads (#324). */
+const READ_ORDER_TESTS = 'apps/app-api/test/read-order.test.ts';
 const APP_API_TESTS = ['apps/app-api/test'];
 const EXCHANGE_IMPORT = 'packages/exchange/src/exchange/import.ts';
 const EXCHANGE_TESTS = ['packages/exchange/test'];
@@ -519,6 +523,107 @@ export const MUTANTS = [
     replace: "object.termType === 'iri'",
     tests: ['packages/model-rdf/test/reference-outside-model.test.ts'],
     packages: ['packages/model-rdf/test', 'apps/app-api/test'],
+  },
+
+  // The order of what HealthyData reads, which its contract does not promise (#324): what has a
+  // place is put in the order of its positions after the read.
+  {
+    id: 'read-order-label-expression',
+    rule: 'The label expression of a folder is the first of its features by position',
+    file: READER,
+    find: '[...features].sort((a, b) => positionOf(a) - positionOf(b))',
+    replace: '[...features]',
+    tests: [READ_ORDER_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'read-order-object-properties',
+    rule: 'The properties of a concept, view, or component are read in the order of their positions',
+    file: READER,
+    find: '.sort((a, b) => positionOf(a) - positionOf(b))',
+    of: 3,
+    occurrence: 2,
+    replace: '.slice()',
+    tests: [READ_ORDER_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'read-order-folder-properties',
+    rule: 'The properties of a folder are read in the order of their positions',
+    file: READER,
+    find: '.sort((a, b) => a.position - b.position)',
+    of: 2,
+    occurrence: 1,
+    replace: '.slice()',
+    tests: [READ_ORDER_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'read-order-profiles',
+    rule: 'The specializations of a model are read in the order of their positions',
+    file: READER,
+    find: '.sort((a, b) => positionOf(a) - positionOf(b))',
+    of: 3,
+    occurrence: 3,
+    replace: '.slice()',
+    tests: [READ_ORDER_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'read-order-search-properties',
+    rule: 'The properties of a match of a search are in the order of their positions',
+    file: READER,
+    find: 'list.sort((a, b) => a.position - b.position);',
+    replace: 'list.slice();',
+    tests: [READ_ORDER_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'read-order-property-owners',
+    rule: 'The properties that an edit of property keys reads are in the order of their positions',
+    file: OPERATIONS,
+    find: '.sort((a, b) => a.position - b.position)',
+    replace: '.slice()',
+    tests: [READ_ORDER_TESTS],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'read-order-members',
+    rule: 'The members of a folder, view, or component are read in the order of their positions',
+    file: FROM_TRIPLES,
+    find: 'positioned.sort((a, b) => a.position - b.position);',
+    replace: 'positioned.slice();',
+    tests: [READ_ORDER_TESTS],
+    packages: ['packages/model-rdf/test', 'apps/app-api/test'],
+  },
+  {
+    id: 'read-order-connections',
+    rule: 'The connections of a component are read in the order of their positions',
+    file: FROM_TRIPLES,
+    find: 'connections.sort((a, b) => a.position - b.position);',
+    replace: 'connections.slice();',
+    tests: [READ_ORDER_TESTS],
+    packages: ['packages/model-rdf/test', 'apps/app-api/test'],
+  },
+
+  // A delete takes along the relationships that start or end at a deleted relationship (#324).
+  {
+    id: 'delete-relationships-at-relationships-source',
+    rule: 'A delete takes along every relationship that starts at a deleted relationship',
+    file: 'apps/app-api/src/models/deletion.ts',
+    find: 'byObjects(PREDICATES.source, concepts),',
+    replace: 'byObjects(PREDICATES.source, elements),',
+    tests: ['apps/app-api/test/operations-shacl.test.ts'],
+    packages: APP_API_TESTS,
+  },
+  {
+    id: 'delete-relationships-at-relationships-target',
+    rule: 'A delete takes along every relationship that ends at a deleted relationship',
+    file: 'apps/app-api/src/models/deletion.ts',
+    find: 'byObjects(PREDICATES.target, concepts),',
+    replace: 'byObjects(PREDICATES.target, elements),',
+    tests: ['apps/app-api/test/operations-shacl.test.ts'],
+    packages: APP_API_TESTS,
   },
 ];
 

@@ -12,7 +12,7 @@ import {
   demoModelTriples,
   installationActorIri,
 } from '../src/index.ts';
-import { toQuads, validateQuads } from './shacl.ts';
+import { toQuads, validateQuads } from '../testing/shacl.ts';
 
 const BASE = 'https://synarch.nl/id/';
 const ARCHISURANCE = new URL(

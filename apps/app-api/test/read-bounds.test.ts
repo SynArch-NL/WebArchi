@@ -35,7 +35,7 @@ import { createModelCatalog } from '../src/models/catalog.ts';
 import { createModelStore } from '../src/models/model-store.ts';
 import { READ_CHECK_CALLS, createModelReader, type FindCriteria } from '../src/models/reader.ts';
 import { viewSvg } from '../src/models/view-image.ts';
-import { memoryHealthyData } from './memory-healthydata.ts';
+import { memoryHealthyData } from '@webarchi/healthydata-client/testing';
 
 const BASE_IRI = 'https://synarch.nl/id/';
 const KITCHEN_SINK = new URL(

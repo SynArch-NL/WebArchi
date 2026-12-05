@@ -20,7 +20,7 @@ import type {
   ViewContent,
 } from '../src/models/read-contract.ts';
 import { READ_CHECK_CALLS, createModelReader } from '../src/models/reader.ts';
-import { memoryHealthyData } from './memory-healthydata.ts';
+import { memoryHealthyData } from '@webarchi/healthydata-client/testing';
 import { UNUSED_EDITOR, UNUSED_TEMPLATES, UNUSED_IMPORTER } from './unused-editor.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';

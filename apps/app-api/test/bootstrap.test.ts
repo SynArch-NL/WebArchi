@@ -23,7 +23,7 @@ import {
   memoryCertificate,
   memoryHealthyData,
   type MemoryHealthyData,
-} from './memory-healthydata.ts';
+} from '@webarchi/healthydata-client/testing';
 import { APP_API_CLIENT, BASE_IRI, SYSTEM_ACTOR } from './operations-app.ts';
 
 let dir: string;

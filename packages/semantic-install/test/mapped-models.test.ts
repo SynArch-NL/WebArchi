@@ -16,7 +16,7 @@ import { modelToTriples } from '@webarchi/model-rdf';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { toQuads, validateQuads } from './shacl.ts';
+import { toQuads, validateQuads } from '../testing/shacl.ts';
 
 const ARCHI_TESTS = new URL('../../../archi-master/tests/', import.meta.url);
 const FIXTURES = new URL('../../archimate-io/test/fixtures/', import.meta.url);

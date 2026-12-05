@@ -21,7 +21,7 @@ import { buildApp } from '../src/app.ts';
 import { createMetamodelService } from '../src/metamodel/service.ts';
 import type { ModelReader } from '../src/models/reader.ts';
 import { createModelChanges, operationTypes, type ModelChange } from '../src/models/changes.ts';
-import { fakeHealthyData } from './fake-healthydata.ts';
+import { memoryClient } from './memory-client.ts';
 import { codeFor } from './mail-codes.ts';
 import { BASE_IRI, SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
 import { registerModelEventRoutes } from '../src/routes/model-events.ts';
@@ -504,7 +504,7 @@ async function standAloneApp(options: {
       validate: () => Promise.reject(new Error('unused')),
       readModel: () => Promise.reject(new Error('unused')),
     },
-    healthyData: fakeHealthyData(),
+    healthyData: memoryClient(),
     reader: {
       lastChange: options.lastChange ?? (() => Promise.resolve(undefined)),
     } as unknown as ModelReader,

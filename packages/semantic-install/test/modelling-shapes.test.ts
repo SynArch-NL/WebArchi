@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { VALID_MODEL, int } from './model-data.ts';
-import { violationsOf as validateData } from './shacl.ts';
+import { violationsOf as validateData } from '../testing/shacl.ts';
 
 const M = 'https://synarch.nl/id/model/m1';
 

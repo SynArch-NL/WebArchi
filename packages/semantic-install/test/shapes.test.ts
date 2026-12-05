@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { IN_FOLDER, VALID_MODEL } from './model-data.ts';
-import { validate, violationsOf as validateData } from './shacl.ts';
+import { validate, violationsOf as validateData } from '../testing/shacl.ts';
 
 async function violationsOf(extra: string) {
   return validateData(VALID_MODEL + extra);

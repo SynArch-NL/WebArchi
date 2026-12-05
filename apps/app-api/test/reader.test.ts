@@ -48,7 +48,7 @@ import {
   type ModelReader,
 } from '../src/models/reader.ts';
 import { objectVersion } from '../src/models/versions.ts';
-import { memoryHealthyData } from './memory-healthydata.ts';
+import { memoryHealthyData } from '@webarchi/healthydata-client/testing';
 
 const BASE_IRI = 'https://synarch.nl/id/';
 const KITCHEN_SINK = new URL(
