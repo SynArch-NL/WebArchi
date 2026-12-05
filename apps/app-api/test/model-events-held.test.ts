@@ -311,7 +311,7 @@ describe('what a stream tells after its caller lost the grant while a check was 
     }
   });
 
-  it('holds a periodic check that came during a check of a changed grant the same way', async () => {
+  it('holds what came after a change of the grant during a periodic check the same way', async () => {
     const stream = await openStream({ recheckMs: 30 });
     try {
       await stream.until('the periodic check', () => stream.checks() === 2);
@@ -325,6 +325,52 @@ describe('what a stream tells after its caller lost the grant while a check was 
       await stream.release(false);
       await stream.until('the end', () => stream.ended());
       expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('tells `access` for a change of the grant during a periodic check once the check of the grant passes, then what it held', async () => {
+    // Long enough that no further periodic check comes before the check of the grant is answered.
+    const stream = await openStream({ recheckMs: 300 });
+    try {
+      await stream.until('the periodic check', () => stream.checks() === 2);
+      // The grant changes during the periodic check, which does not announce; the check of the
+      // grant queued behind it does, in its place.
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('after the change of the grant'));
+      await stream.release(true);
+      await stream.until('the check of the grant', () => stream.checks() === 3);
+      await settle();
+      expect(stream.told()).toEqual([]);
+      await stream.release(true);
+      await stream.until('the changes', () => stream.told().length === 2);
+      expect(stream.told()).toEqual(['access', 'change after the change of the grant']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('tells `access` for a change of the grant once a periodic check that came during its check passes, then what it held', async () => {
+    // Long enough that the check of the grant starts first, and that no further periodic check
+    // comes before the periodic one queued behind it is answered.
+    const stream = await openStream({ recheckMs: 300 });
+    try {
+      expect(stream.checks()).toBe(1);
+      stream.changes.publish(grantChanged);
+      expect(stream.checks()).toBe(2);
+      // The first periodic check comes during the check of the grant and is queued behind it.
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      await stream.release(true);
+      await stream.until('the periodic check', () => stream.checks() === 3);
+      await settle();
+      // The check of the grant passed with the periodic one queued: nothing is told yet, not even
+      // its `access`, which the periodic check tells in its place.
+      expect(stream.told()).toEqual([]);
+      stream.changes.publish(change('during the periodic check'));
+      await stream.release(true);
+      await stream.until('the change', () => stream.told().length === 2);
+      expect(stream.told()).toEqual(['access', 'change during the periodic check']);
     } finally {
       await stream.close();
     }

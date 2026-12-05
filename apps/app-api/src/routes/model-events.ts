@@ -315,9 +315,16 @@ export function registerModelEventRoutes(
           return false;
         }
       }
+      /** The check queued behind the one that ran, taken up by the same run; none once ended. */
+      function takeQueued(): boolean | undefined {
+        const next = ended ? undefined : queued;
+        queued = undefined;
+        return next;
+      }
       /**
        * Checks the stream again; `announce` tells the client to read its `access` again. Checks
-       * asked for while one runs follow it as one, and nothing is told until the last has passed.
+       * asked for while one runs follow it in the same run, one at a time, and nothing is told
+       * until the last has passed.
        */
       async function checkAgain(announce: boolean): Promise<void> {
         if (ended) {
@@ -328,10 +335,21 @@ export function registerModelEventRoutes(
           return;
         }
         checking = true;
-        held ??= [];
+        held = [];
+        let announcing = announce;
         let still: boolean;
         try {
-          still = await allowed();
+          for (;;) {
+            still = await allowed();
+            const next = still ? takeQueued() : undefined;
+            if (next === undefined) {
+              break;
+            }
+            // The grant changed again, or the periodic check came, while this check ran: its read
+            // may predate that change, so what is held waits for the next check, which announces
+            // in this one's place when either asked for it.
+            announcing ||= next;
+          }
         } finally {
           checking = false;
         }
@@ -343,16 +361,7 @@ export function registerModelEventRoutes(
           end();
           return;
         }
-        if (queued !== undefined) {
-          // The grant changed again, or the periodic check came, while this check ran: its read
-          // may predate that change, so what is held waits for the next check, which announces
-          // in this one's place.
-          const next = queued || announce;
-          queued = undefined;
-          await checkAgain(next);
-          return;
-        }
-        if (announce) {
+        if (announcing) {
           send({ event: 'access', data: {} });
         }
         const kept = held;

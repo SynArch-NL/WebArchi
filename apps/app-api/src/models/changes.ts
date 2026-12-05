@@ -32,7 +32,11 @@ export type ModelChange =
       readonly origin: string | undefined;
     }
   | {
-      /** The model is deleted, with everything it holds; every stream of it hears so and ends. */
+      /**
+       * The model is deleted, with everything it holds; every stream of it ends. A stream hears so
+       * unless a check of its caller's access was under way and answers no: then it ends with
+       * `access` alone (ADR-0019, "What a stream tells during a check").
+       */
       readonly kind: 'deleted';
       readonly model: string;
     }
