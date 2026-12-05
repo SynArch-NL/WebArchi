@@ -4,6 +4,19 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+import webarchi from './scripts/lib/lint-rules.mjs';
+
+// The rules that the quality review of 2026-12 asked for (#332). What broke one when it came is
+// listed in eslint-suppressions.json, file by file with its number of violations; ESLint fails on
+// more than listed and on a listed one that is gone, so the list only shrinks
+// (scripts/lib/lint-listing.test.mjs). A violation that has to stay gets a disable comment with its
+// reason instead.
+const APP_AND_PACKAGE_SOURCES = ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.{ts,tsx}'];
+/** The size of a function that a reader still takes in as one, in lines of code (#306, #315, #317). */
+export const MAX_FUNCTION_LINES = 150;
+/** The one module that opens a modal dialog (#305). */
+const DIALOG_HOOK = 'apps/web/src/dialog/useModalDialog.ts';
+
 // The identity of a resource is built and read in one place (development agreements §6): the IRIs
 // of a model's content in packages/model-rdf/src/iris.ts, those of users, credentials, identities,
 // grants, and actors in packages/core/src/access.ts. The app-api neither slices an IRI nor builds
@@ -201,5 +214,32 @@ export default defineConfig(
     rules: {
       'no-restricted-syntax': 'off',
     },
+  },
+  {
+    // No raw invisible character or non-character in any source that ESLint reads (#330).
+    plugins: { webarchi },
+    rules: { 'webarchi/no-invisible-characters': 'error' },
+  },
+  {
+    files: APP_AND_PACKAGE_SOURCES,
+    rules: {
+      'webarchi/no-unknown-cast': 'error',
+      'webarchi/no-translate-cast': 'error',
+      'max-lines-per-function': [
+        'error',
+        { max: MAX_FUNCTION_LINES, skipBlankLines: true, skipComments: true, IIFEs: true },
+      ],
+    },
+  },
+  {
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    rules: {
+      'webarchi/fetch-in-one-module': 'error',
+      'webarchi/show-modal-in-dialog-hook': 'error',
+    },
+  },
+  {
+    files: [DIALOG_HOOK],
+    rules: { 'webarchi/show-modal-in-dialog-hook': 'off' },
   },
 );

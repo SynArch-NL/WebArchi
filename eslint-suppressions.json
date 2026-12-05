@@ -1,0 +1,641 @@
+{
+  "apps/app-api/src/access/authentication.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/access/authorization.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/access/grants.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/access/store.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/app.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/healthydata/client.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/models/duplicate.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 6
+    }
+  },
+  "apps/app-api/src/models/import.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/models/model-import.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 2
+    }
+  },
+  "apps/app-api/src/models/operations.ts": {
+    "max-lines-per-function": {
+      "count": 11
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 35
+    }
+  },
+  "apps/app-api/src/models/reader.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 10
+    }
+  },
+  "apps/app-api/src/models/templates.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/models/view-image.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/routes/access.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/routes/model-events.ts": {
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "apps/app-api/src/routes/models.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/routes/oidc.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/routes/operations.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/routes/read-models.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/routes/session.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/routes/templates.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/src/routes/users.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/app-api/test/csv-routes.test.ts": {
+    "webarchi/no-invisible-characters": {
+      "count": 1
+    }
+  },
+  "apps/web/src/access/AccessDialog.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/admin/AdminUsers.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/api/queries.ts": {
+    "webarchi/fetch-in-one-module": {
+      "count": 1
+    }
+  },
+  "apps/web/src/dialog/ConfirmDialog.tsx": {
+    "webarchi/show-modal-in-dialog-hook": {
+      "count": 1
+    }
+  },
+  "apps/web/src/dialog/FindReplaceDialog.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/dialog/FontDialog.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "webarchi/no-translate-cast": {
+      "count": 1
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    },
+    "webarchi/show-modal-in-dialog-hook": {
+      "count": 1
+    }
+  },
+  "apps/web/src/dialog/ImageGalleryDialog.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "webarchi/no-translate-cast": {
+      "count": 1
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    },
+    "webarchi/show-modal-in-dialog-hook": {
+      "count": 1
+    }
+  },
+  "apps/web/src/dialog/PropertiesManager.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "webarchi/no-translate-cast": {
+      "count": 1
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    },
+    "webarchi/show-modal-in-dialog-hook": {
+      "count": 1
+    }
+  },
+  "apps/web/src/dialog/SpecializationsManager.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "webarchi/no-translate-cast": {
+      "count": 1
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    },
+    "webarchi/show-modal-in-dialog-hook": {
+      "count": 1
+    }
+  },
+  "apps/web/src/editing/EditingContext.tsx": {
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "apps/web/src/editing/imageChoice.ts": {
+    "webarchi/fetch-in-one-module": {
+      "count": 1
+    }
+  },
+  "apps/web/src/exchange/ExportExchangeDialog.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/exchange/ImportModelDialog.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/exchange/csv.ts": {
+    "webarchi/fetch-in-one-module": {
+      "count": 1
+    }
+  },
+  "apps/web/src/exchange/exportExchange.ts": {
+    "webarchi/fetch-in-one-module": {
+      "count": 1
+    }
+  },
+  "apps/web/src/library/ModelLibrary.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/menu/ContextMenu.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/model/owners.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 5
+    }
+  },
+  "apps/web/src/model/validation.ts": {
+    "webarchi/no-translate-cast": {
+      "count": 1
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "apps/web/src/session/LoginScreen.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/templates/NewModelFromTemplateDialog.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "webarchi/show-modal-in-dialog-hook": {
+      "count": 1
+    }
+  },
+  "apps/web/src/templates/SaveAsTemplateDialog.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/templates/TemplateManagerDialog.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "webarchi/fetch-in-one-module": {
+      "count": 1
+    },
+    "webarchi/show-modal-in-dialog-hook": {
+      "count": 1
+    }
+  },
+  "apps/web/src/templates/templatesApi.ts": {
+    "webarchi/fetch-in-one-module": {
+      "count": 1
+    }
+  },
+  "apps/web/src/templates/thumbnails.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "apps/web/src/touch/AddPicker.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/touch/Browse.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/touch/DetailsSheet.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/touch/ModelSettings.tsx": {
+    "webarchi/no-translate-cast": {
+      "count": 1
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "apps/web/src/touch/ObjectSheet.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/touch/PropertyList.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/touch/TouchAdmin.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/touch/TouchLibrary.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/touch/TouchModel.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/touch/TouchView.tsx": {
+    "max-lines-per-function": {
+      "count": 2
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 2
+    }
+  },
+  "apps/web/src/touch/ValidatorSheet.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/touch/ViewPicker.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/touch/touchConnect.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/users/UserDialog.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/views/ArmDialog.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/views/arrangeEdits.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/views/connectionEdits.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/views/exportView.ts": {
+    "webarchi/fetch-in-one-module": {
+      "count": 1
+    }
+  },
+  "apps/web/src/views/styleControls.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "webarchi/no-translate-cast": {
+      "count": 1
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "apps/web/src/views/viewEdits.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/views/viewFind.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 2
+    }
+  },
+  "apps/web/src/views/viewScene.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 2
+    }
+  },
+  "apps/web/src/views/viewSelection.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "apps/web/src/workbench/Workbench.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/workbench/properties/AppearanceDefaultsTabs.tsx": {
+    "webarchi/no-translate-cast": {
+      "count": 1
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "apps/web/src/workbench/properties/PropertiesPanel.tsx": {
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "apps/web/src/workbench/properties/PropertiesTab.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "webarchi/show-modal-in-dialog-hook": {
+      "count": 1
+    }
+  },
+  "apps/web/src/workbench/properties/componentSections.tsx": {
+    "webarchi/no-translate-cast": {
+      "count": 1
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "apps/web/src/workbench/properties/figureImageSections.tsx": {
+    "webarchi/no-translate-cast": {
+      "count": 1
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "apps/web/src/workbench/tree/ModelTree.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/workbench/tree/TreeRows.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/workbench/validator/ValidatorPanel.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/workbench/views/QuickAdd.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/web/src/workbench/views/ViewEditor.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "webarchi/no-unknown-cast": {
+      "count": 2
+    }
+  },
+  "apps/web/src/workbench/views/viewMenu.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/archimate-io/src/parse.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 2
+    }
+  },
+  "packages/archimate-io/src/write.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "packages/core/src/compare.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 2
+    }
+  },
+  "packages/core/src/copy-snapshot.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 5
+    }
+  },
+  "packages/core/src/find-replace.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "packages/core/src/import-model.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 23
+    }
+  },
+  "packages/core/src/label-expressions.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "packages/core/src/model-checker.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "packages/core/src/model.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 2
+    }
+  },
+  "packages/core/src/nested-relations.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "packages/core/src/new-ids.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 3
+    }
+  },
+  "packages/core/src/select-actions.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "packages/core/test/profiles.test.ts": {
+    "webarchi/no-invisible-characters": {
+      "count": 2
+    }
+  },
+  "packages/core/test/property-keys.test.ts": {
+    "webarchi/no-invisible-characters": {
+      "count": 4
+    }
+  },
+  "packages/diagram/src/dom.ts": {
+    "max-lines-per-function": {
+      "count": 5
+    }
+  },
+  "packages/editing/src/copy-paste.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "packages/editing/src/own-versions.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "packages/editing/src/tree-drop.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/exchange/src/csv/export.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 2
+    }
+  },
+  "packages/exchange/src/csv/import.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 10
+    }
+  },
+  "packages/exchange/src/csv/parse.ts": {
+    "webarchi/no-invisible-characters": {
+      "count": 1
+    }
+  },
+  "packages/exchange/src/exchange/export.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 14
+    }
+  },
+  "packages/exchange/src/exchange/import.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 13
+    }
+  },
+  "packages/exchange/src/xml/write.ts": {
+    "webarchi/no-invisible-characters": {
+      "count": 2
+    }
+  },
+  "packages/healthydata-client/src/client-certificate.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 1
+    }
+  },
+  "packages/model-rdf/src/from-triples.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 4
+    }
+  },
+  "packages/model-rdf/src/to-triples.ts": {
+    "webarchi/no-unknown-cast": {
+      "count": 3
+    }
+  },
+  "packages/oidc-mock/src/index.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  }
+}

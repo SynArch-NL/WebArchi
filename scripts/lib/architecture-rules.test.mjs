@@ -488,3 +488,110 @@ describe("the lint rule that keeps the browser's storage to one module of the we
     }
   });
 });
+
+describe('the rule that code outside a package reaches it through its entries (#332)', () => {
+  /** Files laid out as in the repository, each importing the files it names. */
+  const files = {
+    'packages/core/package.json': null,
+    'packages/core/src/index.ts': ['./model.ts'],
+    'packages/core/src/model.ts': [],
+    'packages/core/src/namespaces.ts': [],
+    'packages/core/testing/index.ts': ['../src/model.ts'],
+    'packages/core/test/model.test.ts': ['../src/model.ts', '../testing/index.ts'],
+    'packages/editing/src/index.ts': ['../../core/src/index.ts'],
+    'packages/editing/src/stack.ts': ['../../core/src/model.ts'],
+    'packages/editing/test/stack.test.ts': ['../src/stack.ts', '../../core/testing/index.ts'],
+    'packages/oidc-mock/src/index.ts': [],
+    'apps/app-api/src/app.ts': ['../../../packages/core/src/index.ts'],
+    'apps/app-api/src/sso.ts': ['../../../packages/oidc-mock/src/index.ts'],
+    'apps/app-api/test/sso.test.ts': ['../../../packages/oidc-mock/src/index.ts'],
+    'apps/web/src/api.ts': ['../../../packages/editing/src/stack.ts'],
+    'apps/web/test/api.test.ts': ['../../../packages/core/src/model.ts'],
+    'scripts/lib/metamodel-turtle.mjs': ['../../packages/core/src/namespaces.ts'],
+    'scripts/lib/other.mjs': ['../../packages/core/src/namespaces.ts'],
+    'scripts/lib/archi-hints.test.mjs': [
+      '../../packages/core/src/generated/metamodel.ts',
+      '../../packages/core/src/model.ts',
+    ],
+    'packages/core/src/generated/metamodel.ts': [],
+    'tests/integration/smoke.mjs': [
+      '../../packages/core/src/index.ts',
+      '../../packages/core/testing/index.ts',
+      '../../packages/core/src/model.ts',
+      '../../packages/oidc-mock/src/index.ts',
+    ],
+  };
+  let dir;
+  let violations;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'webarchi-depcruise-entries-'));
+    for (const [path, imports] of Object.entries(files)) {
+      mkdirSync(join(dir, dirname(path)), { recursive: true });
+      writeFileSync(
+        join(dir, path),
+        imports === null
+          ? '{}\n'
+          : `${imports.map((target) => `import '${target}';`).join('\n')}\nexport {};\n`,
+      );
+    }
+    const result = await cruise(
+      ['apps', 'packages', 'scripts', 'tests'],
+      {
+        baseDir: dir,
+        validate: true,
+        ruleSet: { forbidden: depcruiseConfig.forbidden },
+        tsPreCompilationDeps: true,
+        doNotFollow: { path: 'node_modules' },
+      },
+      { extensions: ['.ts', '.tsx', '.mjs', '.json'] },
+    );
+    violations = result.output.summary.violations
+      .filter(
+        (violation) =>
+          ['packages-through-entries', 'oidc-mock-tests-only'].includes(violation.rule.name) &&
+          violation.rule.severity === 'error',
+      )
+      .map((violation) => `${violation.rule.name}: ${violation.from} -> ${violation.to}`)
+      .sort();
+  });
+
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("refuses an import of another package's own files, from anywhere but the listed ones", () => {
+    expect(violations).toEqual([
+      'oidc-mock-tests-only: apps/app-api/src/sso.ts -> packages/oidc-mock/src/index.ts',
+      'oidc-mock-tests-only: tests/integration/smoke.mjs -> packages/oidc-mock/src/index.ts',
+      'packages-through-entries: apps/web/src/api.ts -> packages/editing/src/stack.ts',
+      'packages-through-entries: apps/web/test/api.test.ts -> packages/core/src/model.ts',
+      'packages-through-entries: packages/editing/src/stack.ts -> packages/core/src/model.ts',
+      'packages-through-entries: scripts/lib/archi-hints.test.mjs -> packages/core/src/model.ts',
+      'packages-through-entries: scripts/lib/other.mjs -> packages/core/src/namespaces.ts',
+      'packages-through-entries: tests/integration/smoke.mjs -> packages/core/src/model.ts',
+    ]);
+  });
+
+  it('lists imports that the repository still has, so that the list only shrinks', async () => {
+    const listed = depcruiseConfig.THROUGH_ENTRIES_LISTED;
+    expect(listed.length).toBe(3);
+    const result = await cruise(
+      [...new Set(listed.map(([from]) => from))],
+      {
+        baseDir: REPO_ROOT,
+        maxDepth: 1,
+        tsPreCompilationDeps: true,
+        doNotFollow: { path: 'node_modules' },
+      },
+      { extensions: ['.ts', '.tsx', '.mjs'] },
+    );
+    for (const [from, to] of listed) {
+      const module = result.output.modules.find((found) => found.source === from);
+      expect(
+        module?.dependencies.map((dependency) => dependency.resolved),
+        `${from} -> ${to}`,
+      ).toContain(to);
+    }
+  });
+});

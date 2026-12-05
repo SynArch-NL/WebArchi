@@ -286,6 +286,20 @@ The smoke/test stack may be rebuilt and may write test data. Do not use it for m
 
 Local development servers (`pnpm dev`: app-api 3202, web 5272) use the HealthyData of the smoke stack (3011) by default, never the one of the preview.
 
+## The checks behind the rules
+
+A rule of this file that says "always", "never", or "every" about the code, the documents, or the stacks is held by the check named here, in CI (#309, #332). The other rules are rules of work, which the reviews hold. A check that came after the code it judges lists the violations that the code had then, and that list only shrinks: a new violation fails at once, a fixed one leaves the list in the same change, and the issue that removes the rest is named beside it. The lint rules list theirs in `eslint-suppressions.json`, which ESLint reads and writes itself (`pnpm exec eslint . --prune-suppressions` after a fix).
+
+- **The app-api and storage:** no database driver, and the HealthyData client only in the app-api, the installation, the scripts, and the tests (dependency-cruiser, `.dependency-cruiser.cjs`); no IRI sliced or built by hand (ESLint, `eslint.config.mjs`); every array of a request has a maximum (`apps/app-api/test/request-limits.test.ts`).
+- **Routes:** every route is under `/api`, where the app refuses one without its declaration (`apps/app-api/test/route-table.test.ts`), and the enforcement fails closed (`apps/app-api/test/authorization.test.ts`); every read route of a model's content has its row in ADR-0011's table (the same route-table test, which lists the export), whose counts the unit tests that it names check.
+- **The web:** the browser's storage in one module (ESLint); no `fetch(` outside one module (#318) and no `showModal(` outside the dialog hook (#305), rules of `scripts/lib/lint-rules.mjs`; every text of the catalogue used, but a listed few (#318; `scripts/lib/text-keys.test.mjs`).
+- **The source of the apps and the packages:** no cast through `unknown` (#314, #315, #318), no cast of the translate function (#318), and no function over 150 lines of code (#306, #315, #317), by ESLint with their lists.
+- **Every source:** no raw invisible character or non-character (#330; `scripts/lib/lint-rules.mjs`); code outside a package reaches it through an entry of its `package.json`, the mock provider of OpenID Connect only from the app-api's tests (dependency-cruiser; the imports that it lists are in `.dependency-cruiser.cjs`).
+- **Archi:** nothing imports `archi-master/` (dependency-cruiser); the generated assets equal their generators' output (`pnpm generate:check`); the names of the exchange format cover the generated metamodel (`packages/exchange/test/names.test.ts`); the notices name files that exist (`pnpm docs:check` and `scripts/lib/third-party-notices.test.mjs`).
+- **Stacks:** the preview's and the smoke stack's compose files equal production's but for the listed differences (`scripts/lib/compose-parity.test.mjs`), and the demo's too (`scripts/lib/demo-stack.test.mjs`); a stack is started, updated, or reset only in a session of the stack lock (`scripts/stack.mjs`); the running HealthyData is `main` (`pnpm healthydata:check`, and a step of the smoke suite).
+- **Documents:** every path in backticks exists, the layout lists name every package, no value of an installation is in a tracked file, and no paragraph of the reference documents is longer than 1,000 characters beyond the listed ones (#310); all in `pnpm docs:check` (`scripts/check-docs.mjs`).
+- **CI and the scripts:** every job and step of the workflow, and what may skip them (`scripts/lib/ci-workflow.test.mjs`); the scripts' types (`pnpm typecheck`, with the list `scripts/typecheck-pending.json`).
+
 ## Sources
 
 - GitHub issues and milestones: what has to be done and where it stands

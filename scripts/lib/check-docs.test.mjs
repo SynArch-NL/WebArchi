@@ -15,6 +15,7 @@ const SCRIPTS = [
   'scripts/check-docs.mjs',
   'scripts/lib/doc-paths.mjs',
   'scripts/lib/installation-values.mjs',
+  'scripts/lib/paragraph-lengths.mjs',
   'scripts/lib/repository-layout.mjs',
 ];
 
@@ -25,6 +26,7 @@ const BASE = {
   'README.md': `# A project\n\nSee \`docs/testing.md\`.\n\n## Repository layout\n\n${LAYOUT}\n`,
   'docs/development-agreements.md': `# Agreements\n\nLayout:\n\n${LAYOUT}\n`,
   'docs/testing.md': '# Testing\n',
+  'scripts/paragraph-lengths.json': '{ "docs/testing.md": 0 }\n',
   'apps/web/package.json': '{}\n',
   'packages/core/package.json': '{}\n',
   'tests/gui/a.spec.ts': '\n',
@@ -122,6 +124,32 @@ describe('pnpm docs:check', () => {
       'infra/docker/README.md:3: `pki/gone.sh` (infra/docker/pki/gone.sh) is no file or folder of the repository',
     );
     expect(result.stderr).not.toContain('here.sh');
+  });
+
+  it('fails on a paragraph over the length beyond the listed number, and names it (#332)', () => {
+    const long = 'A sentence that goes on. '.repeat(41);
+    const result = check({ 'docs/testing.md': `# Testing\n\n${long}\n\nShort.\n` });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('docs/testing.md:3: 1024 characters');
+    expect(result.stderr).toContain(
+      'docs/testing.md: 1 paragraphs or cells over 1000 characters, 0 listed: shorten the new ones (#310)',
+    );
+  });
+
+  it('fails on a listed number that is higher than the document has, so that it only goes down', () => {
+    const result = check({ 'scripts/paragraph-lengths.json': '{ "docs/testing.md": 1 }\n' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'docs/testing.md: 0 paragraphs or cells over 1000 characters, 1 listed: lower its number in scripts/paragraph-lengths.json',
+    );
+  });
+
+  it('fails on a listed document that is gone', () => {
+    const result = check({ 'scripts/paragraph-lengths.json': '{ "docs/gone.md": 0 }\n' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'docs/gone.md: the document is gone; take it off scripts/paragraph-lengths.json',
+    );
   });
 
   it('fails, and says why, when Git cannot read the repository', () => {

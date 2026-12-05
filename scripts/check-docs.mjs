@@ -6,7 +6,10 @@
 //   and packages/, and none that is gone (scripts/lib/repository-layout.mjs);
 // - no file that Git tracks or would add, but the Archi reference source, holds an installation's
 //   e-mail address, private network address, or host path (issue #291; the patterns and the
-//   allow-lists: scripts/lib/installation-values.mjs), commit summaries included.
+//   allow-lists: scripts/lib/installation-values.mjs), commit summaries included;
+// - no paragraph, list item, or table cell of the reference documents is longer than its limit,
+//   beyond the number that each document had when the check came, which only goes down (issues
+//   #310 and #332; scripts/lib/paragraph-lengths.mjs, scripts/paragraph-lengths.json).
 // Exits 1 and names each document, line, and problem when one fails.
 //
 //   pnpm docs:check
@@ -31,6 +34,11 @@ import {
   isComposeFile,
   isSearched,
 } from './lib/installation-values.mjs';
+import {
+  MAX_PARAGRAPH_LENGTH,
+  OVER_LONG_LIST,
+  paragraphProblems,
+} from './lib/paragraph-lengths.mjs';
 import { foldersOf, LAYOUT_LISTS, layoutProblems } from './lib/repository-layout.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -126,7 +134,29 @@ try {
     );
   }
 
-  if (missing.length > 0 || layout.length > 0 || values.length > 0) {
+  /** @type {Record<string, number>} */
+  const overLongListed = JSON.parse(read(OVER_LONG_LIST));
+  const referenceDocuments = new Map(
+    Object.keys(overLongListed)
+      .filter((document) => existsSync(join(ROOT, document)))
+      .map((document) => [document, read(document)]),
+  );
+  const paragraphs = paragraphProblems(overLongListed, referenceDocuments);
+  if (paragraphs.problems.length > 0) {
+    for (const { document, line, length } of paragraphs.overLong) {
+      console.error(`${document}:${line}: ${length} characters`);
+    }
+    for (const problem of paragraphs.problems) {
+      console.error(problem);
+    }
+  }
+
+  if (
+    missing.length > 0 ||
+    layout.length > 0 ||
+    values.length > 0 ||
+    paragraphs.problems.length > 0
+  ) {
     process.exitCode = 1;
   } else {
     console.log(
@@ -136,6 +166,10 @@ try {
     console.log(
       `No e-mail address, private network address, or host path of an installation in ` +
         `${texts.size} files.`,
+    );
+    console.log(
+      `The paragraphs of ${referenceDocuments.size} reference documents keep to ` +
+        `${MAX_PARAGRAPH_LENGTH} characters, but the ${paragraphs.overLong.length} listed.`,
     );
   }
 } catch (error) {
