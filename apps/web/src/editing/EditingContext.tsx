@@ -205,24 +205,20 @@ const viewOfGroup = (group: string | undefined): string | undefined =>
   group?.startsWith('view:') === true ? group.slice('view:'.length) : undefined;
 
 /**
- * How reads marked stale are read again: `read`, at once by what shows them, a read under way
- * started again (`readAgain`); `shown`, at once by what shows them now, and only that, a read of
- * it under way started again (#415: after the provider ended, everything that a refusal or an
- * unknown outcome asks to be read again, as a workbench opened again shows it); `mark`, only
- * marked, so that whoever shows them next reads them (#415: what else a provider that ended leaves
- * behind); or `close`, as `mark` after a read under way is cancelled, as the reads of the workbench
- * that closes are.
+ * How reads marked stale are read again: `read`, at once by what shows them, and every read of
+ * them under way, also one made outside a component as the model tree's folders, started again
+ * (`readAgain`; #415: also what a refusal or an unknown outcome answered after the provider ended
+ * asks to be read again, as a workbench opened again shows it); `mark`, only marked, so that
+ * whoever shows them next reads them (#415: what else a provider that ended leaves behind); or
+ * `close`, as `mark` after a read under way is cancelled, as the reads of the workbench that
+ * closes are.
  */
-type Invalidation = 'read' | 'shown' | 'mark' | 'close';
+type Invalidation = 'read' | 'mark' | 'close';
 
 /** Marks the reads that the filters name stale, as `how` says. */
 function invalidate(client: QueryClient, filters: QueryFilters, how: Invalidation): void {
   if (how === 'read') {
     void readAgain(client, filters);
-    return;
-  }
-  if (how === 'shown') {
-    void client.invalidateQueries({ ...filters, refetchType: 'active' });
     return;
   }
   if (how === 'close') {
@@ -383,8 +379,8 @@ export function EditingProvider({
      * redo answered late or a hold released as its view goes, is only marked stale, for whoever
      * shows it next. Nothing waits, no read of what the edits changed starts (only the last
      * change's, `takeLastChange`), and no state of the provider is set, a notice included. A
-     * refusal or an unknown outcome answered late reads the model again as before the end, but
-     * only what shows it now (`reread`).
+     * refusal or an unknown outcome answered late reads the model again as before the end
+     * (`reread`).
      */
     let ended = false;
     const bump = (kinds: Iterable<ReadKind>) => {
@@ -529,8 +525,12 @@ export function EditingProvider({
     };
     /**
      * Everything at once: after a refusal that found the model changed, or an outcome not known.
-     * After the end, what shows the model now (a workbench opened again, the library's list) reads
-     * it at once, as before the end; what nobody shows is only marked.
+     * So also after the end, as before it: what shows the model now (a workbench opened again, the
+     * library's list) reads it at once, and a read of it under way, also one made outside a
+     * component as a folder that the model tree of a workbench opened again reads, is started
+     * again (`readAgain`): the closed workbench's reads were cancelled as it closed, so such a
+     * read is of what shows the model now. What nobody shows is only marked, and the stale counts
+     * of the provider that ended are not raised.
      */
     const reread = () => {
       stale = undefined;
@@ -538,12 +538,10 @@ export function EditingProvider({
         clearTimeout(timer);
         timer = undefined;
       }
-      if (ended) {
-        invalidateModel(client, modelId, 'shown');
-        return;
-      }
       invalidateModel(client, modelId);
-      bump(EVERYTHING_READ.kinds);
+      if (!ended) {
+        bump(EVERYTHING_READ.kinds);
+      }
     };
     /**
      * The end of the provider, as its model's editing closes: no timer is left behind, and what

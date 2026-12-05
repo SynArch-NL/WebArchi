@@ -13,7 +13,7 @@ import { http, HttpResponse } from 'msw';
 import { Activity, useEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
-import { FRESH_FOR_MS, useModel, viewQuery } from '../src/api/queries.ts';
+import { FRESH_FOR_MS, folderQuery, uncancelled, useModel, viewQuery } from '../src/api/queries.ts';
 import {
   CONFIRMING_READ_QUIET_MS,
   EditingProvider,
@@ -382,6 +382,26 @@ function MoveHarness() {
   );
 }
 
+/** Closes the model's workbench and opens it again in one go, as the user does. */
+function Reopen() {
+  const [opened, setOpened] = useState(0);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setOpened((current) => current + 1);
+        }}
+      >
+        Reopen
+      </button>
+      <WorkbenchProvider key={opened} access={OWNER} modelId={fixtures.MODEL_ID}>
+        <MoveHarness />
+      </WorkbenchProvider>
+    </>
+  );
+}
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('reading again what an edit changed, once the hand is still', { timeout: 20_000 }, () => {
@@ -694,25 +714,6 @@ describe('reading again what an edit changed, once the hand is still', { timeout
   it('reads at once what a workbench opened again shows, after a refusal answered after the end, as before it (#415)', async () => {
     const held = heldOperations();
     const reads = countReads();
-    /** Closes the model's workbench and opens it again in one go, as the user does. */
-    function Reopen() {
-      const [opened, setOpened] = useState(0);
-      return (
-        <>
-          <button
-            type="button"
-            onClick={() => {
-              setOpened((current) => current + 1);
-            }}
-          >
-            Reopen
-          </button>
-          <WorkbenchProvider key={opened} access={OWNER} modelId={fixtures.MODEL_ID}>
-            <MoveHarness />
-          </WorkbenchProvider>
-        </>
-      );
-    }
     const { client } = renderWithProviders(<Reopen />);
     await screen.findByText('Layered View');
     await waitFor(() => {
@@ -740,6 +741,77 @@ describe('reading again what an edit changed, once the hand is still', { timeout
         fetchStatus: 'idle',
       });
     });
+  });
+
+  it('starts a read made outside a component under way again, as the model tree reads its folders, after a refusal answered after the end (#415)', async () => {
+    const held = heldOperations();
+    const folders = Object.entries(fixtures.folders).find(([, folder]) =>
+      folder.items.some((item) => item.id === CLIENT),
+    );
+    if (folders === undefined) {
+      throw new Error('The fixtures have no folder with Client');
+    }
+    const [folderId, folder] = folders;
+    const renamedFolder = {
+      ...folder,
+      items: folder.items.map((item) =>
+        item.id === CLIENT ? { ...item, name: 'Client (renamed)', text: 'Client (renamed)' } : item,
+      ),
+    };
+    // The first read of the folder waits until the test answers it, with the folder as it was;
+    // a read begun after the other change answers the folder after it.
+    const folderReads: { count: number; answer: () => void } = {
+      count: 0,
+      answer: () => undefined,
+    };
+    let changed = false;
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}/tree/${folderId}`, () => {
+        folderReads.count += 1;
+        if (folderReads.count > 1) {
+          return HttpResponse.json(changed ? renamedFolder : folder);
+        }
+        return new Promise<Response>((resolve) => {
+          folderReads.answer = () => {
+            resolve(HttpResponse.json(folder));
+          };
+        });
+      }),
+    );
+    const reads = countReads();
+    const { client } = renderWithProviders(<Reopen />);
+    await screen.findByText('Layered View');
+    fireEvent.click(button('Move'));
+    await waitFor(() => {
+      expect(held.requests).toBe(1);
+    });
+    client.setDefaultOptions({ queries: { retry: false, staleTime: FRESH_FOR_MS } });
+    fireEvent.click(button('Reopen'));
+    await screen.findByText('Layered View');
+    // The workbench opened again reads a folder as its model tree does, outside a component, with
+    // no observer; the read is under way as the first workbench's move is refused.
+    const read = uncancelled(() =>
+      client.query({ ...folderQuery(fixtures.MODEL_ID, folderId), staleTime: FRESH_FOR_MS }),
+    );
+    await waitFor(() => {
+      expect(folderReads.count).toBe(1);
+    });
+    const before = { ...reads };
+    changed = true;
+    held.answer(HttpResponse.json(recorded.conflictError, { status: 409 }));
+    // The refusal reads the model again, which the workbench opened again shows.
+    await waitFor(() => {
+      expect(reads.model).toBe(before.model + 1);
+    });
+    // The read begun before the other change answers now, with the folder as it was.
+    folderReads.answer();
+    const items = (await read).items.map((item) => item.name);
+    expect(items).toContain('Client (renamed)');
+    expect(
+      client
+        .getQueryData(folderQuery(fixtures.MODEL_ID, folderId).queryKey)
+        ?.items.map((item) => item.name),
+    ).toContain('Client (renamed)');
   });
 
   it('still reads after an edit when the provider ends and begins again with its state, as Strict Mode and a hidden Activity make it', async () => {
