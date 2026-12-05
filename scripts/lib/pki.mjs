@@ -5,6 +5,7 @@
 // issues #137 and #286). Nothing here is ever written to the repository: the files live in .cache/,
 // which Git ignores.
 
+import { spawnSync } from 'node:child_process';
 import { X509Certificate, createPrivateKey, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -208,6 +209,126 @@ export function compareFingerprints({ stack, pinned, actual, established = false
       `deliberately: write that fingerprint into .cache/${stack}-ca-fingerprint and run the ` +
       'update again, which issues every certificate anew.',
   };
+}
+
+/**
+ * The image that reads the root out of a CA's volume while the CA does not run: that of the compose
+ * files' `ca-fingerprint`, which reads the same file from the same volume, so that the host has it
+ * already (a unit test keeps the two in step).
+ */
+export const CA_VOLUME_READER_IMAGE = 'smallstep/step-cli:0.31.0';
+
+/** The root certificate in the CA's volume, which the CA mounts at /home/step ({@link CA_ROOT_PATH}). */
+export const CA_ROOT_IN_VOLUME = 'certs/root_ca.crt';
+
+/**
+ * Reads the root certificate out of a stack's CA volume, for a CA that does not run, whose root
+ * cannot be asked for: by a throwaway container without network that mounts the volume read-only,
+ * as `ca-fingerprint` does. Nothing of the stack is started and nothing is written. Throws with
+ * Docker's message when the root cannot be read.
+ * @param {string} stackName
+ * @param {typeof spawnSync} [spawn]
+ * @returns {string} the root in PEM form
+ */
+export function readRootFromVolume(stackName, spawn = spawnSync) {
+  const volume = caDataVolume(stackName);
+  const result = spawn(
+    'docker',
+    [
+      'run',
+      '--rm',
+      '--network',
+      'none',
+      '--user',
+      'root',
+      '--volume',
+      `${volume}:/ca:ro`,
+      '--entrypoint',
+      'cat',
+      CA_VOLUME_READER_IMAGE,
+      `/ca/${CA_ROOT_IN_VOLUME}`,
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' },
+  );
+  if (result.status !== 0) {
+    const said = String(result.stderr ?? '').trim();
+    throw new Error(
+      `reading ${CA_ROOT_IN_VOLUME} from the volume ${volume} failed ` +
+        `(${result.error?.message ?? `exit code ${result.status}`})${said === '' ? '' : `: ${said}`}`,
+    );
+  }
+  return String(result.stdout);
+}
+
+/**
+ * Why the start after the demo's reset, which keeps the CA's volume and removes OneDB's first,
+ * would stop at the pin of the CA's root, or null (issues #321 and #374), so that the reset refuses
+ * before it removes anything. The root is read from the running CA, or, when the CA does not run,
+ * from its volume ({@link readRootFromVolume}). A pin over a stack without that volume names no
+ * root that the start could find, as the start would make a new CA; a root that cannot be read is
+ * refused as well. No pin is no problem here: a lost one is {@link lostPinProblem}'s, and a first
+ * start pins its CA's root. `volumePresence` throws when Docker cannot say.
+ * @param {{
+ *   stackName: string,
+ *   pinned: string | null,
+ *   caRuns: () => boolean,
+ *   readServed: () => string,
+ *   volumePresence?: (volume: string) => 'present' | 'absent',
+ *   readVolume?: (stackName: string) => string,
+ * }} options
+ * @returns {string | null}
+ */
+export function keptPinProblem({
+  stackName,
+  pinned,
+  caRuns,
+  readServed,
+  volumePresence = inspectVolume,
+  readVolume = readRootFromVolume,
+}) {
+  if (pinned === null) {
+    return null;
+  }
+  const pin = `.cache/${stackName}-ca-fingerprint`;
+  const unchanged = 'The stack has not been changed.';
+  let read;
+  let source;
+  if (caRuns()) {
+    read = readServed;
+    source = 'read from the running CA';
+  } else {
+    const volume = caDataVolume(stackName);
+    if (volumePresence(volume) !== 'present') {
+      return (
+        `${stackName}: ${pin} pins ${pinned}, but the stack has no Docker volume ${volume} for ` +
+        'its CA, so the start after this reset would make a new CA, whose root the pin does not ' +
+        "name, and stop. Restore the volume; or, only when the CA was removed deliberately, run the stack's " +
+        'update, which stops once the new CA alone runs and names the fingerprint that it serves, ' +
+        `and write that into the file once the reverse proxy trusts the new root. ${unchanged}`
+      );
+    }
+    read = () => readVolume(stackName);
+    source = `read from its volume ${volume}, as the CA does not run`;
+  }
+  let actual;
+  try {
+    actual = rootFingerprint(read());
+  } catch (error) {
+    return (
+      `${stackName}: the CA's root could not be read (${source}): ` +
+      `${error instanceof Error ? error.message : error}. So ${pin}, which pins ${pinned}, cannot ` +
+      "be compared with it before this reset. Run the stack's update, which compares it once the " +
+      `CA runs, and then the reset. ${unchanged}`
+    );
+  }
+  if (actual === pinned) {
+    return null;
+  }
+  return (
+    `${stackName}: the CA's root has the fingerprint ${actual}, but ${pin} pins ${pinned} ` +
+    `(${source}), so the start after this reset would stop. Restore the file from a copy; or, ` +
+    `only when the CA was replaced deliberately, write that fingerprint into the file. ${unchanged}`
+  );
 }
 
 /**

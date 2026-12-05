@@ -49,8 +49,9 @@ export function inspectVolume(volume, spawn = spawnSync) {
  *   1. `check`: what a start refuses before it touches the stack or its data (the profile, the
  *      checkout, the settings and the mail), and what the start after the removal would refuse: a
  *      generated secret that is lost while the demo has its volumes, and, of the CA, whose volume
- *      the reset keeps, a lost pin of its root and a pin of another root than the running CA
- *      serves (issue #321). It writes nothing.
+ *      the reset keeps, a lost pin of its root and a pin of another root than the CA's, read from
+ *      the running CA or, when the CA does not run, from its volume (issues #321 and #374). It
+ *      writes nothing.
  *   2. `prepare`: the profile, the checkout, HealthyData's sync and its role files.
  *   3. `build`: every image, while the demo still runs.
  *   4. `requireVetted`: the checkout is still the commit that `prepare` vetted, after the build.

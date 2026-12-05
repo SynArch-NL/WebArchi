@@ -6,7 +6,9 @@
 // certificate to serve, the CA alone starts (and `docker ps` names its container), so that a start
 // ends after the check of its pin; with the switch `starts` as well, the start of the whole stack
 // succeeds too, so that a start ends after it, at the export of the scripts' certificate, which
-// the stand-in cannot hand out (issue #370). As Compose does for every command, it refuses a `compose` call
+// the stand-in cannot hand out (issue #370). `docker run` of a volume that is there hands out the
+// root that the switch `volume-root.pem` holds, as a CA's volume does while the CA does not run, or
+// fails as `cat` does without it (issue #374). As Compose does for every command, it refuses a `compose` call
 // while a variable that the compose file it is given requires (written `${NAME:?...}`) is unset or
 // empty; Compose itself is never run here.
 //
@@ -49,6 +51,24 @@ if [ "$1 $2" = "volume inspect" ]; then
     exit 0
   fi
   echo "Error response from daemon: get $3: no such volume" >&2
+  exit 1
+fi
+if [ "$1" = run ]; then
+  for argument in "$@"; do
+    case "$argument" in
+      *:/ca:ro)
+        if ! grep -qxF "\${argument%:/ca:ro}" "$dir/volumes" 2>/dev/null; then
+          echo "stand-in docker: run would create the volume \${argument%:/ca:ro}" >&2
+          exit 98
+        fi
+        ;;
+    esac
+  done
+  if [ -f "$dir/volume-root.pem" ]; then
+    cat "$dir/volume-root.pem"
+    exit 0
+  fi
+  echo "cat: can't open '/ca/certs/root_ca.crt': No such file or directory" >&2
   exit 1
 fi
 if [ "$1" = ps ]; then
@@ -215,7 +235,7 @@ describe.runIf(process.platform === 'linux')(
     });
     beforeEach(() => {
       cache = mkdtempSync(join(tmpdir(), 'webarchi-stack-cache-'));
-      for (const name of ['calls', 'handed', 'volumes', 'root.pem', 'starts']) {
+      for (const name of ['calls', 'handed', 'volumes', 'root.pem', 'volume-root.pem', 'starts']) {
         rmSync(join(bin, name), { force: true });
       }
     });
@@ -867,20 +887,93 @@ describe.runIf(process.platform === 'linux')(
         expect(readFileSync(file('demo', 'ca-fingerprint'), 'utf8').trim()).toBe('ab'.repeat(32));
       });
 
-      it('goes on with the pin of the root that the running CA serves, and with a CA that does not run', () => {
+      /** @param {string} call */
+      const readsTheVolume = (call) =>
+        call.startsWith('run ') &&
+        call.includes('--network none') &&
+        call.includes(`--volume ${caDataVolume('demo')}:/ca:ro`);
+
+      it("refuses a pin of another root than the CA's volume holds while the CA does not run, before it builds or removes anything (#374)", () => {
         volumes('demo');
         generatedFiles('demo');
         demoFiles();
-        // No CA runs: its root cannot be asked for, and the reset goes on to the checkout.
+        writeFileSync(join(bin, 'volume-root.pem'), ROOT_PEM);
+        const result = stack(['demo', 'reset'], { lock: false });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(
+          `the CA's root has the fingerprint ${ROOT_FINGERPRINT}, but ` +
+            `.cache/demo-ca-fingerprint pins ${'ab'.repeat(32)} (read from its volume ` +
+            `${caDataVolume('demo')}, as the CA does not run)`,
+        );
+        expect(result.stderr).toContain('The stack has not been changed.');
+        // Docker was asked whether the CA runs, whether its volume is there, and for the root in
+        // it, by a container without network that mounts the volume read-only; nothing else.
+        expect(composeCalls()).toEqual([]);
+        expect(calls().filter(readsTheVolume)).toHaveLength(1);
+        expect(
+          calls().filter(
+            (call) =>
+              !call.startsWith('ps ') &&
+              call !== `volume inspect ${caDataVolume('demo')}` &&
+              !readsTheVolume(call),
+          ),
+        ).toEqual([]);
+        expect(readFileSync(file('demo', 'ca-fingerprint'), 'utf8').trim()).toBe('ab'.repeat(32));
+      });
+
+      it('refuses a pin while the CA does not run and its volume holds no root that can be read (#374)', () => {
+        volumes('demo');
+        generatedFiles('demo');
+        demoFiles();
+        const result = stack(['demo', 'reset'], { lock: false });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(
+          `the CA's root could not be read (read from its volume ${caDataVolume('demo')}, as ` +
+            'the CA does not run)',
+        );
+        expect(result.stderr).toContain('No such file or directory');
+        expect(result.stderr).toContain(
+          `.cache/demo-ca-fingerprint, which pins ${'ab'.repeat(32)}`,
+        );
+        expect(result.stderr).toContain('The stack has not been changed.');
+        expect(composeCalls()).toEqual([]);
+      });
+
+      it("refuses a pin over a demo without its CA's volume, whose start would make a new CA (#374)", () => {
+        writeFileSync(join(bin, 'volumes'), `${postgresDataVolume('demo')}\n`);
+        generatedFiles('demo');
+        demoFiles();
+        const result = stack(['demo', 'reset'], { lock: false });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(
+          `.cache/demo-ca-fingerprint pins ${'ab'.repeat(32)}, but the stack has no Docker ` +
+            `volume ${caDataVolume('demo')} for its CA`,
+        );
+        expect(result.stderr).toContain('The stack has not been changed.');
+        // No container was run: one that mounts the volume would create it.
+        expect(calls().filter((call) => call.startsWith('run '))).toEqual([]);
+        expect(composeCalls()).toEqual([]);
+      });
+
+      it('goes on with the pin of the root that the CA serves, running or not', () => {
+        volumes('demo');
+        generatedFiles('demo');
+        demoFiles();
+        writeFileSync(file('demo', 'ca-fingerprint'), `${ROOT_FINGERPRINT}\n`);
+        // No CA runs: the root is read from its volume, and the reset goes on to the checkout.
+        writeFileSync(join(bin, 'volume-root.pem'), ROOT_PEM);
         let result = stack(['demo', 'reset'], { lock: false });
         expect(result.stderr).not.toContain('pins');
+        expect(result.stderr).not.toContain("the CA's root could not be read");
+        expect(calls().filter(readsTheVolume)).toHaveLength(1);
         expect(composeCalls().filter(readsTheRoot)).toEqual([]);
-        // The CA runs and serves the pinned root.
+        // The CA runs and serves the pinned root: it is asked, and its volume is not read.
+        rmSync(join(bin, 'calls'));
         writeFileSync(join(bin, 'root.pem'), ROOT_PEM);
-        writeFileSync(file('demo', 'ca-fingerprint'), `${ROOT_FINGERPRINT}\n`);
         result = stack(['demo', 'reset'], { lock: false });
         expect(result.stderr).not.toContain('pins');
         expect(composeCalls().filter(readsTheRoot)).toHaveLength(1);
+        expect(calls().filter(readsTheVolume)).toEqual([]);
       });
     });
   },

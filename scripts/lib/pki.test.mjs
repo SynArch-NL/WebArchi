@@ -10,6 +10,9 @@ import { STACKS } from './healthydata.mjs';
 import { UNUSED_SECRET_PLACEHOLDER } from './secret-file.mjs';
 
 import {
+  CA_ROOT_IN_VOLUME,
+  CA_ROOT_PATH,
+  CA_VOLUME_READER_IMAGE,
   SMOKE_CA_PROVISIONER_PASSWORD,
   caDataVolume,
   caPasswordFile,
@@ -20,11 +23,13 @@ import {
   exportRoot,
   fingerprintPinFile,
   forgetCa,
+  keptPinProblem,
   lostPinProblem,
   normalizeFingerprint,
   pinFingerprint,
   pkiDir,
   readPinnedFingerprint,
+  readRootFromVolume,
   rootFingerprint,
 } from './pki.mjs';
 
@@ -324,6 +329,181 @@ describe("a pin lost while the CA's volume is there, for an action that removes 
         },
       }),
     ).toThrow('docker volume inspect failed');
+  });
+});
+
+describe("a pin of another root than the kept CA's, before the demo's reset removes anything (#374)", () => {
+  const volume = caDataVolume('demo');
+  /**
+   * The questions to Docker, each answered by the given stand-in and noted.
+   * @param {{ runs?: boolean, served?: string | Error, there?: 'present' | 'absent',
+   *   inVolume?: string | Error }} [answers]
+   */
+  const docker = ({ runs = false, served = '', there = 'present', inVolume = '' } = {}) => {
+    /** @type {string[]} */
+    const asked = [];
+    return {
+      asked,
+      options: {
+        stackName: 'demo',
+        caRuns: () => {
+          asked.push('ps');
+          return runs;
+        },
+        readServed: () => {
+          asked.push('exec');
+          if (served instanceof Error) {
+            throw served;
+          }
+          return served;
+        },
+        volumePresence: (/** @type {string} */ name) => {
+          asked.push(`inspect ${name}`);
+          return there;
+        },
+        readVolume: (/** @type {string} */ stackName) => {
+          asked.push(`run ${stackName}`);
+          if (inVolume instanceof Error) {
+            throw inVolume;
+          }
+          return inVolume;
+        },
+      },
+    };
+  };
+
+  it('asks nothing without a pin: a lost one is lostPinProblem’s, a first start pins', () => {
+    const { asked, options } = docker();
+    expect(keptPinProblem({ ...options, pinned: null })).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it('compares the pin with the root of a running CA, and does not read its volume', () => {
+    const same = docker({ runs: true, served: ROOT_PEM });
+    expect(keptPinProblem({ ...same.options, pinned: ROOT_FINGERPRINT })).toBeNull();
+    expect(same.asked).toEqual(['ps', 'exec']);
+    const other = docker({ runs: true, served: ROOT_PEM });
+    expect(keptPinProblem({ ...other.options, pinned: OTHER_FINGERPRINT })).toBe(
+      `demo: the CA's root has the fingerprint ${ROOT_FINGERPRINT}, but ` +
+        `.cache/demo-ca-fingerprint pins ${OTHER_FINGERPRINT} (read from the running CA), so the ` +
+        'start after this reset would stop. Restore the file from a copy; or, only when the CA ' +
+        'was replaced deliberately, write that fingerprint into the file. The stack has not been ' +
+        'changed.',
+    );
+  });
+
+  it('reads the root from the volume of a CA that does not run, and compares the pin with it', () => {
+    const same = docker({ inVolume: ROOT_PEM });
+    expect(keptPinProblem({ ...same.options, pinned: ROOT_FINGERPRINT })).toBeNull();
+    expect(same.asked).toEqual(['ps', `inspect ${volume}`, 'run demo']);
+    const other = docker({ inVolume: ROOT_PEM });
+    expect(keptPinProblem({ ...other.options, pinned: OTHER_FINGERPRINT })).toContain(
+      `the CA's root has the fingerprint ${ROOT_FINGERPRINT}, but .cache/demo-ca-fingerprint ` +
+        `pins ${OTHER_FINGERPRINT} (read from its volume ${volume}, as the CA does not run)`,
+    );
+  });
+
+  it('refuses a pin over a stack without the CA’s volume, without running a container that would create it', () => {
+    const { asked, options } = docker({ there: 'absent' });
+    const problem = keptPinProblem({ ...options, pinned: OTHER_FINGERPRINT });
+    expect(problem).toMatch(
+      new RegExp(
+        `^demo: \\.cache/demo-ca-fingerprint pins ${OTHER_FINGERPRINT}, but the stack has no ` +
+          `Docker volume ${volume} for its CA, .*The stack has not been changed\\.$`,
+      ),
+    );
+    expect(asked).toEqual(['ps', `inspect ${volume}`]);
+  });
+
+  it('refuses a root that cannot be read, from the running CA or from the volume, naming the pin', () => {
+    for (const { stand, source } of [
+      {
+        stand: docker({ inVolume: new Error('cat: no such file') }),
+        source: `its volume ${volume}`,
+      },
+      { stand: docker({ inVolume: LEAF_PEM }), source: `its volume ${volume}` },
+      { stand: docker({ runs: true, served: new Error('exec failed') }), source: 'the running CA' },
+    ]) {
+      const problem = keptPinProblem({ ...stand.options, pinned: OTHER_FINGERPRINT });
+      expect(problem).toContain(`demo: the CA's root could not be read (read from ${source}`);
+      expect(problem).toContain(`.cache/demo-ca-fingerprint, which pins ${OTHER_FINGERPRINT}`);
+      expect(problem).toMatch(/The stack has not been changed\.$/);
+    }
+  });
+
+  it('stops when Docker cannot say whether the volume is there', () => {
+    const { options } = docker();
+    expect(() =>
+      keptPinProblem({
+        ...options,
+        pinned: OTHER_FINGERPRINT,
+        volumePresence: () => {
+          throw new Error('docker volume inspect failed');
+        },
+      }),
+    ).toThrow('docker volume inspect failed');
+  });
+
+  it('reads the root by a container without network that mounts the volume read-only', () => {
+    /** @type {{ command: string, args: string[] }[]} */
+    const spawned = [];
+    /** @param {{ status: number | null, stdout: string, stderr: string, error?: Error }} answer */
+    const spawn = (answer) =>
+      /** @type {any} */ (
+        (/** @type {string} */ command, /** @type {string[]} */ args) => {
+          spawned.push({ command, args });
+          return answer;
+        }
+      );
+    expect(readRootFromVolume('demo', spawn({ status: 0, stdout: ROOT_PEM, stderr: '' }))).toBe(
+      ROOT_PEM,
+    );
+    expect(spawned[0]).toEqual({
+      command: 'docker',
+      args: [
+        'run',
+        '--rm',
+        '--network',
+        'none',
+        '--user',
+        'root',
+        '--volume',
+        `${volume}:/ca:ro`,
+        '--entrypoint',
+        'cat',
+        CA_VOLUME_READER_IMAGE,
+        `/ca/${CA_ROOT_IN_VOLUME}`,
+      ],
+    });
+    expect(() =>
+      readRootFromVolume('demo', spawn({ status: 1, stdout: '', stderr: 'cat: no such file\n' })),
+    ).toThrow(
+      `reading certs/root_ca.crt from the volume ${volume} failed (exit code 1): cat: no such file`,
+    );
+    expect(() =>
+      readRootFromVolume(
+        'demo',
+        spawn({ status: null, stdout: '', stderr: '', error: new Error('spawn docker ENOENT') }),
+      ),
+    ).toThrow('(spawn docker ENOENT)');
+  });
+
+  it("reads with the image and the path of each compose file's ca-fingerprint, which reads the same volume", () => {
+    for (const file of [
+      'docker-compose.preview.yml',
+      'docker-compose.production.yml',
+      'docker-compose.demo.yml',
+      'docker-compose.test.yml',
+    ]) {
+      const compose = parse(
+        readFileSync(new URL(`../../infra/docker/${file}`, import.meta.url), 'utf8'),
+      );
+      const reader = compose.services['ca-fingerprint'];
+      expect(reader.image, file).toBe(CA_VOLUME_READER_IMAGE);
+      expect(reader.volumes, file).toContain('ca_data:/ca:ro');
+      expect(reader.command.join(' '), file).toContain(`/ca/${CA_ROOT_IN_VOLUME}`);
+    }
+    expect(CA_ROOT_PATH).toBe(`/home/step/${CA_ROOT_IN_VOLUME}`);
   });
 });
 
