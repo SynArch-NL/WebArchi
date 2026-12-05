@@ -2,7 +2,7 @@
 
 ## Scope
 
-Issue #134, pull request #135: images of up to 8 MiB import now, without waiting for HealthyData. HealthyData's SHACL validation checks `sh:datatype xsd:hexBinary` with the pattern of `rdf-validation` 0.1.1, `^(([0-9a-fA-F]{2})*)$`, which overflows the stack from 4,194,288 bytes, so HealthyData answered `503` for an image from about 4 MiB (SynArch-NL/HealthyData#89, open, waiting for a release of `rdf-validation`). The shape of the image bytes now checks only for a literal, as the shapes on text have done since iteration 4 for another defect of the same pattern library. The shape goes back to `sh:datatype xsd:hexBinary` once HealthyData #89 is on its `main` (#ISSUE-revert).
+Issue #134, pull request #135: images of up to 8 MiB import now, without waiting for HealthyData. HealthyData's SHACL validation checks `sh:datatype xsd:hexBinary` with the pattern of `rdf-validation` 0.1.1, `^(([0-9a-fA-F]{2})*)$`, which overflows the stack from 4,194,288 bytes, so HealthyData answered `503` for an image from about 4 MiB (SynArch-NL/HealthyData#89, open, waiting for a release of `rdf-validation`). The shape of the image bytes now checks only for a literal, as the shapes on text have done since iteration 4 for another defect of the same pattern library. The shape goes back to `sh:datatype xsd:hexBinary` once HealthyData #89 is on its `main` (#420).
 
 The branch also holds a merge of `main` (a plain merge commit, conflicts resolved keeping both sides).
 
@@ -33,5 +33,7 @@ None.
 
 ## Limitations and follow-up
 
-- Until the revert (#ISSUE-revert), SHACL does not refuse a plain literal or one of another datatype as the bytes of an image. Only the app-api writes model data, and the checks above keep such a value out; a value of another datatype would be refused when a model is read, as before.
+- Until the revert (#420), SHACL does not refuse a plain literal or one of another datatype as the bytes of an image. Only the app-api writes model data, and the checks above keep such a value out; a value of another datatype would be refused when a model is read, as before.
 - The revert waits for SynArch-NL/HealthyData#89 on HealthyData's `main`; the installer then replaces the shape again by itself.
+
+(The message of commit `887fe6d` names the follow-up issue as `#ISSUE-revert`; it is #420.)

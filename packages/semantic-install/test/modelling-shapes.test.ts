@@ -154,7 +154,7 @@ describe('shapes of the tool structure', () => {
   });
 
   // The bytes are checked as a literal, not as xsd:hexBinary, until HealthyData's SHACL validation
-  // takes a large value of that datatype (SynArch-NL/HealthyData#89; the revert is #ISSUE-revert):
+  // takes a large value of that datatype (SynArch-NL/HealthyData#89; the revert is #420):
   // rdf-validation 0.1.1 checks it with a pattern that overflows the stack from 4,194,288 bytes, and
   // HealthyData then refuses the write. The app-api writes only hexadecimal that it made from bytes,
   // and HealthyData checks the digits when it stores the value.

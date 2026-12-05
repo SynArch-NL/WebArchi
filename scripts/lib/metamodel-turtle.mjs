@@ -65,7 +65,7 @@ export const DATATYPES = new Map([
  *
  * The bytes of an image (`xsd:hexBinary`, `mdl:imageData`) are only checked to be a literal too,
  * until HealthyData's `main` validates them of any size (SynArch-NL/HealthyData#89; the revert is
- * #ISSUE-revert): rdf-validation 0.1.1 checks `xsd:hexBinary` with the pattern
+ * #420): rdf-validation 0.1.1 checks `xsd:hexBinary` with the pattern
  * `^(([0-9a-fA-F]{2})*)$`, which overflows the stack from 4,194,288 bytes, so HealthyData refuses
  * an image from about 4 MiB with `503`. The app-api writes only hexadecimal that it made from
  * bytes, and HealthyData checks the digits itself when it stores the value. Other datatypes keep
