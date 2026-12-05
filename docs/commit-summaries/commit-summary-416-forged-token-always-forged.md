@@ -20,6 +20,11 @@ The other tests that forge or tamper with a token, a cookie, a code, or a signat
 - `apps/app-api/test/session-routes.test.ts`: the bearer `v1.x.y`, which is malformed. Wrong codes are the real code plus one, modulo a million, so they always differ. The fixed codes `000000` and `123456` go only to an address that was mailed no code.
 - `apps/app-api/test/codes.test.ts`: the same "plus one" wrong code. A new code is issued again until it differs from the first.
 - `apps/app-api/test/break-glass-disabled-admin.test.ts`: the code `123456` while no code is mailed.
+- `apps/app-api/test/auth-before-body.test.ts` (twice) and `apps/app-api/test/session-routes.test.ts` (a second place): the bearers `v1.not.valid` and `v1.x.y`, which are malformed and never a real token.
+- `apps/app-api/test/failure-answers.test.ts`: the code `123456` while the store fails, which is refused before any code is compared.
+- `tests/integration/smoke-suite.mjs`: the bearer `v1.Zm9yZ2Vk.Zm9yZ2Vk`, whose payload and signature are the word "forged", never a real token.
+
+(These three items were added by the review fixes, `commit-summary-416-review-fixes.md`.)
 
 ## Validation
 
