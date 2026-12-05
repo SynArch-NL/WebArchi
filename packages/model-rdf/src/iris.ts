@@ -221,3 +221,24 @@ export function isOwnedBy(subject: string, owner: string): boolean {
   const [segment] = subject.slice(owner.length + 1).split('/', 1);
   return segment !== undefined && OWNED_SEGMENTS.has(segment);
 }
+
+/**
+ * The resource itself and every resource above it in its IRI that owns it in the sense of
+ * {@link isOwnedBy}: the objects whose content a triple of the resource is part of, nearest first.
+ * A reader of the versions of many objects finds each triple's objects by it, without a walk over
+ * the objects (issue #359).
+ */
+export function ownersOf(subject: string): string[] {
+  const owners = [subject];
+  for (
+    let slash = subject.lastIndexOf('/');
+    slash > 0;
+    slash = subject.lastIndexOf('/', slash - 1)
+  ) {
+    const owner = subject.slice(0, slash);
+    if (isOwnedBy(subject, owner)) {
+      owners.push(owner);
+    }
+  }
+  return owners;
+}

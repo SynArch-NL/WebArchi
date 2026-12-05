@@ -74,12 +74,14 @@ export type VersionedTarget = Static<typeof VersionedTarget>;
  * carries what the model held, not what the client selected, and an edit whose inverse did not
  * fit would be refused (ADR-0014). That holds up to a budget of about 500,000 triples: an
  * installation that raises the budget beyond it can hold a model with more items of one kind
- * than this (issue #359).
+ * than this, and an edit whose inverse would carry more is refused as `RequestTooLarge` (issue
+ * #359).
  *
- * Every array that the contract describes has a `maxItems`, this one or a smaller one of its own
- * (issue #294; `request-limits.test.ts`). The objects of the model that an operation carries
- * (`ModelObjectJson`) are open objects: the arrays inside them, and the keys of a record, are
- * bounded by the limit on the body alone (issue #359). The app-api reads the objects of an
+ * Every array that the contract describes has a `maxItems`, and every record a `maxProperties`,
+ * this one or a smaller one of its own (issues #294 and #359; `request-limits.test.ts`). The
+ * objects of the model that an operation carries (`ModelObjectJson`) are open objects: the items
+ * of the arrays inside them, at any depth, count together against this limit, which the editor
+ * checks before it reads (`operation-size.ts`, issue #359). The app-api reads the objects of an
  * operation a few at a time (`CALLS_AT_ONCE`), however many it names.
  */
 export const MAX_OPERATION_ITEMS = 100_000;
@@ -309,7 +311,8 @@ export const ModelObjectJson = Type.Unsafe<Record<string, unknown>>({
   description:
     'An object of the model with what it contains, as the in-memory model of @webarchi/core ' +
     'holds it: eClass, the features of its class, and the objects it contains. References are ' +
-    'Archi IDs.',
+    'Archi IDs. The items of the lists inside the objects that one operation carries, at any ' +
+    'depth, count together: at most 100,000 (400 InvalidObject beyond).',
 });
 
 export const RestoredObject = Type.Object({
@@ -327,6 +330,7 @@ export const RestoredObject = Type.Object({
 export type RestoredObject = Static<typeof RestoredObject>;
 
 const StoredPositions = Type.Record(ArchiId, Type.Integer({ minimum: 0 }), {
+  maxProperties: MAX_OPERATION_ITEMS,
   description:
     'The stored place of every object within a restored object, by its Archi ID, as the delete ' +
     'gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within ' +
@@ -345,6 +349,7 @@ export const RestoreOperation = Type.Object(
     }),
     objects: Type.Array(RestoredObject, { minItems: 1, maxItems: MAX_OPERATION_ITEMS }),
     targetPositions: Type.Record(Type.String(), Type.Integer({ minimum: 0 }), {
+      maxProperties: MAX_OPERATION_ITEMS,
       description:
         'The places of the restored connections among the connections that end at their target, ' +
         'by Archi ID.',
@@ -677,6 +682,7 @@ export const AddComponentsOperation = Type.Object(
     ),
     targetPositions: Type.Optional(
       Type.Record(ArchiId, Type.Integer({ minimum: 0 }), {
+        maxProperties: MAX_OPERATION_ITEMS,
         description:
           'The place of an added connection among the connections that end at its target, by ' +
           'Archi ID; at the end without it.',

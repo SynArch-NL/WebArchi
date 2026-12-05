@@ -1,8 +1,10 @@
-// Every array that a request may hold states how many items it takes at most (#294): the body,
-// the query, and the path of every route, as the OpenAPI document of the app-api describes them
-// from the TypeBox contracts of its routes. An array without `maxItems` would be bounded by the
-// size of the request's body alone. The objects of the model that an operation carries are no
-// arrays of the contract: they nest as deep as a model file may, and no deeper.
+// Every array that a request may hold states how many items it takes at most (#294), and every
+// record how many keys (#359): the body, the query, and the path of every route, as the OpenAPI
+// document of the app-api describes them from the TypeBox contracts of its routes. An array
+// without `maxItems`, or a record without `maxProperties`, would be bounded by the size of the
+// request's body alone. The objects of the model that an operation carries are the only objects
+// open to any key: they nest as deep as a model file may, and no deeper, and the items of the
+// arrays inside them count together against the limit of an operation's items (#359).
 
 import { readFileSync } from 'node:fs';
 
@@ -10,7 +12,7 @@ import { MAX_XML_DEPTH, loadArchimateFile } from '@webarchi/archimate-io';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
-import { MAX_OPERATION_ITEMS } from '../src/models/operations-contract.ts';
+import { MAX_OPERATION_ITEMS, ModelObjectJson } from '../src/models/operations-contract.ts';
 import { operationsApp, type OperationsApp } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
@@ -22,10 +24,12 @@ const LAYERED = '4056';
 type Schema = Readonly<Record<string, unknown>>;
 
 /**
- * The arrays without `maxItems` in a schema, each by its path. It follows every keyword that
- * holds a schema or schemas, so that an array is found wherever the contract nests it.
+ * The arrays without `maxItems` in a schema, each by its path; the records without
+ * `maxProperties`, by their path with ` (keys)`; and the objects open to any key but those of the
+ * model that an operation carries, by their path with ` (open)`. It follows every keyword that
+ * holds a schema or schemas, so that each is found wherever the contract nests it.
  */
-function unboundedArrays(
+function unbounded(
   schema: unknown,
   path: string,
   resolve: (ref: string) => unknown = () => undefined,
@@ -37,22 +41,35 @@ function unboundedArrays(
   const inner = new Set([...seen, schema]);
   if (Array.isArray(schema)) {
     return schema.flatMap((item, index) =>
-      unboundedArrays(item, `${path}[${String(index)}]`, resolve, inner),
+      unbounded(item, `${path}[${String(index)}]`, resolve, inner),
     );
   }
   const node = schema as Schema;
   const found: string[] = [];
   if (typeof node.$ref === 'string') {
-    found.push(...unboundedArrays(resolve(node.$ref), path, resolve, inner));
+    found.push(...unbounded(resolve(node.$ref), path, resolve, inner));
   }
   const types = Array.isArray(node.type) ? node.type : [node.type];
   if ((types.includes('array') || 'items' in node) && typeof node.maxItems !== 'number') {
     found.push(path);
   }
+  // A record, or an object open to any key: its keys are bounded by `maxProperties`. An object of
+  // the model that an operation carries is open to any key and holds arrays that no schema
+  // describes, which the editor counts together (`operation-size.ts`, issue #359); any other open
+  // object would hold arrays without a bound.
+  const additional = node.additionalProperties;
+  const keyed =
+    'patternProperties' in node || (typeof additional === 'object' && additional !== null);
+  if (keyed && typeof node.maxProperties !== 'number') {
+    found.push(`${path} (keys)`);
+  }
+  if (additional === true && !isCarriedObject(node)) {
+    found.push(`${path} (open)`);
+  }
   for (const [keyword, value] of Object.entries(node)) {
     if (['properties', 'patternProperties', '$defs', 'definitions'].includes(keyword)) {
       for (const [name, property] of Object.entries((value ?? {}) as Schema)) {
-        found.push(...unboundedArrays(property, `${path}.${name}`, resolve, inner));
+        found.push(...unbounded(property, `${path}.${name}`, resolve, inner));
       }
     } else if (
       [
@@ -69,10 +86,15 @@ function unboundedArrays(
         'contains',
       ].includes(keyword)
     ) {
-      found.push(...unboundedArrays(value, path, resolve, inner));
+      found.push(...unbounded(value, path, resolve, inner));
     }
   }
   return [...new Set(found)];
+}
+
+/** Whether a schema is that of an object of the model that an operation carries. */
+function isCarriedObject(schema: Schema): boolean {
+  return JSON.stringify(schema) === JSON.stringify(ModelObjectJson);
 }
 
 let app: AppInstance;
@@ -134,10 +156,10 @@ interface OpenApiOperation {
 describe('the limits of every request', () => {
   it('finds an array without maxItems wherever a schema nests it', () => {
     const bounded = { type: 'array', maxItems: 3, items: { type: 'string' } };
-    expect(unboundedArrays(bounded, 'body')).toEqual([]);
-    expect(unboundedArrays({ type: 'array', items: { type: 'string' } }, 'body')).toEqual(['body']);
+    expect(unbounded(bounded, 'body')).toEqual([]);
+    expect(unbounded({ type: 'array', items: { type: 'string' } }, 'body')).toEqual(['body']);
     expect(
-      unboundedArrays(
+      unbounded(
         {
           type: 'object',
           properties: {
@@ -150,10 +172,37 @@ describe('the limits of every request', () => {
         'body',
         (ref) => (ref === '#/components/schemas/List' ? { type: 'array' } : undefined),
       ),
-    ).toEqual(['body.nested[1]', 'body.record.^.*$', 'body.referred']);
+    ).toEqual(['body.nested[1]', 'body.record (keys)', 'body.record.^.*$', 'body.referred']);
   });
 
-  it('gives every array of every request body, query, and path a maxItems', () => {
+  it('finds a record without maxProperties, and an open object, wherever a schema nests it', () => {
+    const value = { type: 'integer' };
+    expect(
+      unbounded(
+        {
+          type: 'object',
+          properties: {
+            bounded: { type: 'object', patternProperties: { '^.*$': value }, maxProperties: 3 },
+            pattern: { type: 'object', patternProperties: { '^.*$': value } },
+            additional: { type: 'object', additionalProperties: value },
+            inArray: { type: 'array', maxItems: 3, items: { additionalProperties: value } },
+            open: { type: 'object', additionalProperties: true },
+            closed: { type: 'object', additionalProperties: false },
+            carried: ModelObjectJson,
+            carriedInArray: { type: 'array', maxItems: 3, items: ModelObjectJson },
+          },
+        },
+        'body',
+      ),
+    ).toEqual([
+      'body.pattern (keys)',
+      'body.additional (keys)',
+      'body.inArray (keys)',
+      'body.open (open)',
+    ]);
+  });
+
+  it('gives every array of every request body, query, and path a maxItems, and every record a maxProperties', () => {
     const document = app.swagger() as unknown as {
       readonly paths: Readonly<Record<string, Readonly<Record<string, OpenApiOperation>>>>;
     };
@@ -166,26 +215,24 @@ describe('the limits of every request', () => {
             typeof value === 'object' && value !== null ? (value as Schema)[key] : undefined,
           document,
         );
-    const unbounded: string[] = [];
+    const found: string[] = [];
     let bodies = 0;
     for (const [url, methods] of Object.entries(document.paths)) {
       for (const [method, operation] of Object.entries(methods)) {
         const route = `${method.toUpperCase()} ${url}`;
         for (const parameter of operation.parameters ?? []) {
-          unbounded.push(
-            ...unboundedArrays(parameter.schema, `${route} ${parameter.name}`, resolve),
-          );
+          found.push(...unbounded(parameter.schema, `${route} ${parameter.name}`, resolve));
         }
         for (const [type, content] of Object.entries(operation.requestBody?.content ?? {})) {
           bodies++;
-          unbounded.push(...unboundedArrays(content.schema, `${route} ${type} body`, resolve));
+          found.push(...unbounded(content.schema, `${route} ${type} body`, resolve));
         }
       }
     }
     // The document holds the routes: the operations route with its union among them.
     expect(bodies).toBeGreaterThan(10);
     expect(document.paths['/api/models/{modelId}/operations']?.post?.requestBody).toBeDefined();
-    expect(unbounded).toEqual([]);
+    expect(found).toEqual([]);
   });
 
   it('refuses an operation that names more objects than its array takes, before it reads one', async () => {
@@ -241,4 +288,76 @@ describe('the limits of every request', () => {
     expect(beyond.statusCode).toBe(400);
     expect(beyond.json()).toMatchObject(tooDeep);
   }, 60_000);
+
+  it('refuses a record with more keys than it takes, before it reads one', async () => {
+    const keys = (count: number) =>
+      `{${Array.from({ length: count }, (_, index) => `"c-${String(index)}":0`).join(',')}}`;
+    const restore = (count: number) =>
+      '{"type":"restore","targets":[{"kind":"concept","id":"r"}],' +
+      `"objects":[{"container":{"kind":"folder","id":"f"},"object":{"eClass":"BusinessActor","id":"r"}}],` +
+      `"targetPositions":${keys(count)}}`;
+    const before = edited.healthyData.calls();
+
+    const refused = await dryRun(restore(MAX_OPERATION_ITEMS + 1));
+
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({ code: 'InvalidRequest' });
+    expect(refused.json<{ message: string }>().message).toContain(
+      `must NOT have more than ${String(MAX_OPERATION_ITEMS)} properties`,
+    );
+    expect(edited.healthyData.calls()).toBe(before);
+    // As many keys as the record takes pass the contract: refused for the folder, which the model lacks.
+    const read = await dryRun(restore(MAX_OPERATION_ITEMS));
+    expect(read.json<{ code: string }>().code).not.toBe('InvalidRequest');
+  }, 60_000);
+
+  it('counts the items of the lists inside the objects that an operation carries together, before it reads one', async () => {
+    const zeros = (count: number) => `[${Array.from({ length: count }, () => '0').join(',')}]`;
+    // Two carried objects, one with a list of values and one with a list of an object with a list
+    // inside it: 50,000 + 1 + the rest. The classes are no classes, which is refused after the size.
+    const restore = (rest: number) =>
+      '{"type":"restore","targets":[{"kind":"concept","id":"r"}],"objects":[' +
+      `{"container":{"kind":"folder","id":"f"},"object":{"eClass":"NoClass","a":${zeros(50_000)}}},` +
+      `{"container":{"kind":"folder","id":"f"},"object":{"eClass":"NoClass","b":[{"c":${zeros(rest)}}]}}` +
+      '],"targetPositions":{}}';
+    const before = edited.healthyData.calls();
+
+    const refused = await dryRun(restore(MAX_OPERATION_ITEMS - 50_000));
+
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({
+      code: 'InvalidObject',
+      message: `The objects of the model that the operation carries hold more than ${String(MAX_OPERATION_ITEMS)} objects and values in their lists; an operation takes at most ${String(MAX_OPERATION_ITEMS)}`,
+    });
+    expect(edited.healthyData.calls()).toBe(before);
+    // As many as an operation takes pass: refused for the class, which no object of the model has.
+    const atLimit = await dryRun(restore(MAX_OPERATION_ITEMS - 50_001));
+    expect(atLimit.statusCode).toBe(400);
+    expect(atLimit.json<{ message: string }>().message).toContain('names no class');
+  }, 60_000);
+
+  it('refuses a delete or a restore that names a target twice, before it reads one', async () => {
+    const view = `{"kind":"view","id":"${LAYERED}"}`;
+    const before = edited.healthyData.calls();
+
+    const deleted = await dryRun(
+      `{"type":"delete","targets":[{"target":${view},"expected":"v"},{"target":${view},"expected":"v"}]}`,
+    );
+    const restored = await dryRun(
+      `{"type":"restore","targets":[${view},${view}],"objects":[{"container":{"kind":"folder","id":"f"},` +
+        `"object":{"eClass":"ArchimateDiagramModel","id":"${LAYERED}"}}],"targetPositions":{}}`,
+    );
+
+    for (const [refused, what] of [
+      [deleted, 'delete'],
+      [restored, 'restore'],
+    ] as const) {
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json()).toMatchObject({
+        code: 'InvalidObject',
+        message: `The ${what} names view ${LAYERED} twice`,
+      });
+    }
+    expect(edited.healthyData.calls()).toBe(before);
+  });
 });

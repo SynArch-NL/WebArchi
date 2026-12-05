@@ -193,9 +193,16 @@ export type ArmSettings = Static<typeof ArmSettings>;
 
 const DefaultColour = Type.String({ pattern: '^#[0-9a-fA-F]{6}$', description: '#rrggbb.' });
 
+/**
+ * The most classes that a record of the appearance defaults takes: far more than the metamodel has
+ * (issue #359), so that a request's record of them is bounded as its arrays are.
+ */
+const MAX_DEFAULT_CLASSES = 1000;
+
 export const AppearanceDefaults = Type.Object(
   {
     fillColours: Type.Record(Type.String(), DefaultColour, {
+      maxProperties: MAX_DEFAULT_CLASSES,
       description:
         'The fill colour of new objects by class: an element class, DiagramModelNote, ' +
         'DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour.',
@@ -210,6 +217,7 @@ export const AppearanceDefaults = Type.Object(
       description: 'New objects derive their line colour from their fill colour.',
     }),
     figures: Type.Record(Type.String(), Type.Integer({ minimum: 0, maximum: 1 }), {
+      maxProperties: MAX_DEFAULT_CLASSES,
       description:
         'The figure of new objects by element class: 1 for its own shape; a class without one ' +
         'gets the box with an icon.',
