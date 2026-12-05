@@ -18,8 +18,8 @@ React DOM asks `window.event` for the priority of every state update (`requestUp
 
 ## Not fixed
 
-- **A late answer's mark on a workbench opened again** (P3): an answer that arrives after the user closed the model and opened it again only marks the reads that the new workbench shows, and its provider does not hear of the change. No regression (on `main` such an answer was never flushed), and outside #415's timers: #ISSUE-late-answer-reopened.
-- **The two zero-delay timers of `ViewEditor.tsx`** (P3): outside the editing provider; the first summary now names their issue instead of "reported as a finding": #ISSUE-view-editor-timers.
+- **A late answer's mark on a workbench opened again** (P3): an answer that arrives after the user closed the model and opened it again only marks the reads that the new workbench shows, and its provider does not hear of the change. No regression (on `main` such an answer was never flushed), and outside #415's timers: #423.
+- **The two zero-delay timers of `ViewEditor.tsx`** (P3): outside the editing provider; the first summary now names their issue instead of "reported as a finding": #424.
 
 ## Refuted
 
