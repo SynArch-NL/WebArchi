@@ -23,11 +23,11 @@ The tests now search only what can carry the server's text, and the two tests th
   - the answer searched whole again for `550`: the three cases fail;
   - the session route sending the server's status code in the answer (`required.level: "550"`): the three cases fail on the new assertion;
   - `loggedError` returning the raw line, or keeping `time`: the hostile-error test fails on `123456`;
-  - `reducedMailError` appending the server's response to the stack of the error it builds: the hostile-error test fails on `550`, the refusal tests of `mailer.test.ts` and `failure-answers.test.ts` on parts of the address, so the frame filter hides no leak in a stack.
+  - `reducedMailError` appending the server's response to the stack of the error it builds, on a line of its own: the hostile-error test fails on `550`, the refusal tests of `mailer.test.ts` and `failure-answers.test.ts` on parts of the address. This shows only that a line the filter keeps is searched: the same response appended as an indented `at` line was dropped by the filter and passed `mailer.test.ts` (corrected after the review, `commit-summary-384-review-fixes.md`).
 - Targeted: `failure-answers.test.ts`, `mailer.test.ts`, and `graph-mailer.test.ts` pass (142 tests).
 - `pnpm check`: passed (357 test files, 5196 tests passed, 2 skipped; the scripts' 20 tests).
 - No smoke run: tests only, no runtime code changed; no HealthyData commit used.
 
 ## Known limitations
 
-- A frame line of a stack is not searched. A frame names a place in the code and cannot hold the server's text; the stack's first line, the message, is still searched.
+- A frame line of a stack is not searched. A frame that the runtime writes names a place in the code and cannot hold the server's text, but the filter of this commit dropped every indented line that begins with `at`, so a server's text written into a stack in that form was not searched either (corrected after the review: the filter now drops only lines in the runtime's frame form, `commit-summary-384-review-fixes.md`).
