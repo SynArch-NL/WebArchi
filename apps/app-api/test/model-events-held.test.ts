@@ -1,7 +1,8 @@
 // What an event stream tells while it checks the caller's access again (ADR-0019; issue #323):
 // the changes that come during a check are held, told in their order once the check finds that
 // the caller may still read the model, and never told when it does not, whether the check answers
-// no, fails, was asked for by a change of the grant, or is the periodic one. The route alone, with
+// no, fails, was asked for by a change of the grant, or is the periodic one. A check asked for while
+// one runs holds them too, and a deletion is held the same way (issue #383). The route alone, with
 // a check that the test releases, so that the changes come while it is under way.
 
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
@@ -247,16 +248,147 @@ describe('the changes that come while a stream checks access again (issue #323)'
       stream.changes.publish(grantChanged);
       await stream.release(true);
       await stream.until('the second check', () => stream.checks() === 3);
+      // The first check passed, but the grant changed after its read began: nothing is told yet,
+      // not even `access`, which the second check tells in its place (issue #383).
+      await settle();
+      expect(stream.told()).toEqual([]);
       stream.changes.publish(change('during the second'));
       await stream.release(false);
       await stream.until('the end', () => stream.ended());
-      // What came during the check that answered no is never told, and the stream ends with
-      // `access`. Whether and when the change of the first check is told is left open here: the
-      // order of a replay and a queued check is issue #383.
-      expect(stream.told()).not.toContain('change during the second');
-      expect(stream.told().at(-1)).toBe('access');
+      // Neither change is told, and the stream ends with `access` alone.
+      expect(stream.told()).toEqual(['access']);
       await settle();
-      expect(stream.told()).not.toContain('change during the second');
+      expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('are held through a second check that a change of the grant asked for, and told once it passes (issue #383)', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('during the first'));
+      stream.changes.publish(grantChanged);
+      await stream.release(true);
+      await stream.until('the second check', () => stream.checks() === 3);
+      stream.changes.publish(change('during the second'));
+      await settle();
+      expect(stream.told()).toEqual([]);
+      await stream.release(true);
+      await stream.until('the changes', () => stream.told().length === 3);
+      // One `access` for both changes of the grant, then the changes in their order.
+      expect(stream.told()).toEqual([
+        'access',
+        'change during the first',
+        'change during the second',
+      ]);
+      expect(stream.ended()).toBe(false);
+    } finally {
+      await stream.close();
+    }
+  });
+});
+
+describe('what a stream tells after its caller lost the grant while a check was under way (issue #383)', () => {
+  it('tells no change that came after a second change of the grant, when the first check passes and the second does not', async () => {
+    const stream = await openStream();
+    try {
+      // A check runs; the grant is taken away meanwhile; another tab then changes the model.
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('after the revocation'));
+      // The first check read the grant before it was taken away and answers yes.
+      await stream.release(true);
+      await stream.until('the second check', () => stream.checks() === 3);
+      await settle();
+      expect(stream.told()).toEqual([]);
+      await stream.release(false);
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('holds a periodic check that came during a check of a changed grant the same way', async () => {
+    const stream = await openStream({ recheckMs: 30 });
+    try {
+      await stream.until('the periodic check', () => stream.checks() === 2);
+      // The grant changes during the periodic check, and the model after it.
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('after the revocation'));
+      await stream.release(true);
+      await stream.until('the check of the grant', () => stream.checks() === 3);
+      await settle();
+      expect(stream.told()).toEqual([]);
+      await stream.release(false);
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('tells no deletion that came during a check that answers no: the stream ends with `access` alone', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      stream.changes.publish({ kind: 'deleted', model: MODEL });
+      await stream.until('the check', () => stream.checks() === 2);
+      await settle();
+      expect(stream.told()).toEqual([]);
+      expect(stream.ended()).toBe(false);
+      await stream.release(false);
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('tells a deletion that came during a check once it passes, after what came before it, and ends', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('before the deletion'));
+      stream.changes.publish({ kind: 'deleted', model: MODEL });
+      await stream.until('the check', () => stream.checks() === 2);
+      await settle();
+      expect(stream.told()).toEqual([]);
+      await stream.release(true);
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['access', 'change before the deletion', 'deleted']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('tells no deletion that came during a second check of the grant which answers no', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(grantChanged);
+      stream.changes.publish({ kind: 'deleted', model: MODEL });
+      await stream.release(true);
+      await stream.until('the second check', () => stream.checks() === 3);
+      await settle();
+      expect(stream.told()).toEqual([]);
+      await stream.release(false);
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('tells a deletion at once when no check is under way', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish({ kind: 'deleted', model: MODEL });
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['deleted']);
+      expect(stream.checks()).toBe(1);
     } finally {
       await stream.close();
     }
