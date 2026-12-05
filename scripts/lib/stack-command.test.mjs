@@ -260,8 +260,12 @@ describe.runIf(process.platform === 'linux')(
         }
       }
     };
-    /** What a start of the preview needs of the user: the settings and the credentials. */
+    /**
+     * What a start of the preview needs of the user: the settings and the credentials; and the
+     * install variant that a preview keeps once it has started (#370).
+     */
     const previewFiles = () => {
+      writeFileSync(join(cache, 'preview-install-profile'), 'empty\n');
       writeFileSync(join(cache, 'preview-settings'), 'WEB_NAME=preview.example.org\n');
       writeFileSync(
         join(cache, 'preview-dns-credentials'),
@@ -431,6 +435,28 @@ describe.runIf(process.platform === 'linux')(
         expect(result.stderr).toContain(`${file('preview', 'session-key')} is missing`);
         expect(result.stderr).toContain(`${file('preview', 'ca-password')} is missing`);
       });
+
+      it.each([['up'], ['update']])(
+        '%s stops for a lost install variant while OneDB is there, before any change (#370)',
+        (action) => {
+          volumes('preview');
+          previewFiles();
+          generatedFiles('preview');
+          rmSync(file('preview', 'install-profile'));
+          const result = stack(['preview', action]);
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain(`${file('preview', 'install-profile')} is missing`);
+          expect(result.stderr).toContain('--profile demo');
+          expect(result.stderr).toContain('No container has been changed.');
+          expect(composeCalls()).toEqual([]);
+          expect(existsSync(file('preview', 'install-profile'))).toBe(false);
+          // Naming the variant is the way out: the start goes on, to the CA's start here.
+          const named = stack(['preview', action, '--profile', 'demo']);
+          expect(named.stderr).not.toContain('install-profile');
+          expect(named.stdout).toContain('preview: install profile demo (flag)');
+          expect(composeCalls().length).toBeGreaterThan(0);
+        },
+      );
 
       it('certificate writes no secret for a stack that is not there', () => {
         previewFiles();

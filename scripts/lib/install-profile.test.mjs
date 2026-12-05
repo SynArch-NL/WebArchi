@@ -6,7 +6,21 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { chooseProfile, keepProfile, profileFile, profileFlag } from './install-profile.mjs';
 
+/** @type {string} */
 let cacheDir;
+
+/**
+ * A preview without OneDB's volume: its first start, or after a removal with its volumes.
+ * @returns {'absent'}
+ */
+const noVolume = () => 'absent';
+/**
+ * A stand-in for Docker that may not be asked.
+ * @returns {never}
+ */
+const noDocker = () => {
+  throw new Error('Docker was asked');
+};
 
 beforeEach(() => {
   cacheDir = mkdtempSync(join(tmpdir(), 'webarchi-profile-'));
@@ -32,37 +46,110 @@ describe('profileFlag', () => {
 
 describe('chooseProfile and keepProfile', () => {
   it('gives the preview empty until a profile is asked for and kept, and then that one', () => {
-    expect(chooseProfile({ cacheDir, stackName: 'preview', flags: [] })).toEqual({
-      profile: 'empty',
-      source: 'default',
-    });
-    expect(chooseProfile({ cacheDir, stackName: 'preview', flags: ['--profile', 'demo'] })).toEqual(
-      { profile: 'demo', source: 'flag' },
-    );
+    expect(
+      chooseProfile({ cacheDir, stackName: 'preview', flags: [], volumePresence: noVolume }),
+    ).toEqual({ profile: 'empty', source: 'default' });
+    expect(
+      chooseProfile({
+        cacheDir,
+        stackName: 'preview',
+        flags: ['--profile', 'demo'],
+        volumePresence: noDocker,
+      }),
+    ).toEqual({ profile: 'demo', source: 'flag' });
     // Choosing keeps nothing, so an update that fails afterwards does not switch later updates.
     expect(existsSync(profileFile(cacheDir, 'preview'))).toBe(false);
-    expect(chooseProfile({ cacheDir, stackName: 'preview', flags: [] }).profile).toBe('empty');
+    expect(
+      chooseProfile({ cacheDir, stackName: 'preview', flags: [], volumePresence: noVolume })
+        .profile,
+    ).toBe('empty');
 
     keepProfile({ cacheDir, stackName: 'preview', profile: 'demo' });
     expect(readFileSync(profileFile(cacheDir, 'preview'), 'utf8').trim()).toBe('demo');
-    expect(chooseProfile({ cacheDir, stackName: 'preview', flags: [] })).toEqual({
-      profile: 'demo',
-      source: 'kept',
-    });
+    // A kept profile asks Docker nothing.
+    expect(
+      chooseProfile({ cacheDir, stackName: 'preview', flags: [], volumePresence: noDocker }),
+    ).toEqual({ profile: 'demo', source: 'kept' });
     expect(chooseProfile({ cacheDir, stackName: 'preview', flags: ['--profile=empty'] })).toEqual({
       profile: 'empty',
       source: 'flag',
     });
     keepProfile({ cacheDir, stackName: 'preview', profile: 'empty' });
-    expect(chooseProfile({ cacheDir, stackName: 'preview', flags: [] }).profile).toBe('empty');
+    expect(
+      chooseProfile({ cacheDir, stackName: 'preview', flags: [], volumePresence: noDocker }),
+    ).toEqual({ profile: 'empty', source: 'kept' });
   });
 
-  it('ignores a kept file with an unknown profile', () => {
+  it('ignores a kept file with an unknown profile while the preview has no data', () => {
     writeFileSync(profileFile(cacheDir, 'preview'), 'full\n');
-    expect(chooseProfile({ cacheDir, stackName: 'preview', flags: [] })).toEqual({
-      profile: 'empty',
-      source: 'default',
+    expect(
+      chooseProfile({ cacheDir, stackName: 'preview', flags: [], volumePresence: noVolume }),
+    ).toEqual({ profile: 'empty', source: 'default' });
+  });
+
+  it('stops a plain update of a preview with data whose kept profile is lost (issue #370)', () => {
+    // The preview had demo, with its demo model in OneDB's volume, and the kept file is gone: the
+    // default empty would remove that model, so the choice stops and names the file.
+    keepProfile({ cacheDir, stackName: 'preview', profile: 'demo' });
+    rmSync(profileFile(cacheDir, 'preview'));
+    /** @type {string[]} */
+    const asked = [];
+    /**
+     * @param {string} volume
+     * @returns {'present'}
+     */
+    const withData = (volume) => {
+      asked.push(volume);
+      return 'present';
+    };
+    const lost = () =>
+      chooseProfile({ cacheDir, stackName: 'preview', flags: [], volumePresence: withData });
+    expect(lost).toThrow(`${profileFile(cacheDir, 'preview')} is missing`);
+    expect(lost).toThrow('would remove a demo model');
+    expect(lost).toThrow('--profile demo');
+    expect(asked).toContain('webarchi-preview_healthydata_postgres_data');
+
+    // A damaged file is a lost one too.
+    writeFileSync(profileFile(cacheDir, 'preview'), 'full\n');
+    expect(lost).toThrow('names no known profile ("full")');
+
+    // The way out: naming the profile, which the update then keeps.
+    expect(
+      chooseProfile({
+        cacheDir,
+        stackName: 'preview',
+        flags: ['--profile', 'demo'],
+        volumePresence: withData,
+      }),
+    ).toEqual({ profile: 'demo', source: 'flag' });
+    keepProfile({ cacheDir, stackName: 'preview', profile: 'demo' });
+    expect(
+      chooseProfile({ cacheDir, stackName: 'preview', flags: [], volumePresence: withData }),
+    ).toEqual({ profile: 'demo', source: 'kept' });
+  });
+
+  it('keeps the default of a first start, so a later plain update needs no flag (issue #370)', () => {
+    /** @returns {'present'} */
+    const withData = () => 'present';
+    const first = chooseProfile({
+      cacheDir,
+      stackName: 'preview',
+      flags: [],
+      volumePresence: noVolume,
     });
+    expect(first).toEqual({ profile: 'empty', source: 'default' });
+    keepProfile({ cacheDir, stackName: 'preview', profile: first.profile });
+    expect(
+      chooseProfile({ cacheDir, stackName: 'preview', flags: [], volumePresence: withData }),
+    ).toEqual({ profile: 'empty', source: 'kept' });
+  });
+
+  it('asks Docker nothing for the stacks whose profile is fixed', () => {
+    for (const stackName of /** @type {const} */ (['test', 'production', 'demo'])) {
+      expect(() =>
+        chooseProfile({ cacheDir, stackName, flags: [], volumePresence: noDocker }),
+      ).not.toThrow();
+    }
   });
 
   it('always gives the smoke stack demo, and keeps nothing for it', () => {

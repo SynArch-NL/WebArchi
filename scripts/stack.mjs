@@ -28,7 +28,8 @@
 // running CA, comes after that write. The CA's password is taken from the CA's volume instead, and
 // a lost pin of its root is written by hand (infra/docker/README.md, "A lost file of a stack").
 // `--profile` chooses the install variant of the preview (scripts/lib/install-profile.mjs): the
-// preview keeps it for later updates; the smoke stack always installs `demo`.
+// preview keeps it for later updates, and an update that finds it lost while the preview has its
+// data stops (issue #370); the smoke stack always installs `demo`.
 // `up` starts the stack's CA first, checks its root against the fingerprint the preview pinned
 // (scripts/lib/pki.mjs), and exports the root to .cache/pki/<preview|smoke>/root_ca.crt; once the
 // stack runs, it exports the test scripts' client certificate there too (webarchi-smoke.crt and
@@ -477,7 +478,7 @@ function prepareStart({ checkRoles = true } = {}) {
  * start takes them as they are (`--no-build`) instead of building the working tree again.
  */
 async function up(prepared = prepareStart()) {
-  const { profile, source, branch, state } = prepared;
+  const { profile, branch, state } = prepared;
   // The secrets of a first start, and a lost one asked for with --new-secret, get their files once
   // every refusal that comes before the stack changes has passed, and before the CA starts with
   // its password (scripts/lib/stack-secrets.mjs, `startVariables`).
@@ -505,10 +506,9 @@ async function up(prepared = prepareStart()) {
     // The commit that prepareStart vetted, which a reset's earlier build also had.
     requireUnchangedCheckout(prepared.revision ?? env.WEBARCHI_REVISION);
   }
-  // The installation ran (compose fails otherwise), so a profile asked for is kept from now on.
-  if (source === 'flag') {
-    keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
-  }
+  // The installation ran (compose fails otherwise), so its profile is kept from now on, the
+  // default of a first start too: a missing file then means a lost one (issue #370).
+  keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
   // The production stack and the demo have no client for the scripts on their host.
   if (!hosted) {
     exportScriptsCertificateOf(env);
