@@ -5,6 +5,7 @@
 // production's file that the other stacks do not follow, or the reverse, fails there until it is
 // followed or listed.
 
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -128,4 +129,31 @@ export function differencesFromProduction(stack) {
     replaced(readCompose('docker-compose.production.yml'), stack.replacements),
     readCompose(stack.file),
   ).sort();
+}
+
+/**
+ * The value of a compose value at a path of keys, or undefined where it has none.
+ * @param {unknown} value
+ * @param {string} path
+ * @returns {unknown}
+ */
+export function valueAt(value, path) {
+  return path
+    .split('.')
+    .reduce((found, key) => (isMapping(found) && key in found ? found[key] : undefined), value);
+}
+
+/**
+ * A digest of production's values at the paths of keys at which a stack may differ: a listed path
+ * exempts the stack from production's value there, so a change of that value has to be looked at
+ * for the stack as well.
+ * @param {readonly string[]} paths
+ * @returns {string}
+ */
+export function productionDigest(paths) {
+  const production = readCompose('docker-compose.production.yml');
+  return createHash('sha256')
+    .update(JSON.stringify(paths.map((path) => [path, valueAt(production, path) ?? null])))
+    .digest('hex')
+    .slice(0, 16);
 }

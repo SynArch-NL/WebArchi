@@ -33,7 +33,7 @@ What `main` already held was checked and kept: the browser's storage in one modu
 - `scripts/lib/typecheck-scripts.test.mjs` names `scripts/paragraph-lengths.json` among the files of `scripts/` that are no scripts.
 - Targeted: `scripts/lib/lint-listing.test.mjs` (14), `scripts/lib/architecture-rules.test.mjs` (19), `scripts/lib/compose-parity.test.mjs` (3), `scripts/lib/text-keys.test.mjs` (3), `scripts/lib/paragraph-lengths.test.mjs` (4), `scripts/lib/check-docs.test.mjs` (12), `scripts/lib/third-party-notices.test.mjs` (1), `apps/app-api/test/route-table.test.ts` (3), `packages/exchange/test/names.test.ts` (4); `pnpm depcruise`, `pnpm docs:check`, and `pnpm typecheck:scripts` pass.
 - Mutations that make them fail: the app's refusal of a route without `x-access` removed (route table); the row of the profiles removed from ADR-0011 (route table); `Location` taken out of the exchange names, and a viewpoint's name changed (names); `read_only` added to production's app-api alone (compose); the rule of entries narrowed to `src/` (architecture rules); the one use of a text replaced (text keys); `fetch-in-one-module` set to warn, and the `showModal` selector broken (lint listing); a second `fetch` in a listed file, and the listed one removed (ESLint itself, run on that file).
-- `pnpm check` in full: see the pull request.
+- `pnpm check` in full passed: 352 test files, with 5,101 tests passed and 2 skipped.
 - No smoke run: the change touches no runtime code, contract, or GUI flow, only tests, lint and dependency rules, and documents. No HealthyData commit was used.
 
 ## Known limitations and follow-up

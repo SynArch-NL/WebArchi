@@ -2,12 +2,22 @@
 // it with their own names, subnets, and addresses put in (scripts/lib/compose-parity.mjs), but for
 // the differences listed here. A change to production's file that the other stacks do not follow
 // fails here, and so does a difference that is not listed: it is followed, or listed in the same
-// change, where a reviewer sees it. A listed difference that is gone is taken off. The demo's file
-// is held to production's by scripts/lib/demo-stack.test.mjs.
+// change, where a reviewer sees it. A listed difference that is gone is taken off. At a listed path
+// the stack keeps its own value, so production's values there are held by a digest: a change of
+// one fails until someone has looked at the stacks and written the new digest. The list is of
+// differences on purpose, not of violations: it shrinks where #319 decides that production's
+// containers and the others' agree, and a new stand-in of the smoke stack adds to it. The demo's
+// file is held to production's by scripts/lib/demo-stack.test.mjs.
 
 import { describe, expect, it } from 'vitest';
 
-import { COMPOSE_STACKS, differences, differencesFromProduction } from './compose-parity.mjs';
+import {
+  COMPOSE_STACKS,
+  differences,
+  differencesFromProduction,
+  productionDigest,
+  valueAt,
+} from './compose-parity.mjs';
 
 /**
  * The paths at which each stack's file differs from production's, as Compose reads them: a key
@@ -98,6 +108,17 @@ const LISTED = {
   ],
 };
 
+/**
+ * Production's values at each stack's listed paths, as their digest (`productionDigest`). When it
+ * changes, see whether the stack follows production's new value or still differs on purpose, and
+ * write the new digest here.
+ * @type {Readonly<Record<keyof typeof COMPOSE_STACKS, string>>}
+ */
+const PRODUCTION_AT_LISTED = {
+  preview: '7977570d05deb164',
+  smoke: 'ed5f69f83b6c87c1',
+};
+
 describe('the compose files of the preview and the smoke stack', () => {
   it('compare by the paths of their keys, a missing key with all below it as one path', () => {
     expect(
@@ -108,11 +129,21 @@ describe('the compose files of the preview and the smoke stack', () => {
     ).toEqual(['services.web.ports', 'services.web.user', 'services.ca', 'volumes']);
   });
 
+  it('read a value at a path of keys, and none where a key is missing', () => {
+    const value = { services: { web: { environment: { A: '1' } } } };
+    expect(valueAt(value, 'services.web.environment.A')).toBe('1');
+    expect(valueAt(value, 'services.web.ports')).toBeUndefined();
+    expect(valueAt(value, 'services.web.environment.A.B')).toBeUndefined();
+  });
+
   for (const [stack, definition] of Object.entries(COMPOSE_STACKS)) {
+    const name = /** @type {keyof typeof COMPOSE_STACKS} */ (stack);
     it(`differ from production's in the ${stack} stack only as listed`, () => {
-      expect(differencesFromProduction(definition)).toEqual(
-        LISTED[/** @type {keyof typeof COMPOSE_STACKS} */ (stack)],
-      );
+      expect(differencesFromProduction(definition)).toEqual(LISTED[name]);
+    });
+
+    it(`hold production's values at the ${stack} stack's listed paths, so that a change there is looked at`, () => {
+      expect(productionDigest(LISTED[name])).toBe(PRODUCTION_AT_LISTED[name]);
     });
   }
 });

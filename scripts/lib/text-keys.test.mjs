@@ -1,10 +1,14 @@
 // The keys of the text catalogue against the sources that use them (scripts/lib/text-keys.mjs,
 // #318, #332).
 
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { en } from '../../packages/texts/src/index.ts';
-import { judgeKeys, keysOf, textSources } from './text-keys.mjs';
+import { judgeKeys, keysOf, textSourceFolders, textSources } from './text-keys.mjs';
 
 /**
  * The texts that no source used when this check came. The list only shrinks: #318 uses each or
@@ -42,6 +46,18 @@ describe('the keys of the text catalogue', () => {
 
   it('are each used by a source, but for the listed ones', () => {
     expect(judgeKeys(keysOf(en), textSources()).unused).toEqual(UNUSED_LISTED);
+  });
+
+  it('are read from the packages that have sources, not from a folder that another branch left', () => {
+    const root = mkdtempSync(join(tmpdir(), 'webarchi-text-keys-'));
+    try {
+      mkdirSync(join(root, 'packages/core/src'), { recursive: true });
+      mkdirSync(join(root, 'packages/old-package/node_modules'), { recursive: true });
+      writeFileSync(join(root, 'packages/README.md'), '# Packages\n');
+      expect(textSourceFolders(root)).toEqual(['apps/web/src', 'packages/core/src']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('give a text to every prefix of the catalogue that a source builds keys from', () => {

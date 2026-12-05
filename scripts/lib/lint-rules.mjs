@@ -3,7 +3,10 @@
 // Code that broke a rule when it came is listed in eslint-suppressions.json, file by file with its
 // number of violations, and that list only shrinks: ESLint fails on a file with more violations
 // than listed, and on a listed violation that is gone (scripts/lib/lint-listing.test.mjs holds the
-// totals). The issue that removes them is named with each rule.
+// totals). The issue that removes them is named with each rule. A violation that has to stay gets
+// a disable comment that names the rule and gives its reason; the same test counts those per rule.
+
+import { INVISIBLE } from './invisible-characters.mjs';
 
 /**
  * @typedef {import('eslint').Rule.RuleModule} RuleModule
@@ -36,15 +39,6 @@ function syntaxRule(description, selectors, message) {
 /** The globals through which the browser's `fetch` is also called. */
 const GLOBALS = 'window|self|globalThis';
 
-/**
- * Characters that show nothing, or not what they are, in an editor and a diff: the format
- * characters (a byte order mark, zero-width spaces and joiners, the controls of the text's
- * direction, a soft hyphen), the code points that Unicode keeps out of text for good, the line and
- * paragraph separators, and every space but the plain one. Written as an escape (`\uFEFF`), a
- * source says what it holds; raw, a formatter or a copy can change it without a visible diff.
- */
-export const INVISIBLE = /[\p{Cf}\p{Noncharacter_Code_Point}\u2028\u2029]|[[\p{Zs}]--[ ]]/gv;
-
 /** @type {Record<string, RuleModule>} */
 export const rules = {
   // The web calls the app-api in one way (#318): through the generated client, and for bytes
@@ -70,7 +64,7 @@ export const rules = {
     [
       'TSAsExpression[expression.type="TSAsExpression"][expression.typeAnnotation.type="TSUnknownKeyword"]',
     ],
-    'No cast through unknown: type the value where it comes from (#314). One that must stay gets a disable comment with its reason.',
+    'No cast through unknown: type the value where it comes from (#314). One that must stay gets a disable comment with the rule and its reason, counted in scripts/lib/lint-listing.test.mjs.',
   ),
   // The translate function's keys are typed so that a missing text fails the typecheck
   // (ADR-0013); a cast of it to a function of any string undoes that (#318).
@@ -82,7 +76,8 @@ export const rules = {
     ],
     'Do not cast the translate function: its keys are typed (ADR-0013); build a key with a typed helper (#318).',
   ),
-  // Raw invisible characters and non-characters (#330), in code, strings, and comments alike.
+  // Raw invisible characters and non-characters (#330), in code, strings, and comments alike
+  // (scripts/lib/invisible-characters.mjs, which `pnpm docs:check` applies to the other files).
   'no-invisible-characters': {
     meta: {
       type: 'problem',

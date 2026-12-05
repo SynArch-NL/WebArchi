@@ -507,7 +507,11 @@ describe('the rule that code outside a package reaches it through its entries (#
     'apps/app-api/test/sso.test.ts': ['../../../packages/oidc-mock/src/index.ts'],
     'apps/web/src/api.ts': ['../../../packages/editing/src/stack.ts'],
     'apps/web/test/api.test.ts': ['../../../packages/core/src/model.ts'],
-    'scripts/lib/metamodel-turtle.mjs': ['../../packages/core/src/namespaces.ts'],
+    // A generator of core's modules reads its namespaces, and nothing else of core's own.
+    'scripts/lib/metamodel-turtle.mjs': [
+      '../../packages/core/src/namespaces.ts',
+      '../../packages/core/src/model.ts',
+    ],
     'scripts/lib/other.mjs': ['../../packages/core/src/namespaces.ts'],
     'scripts/lib/archi-hints.test.mjs': [
       '../../packages/core/src/generated/metamodel.ts',
@@ -568,9 +572,29 @@ describe('the rule that code outside a package reaches it through its entries (#
       'packages-through-entries: apps/web/test/api.test.ts -> packages/core/src/model.ts',
       'packages-through-entries: packages/editing/src/stack.ts -> packages/core/src/model.ts',
       'packages-through-entries: scripts/lib/archi-hints.test.mjs -> packages/core/src/model.ts',
+      'packages-through-entries: scripts/lib/metamodel-turtle.mjs -> packages/core/src/model.ts',
       'packages-through-entries: scripts/lib/other.mjs -> packages/core/src/namespaces.ts',
       'packages-through-entries: tests/integration/smoke.mjs -> packages/core/src/model.ts',
     ]);
+  });
+
+  it('reads the entries of the packages only, not of a folder that another branch left', () => {
+    const root = mkdtempSync(join(tmpdir(), 'webarchi-depcruise-packages-'));
+    try {
+      mkdirSync(join(root, 'packages/core'), { recursive: true });
+      writeFileSync(
+        join(root, 'packages/core/package.json'),
+        JSON.stringify({ exports: { '.': './src/index.ts', './testing': './testing/index.ts' } }),
+      );
+      mkdirSync(join(root, 'packages/old-package/node_modules'), { recursive: true });
+      writeFileSync(join(root, 'packages/README.md'), '# Packages\n');
+      expect(depcruiseConfig.packageEntries(root)).toEqual([
+        '^packages/core/src/index\\.ts$',
+        '^packages/core/testing/index\\.ts$',
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('lists imports that the repository still has, so that the list only shrinks', async () => {

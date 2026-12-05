@@ -5,16 +5,28 @@
 // is used with its key. A key that is built from a prefix outside a template, or through a scope of
 // its own (`c('arrows.' + …)`), is not seen; the typed prefix helpers of #318 cover those.
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REPO_ROOT } from './healthydata.mjs';
 
-/** The source folders that may use a text: the web app's and those of the packages. */
-export const TEXT_SOURCE_FOLDERS = [
-  'apps/web/src',
-  ...readdirSync(join(REPO_ROOT, 'packages')).map((name) => `packages/${name}/src`),
-];
+/**
+ * The source folders under a root that may use a text: the web app's and those of the packages. A
+ * folder of `packages/` without a `src` folder has no sources, such as the `node_modules` that Git
+ * leaves of a package that another branch has.
+ * @param {string} root
+ */
+export function textSourceFolders(root) {
+  return [
+    'apps/web/src',
+    ...readdirSync(join(root, 'packages'))
+      .map((name) => `packages/${name}/src`)
+      .filter((folder) => existsSync(join(root, folder))),
+  ];
+}
+
+/** The source folders of this repository that may use a text. */
+export const TEXT_SOURCE_FOLDERS = textSourceFolders(REPO_ROOT);
 
 /** The catalogue itself, which names its keys without using them. */
 const CATALOGUE_FILE = 'packages/texts/src/en.ts';

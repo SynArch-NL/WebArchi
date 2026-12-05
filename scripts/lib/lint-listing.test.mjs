@@ -3,6 +3,7 @@
 // examples; where each applies, in the configuration of eslint.config.mjs; and the list of the
 // violations that the code had when they came (eslint-suppressions.json), which only shrinks.
 
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -43,6 +44,107 @@ const LISTED = {
 
 /** @type {Suppressions} */
 const suppressions = JSON.parse(readFileSync(join(REPO_ROOT, SUPPRESSIONS), 'utf8'));
+
+/**
+ * The disable comments that switch a rule of #332 off for a line or more, by rule. Each gives its
+ * reason after ` -- `, and the number only changes with a review of this list: such a comment is
+ * a violation that stays, as the list above holds those that are to go.
+ * @type {Readonly<Record<string, number>>}
+ */
+const DISABLED = {
+  'webarchi/fetch-in-one-module': 0,
+  'webarchi/show-modal-in-dialog-hook': 0,
+  'webarchi/no-unknown-cast': 0,
+  'webarchi/no-translate-cast': 0,
+  'webarchi/no-invisible-characters': 0,
+  'max-lines-per-function': 0,
+};
+
+/** The files that ESLint reads, as their extensions name them. */
+const LINTED = /\.(?:[cm]?js|tsx?)$/u;
+
+/** The module that alone opens a modal dialog (eslint.config.mjs). */
+const DIALOG_HOOK = 'apps/web/src/dialog/useModalDialog.ts';
+
+/** The files of the repository that Git tracks or would add, which ESLint may read. */
+function lintedFiles() {
+  return execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  })
+    .split('\0')
+    .filter((file) => LINTED.test(file) && existsSync(join(REPO_ROOT, file)));
+}
+
+/**
+ * The comments of a source that switch a rule of #332 off, as ESLint reads them: a disable comment
+ * (for its line, the next line, or from there on) that names the rule, or that names no rule and so
+ * means every rule, with its reason after ` -- `; and a comment that configures the rule.
+ * @param {string} text
+ * @returns {{ line: number, kind: 'disable' | 'configure', rules: string[], reason: string }[]}
+ */
+function switchingOff(text) {
+  /** @type {import('eslint').AST.Program['comments']} */
+  let comments = [];
+  const collector = {
+    rules: {
+      comments: {
+        meta: { schema: [] },
+        create: (/** @type {import('eslint').Rule.RuleContext} */ context) => ({
+          Program() {
+            comments = context.sourceCode.getAllComments();
+          },
+        }),
+      },
+    },
+  };
+  const messages = new Linter({ configType: 'flat' }).verify(
+    text,
+    [
+      {
+        files: ['**/*.tsx'],
+        plugins: { collector },
+        languageOptions: { parser: tseslint.parser },
+        // No comment of the text configures this run: it is read, not obeyed.
+        linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'off' },
+        rules: { 'collector/comments': 'error' },
+      },
+    ],
+    'example.tsx',
+  );
+  const fatal = messages.find((message) => message.fatal);
+  if (fatal !== undefined) {
+    throw new Error(`The source was not parsed: ${fatal.message}`);
+  }
+  /** @type {ReturnType<typeof switchingOff>} */
+  const found = [];
+  for (const comment of comments) {
+    const value = comment.value.trim();
+    const directive = /^eslint(-disable(?:-next-line|-line)?)?\s/u.exec(`${value} `);
+    if (directive === null) {
+      continue;
+    }
+    const [body = '', reason = ''] = value.slice(directive[0].length - 1).split(/\s-{2,}\s/u);
+    const line = comment.loc?.start.line ?? 0;
+    if (directive[1] === undefined) {
+      // A configuration: `/* eslint rule: "off" */`.
+      const rules = Object.keys(LISTED).filter((rule) => body.includes(rule));
+      if (rules.length > 0) {
+        found.push({ line, kind: 'configure', rules, reason: reason.trim() });
+      }
+      continue;
+    }
+    const named = body
+      .split(',')
+      .map((rule) => rule.trim())
+      .filter((rule) => rule !== '');
+    const rules = named.length === 0 ? ['every rule'] : named.filter((rule) => rule in LISTED);
+    if (rules.length > 0) {
+      found.push({ line, kind: 'disable', rules, reason: reason.trim() });
+    }
+  }
+  return found;
+}
 
 describe('the list of the violations that the lint rules had when they came', () => {
   it('holds the rules of #332 only, so that no other rule is switched off by it', () => {
@@ -95,58 +197,70 @@ describe('where the rules apply', () => {
     );
   }
 
-  it('refuses all of them in the source of the web app', async () => {
-    expect(await severities('apps/web/src/App.tsx')).toEqual({
-      'webarchi/fetch-in-one-module': 2,
-      'webarchi/show-modal-in-dialog-hook': 2,
-      'webarchi/no-unknown-cast': 2,
-      'webarchi/no-translate-cast': 2,
+  /**
+   * Where AGENTS.md ("The checks behind the rules") says each rule applies: the invisible
+   * characters in every file that ESLint reads; the casts and the size of a function in the source
+   * of the apps and the packages; `fetch` and `showModal` in the web app's, `showModal` but in the
+   * dialog hook.
+   * @param {string} file
+   */
+  function expected(file) {
+    const source = /^(?:apps|packages)\/[^/]+\/src\/.+\.tsx?$/u.test(file) ? 2 : 0;
+    const web = file.startsWith('apps/web/src/') && source === 2 ? 2 : 0;
+    return {
+      'webarchi/fetch-in-one-module': web,
+      'webarchi/show-modal-in-dialog-hook': file === DIALOG_HOOK ? 0 : web,
+      'webarchi/no-unknown-cast': source,
+      'webarchi/no-translate-cast': source,
       'webarchi/no-invisible-characters': 2,
-      'max-lines-per-function': 2,
-    });
+      'max-lines-per-function': source,
+    };
+  }
+
+  it('is as AGENTS.md says in every file that ESLint reads, so that no block turns one off', async () => {
+    const files = lintedFiles();
+    expect(files.length).toBeGreaterThan(500);
+    const ignored = [];
+    const differing = [];
+    for (const file of files) {
+      if (await eslint.isPathIgnored(join(REPO_ROOT, file))) {
+        ignored.push(file);
+      } else if (JSON.stringify(await severities(file)) !== JSON.stringify(expected(file))) {
+        differing.push(file);
+      }
+    }
+    expect(differing).toEqual([]);
+    // What ESLint leaves out is out of every rule: the generated API clients alone, and the Archi
+    // reference source.
+    expect(
+      ignored.filter(
+        (file) =>
+          !/^packages\/(?:healthydata|app-api)-client\/src\/generated\//u.test(file) &&
+          !file.startsWith('archi-master/'),
+      ),
+    ).toEqual([]);
   });
 
-  it('lets the dialog hook open a modal dialog', async () => {
-    expect(await severities('apps/web/src/dialog/useModalDialog.ts')).toMatchObject({
+  it('holds the dialog hook and examples of each place to the expectation', async () => {
+    for (const file of [
+      DIALOG_HOOK,
+      'apps/web/src/App.tsx',
+      'apps/app-api/src/app.ts',
+      'packages/core/src/index.ts',
+      'apps/web/test/views.test.tsx',
+      'scripts/check-docs.mjs',
+      'eslint.config.mjs',
+    ]) {
+      expect(await severities(file), file).toEqual(expected(file));
+    }
+    expect(expected(DIALOG_HOOK)).toMatchObject({
       'webarchi/show-modal-in-dialog-hook': 0,
       'webarchi/fetch-in-one-module': 2,
     });
-  });
-
-  it('refuses the casts and the long functions in the app-api and the packages, not fetch', async () => {
-    for (const file of [
-      'apps/app-api/src/app.ts',
-      'packages/core/src/index.ts',
-      'packages/diagram/src/index.ts',
-    ]) {
-      expect(await severities(file), file).toEqual({
-        'webarchi/fetch-in-one-module': 0,
-        'webarchi/show-modal-in-dialog-hook': 0,
-        'webarchi/no-unknown-cast': 2,
-        'webarchi/no-translate-cast': 2,
-        'webarchi/no-invisible-characters': 2,
-        'max-lines-per-function': 2,
-      });
-    }
-  });
-
-  it('refuses invisible characters in the tests and the scripts too, and nothing else of #332', async () => {
-    for (const file of [
-      'apps/web/test/views.test.tsx',
-      'apps/app-api/test/authorization.test.ts',
-      'scripts/check-docs.mjs',
-      'tests/integration/smoke-suite.mjs',
-      'eslint.config.mjs',
-    ]) {
-      expect(await severities(file), file).toEqual({
-        'webarchi/fetch-in-one-module': 0,
-        'webarchi/show-modal-in-dialog-hook': 0,
-        'webarchi/no-unknown-cast': 0,
-        'webarchi/no-translate-cast': 0,
-        'webarchi/no-invisible-characters': 2,
-        'max-lines-per-function': 0,
-      });
-    }
+    expect(expected('apps/web/src/App.tsx')['webarchi/show-modal-in-dialog-hook']).toBe(2);
+    expect(expected('apps/app-api/src/app.ts')['webarchi/no-unknown-cast']).toBe(2);
+    expect(expected('apps/app-api/src/app.ts')['webarchi/fetch-in-one-module']).toBe(0);
+    expect(expected('apps/web/test/views.test.tsx')['webarchi/no-unknown-cast']).toBe(0);
   });
 
   it('counts the lines of a function without blank lines and comments, up to 150', async () => {
@@ -157,6 +271,79 @@ describe('where the rules apply', () => {
       2,
       { max: 150, skipBlankLines: true, skipComments: true, IIFEs: true },
     ]);
+  });
+});
+
+describe('the comments that switch a rule of #332 off', () => {
+  /** Every such comment in the files that ESLint reads, with its file. */
+  let found = /** @type {({ file: string } & ReturnType<typeof switchingOff>[number])[]} */ ([]);
+
+  beforeAll(async () => {
+    const eslint = new ESLint({ cwd: REPO_ROOT });
+    for (const file of lintedFiles()) {
+      const text = readFileSync(join(REPO_ROOT, file), 'utf8');
+      // Only a text that names ESLint can hold a directive of it.
+      if (text.includes('eslint') && !(await eslint.isPathIgnored(join(REPO_ROOT, file)))) {
+        found.push(...switchingOff(text).map((each) => ({ file, ...each })));
+      }
+    }
+  });
+
+  it('name the rule, never every rule, and no comment configures one', () => {
+    // A disable comment without a rule, or a configuration in a comment, hides a new violation of
+    // any rule; ESLint's ignores and the configuration are the places for a folder.
+    expect(
+      found
+        .filter((each) => each.kind === 'configure' || each.rules.includes('every rule'))
+        .map(({ file, line }) => `${file}:${line}`),
+    ).toEqual([]);
+  });
+
+  it('give their reason', () => {
+    expect(
+      found.filter((each) => each.reason === '').map(({ file, line }) => `${file}:${line}`),
+    ).toEqual([]);
+  });
+
+  it('are counted per rule, so that a new one changes this test', () => {
+    /** @type {Record<string, number>} */
+    const counts = Object.fromEntries(Object.keys(DISABLED).map((rule) => [rule, 0]));
+    for (const { rules } of found) {
+      for (const rule of rules) {
+        counts[rule] = (counts[rule] ?? 0) + 1;
+      }
+    }
+    expect(counts).toEqual(DISABLED);
+  });
+
+  it('are known from the comments that do not switch one off, and from text that is no comment', () => {
+    const cases = [
+      ['// eslint-disable-next-line webarchi/no-unknown-cast -- the type of a library', 'disable'],
+      ['/* eslint-disable max-lines-per-function */', 'disable'],
+      ['/* eslint-disable */', 'disable'],
+      ['a(); // eslint-disable-line', 'disable'],
+      ['// eslint-disable-next-line no-console, webarchi/fetch-in-one-module', 'disable'],
+      ['/* eslint-disable\n  webarchi/no-invisible-characters -- a fixture */', 'disable'],
+      ["/* eslint webarchi/show-modal-in-dialog-hook: 'off' */", 'configure'],
+      ['// eslint-disable-next-line react-hooks/exhaustive-deps', undefined],
+      [
+        '/* eslint-disable no-control-regex -- control characters are what it removes */',
+        undefined,
+      ],
+      ['/* eslint-enable */', undefined],
+      ["const a = '/* eslint-disable */';", undefined],
+      ['const b = `// eslint-disable-next-line webarchi/no-unknown-cast`;', undefined],
+      ['// The rule webarchi/no-unknown-cast refuses a cast through unknown.', undefined],
+    ];
+    for (const [code, kind] of cases) {
+      expect(switchingOff(code ?? '')[0]?.kind, code).toBe(kind);
+    }
+    expect(
+      switchingOff('// eslint-disable-next-line webarchi/no-unknown-cast -- a reason'),
+    ).toEqual([
+      { line: 1, kind: 'disable', rules: ['webarchi/no-unknown-cast'], reason: 'a reason' },
+    ]);
+    expect(switchingOff('/* eslint-disable */')[0]?.rules).toEqual(['every rule']);
   });
 });
 
@@ -196,6 +383,7 @@ describe('what the rules refuse', () => {
     expect(refused(rule, "await fetch('/api/models');")).toEqual([1]);
     expect(refused(rule, "await window.fetch('/api/models');")).toEqual([1]);
     expect(refused(rule, "await globalThis.fetch?.('/api/models');")).toEqual([1]);
+    expect(refused(rule, "await self.fetch('/api/models');")).toEqual([1]);
     expect(refused(rule, 'await query.fetch();\nawait client.fetch();')).toEqual([]);
   });
 
@@ -243,6 +431,21 @@ describe('what the rules refuse', () => {
         ].join('\n'),
       ),
     ).toEqual([1, 2, 3, 3, 4, 5, 6]);
+    // The other non-characters: the block U+FDD0–U+FDEF and the last two of every plane.
+    expect(
+      refused(
+        rule,
+        [
+          `const a = '${raw(0xfdd0)}';`,
+          `const b = '${raw(0xfdef)}';`,
+          `const c = '${raw(0x1fffe)}';`,
+          `const d = '${raw(0x10ffff)}';`,
+        ].join('\n'),
+      ),
+    ).toEqual([1, 2, 3, 4]);
+    // The line and paragraph separators, which also end a line for ESLint.
+    expect(refused(rule, `// a line separator:${raw(0x2028)}`)).toEqual([1]);
+    expect(refused(rule, `// a paragraph separator:${raw(0x2029)}`)).toEqual([1]);
     expect(
       refused(
         rule,

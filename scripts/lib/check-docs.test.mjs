@@ -15,8 +15,10 @@ const SCRIPTS = [
   'scripts/check-docs.mjs',
   'scripts/lib/doc-paths.mjs',
   'scripts/lib/installation-values.mjs',
+  'scripts/lib/invisible-characters.mjs',
   'scripts/lib/paragraph-lengths.mjs',
   'scripts/lib/repository-layout.mjs',
+  'scripts/lib/third-party-notices.mjs',
 ];
 
 const LAYOUT = ['```text', 'apps/', '  web/', 'packages/', '  core/', '```'].join('\n');
@@ -149,6 +151,41 @@ describe('pnpm docs:check', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(
       'docs/gone.md: the document is gone; take it off scripts/paragraph-lengths.json',
+    );
+  });
+
+  it('fails on a notice that names a file that no Archi plugin has (#332)', () => {
+    const result = check({
+      'THIRD_PARTY_NOTICES.md':
+        '# Notices\n\nFrom `model/archimate.ecore` and `src/com/archimatetool/Gone.java`.\n',
+      'archi-master/com.archimatetool.model/model/archimate.ecore': '<ecore/>\n',
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe(
+      'THIRD_PARTY_NOTICES.md:3: `src/com/archimatetool/Gone.java` is no file of a plugin of archi-master/\n',
+    );
+  });
+
+  it('fails on a raw invisible character in any text file, beyond the lint list (#330, #332)', () => {
+    // Put together here, so that this file passes the check itself.
+    const [zeroWidth, separator] = [0x200b, 0x2028].map((code) => String.fromCodePoint(code));
+    const listed = JSON.stringify({
+      'apps/web/src/a.ts': { 'webarchi/no-invisible-characters': { count: 1 } },
+    });
+    const result = check({
+      'docs/testing.md': `# Testing\n\nA word${zeroWidth}.\n`,
+      'apps/web/src/style.css': `a {${separator}}\n`,
+      'apps/web/src/a.ts': `const a = '${zeroWidth}';\n`,
+      'eslint-suppressions.json': listed,
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe(
+      [
+        'apps/web/src/style.css:1:4: raw U+2028',
+        'docs/testing.md:3:7: raw U+200B',
+        '2 raw invisible character(s) or non-character(s): write each as an escape or an entity, or take it out (#330).',
+        '',
+      ].join('\n'),
     );
   });
 

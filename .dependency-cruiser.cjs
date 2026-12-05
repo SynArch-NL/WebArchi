@@ -1,24 +1,35 @@
 // Architecture rules from AGENTS.md and docs/development-agreements.md §2, enforced automatically.
 
-const { readdirSync, readFileSync } = require('node:fs');
+const { existsSync, readdirSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
 /** A text as a regular expression that matches it alone. */
 const exactly = (text) => `^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
 
 /**
- * The entries of the packages: the files that their package.json exports. Code outside a package
- * reaches it only through them (#309, #332), so that what a package keeps to itself can change
- * without its callers.
+ * The entries of the packages under a root: the files that their package.json exports. A folder
+ * without a package.json is no package, such as the `node_modules` that Git leaves of a package
+ * that another branch has, and a file is none either.
+ * @param {string} root
  */
-const PACKAGE_ENTRIES = readdirSync(join(__dirname, 'packages')).flatMap((name) => {
-  const { exports: entries = {} } = JSON.parse(
-    readFileSync(join(__dirname, 'packages', name, 'package.json'), 'utf8'),
-  );
-  return Object.values(entries).map((target) =>
-    exactly(`packages/${name}/${target.replace(/^\.\//, '')}`),
-  );
-});
+function packageEntries(root) {
+  return readdirSync(join(root, 'packages'))
+    .filter((name) => existsSync(join(root, 'packages', name, 'package.json')))
+    .flatMap((name) => {
+      const { exports: entries = {} } = JSON.parse(
+        readFileSync(join(root, 'packages', name, 'package.json'), 'utf8'),
+      );
+      return Object.values(entries).map((target) =>
+        exactly(`packages/${name}/${target.replace(/^\.\//, '')}`),
+      );
+    });
+}
+
+/**
+ * The entries of this repository's packages. Code outside a package reaches it only through them
+ * (#309, #332), so that what a package keeps to itself can change without its callers.
+ */
+const PACKAGE_ENTRIES = packageEntries(__dirname);
 
 /**
  * The generators of core's generated modules read core's namespaces without its entry, which
@@ -29,7 +40,7 @@ const GENERATORS_OF_CORE = '^scripts/lib/(metamodel|modelling)-turtle\\.mjs$';
 /**
  * The imports that reached into a package without its entry when the rule came (#332), each from
  * one file to one file. The list only shrinks: scripts/lib/architecture-rules.test.mjs fails on an
- * import of it that is gone, and nothing is added.
+ * import of it that is gone, and nothing is added; #ISSUE-package-entries removes them.
  */
 const THROUGH_ENTRIES_LISTED = [
   ['scripts/lib/archi-hints.test.mjs', 'packages/core/src/generated/metamodel.ts'],
@@ -228,5 +239,7 @@ module.exports = {
   },
 };
 
-// For the test of the list; not enumerable, as dependency-cruiser refuses a key it does not know.
+// For the tests of the list and of the entries; not enumerable, as dependency-cruiser refuses a key
+// it does not know.
 Object.defineProperty(module.exports, 'THROUGH_ENTRIES_LISTED', { value: THROUGH_ENTRIES_LISTED });
+Object.defineProperty(module.exports, 'packageEntries', { value: packageEntries });
