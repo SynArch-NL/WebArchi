@@ -108,6 +108,46 @@ describe('the HealthyData in memory', () => {
     expect(second.nextCursor).toBeUndefined();
   });
 
+  it('keeps the keys of the other subjects when an unread subject is deleted between pages', async () => {
+    const { memory, search } = setUp([...item(1), ...item(2), ...item(3), ...item(4)]);
+    const first = await search(2);
+    expect(subjectsOf(first)).toEqual(['4', '3']);
+    memory.remove((triple) => triple.subject === 'https://example.org/item/1');
+    const second = await search(2, first.nextCursor);
+    expect(subjectsOf(second)).toEqual(['2']);
+    expect(second.nextCursor).toBeUndefined();
+  });
+
+  it('keeps the key of an unread subject whose triples a transaction writes again between pages', async () => {
+    const { memory, search, transaction } = setUp([...item(1), ...item(2), ...item(3)]);
+    const first = await search(2);
+    expect(subjectsOf(first)).toEqual(['3', '2']);
+    const subject = { termType: 'iri' as const, value: 'https://example.org/item/1' };
+    const change = {
+      deleteTripleIds: memory
+        .stored()
+        .filter((stored) => stored.triple.subject === subject.value)
+        .map((stored) => stored.id),
+      insert: [
+        {
+          subject,
+          predicate: { termType: 'iri' as const, value: TYPE },
+          object: { termType: 'iri' as const, value: ITEM },
+        },
+        {
+          subject,
+          predicate: { termType: 'iri' as const, value: POSITION },
+          object: { termType: 'literal' as const, value: '9', datatype: `${XSD}int` },
+        },
+      ],
+    };
+    const dryRun = await transaction({ ...change, dryRun: true });
+    await transaction({ ...change, dryRun: false, expectedStateHash: dryRun.expectedStateHash });
+    const second = await search(2, first.nextCursor);
+    expect(subjectsOf(second)).toEqual(['1']);
+    expect(second.nextCursor).toBeUndefined();
+  });
+
   it('pages GET /triples by the ID of its last triple: a write between pages repeats nothing', async () => {
     const { memory, find } = setUp([...item(1), ...item(2), ...item(3)]);
     const first = await find({ predicateValue: POSITION, limit: 2 });

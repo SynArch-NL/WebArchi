@@ -18,7 +18,7 @@ The agent's own review of pull request #400 at `b96c35b`, in its full form: revi
 
 ## Validation
 
-- Each new test seen to fail without what it guards: with the offset paging put back, both paging tests fail (the search answers `3, 1` for its second page, `GET /triples` `2, 1`); with the `.reverse()` within the subject graph left out, the new order test fails. The package's nine tests pass with the fix.
+- Each new test seen to fail without what it guards: with the offset paging put back, both paging tests fail (the search answers `3, 1` for its second page, `GET /triples` `2, 1`); with the `.reverse()` within the subject graph left out, the new order test fails. The stand-in's nine tests (`memory-healthydata.test.ts`) pass with the fix.
 - `pnpm check`: passed after the last change to code (generated files, type check, lint, format, documents, dependency rules; 348 test files with 5,090 tests passed and 2 skipped; 20 performance tests).
 - No smoke run: only the stand-in, its tests, and documents change; the smoke suites do not use the stand-in. HealthyData `main` at the time: `f6071c6`.
 

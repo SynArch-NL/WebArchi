@@ -366,8 +366,11 @@ export function memoryHealthyData(
   /**
    * A page of items in descending order of their keys, by a keyset cursor as HealthyData pages: the
    * cursor is the key of the last item of the page before, and the page takes the items after it. A
-   * write between two pages therefore repeats and skips nothing: what it adds has a newer key, and
-   * what it deletes does not move the cursor.
+   * write between two pages therefore repeats nothing: what it adds has a newer key and is not
+   * answered, and what it deletes does not move the cursor. The search skips nothing either, as a
+   * subject keeps its key when its triples are deleted or written again. `GET /triples` does skip a
+   * triple that a write replaces before its page is read: the new triple's ID is newer than the
+   * cursor. HealthyData, which pages upwards by the ID, answers it on a later page instead.
    */
   const page = <T>(
     items: readonly T[],
