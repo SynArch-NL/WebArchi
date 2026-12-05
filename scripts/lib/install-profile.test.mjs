@@ -6,11 +6,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   chooseProfile,
-  installerStartedWith,
+  forgetPending,
+  installerOutcome,
   keepProfile,
-  keepProfileOfFailedStart,
+  notePending,
+  pendingFile,
   profileFile,
   profileFlag,
+  settleEarlierPending,
+  settlePending,
 } from './install-profile.mjs';
 
 /** @type {string} */
@@ -212,13 +216,18 @@ describe('chooseProfile and keepProfile', () => {
   });
 });
 
-describe('keepProfileOfFailedStart (issue #401)', () => {
-  const since = Date.parse('2026-12-05T10:00:00.500Z');
-  /** @param {string} startedAt @param {string} profile */
-  const container = (startedAt, profile) => ({
+describe('the profile noted by an update with --profile (issue #401)', () => {
+  /**
+   * @param {string} id
+   * @param {string} startedAt
+   * @param {string} profile
+   */
+  const container = (id, startedAt, profile) => ({
+    id,
     startedAt,
     env: ['PATH=/usr/local/bin', `WEBARCHI_INSTALL_PROFILE=${profile}`],
   });
+  const before = { id: 'a1', startedAt: '2026-12-05T10:00:00.5Z' };
   /** @type {string[]} */
   let warnings;
   /** @param {string} message */
@@ -228,108 +237,175 @@ describe('keepProfileOfFailedStart (issue #401)', () => {
   beforeEach(() => {
     warnings = [];
   });
+  /** @param {string} profile @param {{ id: string, startedAt: string } | null} installer */
+  const note = (profile, installer) =>
+    notePending({
+      cacheDir,
+      stackName: 'preview',
+      profile,
+      source: 'flag',
+      inspect: () => (installer === null ? null : { ...installer, env: [] }),
+    });
+  const kept = () => readFileSync(profileFile(cacheDir, 'preview'), 'utf8');
 
-  it('tells an installer of this start with the profile from an older one, another, or none', () => {
-    // Docker's own form, with nanoseconds.
-    expect(installerStartedWith(container('2026-12-05T10:00:00.5Z', 'demo'), 'demo', since)).toBe(
-      true,
+  it('tells a start by the container and its StartedAt as Docker gives them, not by a clock', () => {
+    // The same container started again, also with a StartedAt before the noted one.
+    expect(installerOutcome(before, container('a1', '2026-12-05T10:00:01Z', 'demo'), 'demo')).toBe(
+      'started',
+    );
+    expect(installerOutcome(before, container('a1', '2026-12-05T09:00:00Z', 'demo'), 'demo')).toBe(
+      'started',
+    );
+    // A container made anew, which started; none before it.
+    expect(installerOutcome(before, container('b2', before.startedAt, 'demo'), 'demo')).toBe(
+      'started',
+    );
+    expect(installerOutcome(null, container('b2', '2026-12-05T10:00:01Z', 'demo'), 'demo')).toBe(
+      'started',
+    );
+    // Unchanged, made anew but never started, with another profile, or with one of the same prefix.
+    expect(installerOutcome(before, container('a1', before.startedAt, 'demo'), 'demo')).toBe(
+      'not-started',
+    );
+    expect(installerOutcome(before, container('b2', '0001-01-01T00:00:00Z', 'demo'), 'demo')).toBe(
+      'not-started',
+    );
+    expect(installerOutcome(null, container('b2', '', 'demo'), 'demo')).toBe('not-started');
+    expect(installerOutcome(before, container('b2', '2026-12-05T10:00:01Z', 'empty'), 'demo')).toBe(
+      'not-started',
     );
     expect(
-      installerStartedWith(container('2026-12-05T10:00:01.123456789Z', 'demo'), 'demo', since),
-    ).toBe(true);
-    expect(
-      installerStartedWith(container('2026-12-05T10:00:00.499999999Z', 'demo'), 'demo', since),
-    ).toBe(false);
-    // A container that never started.
-    expect(installerStartedWith(container('0001-01-01T00:00:00Z', 'demo'), 'demo', since)).toBe(
-      false,
-    );
-    expect(installerStartedWith(container('', 'demo'), 'demo', since)).toBe(false);
-    expect(installerStartedWith(container('2026-12-05T10:00:01Z', 'empty'), 'demo', since)).toBe(
-      false,
-    );
-    expect(
-      installerStartedWith(container('2026-12-05T10:00:01Z', 'demo-archisurance'), 'demo', since),
-    ).toBe(false);
-    expect(installerStartedWith(null, 'demo', since)).toBe(false);
+      installerOutcome(
+        before,
+        container('b2', '2026-12-05T10:00:01Z', 'demo-archisurance'),
+        'demo',
+      ),
+    ).toBe('not-started');
+    // No container then or now; one that is gone since, of which Docker can no longer say.
+    expect(installerOutcome(null, null, 'demo')).toBe('not-started');
+    expect(installerOutcome(before, null, 'demo')).toBe('unknown');
   });
 
-  it('keeps a profile asked for once the installer started with it, and else nothing', () => {
-    keepProfile({ cacheDir, stackName: 'preview', profile: 'empty' });
-    const options = {
-      cacheDir,
-      stackName: /** @type {const} */ ('preview'),
-      source: 'flag',
-      since,
-      warn,
-    };
-    expect(
-      keepProfileOfFailedStart({
-        ...options,
+  it('notes the profile and the container before the start, for a profile asked for only', () => {
+    note('demo', before);
+    expect(JSON.parse(readFileSync(pendingFile(cacheDir, 'preview'), 'utf8'))).toEqual({
+      profile: 'demo',
+      installer: before,
+    });
+    forgetPending({ cacheDir, stackName: 'preview' });
+    for (const source of ['default', 'kept']) {
+      notePending({ cacheDir, stackName: 'preview', profile: 'demo', source, inspect: noDocker });
+    }
+    for (const stackName of ['test', 'production', 'demo']) {
+      notePending({ cacheDir, stackName, profile: 'demo', source: 'flag', inspect: noDocker });
+    }
+    expect(existsSync(pendingFile(cacheDir, 'preview'))).toBe(false);
+    expect(() => note('demo', null)).not.toThrow();
+    expect(() =>
+      notePending({
+        cacheDir,
+        stackName: 'preview',
         profile: 'demo',
-        inspect: () => container('2026-12-05T09:00:00Z', 'demo'),
-      }),
-    ).toBe(false);
-    expect(readFileSync(profileFile(cacheDir, 'preview'), 'utf8')).toBe('empty\n');
-    expect(warnings.at(-1)).toContain('give -- --profile demo again');
-    expect(
-      keepProfileOfFailedStart({
-        ...options,
-        profile: 'demo',
+        source: 'flag',
         inspect: () => {
           throw new Error('Cannot connect to the Docker daemon');
         },
       }),
-    ).toBe(false);
-    expect(readFileSync(profileFile(cacheDir, 'preview'), 'utf8')).toBe('empty\n');
-    expect(warnings.at(-1)).toContain('Cannot connect to the Docker daemon');
-    expect(
-      keepProfileOfFailedStart({
-        ...options,
-        profile: 'demo',
-        inspect: () => container('2026-12-05T10:00:02Z', 'demo'),
-      }),
-    ).toBe(true);
-    expect(readFileSync(profileFile(cacheDir, 'preview'), 'utf8')).toBe('demo\n');
-    // Switching back to empty: the installer that started with it has removed the demo model.
-    expect(
-      keepProfileOfFailedStart({
-        ...options,
-        profile: 'empty',
-        inspect: () => container('2026-12-05T10:00:02Z', 'empty'),
-      }),
-    ).toBe(true);
-    expect(readFileSync(profileFile(cacheDir, 'preview'), 'utf8')).toBe('empty\n');
+    ).toThrow(/Cannot connect to the Docker daemon.*No container has been changed/);
   });
 
-  it('asks Docker nothing for a profile that was not asked for, or for another stack', () => {
-    for (const source of ['default', 'kept']) {
-      expect(
-        keepProfileOfFailedStart({
-          cacheDir,
-          stackName: 'preview',
-          profile: 'demo',
-          source,
-          since,
-          inspect: noDocker,
-          warn,
-        }),
-      ).toBe(false);
+  it('keeps the profile once the installer started with it, and the earlier one else, saying which', () => {
+    keepProfile({ cacheDir, stackName: 'preview', profile: 'empty' });
+    note('demo', before);
+    const started = container('a1', '2026-12-05T10:00:02Z', 'demo');
+    expect(
+      settlePending({
+        cacheDir,
+        stackName: 'preview',
+        when: 'failed',
+        inspect: () => started,
+        warn,
+      }),
+    ).toBe('started');
+    expect(kept()).toBe('demo\n');
+    expect(existsSync(pendingFile(cacheDir, 'preview'))).toBe(false);
+    expect(warnings.at(-1)).toContain(
+      'so the preview keeps demo: a plain update installs it again',
+    );
+    // Back to empty, stopped before the installer: demo stays, and the flag is named.
+    note('empty', started);
+    expect(
+      settlePending({
+        cacheDir,
+        stackName: 'preview',
+        when: 'failed',
+        inspect: () => started,
+        warn,
+      }),
+    ).toBe('not-started');
+    expect(kept()).toBe('demo\n');
+    expect(warnings.at(-1)).toBe(
+      'preview: this update stopped before the installer started with the profile empty, so the ' +
+        'preview keeps its earlier profile demo, which a plain update installs; give -- --profile ' +
+        'empty again to switch it.',
+    );
+    // The profile that is kept already: nothing to switch.
+    note('demo', started);
+    settlePending({ cacheDir, stackName: 'preview', when: 'failed', inspect: () => started, warn });
+    expect(warnings.at(-1)).toContain(
+      'keeps demo, the profile asked for, so a plain update installs it.',
+    );
+    // No kept profile: what a plain update does then.
+    rmSync(profileFile(cacheDir, 'preview'));
+    note('demo', null);
+    settlePending({ cacheDir, stackName: 'preview', when: 'earlier', inspect: () => null, warn });
+    expect(warnings.at(-1)).toContain('an earlier update that did not finish stopped before');
+    expect(warnings.at(-1)).toContain('keeps no profile: a plain update installs the default');
+    expect(existsSync(profileFile(cacheDir, 'preview'))).toBe(false);
+  });
+
+  it('keeps the note when it cannot say, and then stops a plain update only', () => {
+    keepProfile({ cacheDir, stackName: 'preview', profile: 'empty' });
+    note('demo', before);
+    const silent = () => {
+      throw new Error('Cannot connect to the Docker daemon');
+    };
+    for (const inspect of [silent, () => null]) {
+      expect(settlePending({ cacheDir, stackName: 'preview', when: 'failed', inspect, warn })).toBe(
+        'unknown',
+      );
+      expect(existsSync(pendingFile(cacheDir, 'preview'))).toBe(true);
+      expect(kept()).toBe('empty\n');
     }
-    for (const stackName of /** @type {const} */ (['test', 'production', 'demo'])) {
+    expect(warnings[0]).toContain('Cannot connect to the Docker daemon');
+    expect(warnings[1]).toContain('its container is gone');
+    expect(() =>
+      settleEarlierPending({ cacheDir, stackName: 'preview', flags: [], inspect: silent, warn }),
+    ).toThrow(/Name the profile.*No container has been changed/);
+    expect(() =>
+      settleEarlierPending({
+        cacheDir,
+        stackName: 'preview',
+        flags: ['--profile', 'empty'],
+        inspect: silent,
+        warn,
+      }),
+    ).not.toThrow();
+    // A note that does not parse, or names no known profile or no container.
+    for (const text of ['{', '{"profile":"other","installer":null}', '{"profile":"demo"}']) {
+      writeFileSync(pendingFile(cacheDir, 'preview'), text);
       expect(
-        keepProfileOfFailedStart({
-          cacheDir,
-          stackName,
-          profile: 'demo',
-          source: 'flag',
-          since,
-          inspect: noDocker,
-          warn,
-        }),
-      ).toBe(false);
+        settlePending({ cacheDir, stackName: 'preview', when: 'earlier', inspect: noDocker, warn }),
+      ).toBe('unknown');
+    }
+  });
+
+  it('asks Docker nothing without a note, or for another stack', () => {
+    for (const stackName of ['preview', 'test', 'production', 'demo']) {
+      expect(settlePending({ cacheDir, stackName, when: 'failed', inspect: noDocker, warn })).toBe(
+        'none',
+      );
     }
     expect(warnings).toEqual([]);
-    expect(existsSync(profileFile(cacheDir, 'preview'))).toBe(false);
   });
 });

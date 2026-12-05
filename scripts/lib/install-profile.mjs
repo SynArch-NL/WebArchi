@@ -3,12 +3,13 @@
 // plain update does not switch it back, and stops when that file is lost while the preview has its
 // data (issue #370); the smoke stack always installs `demo`, which its suite relies on; the
 // production stack always installs `empty`: it starts without demo data (issue #137); the demo
-// beside it always installs `demo` (issue #286). A start that fails after the installer started
-// with a profile asked for keeps that profile too, as the installer may have installed it
-// (issue #401).
+// beside it always installs `demo` (issue #286). An update of the preview with `--profile` notes
+// the profile before it starts, and settles it after: it keeps the profile once the installer has
+// started with it, as the installer may have installed it, also when the update failed or was
+// interrupted after that, and the earlier one when it had not (issue #401).
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { inspectVolume } from './demo-reset.mjs';
@@ -77,7 +78,7 @@ export function profileFlag(flags) {
  * preview kept, or else its default. The smoke stack and the demo always install `demo`, the
  * production stack always `empty`. Choosing writes nothing; `keepProfile` keeps the default before
  * the start and every profile once the stack has started or its installer has
- * ({@link keepProfileOfFailedStart}), so a kept file is no proof that an installation ran.
+ * ({@link settlePending}), so a kept file is no proof that an installation ran.
  *
  * A preview without a kept profile (the file is missing or names no known profile) gets its
  * default only while it has no OneDB volume, at its first start or after a removal with its
@@ -125,9 +126,9 @@ export function chooseProfile({ cacheDir, stackName, flags, volumePresence = ins
  * Keeps the profile that the preview installed, so that a plain update installs it again: also
  * the default of its first start, so that a missing file means a lost one once the preview has its
  * data ({@link chooseProfile}, issue #370). A profile asked for with `--profile` is kept after a
- * successful update, or after a failed one whose installer started with it
- * ({@link keepProfileOfFailedStart}, issue #401): an update that failed before must not switch the
- * profile of later updates. The default
+ * successful update, or after a failed or interrupted one whose installer started with it
+ * ({@link settlePending}, issue #401): an update that stopped before must not switch the profile of
+ * later updates. The default
  * is kept before the start as well, as it comes only with no OneDB volume, so with no demo model
  * to remove: a first start that fails after the volume was made then leaves no lost file behind.
  * The smoke stack, the production stack and the demo keep nothing.
@@ -144,20 +145,34 @@ export function keepProfile({ cacheDir, stackName, profile }) {
 /** The one-shot service of every stack that installs the profile (packages/semantic-install). */
 export const INSTALLER_SERVICE = 'semantic-install';
 
+/** @typedef {{ id: string, startedAt: string, env: string[] }} Installer */
+
 /**
- * What Docker says of the container of a stack's installer: when it started last, and its
- * environment; null when the stack has no such container. Throws when Docker cannot say.
+ * The file in which an update of the preview with `--profile` notes, before it starts any
+ * container, the profile asked for and the installer's container as it was then, until the update
+ * has settled which profile the preview keeps (issue #401).
+ * @param {string} cacheDir
  * @param {string} stackName
- * @returns {{ startedAt: string, env: string[] } | null}
+ */
+export function pendingFile(cacheDir, stackName) {
+  return join(cacheDir, `${stackName}-install-profile-pending`);
+}
+
+/**
+ * What Docker says of the container of a stack's installer, also one that has exited (`--all`):
+ * its ID, when it started last, and its environment; null when the stack has no such container.
+ * Throws when Docker cannot say.
+ * @param {string} stackName
+ * @returns {Installer | null}
  */
 export function inspectInstaller(stackName) {
-  const containerId = serviceContainer(stackName, INSTALLER_SERVICE, { all: true });
-  if (containerId === null) {
+  const id = serviceContainer(stackName, INSTALLER_SERVICE, { all: true });
+  if (id === null) {
     return null;
   }
   const output = execFileSync(
     'docker',
-    ['inspect', '--format', '{{json .State.StartedAt}} {{json .Config.Env}}', containerId],
+    ['inspect', '--format', '{{json .State.StartedAt}} {{json .Config.Env}}', id],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
   ).trim();
   const separator = output.indexOf(' ');
@@ -166,81 +181,217 @@ export function inspectInstaller(stackName) {
   /** @type {unknown} */
   const env = JSON.parse(output.slice(separator + 1));
   return {
+    id,
     startedAt: typeof startedAt === 'string' ? startedAt : '',
     env: Array.isArray(env) ? env.filter((entry) => typeof entry === 'string') : [],
   };
 }
 
 /**
- * Whether the installer started at or after `since` (milliseconds since the epoch) with `profile`.
- * @param {{ startedAt: string, env: readonly string[] } | null} installer
+ * Whether the installer started with `profile` since `before` was noted, told by the container's
+ * identity and Docker's `StartedAt` as text, never against a clock: `started` when its ID or its
+ * start changed and it ran with `WEBARCHI_INSTALL_PROFILE=<profile>`; `unknown` when the container
+ * noted before is gone (removed since, so Docker can no longer say); else `not-started`, also for
+ * a container that was made anew but never started (`0001-01-01...`).
+ * @param {{ id: string, startedAt: string } | null} before
+ * @param {Installer | null} now
  * @param {string} profile
- * @param {number} since
+ * @returns {'started' | 'not-started' | 'unknown'}
  */
-export function installerStartedWith(installer, profile, since) {
-  if (installer === null) {
-    return false;
+export function installerOutcome(before, now, profile) {
+  if (now === null) {
+    return before === null ? 'not-started' : 'unknown';
   }
-  const started = Date.parse(installer.startedAt);
-  return (
-    Number.isFinite(started) &&
-    started >= since &&
-    installer.env.includes(`WEBARCHI_INSTALL_PROFILE=${profile}`)
-  );
+  if (now.startedAt === '' || now.startedAt.startsWith('0001-01-01')) {
+    return 'not-started';
+  }
+  if (before !== null && before.id === now.id && before.startedAt === now.startedAt) {
+    return 'not-started';
+  }
+  return now.env.includes(`WEBARCHI_INSTALL_PROFILE=${profile}`) ? 'started' : 'not-started';
 }
 
 /**
- * After a start of the preview with `--profile` that failed once the start of the whole stack
- * began at `since`: keeps the profile when the installer started with it during that start, as it
- * may have installed it already (the demo model, which a plain update under the old profile
- * `empty` would remove again, with the edits made to it; issue #401), and says so; otherwise says
- * that the preview keeps its earlier profile and which flag the next update needs. A start that
- * failed before the installer started changed no model, so it switches no later update. When
- * Docker cannot say, nothing is kept and the message names the flag for both cases. Nothing for
+ * Before an update of the preview with `--profile` starts any container: notes the profile and the
+ * installer's container as it is, so that the update, or the next action when it was interrupted,
+ * can tell whether the installer started with that profile ({@link settlePending}). Nothing for
  * another source of the profile (the default is kept before the start, a kept one is there) or
- * another stack.
- * @param {{ cacheDir: string, stackName: 'preview' | 'test' | 'production' | 'demo', profile: string,
- *   source: string, since: number,
- *   inspect?: (stackName: string) => { startedAt: string, env: string[] } | null,
- *   warn?: (message: string) => void }} options
- * @returns {boolean} whether the profile was kept
+ * another stack. Throws, before any container changes, when Docker cannot say.
+ * @param {{ cacheDir: string, stackName: string, profile: string, source: string,
+ *   inspect?: (stackName: string) => Installer | null }} options
  */
-export function keepProfileOfFailedStart({
-  cacheDir,
-  stackName,
-  profile,
-  source,
-  since,
-  inspect = inspectInstaller,
-  warn = console.warn,
-}) {
+export function notePending({ cacheDir, stackName, profile, source, inspect = inspectInstaller }) {
   if (stackName !== 'preview' || source !== 'flag') {
-    return false;
+    return;
   }
   let installer;
   try {
     installer = inspect(stackName);
   } catch (error) {
-    warn(
-      `${stackName}: Docker could not say whether the installer started with the profile ` +
-        `${profile} (${error instanceof Error ? error.message : String(error)}), so the ` +
-        `${stackName} keeps its earlier profile. If ${INSTALLER_SERVICE} ran in this start, give ` +
-        `-- --profile ${profile} to the next update, as a plain one installs the earlier profile.`,
+    throw new Error(
+      `${stackName}: Docker could not say how the container of ${INSTALLER_SERVICE} is ` +
+        `(${error instanceof Error ? error.message : String(error)}), which an update with ` +
+        '--profile notes before it starts. No container has been changed.',
+      { cause: error },
     );
-    return false;
   }
-  if (installerStartedWith(installer, profile, since)) {
-    keepProfile({ cacheDir, stackName, profile });
-    warn(
-      `${stackName}: the installer started with the profile ${profile} before the start failed, ` +
-        `so the ${stackName} keeps it: a plain update installs ${profile} again (issue #401).`,
-    );
-    return true;
-  }
-  warn(
-    `${stackName}: the start failed before the installer started with the profile ${profile}, ` +
-      `so the ${stackName} keeps its earlier profile; give -- --profile ${profile} again to ` +
-      'switch it.',
+  const noted = installer === null ? null : { id: installer.id, startedAt: installer.startedAt };
+  mkdirSync(cacheDir, { recursive: true });
+  writeFileSync(
+    pendingFile(cacheDir, stackName),
+    `${JSON.stringify({ profile, installer: noted })}\n`,
   );
-  return false;
+}
+
+/**
+ * Forgets a noted profile: after a start that succeeded, which keeps its profile, and after a
+ * removal of the stack with its volumes, which leaves no model for it to keep.
+ * @param {{ cacheDir: string, stackName: string }} options
+ */
+export function forgetPending({ cacheDir, stackName }) {
+  rmSync(pendingFile(cacheDir, stackName), { force: true });
+}
+
+/**
+ * The noted profile, or the reason it cannot be read.
+ * @param {string} file
+ * @returns {{ profile: string, installer: { id: string, startedAt: string } | null } | string}
+ */
+function readPending(file) {
+  /** @type {unknown} */
+  let noted;
+  try {
+    noted = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    return `${file} cannot be read (${error instanceof Error ? error.message : String(error)})`;
+  }
+  const { profile, installer } =
+    typeof noted === 'object' && noted !== null
+      ? /** @type {{ profile?: unknown, installer?: unknown }} */ (noted)
+      : {};
+  const container =
+    typeof installer === 'object' && installer !== null
+      ? /** @type {{ id?: unknown, startedAt?: unknown }} */ (installer)
+      : null;
+  if (typeof profile !== 'string' || !INSTALL_PROFILES.includes(profile)) {
+    return `${file} names no known profile`;
+  }
+  if (installer === null) {
+    return { profile, installer: null };
+  }
+  if (typeof container?.id !== 'string' || typeof container.startedAt !== 'string') {
+    return `${file} names no container`;
+  }
+  return { profile, installer: { id: container.id, startedAt: container.startedAt } };
+}
+
+/**
+ * What the preview keeps after an update with `profile` that stopped before its installer
+ * started, in words: the kept file decides the next plain update.
+ * @param {string} cacheDir
+ * @param {string} stackName
+ * @param {string} profile
+ */
+function keptAfterNoStart(cacheDir, stackName, profile) {
+  const file = profileFile(cacheDir, stackName);
+  const kept = existsSync(file) ? readFileSync(file, 'utf8').trim() : null;
+  if (kept === profile) {
+    return `keeps ${profile}, the profile asked for, so a plain update installs it`;
+  }
+  if (kept !== null && INSTALL_PROFILES.includes(kept)) {
+    return (
+      `keeps its earlier profile ${kept}, which a plain update installs; give ` +
+      `-- --profile ${profile} again to switch it`
+    );
+  }
+  return (
+    'keeps no profile: a plain update installs the default on a preview without data, and stops ' +
+    `and asks for a profile on one with data (issue #370); give -- --profile ${profile} again`
+  );
+}
+
+/**
+ * Settles a profile noted by {@link notePending}: after this update's start failed (`when:
+ * 'failed'`), or before the next action of the preview when an earlier update ended without
+ * settling it, interrupted by a signal for example (`when: 'earlier'`). When the installer started
+ * with the profile, as it may have installed it already (the demo model, which a plain update
+ * under the earlier profile `empty` would remove again, with the edits made to it; issue #401),
+ * the profile is kept; when it did not, the earlier one stays, as an update that changed nothing
+ * switches no later one (issue #370). Either way the note goes, and a warning says what the
+ * preview keeps. When the note or Docker cannot say, the note stays, so that the next action asks
+ * again, and the result is `unknown`. Nothing for another stack, or without a note.
+ * @param {{ cacheDir: string, stackName: string, when: 'failed' | 'earlier',
+ *   inspect?: (stackName: string) => Installer | null, warn?: (message: string) => void }} options
+ * @returns {'none' | 'started' | 'not-started' | 'unknown'}
+ */
+export function settlePending({
+  cacheDir,
+  stackName,
+  when,
+  inspect = inspectInstaller,
+  warn = console.warn,
+}) {
+  const file = pendingFile(cacheDir, stackName);
+  if (stackName !== 'preview' || !existsSync(file)) {
+    return 'none';
+  }
+  const update = when === 'failed' ? 'this update' : 'an earlier update that did not finish';
+  const noted = readPending(file);
+  let outcome;
+  let reason = typeof noted === 'string' ? noted : '';
+  if (typeof noted !== 'string') {
+    try {
+      outcome = installerOutcome(noted.installer, inspect(stackName), noted.profile);
+    } catch (error) {
+      reason = `Docker could not say: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+  if (typeof noted === 'string' || outcome === undefined || outcome === 'unknown') {
+    const asked = typeof noted === 'string' ? 'a profile' : `the profile ${noted.profile}`;
+    warn(
+      `${stackName}: whether the installer started with ${asked} in ${update} is not known ` +
+        `(${reason || 'its container is gone'}). ${file} stays, so the next update asks again; ` +
+        `until it knows, a plain update stops before it changes anything, and -- --profile ` +
+        'names the profile to install.',
+    );
+    return 'unknown';
+  }
+  if (outcome === 'started') {
+    keepProfile({ cacheDir, stackName, profile: noted.profile });
+  }
+  forgetPending({ cacheDir, stackName });
+  warn(
+    outcome === 'started'
+      ? `${stackName}: the installer started with the profile ${noted.profile} in ${update}, ` +
+          `so the ${stackName} keeps ${noted.profile}: a plain update installs it again (issue #401).`
+      : `${stackName}: ${update} stopped before the installer started with the profile ` +
+          `${noted.profile}, so the ${stackName} ${keptAfterNoStart(cacheDir, stackName, noted.profile)}.`,
+  );
+  return outcome;
+}
+
+/**
+ * Before a start of the preview chooses its profile: settles what an earlier update noted and did
+ * not settle ({@link settlePending}). When that cannot be told, a plain update stops before it
+ * changes anything, as it might remove what the earlier update installed; one with `--profile`
+ * goes on, its flag choosing.
+ * @param {{ cacheDir: string, stackName: string, flags: readonly string[],
+ *   inspect?: (stackName: string) => Installer | null, warn?: (message: string) => void }} options
+ */
+export function settleEarlierPending({
+  cacheDir,
+  stackName,
+  flags,
+  inspect = inspectInstaller,
+  warn = console.warn,
+}) {
+  const outcome = settlePending({ cacheDir, stackName, when: 'earlier', inspect, warn });
+  if (outcome === 'unknown' && profileFlag(flags) === undefined) {
+    throw new Error(
+      `${stackName}: an earlier update with --profile did not finish, and whether its installer ` +
+        'started is not known. Name the profile: pnpm stack:session pnpm stack:preview:update -- ' +
+        '--profile demo keeps a demo model that is there and installs it when it is missing; ' +
+        `-- --profile empty removes a demo model. No container has been changed.`,
+    );
+  }
 }

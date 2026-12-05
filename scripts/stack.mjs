@@ -28,9 +28,10 @@
 // running CA, comes after that write. The CA's password is taken from the CA's volume instead, and
 // a lost pin of its root is written by hand (infra/docker/README.md, "A lost file of a stack").
 // `--profile` chooses the install variant of the preview (scripts/lib/install-profile.mjs): the
-// preview keeps it for later updates, also after an update that failed once its installer started
-// with it (issue #401), and an update that finds it lost while the preview has its data stops
-// (issue #370); the smoke stack always installs `demo`.
+// preview keeps it for later updates, also after an update that failed or was interrupted once its
+// installer started with it, which the update notes before it starts and settles after, or the
+// next action settles (issue #401); an update that finds it lost while the preview has its data
+// stops (issue #370); the smoke stack always installs `demo`.
 // `up` starts the stack's CA first, checks its root against the fingerprint the preview pinned
 // (scripts/lib/pki.mjs), and exports the root to .cache/pki/<preview|smoke>/root_ca.crt; once the
 // stack runs, it exports the test scripts' client certificate there too (webarchi-smoke.crt and
@@ -72,7 +73,14 @@ import {
   bootstrapAdminPassword,
 } from './lib/app-api-secrets.mjs';
 import { inspectVolume, resetDemo as resetDemoInOrder } from './lib/demo-reset.mjs';
-import { chooseProfile, keepProfile, keepProfileOfFailedStart } from './lib/install-profile.mjs';
+import {
+  chooseProfile,
+  forgetPending,
+  keepProfile,
+  notePending,
+  settleEarlierPending,
+  settlePending,
+} from './lib/install-profile.mjs';
 import {
   CACHE_DIR,
   CACHE_DIR_VARIABLE,
@@ -441,6 +449,8 @@ function requireCurrentCopies(state) {
  * @returns {{ profile: string, source: string, branch: string, state: object, revision?: string }}
  */
 function prepareStart({ checkRoles = true } = {}) {
+  // What an earlier update with --profile noted and did not settle (issue #401).
+  settleEarlierPending({ cacheDir: CACHE_DIR, stackName, flags });
   const { profile, source } = chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
   console.log(`${stackName}: install profile ${profile} (${source})`);
   let revision;
@@ -504,19 +514,21 @@ async function up(prepared = prepareStart()) {
   if (source === 'default') {
     keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
   }
+  // A profile asked for is noted with the installer's container as it is, before any container
+  // changes, and settled after the start: kept once the installer started with it, as it may have
+  // installed it (the demo model, which a plain update under the earlier profile would remove
+  // again), also when the start fails after that; when the script is interrupted, the next action
+  // settles it (issue #401).
+  notePending({ cacheDir: CACHE_DIR, stackName, profile, source });
   const build = prepared.built ? '--no-build' : '--build';
-  const fingerprint = startCa(env, build);
-  if (persistent) {
-    env.WEBARCHI_CA_FINGERPRINT = fingerprint;
-  }
-  // A start that fails once the installer started with a profile asked for keeps that profile,
-  // as the installer may have installed it: the demo model, which a plain update under the
-  // earlier profile would remove again (issue #401).
-  const since = Date.now();
   try {
+    const fingerprint = startCa(env, build);
+    if (persistent) {
+      env.WEBARCHI_CA_FINGERPRINT = fingerprint;
+    }
     compose(['up', build, '--detach', '--wait', '--remove-orphans'], env);
   } catch (error) {
-    keepProfileOfFailedStart({ cacheDir: CACHE_DIR, stackName, profile, source, since });
+    settlePending({ cacheDir: CACHE_DIR, stackName, when: 'failed' });
     throw error;
   }
   if (hosted) {
@@ -524,11 +536,12 @@ async function up(prepared = prepareStart()) {
     requireUnchangedCheckout(prepared.revision ?? env.WEBARCHI_REVISION);
   }
   // The installation ran (compose fails otherwise), so its profile is kept from now on: a profile
-  // asked for with --profile here, or above once its installer started, as an update that failed
-  // before must not switch later ones; the default
-  // of a first start was kept before the start already. A missing file then means a lost one
-  // (issue #370).
+  // asked for with --profile here, or when a failed or interrupted start is settled once its
+  // installer started (issue #401), as an update that stopped before must not switch later ones;
+  // the default of a first start was kept before the start already. A missing file then means a
+  // lost one (issue #370).
   keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
+  forgetPending({ cacheDir: CACHE_DIR, stackName });
   // The production stack and the demo have no client for the scripts on their host.
   if (!hosted) {
     exportScriptsCertificateOf(env);
@@ -776,10 +789,27 @@ function requireConfirmation() {
   }
 }
 
+/**
+ * Settles, before `down` removes the installer's container, a profile that an update which did not
+ * finish noted (issue #401); whatever happens, the removal goes on.
+ */
+function settleBeforeDown() {
+  try {
+    settlePending({ cacheDir: CACHE_DIR, stackName, when: 'earlier' });
+  } catch (error) {
+    console.warn(
+      `${stackName}: the profile of an update that did not finish could not be settled ` +
+        `(${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+}
+
 /** Removes the stack with its volumes, the CA's included, and forgets that CA. */
 function downWithVolumes() {
   compose(['down', '--volumes', '--remove-orphans'], haltEnv());
   forgetCa({ cacheDir: CACHE_DIR, stackName });
+  // No model is left for a profile noted by an update that did not finish (issue #401).
+  forgetPending({ cacheDir: CACHE_DIR, stackName });
 }
 
 try {
@@ -833,6 +863,9 @@ try {
       if (stackName === 'test') {
         downWithVolumes();
       } else {
+        // The installer's container goes with the others: settle first what an update that did
+        // not finish noted of it (issue #401). It never stops the removal.
+        settleBeforeDown();
         compose(['down', '--remove-orphans'], haltEnv());
       }
       break;
