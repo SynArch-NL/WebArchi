@@ -181,30 +181,6 @@ describe('installProfile', { timeout: 30_000 }, () => {
     expect(isCurrent(await readInstallationState(client, 'empty'))).toBe(true);
   });
 
-  it('replaces the datatype of the image bytes of older assets with the literal check (#134)', async () => {
-    const { healthyData, client } = setup();
-    const SH = 'http://www.w3.org/ns/shacl#';
-    const imageData = 'https://synarch.nl/ns/shapes#Image-imageData';
-    const literalCheck = EXPECTED.find(
-      (quad) => quad.subject.value === imageData && quad.predicate.value === `${SH}nodeKind`,
-    );
-    expect(literalCheck?.object.value).toBe(`${SH}Literal`);
-    // The shape as the assets before #134 had it.
-    add(healthyData, EXPECTED.filter((quad) => quad !== literalCheck).map(toTripleInput));
-    add(healthyData, [
-      {
-        subject: { termType: 'iri', value: imageData },
-        predicate: { termType: 'iri', value: `${SH}datatype` },
-        object: { termType: 'iri', value: 'http://www.w3.org/2001/XMLSchema#hexBinary' },
-      },
-    ]);
-    expect(isCurrent(await readInstallationState(client, 'empty'))).toBe(false);
-
-    const result = await installProfile(client, 'empty');
-    expect(result).toMatchObject({ outcome: 'updated', inserted: 1, deleted: 1 });
-    expect(isCurrent(await readInstallationState(client, 'empty'))).toBe(true);
-  });
-
   it('leaves model data alone', async () => {
     const { healthyData, client } = setup();
     add(healthyData, [

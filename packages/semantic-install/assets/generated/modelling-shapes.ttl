@@ -221,7 +221,7 @@ shape:Image-imageData
     a sh:PropertyShape ;
     sh:path mdl:imageData ;
     sh:maxCount 1 ;
-    sh:nodeKind sh:Literal .
+    sh:datatype xsd:hexBinary .
 
 shape:Image-imageSvg
     a sh:PropertyShape ;
