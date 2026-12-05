@@ -8,7 +8,7 @@
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import Fastify from 'fastify';
 import { modelIri } from '@webarchi/model-rdf';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createModelChanges, type ModelChanges } from '../src/models/changes.ts';
 import { registerModelEventRoutes } from '../src/routes/model-events.ts';
@@ -26,6 +26,27 @@ interface Message {
 type Release = (answer: boolean | Error) => void;
 
 /**
+ * The period of the periodic check in the tests that cause it. Those tests fake the interval
+ * timers alone (HTTP and `setTimeout` stay real), so that the periodic check comes exactly when the
+ * test advances them by this period, and never by itself while the test waits.
+ */
+const PERIOD_MS = 60_000;
+
+/** Fakes the interval timers alone, before the stream sets its own; undone after every test. */
+function fakeIntervals(): void {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+}
+
+/** The periodic check of a stream opened after {@link fakeIntervals}, now. */
+function periodicCheck(): void {
+  vi.advanceTimersByTime(PERIOD_MS);
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/**
  * A stream of `m1` whose first check, at the opening, passes, and whose later checks wait for the
  * test; with the messages after `hello` as they come.
  */
@@ -33,9 +54,19 @@ async function openStream(options: { readonly recheckMs?: number } = {}) {
   const changes: ModelChanges = createModelChanges();
   const waiting: Release[] = [];
   let checks = 0;
+  let listening = false;
   const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
   registerModelEventRoutes(app, {
-    changes,
+    changes: {
+      subscribe: (model, listener) => {
+        const unsubscribe = changes.subscribe(model, listener);
+        listening = true;
+        return () => {
+          listening = false;
+          unsubscribe();
+        };
+      },
+    },
     reader: { lastChange: () => Promise.resolve(undefined) },
     baseIri: BASE_IRI,
     newStreamId: () => 'own-stream',
@@ -112,11 +143,17 @@ async function openStream(options: { readonly recheckMs?: number } = {}) {
         ),
     ended: () => ended,
     checks: () => checks,
+    /** Whether the stream still listens to the changes: it stops when it ends, on either side. */
+    listening: () => listening,
     until,
     /** Waits for the check that is under way and answers it. */
     async release(answer: boolean | Error): Promise<void> {
       await until('a check', () => waiting.length > 0);
       waiting.shift()?.(answer);
+    },
+    /** The client leaves: it closes its connection, and the app-api goes on. */
+    leave(): void {
+      controller.abort();
     },
     async close(): Promise<void> {
       controller.abort();
@@ -195,10 +232,12 @@ describe('the changes that come while a stream checks access again (issue #323)'
   });
 
   it('are never told when the periodic check finds the grant gone, which no change announced', async () => {
-    const stream = await openStream({ recheckMs: 30 });
+    fakeIntervals();
+    const stream = await openStream({ recheckMs: PERIOD_MS });
     try {
       // No change of the grant is heard: the check of every interval starts by itself.
-      await stream.until('the periodic check', () => stream.checks() === 2);
+      periodicCheck();
+      expect(stream.checks()).toBe(2);
       stream.changes.publish(change('first'));
       await settle();
       expect(stream.told()).toEqual([]);
@@ -211,9 +250,11 @@ describe('the changes that come while a stream checks access again (issue #323)'
   });
 
   it('are told without `access` once the periodic check passes', async () => {
-    const stream = await openStream({ recheckMs: 30 });
+    fakeIntervals();
+    const stream = await openStream({ recheckMs: PERIOD_MS });
     try {
-      await stream.until('the periodic check', () => stream.checks() === 2);
+      periodicCheck();
+      expect(stream.checks()).toBe(2);
       stream.changes.publish(change('first'));
       await stream.release(true);
       await stream.until('the change', () => stream.told().length === 1);
@@ -312,9 +353,11 @@ describe('what a stream tells after its caller lost the grant while a check was 
   });
 
   it('holds what came after a change of the grant during a periodic check the same way', async () => {
-    const stream = await openStream({ recheckMs: 30 });
+    fakeIntervals();
+    const stream = await openStream({ recheckMs: PERIOD_MS });
     try {
-      await stream.until('the periodic check', () => stream.checks() === 2);
+      periodicCheck();
+      expect(stream.checks()).toBe(2);
       // The grant changes during the periodic check, and the model after it.
       stream.changes.publish(grantChanged);
       stream.changes.publish(change('after the revocation'));
@@ -331,10 +374,11 @@ describe('what a stream tells after its caller lost the grant while a check was 
   });
 
   it('tells `access` for a change of the grant during a periodic check once the check of the grant passes, then what it held', async () => {
-    // Long enough that no further periodic check comes before the check of the grant is answered.
-    const stream = await openStream({ recheckMs: 300 });
+    fakeIntervals();
+    const stream = await openStream({ recheckMs: PERIOD_MS });
     try {
-      await stream.until('the periodic check', () => stream.checks() === 2);
+      periodicCheck();
+      expect(stream.checks()).toBe(2);
       // The grant changes during the periodic check, which does not announce; the check of the
       // grant queued behind it does, in its place.
       stream.changes.publish(grantChanged);
@@ -352,15 +396,15 @@ describe('what a stream tells after its caller lost the grant while a check was 
   });
 
   it('tells `access` for a change of the grant once a periodic check that came during its check passes, then what it held', async () => {
-    // Long enough that the check of the grant starts first, and that no further periodic check
-    // comes before the periodic one queued behind it is answered.
-    const stream = await openStream({ recheckMs: 300 });
+    fakeIntervals();
+    const stream = await openStream({ recheckMs: PERIOD_MS });
     try {
       expect(stream.checks()).toBe(1);
       stream.changes.publish(grantChanged);
       expect(stream.checks()).toBe(2);
-      // The first periodic check comes during the check of the grant and is queued behind it.
-      await new Promise((resolve) => setTimeout(resolve, 350));
+      // The periodic check comes during the check of the grant and is queued behind it.
+      periodicCheck();
+      expect(stream.checks()).toBe(2);
       await stream.release(true);
       await stream.until('the periodic check', () => stream.checks() === 3);
       await settle();
@@ -423,6 +467,24 @@ describe('what a stream tells after its caller lost the grant while a check was 
       await stream.release(false);
       await stream.until('the end', () => stream.ended());
       expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('runs no queued check once the client has left during a check', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      await stream.until('the check', () => stream.checks() === 2);
+      // The grant changes again during the check, and the client leaves before it answers.
+      stream.changes.publish(grantChanged);
+      stream.leave();
+      await stream.until('the end of the stream', () => !stream.listening());
+      await stream.release(true);
+      await settle();
+      // The check queued behind it would read the storage for a stream that is gone.
+      expect(stream.checks()).toBe(2);
     } finally {
       await stream.close();
     }
