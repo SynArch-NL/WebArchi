@@ -6,12 +6,12 @@
 // shows the model reads it again after an edit. The app-api's answers are recorded
 // (fixtures/operations.ts).
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { Activity, useRef, useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
 import { useModel, viewQuery } from '../src/api/queries.ts';
 import {
@@ -401,6 +401,70 @@ describe('reading again what an edit changed, once the hand is still', { timeout
     return reads;
   }
 
+  /** Counts, from now on until the test ends, the reads begun and the marks in the query cache. */
+  function watchCache(client: QueryClient) {
+    const seen = { fetched: 0, invalidated: 0 };
+    onTestFinished(
+      client.getQueryCache().subscribe((event) => {
+        if (event.type === 'updated' && event.action.type === 'fetch') {
+          seen.fetched += 1;
+        }
+        if (event.type === 'updated' && event.action.type === 'invalidate') {
+          seen.invalidated += 1;
+        }
+      }),
+    );
+    return seen;
+  }
+
+  /**
+   * Counts, from now on until the test ends, the state updates that React is asked for: each asks
+   * `window.event` for its priority (`requestUpdateLane` of React DOM's development build), also
+   * one of a component that is gone (#415: after the test environment is torn down, that is where
+   * a late update fails). React's other uses of `window.event`, as a commit's passive effects, do
+   * not count.
+   */
+  function countStateUpdates() {
+    const count = { updates: 0 };
+    const own = Object.getOwnPropertyDescriptor(window, 'event');
+    Object.defineProperty(window, 'event', {
+      configurable: true,
+      get() {
+        if (new Error().stack?.includes('requestUpdateLane') === true) {
+          count.updates += 1;
+        }
+        return undefined;
+      },
+    });
+    onTestFinished(() => {
+      if (own === undefined) {
+        Reflect.deleteProperty(window, 'event');
+      } else {
+        Object.defineProperty(window, 'event', own);
+      }
+    });
+    return count;
+  }
+
+  /** Holds the answers of the operations route until the test gives them. */
+  function heldOperations() {
+    const held: { requests: number; answer: (response: Response) => void } = {
+      requests: 0,
+      answer: () => undefined,
+    };
+    server.use(
+      http.post(
+        '*/api/models/:modelId/operations',
+        () =>
+          new Promise<Response>((resolve) => {
+            held.requests += 1;
+            held.answer = resolve;
+          }),
+      ),
+    );
+    return held;
+  }
+
   it('reads the view alone again after a move, after a quiet moment', async () => {
     operationsRoute(HttpResponse.json(moveResult));
     const reads = countReads();
@@ -495,23 +559,112 @@ describe('reading again what an edit changed, once the hand is still', { timeout
     const viewKey = ['models', fixtures.MODEL_ID, 'views', LAYERED];
     expect(client.getQueryState(viewKey)?.isInvalidated).toBe(false);
     const before = { ...reads };
+    const cache = watchCache(client);
     // The release starts the quiet time, and the model's editing closes within it.
     fireEvent.click(button('Release'));
     unmount();
     // What waited to be read is marked stale at the end, so that the view, which stays in the
-    // cache, is read when the model opens again.
+    // cache, is read when the model opens again; no read begins for the closed workbench.
     expect(client.getQueryState(viewKey)?.isInvalidated).toBe(true);
-    let invalidated = 0;
-    const unsubscribe = client.getQueryCache().subscribe((event) => {
-      if (event.type === 'updated' && event.action.type === 'invalidate') {
-        invalidated += 1;
-      }
-    });
+    const marks = cache.invalidated;
+    const updates = countStateUpdates();
     await pause(CONFIRMING_READ_QUIET_MS + 200);
-    unsubscribe();
-    // After the quiet time, nothing: no timer fired, so no read was marked stale or made.
-    expect(invalidated).toBe(0);
+    // After the quiet time, nothing: no timer fired, so no read was marked stale or made, and no
+    // state was set.
+    expect(cache).toEqual({ fetched: 0, invalidated: marks });
     expect(reads).toEqual(before);
+    expect(updates.updates).toBe(0);
+  });
+
+  it('keeps the mark of the end over a read of the view under way as the workbench closes, which it cancels (#415)', async () => {
+    operationsRoute(HttpResponse.json(moveResult));
+    let slow = false;
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}/views/${LAYERED}`, async () => {
+        if (slow) {
+          await pause(600);
+        }
+        return HttpResponse.json(fixtures.views[LAYERED]);
+      }),
+    );
+    const { client, unmount } = renderHarness(<MoveHarness />);
+    await screen.findByText('Layered View');
+    fireEvent.click(button('Hold'));
+    fireEvent.click(button('Move'));
+    await screen.findByRole('button', { name: 'Undo Move' });
+    const viewKey = ['models', fixtures.MODEL_ID, 'views', LAYERED];
+    // A read of the view is under way (a read on focus, say) as the workbench closes.
+    slow = true;
+    void client.refetchQueries({ queryKey: viewKey, exact: true });
+    await waitFor(() => {
+      expect(client.getQueryState(viewKey)?.fetchStatus).toBe('fetching');
+    });
+    fireEvent.click(button('Release'));
+    unmount();
+    expect(client.getQueryState(viewKey)).toMatchObject({
+      isInvalidated: true,
+      fetchStatus: 'idle',
+    });
+    // Its answer would have come by now; the mark stays, for the model opened again.
+    await pause(CONFIRMING_READ_QUIET_MS + 800);
+    expect(client.getQueryState(viewKey)).toMatchObject({
+      isInvalidated: true,
+      fetchStatus: 'idle',
+    });
+  });
+
+  it('only marks what an edit answered after the end changed: nothing is read and no state is set (#415)', async () => {
+    const held = heldOperations();
+    const reads = countReads();
+    const { client, unmount } = renderHarness(<MoveHarness />);
+    await screen.findByText('Layered View');
+    fireEvent.click(button('Move'));
+    await waitFor(() => {
+      expect(held.requests).toBe(1);
+    });
+    unmount();
+    const viewKey = ['models', fixtures.MODEL_ID, 'views', LAYERED];
+    expect(client.getQueryState(viewKey)?.isInvalidated).toBe(false);
+    const before = { ...reads };
+    const cache = watchCache(client);
+    const updates = countStateUpdates();
+    held.answer(HttpResponse.json(moveResult));
+    await waitFor(() => {
+      expect(client.getQueryState(viewKey)?.isInvalidated).toBe(true);
+    });
+    await pause(CONFIRMING_READ_QUIET_MS + 100);
+    expect(cache.fetched).toBe(0);
+    expect(reads).toEqual(before);
+    expect(updates.updates).toBe(0);
+  });
+
+  it('only marks the model after a refusal answered after the end: nothing is read, no notice and no state is set (#415)', async () => {
+    const held = heldOperations();
+    const reads = countReads();
+    const { client, unmount } = renderHarness(<MoveHarness />);
+    await screen.findByText('Layered View');
+    await waitFor(() => {
+      expect(reads.model).toBeGreaterThan(0);
+    });
+    fireEvent.click(button('Move'));
+    await waitFor(() => {
+      expect(held.requests).toBe(1);
+    });
+    unmount();
+    const modelKey = ['models', fixtures.MODEL_ID];
+    expect(client.getQueryState(modelKey)?.isInvalidated).toBe(false);
+    const before = { ...reads };
+    const cache = watchCache(client);
+    const updates = countStateUpdates();
+    // The model is not as it was read: the refusal asks for everything to be read again.
+    held.answer(HttpResponse.json(recorded.conflictError, { status: 409 }));
+    await waitFor(() => {
+      expect(client.getQueryState(modelKey)?.isInvalidated).toBe(true);
+    });
+    await pause(CONFIRMING_READ_QUIET_MS + 100);
+    expect(cache.fetched).toBe(0);
+    expect(reads).toEqual(before);
+    expect(updates.updates).toBe(0);
   });
 
   it('still reads after an edit when the provider ends and begins again with its state, as Strict Mode and a hidden Activity make it', async () => {
