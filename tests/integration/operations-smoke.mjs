@@ -216,7 +216,7 @@ export async function operationsSmoke({
     );
     assert(json.valid === true, `the dry run found ${JSON.stringify(json.violations)}`);
     assert(
-      json.impact?.concepts.some((item) => item.id === actor.id),
+      json.impact?.concepts.some((item) => item.id === actor.id) === true,
       'the impact lacks the concept',
     );
     assert((await concept()).version === current.version, 'the dry run deleted');
@@ -1179,7 +1179,7 @@ export async function operationsSmoke({
         true,
       );
       assert(
-        dryRun.impact?.components?.some((component) => component.id === objectTarget.id),
+        dryRun.impact?.components?.some((component) => component.id === objectTarget.id) === true,
         'the dry run of a delete from the view does not report the object',
       );
       await apply({
@@ -1884,7 +1884,7 @@ export async function operationsSmoke({
 
       const added = await ok({ type: 'addImage', path: pngPath, data: base64(PNG) });
       assert(
-        added.changed && added.image === pngPath && added.inverse.type === 'deleteImage',
+        added.changed === true && added.image === pngPath && added.inverse.type === 'deleteImage',
         'addImage did not add the image under its path, with deleteImage as its inverse',
       );
       // The same bytes under another name: nothing changes, and the answer names their path.
@@ -1954,7 +1954,7 @@ export async function operationsSmoke({
       const etag = image.headers.get('etag');
       assert(
         deleted.inverse.restore === true &&
-          restored.changed &&
+          restored.changed === true &&
           restored.image === pngPath &&
           Buffer.compare(Buffer.from(await image.arrayBuffer()), Buffer.from(PNG)) === 0,
         'the undo of deleteImage did not put the image back under its path',
@@ -2058,7 +2058,7 @@ export async function operationsSmoke({
     });
     assert(response.status === 200, `the CSV import answered HTTP ${response.status}`);
     assert(
-      json.importLog?.some((line) => line.code === 'ElementAdded'),
+      json.importLog?.some((line) => line.code === 'ElementAdded') === true,
       'the CSV import logs no added element',
     );
     const { response: undo } = await operate(json.inverse);

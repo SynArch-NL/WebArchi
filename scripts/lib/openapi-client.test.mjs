@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { REPO_ROOT } from './healthydata.mjs';
 import { headerOf, staleFiles } from './openapi-client.mjs';
 
+/** @type {string | undefined} */
 let folder;
 afterEach(() => {
   if (folder !== undefined) {

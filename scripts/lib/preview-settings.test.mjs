@@ -15,6 +15,7 @@ import {
 } from './preview-settings.mjs';
 
 describe("the preview's own settings", () => {
+  /** @type {string} */
   let dir;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'webarchi-preview-settings-'));
@@ -22,7 +23,7 @@ describe("the preview's own settings", () => {
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
   });
-  const write = (text) => writeFileSync(previewSettingsFile(dir), text);
+  const write = (/** @type {string} */ text) => writeFileSync(previewSettingsFile(dir), text);
   const settings = (env = {}, required = true) => previewSettings({ cacheDir: dir, env, required });
 
   it('read the name and the proxies from the file, comments and quotes allowed', () => {
