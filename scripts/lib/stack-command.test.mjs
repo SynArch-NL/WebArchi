@@ -8,7 +8,11 @@
 // succeeds too, so that a start ends after it, at the export of the scripts' certificate, which
 // the stand-in cannot hand out (issue #370). `docker run` of a volume that is there hands out the
 // root that the switch `volume-root.pem` holds, as a CA's volume does while the CA does not run, or
-// fails as `cat` does without it (issue #374). As Compose does for every command, it refuses a `compose` call
+// fails as `cat` does without it (issue #374). With the switch `installer`, `docker ps` names the
+// installer's container and `docker inspect` answers with that file, in which `NOW` stands for the
+// time of the call, as for an installer that started during the failed start (or fails, when the
+// file is empty); every start of the
+// whole stack notes the profile it was handed in `installs` (issue #401). As Compose does for every command, it refuses a `compose` call
 // while a variable that the compose file it is given requires (written `${NAME:?...}`) is unset or
 // empty; Compose itself is never run here.
 //
@@ -76,7 +80,18 @@ if [ "$1" = ps ]; then
     if [ "$argument" = label=com.docker.compose.service=ca ] && [ -f "$dir/root.pem" ]; then
       echo stand-in-ca
     fi
+    if [ "$argument" = label=com.docker.compose.service=semantic-install ] && [ -f "$dir/installer" ]; then
+      echo stand-in-installer
+    fi
   done
+  exit 0
+fi
+if [ "$1" = inspect ] && [ -f "$dir/installer" ]; then
+  if [ ! -s "$dir/installer" ]; then
+    echo "Error: No such object: stand-in-installer" >&2
+    exit 1
+  fi
+  sed "s/NOW/$(date -u +%Y-%m-%dT%H:%M:%S).999999999Z/" "$dir/installer"
   exit 0
 fi
 if [ "$1" = compose ]; then
@@ -113,6 +128,9 @@ if [ "$1" = compose ]; then
     if [ "$argument" = up ]; then
       if [ "$last" = ca ] && [ -f "$dir/root.pem" ]; then
         exit 0
+      fi
+      if [ "$last" != ca ]; then
+        echo "\${WEBARCHI_INSTALL_PROFILE-<unset>}" >> "$dir/installs"
       fi
       if [ "$last" != ca ] && [ -f "$dir/starts" ]; then
         exit 0
@@ -235,7 +253,16 @@ describe.runIf(process.platform === 'linux')(
     });
     beforeEach(() => {
       cache = mkdtempSync(join(tmpdir(), 'webarchi-stack-cache-'));
-      for (const name of ['calls', 'handed', 'volumes', 'root.pem', 'volume-root.pem', 'starts']) {
+      for (const name of [
+        'calls',
+        'handed',
+        'volumes',
+        'root.pem',
+        'volume-root.pem',
+        'starts',
+        'installer',
+        'installs',
+      ]) {
         rmSync(join(bin, name), { force: true });
       }
     });
@@ -642,6 +669,66 @@ describe.runIf(process.platform === 'linux')(
         expect(started.status).toBe(1);
         expect(composeCalls().some((call) => / up .* --remove-orphans$/.test(call))).toBe(true);
         expect(readFileSync(file('preview', 'install-profile'), 'utf8')).toBe('demo\n');
+      });
+
+      describe('a start with --profile that fails once the whole stack starts (#401)', () => {
+        /** The installer's container, as `docker inspect` gives its start and environment. */
+        const installer = (profile, startedAt = 'NOW') =>
+          writeFileSync(
+            join(bin, 'installer'),
+            `"${startedAt}" ["WEBARCHI_INSTALL_PROFILE=${profile}","NODE_VERSION=22"]\n`,
+          );
+        const installs = () => readFileSync(join(bin, 'installs'), 'utf8').trim().split('\n');
+        const failedUpdate = () => {
+          volumes('preview');
+          previewFiles();
+          generatedFiles('preview');
+          writeFileSync(file('preview', 'ca-fingerprint'), `${ROOT_FINGERPRINT}\n`);
+          // The CA starts; the start of the whole stack fails, as at a web certificate that comes late.
+          writeFileSync(join(bin, 'root.pem'), ROOT_PEM);
+          const failed = stack(['preview', 'update', '--profile', 'demo']);
+          expect(failed.status).toBe(1);
+          expect(failed.stderr).toMatch(/docker compose up .* --remove-orphans failed/);
+          return failed;
+        };
+
+        it('keeps the profile once the installer started with it, so a plain update does not remove the demo model', () => {
+          installer('demo');
+          const failed = failedUpdate();
+          expect(failed.stderr).toContain('the installer started with the profile demo');
+          expect(readFileSync(file('preview', 'install-profile'), 'utf8')).toBe('demo\n');
+          const next = stack(['preview', 'update']);
+          expect(next.stdout).toContain('preview: install profile demo (kept)');
+          // The installer is handed demo again, which keeps a demo model that is there.
+          expect(installs()).toEqual(['demo', 'demo']);
+        });
+
+        it('keeps the earlier profile when the installer did not start in this start', () => {
+          // An installer that last ran before this start, or with another profile, or none at all.
+          for (const [profile, startedAt] of [
+            ['demo', '2026-01-01T00:00:00.000000000Z'],
+            ['empty', 'NOW'],
+            [null, 'NOW'],
+          ]) {
+            rmSync(join(bin, 'installer'), { force: true });
+            if (profile !== null) {
+              installer(profile, startedAt);
+            }
+            const failed = failedUpdate();
+            expect(failed.stderr).toContain('the start failed before the installer started');
+            expect(failed.stderr).toContain('-- --profile demo again');
+            expect(readFileSync(file('preview', 'install-profile'), 'utf8')).toBe('empty\n');
+          }
+        });
+
+        it('keeps the earlier profile, and names the flag, when Docker cannot say', () => {
+          // An empty switch: `docker ps` names the container, `docker inspect` fails.
+          writeFileSync(join(bin, 'installer'), '');
+          const failed = failedUpdate();
+          expect(failed.stderr).toContain('Docker could not say whether the installer started');
+          expect(failed.stderr).toContain('-- --profile demo to the next update');
+          expect(readFileSync(file('preview', 'install-profile'), 'utf8')).toBe('empty\n');
+        });
       });
 
       it('refuses --new-secret over a file that is there', () => {

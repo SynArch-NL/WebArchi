@@ -28,8 +28,9 @@
 // running CA, comes after that write. The CA's password is taken from the CA's volume instead, and
 // a lost pin of its root is written by hand (infra/docker/README.md, "A lost file of a stack").
 // `--profile` chooses the install variant of the preview (scripts/lib/install-profile.mjs): the
-// preview keeps it for later updates, and an update that finds it lost while the preview has its
-// data stops (issue #370); the smoke stack always installs `demo`.
+// preview keeps it for later updates, also after an update that failed once its installer started
+// with it (issue #401), and an update that finds it lost while the preview has its data stops
+// (issue #370); the smoke stack always installs `demo`.
 // `up` starts the stack's CA first, checks its root against the fingerprint the preview pinned
 // (scripts/lib/pki.mjs), and exports the root to .cache/pki/<preview|smoke>/root_ca.crt; once the
 // stack runs, it exports the test scripts' client certificate there too (webarchi-smoke.crt and
@@ -71,7 +72,7 @@ import {
   bootstrapAdminPassword,
 } from './lib/app-api-secrets.mjs';
 import { inspectVolume, resetDemo as resetDemoInOrder } from './lib/demo-reset.mjs';
-import { chooseProfile, keepProfile } from './lib/install-profile.mjs';
+import { chooseProfile, keepProfile, keepProfileOfFailedStart } from './lib/install-profile.mjs';
 import {
   CACHE_DIR,
   CACHE_DIR_VARIABLE,
@@ -508,13 +509,23 @@ async function up(prepared = prepareStart()) {
   if (persistent) {
     env.WEBARCHI_CA_FINGERPRINT = fingerprint;
   }
-  compose(['up', build, '--detach', '--wait', '--remove-orphans'], env);
+  // A start that fails once the installer started with a profile asked for keeps that profile,
+  // as the installer may have installed it: the demo model, which a plain update under the
+  // earlier profile would remove again (issue #401).
+  const since = Date.now();
+  try {
+    compose(['up', build, '--detach', '--wait', '--remove-orphans'], env);
+  } catch (error) {
+    keepProfileOfFailedStart({ cacheDir: CACHE_DIR, stackName, profile, source, since });
+    throw error;
+  }
   if (hosted) {
     // The commit that prepareStart vetted, which a reset's earlier build also had.
     requireUnchangedCheckout(prepared.revision ?? env.WEBARCHI_REVISION);
   }
   // The installation ran (compose fails otherwise), so its profile is kept from now on: a profile
-  // asked for with --profile only here, as a failed update must not switch later ones; the default
+  // asked for with --profile here, or above once its installer started, as an update that failed
+  // before must not switch later ones; the default
   // of a first start was kept before the start already. A missing file then means a lost one
   // (issue #370).
   keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
