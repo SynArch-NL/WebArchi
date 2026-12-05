@@ -65,8 +65,10 @@ function setUp(triples: readonly MemoryTriple[], validate?: () => { message: str
     subjectValue?: string;
     predicateValue?: string;
     includeMetadata?: boolean;
+    limit?: number;
+    cursor?: string;
   }) =>
-    send<{ items: TripleResponse[] }>(
+    send<{ items: TripleResponse[]; nextCursor?: string }>(
       'GET /triples',
       (signal) => triplesControllerFindTriples({ client: api, query, signal }),
       1000,
@@ -92,6 +94,38 @@ describe('the HealthyData in memory', () => {
     const second = await search(2, first.nextCursor);
     expect(subjectsOf(second)).toEqual(['1']);
     expect(second.nextCursor).toBeUndefined();
+  });
+
+  it('pages the search by the key of its last subject: a write between pages repeats and skips nothing', async () => {
+    const { memory, search } = setUp([...item(1), ...item(2), ...item(3)]);
+    const first = await search(2);
+    expect(subjectsOf(first)).toEqual(['3', '2']);
+    memory.insert([...item(4), ...item(5)]);
+    // The last subject of the page goes too: the cursor still holds.
+    memory.remove((triple) => triple.subject === 'https://example.org/item/2');
+    const second = await search(2, first.nextCursor);
+    expect(subjectsOf(second)).toEqual(['1']);
+    expect(second.nextCursor).toBeUndefined();
+  });
+
+  it('pages GET /triples by the ID of its last triple: a write between pages repeats nothing', async () => {
+    const { memory, find } = setUp([...item(1), ...item(2), ...item(3)]);
+    const first = await find({ predicateValue: POSITION, limit: 2 });
+    expect(first.items.map((triple) => triple.object.rawValue)).toEqual([3, 2]);
+    memory.insert(item(4));
+    const second = await find({
+      predicateValue: POSITION,
+      limit: 2,
+      ...(first.nextCursor === undefined ? {} : { cursor: first.nextCursor }),
+    });
+    expect(second.items.map((triple) => triple.object.rawValue)).toEqual([1]);
+    expect(second.nextCursor).toBeUndefined();
+  });
+
+  it('answers the triples within a subject graph of the search newest first', async () => {
+    const { search } = setUp(item(1));
+    const [graph] = (await search(10)).items;
+    expect(graph?.triples.map((triple) => triple.predicate.rawValue)).toEqual([POSITION, TYPE]);
   });
 
   it('reads the triples of GET /triples newest first', async () => {

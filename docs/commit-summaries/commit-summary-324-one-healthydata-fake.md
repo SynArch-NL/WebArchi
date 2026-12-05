@@ -42,4 +42,4 @@ The issue asks whether a periodic run of the same scenarios against the stand-in
 
 - The stand-in still does not validate by itself: a test that needs SHACL passes `validate`, which costs about half a second per write on Archisurance, so only `operations-shacl.test.ts` does. Its shape rule approximates HealthyData's, as before.
 - Its paging is by offset; HealthyData's cursor is the last ID of a page, which a write between two pages affects differently.
-- A production import of `@webarchi/healthydata-client/testing` or `@webarchi/semantic-install/testing` is not refused by a rule of `.dependency-cruiser.cjs`; `@webarchi/core/testing` has none either.
+- A production import of `@webarchi/healthydata-client/testing` or `@webarchi/semantic-install/testing` is not refused by a rule of `.dependency-cruiser.cjs`; `@webarchi/core/testing` has none either. The rule is [#402](https://github.com/SynArch-NL/WebArchi/issues/402)'s (this link added by the review fixes).

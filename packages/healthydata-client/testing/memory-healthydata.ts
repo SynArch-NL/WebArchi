@@ -1,7 +1,8 @@
 // HealthyData in memory at the level of HTTP: the one stand-in for HealthyData of the unit tests of
 // every package that talks to it (#324). It answers the routes that WebArchi calls: `GET /health`,
 // `GET /triples` with its filters and `POST /triples/subjects/search` with every pattern, both paged
-// with a cursor and with or without metadata as HealthyData answers them, `POST /triples/batch` all
+// by a keyset cursor (the key of the last item of a page) and with or without metadata as
+// HealthyData answers them, `POST /triples/batch` all
 // or nothing, `POST /triples/transaction` with its dry run and the hash of the touched subject
 // graphs, `GET /validation/capabilities`, and `POST /validation/dataset`.
 //
@@ -318,10 +319,18 @@ export function memoryHealthyData(
   let nextId = stored.length + 1;
   let bySubject = new Map<string, MemoryStored[]>();
   let keys = new Set<string>();
+  /**
+   * The key of each subject that was ever stored, in the order of its first write, kept when its
+   * triples are deleted: HealthyData's ID of the subject's value, by which its search pages.
+   */
+  const subjectKeys = new Map<string, number>();
   const reindex = () => {
     bySubject = new Map();
     keys = new Set(stored.map((item) => tripleKey(item.triple)));
     for (const item of stored) {
+      if (!subjectKeys.has(item.triple.subject)) {
+        subjectKeys.set(item.triple.subject, subjectKeys.size + 1);
+      }
       const list = bySubject.get(item.triple.subject);
       if (list === undefined) {
         bySubject.set(item.triple.subject, [item]);
@@ -338,6 +347,7 @@ export function memoryHealthyData(
     }
   };
   reindex();
+  const subjectKey = (subject: string): number => subjectKeys.get(subject) ?? 0;
   /** The ID of each value, as HealthyData's `valueList` gives one per distinct value. */
   const valueIds = new Map<string, string>();
   const valueListId = (key: string): string => {
@@ -353,10 +363,22 @@ export function memoryHealthyData(
   let maxOpen = 0;
   const audit: MemoryAuditLine[] = [];
 
-  const page = <T>(items: readonly T[], limit: number, cursor: string | undefined) => {
-    const offset = cursor === undefined ? 0 : Number(cursor);
-    const slice = items.slice(offset, offset + limit);
-    const next = offset + limit < items.length ? String(offset + limit) : undefined;
+  /**
+   * A page of items in descending order of their keys, by a keyset cursor as HealthyData pages: the
+   * cursor is the key of the last item of the page before, and the page takes the items after it. A
+   * write between two pages therefore repeats and skips nothing: what it adds has a newer key, and
+   * what it deletes does not move the cursor.
+   */
+  const page = <T>(
+    items: readonly T[],
+    key: (item: T) => number,
+    limit: number,
+    cursor: string | undefined,
+  ) => {
+    const after = cursor === undefined ? items : items.filter((item) => key(item) < Number(cursor));
+    const slice = after.slice(0, limit);
+    const last = slice.at(-1);
+    const next = after.length > limit && last !== undefined ? String(key(last)) : undefined;
     return { items: slice, limit, ...(next === undefined ? {} : { nextCursor: next }) };
   };
 
@@ -607,8 +629,8 @@ export function memoryHealthyData(
       const includeMetadata = query.includeMetadata !== 'false';
       const items = (subject === undefined ? stored : (bySubject.get(subject) ?? []))
         .filter((item) => predicate === undefined || item.triple.predicate === predicate)
-        .reverse();
-      const result = page(items, limit, query.cursor);
+        .sort((a, b) => Number(b.id) - Number(a.id));
+      const result = page(items, (item) => Number(item.id), limit, query.cursor);
       const body: TriplesControllerFindTriplesResponses[200] = {
         ...result,
         items: result.items.map((item) => response(item, includeMetadata)),
@@ -636,8 +658,13 @@ export function memoryHealthyData(
             ),
           ),
         )
-        .reverse();
-      const result = page(subjects, Math.min(search.limit ?? 50, MAX_PAGE_SIZE), search.cursor);
+        .sort(([a], [b]) => subjectKey(b) - subjectKey(a));
+      const result = page(
+        subjects,
+        ([subject]) => subjectKey(subject),
+        Math.min(search.limit ?? 50, MAX_PAGE_SIZE),
+        search.cursor,
+      );
       const body: TriplesControllerFindSubjectGraphsResponses[200] = {
         ...result,
         items: result.items.map(([subject, graph]) => ({
