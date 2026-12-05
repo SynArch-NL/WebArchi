@@ -24,7 +24,7 @@ Mutations: the code of `777e9c3` (the cut, with the new name exported for the te
 
 - Targeted: `request-limits.test.ts`, `inverse-minimums.test.ts`, `failure-answers.test.ts`, `connection-operations.test.ts`, `profile-operations.test.ts`, `operation-work.test.ts`: 157 tests; `pnpm generate:check` current.
 - `pnpm check`: clean (359 unit test files, 5,211 tests and 2 skipped; the 7 performance files, 24 tests).
-- Smoke stack with HealthyData at `f6071c6` (`origin/main`): `pnpm smoke:integration` 163 of 163 steps; GUI `editing.spec.ts` (move, resize, and their undo): passed (17 and 1 tests).
+- Smoke stack with HealthyData at `f6071c6` (`origin/main`): `pnpm smoke:integration` 163 of 163 steps; GUI `editing.spec.ts` (the edits of the model tree and the Properties view, each undone, which the operations route serves): passed (17 and 1 tests).
 - Not run: the rest of the GUI suite, which CI runs.
 
 ## Known limitations
