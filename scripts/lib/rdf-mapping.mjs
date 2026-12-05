@@ -71,6 +71,7 @@ const OMITTED = new Set(['ArchimateModel.version']);
 /**
  * The kind in the IRI of an object with an Archi ID: the first class that the object's class is or
  * inherits from decides.
+ * @type {ReadonlyArray<readonly [string, string]>}
  */
 const IRI_KINDS = [
   ['ArchimateModel', 'model'],

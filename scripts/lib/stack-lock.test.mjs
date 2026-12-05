@@ -46,7 +46,7 @@ describe('the check', () => {
 });
 
 describe('the paths with the check', () => {
-  const source = (path) => readFileSync(join(REPO_ROOT, path), 'utf8');
+  const source = (/** @type {string} */ path) => readFileSync(join(REPO_ROOT, path), 'utf8');
 
   it('stack.mjs checks up, update and reset, of the production stack and the demo where the machine has the lock', () => {
     const text = source('scripts/stack.mjs');
@@ -81,7 +81,7 @@ describe.runIf(process.platform === 'linux')('scripts/stack-lock.sh', () => {
   let directory = '';
   let file = '';
   const free = () => spawnSync('flock', ['-n', file, 'true']).status === 0;
-  const run = (args, env = {}) =>
+  const run = (/** @type {string[]} */ args, env = {}) =>
     spawnSync('bash', [SCRIPT, ...args], {
       env: { PATH: process.env.PATH, ...env },
       encoding: 'utf8',

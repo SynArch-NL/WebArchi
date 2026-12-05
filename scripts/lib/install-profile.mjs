@@ -17,14 +17,21 @@ export const DEFAULT_PROFILES = {
   demo: 'demo',
 };
 
-/** The stacks that install one profile only, which `--profile` may name but not change. */
+/**
+ * The stacks that install one profile only, which `--profile` may name but not change.
+ * @type {Readonly<Record<string, string>>}
+ */
 const FIXED_PROFILES = {
   test: 'The smoke stack always installs the profile demo, which its suite needs',
   production: 'The production stack always installs the profile empty: it holds no demo data',
   demo: 'The demo stack always installs the profile demo: it shows the demo model',
 };
 
-/** The file in which a stack keeps its chosen profile. */
+/**
+ * The file in which a stack keeps its chosen profile.
+ * @param {string} cacheDir
+ * @param {string} stackName
+ */
 export function profileFile(cacheDir, stackName) {
   return join(cacheDir, `${stackName}-install-profile`);
 }

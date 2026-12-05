@@ -1,0 +1,264 @@
+// What an event stream tells while it checks the caller's access again (ADR-0019; issue #323):
+// the changes that come during a check are held, told in their order once the check finds that
+// the caller may still read the model, and never told when it does not, whether the check answers
+// no, fails, was asked for by a change of the grant, or is the periodic one. The route alone, with
+// a check that the test releases, so that the changes come while it is under way.
+
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import Fastify from 'fastify';
+import { modelIri } from '@webarchi/model-rdf';
+import { describe, expect, it } from 'vitest';
+
+import { createModelChanges, type ModelChanges } from '../src/models/changes.ts';
+import { registerModelEventRoutes } from '../src/routes/model-events.ts';
+import { BASE_IRI } from './operations-app.ts';
+
+const MODEL = modelIri(BASE_IRI, 'm1');
+const OTHER_MODEL = modelIri(BASE_IRI, 'm2');
+
+interface Message {
+  readonly event: string;
+  readonly data: Record<string, unknown>;
+}
+
+/** The answer of a check that the test gives: yes, no, or a failure of the check itself. */
+type Release = (answer: boolean | Error) => void;
+
+/**
+ * A stream of `m1` whose first check, at the opening, passes, and whose later checks wait for the
+ * test; with the messages after `hello` as they come.
+ */
+async function openStream(options: { readonly recheckMs?: number } = {}) {
+  const changes: ModelChanges = createModelChanges();
+  const waiting: Release[] = [];
+  let checks = 0;
+  const app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
+  registerModelEventRoutes(app, {
+    changes,
+    reader: { lastChange: () => Promise.resolve(undefined) },
+    baseIri: BASE_IRI,
+    newStreamId: () => 'own-stream',
+    ...(options.recheckMs === undefined ? {} : { recheckMs: options.recheckMs }),
+    allowed: () => {
+      checks += 1;
+      if (checks === 1) {
+        return Promise.resolve(true);
+      }
+      return new Promise<boolean>((resolve, reject) => {
+        waiting.push((answer) => {
+          if (typeof answer === 'boolean') {
+            resolve(answer);
+          } else {
+            reject(answer);
+          }
+        });
+      });
+    },
+  });
+  const address = await app.listen({ host: '127.0.0.1', port: 0 });
+  const controller = new AbortController();
+  const response = await fetch(`${address}/api/models/m1/events`, { signal: controller.signal });
+  expect(response.status).toBe(200);
+  const messages: Message[] = [];
+  let ended = false;
+  const reading = (async () => {
+    const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    try {
+      for (;;) {
+        const read = await reader?.read();
+        if (read === undefined || read.done) {
+          break;
+        }
+        buffer += read.value;
+        for (let at = buffer.indexOf('\n\n'); at >= 0; at = buffer.indexOf('\n\n')) {
+          const block = buffer.slice(0, at);
+          buffer = buffer.slice(at + 2);
+          const event = /^event: (.*)$/m.exec(block)?.[1];
+          const data = /^data: (.*)$/m.exec(block)?.[1];
+          if (event !== undefined) {
+            messages.push({ event, data: JSON.parse(data ?? '{}') as Record<string, unknown> });
+          }
+        }
+      }
+    } catch {
+      // Closed by the test.
+    }
+    ended = true;
+  })();
+  /** Waits until the condition holds; fails after a second. */
+  async function until(what: string, holds: () => boolean): Promise<void> {
+    const started = Date.now();
+    while (!holds()) {
+      if (Date.now() - started > 2000) {
+        throw new Error(`${what} did not happen; the messages: ${JSON.stringify(messages)}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+  await until('hello', () => messages.length === 1);
+  expect(messages[0]).toMatchObject({ event: 'hello', data: { stream: 'own-stream' } });
+  return {
+    changes,
+    /** The messages after `hello`, by their event and the operation of a change. */
+    told: () =>
+      messages
+        .slice(1)
+        .map((message) =>
+          message.event === 'change'
+            ? `change ${(message.data.lastChange as { operation: string }).operation}`
+            : message.event,
+        ),
+    ended: () => ended,
+    checks: () => checks,
+    until,
+    /** Waits for the check that is under way and answers it. */
+    async release(answer: boolean | Error): Promise<void> {
+      await until('a check', () => waiting.length > 0);
+      waiting.shift()?.(answer);
+    },
+    async close(): Promise<void> {
+      controller.abort();
+      await reading;
+      const closing = app.close();
+      app.server.closeAllConnections();
+      await closing;
+    },
+  };
+}
+
+/** A change of the model by another tab, named by its operation; from `origin` when given. */
+function change(operation: string, origin?: string, model = MODEL) {
+  return {
+    kind: 'change' as const,
+    model,
+    lastChange: { by: `${BASE_IRI}user/someone-else`, at: '2026-12-04T12:00:00.000Z', operation },
+    operations: [operation],
+    origin,
+  };
+}
+
+const grantChanged = { kind: 'access' as const, model: MODEL, user: 'someone' };
+/** Long enough for a message that was written to reach the test's reader. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+describe('the changes that come while a stream checks access again (issue #323)', () => {
+  it('are told to nobody before the check answers', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('first'));
+      stream.changes.publish(change('second'));
+      await stream.until('the check', () => stream.checks() === 2);
+      await settle();
+      // The check is under way: neither the changes nor `access` have been told.
+      expect(stream.told()).toEqual([]);
+      await stream.release(true);
+      await stream.until('the changes', () => stream.told().length === 3);
+      expect(stream.told()).toEqual(['access', 'change first', 'change second']);
+      expect(stream.ended()).toBe(false);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('are never told when the check finds the grant gone, and the stream ends', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('first'));
+      stream.changes.publish(change('second'));
+      await stream.release(false);
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['access']);
+      // Nor is anything that comes after it: the stream stopped listening.
+      stream.changes.publish(change('third'));
+      await settle();
+      expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('are never told when the check itself fails, and the stream ends', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('first'));
+      await stream.release(new Error('HealthyData cannot answer'));
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('are never told when the periodic check finds the grant gone, which no change announced', async () => {
+    const stream = await openStream({ recheckMs: 30 });
+    try {
+      // No change of the grant is heard: the check of every interval starts by itself.
+      await stream.until('the periodic check', () => stream.checks() === 2);
+      stream.changes.publish(change('first'));
+      await settle();
+      expect(stream.told()).toEqual([]);
+      await stream.release(false);
+      await stream.until('the end', () => stream.ended());
+      expect(stream.told()).toEqual(['access']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('are told without `access` once the periodic check passes', async () => {
+    const stream = await openStream({ recheckMs: 30 });
+    try {
+      await stream.until('the periodic check', () => stream.checks() === 2);
+      stream.changes.publish(change('first'));
+      await stream.release(true);
+      await stream.until('the change', () => stream.told().length === 1);
+      expect(stream.told()).toEqual(['change first']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it("are told without the stream's own change and without those of another model", async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('own', 'own-stream'));
+      stream.changes.publish(change('elsewhere', undefined, OTHER_MODEL));
+      stream.changes.publish(change('another tab', 'another-stream'));
+      await stream.release(true);
+      await stream.until('the change', () => stream.told().length === 2);
+      await settle();
+      expect(stream.told()).toEqual(['access', 'change another tab']);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('are never told when they come during a second check, which a change of the grant asked for meanwhile, and that one answers no', async () => {
+    const stream = await openStream();
+    try {
+      stream.changes.publish(grantChanged);
+      stream.changes.publish(change('during the first'));
+      // The grant changes again while the first check is under way: a second check follows it.
+      stream.changes.publish(grantChanged);
+      await stream.release(true);
+      await stream.until('the second check', () => stream.checks() === 3);
+      stream.changes.publish(change('during the second'));
+      await stream.release(false);
+      await stream.until('the end', () => stream.ended());
+      // What came during the check that answered no is never told, and the stream ends with
+      // `access`. Whether and when the change of the first check is told is left open here: the
+      // order of a replay and a queued check is issue #383.
+      expect(stream.told()).not.toContain('change during the second');
+      expect(stream.told().at(-1)).toBe('access');
+      await settle();
+      expect(stream.told()).not.toContain('change during the second');
+    } finally {
+      await stream.close();
+    }
+  });
+});

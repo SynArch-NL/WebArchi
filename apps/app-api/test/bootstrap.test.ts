@@ -130,7 +130,17 @@ describe('the bootstrap of the access data', () => {
     await bootstrapAccess(options());
     const admin = defined(await store.userByEmail(ADMIN_EMAIL));
     await store.setPassword(admin.id, 'scrypt$131072$8$1$bG9zdA$bG9zdA', false, admin.iri);
-    await store.setEnabled(admin.id, false, admin.iri);
+    // Another admin disabled this one: the last enabled admin is never disabled (#327).
+    const other = await store.createUser(
+      {
+        email: 'other@example.org',
+        displayName: 'Other',
+        level: 'admin',
+        mustChangePassword: false,
+      },
+      admin.iri,
+    );
+    await store.setEnabled(admin.id, false, other.iri);
     writeFileSync(join(dir, 'password'), 'the reset password\n');
     await bootstrapAccess({ ...options(), reset: true });
     const reset = defined(await store.userByEmail(ADMIN_EMAIL));

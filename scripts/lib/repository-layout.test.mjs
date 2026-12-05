@@ -51,8 +51,8 @@ describe('a layout list', () => {
 
   it('counts a folder under apps/ or packages/ when it holds a file', () => {
     const folders = foldersOf(['apps/web/package.json', 'packages/core/src/a.ts', 'apps/x.md']);
-    expect([...folders.get('apps')]).toEqual(['web']);
-    expect([...folders.get('packages')]).toEqual(['core']);
+    expect([...(folders.get('apps') ?? [])]).toEqual(['web']);
+    expect([...(folders.get('packages') ?? [])]).toEqual(['core']);
   });
 
   it('reports the folders a list misses and the ones it names that are gone', () => {
@@ -126,8 +126,8 @@ describe('the layout lists of this checkout', () => {
     );
     expect(result.status).toBe(0);
     const folders = foldersOf(result.stdout.split('\0').filter((file) => file !== ''));
-    expect(folders.get('apps').size).toBeGreaterThan(0);
-    expect(folders.get('packages').size).toBeGreaterThan(0);
+    expect(folders.get('apps')?.size).toBeGreaterThan(0);
+    expect(folders.get('packages')?.size).toBeGreaterThan(0);
     const documents = new Map(
       LAYOUT_LISTS.map(({ document }) => [
         document,

@@ -26,8 +26,9 @@ describe("the smoke stack's Mailpit (ADR-0017)", () => {
 
   it("answers the code of the newest mail to the address after the time given, through Mailpit's API", async () => {
     const now = Date.now();
+    /** @type {string[]} */
     const calls = [];
-    const fake = (url) => {
+    const fake = (/** @type {string} */ url) => {
       calls.push(url);
       if (url.includes('/api/v1/search')) {
         return Promise.resolve(
@@ -50,8 +51,14 @@ describe("the smoke stack's Mailpit (ADR-0017)", () => {
         ),
       );
     };
-    expect(await codeFor({ to: 'Role@Example.org', after: now, fetch: fake })).toBe('654321');
-    expect(decodeURIComponent(calls[0])).toContain('to:"role@example.org"');
+    expect(
+      await codeFor({
+        to: 'Role@Example.org',
+        after: now,
+        fetch: /** @type {typeof fetch} */ (fake),
+      }),
+    ).toBe('654321');
+    expect(decodeURIComponent(calls[0] ?? '')).toContain('to:"role@example.org"');
   });
 
   it('lists the mails to an address after the time given, newest first, and none before it', async () => {
@@ -76,7 +83,7 @@ describe("the smoke stack's Mailpit (ADR-0017)", () => {
     const now = Date.now();
     const messages = [{ ID: 'used', Created: new Date(now - 300).toISOString() }];
     let searches = 0;
-    const fake = (url) => {
+    const fake = (/** @type {string} */ url) => {
       if (url.includes('/api/v1/search')) {
         searches += 1;
         // The requested code arrives after the answer: from the third search on.
@@ -94,11 +101,19 @@ describe("the smoke stack's Mailpit (ADR-0017)", () => {
         ),
       );
     };
-    const before = await mailMark({ to: 'user@example.org', fetch: fake });
+    const before = await mailMark({
+      to: 'user@example.org',
+      fetch: /** @type {typeof fetch} */ (fake),
+    });
     expect(before).toEqual(['used']);
-    expect(await codeFor({ to: 'user@example.org', after: now, except: before, fetch: fake })).toBe(
-      '222222',
-    );
+    expect(
+      await codeFor({
+        to: 'user@example.org',
+        after: now,
+        except: before,
+        fetch: /** @type {typeof fetch} */ (fake),
+      }),
+    ).toBe('222222');
   });
 
   it("reads the same Mailpit as the GUI tests, with the smoke stack's domain (tests/gui/mailpit.ts)", () => {

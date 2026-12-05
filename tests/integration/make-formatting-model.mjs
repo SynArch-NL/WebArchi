@@ -27,7 +27,10 @@ const TIMES_BOLD_ITALIC_12 = '1|Times New Roman|12.0|3|';
 const ARIAL_BOLD_10 = '1|Arial|10.0|1|';
 const ARIAL_10 = '1|Arial|10.0|0|';
 
-/** The formats of each component, by view: what the Appearance, Label, and Figure tabs set. */
+/**
+ * The formats of each component, by view: what the Appearance, Label, and Figure tabs set.
+ * @type {Record<string, Record<string, Record<string, string | number | boolean>>>}
+ */
 const FORMATS = {
   'id-view-objects': {
     'o-actor': {
@@ -89,7 +92,10 @@ const FORMATS = {
   },
 };
 
-/** The label expressions of components (the Label tab), by view. */
+/**
+ * The label expressions of components (the Label tab), by view.
+ * @type {Record<string, Record<string, string>>}
+ */
 const EXPRESSIONS = {
   'id-view-labels': {
     'l-actor': '${name}\n(${type})',
@@ -99,6 +105,11 @@ const EXPRESSIONS = {
   },
 };
 
+/**
+ * @param {string} method
+ * @param {string} path
+ * @param {unknown} [body]
+ */
 async function request(method, path, body) {
   const response = await fetch(`${APP_API_URL}${path}`, {
     method,
@@ -121,7 +132,7 @@ const imported = await fetch(`${APP_API_URL}/api/models/import?fileName=formatti
 if (imported.status !== 201) {
   throw new Error(`the import answered HTTP ${imported.status}: ${await imported.text()}`);
 }
-const { id: modelId } = await imported.json();
+const { id: modelId } = /** @type {{ id: string }} */ (await imported.json());
 console.log(`imported the base as ${modelId}`);
 try {
   for (const viewId of new Set([...Object.keys(FORMATS), ...Object.keys(EXPRESSIONS)])) {
@@ -129,7 +140,7 @@ try {
     if (!read.ok) {
       throw new Error(`the read of view ${viewId} answered HTTP ${read.status}`);
     }
-    const { versions } = await read.json();
+    const { versions } = /** @type {{ versions: Record<string, unknown> }} */ (await read.json());
     const operations = [
       ...Object.entries(FORMATS[viewId] ?? {}).map(([id, formats]) => ({
         type: 'setFormat',

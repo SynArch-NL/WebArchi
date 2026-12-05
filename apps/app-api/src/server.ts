@@ -34,6 +34,7 @@ import { createModelCatalog } from './models/catalog.ts';
 import { createModelChanges } from './models/changes.ts';
 import { createModelImporter } from './models/import.ts';
 import { createTemplateService } from './models/templates.ts';
+import { onBehalfOfActor } from './models/actor.ts';
 import { createModelStore } from './models/model-store.ts';
 import { createModelEditor } from './models/operations.ts';
 import { createModelReader } from './models/reader.ts';
@@ -50,8 +51,9 @@ const healthyData = createHealthyDataClient({
   onClientCertificateReloadFailure: (error) => {
     app.log.warn({ err: error }, 'HealthyData client certificate not reloaded');
   },
-  // The signed-in user of the request that runs, or the system actor (ADR-0016).
-  onBehalfOf: () => currentActor(config.systemActor),
+  // The signed-in user of the request that runs, or the system actor (ADR-0016), in the URI form
+  // that the configuration measured at start (ADR-0015).
+  onBehalfOf: () => onBehalfOfActor(config.semanticBaseIri),
 });
 const metamodel = createMetamodelService(() => loadInstalledMetamodel(healthyData), {
   onLoaded: (installed, durationMs) => {

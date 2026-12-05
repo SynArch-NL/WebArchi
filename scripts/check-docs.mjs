@@ -26,7 +26,11 @@ import { foldersOf, LAYOUT_LISTS, layoutProblems } from './lib/repository-layout
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Runs git in the repository; returns its standard output, or throws with its error. */
+/**
+ * Runs git in the repository; returns its standard output, or throws with its error.
+ * @param {string[]} args
+ * @param {{ input?: string, okStatuses?: number[] }} [options]
+ */
 function git(args, { input, okStatuses = [0] } = {}) {
   const result = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', input });
   if (result.error !== undefined || !okStatuses.includes(result.status ?? -1)) {
@@ -35,7 +39,7 @@ function git(args, { input, okStatuses = [0] } = {}) {
   return result.stdout;
 }
 
-const read = (file) => readFileSync(join(ROOT, file), 'utf8');
+const read = (/** @type {string} */ file) => readFileSync(join(ROOT, file), 'utf8');
 
 try {
   // The files Git tracks or would add: what the repository holds, without what it ignores. A file
@@ -53,9 +57,9 @@ try {
   const missing = missingPaths(documents, {
     topLevel,
     entries,
-    exists: (path) => existsSync(join(ROOT, path)),
+    exists: (/** @type {string} */ path) => existsSync(join(ROOT, path)),
     // git check-ignore exits 1 when it ignores none of them.
-    ignored: (paths) =>
+    ignored: (/** @type {string[]} */ paths) =>
       new Set(
         git(['check-ignore', '--no-index', '--stdin'], {
           input: `${paths.join('\n')}\n`,

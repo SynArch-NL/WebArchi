@@ -24,11 +24,14 @@ const SHARED_CLIENT_FILE = 'client.gen.ts';
 /** The folders of the fetch client that @hey-api writes beside the generated contract. */
 const RUNTIME_FOLDERS = ['client', 'core'];
 
-/** The files under a folder, relative to it, with `/` as separator, sorted. */
+/**
+ * The files under a folder, relative to it, with `/` as separator, sorted.
+ * @param {string} folder
+ */
 export function filesUnder(folder) {
   /** @type {string[]} */
   const files = [];
-  const walk = (current) => {
+  const walk = (/** @type {string} */ current) => {
     for (const name of readdirSync(current)) {
       const path = join(current, name);
       if (statSync(path).isDirectory()) {

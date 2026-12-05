@@ -92,6 +92,7 @@ import {
 } from '../../scripts/lib/app-api-secrets.mjs';
 import { anonymous, installSession } from '../../scripts/lib/app-api-session.mjs';
 import { codeFor, mailMark, mailsTo } from '../../scripts/lib/mailpit.mjs';
+import { assert, createRunner, skip, verdict } from '../../scripts/lib/smoke-runner.mjs';
 import { REPO_ROOT, checkStack, serviceContainer } from '../../scripts/lib/healthydata.mjs';
 import {
   OPENAPI_SNAPSHOT_PATH,
@@ -130,36 +131,12 @@ const SCRIPTS_CERTIFICATE = HEALTHYDATA.openCertificate();
 /** Hard limit per read request (docs/development-agreements.md §9). */
 const READ_BUDGET_MS = 10_000;
 
-const results = [];
-
-/** What a step returns when it has nothing to check yet: it passes, and is reported as skipped. */
-function skip(reason) {
-  return { skipped: reason };
-}
-
-async function step(name, run) {
-  const started = performance.now();
-  try {
-    const detail = await run();
-    const durationMs = Math.round(performance.now() - started);
-    if (typeof detail === 'object' && detail !== null && 'skipped' in detail) {
-      results.push({ name, ok: true, skipped: true, durationMs, detail: detail.skipped });
-      console.log(`SKIP ${name} - ${detail.skipped}`);
-      return;
-    }
-    results.push({ name, ok: true, durationMs, detail });
-    console.log(`PASS ${name}${detail ? ` - ${detail}` : ''}`);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    results.push({
-      name,
-      ok: false,
-      durationMs: Math.round(performance.now() - started),
-      error: message,
-    });
-    console.error(`FAIL ${name} - ${message}`);
-  }
-}
+/**
+ * The floor of passed steps (scripts/lib/smoke-runner.mjs): a run on the smoke stack skips no step
+ * and passes every one, so a run below it left steps out. Raise it when the suite grows.
+ */
+const MINIMUM_PASSED_STEPS = 150;
+const { results, step } = createRunner();
 
 async function get(url, { accept = 'application/json', authorization, dispatcher } = {}) {
   const started = performance.now();
@@ -192,12 +169,6 @@ function scriptsDispatcher() {
 /** A read of HealthyData with the test scripts' client certificate. */
 function getHealthyData(path) {
   return getJson(`${HEALTHYDATA_URL}${path}`, { dispatcher: scriptsDispatcher() });
-}
-
-function assert(condition, message) {
-  if (!condition) {
-    throw new Error(message);
-  }
 }
 
 /** The headers of a JSON request to the app-api. */
@@ -561,6 +532,22 @@ await step('the installation profile demo is current', async () => {
     'demo',
   );
   assert(isCurrent(state), describeState(state).join(' '));
+  // What that verdict rests on, each by itself (#325): a verdict that said yes too easily would
+  // pass the line above, as this step and the installer ask the same function.
+  for (const [name, part] of [
+    ['assets', state.assets],
+    ['demo model', state.demoModel],
+  ]) {
+    assert(part !== undefined, `the profile demo has no ${name}`);
+    assert(
+      part.expected > 0 && part.installed === part.expected,
+      `${name}: ${part.installed} of ${part.expected} triples installed`,
+    );
+    assert(
+      part.missing.length === 0 && part.stale.length === 0,
+      `${name}: ${part.missing.length} triples missing, ${part.stale.length} stale`,
+    );
+  }
   return `${state.assets.expected} asset triples, ${state.demoModel?.expected} demo model triples`;
 });
 
@@ -604,7 +591,7 @@ await step('app-api reports HealthyData as up', async () => {
 
 await step('app-api publishes its OpenAPI contract', async () => {
   const { json } = await getJson(`${APP_API_URL}/api/docs/openapi.json`);
-  assert(json.openapi?.startsWith('3.'), 'not an OpenAPI 3 document');
+  assert(json.openapi?.startsWith('3.') === true, 'not an OpenAPI 3 document');
   assert('/api/health' in (json.paths ?? {}), 'OpenAPI lacks /api/health');
   for (const path of [
     '/api/models',
@@ -1307,7 +1294,28 @@ function deleteIdentity(userId, index) {
   });
 }
 
-/** Links an identity of the mock provider to a user, as the admin, and answers how to unlink it. */
+/**
+ * The role user's new token after an unlink: unlinking an identity ends every session of its user
+ * (#327), the token of the suite's role included, which the steps after it call with.
+ */
+async function signRoleInAgain(userId) {
+  const role = Object.keys(ROLES).find((name) => name !== 'admin' && ROLE_IDS[name] === userId);
+  if (role === undefined) {
+    return;
+  }
+  const email = smokeRoleEmail(`smoke-${role}`);
+  const login = await signInAs(email, SMOKE_ROLE_PASSWORD);
+  assert(
+    login.response.status === 200,
+    `the sign-in of ${email} after the unlink answered HTTP ${login.response.status}: ${login.json.code ?? ''}`,
+  );
+  ROLES[role] = login.json.token;
+}
+
+/**
+ * Links an identity of the mock provider to a user, as the admin, and answers how to unlink it;
+ * an unlink that took the identity away signs a role user of the suite in again.
+ */
 async function linkIdentity(userId, subject) {
   const { response, json: identity } = await postIdentity(userId, {
     issuer: SMOKE_OIDC_ISSUER,
@@ -1317,7 +1325,16 @@ async function linkIdentity(userId, subject) {
     response.status === 201,
     `the link answered HTTP ${response.status}: ${identity.code ?? ''}`,
   );
-  return { identity, unlink: () => deleteIdentity(userId, identity.index) };
+  return {
+    identity,
+    unlink: async () => {
+      const response = await deleteIdentity(userId, identity.index);
+      if (response.status === 204) {
+        await signRoleInAgain(userId);
+      }
+      return response;
+    },
+  };
 }
 
 await step(
@@ -1467,8 +1484,27 @@ await step(
         me.response.status === 200 && me.json.user?.id === ROLE_IDS.reader,
         `the session is ${me.json.user?.email ?? `HTTP ${me.response.status}`}`,
       );
-      return `identity ${identity.index} of the reader; the session is the reader's`;
+      // The unlink ends the session that began through the identity, at once (#327); the
+      // reader's password still signs in (`signRoleInAgain`).
+      const before = ROLES.reader;
+      const unlinked = await unlink();
+      assert(unlinked.status === 204, `the unlink answered HTTP ${unlinked.status}`);
+      const ended = await sessionOf(session);
+      assert(
+        ended.response.status === 401 && ended.json.code === 'Unauthenticated',
+        `after the unlink the session answered HTTP ${ended.response.status} ${ended.json.code ?? ''}`,
+      );
+      const earlier = await fetch(`${APP_API_URL}/api/session`, {
+        headers: { accept: 'application/json', authorization: `Bearer ${before}` },
+        signal: AbortSignal.timeout(READ_BUDGET_MS),
+      });
+      assert(
+        earlier.status === 401 && ROLES.reader !== before,
+        `the reader's token of before the unlink answered HTTP ${earlier.status}`,
+      );
+      return `identity ${identity.index} of the reader; the session is the reader's, and ends at the unlink`;
     } finally {
+      // Again after a failure above; a second unlink finds nothing (404) and changes nothing.
       await unlink();
     }
   },
@@ -2379,6 +2415,25 @@ await step(
       foreign.status === 403 && foreignJson.code === 'CrossOrigin',
       `the logout from another origin answered HTTP ${foreign.status} ${foreignJson.code ?? ''}`,
     );
+    // Neither an Origin nor Sec-Fetch-Site, as a client that is no browser sends the cookie, and
+    // Sec-Fetch-Site of another site without an Origin: refused too, so the logout below is still
+    // the session's (#323). `fetch` adds neither header by itself.
+    for (const [what, headers] of [
+      ['without an Origin and without Sec-Fetch-Site', {}],
+      ['without an Origin and with Sec-Fetch-Site: cross-site', { 'sec-fetch-site': 'cross-site' }],
+      ['without an Origin and with Sec-Fetch-Site: same-site', { 'sec-fetch-site': 'same-site' }],
+    ]) {
+      const bare = await fetch(`${WEB_URL}/api/session`, {
+        method: 'DELETE',
+        headers: { accept: 'application/json', cookie: cookieHeader, ...headers },
+        signal: AbortSignal.timeout(READ_BUDGET_MS),
+      });
+      const bareJson = await bare.json();
+      assert(
+        bare.status === 403 && bareJson.code === 'CrossOrigin',
+        `the logout ${what} answered HTTP ${bare.status} ${bareJson.code ?? ''}`,
+      );
+    }
     const own = await fetch(`${WEB_URL}/api/session`, {
       method: 'DELETE',
       headers: { accept: 'application/json', cookie: cookieHeader, origin },
@@ -2390,7 +2445,7 @@ await step(
       cleared.startsWith('webarchi_session_smoke=') && /Max-Age=0|Expires=/.test(cleared),
       `the logout did not clear the cookie: ${cleared}`,
     );
-    return 'forged: 401 twice; without a session: 401 three times, 200 twice; 401 InvalidCredentials; 403 CrossOrigin; 204';
+    return 'forged: 401 twice; without a session: 401 three times, 200 twice; 401 InvalidCredentials; 403 CrossOrigin four times; 204';
   },
 );
 
@@ -3405,7 +3460,7 @@ await step('the admin takes over the models a deleted user owned alone', async (
   try {
     const { json: owned } = await getJson(`${APP_API_URL}/api/users/${createdJson.user.id}`);
     assert(
-      owned.ownedModels?.some((item) => item.id === modelJson.id),
+      owned.ownedModels?.some((item) => item.id === modelJson.id) === true,
       `the user's owned models are ${JSON.stringify(owned.ownedModels)}`,
     );
     const deleted = await fetch(`${APP_API_URL}/api/users/${createdJson.user.id}`, {
@@ -3654,10 +3709,9 @@ writeFileSync(
   `${JSON.stringify({ finishedAt: new Date().toISOString(), results }, null, 2)}\n`,
 );
 
-const failed = results.filter((result) => !result.ok);
-const skipped = results.filter((result) => result.skipped === true);
-console.log(
-  `\n${results.length - failed.length}/${results.length} smoke steps passed` +
-    (skipped.length > 0 ? `, ${skipped.length} of them skipped` : ''),
-);
-process.exitCode = failed.length > 0 ? 1 : 0;
+const judged = verdict(results, MINIMUM_PASSED_STEPS);
+console.log(`\n${judged.line}`);
+for (const problem of judged.problems) {
+  console.error(`The smoke suite fails: ${problem}.`);
+}
+process.exitCode = judged.ok ? 0 : 1;

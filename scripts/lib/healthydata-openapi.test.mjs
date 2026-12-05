@@ -53,7 +53,7 @@ describe('contractOf', () => {
         },
       },
     });
-    expect(Object.keys(contract)).toEqual(['components', 'info', 'paths']);
+    expect(Object.keys(/** @type {object} */ (contract))).toEqual(['components', 'info', 'paths']);
   });
 
   it("drops the document's and the operations' tags but keeps a schema property named tags", () => {
@@ -107,7 +107,8 @@ describe('contractOf', () => {
 });
 
 describe('compareSnapshots', () => {
-  const snapshot = (paths, schemas) => JSON.stringify({ components: { schemas }, paths });
+  const snapshot = (/** @type {object} */ paths, /** @type {object} */ schemas) =>
+    JSON.stringify({ components: { schemas }, paths });
 
   it('names the paths and schemas that were added, removed, or changed', () => {
     const before = snapshot({ '/a': { get: {} }, '/b': { get: {} } }, { A: { type: 'object' } });

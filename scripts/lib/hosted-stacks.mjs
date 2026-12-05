@@ -23,12 +23,19 @@ export const HOSTED_STACKS = Object.freeze({
   }),
 });
 
-/** Whether a stack runs behind the reverse proxy on a host: production or the demo. */
+/**
+ * Whether a stack runs behind the reverse proxy on a host: production or the demo.
+ * @param {string} stackName
+ * @returns {stackName is keyof typeof HOSTED_STACKS}
+ */
 export function isHostedStack(stackName) {
   return Object.hasOwn(HOSTED_STACKS, stackName);
 }
 
-/** What the scripts know of a hosted stack; refuses any other. */
+/**
+ * What the scripts know of a hosted stack; refuses any other.
+ * @param {string} stackName
+ */
 export function hostedStack(stackName) {
   if (!isHostedStack(stackName)) {
     throw new Error(`"${stackName}" is no stack behind the reverse proxy on a host`);
