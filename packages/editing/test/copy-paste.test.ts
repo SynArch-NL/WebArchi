@@ -73,6 +73,27 @@ describe('pasting (PasteAction, calculateXYOffset)', () => {
     expect(canPasteInto(reference, { eClass: 'ArchimateDiagramModel' }, 'm2')).toBe(false);
   });
 
+  it('does not offer a paste of which no top-level object can be pasted (#361)', () => {
+    // Two references to the view pasted into, with a connection between them: the connection
+    // comes only with its ends, so the paste would add nothing.
+    const references = {
+      snapshot: {
+        ...snapshot,
+        objects: ['r1', 'r2'].map((id) => ({
+          eClass: 'DiagramModelReference',
+          id,
+          referencedModel: 'view',
+        })),
+        connections: [{ eClass: 'DiagramModelConnection', id: 'c', source: 'r1', target: 'r2' }],
+      },
+      offset: { x: 0, y: 0 },
+    };
+    const target = { eClass: 'ArchimateDiagramModel', id: 'view' };
+    expect(canPasteInto(references, target, 'm1')).toBe(false);
+    expect(canPasteInto(references, { ...target, id: 'another' }, 'm1')).toBe(true);
+    expect(canPasteInto(references, { ...target, id: 'another' }, 'm2')).toBe(false);
+  });
+
   it('moves every paste without a point by another 10', () => {
     const first = pasteOf({ snapshot, offset: { x: 0, y: 0 } }, 'view', undefined);
     const second = pasteOf({ snapshot, offset: first.offset }, 'view', undefined);

@@ -22,11 +22,11 @@ Comparable places, every list of every operation against its inverse (the table 
 
 - Lists whose inverse fills the same list (`setProperties`, `move`, `setBounds`, `reparentComponents`, `reorderComponents`, `setBendpoints`, `setConnectionEnds`, `setArmSettings`, `setPropertyLists`, `replaceModel`, `compound`) have the same minimum on both sides.
 - `delete`, `duplicate`, `addComponents`, and `invertRelationships` take one item at least and fill lists that take as many or fewer.
-- Two operations fill a stricter list from lists that may be empty, and their builders keep it from being short, so the contract cannot say it: `paste`, whose snapshot lists may each be empty, refuses a snapshot of which the view can take nothing (400 `NotApplicable`, `canPaste`), so the compound of its inverse holds a step at least; `changePropertyKeys`, whose `renames` and `deletes` may be empty, answers a `changePropertyKeys` without either as its inverse when no list changes, not a `setPropertyLists` without lists. The table records both as guards.
-- The restores that the app-api builds itself (the inverse of a delete, and those of `addComponents`, `paste`, and `generateView`) always name a target for each restored object, so the stricter contract refuses none of them.
+- Two operations fill a stricter list from lists that may be empty, and their builders keep it from being short, so the contract cannot say it: `paste`, whose snapshot lists may each be empty; and `changePropertyKeys`, whose `renames` and `deletes` may be empty, answers a `changePropertyKeys` without either as its inverse when no list changes, not a `setPropertyLists` without lists. The table records both as guards. (Corrected by the review fixes, `commit-summary-361-review-fixes.md`: this commit said that `canPaste` kept the paste's inverse from being short, but a paste that `canPaste` took could add nothing, and the empty `delete.targets` of its inverse answered 500; the review fixes refuse it.)
+- The restores that the app-api builds itself always name one target at least, so the stricter contract refuses none of them: the inverse of a delete names the delete's own targets, which take one at least (its objects may be more, with what was deleted with them); `addComponents`, `paste`, and `generateView` name what they add (each component, each copied concept, the new view), and add one at least. (Corrected by the review fixes: this said that every one of them named a target for each restored object, which the inverse of a delete does not.)
 - `restore.objects`, `generateView.elements`, and the lists of `createProfile` fill no list of their inverse.
 
-No other list of an operation took fewer items than the inverse that it fills.
+No other list of an operation took fewer items than the inverse that it fills, but for the paste that adds nothing, which the review found (above).
 
 ## Validation
 

@@ -66,17 +66,26 @@ const FILLS: Readonly<Record<string, Fill>> = {
   'setArmSettings.settings.hiddenRelationsTypes': {
     fills: ['setArmSettings.settings.hiddenRelationsTypes'],
   },
+  // A paste's inverse is a compound of the delete of the components that its addComponents step
+  // adds and, when it copies concepts, the delete of the concepts that its restore step adds.
   ...Object.fromEntries(
-    ['objects', 'connections', 'concepts', 'profiles'].map((list) => [
+    ['objects', 'connections'].map((list) => [
       `paste.snapshot.${list}`,
       {
-        fills: ['compound.operations'],
+        fills: ['delete.targets', 'compound.operations'],
         guard:
-          'a snapshot of which the view can take nothing is refused (400 NotApplicable, ' +
-          'canPaste), so the compound of the inverse holds a step at least',
+          'a snapshot without a top-level object that the view can take is refused (400 ' +
+          'NotApplicable, canPaste; a connection comes only with its ends), so the ' +
+          'addComponents step, and the delete of its inverse, hold a component at least ' +
+          '(paste.test.ts, "refuses a paste that would add nothing")',
       },
     ]),
   ),
+  'paste.snapshot.concepts': {
+    fills: ['delete.targets'],
+    guard: 'the restore step of the copied concepts runs only when the paste copies some',
+  },
+  'paste.snapshot.profiles': { fills: [] },
   'generateView.elements': { fills: [] },
   'createProfile.features': { fills: [] },
   'createProfile.concepts': { fills: [] },
