@@ -13,7 +13,7 @@ Issue #291 had two options for the values of an installation in the repository: 
 Counted before the decision, without writing a value anywhere:
 
 - The values are in 14 commits of the history, from 2026-10-30 to 2026-12-04, one of them in its message; the one secret of the installation's files is in none.
-- A rewrite from the earliest of them gives 591 of the 945 commits a new hash. The documents refer to commits by their hash, about 200 times to commits in that range, mostly in the commit summaries; those references would point at nothing.
+- A rewrite from the earliest of them gives 591 of the 945 commits a new hash. The documents refer to commits by their hash: 341 times to 207 commits in that range, mostly in the commit summaries; those references would point at nothing.
 - GitHub keeps the old commits of every pull request (`refs/pull/*`), so the values would stay reachable on the pages of the old pull requests until GitHub's support removes them; every clone, the runner's included, would have to be made anew, and the open pull requests opened again.
 
 Against that: the repository is private and has no forks, the tree holds no value since #394, and its check refuses new ones.
