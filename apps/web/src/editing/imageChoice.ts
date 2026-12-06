@@ -43,7 +43,7 @@ export function base64Of(bytes: Uint8Array): string {
 
 /**
  * The bytes of a file that the browser picked or that was dropped, read only when its size is at
- * most 2 MiB.
+ * most {@link MAX_IMAGE_BYTES}.
  */
 export async function fileBytes(file: Blob): Promise<Uint8Array> {
   if (file.size > MAX_IMAGE_BYTES) {
@@ -64,8 +64,8 @@ function tooLarge(size: number): ImageRefused {
 }
 
 /**
- * Checks a file before it is sent, as the app-api would refuse it: at most 2 MiB (decision K), and a
- * PNG, JPEG, GIF, BMP, TIFF, ICO, or SVG file.
+ * Checks a file before it is sent, as the app-api would refuse it: at most {@link MAX_IMAGE_BYTES}
+ * (decision K), and a PNG, JPEG, GIF, BMP, TIFF, ICO, or SVG file.
  */
 export function checkImageFile(bytes: Uint8Array): void {
   if (bytes.length > MAX_IMAGE_BYTES) {

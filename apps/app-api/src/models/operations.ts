@@ -129,6 +129,7 @@ import type {
 } from '../healthydata/client.ts';
 import { Permits } from '../healthydata/permits.ts';
 import { requestActor } from './actor.ts';
+import { base64Bytes, base64Text } from './base64.ts';
 import { changeOrigin, operationTypes, type ModelChanges } from './changes.ts';
 import {
   classOf,
@@ -260,7 +261,7 @@ export type OperationErrorCode =
   | 'MetamodelUnavailable'
   /** The stored model is not one Archi would save, such as a folder outside the top folders. */
   | 'StoredModelInvalid'
-  /** An image of more than 2 MiB (decision K). */
+  /** An image of more than {@link MAX_IMAGE_BYTES} (decision K). */
   | 'ImageTooLarge'
   /** A file that is no image that Archi shows: PNG, JPEG, GIF, BMP, TIFF, ICO, or SVG. */
   | 'UnsupportedImage'
@@ -505,18 +506,6 @@ const LAST_CHANGE = [
   RDF_TERMS.lastChangedAt,
   RDF_TERMS.lastOperation,
 ] as const;
-
-const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
-
-/** The bytes of base64 text, or `undefined` when it is not base64. */
-function base64Bytes(text: string): Uint8Array | undefined {
-  return BASE64.test(text) ? new Uint8Array(Buffer.from(text, 'base64')) : undefined;
-}
-
-/** Bytes as base64 text. */
-function base64Text(bytes: Uint8Array): string {
-  return Buffer.from(bytes).toString('base64');
-}
 
 /**
  * The resources that objects own without an Archi ID (properties, features, bendpoints), by the
