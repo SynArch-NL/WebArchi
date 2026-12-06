@@ -123,7 +123,7 @@ describe('reading again after a write', () => {
   });
 
   it('reads a next page under way again after the pages it follows (#183)', async () => {
-    const client = new QueryClient();
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000 } } });
     const model = { state: 'before' };
     const key = ['models', 'm', 'search', 'q', 'pages'];
     const options = {
@@ -138,7 +138,9 @@ describe('reading again after a write', () => {
         pages.length < 3 ? pages.length : undefined,
     };
     await client.infiniteQuery(options);
+    // The picker that shows the pages, which reads the next one (#429: only for an observer).
     const observer = new InfiniteQueryObserver(client, options);
+    const unsubscribe = observer.subscribe(() => undefined);
     const more = observer.fetchNextPage();
     await pause(5);
     model.state = 'after';
@@ -148,7 +150,97 @@ describe('reading again after a write', () => {
     await vi.waitFor(() => {
       expect(client.getQueryData<{ pages: string[] }>(key)?.pages).toEqual(['after 0', 'after 1']);
     });
+    unsubscribe();
     client.clear();
+  });
+
+  /**
+   * A picker's pages (`searchPagesQuery`) that read their next page as an edit is answered, and
+   * the pages read again (`readAgain`) that do not reach the picker: it closes before they end,
+   * which cancels them (`leaving`), or, with a read that does not take the abort signal, lets them
+   * answer for nobody (`unheard`); or the end of the editing (`close`) cancels them while the
+   * picker stays open (`end`). Gives the pages read and the query's state after it.
+   */
+  async function pagesReadAgainForNobody(by: 'leaving' | 'unheard' | 'end') {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000 } } });
+    const model = { state: 'before' };
+    const reads: string[] = [];
+    const key = ['models', 'm', 'search', 'q', 'pages'];
+    const observer = new InfiniteQueryObserver(client, {
+      queryKey: key,
+      initialPageParam: 0,
+      // A read that takes the abort signal, as every read of the app-api does, but for `unheard`:
+      // TanStack Query cancels a read when its last observer leaves only when it took the signal.
+      queryFn: async (context: { pageParam: number; signal: AbortSignal }) => {
+        const page = `${model.state} ${String(context.pageParam)}`;
+        reads.push(page);
+        if (by === 'unheard') {
+          await pause(20);
+          return page;
+        }
+        const { signal } = context;
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, 20);
+          signal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new Error('aborted'));
+          });
+        });
+        return page;
+      },
+      getNextPageParam: (_last: string, pages: readonly string[]) =>
+        pages.length < 3 ? pages.length : undefined,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(client.getQueryData<{ pages: string[] }>(key)?.pages).toEqual(['before 0']);
+    });
+    void observer.fetchNextPage().catch(() => undefined);
+    await pause(5);
+    model.state = 'after';
+    void readAgain(client, { queryKey: ['models', 'm'] });
+    expect(reads).toEqual(['before 0', 'before 1', 'after 0']);
+    if (by === 'end') {
+      void client.cancelQueries({ queryKey: ['models', 'm'] });
+      void client.invalidateQueries({ queryKey: ['models', 'm'], refetchType: 'none' });
+    } else {
+      unsubscribe();
+    }
+    await pause(80);
+    const state = client.getQueryState(key);
+    unsubscribe();
+    client.clear();
+    return { reads, state };
+  }
+
+  it('reads no next page after pages read again that their last observer cancelled, and leaves them marked (#429)', async () => {
+    const { reads, state } = await pagesReadAgainForNobody('leaving');
+    expect(reads).toEqual(['before 0', 'before 1', 'after 0']);
+    expect(state).toMatchObject({
+      fetchStatus: 'idle',
+      data: { pages: ['before 0'] },
+      isInvalidated: true,
+    });
+  });
+
+  it('reads no next page after pages read again that the end of the editing cancelled, and leaves them marked (#429)', async () => {
+    const { reads, state } = await pagesReadAgainForNobody('end');
+    expect(reads).toEqual(['before 0', 'before 1', 'after 0']);
+    expect(state).toMatchObject({
+      fetchStatus: 'idle',
+      data: { pages: ['before 0'] },
+      isInvalidated: true,
+    });
+  });
+
+  it('reads no next page after pages read again that answered when nothing showed them any more (#429)', async () => {
+    const { reads, state } = await pagesReadAgainForNobody('unheard');
+    expect(reads).toEqual(['before 0', 'before 1', 'after 0']);
+    expect(state).toMatchObject({
+      fetchStatus: 'idle',
+      data: { pages: ['after 0'] },
+      isInvalidated: false,
+    });
   });
 
   it('leaves a read it started again marked stale when its last observer leaves and cancels it (#429)', async () => {

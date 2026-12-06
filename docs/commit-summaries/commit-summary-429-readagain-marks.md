@@ -32,4 +32,4 @@ Nothing ported.
 
 ## Known limitations and follow-up
 
-- The `mark` way of `invalidate` in `EditingContext.tsx` (what an edit answered after the provider's end changed) marks a read under way without starting it again or cancelling it: TanStack Query clears the mark with that read's answer, which began before the write, and a cancel restores the state from before it without the mark. It does not cancel and restart reads, so it is outside this issue; it is reported for an issue of its own.
+- The `mark` way of `invalidate` in `EditingContext.tsx` (what an edit answered after the provider's end changed) marks a read under way without starting it again or cancelling it: TanStack Query clears the mark with that read's answer, which began before the write, and a cancel restores the state from before it without the mark. It does not cancel and restart reads, so it is outside this issue; #423 covers it, also for a read without an observer (a folder read through `client.query`).

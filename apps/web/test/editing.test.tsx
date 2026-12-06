@@ -670,11 +670,13 @@ describe('reading again what an edit changed, once the hand is still', { timeout
 
   it('keeps the mark of an edit answered after the end on a read of the model it started again, when that read is cancelled (#429)', async () => {
     const held = heldOperations();
-    let slow = false;
+    // The reads of the model are held, once `holding`, until the test lets them go.
+    let holding = false;
+    const heldReads: (() => void)[] = [];
     server.use(
       http.get(`*/api/models/${fixtures.MODEL_ID}`, async () => {
-        if (slow) {
-          await pause(400);
+        if (holding) {
+          await new Promise<void>((resolve) => heldReads.push(resolve));
         }
         return HttpResponse.json(fixtures.model);
       }),
@@ -690,11 +692,12 @@ describe('reading again what an edit changed, once the hand is still', { timeout
       expect(held.requests).toBe(1);
     });
     unmount();
-    // What shows the model now, as the library's list does, reads it as the rename is answered.
-    slow = true;
-    const library = new QueryObserver(client, modelQuery(fixtures.MODEL_ID));
-    const leave = library.subscribe(() => undefined);
-    void library.refetch();
+    // What shows the model now, as a workbench opened again on it does, reads it as the rename is
+    // answered.
+    holding = true;
+    const reader = new QueryObserver(client, modelQuery(fixtures.MODEL_ID));
+    const leave = reader.subscribe(() => undefined);
+    void reader.refetch();
     await waitFor(() => {
       expect(client.getQueryState(modelKey)?.fetchStatus).toBe('fetching');
     });
@@ -705,7 +708,12 @@ describe('reading again what an edit changed, once the hand is still', { timeout
       expect(client.getQueryState(modelKey)?.isInvalidated).toBe(true);
     });
     leave();
-    await pause(500);
+    // The reads held answer only now, for nobody: the one started again was cancelled.
+    holding = false;
+    for (const release of heldReads) {
+      release();
+    }
+    await pause(50);
     expect(client.getQueryState(modelKey)).toMatchObject({
       isInvalidated: true,
       fetchStatus: 'idle',

@@ -84,7 +84,11 @@ export async function uncancelled<T>(read: () => Promise<T>): Promise<T> {
  * read again, so that it is not lost. The query is marked stale before the read starts again
  * (#429): when its last observer leaves before the read ends, TanStack Query cancels it and
  * restores the state from before it, which then holds the mark, so that what shows the query next
- * reads it; an answer clears the mark.
+ * reads it; an answer clears the mark. The next page is read only when the pages read again
+ * answered, which the cleared mark shows, and something still shows them: a cancel, by the last
+ * observer leaving or by the end of the editing, resolves the read with the pages restored, and a
+ * next page read on them would be read for nobody, after the write, behind pages from before it,
+ * and would clear the mark.
  */
 export function startAgain(query: Query): void {
   const more = query.state.fetchMeta?.fetchMore;
@@ -93,7 +97,9 @@ export function startAgain(query: Query): void {
   query
     .fetch()
     .then(() =>
-      more === undefined ? undefined : query.fetch(undefined, { meta: { fetchMore: more } }),
+      more === undefined || query.state.isInvalidated || query.getObserversCount() === 0
+        ? undefined
+        : query.fetch(undefined, { meta: { fetchMore: more } }),
     )
     .catch(() => undefined);
 }
