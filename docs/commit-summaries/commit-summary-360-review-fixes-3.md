@@ -21,6 +21,10 @@ The fixes of the third review of pull request #434 (issue #360), of the head wit
 - `pnpm check` (generate check, typecheck, lint, format check, docs check, dependency-cruiser, unit tests, performance tests): passed; 366 test files, 5,323 tests passed and 2 skipped; the performance tests 7 files, 24 tests.
 - Not run: the smoke suite, which runs in the pull request's CI on a fresh smoke stack with HealthyData at the current `main` (`7befee5` when these fixes were made); no stack test was run for them. The GUI suite, as no GUI flow changed; CI runs it in full. `pnpm compare:archi`, as nothing that a view draws changed.
 
+## Merging main
+
+`main` was merged in after these fixes, with pull request #433 (#329), which took `parseArchimateXml` off the entry of `@webarchi/archimate-io`. The test `packages/archimate-io/test/xml-limits.test.ts` of this pull request imported it from the entry, so it now imports it from its module (`src/parse.ts`), as the package's other tests do. The full check ran again on the merge.
+
 ## Known limitations and follow-up
 
 - The two cases above stay refused in a model stored deeper before this change; the limitation of such models is the one that `commit-summary-360-review-fixes-2.md` describes, and they are repaired by the same moves higher.

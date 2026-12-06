@@ -12,9 +12,9 @@ import {
   deepestObject,
   objectMadeTooDeep,
   objectNestingProblem,
-  parseArchimateXml,
   serializeArchimateXml,
 } from '../src/index.ts';
+import { parseArchimateXml } from '../src/parse.ts';
 import { readArchiTestModel, type ArchiTestModel } from './archi-test-models.ts';
 import { buildKitchenSink } from './fixtures/kitchen-sink/kitchen-sink.ts';
 
