@@ -24,9 +24,12 @@
  *   an insert that meets any of the patterns, since its stored triples may meet the others; the
  *   search reads it, so it is known from then on.
  *
- * So a search visits the subjects that it returns, those that meet its most selective pattern
+ * So a search visits the subjects that it returns, the subjects that HealthyData found and the
+ * change alters (whether they still match or not), those that meet its most selective pattern
  * among the known altered subjects, and once in the whole build the inserts of an altered subject
  * that it reads for the first time; a read of a subject or a predicate visits what it returns.
+ * A read that returns the objects of the earlier operations, as a restore's read of its folder
+ * does, still costs what it returns (#435).
  */
 
 import { RDF_TERMS } from '@webarchi/core';

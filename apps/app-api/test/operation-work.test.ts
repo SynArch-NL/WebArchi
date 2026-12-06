@@ -11,7 +11,11 @@ import { modelIri, modelToTriples, resourceIri } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { HealthyDataClient, StoredTriple } from '../src/healthydata/client.ts';
-import type { Operation, RestoreOperation } from '../src/models/operations-contract.ts';
+import type {
+  Operation,
+  RestoreOperation,
+  SingleOperation,
+} from '../src/models/operations-contract.ts';
 import type * as OverlayModule from '../src/models/overlay.ts';
 import type * as Versions from '../src/models/versions.ts';
 import type { ViewContent } from '../src/models/read-contract.ts';
@@ -99,9 +103,12 @@ describe('the places of a list (ListPlaces)', () => {
   });
 });
 
+/** The empty folders in the Business folder, one for each later restore of a compound. */
+const STEP_FOLDERS = 20;
+
 /**
  * A model with `LARGE` actors shown in a view, and `LARGE` actors in no view, in the Business
- * folder, which also holds the empty folder `steps`.
+ * folder, which also holds the empty folders `steps-0` to `steps-19`.
  */
 function workModel() {
   let ids = 0;
@@ -116,9 +123,9 @@ function workModel() {
       createObject('BusinessActor', { id: `${prefix}-${String(index)}`, name: 'Actor' }),
     );
   folder('business').elements = [...actors('shown'), ...actors('alone')];
-  folder('business').folders = [
-    createObject('Folder', { id: 'steps', name: 'Steps', type: 'user' }),
-  ];
+  folder('business').folders = Array.from({ length: STEP_FOLDERS }, (_, index) =>
+    createObject('Folder', { id: `steps-${String(index)}`, name: 'Steps', type: 'user' }),
+  );
   folder('diagrams').elements = [
     createObject('ArchimateDiagramModel', {
       id: 'v',
@@ -231,35 +238,41 @@ describe('the reads of a compound through the changes of its earlier operations'
     targetPositions: {},
   });
 
-  /**
-   * The triples that the overlays walked in a dry run of a compound that restores `count` actors
-   * into the Business folder and then `steps` actors one by one into the folder `steps`, each of
-   * which reads after the large restore. The later restores go into another folder, since a
-   * restore reads every object of its folder, and that read returns them.
-   */
-  async function pendingVisited(count: number, steps: number): Promise<number> {
+  /** The triples that the overlays walked in a dry run of a compound; its reads in `overlays.read`. */
+  async function dryRun(operations: SingleOperation[]): Promise<number> {
     overlays.made = [];
     overlays.read = [];
-    const response = await operate(
-      work.app,
-      {
-        type: 'compound',
-        operations: [
-          restore('restored', count, business),
-          ...range(steps).map((step) => restore(`step-${step}`, 1, 'steps')),
-        ],
-      },
-      { dryRun: true },
-    );
+    const response = await operate(work.app, { type: 'compound', operations }, { dryRun: true });
     expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
     expect(overlays.made.length).toBeGreaterThan(0);
     return overlays.made.reduce((sum, overlay) => sum + overlay.visited(), 0);
   }
 
+  /**
+   * The triples that the overlays walked in a dry run of a compound that restores `count` actors
+   * into the Business folder and then `steps` actors one by one, each into a folder of its own,
+   * all of which read after the large restore. Each later restore reads every object of its
+   * folder, and through the overlay that read returns the objects that earlier restores put there
+   * (#435): with a folder each, no read returns an object of another operation, so what the
+   * overlays walk is their own work, which stays linear in both.
+   */
+  const pendingVisited = (count: number, steps: number) =>
+    dryRun([
+      restore('restored', count, business),
+      ...range(steps).map((step) => restore(`step-${step}`, 1, `steps-${step}`)),
+    ]);
+
+  /** The reads of subjects from HealthyData whose IRI starts with that of a resource. */
+  const readsOf = (kind: 'component' | 'concept' | 'view', prefix: string) => {
+    const start = resourceIri(modelIri(BASE_IRI, 'm1'), kind, prefix);
+    return overlays.read.filter((subject) => subject.startsWith(start));
+  };
+
   it(
     'visit what they read, not every change of the operations before them',
     { timeout: 120_000 },
     async () => {
+      expect(4 * STEPS).toBeLessThanOrEqual(STEP_FOLDERS);
       const small = await pendingVisited(SMALL, STEPS);
       expect(small).toBeGreaterThan(0);
       expect(await pendingVisited(LARGE, STEPS)).toBeLessThan(MAX_GROWTH * small);
@@ -270,8 +283,44 @@ describe('the reads of a compound through the changes of its earlier operations'
 
   it('read none of the resources that a restore before them created from HealthyData', async () => {
     await pendingVisited(SMALL, STEPS);
-    const restored = resourceIri(modelIri(BASE_IRI, 'm1'), 'concept', 'restored-');
     expect(overlays.read.length).toBeGreaterThan(0);
-    expect(overlays.read.filter((subject) => subject.startsWith(restored))).toEqual([]);
+    expect(readsOf('concept', 'restored-')).toEqual([]);
+  });
+
+  it('read none of the components that an addComponents or a generateView before them created', async () => {
+    const later = restore('later', 1, 'steps-0');
+    await dryRun([
+      {
+        type: 'addComponents',
+        components: range(SMALL).map((index) => ({
+          container: { kind: 'view', id: 'v' },
+          object: {
+            eClass: 'DiagramModelArchimateObject',
+            id: `added-${index}`,
+            archimateElement: `alone-${index}`,
+            bounds: { x: 10 * Number(index), y: 100, width: 120, height: 55 },
+          },
+        })),
+      },
+      later,
+    ]);
+    expect(overlays.read.length).toBeGreaterThan(0);
+    expect(readsOf('component', 'added-')).toEqual([]);
+
+    await dryRun([
+      {
+        type: 'generateView',
+        id: 'generated',
+        elements: range(SMALL).map((index) => `alone-${index}`),
+        viewpoint: '',
+        name: 'Generated',
+        allConnections: false,
+      },
+      later,
+    ]);
+    expect(overlays.read.length).toBeGreaterThan(0);
+    // The objects of a generated view take new Archi IDs, so they are told by their kind: the
+    // restore after it reads no component, of that view or of the view `v`.
+    expect([...readsOf('view', 'generated'), ...readsOf('component', '')]).toEqual([]);
   });
 });

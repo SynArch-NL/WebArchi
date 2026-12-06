@@ -1,9 +1,10 @@
 // The reads of a compound through its pending change (overlay.ts, ADR-0014), which find the
 // pending triples by subject, by predicate, and by predicate and object rather than by a walk over
 // the whole pending change (issue #425): a search finds a subject that an insert makes match also
-// through its stored triples, also when a change names it as new, and takes the known subjects
-// that the change alters through its most selective pattern; a triple that a later operation takes
-// out again, or deletes, is read by none of the reads.
+// through its stored triples, also when a change names it as new, takes the known subjects that
+// the change alters through its most selective pattern, and the subjects that no read returned
+// through an insert that meets any of its patterns; a triple that a later operation takes out
+// again, or deletes, is read by none of the reads.
 
 import { RDF_TERMS } from '@webarchi/core';
 import type { RdfTriple } from '@webarchi/model-rdf';
@@ -186,13 +187,30 @@ describe('the reads through a pending change', () => {
       },
       [`${EX}c`],
     );
-    const before = overlay.visited();
 
-    expect(
-      subjectsOf(await overlay.client.subjectGraphsMatching([ofType, inFolder(`${EX}f3`)])),
-    ).toEqual([`${EX}c`]);
-    // The folder's one triple and the two of `c`, checked against the two patterns: not the type
-    // of `a` and `b`.
-    expect(overlay.visited() - before).toBeLessThanOrEqual(1 + 2 + 2 * 2);
+    // In either order of the patterns: the folder's one triple and the two of `c`, checked against
+    // the two patterns, not the type of `a` and `b`.
+    for (const patterns of [
+      [ofType, inFolder(`${EX}f3`)],
+      [inFolder(`${EX}f3`), ofType],
+    ]) {
+      const before = overlay.visited();
+      expect(subjectsOf(await overlay.client.subjectGraphsMatching(patterns))).toEqual([`${EX}c`]);
+      expect(overlay.visited() - before).toBeLessThanOrEqual(1 + 2 + 2 * 2);
+    }
+  });
+
+  it('find an altered subject that no read returned through an insert that meets any of the patterns', async () => {
+    // `b`, of the type in the folder f1, moves to f2 by an insert, unread: HealthyData finds it for
+    // neither search, and only its stored type meets the pattern of the type.
+    for (const patterns of [
+      [ofType, inFolder(`${EX}f2`)],
+      [inFolder(`${EX}f2`), ofType],
+    ]) {
+      const overlay = overlayClient(healthyData());
+      overlay.apply({ deleteTripleIds: [], insert: [input(`${EX}b`, CONTAINER, `${EX}f2`)] });
+
+      expect(subjectsOf(await overlay.client.subjectGraphsMatching(patterns))).toEqual([`${EX}b`]);
+    }
   });
 });
