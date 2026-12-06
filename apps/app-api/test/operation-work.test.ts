@@ -1,16 +1,22 @@
 // The work of an operation follows the objects it names (issue #359), counted rather than timed, so
 // that a walk which grows with the square of the objects fails however fast the machine is: the
 // steps over the places of a list (`ListPlaces`), the triples that the versions of a delete visit,
-// and the reads of the targets while a view edit finds the versions of its inverse. Four times the
-// objects may cost at most six times the work: linear growth makes it about 4, a walk per object
-// about 16.
+// the reads of the targets while a view edit finds the versions of its inverse, and the triples
+// that the overlay of a compound walks when its later operations read through the changes of the
+// earlier ones (issue #425). Four times the objects may cost at most six times the work: linear
+// growth makes it about 4, a walk per object about 16.
 
 import { createModel, createObject, type ModelObject } from '@webarchi/core';
 import { modelIri, modelToTriples, resourceIri } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import type { StoredTriple } from '../src/healthydata/client.ts';
-import type { Operation } from '../src/models/operations-contract.ts';
+import type { HealthyDataClient, StoredTriple } from '../src/healthydata/client.ts';
+import type {
+  Operation,
+  RestoreOperation,
+  SingleOperation,
+} from '../src/models/operations-contract.ts';
+import type * as OverlayModule from '../src/models/overlay.ts';
 import type * as Versions from '../src/models/versions.ts';
 import type { ViewContent } from '../src/models/read-contract.ts';
 
@@ -30,6 +36,30 @@ vi.mock('../src/models/versions.ts', async (importOriginal) => {
       const all = [...triples];
       visited.triples += all.length;
       return original.storedVersions(owners, all);
+    },
+  };
+});
+
+/**
+ * The overlays that the compounds made, whose reads count the triples they walk, and the subjects
+ * whose triples they read from HealthyData.
+ */
+const overlays = vi.hoisted(() => ({ made: [] as OverlayModule.Overlay[], read: [] as string[] }));
+
+vi.mock('../src/models/overlay.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof OverlayModule>();
+  return {
+    ...original,
+    overlayClient: (client: HealthyDataClient) => {
+      const overlay = original.overlayClient({
+        ...client,
+        triplesOfSubject: (subject) => {
+          overlays.read.push(subject);
+          return client.triplesOfSubject(subject);
+        },
+      });
+      overlays.made.push(overlay);
+      return overlay;
     },
   };
 });
@@ -73,17 +103,29 @@ describe('the places of a list (ListPlaces)', () => {
   });
 });
 
-/** A model with `LARGE` actors shown in a view, and `LARGE` actors in no view. */
+/** The empty folders in the Business folder, one for each later restore of a compound. */
+const STEP_FOLDERS = 20;
+
+/**
+ * A model with `LARGE` actors shown in a view, and `LARGE` actors in no view, in the Business
+ * folder, which also holds the empty folders `steps-0` to `steps-19`.
+ */
 function workModel() {
   let ids = 0;
   const model = createModel('Work', { newId: () => `folder-${String(++ids)}` });
   const folder = (type: string) =>
-    model.folders.find((each) => each.type === type) as unknown as { elements: ModelObject[] };
+    model.folders.find((each) => each.type === type) as unknown as {
+      elements: ModelObject[];
+      folders: ModelObject[];
+    };
   const actors = (prefix: string) =>
     Array.from({ length: LARGE }, (_, index) =>
       createObject('BusinessActor', { id: `${prefix}-${String(index)}`, name: 'Actor' }),
     );
   folder('business').elements = [...actors('shown'), ...actors('alone')];
+  folder('business').folders = Array.from({ length: STEP_FOLDERS }, (_, index) =>
+    createObject('Folder', { id: `steps-${String(index)}`, name: 'Steps', type: 'user' }),
+  );
   folder('diagrams').elements = [
     createObject('ArchimateDiagramModel', {
       id: 'v',
@@ -102,9 +144,12 @@ function workModel() {
 
 let work: OperationsApp;
 let triples: ReturnType<typeof modelToTriples>;
+/** The ID of the Business folder. */
+let business: string;
 
 beforeAll(async () => {
   const model = workModel();
+  business = model.folders.find((each) => each.type === 'business')?.id ?? '';
   triples = modelToTriples(model, { baseIri: BASE_IRI, modelId: 'm1' });
   work = await operationsApp([['m1', model]]);
 }, 60_000);
@@ -175,5 +220,107 @@ describe("the versions of a view edit's inverse", { timeout: 60_000 }, () => {
     const small = await targetReads(SMALL);
     expect(small).toBeGreaterThan(0);
     expect(await targetReads(LARGE)).toBeLessThan(MAX_GROWTH * small);
+  });
+});
+
+describe('the reads of a compound through the changes of its earlier operations', () => {
+  /** The operations of a compound for which the larger names four times as many. */
+  const STEPS = 5;
+
+  /** A restore of `count` actors into a folder. */
+  const restore = (prefix: string, count: number, folder: string): RestoreOperation => ({
+    type: 'restore',
+    targets: range(count).map((index) => ({ kind: 'concept', id: `${prefix}-${index}` })),
+    objects: range(count).map((index) => ({
+      container: { kind: 'folder', id: folder },
+      object: { eClass: 'BusinessActor', id: `${prefix}-${index}`, name: 'Restored' },
+    })),
+    targetPositions: {},
+  });
+
+  /** The triples that the overlays walked in a dry run of a compound; its reads in `overlays.read`. */
+  async function dryRun(operations: SingleOperation[]): Promise<number> {
+    overlays.made = [];
+    overlays.read = [];
+    const response = await operate(work.app, { type: 'compound', operations }, { dryRun: true });
+    expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
+    expect(overlays.made.length).toBeGreaterThan(0);
+    return overlays.made.reduce((sum, overlay) => sum + overlay.visited(), 0);
+  }
+
+  /**
+   * The triples that the overlays walked in a dry run of a compound that restores `count` actors
+   * into the Business folder and then `steps` actors one by one, each into a folder of its own,
+   * all of which read after the large restore. Each later restore reads every object of its
+   * folder, and through the overlay that read returns the objects that earlier restores put there
+   * (#435): with a folder each, no read returns an object of another operation, so what the
+   * overlays walk is their own work, which stays linear in both.
+   */
+  const pendingVisited = (count: number, steps: number) =>
+    dryRun([
+      restore('restored', count, business),
+      ...range(steps).map((step) => restore(`step-${step}`, 1, `steps-${step}`)),
+    ]);
+
+  /** The reads of subjects from HealthyData whose IRI starts with that of a resource. */
+  const readsOf = (kind: 'component' | 'concept' | 'view', prefix: string) => {
+    const start = resourceIri(modelIri(BASE_IRI, 'm1'), kind, prefix);
+    return overlays.read.filter((subject) => subject.startsWith(start));
+  };
+
+  it(
+    'visit what they read, not every change of the operations before them',
+    { timeout: 120_000 },
+    async () => {
+      expect(4 * STEPS).toBeLessThanOrEqual(STEP_FOLDERS);
+      const small = await pendingVisited(SMALL, STEPS);
+      expect(small).toBeGreaterThan(0);
+      expect(await pendingVisited(LARGE, STEPS)).toBeLessThan(MAX_GROWTH * small);
+      expect(await pendingVisited(SMALL, 4 * STEPS)).toBeLessThan(MAX_GROWTH * small);
+      expect(await pendingVisited(LARGE, 4 * STEPS)).toBeLessThan(MAX_GROWTH * small);
+    },
+  );
+
+  it('read none of the resources that a restore before them created from HealthyData', async () => {
+    await pendingVisited(SMALL, STEPS);
+    expect(overlays.read.length).toBeGreaterThan(0);
+    expect(readsOf('concept', 'restored-')).toEqual([]);
+  });
+
+  it('read none of the components that an addComponents or a generateView before them created', async () => {
+    const later = restore('later', 1, 'steps-0');
+    await dryRun([
+      {
+        type: 'addComponents',
+        components: range(SMALL).map((index) => ({
+          container: { kind: 'view', id: 'v' },
+          object: {
+            eClass: 'DiagramModelArchimateObject',
+            id: `added-${index}`,
+            archimateElement: `alone-${index}`,
+            bounds: { x: 10 * Number(index), y: 100, width: 120, height: 55 },
+          },
+        })),
+      },
+      later,
+    ]);
+    expect(overlays.read.length).toBeGreaterThan(0);
+    expect(readsOf('component', 'added-')).toEqual([]);
+
+    await dryRun([
+      {
+        type: 'generateView',
+        id: 'generated',
+        elements: range(SMALL).map((index) => `alone-${index}`),
+        viewpoint: '',
+        name: 'Generated',
+        allConnections: false,
+      },
+      later,
+    ]);
+    expect(overlays.read.length).toBeGreaterThan(0);
+    // The objects of a generated view take new Archi IDs, so they are told by their kind: the
+    // restore after it reads no component, of that view or of the view `v`.
+    expect([...readsOf('view', 'generated'), ...readsOf('component', '')]).toEqual([]);
   });
 });
