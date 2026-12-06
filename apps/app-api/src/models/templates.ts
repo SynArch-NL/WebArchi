@@ -103,7 +103,7 @@ export type TemplateErrorCode =
   | 'StoredModelInvalid'
   /** The model has something that the RDF mapping cannot store. */
   | 'InvalidValue'
-  /** An image or thumbnail is larger than 2 MiB. */
+  /** An image or thumbnail is larger than the largest image (`MAX_IMAGE_BYTES`, decision K). */
   | 'ImageTooLarge'
   | ModelStoreErrorCode;
 

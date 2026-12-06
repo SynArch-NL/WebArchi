@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import { createObject, type ArchimateModel } from '@webarchi/core';
+import { MAX_IMAGE_BYTES, createObject, type ArchimateModel } from '@webarchi/core';
 import { describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
@@ -153,7 +153,7 @@ describe('addImage (ArchiveManager.addImageFromFile)', { timeout: 30_000 }, () =
     });
   });
 
-  it('refuses a path that another image has, a file that is no image, and one above 2 MiB', async () => {
+  it('refuses a path that another image has, a file that is no image, and one above the largest image', async () => {
     const instance = await app(new Map([[STORED, IMG_3]]));
     expect((await refused(instance, addImage(STORED, IMG_2), 409)).code).toBe('ObjectExists');
     const text = new TextEncoder().encode('<html><body/></html>');
@@ -161,11 +161,11 @@ describe('addImage (ArchiveManager.addImageFromFile)', { timeout: 30_000 }, () =
     expect(
       (await refused(instance, { type: 'addImage', path: NEW_PNG, data: 'not base64!' }, 400)).code,
     ).toBe('UnsupportedImage');
-    const large = new Uint8Array(2 * 1024 * 1024 + 1);
+    const large = new Uint8Array(MAX_IMAGE_BYTES + 1);
     large.set(IMG_1.slice(0, 8));
     expect((await refused(instance, addImage(NEW_PNG, large), 413)).code).toBe('ImageTooLarge');
     // Far above it too, within the body limit of the route.
-    const larger = new Uint8Array(3 * 1024 * 1024);
+    const larger = new Uint8Array(MAX_IMAGE_BYTES + 4 * 1024 * 1024);
     larger.set(IMG_1.slice(0, 8));
     expect((await refused(instance, addImage(NEW_PNG, larger), 413)).code).toBe('ImageTooLarge');
     expect((await refused(instance, addImage('images/a\u0001.png', IMG_2), 400)).code).toBe(
