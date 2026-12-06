@@ -596,6 +596,49 @@ describe(
       });
     });
 
+    it('moves an object no deeper than it lay, beside a move that takes the containers that its chains share higher', async () => {
+      // A model stored before the limit: `nested-k` lies k + 2 deep, the innermost
+      // `nested-(MAX_OBJECT_DEPTH - 1)` a level too deep, and `x` beside `nested-(MAX_OBJECT_DEPTH - 2)`
+      // at the deepest place, with `y` in it a level too deep.
+      const stored = nestedFoldersModel(MAX_OBJECT_DEPTH - 1);
+      const other = topFolder(stored, 'other') as unknown as { folders: Folder[] };
+      let around: Folder | undefined = other.folders[0];
+      while (around !== undefined && around.id !== `nested-${String(MAX_OBJECT_DEPTH - 3)}`) {
+        around = around.folders[0];
+      }
+      const x = createObject('Folder', { id: 'x', name: 'X' });
+      (x as unknown as { folders: Folder[] }).folders.push(
+        createObject('Folder', { id: 'y', name: 'Y' }),
+      );
+      (around as unknown as { folders: Folder[] }).folders.push(x);
+      opened = await operationsApp([['m1', stored]]);
+      const edited = opened;
+      const moveTo = async (id: string, into: string) => ({
+        target: folder(id),
+        expected: await versionOf(edited.app, folder(id)),
+        folder: into,
+      });
+      const innermost = `nested-${String(MAX_OBJECT_DEPTH - 1)}`;
+      // Into the innermost alone, `y` lands a level deeper than it lay: refused.
+      await expectRefused(
+        edited,
+        { type: 'move', moves: [await moveTo('y', innermost)] },
+        'folder y',
+        MAX_OBJECT_DEPTH + 2,
+      );
+      // With a folder far above both of its containers moved a level higher by the same change,
+      // `y` lands as deep as it lay, though its chains, which meet below that folder, tell it
+      // deeper: moved.
+      const above = MAX_OBJECT_DEPTH - 8;
+      await expectDone(edited, {
+        type: 'move',
+        moves: [
+          await moveTo(`nested-${String(above)}`, `nested-${String(above - 2)}`),
+          await moveTo('y', innermost),
+        ],
+      });
+    });
+
     it('tells the deep objects of a deleted view from those of the views that stay', async () => {
       const edited = await fresh();
       const view: Target = { kind: 'view', id: 'v' };
@@ -704,25 +747,35 @@ describe('the cost of the depth check (#360)', () => {
     })),
   });
 
-  /** The check of a change, with the stored containers read once each, and its waits counted. */
+  /**
+   * The check of a change, with the stored containers read once each, and its waits and its steps
+   * up through the containers read counted.
+   */
   async function check(change: TripleChange, moved: ReadonlyMap<string, string> = new Map()) {
     let reads = 0;
     Counted.waits = 0;
-    const found = await objectLeftTooDeep(model, change, moved, {
-      own: (subject) => {
-        reads += 1;
-        const container = containers.get(subject) ?? group(groups);
-        const triple: StoredTriple = {
-          id: `t-${subject}`,
-          subject,
-          predicate: RDF_TERMS.container,
-          object: container,
-        };
-        return Counted.resolve([triple]);
+    const walked = { steps: 0 };
+    const found = await objectLeftTooDeep(
+      model,
+      change,
+      moved,
+      {
+        own: (subject) => {
+          reads += 1;
+          const container = containers.get(subject) ?? group(groups);
+          const triple: StoredTriple = {
+            id: `t-${subject}`,
+            subject,
+            predicate: RDF_TERMS.container,
+            object: container,
+          };
+          return Counted.resolve([triple]);
+        },
+        within: () => Promise.resolve([]),
       },
-      within: () => Promise.resolve([]),
-    });
-    return { found, reads, waits: Counted.waits };
+      walked,
+    );
+    return { found, reads, waits: Counted.waits, steps: walked.steps };
   }
 
   it('walks the levels above many objects in one deep group once, not once per object', async () => {
@@ -732,6 +785,10 @@ describe('the cost of the depth check (#360)', () => {
     expect(placed.found).toBeUndefined();
     expect(placed.reads).toBe(groups + 2);
     expect(placed.waits).toBeLessThanOrEqual(2 * placed.reads);
+    // The depths are told from the containers read, each chain walked once: a step for each
+    // object, and one for each container above them.
+    expect(placed.steps).toBeGreaterThanOrEqual(notes);
+    expect(placed.steps).toBeLessThanOrEqual(notes + groups + 2);
   });
 
   it('compares the chains of many objects moved between the same containers once', async () => {

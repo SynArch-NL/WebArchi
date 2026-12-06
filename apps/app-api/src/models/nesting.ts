@@ -27,6 +27,11 @@ export interface NestingReads {
   readonly within: (containers: readonly string[]) => Promise<readonly SubjectGraph[]>;
 }
 
+/** The steps of the walks that tell depths from the containers read, counted for the tests. */
+export interface NestingSteps {
+  steps: number;
+}
+
 /** An object that an edit would leave too deep, with its depth in a model file. */
 export interface TooDeep {
   readonly subject: string;
@@ -38,6 +43,7 @@ export interface TooDeep {
 class ChangeDepths {
   readonly #model: string;
   readonly #reads: NestingReads;
+  readonly #walked: NestingSteps | undefined;
   /** The objects that the change puts in a container, by the container they get. */
   readonly placed: ReadonlyMap<string, string>;
   /** What the change puts in each container. */
@@ -51,9 +57,15 @@ class ChangeDepths {
   /** Whether a container after the change lies deeper than one before it, by the pair. */
   readonly #deeper = new Map<string, Promise<boolean | undefined>>();
 
-  constructor(model: string, change: TripleChange, reads: NestingReads) {
+  constructor(
+    model: string,
+    change: TripleChange,
+    reads: NestingReads,
+    walked: NestingSteps | undefined,
+  ) {
     this.#model = model;
     this.#reads = reads;
+    this.#walked = walked;
     // With an ID: the parts without one lie a level below their owner, where they always fit.
     const placed = new Map<string, string>();
     for (const triple of change.insert) {
@@ -152,6 +164,9 @@ class ChangeDepths {
       }
       path.push(current);
       current = containers.get(current);
+    }
+    if (this.#walked !== undefined) {
+      this.#walked.steps += path.length;
     }
     path.forEach((item, index) => {
       known.set(item, base + path.length - index);
@@ -261,24 +276,30 @@ class ChangeDepths {
  * container before the change: what they contain moves along without a triple of the change. A
  * moved object that lies no deeper than before leaves what it contains no deeper either, and is
  * left where it lands, also when a model stored before the limit had it deeper than the limit.
- * Whether it goes deeper is told by the chains of its two containers up to the first container
- * that they share, as a view or a top-level folder near them, so that a move within a view reads
- * no folders; when those chains pass another object that the change moves, by the depths of its
- * destination and of the container that it left. Only a move to a deeper place reads what the
- * object contains.
+ * That it goes no deeper is told first by the chains of its two containers up to the first
+ * container that they share, as a view or a top-level folder near them, so that a move within a
+ * view reads no folders. When those chains do not tell it, because they pass another object that
+ * the change moves or tell it deeper below a container that another move may take higher, the
+ * depths of its destination and of the container that it left tell it. Only a move to a deeper
+ * place reads what the object contains.
  *
  * The objects are checked together, so that a change that places or moves many objects costs the
  * levels of the chains and of what the objects contain, not a round trip per object nor a walk of
- * the levels per object: their chains are read up together, each container once, and what they
- * contain is read for all of them at once, level by level.
+ * the levels per placed object: their chains are read up together, each container once, and what
+ * they contain is read for all of them at once, level by level. The chains of a moved object's two
+ * containers are compared once for each pair of containers, which the objects moved between the
+ * same two share; objects moved out of many different deep containers walk the levels for each
+ * pair, as the builders of such moves already walk each moved object's chain. `walked` counts the
+ * steps of the walks that tell the depths from the containers read, for the tests of that cost.
  */
 export async function objectLeftTooDeep(
   model: string,
   change: TripleChange,
   moved: ReadonlyMap<string, string>,
   reads: NestingReads,
+  walked?: NestingSteps,
 ): Promise<TooDeep | undefined> {
-  const depths = new ChangeDepths(model, change, reads);
+  const depths = new ChangeDepths(model, change, reads, walked);
   const placed = [...depths.placed].map(([subject, container]) => {
     const from = moved.get(subject);
     return { subject, container, from: from === '' ? undefined : from };
@@ -292,18 +313,14 @@ export async function objectLeftTooDeep(
   const descending = placed
     .filter(({ from }, index) => from !== undefined && deeper[index] !== false)
     .map(({ subject }) => subject);
-  // The objects to check: a new one, and a moved one unless it goes no deeper. One whose chains
-  // did not tell is compared with the depth of the container that it left as well.
+  // The objects to check: a new one, and a moved one unless its chains tell that it goes no
+  // deeper. A moved one is compared with the depth of the container that it left as well: chains
+  // that tell it deeper below the first container they share do not tell whether a move of the
+  // same change takes that container higher.
   const checked = placed.flatMap(({ subject, from }, index) =>
     from !== undefined && deeper[index] === false
       ? []
-      : [
-          {
-            subject,
-            descends: from !== undefined,
-            left: deeper[index] === undefined ? from : undefined,
-          },
-        ],
+      : [{ subject, descends: from !== undefined, left: from }],
   );
   // Their depths, those of the containers left, and what the objects that move deeper contain,
   // read at once.
