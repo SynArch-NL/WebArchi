@@ -13,9 +13,9 @@ Issue #329, pull request #433: the findings of the agent's own review of the hea
 - **P3: ADR-0015 changed for #329 without an entry in its header** (docs-rules-5). An `Amended:` line for 2026-12-06 names what changed, as the line for #308 does.
 - **P3: the web's `thumbnailNumbers` pointed at the exchange package's copy, which the first commit removed, and the template module's header still named the numbering among its ports** (docs-rules-7). The web's comment names Archi's source of the rule and says that the exchange package keeps no copy; `packages/exchange/src/template/template.ts` names the numbering as the web's, in `apps/web/src/templates/thumbnails.ts`.
 - **P2: follow-up work without an issue, and code for installations of before iteration 20c without a reason** (docs-rules-3). Each item now links an issue or gives its reason:
-  - The barrels that still publish the internals of modules partly used outside: #92 is about installing knip, not about the entries, so the follow-up is #ISSUE-barrels, linked in the first commit summary.
+  - The barrels that still publish the internals of modules partly used outside: #92 is about installing knip, not about the entries, so the follow-up is #436, linked in the first commit summary.
   - The store's refusal to name a user for an address that two users hold (`userByEmail`) stays, now with its reason in the code: the registry keeps addresses unique (`guardEmailFree` under its lock), but no shape of OneDB does, so a write past the registry (another client of HealthyData, a restored copy) fails closed there rather than signing one of them in by chance. Its comments and the test's name in `apps/app-api/test/bootstrap.test.ts` no longer tie it to the installations of before iteration 20c, which no longer exist.
-  - The address that the shapes, the user contract, and the web leave optional for users of before iteration 20c, with ADR-0017's refused `sh:minCount 1`, stays for now: making it required is an addition to the shapes and a change of the contract, not a removal, so it is outside #329's scope. It is #ISSUE-email-required, linked in the first commit summary.
+  - The address that the shapes, the user contract, and the web leave optional for users of before iteration 20c, with ADR-0017's refused `sh:minCount 1`, stays for now: making it required is an addition to the shapes and a change of the contract, not a removal, so it is outside #329's scope. It is #437, linked in the first commit summary.
 
 ## Refuted
 
@@ -37,5 +37,5 @@ None ported. The comments of `apps/web/src/templates/thumbnails.ts` and `package
 
 ## Known limitations and follow-up
 
-- #ISSUE-barrels: the package entries name what they publish.
-- #ISSUE-email-required: every user has an address, which the shapes and the user contract require.
+- #436: the package entries name what they publish.
+- #437: every user has an address, which the shapes and the user contract require.
