@@ -60,6 +60,7 @@ import {
   queryKeys,
   readAgain,
   readKindOf,
+  startAgain,
   uncancelled,
   viewOfKey,
 } from '../api/queries.ts';
@@ -437,15 +438,16 @@ export function EditingProvider({
     };
     /**
      * A read of a query that is under way began before the write and would answer the state
-     * before it, over what the answer put in the cache: it is started again, and whoever waits
-     * for it gets the state after the write (as `readAgain` does for a stale read).
+     * before it, over what the answer put in the cache: it is started again (`startAgain`, as
+     * `readAgain` does for a stale read), and whoever waits for it gets the state after the write.
+     * It is marked stale as it starts again (#429), so that a mark of the write's other changes,
+     * which comes right after it after the end, outlasts a cancel by its last observer leaving.
      */
     const restartUnderWay = (queryKey: readonly unknown[]) => {
       for (const query of client
         .getQueryCache()
         .findAll({ queryKey, exact: true, fetchStatus: 'fetching' })) {
-        void query.cancel({ silent: true });
-        query.fetch().catch(() => undefined);
+        startAgain(query);
       }
     };
     /**

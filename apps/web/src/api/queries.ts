@@ -77,26 +77,43 @@ export async function uncancelled<T>(read: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * Starts a read under way again: it began before a write and would answer the state before it,
+ * which TanStack Query hands to every read of the same query meanwhile and keeps as fresh. It is
+ * cancelled and started again, and whoever waits for it gets the answer after the write. A read of
+ * the next page of pages, such as a picker's next matches (#183), is started again after the pages
+ * read again, so that it is not lost. The query is marked stale before the read starts again
+ * (#429): when its last observer leaves before the read ends, TanStack Query cancels it and
+ * restores the state from before it, which then holds the mark, so that what shows the query next
+ * reads it; an answer clears the mark. The next page is read only when the pages read again
+ * answered, which the cleared mark shows, and something still shows them: a cancel, by the last
+ * observer leaving or by the end of the editing, resolves the read with the pages restored, and a
+ * next page read on them would be read for nobody, after the write, behind pages from before it,
+ * and would clear the mark.
+ */
+export function startAgain(query: Query): void {
+  const more = query.state.fetchMeta?.fetchMore;
+  void query.cancel({ silent: true });
+  query.invalidate();
+  query
+    .fetch()
+    .then(() =>
+      more === undefined || query.state.isInvalidated || query.getObserversCount() === 0
+        ? undefined
+        : query.fetch(undefined, { meta: { fetchMore: more } }),
+    )
+    .catch(() => undefined);
+}
+
+/**
  * Marks the queries of `filters` stale after a write, so that what shows them reads them again.
- * A read under way began before the write and answers the state before it; TanStack Query hands
- * that answer to every read of the same query meanwhile and keeps it as fresh, so a folder of the
- * model tree read again after an edit could show the model as it was before. Such a read is
- * cancelled and started again, and whoever waits for it gets the answer after the write. A read
- * of the next page of pages, such as a picker's next matches (#183), is started again after the
- * pages read again, so that it is not lost.
+ * A read under way is started again (`startAgain`), so that a folder of the model tree read again
+ * after an edit cannot show the model as it was before.
  */
 export function readAgain(client: QueryClient, filters: QueryFilters): Promise<void> {
   const restarted = new Set<Query>();
   for (const query of client.getQueryCache().findAll({ ...filters, fetchStatus: 'fetching' })) {
     restarted.add(query);
-    const more = query.state.fetchMeta?.fetchMore;
-    void query.cancel({ silent: true });
-    query
-      .fetch()
-      .then(() =>
-        more === undefined ? undefined : query.fetch(undefined, { meta: { fetchMore: more } }),
-      )
-      .catch(() => undefined);
+    startAgain(query);
   }
   return client.invalidateQueries({
     ...filters,
