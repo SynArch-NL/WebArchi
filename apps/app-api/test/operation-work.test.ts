@@ -1,16 +1,18 @@
 // The work of an operation follows the objects it names (issue #359), counted rather than timed, so
 // that a walk which grows with the square of the objects fails however fast the machine is: the
 // steps over the places of a list (`ListPlaces`), the triples that the versions of a delete visit,
-// and the reads of the targets while a view edit finds the versions of its inverse. Four times the
-// objects may cost at most six times the work: linear growth makes it about 4, a walk per object
-// about 16.
+// the reads of the targets while a view edit finds the versions of its inverse, and the pending
+// triples that the later operations of a compound visit when they read through the changes of the
+// earlier ones (issue #425). Four times the objects may cost at most six times the work: linear
+// growth makes it about 4, a walk per object about 16.
 
 import { createModel, createObject, type ModelObject } from '@webarchi/core';
 import { modelIri, modelToTriples, resourceIri } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import type { StoredTriple } from '../src/healthydata/client.ts';
-import type { Operation } from '../src/models/operations-contract.ts';
+import type { HealthyDataClient, StoredTriple } from '../src/healthydata/client.ts';
+import type { Operation, RestoreOperation } from '../src/models/operations-contract.ts';
+import type * as OverlayModule from '../src/models/overlay.ts';
 import type * as Versions from '../src/models/versions.ts';
 import type { ViewContent } from '../src/models/read-contract.ts';
 
@@ -30,6 +32,21 @@ vi.mock('../src/models/versions.ts', async (importOriginal) => {
       const all = [...triples];
       visited.triples += all.length;
       return original.storedVersions(owners, all);
+    },
+  };
+});
+
+/** The overlays that the compounds made, whose reads count the pending triples they visit. */
+const overlays = vi.hoisted(() => ({ made: [] as OverlayModule.Overlay[] }));
+
+vi.mock('../src/models/overlay.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof OverlayModule>();
+  return {
+    ...original,
+    overlayClient: (client: HealthyDataClient) => {
+      const overlay = original.overlayClient(client);
+      overlays.made.push(overlay);
+      return overlay;
     },
   };
 });
@@ -102,9 +119,12 @@ function workModel() {
 
 let work: OperationsApp;
 let triples: ReturnType<typeof modelToTriples>;
+/** The ID of the Business folder. */
+let business: string;
 
 beforeAll(async () => {
   const model = workModel();
+  business = model.folders.find((each) => each.type === 'business')?.id ?? '';
   triples = modelToTriples(model, { baseIri: BASE_IRI, modelId: 'm1' });
   work = await operationsApp([['m1', model]]);
 }, 60_000);
@@ -176,4 +196,53 @@ describe("the versions of a view edit's inverse", { timeout: 60_000 }, () => {
     expect(small).toBeGreaterThan(0);
     expect(await targetReads(LARGE)).toBeLessThan(MAX_GROWTH * small);
   });
+});
+
+describe('the reads of a compound through the changes of its earlier operations', () => {
+  /** The operations of a compound for which the larger names four times as many. */
+  const STEPS = 5;
+
+  /** A restore of `count` actors into the Business folder. */
+  const restore = (prefix: string, count: number): RestoreOperation => ({
+    type: 'restore',
+    targets: range(count).map((index) => ({ kind: 'concept', id: `${prefix}-${index}` })),
+    objects: range(count).map((index) => ({
+      container: { kind: 'folder', id: business },
+      object: { eClass: 'BusinessActor', id: `${prefix}-${index}`, name: 'Restored' },
+    })),
+    targetPositions: {},
+  });
+
+  /**
+   * The pending triples that the reads visited in a dry run of a compound that restores `count`
+   * actors and then `steps` actors one by one, each of which reads after the large restore.
+   */
+  async function pendingVisited(count: number, steps: number): Promise<number> {
+    overlays.made = [];
+    const response = await operate(
+      work.app,
+      {
+        type: 'compound',
+        operations: [
+          restore('restored', count),
+          ...range(steps).map((step) => restore(`step-${step}`, 1)),
+        ],
+      },
+      { dryRun: true },
+    );
+    expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
+    expect(overlays.made.length).toBeGreaterThan(0);
+    return overlays.made.reduce((sum, overlay) => sum + overlay.visited(), 0);
+  }
+
+  it(
+    'visit what they read, not every change of the operations before them',
+    { timeout: 120_000 },
+    async () => {
+      const small = await pendingVisited(SMALL, STEPS);
+      expect(small).toBeGreaterThan(0);
+      expect(await pendingVisited(LARGE, STEPS)).toBeLessThan(MAX_GROWTH * small);
+      expect(await pendingVisited(SMALL, 4 * STEPS)).toBeLessThan(MAX_GROWTH * small);
+    },
+  );
 });
