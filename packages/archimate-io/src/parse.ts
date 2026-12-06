@@ -48,7 +48,7 @@ import {
 } from './issues.ts';
 import { parseEmfBoolean, parseJavaInt } from './java-values.ts';
 import { compareVersionNumbers } from './version.ts';
-import { MAX_XML_DEPTH } from './xml-limits.ts';
+import { MAX_XML_DEPTH, NESTING_TOO_DEEP_MESSAGE } from './xml-limits.ts';
 import {
   allowedClassesOf,
   classForXmlName,
@@ -218,10 +218,7 @@ class ArchimateXmlReader {
   #openTag(tag: SaxesTagNS) {
     // Every open element has its frame, so the stack is as deep as the document nests here.
     if (this.#stack.length >= MAX_XML_DEPTH) {
-      this.#report(
-        'NestingTooDeep',
-        `The file nests its elements deeper than ${String(MAX_XML_DEPTH)} levels.`,
-      );
+      this.#report('NestingTooDeep', NESTING_TOO_DEEP_MESSAGE);
       throw new StopParsing();
     }
     const frame = this.#stack.at(-1);

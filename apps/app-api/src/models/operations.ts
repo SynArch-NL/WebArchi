@@ -21,7 +21,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { MAX_XML_DEPTH } from '@webarchi/archimate-io';
+import { MAX_XML_DEPTH, objectTooDeepMessage } from '@webarchi/archimate-io';
 import {
   RDF_CLASSES,
   RDF_FEATURES,
@@ -209,6 +209,7 @@ import {
 } from './mapping.ts';
 import { unknownClassAt } from './model-classes.ts';
 import { modelReplacement, type ImportProblem } from './model-import.ts';
+import { objectLeftTooDeep } from './nesting.ts';
 import { overlayClient } from './overlay.ts';
 import { belongsTo, objectVersion, objectVersions, storedRdf, storedVersions } from './versions.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
@@ -234,6 +235,11 @@ export type OperationErrorCode =
   | 'InvalidIndex'
   /** A folder that would move into itself or into a folder below it. */
   | 'IntoOwnSubtree'
+  /**
+   * An object that the edit would leave deeper in the model's file than an object may lie
+   * (`MAX_OBJECT_DEPTH`, issue #360), so that the export would not open again.
+   */
+  | 'NestingTooDeep'
   /** A container that cannot hold a diagram object: a note, a junction, a reference, an image, or another view. */
   | 'WrongContainer'
   /** A relationship that the installed relationship rules do not allow. */
@@ -809,6 +815,13 @@ function assertIndex(index: number, size: number, what: string): void {
   }
 }
 
+/** The operations that set the whole content of a model, which they check whole. */
+const WHOLE_MODEL_OPERATIONS: ReadonlySet<Operation['type']> = new Set<Operation['type']>([
+  'importModel',
+  'importCsv',
+  'replaceModel',
+]);
+
 /** The operations that create an object at the end of a folder. */
 type CreateOperation =
   | CreateElementOperation
@@ -984,6 +997,15 @@ interface Built {
   readonly image?: string;
   /** importModel: Archi's status log. */
   readonly importLog?: OperationResult['importLog'];
+  /**
+   * The stored objects that the change moves to another container, each with its container
+   * before: what they contain moves along, which the check of the depth reads (issue #360).
+   */
+  readonly moved?: ReadonlyMap<string, string>;
+  /** Whether the builds of the steps of the operation have checked the depth of their changes. */
+  readonly nestingChecked?: boolean;
+  /** The reads of the build, each subject once, which the check of the depth shares. */
+  readonly reads?: (subject: string) => Promise<readonly StoredTriple[]>;
 }
 
 export function createModelEditor(options: ModelEditorOptions): ModelEditor {
@@ -2973,6 +2995,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     async function folderOf(
       model: string,
       folderId: string,
+      own: (subject: string) => Promise<readonly StoredTriple[]> = (subject) =>
+        read(() => client.triplesOfSubject(subject)),
     ): Promise<{
       readonly subject: string;
       readonly topType: string;
@@ -2982,20 +3006,23 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const subject = resourceIri(model, 'folder', folderId);
       const chain: string[] = [];
       let current = subject;
-      for (let depth = 0; depth < 100; depth++) {
+      // As deep as a model file may nest its folders.
+      for (let depth = 0; depth < MAX_XML_DEPTH; depth++) {
         chain.push(current);
-        const own = await read(() => client.triplesOfSubject(current));
-        if (classOf(own)?.[0] !== 'Folder') {
+        const triples = await own(current);
+        if (classOf(triples)?.[0] !== 'Folder') {
           if (current === subject) {
             throw new OperationError('ObjectNotFound', `The model has no folder ${folderId}`);
           }
           break;
         }
-        const type = own.find((triple) => triple.predicate === FOLDER_TYPE)?.object;
+        const type = triples.find((triple) => triple.predicate === FOLDER_TYPE)?.object;
         if (type !== undefined) {
           return { subject, topType: FOLDER_TYPES.get(type) ?? '', chain };
         }
-        const container = own.find((triple) => triple.predicate === RDF_TERMS.container)?.object;
+        const container = triples.find(
+          (triple) => triple.predicate === RDF_TERMS.container,
+        )?.object;
         if (container === undefined) {
           break;
         }
@@ -3564,17 +3591,19 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           position: read.own.find((t) => t.predicate === RDF_TERMS.position),
         };
       });
+      // The folders of the chains, which the check of the depth reads again (issue #360).
+      const readOnce = sharedReads();
       const destinations = new Map(
         await Promise.all(
           [...new Set(operation.moves.map((move) => move.folder))].map(
-            async (id) => [id, await folderOf(model, id)] as const,
+            async (id) => [id, await folderOf(model, id, readOnce)] as const,
           ),
         ),
       );
       const origins = new Map(
         await Promise.all(
           [...new Set(sources.map((source) => source.folder))].map(
-            async (id) => [id, await folderOf(model, id)] as const,
+            async (id) => [id, await folderOf(model, id, readOnce)] as const,
           ),
         ),
       );
@@ -3604,6 +3633,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       };
       const placed: { subject: string; next: RdfTriple[]; stored: readonly StoredRdfTriple[] }[] =
         [];
+      const moved = new Map<string, string>();
       const inverse: MoveOperation['moves'] = [];
       const versions: OperationResult['versions'] = [];
       operation.moves.forEach((move, index) => {
@@ -3663,6 +3693,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           modelId,
         });
         placed.push({ subject: read.subject, next, stored: read.stored });
+        moved.set(read.subject, origin.subject);
         const version = objectVersion(read.subject, next);
         versions.push({ target: move.target, version });
         inverse.push({
@@ -3685,6 +3716,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         },
         versions,
         inverse: { type: 'move', moves: inverse.reverse() },
+        moved,
+        reads: readOnce,
       };
     }
 
@@ -3746,7 +3779,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const chain: { subject: string; triples: readonly StoredTriple[] }[] = [];
       let current = subject;
       let triples = own ?? (await readSubject(subject));
-      for (let depth = 0; depth < 100; depth++) {
+      // As deep as a model file may nest its diagram objects and connections.
+      for (let depth = 0; depth < MAX_XML_DEPTH; depth++) {
         chain.push({ subject: current, triples });
         const container = valueIn(triples, RDF_TERMS.container);
         if (classOf(triples)?.[1].iriKind !== 'component' || container === undefined) {
@@ -4587,6 +4621,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         versions,
         inverse: { type: 'compound', operations: inverses },
         pasted: objects.map(idOf),
+        nestingChecked: true,
       };
     }
 
@@ -5002,6 +5037,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
 
       /** What is written per object: its new container, place, and object. */
       const placed: { container: string; position: number; changed: ModelObject }[] = [];
+      /** The objects that move to another container, with what they contain (issue #360). */
+      const moved = new Map<string, string>();
       let inverse: Operation;
       switch (operation.type) {
         case 'setBounds': {
@@ -5107,6 +5144,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               position,
               changed: { ...object, bounds: createObject('Bounds', move.bounds) } as ModelObject,
             });
+            if (currentContainer[index] !== destinationIri) {
+              moved.set(read.subject, currentContainer[index] ?? '');
+            }
             back.push({
               target: move.target,
               expected: '',
@@ -5239,6 +5279,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         },
         versions,
         inverse,
+        moved,
+        reads: readOnce,
       };
     }
 
@@ -5596,8 +5638,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         versions.push({ target: item.target, version: objectVersion(snap.subject, next) });
         sets.push(tripleChange(snap.stored, next));
       }
-      connections.forEach(({ item, snap, object }, index) => {
+      /** The connections that move to another source, with what they contain (issue #360). */
+      const moved = new Map<string, string>();
+      connections.forEach(({ item, snap, object, container }, index) => {
         const place = places[index];
+        if (place !== undefined && place.source !== container) {
+          moved.set(snap.subject, container);
+        }
         const next = objectsToTriples(
           [
             {
@@ -5651,6 +5698,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         },
         versions,
         inverse,
+        moved,
       };
     }
 
@@ -5952,7 +6000,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const modelOwn = await read(() => overlay.client.triplesOfSubject(model));
       const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: operation.type });
       overlay.apply({ deleteTripleIds: last.deleteIds, insert: last.insert.map(toTripleInput) });
-      return { change: overlay.change(), versions: set.versions, inverse, affectedViews };
+      return {
+        change: overlay.change(),
+        versions: set.versions,
+        inverse,
+        affectedViews,
+        nestingChecked: true,
+      };
     }
 
     /**
@@ -6082,14 +6136,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       copyRights: CopyRights = NO_COPY_RIGHTS,
     ): Promise<Built> {
       const built = await dispatch(model, modelId, operation, at, copyRights);
-      if (
+      const restores =
         operation.type === 'restore' ||
         operation.type === 'replaceModel' ||
-        ('restore' in operation && operation.restore)
-      ) {
-        return built;
-      }
-      for (const triple of built.change?.insert ?? []) {
+        ('restore' in operation && operation.restore);
+      for (const triple of restores ? [] : (built.change?.insert ?? [])) {
         const problem =
           triple.predicate.value === ARCHI_ID ? archiIdProblem(triple.object.value) : undefined;
         if (problem !== undefined) {
@@ -6099,7 +6150,45 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           );
         }
       }
+      // An import and a replaceModel check the depth of the whole next model (model-import.ts).
+      if (!WHOLE_MODEL_OPERATIONS.has(operation.type) && built.nestingChecked !== true) {
+        await assertDepth(model, built);
+      }
       return built;
+    }
+
+    /**
+     * Refuses a change that leaves an object deeper in the model's file than an object may lie
+     * (issue #360), an inverse included: a restore puts objects back in containers that may have
+     * moved deeper since they were deleted.
+     */
+    async function assertDepth(model: string, built: Built): Promise<void> {
+      if (built.change === undefined) {
+        return;
+      }
+      const found = await objectLeftTooDeep(model, built.change, built.moved ?? new Map(), {
+        own: built.reads ?? ((subject) => read(() => client.triplesOfSubject(subject))),
+        within: (containers) =>
+          read(() =>
+            client.subjectGraphsMatching([
+              {
+                predicate: RDF_TERMS.container,
+                objects: containers.map((value) => ({ termType: 'iri' as const, value })),
+              },
+            ]),
+          ),
+      });
+      if (found !== undefined) {
+        const ref = refOf(model, found.subject);
+        throw new OperationError(
+          'NestingTooDeep',
+          objectTooDeepMessage(
+            ref === undefined ? found.subject : `The ${ref.kind} ${ref.id}`,
+            found.depth,
+            true,
+          ),
+        );
+      }
     }
 
     function dispatch(

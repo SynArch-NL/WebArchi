@@ -129,6 +129,41 @@ export function readXml(text: string): XmlElement {
   return root;
 }
 
+/** What stops the scan of {@link nestsTooDeep}. */
+const STOP_SCAN = new Error('The scan has ended');
+
+/**
+ * Whether a document nests its elements deeper than `MAX_XML_DEPTH`, read for its elements alone
+ * and stopped at the limit or at the first error (issue #360): a document that is refused for its
+ * depth is refused for it before its validation, whose refusal is in the words of its library.
+ * A document that is not well-formed nests too deep only when it does before its error; its other
+ * problems are for the validation and the reader.
+ */
+export function nestsTooDeep(text: string): boolean {
+  const parser = new SaxesParser();
+  let depth = 0;
+  let tooDeep = false;
+  parser.on('opentag', () => {
+    depth += 1;
+    if (depth > MAX_XML_DEPTH) {
+      tooDeep = true;
+      throw STOP_SCAN;
+    }
+  });
+  parser.on('closetag', () => {
+    depth -= 1;
+  });
+  parser.on('error', () => {
+    throw STOP_SCAN;
+  });
+  try {
+    parser.write(text).close();
+  } catch {
+    // Stopped at the limit or at an error, which the parser may pass on in an error of its own.
+  }
+  return tooDeep;
+}
+
 /** The value of an attribute, by its name and namespace ('' for none). */
 export function attributeOf(element: XmlElement, name: string, namespace = ''): string | undefined {
   return element.attributes.get(attributeKey(namespace, name));

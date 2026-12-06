@@ -13,7 +13,12 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 
-import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
+import {
+  MAX_OBJECT_DEPTH,
+  loadArchimateFile,
+  serializeArchimateXml,
+  writeArchimateFile,
+} from '../../packages/archimate-io/src/index.ts';
 import { ClientCertificate } from '../../packages/healthydata-client/src/index.ts';
 import {
   ARCHI_MODEL_VERSION,
@@ -22,7 +27,7 @@ import {
   compareModels,
   createObject,
 } from '../../packages/core/src/index.ts';
-import { nestedFoldersXml } from '../../packages/core/testing/index.ts';
+import { nestedFoldersModel, nestedFoldersXml } from '../../packages/core/testing/index.ts';
 import { readTemplate } from '../../packages/exchange/src/index.ts';
 import {
   REFERENCE_FILES,
@@ -1125,6 +1130,58 @@ await step(
     );
     assert(took < 5000, `the refusal took ${took} ms`);
     return `${json.message} (${took} ms)`;
+  },
+);
+
+await step(
+  'app-api keeps the objects of a model within the depth at which its export opens again',
+  async () => {
+    // Issue #360: an edit that would leave an object deeper in the model's file than
+    // `MAX_OBJECT_DEPTH` is refused, so that every object takes its parts within the 256 levels of
+    // a file, in both export formats. The model holds folders inside one another down to a level
+    // above that, and an element, which an exchange file needs.
+    const folders = MAX_OBJECT_DEPTH - 3;
+    const model = nestedFoldersModel(folders);
+    model.folders
+      .find((folder) => folder.type === 'business')
+      ?.elements.push(createObject('BusinessActor', { id: 'smoke-actor', name: 'Actor' }));
+    const file = new TextEncoder().encode(serializeArchimateXml(model));
+    const { response, json } = await importModel(file, 'Deep.archimate');
+    assert(response.status === 201, `import answered HTTP ${response.status}: ${json.code}`);
+    const operate = async (operation) => {
+      const answer = await fetch(`${APP_API_URL}/api/models/${json.id}/operations`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ operation }),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      return { status: answer.status, ...(await answer.json()) };
+    };
+    const fits = await operate({
+      type: 'createFolder',
+      parent: `nested-${String(folders)}`,
+      id: 'smoke-deepest',
+    });
+    assert(fits.status === 200, `a folder at the deepest place answered HTTP ${fits.status}`);
+    const deeper = await operate({ type: 'createFolder', parent: 'smoke-deepest', id: 'smoke-x' });
+    assert(
+      deeper.status === 400 && deeper.code === 'NestingTooDeep',
+      `a folder a level deeper answered HTTP ${deeper.status} ${deeper.code}`,
+    );
+    const { bytes } = await exportModel(json.id);
+    const again = await importModel(bytes, 'Deep again.archimate');
+    assert(
+      again.response.status === 201,
+      `the export imported again answered HTTP ${again.response.status}: ${again.json.code}`,
+    );
+    const exchange = await exportExchange(json.id);
+    const exchangeAgain = await importModel(new TextEncoder().encode(exchange.text), 'Deep.xml');
+    assert(
+      exchangeAgain.response.status === 201,
+      `the exchange export imported again answered HTTP ${exchangeAgain.response.status}: ` +
+        `${exchangeAgain.json.code}`,
+    );
+    return deeper.message;
   },
 );
 

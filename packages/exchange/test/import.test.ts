@@ -14,6 +14,7 @@ import {
 import {
   ExchangeImportError,
   XmlReadError,
+  nestsTooDeep,
   parseExchangeXml,
   readXml,
   writeExchangeXml,
@@ -352,6 +353,25 @@ describe('parseExchangeXml', () => {
     expect(() => parseExchangeXml(deep)).toThrow('deeper than 256 levels');
     expect(performance.now() - started).toBeLessThan(2000);
   }, 60_000);
+
+  it('tells a document that nests deeper than the limit before it is validated (#360)', () => {
+    const nested = (levels: number, inner = '') =>
+      `${'<a>'.repeat(levels)}${inner}${'</a>'.repeat(levels)}`;
+    expect(nestsTooDeep(nested(MAX_XML_DEPTH))).toBe(false);
+    expect(nestsTooDeep(nested(MAX_XML_DEPTH - 1, '<b/>'))).toBe(false);
+    expect(nestsTooDeep(nested(MAX_XML_DEPTH + 1))).toBe(true);
+    expect(nestsTooDeep(nested(MAX_XML_DEPTH, '<b/>'))).toBe(true);
+    // Elements beside one another, and text, comments, and CDATA between them, nest no deeper.
+    const wide = `<r>${'<a><!-- c --><![CDATA[<x><y>]]>t</a>'.repeat(10_000)}</r>`;
+    expect(nestsTooDeep(wide)).toBe(false);
+    // A document that is not well-formed nests too deep only when it does before its error.
+    expect(nestsTooDeep(`<a>${nested(MAX_XML_DEPTH)}`)).toBe(true);
+    expect(nestsTooDeep(`<a></b>${nested(MAX_XML_DEPTH + 1)}`)).toBe(false);
+    // Stopped at the limit, not at the end of the document.
+    const started = performance.now();
+    expect(nestsTooDeep(nested(100_000))).toBe(true);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
 
   it('reads Archisurance and the kitchen sink back with every concept and view the format holds', () => {
     for (const original of [archisurance(), kitchenSink()]) {

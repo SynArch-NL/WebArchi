@@ -171,14 +171,25 @@ describe('POST /api/models/import with an exchange file', () => {
 });
 
 describe('POST /api/models/import with an exchange file that nests too deep (#290)', () => {
-  it('answers 400 InvalidFile, whichever reader refuses it', async () => {
-    // One element deeper than the readers take: the validation refuses it today, and the reader
-    // after it would.
-    const levels = MAX_XML_DEPTH;
-    const xml = `<?xml version="1.0" encoding="UTF-8"?><model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" identifier="m"><name>Deep</name>${'<a>'.repeat(levels)}${'</a>'.repeat(levels)}</model>`;
-    const response = await postFile(xml, '?format=exchange');
-    expect(response.statusCode).toBe(400);
-    expect(response.json()).toMatchObject({
+  it('answers 400 InvalidFile with the problem NestingTooDeep, as for a model file (#360)', async () => {
+    const deep = (levels: number) =>
+      `<?xml version="1.0" encoding="UTF-8"?><model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" identifier="m"><name>Deep</name>${'<a>'.repeat(levels)}${'</a>'.repeat(levels)}</model>`;
+    // One element deeper than the readers take: refused for it before the validation, whose
+    // library refuses the same depth in its own words.
+    const message = 'The file nests its elements deeper than 256 levels.';
+    for (const levels of [MAX_XML_DEPTH, 100_000]) {
+      const response = await postFile(deep(levels), '?format=exchange');
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({
+        code: 'InvalidFile',
+        message,
+        issues: [{ code: 'NestingTooDeep', message }],
+      });
+    }
+    // As deep as the readers take: refused by the validation, for the elements it does not know.
+    const atLimit = await postFile(deep(MAX_XML_DEPTH - 1), '?format=exchange');
+    expect(atLimit.statusCode).toBe(400);
+    expect(atLimit.json()).toMatchObject({
       code: 'InvalidFile',
       issues: [{ code: 'SchemaViolation' }],
     });

@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { loadArchimateFile } from '@webarchi/archimate-io';
+import { topFolder, type Folder } from '@webarchi/core';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 
@@ -95,10 +96,56 @@ describe('the reads that ask HealthyData at once (#248)', { timeout: 60_000 }, (
       });
     };
     // Before F4: 10 calls in 8 round trips, and 12 in 10. The destination's chain, the places
-    // taken in it, and the element it shows are read beside the object, and the view once.
+    // taken in it, and the element it shows are read beside the object, and the view once. A move
+    // to a deeper place, into the figure of an element, also reads the folder of the view and what
+    // the object holds, at once, for the depth that it leaves them at (#360): 2 calls in 1 round
+    // trip more.
     expect({ intoGroup: await move(SECOND_GROUP), intoElement: await move(SECOND_GOAL) }).toEqual({
       intoGroup: { calls: 9, roundTrips: 4 },
-      intoElement: { calls: 11, roundTrips: 5 },
+      intoElement: { calls: 13, roundTrips: 6 },
+    });
+  });
+
+  it('checks the depth of many objects that move a level deeper together (#360)', async () => {
+    const { app, roundTripsOf } = await appCountingRoundTrips();
+    // The elements of the folders of Business, one level below them each, into a new folder in
+    // Actors, one level deeper.
+    const actors = 'fa63373b';
+    const business: Folder | undefined = topFolder(archisurance(), 'business');
+    const elements = (business?.folders ?? []).flatMap((folder) =>
+      folder.elements.map(({ id }) => id),
+    );
+    expect(elements.length).toBeGreaterThan(50);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/models/m1/operations',
+      payload: { operation: { type: 'createFolder', parent: actors, id: 'deeper' } },
+    });
+    expect(created.statusCode, created.body).toBe(200);
+    const move = async (ids: readonly string[]) => {
+      const moves = await Promise.all(
+        ids.map(async (id) => ({
+          target: { kind: 'concept', id },
+          expected: await versionOf(app, { kind: 'concept', id }),
+          folder: 'deeper',
+        })),
+      );
+      return roundTripsOf(async () => {
+        const response = await app.inject({
+          method: 'POST',
+          url: '/api/models/m1/operations?dryRun=true',
+          payload: { operation: { type: 'move', moves } },
+        });
+        expect(response.statusCode, response.body).toBe(200);
+      });
+    };
+    // The check reads what the elements hold in one search for all of them, and the folders of
+    // the chains as the move read them, once. When it read them object by object, the move of all
+    // made 293 calls in 99 round trips; the move without a check made 11 calls in 9 round trips,
+    // and 220 in 26, as it read the folders of each chain apart.
+    expect({ one: await move(elements.slice(0, 1)), all: await move(elements) }).toEqual({
+      one: { calls: 11, roundTrips: 9 },
+      all: { calls: 212, roundTrips: 25 },
     });
   });
 

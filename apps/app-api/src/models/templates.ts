@@ -18,6 +18,7 @@ import {
   ArchimateWriteError,
   imagePathsOf,
   loadArchimateFile,
+  objectNestingProblem,
   writeArchimateFile,
 } from '@webarchi/archimate-io';
 import {
@@ -309,6 +310,13 @@ function loadTemplateModel(
   if (file.modelCheck.length > 0) {
     throw new TemplateError('ModelCheckFailed', TEMPLATE_MODEL_CHECK_MESSAGE, {
       issues: file.modelCheck.map((issue) => ({ code: issue.code, message: issue.message })),
+    });
+  }
+  // Its objects lie no deeper than an edit may put them, as a model's (issue #360).
+  const tooDeep = objectNestingProblem(file.model);
+  if (tooDeep !== undefined) {
+    throw new TemplateError('InvalidFile', tooDeep, {
+      issues: [{ code: 'NestingTooDeep', message: tooDeep }],
     });
   }
   return { model: file.model, images: file.images };

@@ -11901,7 +11901,7 @@
     },
     "/api/models/{modelId}/operations": {
       "post": {
-        "description": "Applies one operation to the model in one transaction, or only validates it with `dryRun` (ADR-0014). The operation names the version of its target that the client read; when the stored object has another, the answer is 409 ConflictingChange and nothing changes. The answer carries the new versions and the inverse operation, which undoes it. The last change of the model records who, when, and which operation. A paste copies the images of another model only for a caller who may copy from that model (the role of the snapshot route on it); see the paste operation.",
+        "description": "Applies one operation to the model in one transaction, or only validates it with `dryRun` (ADR-0014). The operation names the version of its target that the client read; when the stored object has another, the answer is 409 ConflictingChange and nothing changes. The answer carries the new versions and the inverse operation, which undoes it. The last change of the model records who, when, and which operation. A paste copies the images of another model only for a caller who may copy from that model (the role of the snapshot route on it); see the paste operation. An operation that would leave an object of the model deeper than 252 levels in its model file, where it and its parts could not fit within the 256 levels that a model file or an Open Exchange file may nest, is 400 NestingTooDeep and changes nothing.",
         "parameters": [
           {
             "description": "The ID of a stored model, as the import answered it.",

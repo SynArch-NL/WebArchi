@@ -11,7 +11,7 @@
 
 import { readFileSync } from 'node:fs';
 
-import { MAX_XML_DEPTH, loadArchimateFile } from '@webarchi/archimate-io';
+import { MAX_OBJECT_DEPTH, MAX_XML_DEPTH, loadArchimateFile } from '@webarchi/archimate-io';
 import { createObject, visitModel, type ModelObject } from '@webarchi/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -290,12 +290,24 @@ describe('the limits of every request', () => {
 
     // An object of the model nests as deep as a model file may, also in a compound: the group
     // holds 254 groups inside one another, and the innermost its bounds, which makes 256 levels.
+    // The operation takes it; the model refuses it, as the view lies three levels deep already, so
+    // that the inner groups would lie deeper than an object may (#360): `nested-k` lies k + 3 deep.
     const compound = (object: string) => `{"type":"compound","operations":[${restoreOf(object)}]}`;
     const atLimit = await dryRun(compound(nestedGroups(MAX_XML_DEPTH - 1)));
-    expect(atLimit.statusCode, atLimit.body.slice(0, 200)).toBe(200);
+    expect(atLimit.statusCode, atLimit.body.slice(0, 200)).toBe(400);
+    expect(atLimit.json()).toMatchObject({ code: 'NestingTooDeep' });
+    expect(atLimit.json<{ message: string }>().message).toMatch(
+      new RegExp(
+        `^The component nested-${String(MAX_OBJECT_DEPTH - 2)} would lie ${String(MAX_OBJECT_DEPTH + 1)} levels deep in a model file`,
+      ),
+    );
     const beyond = await dryRun(compound(nestedGroups(MAX_XML_DEPTH)));
     expect(beyond.statusCode).toBe(400);
     expect(beyond.json()).toMatchObject(tooDeep);
+    // As deep as the model takes: the innermost group at `MAX_OBJECT_DEPTH`, below the model, its
+    // folder Views, and the view.
+    const fits = await dryRun(compound(nestedGroups(MAX_OBJECT_DEPTH - 3)));
+    expect(fits.statusCode, fits.body.slice(0, 200)).toBe(200);
   }, 60_000);
 
   it('refuses a record with more keys than it takes, before it reads one', async () => {

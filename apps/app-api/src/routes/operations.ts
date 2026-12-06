@@ -2,6 +2,7 @@
 // union, applied as one transaction or validated in a dry run. The route reports its HealthyData
 // calls through `Server-Timing` (app.ts).
 
+import { MAX_OBJECT_DEPTH, MAX_XML_DEPTH } from '@webarchi/archimate-io';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Type, type Static } from 'typebox';
 
@@ -85,6 +86,7 @@ export const OPERATION_ERROR_STATUS: Readonly<
   UnknownType: 400,
   InvalidIndex: 400,
   IntoOwnSubtree: 400,
+  NestingTooDeep: 400,
   WrongContainer: 400,
   InvalidRelationship: 400,
   InvalidConnection: 400,
@@ -250,7 +252,11 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
           'nothing changes. The answer carries the new versions and the inverse operation, which ' +
           'undoes it. The last change of the model records who, when, and which operation. A ' +
           'paste copies the images of another model only for a caller who may copy from that ' +
-          'model (the role of the snapshot route on it); see the paste operation.',
+          'model (the role of the snapshot route on it); see the paste operation. An operation ' +
+          `that would leave an object of the model deeper than ${String(MAX_OBJECT_DEPTH)} levels ` +
+          'in its model file, where it and its parts could not fit within the ' +
+          `${String(MAX_XML_DEPTH)} levels that a model file or an Open Exchange file may nest, ` +
+          'is 400 NestingTooDeep and changes nothing.',
         tags: ['models'],
         params: ModelParams,
         body: OperationRequest,

@@ -12,7 +12,12 @@
 
 import { createHash } from 'node:crypto';
 
-import { ArchimateParseError, loadArchimateFile } from '@webarchi/archimate-io';
+import {
+  ArchimateParseError,
+  loadArchimateFile,
+  objectMadeTooDeep,
+  objectTooDeepMessage,
+} from '@webarchi/archimate-io';
 import { CsvParseError, importCsv } from '@webarchi/exchange';
 import {
   ModelImportConflict,
@@ -20,6 +25,7 @@ import {
   checkModel,
   imagePathsOf,
   importModel,
+  shownArchiId,
   visitModel,
   type ArchimateModel,
   type ImportModelResult,
@@ -81,6 +87,7 @@ export type ReplacementErrorCode =
   | 'ModelCheckFailed'
   | 'ConflictingChange'
   | 'InvalidObject'
+  | 'NestingTooDeep'
   | 'UnsupportedImage'
   | 'ImageTooLarge';
 
@@ -182,13 +189,26 @@ export function modelReplacement(deps: ModelReplacementDeps) {
    * import names the objects that the stored model held already, so that a model stored with such
    * an ID still takes an import; `replaceModel`, an inverse, names every object, as it puts back
    * what was stored (ADR-0014).
+   *
+   * The next model keeps its objects within the depth that an edit leaves them (issue #360): an
+   * import adds to folders that may lie deep already, and moves stored folders. An object that
+   * `current`, a model stored before that limit, held deeper already, and that lies no deeper in
+   * the next model, is left to it, as the edits leave it.
    */
   function nextTriples(
     modelId: string,
     next: ArchimateModel,
+    current: ArchimateModel,
     images: ReadonlyMap<string, Uint8Array>,
     isStoredId: (id: string) => boolean,
   ): RdfTriple[] {
+    const tooDeep = objectMadeTooDeep(next, current);
+    if (tooDeep !== undefined) {
+      throw deps.error(
+        'NestingTooDeep',
+        objectTooDeepMessage(`Object ${shownArchiId(tooDeep.id)}`, tooDeep.depth, true),
+      );
+    }
     const problems = checkModel(next, { isStoredId });
     if (problems.length > 0) {
       throw deps.error(
@@ -319,7 +339,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     const images = new Map(
       [...result.images].filter(([path]) => current.images.has(path) || used.has(path)),
     );
-    const next = nextTriples(modelId, result.model, images, idsOf(current.model));
+    const next = nextTriples(modelId, result.model, current.model, images, idsOf(current.model));
     return {
       change: change(model, modelOwn, stored, next, at, operation),
       versions: [],
@@ -423,7 +443,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     }
     let triples: RdfTriple[];
     try {
-      triples = nextTriples(modelId, next, images, () => true);
+      triples = nextTriples(modelId, next, current.model, images, () => true);
     } catch (error: unknown) {
       // A model whose objects lack the lists of their class cannot be visited by the checker.
       if (error instanceof TypeError) {

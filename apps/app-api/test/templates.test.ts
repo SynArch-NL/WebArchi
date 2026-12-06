@@ -4,7 +4,12 @@
 
 import { readFileSync } from 'node:fs';
 
-import { MAX_XML_DEPTH, loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
+import {
+  MAX_OBJECT_DEPTH,
+  MAX_XML_DEPTH,
+  loadArchimateFile,
+  serializeArchimateXml,
+} from '@webarchi/archimate-io';
 import { ARCHI_MODEL_VERSION, checkModel, visitModel, type ArchimateModel } from '@webarchi/core';
 import { readTemplate, writeTemplate } from '@webarchi/exchange';
 import { nestedFoldersModel } from '@webarchi/core/testing';
@@ -295,6 +300,34 @@ describe('template files', () => {
     expect(asModel.json()).toMatchObject({
       code: 'InvalidFile',
       message: 'The file nests its elements deeper than 256 levels.',
+      issues: [{ code: 'NestingTooDeep' }],
+    });
+  });
+
+  it('refuses a template whose objects lie deeper than an edit may leave them (#360)', async () => {
+    const installed = readTemplate(new Uint8Array(readFileSync(INSTALLED)));
+    const deep = writeTemplate({
+      ...installed,
+      modelFile: new TextEncoder().encode(
+        serializeArchimateXml(nestedFoldersModel(MAX_OBJECT_DEPTH - 1)),
+      ),
+    });
+    const refused = await postFile('/api/templates/import', deep);
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({
+      code: 'InvalidFile',
+      issues: [{ code: 'NestingTooDeep' }],
+    });
+    expect(refused.json<{ message: string }>().message).toMatch(
+      new RegExp(
+        `^Object nested-${String(MAX_OBJECT_DEPTH - 1)} lies ${String(MAX_OBJECT_DEPTH + 1)} levels deep in a model file`,
+      ),
+    );
+    // The same file opened as a model, which the import of a model takes too.
+    const asModel = await postFile('/api/models/import', deep);
+    expect(asModel.statusCode).toBe(400);
+    expect(asModel.json()).toMatchObject({
+      code: 'InvalidFile',
       issues: [{ code: 'NestingTooDeep' }],
     });
   });

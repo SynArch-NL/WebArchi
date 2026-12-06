@@ -10,6 +10,8 @@ import {
   imagePathsOf,
   isZip,
   loadArchimateFile,
+  NESTING_TOO_DEEP_MESSAGE,
+  objectNestingProblem,
   type ArchimateIssue,
 } from '@webarchi/archimate-io';
 import {
@@ -40,6 +42,7 @@ import {
   isExchangeXml,
   isTemplateFile,
   modelFromTemplate,
+  nestsTooDeep,
   parseExchangeXml,
   readTemplate,
   TemplateReadError,
@@ -242,6 +245,13 @@ function readExchangeFile(bytes: Uint8Array): ArchimateModel {
       ],
     });
   }
+  // A file that nests too deep is refused for it in the words of a model file, before the
+  // validation, whose library refuses the same depth in its own words (issue #360).
+  if (nestsTooDeep(text)) {
+    throw new ModelImportError('InvalidFile', NESTING_TOO_DEEP_MESSAGE, {
+      issues: [{ code: 'NestingTooDeep', message: NESTING_TOO_DEEP_MESSAGE }],
+    });
+  }
   const validation = validateExchangeXml(text);
   if (!validation.valid) {
     throw new ModelImportError(
@@ -272,7 +282,7 @@ function readExchangeFile(bytes: Uint8Array): ArchimateModel {
     }
     // What the reader itself refuses and the validation let through, such as a DOCTYPE, which
     // the XSDs do not see: a refusal of the file, never a failure of the app-api. (A file that
-    // nests too deep does not get here: libxml2 refuses the same depth in the validation.)
+    // nests too deep does not get here: it is refused before the validation.)
     if (error instanceof XmlReadError) {
       throw new ModelImportError('InvalidFile', 'The file is no Open Exchange file', {
         issues: [
@@ -300,6 +310,14 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
     images: ReadonlyMap<string, Uint8Array>,
     fileName: string | undefined,
   ): Promise<{ id: string; iri: string; importedAt: string; triples: number }> {
+    // Its objects lie no deeper than an edit may put them (issue #360), so that each still takes
+    // its parts and the model's export opens again.
+    const tooDeep = objectNestingProblem(model);
+    if (tooDeep !== undefined) {
+      throw new ModelImportError('InvalidFile', tooDeep, {
+        issues: [{ code: 'NestingTooDeep', message: tooDeep }],
+      });
+    }
     const id = options.newModelId();
     const importedAt = now().toISOString();
     let triples: RdfTriple[];
