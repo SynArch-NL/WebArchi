@@ -28,8 +28,10 @@
 // running CA, comes after that write. The CA's password is taken from the CA's volume instead, and
 // a lost pin of its root is written by hand (infra/docker/README.md, "A lost file of a stack").
 // `--profile` chooses the install variant of the preview (scripts/lib/install-profile.mjs): the
-// preview keeps it for later updates, and an update that finds it lost while the preview has its
-// data stops (issue #370); the smoke stack always installs `demo`.
+// preview keeps it for later updates, also after an update that failed or was interrupted once its
+// installer started with it, which the update notes before it starts and settles after, or the
+// next action settles (issue #401); an update that finds it lost while the preview has its data
+// stops (issue #370); the smoke stack always installs `demo`.
 // `up` starts the stack's CA first, checks its root against the fingerprint the preview pinned
 // (scripts/lib/pki.mjs), and exports the root to .cache/pki/<preview|smoke>/root_ca.crt; once the
 // stack runs, it exports the test scripts' client certificate there too (webarchi-smoke.crt and
@@ -71,7 +73,15 @@ import {
   bootstrapAdminPassword,
 } from './lib/app-api-secrets.mjs';
 import { inspectVolume, resetDemo as resetDemoInOrder } from './lib/demo-reset.mjs';
-import { chooseProfile, keepProfile } from './lib/install-profile.mjs';
+import {
+  chooseProfile,
+  forgetPending,
+  keepProfile,
+  notePending,
+  settleEarlierPending,
+  settleFailedStart,
+  settlePending,
+} from './lib/install-profile.mjs';
 import {
   CACHE_DIR,
   CACHE_DIR_VARIABLE,
@@ -191,7 +201,10 @@ function webarchiRevision() {
  *     `keepsCa`: the reset keeps the CA's volume, so a lost pin of its root is refused too.
  *   - `read`: the action reads the stack; a lost generated secret stops it, nothing else is required.
  *
- * `stop`, `down` and `destroy` do not come here: they read no file ({@link haltEnv}).
+ * `stop`, `down` and `destroy` do not come here: they read no secret, setting or credential
+ * ({@link haltEnv}); of the preview, `down` and `destroy` read only the note of an update with
+ * --profile that did not finish, and the kept profile, which settling the note may write, as
+ * `down` may write the note again ({@link settleBeforeDown}).
  *
  * Whatever the kind, a generated secret that is missing while the stack has the volume
  * that depends on it stops the action here, before anything changes (issue #321). The generated
@@ -440,6 +453,8 @@ function requireCurrentCopies(state) {
  * @returns {{ profile: string, source: string, branch: string, state: object, revision?: string }}
  */
 function prepareStart({ checkRoles = true } = {}) {
+  // What an earlier update with --profile noted and did not settle (issue #401).
+  settleEarlierPending({ cacheDir: CACHE_DIR, stackName, flags });
   const { profile, source } = chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
   console.log(`${stackName}: install profile ${profile} (${source})`);
   let revision;
@@ -503,21 +518,35 @@ async function up(prepared = prepareStart()) {
   if (source === 'default') {
     keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
   }
+  // A profile asked for is noted with the installer's container as it is, before any container
+  // changes, and settled after the start: kept once the installer started with it, as it may have
+  // installed it (the demo model, which a plain update under the earlier profile would remove
+  // again), also when the start fails after that; when the script is interrupted, the next action
+  // settles it. What was noted is kept here too, for a `down` or `destroy` that settles the note
+  // while this update runs (issue #401).
+  const noted = notePending({ cacheDir: CACHE_DIR, stackName, profile, source });
   const build = prepared.built ? '--no-build' : '--build';
-  const fingerprint = startCa(env, build);
-  if (persistent) {
-    env.WEBARCHI_CA_FINGERPRINT = fingerprint;
+  try {
+    const fingerprint = startCa(env, build);
+    if (persistent) {
+      env.WEBARCHI_CA_FINGERPRINT = fingerprint;
+    }
+    compose(['up', build, '--detach', '--wait', '--remove-orphans'], env);
+  } catch (error) {
+    settleFailedStart({ cacheDir: CACHE_DIR, stackName, noted });
+    throw error;
   }
-  compose(['up', build, '--detach', '--wait', '--remove-orphans'], env);
   if (hosted) {
     // The commit that prepareStart vetted, which a reset's earlier build also had.
     requireUnchangedCheckout(prepared.revision ?? env.WEBARCHI_REVISION);
   }
   // The installation ran (compose fails otherwise), so its profile is kept from now on: a profile
-  // asked for with --profile only here, as a failed update must not switch later ones; the default
-  // of a first start was kept before the start already. A missing file then means a lost one
-  // (issue #370).
+  // asked for with --profile here, or when a failed or interrupted start is settled once its
+  // installer started (issue #401), as an update that stopped before must not switch later ones;
+  // the default of a first start was kept before the start already. A missing file then means a
+  // lost one (issue #370).
   keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
+  forgetPending({ cacheDir: CACHE_DIR, stackName });
   // The production stack and the demo have no client for the scripts on their host.
   if (!hosted) {
     exportScriptsCertificateOf(env);
@@ -765,10 +794,37 @@ function requireConfirmation() {
   }
 }
 
+/**
+ * Settles, before `down`, `destroy` or `reset` removes the installer's container, a profile that
+ * an update noted and has not settled, at once (issue #401). When the installer had not started
+ * with it, `down` writes the note again without the container, so that an installer that an
+ * update that still runs starts after it counts as started, for that update or, when it is
+ * interrupted, for the next one; `destroy` and `reset` (`withVolumes`) forget the note with the
+ * data, and an update that still runs settles what its installer starts from there itself. It
+ * reads the note and the kept profile under .cache/ and asks Docker for the installer; whatever
+ * happens, a damaged file or a Docker that cannot answer included, the removal goes on.
+ * @param {{ withVolumes?: boolean }} [options]
+ */
+function settleBeforeDown({ withVolumes = false } = {}) {
+  try {
+    settlePending({ cacheDir: CACHE_DIR, stackName, when: 'removal', withVolumes });
+  } catch (error) {
+    console.warn(
+      `${stackName}: the profile of an update that did not finish could not be settled ` +
+        `(${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+}
+
 /** Removes the stack with its volumes, the CA's included, and forgets that CA. */
 function downWithVolumes() {
+  // Settled first, as `down` does, so that the profile a reset installs, or the next start after
+  // `destroy`, does not depend on whether that update failed or was interrupted (issue #401).
+  settleBeforeDown({ withVolumes: true });
   compose(['down', '--volumes', '--remove-orphans'], haltEnv());
   forgetCa({ cacheDir: CACHE_DIR, stackName });
+  // A note that could not be settled is forgotten: no model is left for it to keep (issue #401).
+  forgetPending({ cacheDir: CACHE_DIR, stackName });
 }
 
 try {
@@ -813,8 +869,9 @@ try {
       await up();
       break;
     // `stop`, `down` and `destroy` stop or remove what is there and use no secret's value: they
-    // read no file of the stack, so one whose files are lost or damaged can still be stopped and
-    // removed.
+    // read no secret, setting or credential, so a stack whose files are lost or damaged can still
+    // be stopped and removed. Of the preview, `down` and `destroy` read the note of an update with
+    // --profile that did not finish, and the kept profile, which never stops them (issue #401).
     case 'stop':
       compose(['stop'], haltEnv());
       break;
@@ -822,6 +879,9 @@ try {
       if (stackName === 'test') {
         downWithVolumes();
       } else {
+        // The installer's container goes with the others: settle first what an update that did
+        // not finish noted of it (issue #401). It never stops the removal.
+        settleBeforeDown();
         compose(['down', '--remove-orphans'], haltEnv());
       }
       break;

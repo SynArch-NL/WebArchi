@@ -7,12 +7,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { fastify } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { GraphMailConfig } from '../src/config.ts';
 import { GraphMailError, createGraphMailer } from '../src/mail/graph.ts';
 import { MailTransportError } from '../src/mail/mailer.ts';
+import { loggedError } from './logged-error.ts';
 
 const TENANT = '72f988bf-86f1-41af-91ab-2d7cd011db47';
 const CLIENT = '0b2b1d6e-3c4f-4a5b-9c8d-7e6f5a4b3c2d';
@@ -189,14 +189,9 @@ describe('the mail through Microsoft Graph (decision 9.8)', () => {
     await expect(refusedMail).rejects.not.toThrow(/a-token/);
   });
 
-  /** What the real logger writes of an error, as the routes log it. */
+  /** What the real logger writes of an error, as the routes log it, in lower case (#384). */
   function logged(error: unknown): string {
-    const lines: string[] = [];
-    const app = fastify({
-      logger: { level: 'info', stream: { write: (raw: string) => lines.push(raw) } },
-    });
-    app.log.error({ err: error }, 'the code could not be mailed');
-    return lines.join('').toLowerCase();
+    return loggedError(error).toLowerCase();
   }
   const NEVER_LOGGED = ['kim', 'bücher', 'xn--bcher', '123456', 'a-token', 'the client secret'];
 

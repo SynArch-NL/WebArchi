@@ -1114,11 +1114,13 @@ describe('a mail that the transport refuses', () => {
       received.length = 0;
 
       // The right password of an address that is not verified yet: a code is mailed, and refused.
-      const response = await app.app.inject({
-        method: 'POST',
-        url: '/api/session',
-        payload: { email, password: PASSWORD },
-      });
+      // The answer is made at a millisecond 550, so that its timestamp holds the server's status
+      // code, which the test must not take for the server's answer (#384).
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Math.floor(Date.now() / 1000) * 1000 + 550);
+      const response = await app.app
+        .inject({ method: 'POST', url: '/api/session', payload: { email, password: PASSWORD } })
+        .finally(() => vi.useRealTimers());
       await vi.waitFor(() => {
         expect(lines.slice(from).map((line) => line.msg)).toContain('request completed');
       });
@@ -1129,7 +1131,10 @@ describe('a mail that the transport refuses', () => {
         code: 'MailUnavailable',
         message: 'The code could not be mailed',
       });
-      expect(response.body).not.toContain('550');
+      // Nothing of the server's answer, also not its status code, outside the timestamp.
+      const { timestamp, ...answer } = response.json<Record<string, unknown>>();
+      expect(timestamp).toMatch(/\.550Z$/);
+      expect(JSON.stringify(answer)).not.toContain('550');
       expect(response.body).not.toContain('mx7.internal');
       // The server did get the address, in the form the transport sends.
       expect(received.map((address) => address.toLowerCase())).toEqual([sent]);

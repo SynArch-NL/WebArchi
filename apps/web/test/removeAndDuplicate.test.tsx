@@ -3,14 +3,18 @@
 // Deleting and duplicating in the model tree (iteration 10), as Archi's DeleteAction,
 // DeleteCommandHandler, and DuplicateCommandHandler: Archi's question with what the dry run says
 // the delete takes along, the item before the first deleted one selected afterwards, and the
-// copies of a duplicate selected, a copied view opened behind the active tab.
+// copies of a duplicate selected, a copied view opened behind the active tab. An object that a
+// selection names twice is sent once (#359).
 
+import { QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, OperationResult, TreeNode } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { UndoRedo } from '../src/editing/EditingControls.tsx';
+import { prepareDelete } from '../src/editing/deletes.ts';
+import { useDuplicate } from '../src/model/removeAndDuplicate.tsx';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import {
   useWorkbench,
@@ -250,5 +254,93 @@ describe('duplicating in the model tree', { timeout: 20_000 }, () => {
       inactive: true,
     });
     expect(screen.getByRole('button', { name: 'Undo Duplicate' })).toBeTruthy();
+  });
+});
+
+describe('an object that a selection names twice', { timeout: 20_000 }, () => {
+  const client = actors.items.find((item) => item.id === '1337');
+
+  it('is deleted once: two figures of one concept in a view name it twice (#359)', async () => {
+    const sent = routes(() => recorded.deleteDryRun);
+    const read: string[][] = [];
+    server.events.on('request:start', ({ request }) => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith('/versions')) {
+        read.push(url.searchParams.getAll('ids'));
+      }
+    });
+
+    // The classic workbench's selection of two figures of Client and one of its relationship.
+    const prepared = await prepareDelete(fixtures.MODEL_ID, new QueryClient(), [
+      { id: '1337', kind: 'element' },
+      { id: '1337', kind: 'element' },
+      { id: '1338', kind: 'relationship' },
+    ]);
+    server.events.removeAllListeners();
+
+    const once = {
+      type: 'delete',
+      targets: [
+        { target: { kind: 'concept', id: '1337' }, expected: 'v-1337' },
+        { target: { kind: 'concept', id: '1338' }, expected: 'v-1338' },
+      ],
+    };
+    expect(prepared.operation).toEqual(once);
+    expect(sent).toEqual([{ operation: once, dryRun: true }]);
+    expect(read).toEqual([['1337', '1338']]);
+  });
+
+  it('is duplicated once (#359)', async () => {
+    if (client === undefined) {
+      throw new Error('The fixtures lack Client');
+    }
+    const sent = routes((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: {
+        type: 'delete',
+        targets:
+          body.operation.type === 'duplicate'
+            ? body.operation.targets.map(({ id }) => ({
+                target: { kind: 'concept' as const, id: id ?? '' },
+                expected: 'v-copy',
+              }))
+            : [],
+      },
+    }));
+    function Duplicate() {
+      const duplicate = useDuplicate({
+        select: () => undefined,
+        openView: () => undefined,
+        closeViews: () => undefined,
+      });
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            duplicate([client as TreeNode, client as TreeNode]);
+          }}
+        >
+          Duplicate twice
+        </button>
+      );
+    }
+    renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID} openView={vi.fn()}>
+        <Duplicate />
+      </WorkbenchProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate twice' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'duplicate',
+      targets: [{ target: { kind: 'concept', id: '1337' } }],
+    });
+    expect(sent[0]?.operation.type === 'duplicate' && sent[0].operation.targets).toHaveLength(1);
   });
 });

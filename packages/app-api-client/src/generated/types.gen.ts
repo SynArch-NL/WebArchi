@@ -4493,7 +4493,7 @@ export type PostApiModelsByModelIdImportResponses = {
               kind: 'folder' | 'view' | 'component';
             };
             /**
-             * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+             * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
              */
             object: {
               eClass: string;
@@ -4961,7 +4961,7 @@ export type PostApiModelsByModelIdImportResponses = {
               kind: 'view' | 'component';
             };
             /**
-             * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+             * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
              */
             object: {
               eClass: string;
@@ -5836,7 +5836,7 @@ export type PostApiModelsByModelIdImportResponses = {
             remove: Array<string>;
           };
           /**
-           * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+           * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
            */
           model: {
             eClass: string;
@@ -5962,7 +5962,7 @@ export type PostApiModelsByModelIdImportResponses = {
                     kind: 'folder' | 'view' | 'component';
                   };
                   /**
-                   * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+                   * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
                    */
                   object: {
                     eClass: string;
@@ -6430,7 +6430,7 @@ export type PostApiModelsByModelIdImportResponses = {
                     kind: 'view' | 'component';
                   };
                   /**
-                   * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+                   * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
                    */
                   object: {
                     eClass: string;
@@ -7305,7 +7305,7 @@ export type PostApiModelsByModelIdImportResponses = {
                   remove: Array<string>;
                 };
                 /**
-                 * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+                 * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
                  */
                 model: {
                   eClass: string;
@@ -7507,7 +7507,7 @@ export type PostApiModelsByModelIdOperationsData = {
               kind: 'folder' | 'view' | 'component';
             };
             /**
-             * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+             * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
              */
             object: {
               eClass: string;
@@ -7975,7 +7975,7 @@ export type PostApiModelsByModelIdOperationsData = {
               kind: 'view' | 'component';
             };
             /**
-             * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+             * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
              */
             object: {
               eClass: string;
@@ -8850,7 +8850,7 @@ export type PostApiModelsByModelIdOperationsData = {
             remove: Array<string>;
           };
           /**
-           * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+           * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
            */
           model: {
             eClass: string;
@@ -8976,7 +8976,7 @@ export type PostApiModelsByModelIdOperationsData = {
                     kind: 'folder' | 'view' | 'component';
                   };
                   /**
-                   * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+                   * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
                    */
                   object: {
                     eClass: string;
@@ -9444,7 +9444,7 @@ export type PostApiModelsByModelIdOperationsData = {
                     kind: 'view' | 'component';
                   };
                   /**
-                   * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+                   * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
                    */
                   object: {
                     eClass: string;
@@ -10319,7 +10319,7 @@ export type PostApiModelsByModelIdOperationsData = {
                   remove: Array<string>;
                 };
                 /**
-                 * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+                 * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
                  */
                 model: {
                   eClass: string;
@@ -11055,7 +11055,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
               kind: 'folder' | 'view' | 'component';
             };
             /**
-             * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+             * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
              */
             object: {
               eClass: string;
@@ -11523,7 +11523,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
               kind: 'view' | 'component';
             };
             /**
-             * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+             * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
              */
             object: {
               eClass: string;
@@ -12398,7 +12398,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
             remove: Array<string>;
           };
           /**
-           * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+           * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
            */
           model: {
             eClass: string;
@@ -12524,7 +12524,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
                     kind: 'folder' | 'view' | 'component';
                   };
                   /**
-                   * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+                   * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
                    */
                   object: {
                     eClass: string;
@@ -12992,7 +12992,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
                     kind: 'view' | 'component';
                   };
                   /**
-                   * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+                   * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
                    */
                   object: {
                     eClass: string;
@@ -13867,7 +13867,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
                   remove: Array<string>;
                 };
                 /**
-                 * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.
+                 * An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).
                  */
                 model: {
                   eClass: string;

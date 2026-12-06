@@ -2519,6 +2519,7 @@
                         "figures": {
                           "additionalProperties": { "maximum": 1, "minimum": 0, "type": "integer" },
                           "description": "The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon.",
+                          "maxProperties": 1000,
                           "type": "object"
                         },
                         "fillColours": {
@@ -2528,6 +2529,7 @@
                             "type": "string"
                           },
                           "description": "The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour.",
+                          "maxProperties": 1000,
                           "type": "object"
                         }
                       },
@@ -5894,7 +5896,7 @@
                                       },
                                       "object": {
                                         "additionalProperties": true,
-                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                         "properties": { "eClass": { "type": "string" } },
                                         "required": ["eClass"],
                                         "type": "object"
@@ -5915,11 +5917,13 @@
                                 "positions": {
                                   "additionalProperties": { "minimum": 0, "type": "integer" },
                                   "description": "The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order.",
+                                  "maxProperties": 100000,
                                   "type": "object"
                                 },
                                 "targetPositions": {
                                   "additionalProperties": { "minimum": 0, "type": "integer" },
                                   "description": "The places of the restored connections among the connections that end at their target, by Archi ID.",
+                                  "maxProperties": 100000,
                                   "type": "object"
                                 },
                                 "targets": {
@@ -6727,7 +6731,7 @@
                                       },
                                       "object": {
                                         "additionalProperties": true,
-                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                         "properties": { "eClass": { "type": "string" } },
                                         "required": ["eClass"],
                                         "type": "object"
@@ -6748,6 +6752,7 @@
                                 "targetPositions": {
                                   "additionalProperties": { "minimum": 0, "type": "integer" },
                                   "description": "The place of an added connection among the connections that end at its target, by Archi ID; at the end without it.",
+                                  "maxProperties": 100000,
                                   "type": "object"
                                 },
                                 "type": { "enum": ["addComponents"], "type": "string" }
@@ -7662,6 +7667,7 @@
                                         "type": "integer"
                                       },
                                       "description": "The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon.",
+                                      "maxProperties": 1000,
                                       "type": "object"
                                     },
                                     "fillColours": {
@@ -7671,6 +7677,7 @@
                                         "type": "string"
                                       },
                                       "description": "The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour.",
+                                      "maxProperties": 1000,
                                       "type": "object"
                                     }
                                   },
@@ -7711,7 +7718,7 @@
                                       "description": "The concepts that the copied components show, in full, as they were at the time of the copy.",
                                       "items": {
                                         "additionalProperties": true,
-                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                         "properties": { "eClass": { "type": "string" } },
                                         "required": ["eClass"],
                                         "type": "object"
@@ -7723,7 +7730,7 @@
                                       "description": "Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections.",
                                       "items": {
                                         "additionalProperties": true,
-                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                         "properties": { "eClass": { "type": "string" } },
                                         "required": ["eClass"],
                                         "type": "object"
@@ -7741,7 +7748,7 @@
                                       "description": "The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections.",
                                       "items": {
                                         "additionalProperties": true,
-                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                         "properties": { "eClass": { "type": "string" } },
                                         "required": ["eClass"],
                                         "type": "object"
@@ -7753,7 +7760,7 @@
                                       "description": "The specializations of those concepts, for a paste into another model.",
                                       "items": {
                                         "additionalProperties": true,
-                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                         "properties": { "eClass": { "type": "string" } },
                                         "required": ["eClass"],
                                         "type": "object"
@@ -8212,7 +8219,7 @@
                                 },
                                 "model": {
                                   "additionalProperties": true,
-                                  "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                  "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                   "properties": { "eClass": { "type": "string" } },
                                   "required": ["eClass"],
                                   "type": "object"
@@ -8445,7 +8452,7 @@
                                             },
                                             "object": {
                                               "additionalProperties": true,
-                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                               "properties": { "eClass": { "type": "string" } },
                                               "required": ["eClass"],
                                               "type": "object"
@@ -8466,11 +8473,13 @@
                                       "positions": {
                                         "additionalProperties": { "minimum": 0, "type": "integer" },
                                         "description": "The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order.",
+                                        "maxProperties": 100000,
                                         "type": "object"
                                       },
                                       "targetPositions": {
                                         "additionalProperties": { "minimum": 0, "type": "integer" },
                                         "description": "The places of the restored connections among the connections that end at their target, by Archi ID.",
+                                        "maxProperties": 100000,
                                         "type": "object"
                                       },
                                       "targets": {
@@ -9278,7 +9287,7 @@
                                             },
                                             "object": {
                                               "additionalProperties": true,
-                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                               "properties": { "eClass": { "type": "string" } },
                                               "required": ["eClass"],
                                               "type": "object"
@@ -9299,6 +9308,7 @@
                                       "targetPositions": {
                                         "additionalProperties": { "minimum": 0, "type": "integer" },
                                         "description": "The place of an added connection among the connections that end at its target, by Archi ID; at the end without it.",
+                                        "maxProperties": 100000,
                                         "type": "object"
                                       },
                                       "type": { "enum": ["addComponents"], "type": "string" }
@@ -10226,6 +10236,7 @@
                                               "type": "integer"
                                             },
                                             "description": "The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon.",
+                                            "maxProperties": 1000,
                                             "type": "object"
                                           },
                                           "fillColours": {
@@ -10235,6 +10246,7 @@
                                               "type": "string"
                                             },
                                             "description": "The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour.",
+                                            "maxProperties": 1000,
                                             "type": "object"
                                           }
                                         },
@@ -10278,7 +10290,7 @@
                                             "description": "The concepts that the copied components show, in full, as they were at the time of the copy.",
                                             "items": {
                                               "additionalProperties": true,
-                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                               "properties": { "eClass": { "type": "string" } },
                                               "required": ["eClass"],
                                               "type": "object"
@@ -10290,7 +10302,7 @@
                                             "description": "Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections.",
                                             "items": {
                                               "additionalProperties": true,
-                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                               "properties": { "eClass": { "type": "string" } },
                                               "required": ["eClass"],
                                               "type": "object"
@@ -10308,7 +10320,7 @@
                                             "description": "The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections.",
                                             "items": {
                                               "additionalProperties": true,
-                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                               "properties": { "eClass": { "type": "string" } },
                                               "required": ["eClass"],
                                               "type": "object"
@@ -10320,7 +10332,7 @@
                                             "description": "The specializations of those concepts, for a paste into another model.",
                                             "items": {
                                               "additionalProperties": true,
-                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                               "properties": { "eClass": { "type": "string" } },
                                               "required": ["eClass"],
                                               "type": "object"
@@ -10779,7 +10791,7 @@
                                       },
                                       "model": {
                                         "additionalProperties": true,
-                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                         "properties": { "eClass": { "type": "string" } },
                                         "required": ["eClass"],
                                         "type": "object"
@@ -12125,7 +12137,7 @@
                                     },
                                     "object": {
                                       "additionalProperties": true,
-                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                       "properties": { "eClass": { "type": "string" } },
                                       "required": ["eClass"],
                                       "type": "object"
@@ -12146,11 +12158,13 @@
                               "positions": {
                                 "additionalProperties": { "minimum": 0, "type": "integer" },
                                 "description": "The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order.",
+                                "maxProperties": 100000,
                                 "type": "object"
                               },
                               "targetPositions": {
                                 "additionalProperties": { "minimum": 0, "type": "integer" },
                                 "description": "The places of the restored connections among the connections that end at their target, by Archi ID.",
+                                "maxProperties": 100000,
                                 "type": "object"
                               },
                               "targets": {
@@ -12958,7 +12972,7 @@
                                     },
                                     "object": {
                                       "additionalProperties": true,
-                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                       "properties": { "eClass": { "type": "string" } },
                                       "required": ["eClass"],
                                       "type": "object"
@@ -12979,6 +12993,7 @@
                               "targetPositions": {
                                 "additionalProperties": { "minimum": 0, "type": "integer" },
                                 "description": "The place of an added connection among the connections that end at its target, by Archi ID; at the end without it.",
+                                "maxProperties": 100000,
                                 "type": "object"
                               },
                               "type": { "enum": ["addComponents"], "type": "string" }
@@ -13893,6 +13908,7 @@
                                       "type": "integer"
                                     },
                                     "description": "The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon.",
+                                    "maxProperties": 1000,
                                     "type": "object"
                                   },
                                   "fillColours": {
@@ -13902,6 +13918,7 @@
                                       "type": "string"
                                     },
                                     "description": "The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour.",
+                                    "maxProperties": 1000,
                                     "type": "object"
                                   }
                                 },
@@ -13942,7 +13959,7 @@
                                     "description": "The concepts that the copied components show, in full, as they were at the time of the copy.",
                                     "items": {
                                       "additionalProperties": true,
-                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                       "properties": { "eClass": { "type": "string" } },
                                       "required": ["eClass"],
                                       "type": "object"
@@ -13954,7 +13971,7 @@
                                     "description": "Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections.",
                                     "items": {
                                       "additionalProperties": true,
-                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                       "properties": { "eClass": { "type": "string" } },
                                       "required": ["eClass"],
                                       "type": "object"
@@ -13972,7 +13989,7 @@
                                     "description": "The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections.",
                                     "items": {
                                       "additionalProperties": true,
-                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                       "properties": { "eClass": { "type": "string" } },
                                       "required": ["eClass"],
                                       "type": "object"
@@ -13984,7 +14001,7 @@
                                     "description": "The specializations of those concepts, for a paste into another model.",
                                     "items": {
                                       "additionalProperties": true,
-                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                       "properties": { "eClass": { "type": "string" } },
                                       "required": ["eClass"],
                                       "type": "object"
@@ -14437,7 +14454,7 @@
                               },
                               "model": {
                                 "additionalProperties": true,
-                                "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                 "properties": { "eClass": { "type": "string" } },
                                 "required": ["eClass"],
                                 "type": "object"
@@ -14670,7 +14687,7 @@
                                           },
                                           "object": {
                                             "additionalProperties": true,
-                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                             "properties": { "eClass": { "type": "string" } },
                                             "required": ["eClass"],
                                             "type": "object"
@@ -14691,11 +14708,13 @@
                                     "positions": {
                                       "additionalProperties": { "minimum": 0, "type": "integer" },
                                       "description": "The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order.",
+                                      "maxProperties": 100000,
                                       "type": "object"
                                     },
                                     "targetPositions": {
                                       "additionalProperties": { "minimum": 0, "type": "integer" },
                                       "description": "The places of the restored connections among the connections that end at their target, by Archi ID.",
+                                      "maxProperties": 100000,
                                       "type": "object"
                                     },
                                     "targets": {
@@ -15503,7 +15522,7 @@
                                           },
                                           "object": {
                                             "additionalProperties": true,
-                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                             "properties": { "eClass": { "type": "string" } },
                                             "required": ["eClass"],
                                             "type": "object"
@@ -15524,6 +15543,7 @@
                                     "targetPositions": {
                                       "additionalProperties": { "minimum": 0, "type": "integer" },
                                       "description": "The place of an added connection among the connections that end at its target, by Archi ID; at the end without it.",
+                                      "maxProperties": 100000,
                                       "type": "object"
                                     },
                                     "type": { "enum": ["addComponents"], "type": "string" }
@@ -16443,6 +16463,7 @@
                                             "type": "integer"
                                           },
                                           "description": "The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon.",
+                                          "maxProperties": 1000,
                                           "type": "object"
                                         },
                                         "fillColours": {
@@ -16452,6 +16473,7 @@
                                             "type": "string"
                                           },
                                           "description": "The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour.",
+                                          "maxProperties": 1000,
                                           "type": "object"
                                         }
                                       },
@@ -16492,7 +16514,7 @@
                                           "description": "The concepts that the copied components show, in full, as they were at the time of the copy.",
                                           "items": {
                                             "additionalProperties": true,
-                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                             "properties": { "eClass": { "type": "string" } },
                                             "required": ["eClass"],
                                             "type": "object"
@@ -16504,7 +16526,7 @@
                                           "description": "Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections.",
                                           "items": {
                                             "additionalProperties": true,
-                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                             "properties": { "eClass": { "type": "string" } },
                                             "required": ["eClass"],
                                             "type": "object"
@@ -16522,7 +16544,7 @@
                                           "description": "The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections.",
                                           "items": {
                                             "additionalProperties": true,
-                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                             "properties": { "eClass": { "type": "string" } },
                                             "required": ["eClass"],
                                             "type": "object"
@@ -16534,7 +16556,7 @@
                                           "description": "The specializations of those concepts, for a paste into another model.",
                                           "items": {
                                             "additionalProperties": true,
-                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                             "properties": { "eClass": { "type": "string" } },
                                             "required": ["eClass"],
                                             "type": "object"
@@ -16993,7 +17015,7 @@
                                     },
                                     "model": {
                                       "additionalProperties": true,
-                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                       "properties": { "eClass": { "type": "string" } },
                                       "required": ["eClass"],
                                       "type": "object"
@@ -17355,7 +17377,7 @@
                                       },
                                       "object": {
                                         "additionalProperties": true,
-                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                         "properties": { "eClass": { "type": "string" } },
                                         "required": ["eClass"],
                                         "type": "object"
@@ -17376,11 +17398,13 @@
                                 "positions": {
                                   "additionalProperties": { "minimum": 0, "type": "integer" },
                                   "description": "The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order.",
+                                  "maxProperties": 100000,
                                   "type": "object"
                                 },
                                 "targetPositions": {
                                   "additionalProperties": { "minimum": 0, "type": "integer" },
                                   "description": "The places of the restored connections among the connections that end at their target, by Archi ID.",
+                                  "maxProperties": 100000,
                                   "type": "object"
                                 },
                                 "targets": {
@@ -18188,7 +18212,7 @@
                                       },
                                       "object": {
                                         "additionalProperties": true,
-                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                         "properties": { "eClass": { "type": "string" } },
                                         "required": ["eClass"],
                                         "type": "object"
@@ -18209,6 +18233,7 @@
                                 "targetPositions": {
                                   "additionalProperties": { "minimum": 0, "type": "integer" },
                                   "description": "The place of an added connection among the connections that end at its target, by Archi ID; at the end without it.",
+                                  "maxProperties": 100000,
                                   "type": "object"
                                 },
                                 "type": { "enum": ["addComponents"], "type": "string" }
@@ -19123,6 +19148,7 @@
                                         "type": "integer"
                                       },
                                       "description": "The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon.",
+                                      "maxProperties": 1000,
                                       "type": "object"
                                     },
                                     "fillColours": {
@@ -19132,6 +19158,7 @@
                                         "type": "string"
                                       },
                                       "description": "The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour.",
+                                      "maxProperties": 1000,
                                       "type": "object"
                                     }
                                   },
@@ -19172,7 +19199,7 @@
                                       "description": "The concepts that the copied components show, in full, as they were at the time of the copy.",
                                       "items": {
                                         "additionalProperties": true,
-                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                         "properties": { "eClass": { "type": "string" } },
                                         "required": ["eClass"],
                                         "type": "object"
@@ -19184,7 +19211,7 @@
                                       "description": "Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections.",
                                       "items": {
                                         "additionalProperties": true,
-                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                         "properties": { "eClass": { "type": "string" } },
                                         "required": ["eClass"],
                                         "type": "object"
@@ -19202,7 +19229,7 @@
                                       "description": "The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections.",
                                       "items": {
                                         "additionalProperties": true,
-                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                         "properties": { "eClass": { "type": "string" } },
                                         "required": ["eClass"],
                                         "type": "object"
@@ -19214,7 +19241,7 @@
                                       "description": "The specializations of those concepts, for a paste into another model.",
                                       "items": {
                                         "additionalProperties": true,
-                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                         "properties": { "eClass": { "type": "string" } },
                                         "required": ["eClass"],
                                         "type": "object"
@@ -19673,7 +19700,7 @@
                                 },
                                 "model": {
                                   "additionalProperties": true,
-                                  "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                  "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                   "properties": { "eClass": { "type": "string" } },
                                   "required": ["eClass"],
                                   "type": "object"
@@ -19906,7 +19933,7 @@
                                             },
                                             "object": {
                                               "additionalProperties": true,
-                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                               "properties": { "eClass": { "type": "string" } },
                                               "required": ["eClass"],
                                               "type": "object"
@@ -19927,11 +19954,13 @@
                                       "positions": {
                                         "additionalProperties": { "minimum": 0, "type": "integer" },
                                         "description": "The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order.",
+                                        "maxProperties": 100000,
                                         "type": "object"
                                       },
                                       "targetPositions": {
                                         "additionalProperties": { "minimum": 0, "type": "integer" },
                                         "description": "The places of the restored connections among the connections that end at their target, by Archi ID.",
+                                        "maxProperties": 100000,
                                         "type": "object"
                                       },
                                       "targets": {
@@ -20739,7 +20768,7 @@
                                             },
                                             "object": {
                                               "additionalProperties": true,
-                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                               "properties": { "eClass": { "type": "string" } },
                                               "required": ["eClass"],
                                               "type": "object"
@@ -20760,6 +20789,7 @@
                                       "targetPositions": {
                                         "additionalProperties": { "minimum": 0, "type": "integer" },
                                         "description": "The place of an added connection among the connections that end at its target, by Archi ID; at the end without it.",
+                                        "maxProperties": 100000,
                                         "type": "object"
                                       },
                                       "type": { "enum": ["addComponents"], "type": "string" }
@@ -21687,6 +21717,7 @@
                                               "type": "integer"
                                             },
                                             "description": "The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon.",
+                                            "maxProperties": 1000,
                                             "type": "object"
                                           },
                                           "fillColours": {
@@ -21696,6 +21727,7 @@
                                               "type": "string"
                                             },
                                             "description": "The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour.",
+                                            "maxProperties": 1000,
                                             "type": "object"
                                           }
                                         },
@@ -21739,7 +21771,7 @@
                                             "description": "The concepts that the copied components show, in full, as they were at the time of the copy.",
                                             "items": {
                                               "additionalProperties": true,
-                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                               "properties": { "eClass": { "type": "string" } },
                                               "required": ["eClass"],
                                               "type": "object"
@@ -21751,7 +21783,7 @@
                                             "description": "Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections.",
                                             "items": {
                                               "additionalProperties": true,
-                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                               "properties": { "eClass": { "type": "string" } },
                                               "required": ["eClass"],
                                               "type": "object"
@@ -21769,7 +21801,7 @@
                                             "description": "The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections.",
                                             "items": {
                                               "additionalProperties": true,
-                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                               "properties": { "eClass": { "type": "string" } },
                                               "required": ["eClass"],
                                               "type": "object"
@@ -21781,7 +21813,7 @@
                                             "description": "The specializations of those concepts, for a paste into another model.",
                                             "items": {
                                               "additionalProperties": true,
-                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                               "properties": { "eClass": { "type": "string" } },
                                               "required": ["eClass"],
                                               "type": "object"
@@ -22240,7 +22272,7 @@
                                       },
                                       "model": {
                                         "additionalProperties": true,
-                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                                         "properties": { "eClass": { "type": "string" } },
                                         "required": ["eClass"],
                                         "type": "object"
@@ -26225,7 +26257,7 @@
                       "description": "The concepts that the copied components show, in full, as they were at the time of the copy.",
                       "items": {
                         "additionalProperties": true,
-                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                         "properties": { "eClass": { "type": "string" } },
                         "required": ["eClass"],
                         "type": "object"
@@ -26237,7 +26269,7 @@
                       "description": "Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections.",
                       "items": {
                         "additionalProperties": true,
-                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                         "properties": { "eClass": { "type": "string" } },
                         "required": ["eClass"],
                         "type": "object"
@@ -26255,7 +26287,7 @@
                       "description": "The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections.",
                       "items": {
                         "additionalProperties": true,
-                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                         "properties": { "eClass": { "type": "string" } },
                         "required": ["eClass"],
                         "type": "object"
@@ -26267,7 +26299,7 @@
                       "description": "The specializations of those concepts, for a paste into another model.",
                       "items": {
                         "additionalProperties": true,
-                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. The items of the lists inside the objects that one operation carries, at any depth, count together: at most 100,000 (400 InvalidObject beyond).",
                         "properties": { "eClass": { "type": "string" } },
                         "required": ["eClass"],
                         "type": "object"
