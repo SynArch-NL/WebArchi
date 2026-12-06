@@ -104,6 +104,11 @@ export class ClientCertificate {
     return this.#loaded?.subject;
   }
 
+  /** The end of the validity of the certificate presented now, once it has been loaded. */
+  get validTo(): string | undefined {
+    return this.#loaded?.validTo;
+  }
+
   /**
    * The Agent that presents the current certificate, for `fetch(…, { dispatcher })`.
    * @throws Error naming the files when the certificate cannot be loaded and none was loaded

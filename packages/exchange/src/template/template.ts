@@ -7,8 +7,9 @@
 //   model/AbstractTemplate.java (createManifestDocument, loadManifest, getThumbnailCount,
 //     getKeyThumbnail), model/ITemplate.java and model/TemplateManager.java (the entry names and
 //     limits), model/ITemplateXMLTags.java (the manifest's tags), model/messages.properties,
-//   impl/wizard/SaveArchimateModelAsTemplateWizard.java (createZipFile: the order of the entries
-//     and the numbers of the thumbnails; createManifest),
+//   impl/wizard/SaveArchimateModelAsTemplateWizard.java (createZipFile: the order of the entries;
+//     createManifest; the numbers that it gives the thumbnails are the web's, in
+//     apps/web/src/templates/thumbnails.ts),
 //   impl/wizard/NewArchimateModelFromTemplateWizard.java (createNewModel: the name and new IDs).
 //
 // Deviations from Archi:

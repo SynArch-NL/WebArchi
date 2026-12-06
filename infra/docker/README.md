@@ -133,7 +133,7 @@ docker compose -p webarchi-smoke -f infra/docker/docker-compose.test.yml exec -T
 | `ca-fingerprint` | `ca_data`, when it was there before the start | The start stops once the CA alone runs, and names the fingerprint that the CA serves; the demo's `reset` stops before it removes anything. Restore the file from a copy; or compare that fingerprint with the root that the installation trusts (the copy that the reverse proxy or a device holds; "To compute a fingerprint by hand" above), and write it into the file. |
 | `session-key` | `healthydata_postgres_data`: the users whose sessions the key signs (no volume holds the key itself) | Restore it from a copy; or `--new-secret session-key` with the stack's update, which signs every user out, nothing more. |
 | `admin-password` | `healthydata_postgres_data` | Restore it from a copy; or `--new-secret admin-password` with the stack's update. Only a stack without users and the break-glass use it. |
-| `postgres-password` | `healthydata_postgres_data`: initdb set the superuser's password once | Restore it from a copy; or `--new-secret postgres-password` with the stack's update, which recreates PostgreSQL with the new value in its environment. The volume keeps the earlier password until step 6 of "Moving an existing volume to the database roles (W6)" sets it; no `pg_hba.conf` line over TCP takes either. |
+| `postgres-password` | `healthydata_postgres_data`: initdb set the superuser's password once | Restore it from a copy; or `--new-secret postgres-password` with the stack's update, which recreates PostgreSQL with the new value in its environment. The volume keeps the password that initdb set, which nothing takes (no `pg_hba.conf` line over TCP takes a password, and the local socket trusts); the command below sets the new one in the volume too. |
 
 ```bash
 # A lost secret that may be written anew, for the preview (production: pnpm stack:prod:update,
@@ -145,6 +145,11 @@ pnpm stack:session pnpm stack:preview:update -- --new-secret session-key
 # preview, production or demo). It prints nothing.
 (umask 077; docker run --rm --network none --volume <project>_ca_data:/home/step:ro \
   --entrypoint cat smallstep/step-ca:0.30.2 /home/step/secrets/password > .cache/<stack>-ca-password)
+
+# After --new-secret postgres-password: the new value, which PostgreSQL has in its environment,
+# into the volume too, over the local socket of the running PostgreSQL.
+printf '%s\n' '\getenv password POSTGRES_PASSWORD' "ALTER ROLE onedb PASSWORD :'password';" |
+  docker exec -i <project>-healthydata-postgres-1 psql -X -q -v ON_ERROR_STOP=1 -U onedb -d onedb
 ```
 
 - `--new-secret <name>` is taken by `up` and `update` of the three stacks alone, for `session-key`, `admin-password`, and `postgres-password`. It replaces a missing or empty file; a file with a value is refused, not overwritten. The new file is written only once every refusal that comes before the stack changes has passed (another lost file, a missing setting or credential, a changed checkout), so an update that stops there has written nothing; the check of the pin comes later, with the CA running, so an update that stops at the pin has written the file, and the next update reads it; with two files lost, name both (`--new-secret session-key --new-secret admin-password`). Rotating the session key is therefore: remove the file, then update with `--new-secret session-key`.

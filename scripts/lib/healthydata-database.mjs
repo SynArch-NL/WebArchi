@@ -6,9 +6,11 @@
 // from its phase 1b.1), and what PostgreSQL sees of HealthyData's connections (`pg_stat_ssl`), read
 // over PostgreSQL's local socket as on the database host; that PostgreSQL's `pg_hba.conf` lets
 // nothing else in over TCP (`pg_hba_file_rules`, and logins it must refuse); what the roles are and
-// may do; and as whom the schema service applied the schema. `scripts/stack.mjs` reads the roles
-// before it updates a stack whose PostgreSQL runs, and the password of PostgreSQL's bootstrap
-// superuser from here.
+// may do; and as whom the schema service applied the schema. `scripts/stack.mjs` refuses from here
+// a HealthyData whose `sql` folder has no role files and names OneDB's volume, and
+// `scripts/lib/stack-secrets.mjs` takes the password of PostgreSQL's bootstrap superuser from here.
+// No check reads the roles of an existing volume before an update any more: every volume of before
+// W6, which lacked them, is gone (#329).
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';

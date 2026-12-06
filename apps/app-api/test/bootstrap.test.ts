@@ -225,7 +225,7 @@ function createAccessStoreLike(): AccessStore {
   });
 }
 
-describe('the addresses of before iteration 20c (the review of pull request #47)', () => {
+describe('an address that two users hold (the review of pull request #47)', () => {
   it('give an address that two users share to neither: no sign-in or code reaches one by chance', async () => {
     await bootstrapAccess(options());
     const admin = defined(await store.userByEmail(ADMIN_EMAIL));
@@ -238,8 +238,9 @@ describe('the addresses of before iteration 20c (the review of pull request #47)
       },
       admin.iri,
     );
-    // Before iteration 20c an address was neither unique nor checked: the other user has the
-    // admin's address too, written as the store of that time wrote it.
+    // Written past the registry, which keeps addresses unique (as the store of before iteration
+    // 20c wrote them, or another client of HealthyData could): the other user has the admin's
+    // address too.
     const subject = `${BASE_IRI}user/${other.id}`;
     healthyData.remove(
       (triple) => triple.subject === subject && triple.predicate === ACC_TERMS.email,

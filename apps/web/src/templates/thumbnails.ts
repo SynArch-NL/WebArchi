@@ -96,9 +96,10 @@ export async function thumbnailPng(
 export const MAX_THUMBNAILS = 50;
 
 /**
- * The numbers of the thumbnails of the views, as Save As Template gives them (createZipFile): the
- * key view 1, the other views 2, 3, … in their order, up to 50; a view past the limit gets none.
- * The same rule as `thumbnailNumbers` of the exchange package, which the web does not load.
+ * The numbers of the thumbnails of the views, as Save As Template gives them (Archi's
+ * SaveArchimateModelAsTemplateWizard, createZipFile): the key view 1, the other views 2, 3, … in
+ * their order, up to 50; a view past the limit gets none. The exchange package writes the
+ * thumbnails by these numbers and keeps no copy of the rule (#329).
  */
 export function thumbnailNumbers(
   viewIds: readonly string[],

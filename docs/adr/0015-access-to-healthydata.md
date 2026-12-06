@@ -5,6 +5,7 @@
 - Decides: how WebArchi's processes authenticate to HealthyData from HealthyData's phase 1 on, which scopes each holds, what reaches HealthyData of the end user, and where the secrets live
 - Builds on: HealthyData's [ADR 0001](https://github.com/SynArch-NL/HealthyData/blob/main/docs/architecture/adr-0001-authentication-and-authorization.md) and its implementation plan; [ADR-0014](0014-operations-api.md) (the operations API and `WritesDisabled`), whose error mapping it extends
 - Amended: 2026-12-04 (issue #308): no client reads HealthyData's own text of a failure, which goes to the app-api's log, and the health route names no reason ("What a client reads of a failure of the storage")
+- Amended: 2026-12-06 (issue #329): the app-api and the installer no longer refuse to start while a variable removed in W5d is set, and the checker of the switch to `required` and the note about the former secrets file are gone, as no installation of before them remains ("Decision" and "Consequences")
 
 ## Context
 

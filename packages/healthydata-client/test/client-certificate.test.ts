@@ -195,6 +195,7 @@ describe('a client certificate for HealthyData', () => {
 
     expect(await seen(api)).toEqual({ authorized: true, subject: 'webarchi-smoke' });
     expect(certificate.subject).toBe('webarchi-smoke');
+    expect(Date.parse(certificate.validTo ?? '')).toBeGreaterThan(Date.now());
   });
 
   it('is given as files as well, and read when the first call is made', async () => {

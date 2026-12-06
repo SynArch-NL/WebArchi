@@ -151,7 +151,7 @@ export interface AccessStore {
   userById(id: string): Promise<User | undefined>;
   /**
    * The user that is not deleted with the e-mail address (any case); `undefined` when none, or
-   * when users of before iteration 20c share it.
+   * when two users hold it, which only a write past the registry can cause.
    */
   userByEmail(email: string): Promise<User | undefined>;
   /** The local credential of a user, or `undefined` for one without. */
@@ -496,8 +496,8 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
   }
 
   /**
-   * The users that are not deleted with the address. One at most since iteration 20c, which keeps
-   * the addresses unique; before it they were neither unique nor in lower case.
+   * The users that are not deleted with the address: one at most, as long as every write of an
+   * address goes through the registry ({@link guardEmailFree}); no shape keeps them unique.
    */
   async function readUsersByEmail(email: string): Promise<User[]> {
     const graphs = await client.subjectGraphsMatching([
@@ -690,8 +690,11 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
 
     async userByEmail(email) {
       try {
-        // An address that two users of before iteration 20c share names neither: no sign-in or
-        // code goes to one of them by chance, until an admin gives one of them another address.
+        // An address that two users hold names neither: no sign-in or code goes to one of them by
+        // chance, until an admin gives one of them another address. The registry keeps addresses
+        // unique and no installation holds the shared ones of before iteration 20c any more (#329),
+        // but no shape of OneDB does, so a write past the registry (another client of HealthyData,
+        // a restored copy) fails closed here.
         const holders = await readUsersByEmail(email);
         return holders.length === 1 ? holders[0] : undefined;
       } catch (error: unknown) {
