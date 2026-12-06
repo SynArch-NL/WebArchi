@@ -27,4 +27,4 @@ None of the findings.
 
 ## Known limitations and follow-up
 
-- A restore reads every object of its target folder to find the places that are taken, and that read returns them, so k restores into the folder of an earlier restore of n objects still check about n k subjects (the overlay's work follows what the read returns). That is the restore's read, not the overlay's walk, and is reported for an issue of its own.
+- A restore reads every object of its target folder to find the places that are taken, and that read returns them, so k restores into the folder of an earlier restore of n objects still check about n k subjects (the overlay's work follows what the read returns). That is the restore's read, not the overlay's walk, and is follow-up work: #435.
