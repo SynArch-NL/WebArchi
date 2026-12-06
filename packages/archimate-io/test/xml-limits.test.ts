@@ -2,15 +2,15 @@
 // model contains is an element a level below its container, so that the object with an ID that
 // lies deepest is told from the model alone, as deep as its file nests it.
 
-import { createObject } from '@webarchi/core';
+import { createObject, type ArchimateModel } from '@webarchi/core';
 import { nestedFoldersModel } from '@webarchi/core/testing';
 import { SaxesParser } from 'saxes';
 import { describe, expect, it } from 'vitest';
 
 import {
   MAX_OBJECT_DEPTH,
-  MAX_XML_DEPTH,
   deepestObject,
+  objectMadeTooDeep,
   objectNestingProblem,
   parseArchimateXml,
   serializeArchimateXml,
@@ -87,11 +87,59 @@ describe('the depth of the objects of a model in its file (#360)', () => {
       depth: MAX_OBJECT_DEPTH,
     });
     expect(objectNestingProblem(nestedFoldersModel(MAX_OBJECT_DEPTH - 2))).toBeUndefined();
-    expect(objectNestingProblem(nestedFoldersModel(MAX_XML_DEPTH - 2))).toBe(
-      'Object nested-254 lies 256 levels deep in a model file, deeper than the 255 at which an ' +
-        'object still holds its parts within the 256 levels that a model file may nest.',
+    expect(objectNestingProblem(nestedFoldersModel(MAX_OBJECT_DEPTH - 1))).toBe(
+      'Object nested-251 lies 253 levels deep in a model file, deeper than the 252 at which an ' +
+        'object and its parts still fit within the 256 levels that a model file or an Open ' +
+        'Exchange file may nest.',
     );
+    // A long ID from a file is shown shortened, as in the other sentences about such an ID.
+    const longId = nestedFoldersModel(MAX_OBJECT_DEPTH - 1);
+    innermostOf(longId).id = `id-${'x'.repeat(150)}`;
+    expect(objectNestingProblem(longId)).toMatch(new RegExp(`^Object id-${'x'.repeat(57)}… lies `));
     // A walk without recursion: a model nested far deeper than a file may.
     expect(deepestObject(nestedFoldersModel(100_000))?.depth).toBe(100_002);
   });
+
+  it('tells what the next content of a model makes too deep, not what lay so deep before', () => {
+    const current = nestedFoldersModel(MAX_OBJECT_DEPTH);
+    // Unchanged, or with a folder added higher up, nothing lies deeper than it did.
+    expect(objectMadeTooDeep(current, current)).toBeUndefined();
+    const added = nestedFoldersModel(MAX_OBJECT_DEPTH);
+    const other = added.folders.find((folder) => folder.type === 'other');
+    (other as unknown as { folders: unknown[] }).folders.push(
+      createObject('Folder', { id: 'beside', name: 'Beside' }),
+    );
+    expect(objectMadeTooDeep(added, current)).toBeUndefined();
+    // A folder added below the innermost one is new there.
+    const below = nestedFoldersModel(MAX_OBJECT_DEPTH);
+    (innermostOf(below) as unknown as { folders: unknown[] }).folders.push(
+      createObject('Folder', { id: 'below', name: 'Below' }),
+    );
+    expect(objectMadeTooDeep(below, current)).toEqual({
+      id: 'below',
+      depth: MAX_OBJECT_DEPTH + 3,
+    });
+    // The same folders a level deeper lie deeper than they did: the deepest is named.
+    expect(objectMadeTooDeep(nestedFoldersModel(MAX_OBJECT_DEPTH + 1), current)).toEqual({
+      id: `nested-${String(MAX_OBJECT_DEPTH + 1)}`,
+      depth: MAX_OBJECT_DEPTH + 3,
+    });
+    // Without a current content, as for a new model, it is the deepest object too deep.
+    expect(objectMadeTooDeep(current, nestedFoldersModel(1))).toEqual({
+      id: `nested-${String(MAX_OBJECT_DEPTH)}`,
+      depth: MAX_OBJECT_DEPTH + 2,
+    });
+  });
 });
+
+/** The innermost folder of a model of `nestedFoldersModel`. */
+function innermostOf(model: ArchimateModel): { id: string } {
+  let innermost = model.folders.find((folder) => folder.type === 'other')?.folders[0];
+  while (innermost?.folders[0] !== undefined) {
+    innermost = innermost.folders[0];
+  }
+  if (innermost === undefined) {
+    throw new Error('The model holds no nested folders');
+  }
+  return innermost;
+}

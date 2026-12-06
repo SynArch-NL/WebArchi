@@ -4,7 +4,12 @@
 
 import { readFileSync } from 'node:fs';
 
-import { MAX_XML_DEPTH, loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
+import {
+  MAX_OBJECT_DEPTH,
+  MAX_XML_DEPTH,
+  loadArchimateFile,
+  serializeArchimateXml,
+} from '@webarchi/archimate-io';
 import { ARCHI_MODEL_VERSION, checkModel, visitModel, type ArchimateModel } from '@webarchi/core';
 import { readTemplate, writeTemplate } from '@webarchi/exchange';
 import { nestedFoldersModel } from '@webarchi/core/testing';
@@ -304,7 +309,7 @@ describe('template files', () => {
     const deep = writeTemplate({
       ...installed,
       modelFile: new TextEncoder().encode(
-        serializeArchimateXml(nestedFoldersModel(MAX_XML_DEPTH - 2)),
+        serializeArchimateXml(nestedFoldersModel(MAX_OBJECT_DEPTH - 1)),
       ),
     });
     const refused = await postFile('/api/templates/import', deep);
@@ -314,7 +319,9 @@ describe('template files', () => {
       issues: [{ code: 'NestingTooDeep' }],
     });
     expect(refused.json<{ message: string }>().message).toMatch(
-      /^Object nested-254 lies 256 levels deep in a model file/,
+      new RegExp(
+        `^Object nested-${String(MAX_OBJECT_DEPTH - 1)} lies ${String(MAX_OBJECT_DEPTH + 1)} levels deep in a model file`,
+      ),
     );
     // The same file opened as a model, which the import of a model takes too.
     const asModel = await postFile('/api/models/import', deep);

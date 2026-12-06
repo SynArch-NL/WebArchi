@@ -1136,11 +1136,16 @@ await step(
 await step(
   'app-api keeps the objects of a model within the depth at which its export opens again',
   async () => {
-    // Issue #360: an edit that would leave an object deeper in the model's file than 255 levels
-    // is refused, so that every object takes its parts within the 256 levels of a file. The model
-    // holds folders inside one another down to 254 levels.
+    // Issue #360: an edit that would leave an object deeper in the model's file than
+    // `MAX_OBJECT_DEPTH` is refused, so that every object takes its parts within the 256 levels of
+    // a file, in both export formats. The model holds folders inside one another down to a level
+    // above that, and an element, which an exchange file needs.
     const folders = MAX_OBJECT_DEPTH - 3;
-    const file = new TextEncoder().encode(serializeArchimateXml(nestedFoldersModel(folders)));
+    const model = nestedFoldersModel(folders);
+    model.folders
+      .find((folder) => folder.type === 'business')
+      ?.elements.push(createObject('BusinessActor', { id: 'smoke-actor', name: 'Actor' }));
+    const file = new TextEncoder().encode(serializeArchimateXml(model));
     const { response, json } = await importModel(file, 'Deep.archimate');
     assert(response.status === 201, `import answered HTTP ${response.status}: ${json.code}`);
     const operate = async (operation) => {
@@ -1157,17 +1162,24 @@ await step(
       parent: `nested-${String(folders)}`,
       id: 'smoke-deepest',
     });
-    assert(fits.status === 200, `a folder 255 levels deep answered HTTP ${fits.status}`);
+    assert(fits.status === 200, `a folder at the deepest place answered HTTP ${fits.status}`);
     const deeper = await operate({ type: 'createFolder', parent: 'smoke-deepest', id: 'smoke-x' });
     assert(
       deeper.status === 400 && deeper.code === 'NestingTooDeep',
-      `a folder 256 levels deep answered HTTP ${deeper.status} ${deeper.code}`,
+      `a folder a level deeper answered HTTP ${deeper.status} ${deeper.code}`,
     );
     const { bytes } = await exportModel(json.id);
     const again = await importModel(bytes, 'Deep again.archimate');
     assert(
       again.response.status === 201,
       `the export imported again answered HTTP ${again.response.status}: ${again.json.code}`,
+    );
+    const exchange = await exportExchange(json.id);
+    const exchangeAgain = await importModel(new TextEncoder().encode(exchange.text), 'Deep.xml');
+    assert(
+      exchangeAgain.response.status === 201,
+      `the exchange export imported again answered HTTP ${exchangeAgain.response.status}: ` +
+        `${exchangeAgain.json.code}`,
     );
     return deeper.message;
   },

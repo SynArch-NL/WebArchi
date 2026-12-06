@@ -5,9 +5,11 @@
 import { readFileSync } from 'node:fs';
 
 import {
+  MAX_OBJECT_DEPTH,
   MAX_XML_DEPTH,
   isZip,
   loadArchimateFile,
+  objectTooDeepMessage,
   serializeArchimateXml,
 } from '@webarchi/archimate-io';
 import {
@@ -252,12 +254,17 @@ describe('refused imports', () => {
 
   it('refuses a model file whose objects lie deeper than an edit may leave them (#360)', async () => {
     const before = healthyData.stored().length;
-    // The readers take the file: its innermost folder lies 256 deep, and holds nothing. Stored, it
-    // could take no part, such as its documentation, without an export that does not open again.
-    const message =
-      'Object nested-254 lies 256 levels deep in a model file, deeper than the 255 at which an ' +
-      'object still holds its parts within the 256 levels that a model file may nest.';
-    const deep = await postFile(serializeArchimateXml(nestedFoldersModel(MAX_XML_DEPTH - 2)));
+    // The readers take the file: its innermost folder lies a level deeper than an object may.
+    // Stored, it could take no part, such as its documentation, with an export in both formats
+    // that opens again.
+    const tooDeep = nestedFoldersModel(MAX_OBJECT_DEPTH - 1);
+    const message = objectTooDeepMessage(
+      `Object nested-${String(MAX_OBJECT_DEPTH - 1)}`,
+      MAX_OBJECT_DEPTH + 1,
+      false,
+    );
+    expect(message).toMatch(/^Object nested-251 lies 253 levels deep in a model file, deeper /);
+    const deep = await postFile(serializeArchimateXml(tooDeep));
     expect(deep.statusCode).toBe(400);
     expect(errorOf(deep)).toMatchObject({
       code: 'InvalidFile',
@@ -265,8 +272,18 @@ describe('refused imports', () => {
       issues: [{ code: 'NestingTooDeep', message }],
     });
     expect(healthyData.stored()).toHaveLength(before);
+    // A long ID, which an object may have, is shown shortened, as in the other refusals of an ID
+    // from a file.
+    let innermost = tooDeep.folders.find((folder) => folder.type === 'other')?.folders[0];
+    while (innermost?.folders[0] !== undefined) {
+      innermost = innermost.folders[0];
+    }
+    (innermost as { id: string }).id = `id-${'x'.repeat(150)}`;
+    const longId = await postFile(serializeArchimateXml(tooDeep));
+    expect(longId.statusCode).toBe(400);
+    expect(errorOf(longId).message).toMatch(new RegExp(`^Object id-${'x'.repeat(57)}… lies 253 `));
     // A level higher, it is stored.
-    const fits = await postFile(serializeArchimateXml(nestedFoldersModel(MAX_XML_DEPTH - 3)));
+    const fits = await postFile(serializeArchimateXml(nestedFoldersModel(MAX_OBJECT_DEPTH - 2)));
     expect(fits.statusCode).toBe(201);
   }, 60_000);
 

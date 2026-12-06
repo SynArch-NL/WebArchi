@@ -2995,6 +2995,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     async function folderOf(
       model: string,
       folderId: string,
+      own: (subject: string) => Promise<readonly StoredTriple[]> = (subject) =>
+        read(() => client.triplesOfSubject(subject)),
     ): Promise<{
       readonly subject: string;
       readonly topType: string;
@@ -3007,18 +3009,20 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       // As deep as a model file may nest its folders.
       for (let depth = 0; depth < MAX_XML_DEPTH; depth++) {
         chain.push(current);
-        const own = await read(() => client.triplesOfSubject(current));
-        if (classOf(own)?.[0] !== 'Folder') {
+        const triples = await own(current);
+        if (classOf(triples)?.[0] !== 'Folder') {
           if (current === subject) {
             throw new OperationError('ObjectNotFound', `The model has no folder ${folderId}`);
           }
           break;
         }
-        const type = own.find((triple) => triple.predicate === FOLDER_TYPE)?.object;
+        const type = triples.find((triple) => triple.predicate === FOLDER_TYPE)?.object;
         if (type !== undefined) {
           return { subject, topType: FOLDER_TYPES.get(type) ?? '', chain };
         }
-        const container = own.find((triple) => triple.predicate === RDF_TERMS.container)?.object;
+        const container = triples.find(
+          (triple) => triple.predicate === RDF_TERMS.container,
+        )?.object;
         if (container === undefined) {
           break;
         }
@@ -3587,17 +3591,19 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           position: read.own.find((t) => t.predicate === RDF_TERMS.position),
         };
       });
+      // The folders of the chains, which the check of the depth reads again (issue #360).
+      const readOnce = sharedReads();
       const destinations = new Map(
         await Promise.all(
           [...new Set(operation.moves.map((move) => move.folder))].map(
-            async (id) => [id, await folderOf(model, id)] as const,
+            async (id) => [id, await folderOf(model, id, readOnce)] as const,
           ),
         ),
       );
       const origins = new Map(
         await Promise.all(
           [...new Set(sources.map((source) => source.folder))].map(
-            async (id) => [id, await folderOf(model, id)] as const,
+            async (id) => [id, await folderOf(model, id, readOnce)] as const,
           ),
         ),
       );
@@ -3711,6 +3717,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         versions,
         inverse: { type: 'move', moves: inverse.reverse() },
         moved,
+        reads: readOnce,
       };
     }
 

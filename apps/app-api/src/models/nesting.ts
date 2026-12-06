@@ -1,10 +1,10 @@
 /**
- * The depth at which an edit leaves the objects of a stored model (issue #360). A model file
- * nests at most `MAX_XML_DEPTH` elements deep, and every object with an ID lies at most at
- * `MAX_OBJECT_DEPTH`, a level above, so that the parts that it may get there (its bounds,
- * bendpoints, properties, features, and documentation) still fit: the export of any model that the
- * edits build opens again. A file that is imported keeps to it too (`deepestObject` of
- * `archimate-io`).
+ * The depth at which an edit leaves the objects of a stored model (issue #360). A model file and
+ * an Open Exchange file nest at most `MAX_XML_DEPTH` elements deep, and every object with an ID
+ * lies at most at `MAX_OBJECT_DEPTH` in its model file, so that it and the parts that it may get
+ * there (its bounds, bendpoints, properties, features, and documentation) still fit in both
+ * formats: the export of any model that the edits build opens again. A file that is imported keeps
+ * to it too (`deepestObject` and `objectMadeTooDeep` of `archimate-io`).
  *
  * The check is made on the change that an edit built, whatever the operation: every object that
  * the change puts in a container, new or moved, lies a level below that container, whose depth is
@@ -161,28 +161,44 @@ class ChangeDepths {
   }
 
   /**
-   * The first of what an object contains after the change, a level deeper each: what it held and
-   * holds still, and what the change puts in it. Read down to the last level, or to as many levels
-   * as an object can lie below the model.
+   * The first of what each of some objects contains after the change, a level deeper each: what
+   * it held and holds still, and what the change puts in it. Read for all of them together, one
+   * search per level (in chunks at once), down to the last level, or to as many levels as an
+   * object can lie below the model.
    */
-  async levelsWithin(subject: string): Promise<string[]> {
-    const firsts: string[] = [];
-    let level = [subject];
-    while (firsts.length < MAX_OBJECT_DEPTH) {
+  async levelsWithin(subjects: readonly string[]): Promise<Map<string, string[]>> {
+    const firsts = new Map(subjects.map((subject) => [subject, [] as string[]]));
+    // Each object of a level, with the object of `subjects` that it lies within.
+    let level = new Map(subjects.map((subject) => [subject, subject]));
+    for (let below = 1; level.size > 0 && below <= MAX_OBJECT_DEPTH; below++) {
       const graphs = (
-        await Promise.all(chunked(level).map((chunk) => this.#reads.within(chunk)))
+        await Promise.all(chunked([...level.keys()]).map((chunk) => this.#reads.within(chunk)))
       ).flat();
-      level = [
-        ...graphs
-          .map((graph) => graph.subject)
-          .filter((child) => refOf(this.#model, child) !== undefined && !this.placed.has(child)),
-        ...level.flatMap((item) => this.#placedIn.get(item) ?? []),
-      ];
-      const [first] = level;
-      if (first === undefined) {
-        break;
+      const next = new Map<string, string>();
+      const add = (child: string, container: string | undefined) => {
+        const root = container === undefined ? undefined : level.get(container);
+        if (root !== undefined && !next.has(child)) {
+          next.set(child, root);
+          const ofRoot = firsts.get(root);
+          if (ofRoot !== undefined && ofRoot.length < below) {
+            ofRoot.push(child);
+          }
+        }
+      };
+      for (const graph of graphs) {
+        if (refOf(this.#model, graph.subject) !== undefined && !this.placed.has(graph.subject)) {
+          add(
+            graph.subject,
+            graph.triples.find((triple) => triple.predicate === RDF_TERMS.container)?.object,
+          );
+        }
       }
-      firsts.push(first);
+      for (const item of level.keys()) {
+        for (const child of this.#placedIn.get(item) ?? []) {
+          add(child, item);
+        }
+      }
+      level = next;
     }
     return firsts;
   }
@@ -197,6 +213,10 @@ class ChangeDepths {
  * it does is told by the chains of its two containers up to the first container that they share,
  * as a view or a top-level folder near them, so that a move within a view reads no folders; only
  * a move to a deeper place reads the depth of its destination, and what the object contains.
+ *
+ * The objects are checked together, so that a change that moves many objects costs the levels of
+ * the chains and of what the objects contain, not a round trip per object: their chains share
+ * their reads, and what they contain is read for all of them at once, level by level.
  */
 export async function objectLeftTooDeep(
   model: string,
@@ -205,29 +225,48 @@ export async function objectLeftTooDeep(
   reads: NestingReads,
 ): Promise<TooDeep | undefined> {
   const depths = new ChangeDepths(model, change, reads);
-  for (const [subject, container] of depths.placed) {
+  const placed = [...depths.placed].map(([subject, container]) => {
     const from = moved.get(subject);
-    if (from === undefined || from === '') {
-      const depth = await depths.depthOf(subject, true);
-      if (depth > MAX_OBJECT_DEPTH) {
-        return { subject, depth };
-      }
+    return { subject, container, from: from === '' ? undefined : from };
+  });
+  // Whether each moved object goes deeper, all at once; a new one is checked by its depth alone.
+  const deeper = await Promise.all(
+    placed.map(({ container, from }) =>
+      from === undefined ? Promise.resolve(undefined) : depths.liesDeeper(container, from),
+    ),
+  );
+  const descending = placed
+    .filter(({ from }, index) => from !== undefined && deeper[index] !== false)
+    .map(({ subject }) => subject);
+  // Their depths, and what the objects that move deeper contain, read at once.
+  const [checked, within] = await Promise.all([
+    Promise.all(
+      placed.map(async ({ subject, from }, index) => {
+        if (from !== undefined && deeper[index] === false) {
+          return undefined;
+        }
+        const [depth, was] = await Promise.all([
+          depths.depthOf(subject, true),
+          from === undefined || deeper[index] === true
+            ? Promise.resolve(Number.NEGATIVE_INFINITY)
+            : depths.depthOf(from, false),
+        ]);
+        return { subject, depth, was, descends: from !== undefined };
+      }),
+    ),
+    depths.levelsWithin(descending),
+  ]);
+  for (const item of checked) {
+    if (item === undefined) {
       continue;
     }
-    const deeper = await depths.liesDeeper(container, from);
-    if (deeper === false) {
-      continue;
+    if (item.depth > MAX_OBJECT_DEPTH) {
+      return { subject: item.subject, depth: item.depth };
     }
-    // Its depth and what it contains, read at once.
-    const [depth, within, was] = await Promise.all([
-      depths.depthOf(subject, true),
-      depths.levelsWithin(subject),
-      deeper === true ? Promise.resolve(Number.NEGATIVE_INFINITY) : depths.depthOf(from, false),
-    ]);
-    if (depth > MAX_OBJECT_DEPTH) {
-      return { subject, depth };
-    }
-    const first = depth > was + 1 ? within[MAX_OBJECT_DEPTH - depth] : undefined;
+    const first =
+      item.descends && item.depth > item.was + 1
+        ? within.get(item.subject)?.[MAX_OBJECT_DEPTH - item.depth]
+        : undefined;
     if (first !== undefined) {
       return { subject: first, depth: MAX_OBJECT_DEPTH + 1 };
     }
