@@ -162,14 +162,15 @@ const viewTransfer = (items: readonly { id: string; kind: string; type: string }
 // Above and left of the view's origin: no object there, so a drop would land in the view itself.
 const OUTSIDE = { clientX: -50, clientY: -50 };
 /**
- * Records the reads of concepts from now on, which a drop on a view (their relationships) and a
- * move in the tree (their versions) make before their edit; `stop` ends it and hands them back.
+ * Records the reads that an edit makes before it sends anything, from now on: those of concepts,
+ * which a drop on a view makes (their relationships), and those of versions, which a move in the
+ * tree makes first. `stop` ends it and hands them back.
  */
 function recordReads() {
   const reads: string[] = [];
   const onStart = ({ request }: { request: Request }) => {
     const path = new URL(request.url).pathname;
-    if (request.method === 'GET' && path.includes('/concepts/')) {
+    if (request.method === 'GET' && (path.includes('/concepts/') || path.endsWith('/versions'))) {
       reads.push(path);
     }
   };
@@ -460,6 +461,42 @@ describe("a reader's workbench", () => {
     expect(sent).toEqual([]);
     expect(later.stop()).toEqual([]);
     expect(processes.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText(READ_ONLY)).toBeNull();
+  }, 30_000);
+
+  it('refuses the drop of a drag that the tree took before the role changed, with no drag over it since (#428)', async () => {
+    FakeEventSource.opened.length = 0;
+    vi.stubGlobal('EventSource', FakeEventSource);
+    withRole('editor');
+    const sent = refusedOperations();
+    // A move reads the versions of what it moves first, so a drop that moved would be sent.
+    server.use(
+      http.get('*/api/models/:modelId/versions', () => HttpResponse.json(recorded.versions)),
+    );
+    await openLayeredView();
+    await screen.findByRole('complementary', { name: 'Palette' });
+    const client = await selected(await actorsRow('Client'));
+    // The business layer's own folder takes Client and is open, so the drag resting on it while
+    // the role changes opens nothing.
+    const business = row('Business');
+    const editors = treeTransfer();
+    expect(dispatchDrag(client, 'dragstart', editors.transfer).defaultPrevented).toBe(false);
+    act(() => {
+      dispatchDrag(client, 'dragover', editors.transfer);
+      dispatchDrag(business, 'dragover', editors.transfer);
+    });
+    expect(business.getAttribute('data-drop-target')).toBe('true');
+    withRole('reader');
+    FakeEventSource.opened.at(-1)?.emit('access', {});
+    await waitFor(() => {
+      expect(screen.queryByRole('complementary', { name: 'Palette' })).toBeNull();
+    });
+    const reads = recordReads();
+    // The tree still holds the answer that it gave before the change; the drop asks again.
+    expect(dispatchDrag(business, 'drop', editors.transfer).defaultPrevented).toBe(false);
+    await settle();
+    expect(sent).toEqual([]);
+    expect(reads.stop()).toEqual([]);
     expect(screen.queryByText(READ_ONLY)).toBeNull();
   }, 30_000);
 

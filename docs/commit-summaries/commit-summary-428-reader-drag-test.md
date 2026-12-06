@@ -2,7 +2,7 @@
 
 ## Scope
 
-Issue #428. The test "moves nothing in the tree by a reader's drag, also when the role changes during the drag (#357)" in `apps/web/test/readOnly.test.tsx` failed now and then under load, with `expected 'true' to be 'false'` at its last assertion that the folder Processes is closed after the drop.
+Issue #428. Its scope was amended to include the fix of the tree's drag below, a defect that the work found as the cause. The test "moves nothing in the tree by a reader's drag, also when the role changes during the drag (#357)" in `apps/web/test/readOnly.test.tsx` failed now and then under load, with `expected 'true' to be 'false'` at its last assertion that the folder Processes is closed after the drop.
 
 ### The cause
 
@@ -45,4 +45,4 @@ The test's check that the tree takes the editor's drag over the folder asserted 
 
 ## Known limitations and follow-up
 
-- After a role change, headless-tree keeps its answer for the row and position that the drag is over, until the drag moves to another row. An editor who is made a reader while holding a drag on a closed folder still sees it as the drop target, and the folder still opens. The drop itself is refused, as the test shows. Clearing that would mean resetting the library's internal drag state on a role change. It is not done here and is reported in the pull request.
+- After a role change, headless-tree keeps its answer for the row and position that the drag is over, until the drag moves to another row. An editor who is made a reader while holding a drag on a closed folder still sees it as the drop target, and the folder still opens. The drop itself is refused: headless-tree asks `canDrop` again at the drop, with the current role. The review fixes add a test of that drop (`commit-summary-428-review-fixes.md`). The answer is kept by decision, with no issue: the case is rare and harmless, as the drop moves nothing, and clearing the answer would mean resetting the library's internal drag state on a role change.
