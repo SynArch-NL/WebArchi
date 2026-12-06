@@ -298,6 +298,32 @@ describe('template files', () => {
       issues: [{ code: 'NestingTooDeep' }],
     });
   });
+
+  it('refuses a template whose objects lie deeper than an edit may leave them (#360)', async () => {
+    const installed = readTemplate(new Uint8Array(readFileSync(INSTALLED)));
+    const deep = writeTemplate({
+      ...installed,
+      modelFile: new TextEncoder().encode(
+        serializeArchimateXml(nestedFoldersModel(MAX_XML_DEPTH - 2)),
+      ),
+    });
+    const refused = await postFile('/api/templates/import', deep);
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({
+      code: 'InvalidFile',
+      issues: [{ code: 'NestingTooDeep' }],
+    });
+    expect(refused.json<{ message: string }>().message).toMatch(
+      /^Object nested-254 lies 256 levels deep in a model file/,
+    );
+    // The same file opened as a model, which the import of a model takes too.
+    const asModel = await postFile('/api/models/import', deep);
+    expect(asModel.statusCode).toBe(400);
+    expect(asModel.json()).toMatchObject({
+      code: 'InvalidFile',
+      issues: [{ code: 'NestingTooDeep' }],
+    });
+  });
 });
 
 describe('the name and description, and the delete', () => {

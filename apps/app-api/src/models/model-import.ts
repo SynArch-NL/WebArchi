@@ -12,7 +12,13 @@
 
 import { createHash } from 'node:crypto';
 
-import { ArchimateParseError, loadArchimateFile } from '@webarchi/archimate-io';
+import {
+  ArchimateParseError,
+  MAX_OBJECT_DEPTH,
+  deepestObject,
+  loadArchimateFile,
+  objectTooDeepMessage,
+} from '@webarchi/archimate-io';
 import { CsvParseError, importCsv } from '@webarchi/exchange';
 import {
   ModelImportConflict,
@@ -80,6 +86,7 @@ export type ReplacementErrorCode =
   | 'ModelCheckFailed'
   | 'ConflictingChange'
   | 'InvalidObject'
+  | 'NestingTooDeep'
   | 'UnsupportedImage'
   | 'ImageTooLarge';
 
@@ -198,6 +205,15 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     images: ReadonlyMap<string, Uint8Array>,
     isStoredId: (id: string) => boolean,
   ): RdfTriple[] {
+    // The next model keeps its objects within the depth that an edit leaves them (issue #360):
+    // an import adds to folders that may lie deep already.
+    const deepest = deepestObject(next);
+    if (deepest !== undefined && deepest.depth > MAX_OBJECT_DEPTH) {
+      throw deps.error(
+        'NestingTooDeep',
+        objectTooDeepMessage(`Object ${deepest.id}`, deepest.depth, true),
+      );
+    }
     const problems = checkModel(next, { isStoredId });
     if (problems.length > 0) {
       throw deps.error(

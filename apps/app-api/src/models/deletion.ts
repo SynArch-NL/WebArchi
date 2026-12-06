@@ -19,6 +19,7 @@
  * Profiles stay, as in Archi. Nothing that stays refers to a deleted resource afterwards.
  */
 
+import { MAX_XML_DEPTH } from '@webarchi/archimate-io';
 import { RDF_TERMS, isSubtypeOf, type ModelObject, type RdfClassMapping } from '@webarchi/core';
 import {
   refOf,
@@ -173,7 +174,8 @@ export function impactOf(model: string, deletion: Deletion): DeleteImpact {
   /** Whether a component lies within a deleted view, through its deleted containers. */
   const inDeletedView = (subject: string): boolean => {
     let current = subject;
-    for (let depth = 0; depth < 100; depth++) {
+    // As deep as a model file may nest its diagram objects and connections (issue #360).
+    for (let depth = 0; depth < MAX_XML_DEPTH; depth++) {
       const container = valueOf(deletion.get(current) ?? [], RDF_TERMS.container);
       if (container === undefined || !deletion.has(container)) {
         return container !== undefined && deletedViews.has(container);

@@ -85,6 +85,7 @@ export const OPERATION_ERROR_STATUS: Readonly<
   UnknownType: 400,
   InvalidIndex: 400,
   IntoOwnSubtree: 400,
+  NestingTooDeep: 400,
   WrongContainer: 400,
   InvalidRelationship: 400,
   InvalidConnection: 400,
@@ -250,7 +251,10 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
           'nothing changes. The answer carries the new versions and the inverse operation, which ' +
           'undoes it. The last change of the model records who, when, and which operation. A ' +
           'paste copies the images of another model only for a caller who may copy from that ' +
-          'model (the role of the snapshot route on it); see the paste operation.',
+          'model (the role of the snapshot route on it); see the paste operation. An operation ' +
+          'that would leave an object of the model deeper than 255 levels in its model file, ' +
+          'where it could not take its parts within the 256 levels that a file may nest, is 400 ' +
+          'NestingTooDeep and changes nothing.',
         tags: ['models'],
         params: ModelParams,
         body: OperationRequest,

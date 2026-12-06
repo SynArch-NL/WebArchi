@@ -250,6 +250,26 @@ describe('refused imports', () => {
     expect(healthyData.stored()).toHaveLength(before);
   }, 60_000);
 
+  it('refuses a model file whose objects lie deeper than an edit may leave them (#360)', async () => {
+    const before = healthyData.stored().length;
+    // The readers take the file: its innermost folder lies 256 deep, and holds nothing. Stored, it
+    // could take no part, such as its documentation, without an export that does not open again.
+    const message =
+      'Object nested-254 lies 256 levels deep in a model file, deeper than the 255 at which an ' +
+      'object still holds its parts within the 256 levels that a model file may nest.';
+    const deep = await postFile(serializeArchimateXml(nestedFoldersModel(MAX_XML_DEPTH - 2)));
+    expect(deep.statusCode).toBe(400);
+    expect(errorOf(deep)).toMatchObject({
+      code: 'InvalidFile',
+      message,
+      issues: [{ code: 'NestingTooDeep', message }],
+    });
+    expect(healthyData.stored()).toHaveLength(before);
+    // A level higher, it is stored.
+    const fits = await postFile(serializeArchimateXml(nestedFoldersModel(MAX_XML_DEPTH - 3)));
+    expect(fits.statusCode).toBe(201);
+  }, 60_000);
+
   it('refuses an archive that declares more than the limit when unpacked, before reading it (#294)', async () => {
     const before = healthyData.stored().length;
     // The limit is the app-api's on the file itself, and WebArchi's own: the answer says so.

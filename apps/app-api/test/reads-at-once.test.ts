@@ -95,10 +95,13 @@ describe('the reads that ask HealthyData at once (#248)', { timeout: 60_000 }, (
       });
     };
     // Before F4: 10 calls in 8 round trips, and 12 in 10. The destination's chain, the places
-    // taken in it, and the element it shows are read beside the object, and the view once.
+    // taken in it, and the element it shows are read beside the object, and the view once. A move
+    // to a deeper place, into the figure of an element, also reads the folder of the view and what
+    // the object holds, at once, for the depth that it leaves them at (#360): 2 calls in 1 round
+    // trip more.
     expect({ intoGroup: await move(SECOND_GROUP), intoElement: await move(SECOND_GOAL) }).toEqual({
       intoGroup: { calls: 9, roundTrips: 4 },
-      intoElement: { calls: 11, roundTrips: 5 },
+      intoElement: { calls: 13, roundTrips: 6 },
     });
   });
 

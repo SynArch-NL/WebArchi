@@ -48,6 +48,7 @@ export const REFUSAL_CODES: ReadonlySet<string> = new Set([
   'UnknownType',
   'InvalidIndex',
   'IntoOwnSubtree',
+  'NestingTooDeep',
   'WrongContainer',
   'InvalidRelationship',
   'InvalidConnection',
