@@ -128,16 +128,6 @@ export function ColourControl({
   );
 }
 
-/** An opacity from 0 to 255 in steps of 5 (OpacityComposite's spinner). */
-export function OpacityControl(props: {
-  label: string;
-  value: number;
-  onDraft?: () => void;
-  onValue: (value: number) => void;
-}) {
-  return <SpinnerControl {...props} min={0} max={255} step={5} />;
-}
-
 /**
  * A whole number within bounds (an SWT spinner). A value applies when the field loses the focus,
  * on Enter, or from the arrows; one out of range takes the nearest bound. `onDraft` tells when a

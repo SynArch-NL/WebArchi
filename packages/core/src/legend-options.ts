@@ -2,7 +2,7 @@
 // `display=15,rows=15,offset=0,color=1,sort=1`. Ported from Archi (MIT, THIRD_PARTY_NOTICES.md):
 //   com.archimatetool.model/…/ILegendOptions.java        the constants and their bounds
 //   com.archimatetool.model/…/impl/LegendOptions.java    the parse, the clamps, toFeatureString
-//   com.archimatetool.model/…/impl/FeatureOptions.java   parseInteger, parseBoolean, parseString
+//   com.archimatetool.model/…/impl/FeatureOptions.java   parseInteger
 //   com.archimatetool.model/…/IDiagramModelNote.java     FEATURE_LEGEND, LEGEND_MODEL_NAME
 //
 // Deviations from Archi: the options are a plain value instead of a builder; `clampLegendOptions`
@@ -83,18 +83,6 @@ export function parseFeatureInteger(value: string, prefix: string, defaultValue:
   return Number.isInteger(parsed) && parsed >= -2147483648 && parsed <= 2147483647
     ? parsed
     : defaultValue;
-}
-
-/** `true` or `false`, in any case, after `prefix=` (`FeatureOptions.parseBoolean`). */
-export function parseFeatureBoolean(value: string, prefix: string, defaultValue: boolean): boolean {
-  const match = new RegExp(`${quote(prefix)}=\\s*(true|false)\\s*(?:,|$)`, 'i').exec(value);
-  return match?.[1] === undefined ? defaultValue : match[1].toLowerCase() === 'true';
-}
-
-/** The text after `prefix=` up to the next comma, trimmed (`FeatureOptions.parseString`). */
-export function parseFeatureString(value: string, prefix: string, defaultValue: string): string {
-  const match = new RegExp(`${quote(prefix)}=\\s*([^,\\s][^,]*?)\\s*(?:,|$)`).exec(value);
-  return match?.[1] ?? defaultValue;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);

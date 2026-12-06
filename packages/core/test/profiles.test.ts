@@ -1,5 +1,5 @@
 // The rules of specializations, with the cases of Archi's ArchimateModelUtilsTests
-// (hasProfileByNameAndType_Model, findProfilesForConceptType, findProfilesUsage, isMatchingProfile)
+// (hasProfileByNameAndType_Model, findProfilesUsage)
 // and the rules of ProfilesManagerDialog, which Archi does not test.
 
 import { describe, expect, it } from 'vitest';
@@ -14,15 +14,12 @@ import {
   createObject,
   defaultName,
   hasProfileByNameAndType,
-  isMatchingProfile,
   isValidProfileName,
   matchingProfile,
   newProfileName,
   PROFILE_CONCEPT_TYPES,
   profileByNameAndType,
-  profilesForConceptType,
   profilesUsage,
-  sortProfiles,
   type ArchimateModel,
   type Profile,
 } from '../src/index.ts';
@@ -50,27 +47,6 @@ describe('finding specializations (ArchimateModelUtils)', () => {
     expect(profileByNameAndType([first, second], 'oscar', 'BusinessActor')).toBe(first);
     expect(matchingProfile([first, second], 'OsCaR', 'BusinessActor')).toBe(first);
     expect(matchingProfile([first], 'Oscar', 'BusinessRole')).toBeUndefined();
-  });
-
-  it('findProfilesForConceptType: the specializations of a class, in the model order', () => {
-    const profiles = [
-      profile('1', 'A', 'BusinessActor'),
-      profile('2', 'B', 'BusinessActor'),
-      profile('3', 'C', 'BusinessRole'),
-    ];
-    expect(profilesForConceptType(profiles, 'BusinessActor').map(({ id }) => id)).toEqual([
-      '1',
-      '2',
-    ]);
-    expect(profilesForConceptType(profiles, 'BusinessRole').map(({ id }) => id)).toEqual(['3']);
-    expect(profilesForConceptType(profiles, 'BusinessEvent')).toEqual([]);
-  });
-
-  it('isMatchingProfile: the same name without case and the same type', () => {
-    const oscar = profile('1', 'Oscar', 'BusinessActor');
-    expect(isMatchingProfile(oscar, profile('2', 'OSCAR', 'BusinessActor'))).toBe(true);
-    expect(isMatchingProfile(oscar, profile('2', 'OSCAR2', 'BusinessActor'))).toBe(false);
-    expect(isMatchingProfile(oscar, profile('2', 'OSCAR', 'BusinessRole'))).toBe(false);
   });
 
   it('compares names without case as Java does, not by the length of their upper case', () => {
@@ -116,19 +92,6 @@ describe('the usage of specializations (findProfilesUsage, findProfileUsage)', (
     expect(usage.size).toBe(1);
     expect(usage.get('p')).toEqual(['e1', 'e3']);
     expect(usage.has('q')).toBe(false);
-  });
-});
-
-describe('the order of specializations (sortProfiles)', () => {
-  it('puts elements before relationships before the rest, each by name', () => {
-    const sorted = sortProfiles([
-      profile('1', 'zeta', 'FlowRelationship'),
-      profile('2', 'Beta', 'BusinessActor'),
-      profile('3', 'other', 'Unknown'),
-      profile('4', 'alpha', 'Junction'),
-      profile('5', 'Alpha', 'ServingRelationship'),
-    ]);
-    expect(sorted.map(({ id }) => id)).toEqual(['4', '2', '5', '1', '3']);
   });
 });
 

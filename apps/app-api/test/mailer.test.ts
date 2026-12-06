@@ -16,7 +16,6 @@ import {
   MailTransportError,
   NO_MAILER,
   createSmtpMailer,
-  recordingMailer,
   reducedMailError,
 } from '../src/mail/mailer.ts';
 import { loggedError as logged } from './logged-error.ts';
@@ -164,12 +163,6 @@ describe("the app-api's mail", () => {
     });
     await expect(mailer.send(message)).rejects.toThrow();
     expect(received).toHaveLength(0);
-  });
-
-  it('keeps what it sends in the recording mailer of the tests', async () => {
-    const mailer = recordingMailer();
-    await mailer.send(message);
-    expect(mailer.sent).toEqual([message]);
   });
 
   describe('a send that fails (#308)', () => {

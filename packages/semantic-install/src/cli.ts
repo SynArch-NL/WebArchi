@@ -14,9 +14,7 @@
 //                                credential (ADR-0015, W5d): HealthyData answers 401 without it;
 //                                replacing or removing stale triples (of older assets, of an older
 //                                demo model, or of a demo model that the profile does not have)
-//                                needs its client's triples:transaction and shapes:write.
-//                                HEALTHYDATA_INSTALL_CLIENT_ID and _SECRET were removed in W5d and
-//                                are refused when set
+//                                needs its client's triples:transaction and shapes:write
 //   WEBARCHI_INSTALL_PROFILE     default profile when --profile is not given (default: empty)
 //   WEBARCHI_SEMANTIC_BASE_IRI   base of instance IRIs, as for the app-api (default: https://synarch.nl/id/)
 

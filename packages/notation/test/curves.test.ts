@@ -5,7 +5,6 @@ import {
   DEFAULT_FONT,
   DEFAULT_ID_PREFIX,
   buildScene,
-  connectionLine,
   drawScene,
   drawSceneConnection,
   idSafe,
@@ -19,6 +18,7 @@ import {
   type SceneConcept,
   type ViewNode,
 } from '../src/index.ts';
+import { connectionLine } from '../src/curves.ts';
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 

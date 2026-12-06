@@ -104,48 +104,6 @@ export interface ViewMenuState {
   readonly aspectRatio?: boolean;
 }
 
-/** The actions that the view carries out; another would be shown disabled. */
-const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
-  'undo',
-  'redo',
-  'cut',
-  'copy',
-  'copyAsImage',
-  'paste',
-  'pasteSpecial',
-  'generateView',
-  'delete',
-  'deleteKeepChildren',
-  'deleteFromModel',
-  'deleteBendpoints',
-  'invertConnection',
-  'rename',
-  'selectInTree',
-  'selectSameType',
-  'bringToFront',
-  'bringForward',
-  'sendToBack',
-  'sendBackward',
-  'alignLeft',
-  'alignCenter',
-  'alignRight',
-  'alignTop',
-  'alignMiddle',
-  'alignBottom',
-  'matchWidth',
-  'matchHeight',
-  'matchSize',
-  'defaultSize',
-  'resetAspectRatio',
-  'snapToGrid',
-  'gridVisible',
-  'snapToGuides',
-  'routerManual',
-  'routerManhattan',
-  'findReplace',
-  'properties',
-]);
-
 /** The entries of the menu, without separators at the ends or next to each other. */
 export function viewMenu(
   state: ViewMenuState,
@@ -172,7 +130,7 @@ export function viewMenu(
     id,
     label,
     ...(options.keys === undefined ? {} : { keys: options.keys }),
-    disabled: !AVAILABLE.has(id) || options.enabled === false,
+    disabled: options.enabled === false,
   });
   const groups: MenuEntry[][] = [
     [

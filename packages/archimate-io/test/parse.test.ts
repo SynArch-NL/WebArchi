@@ -5,10 +5,10 @@ import { describe, expect, it } from 'vitest';
 import {
   ArchimateParseError,
   MAX_XML_DEPTH,
-  parseArchimateXml,
   serializeArchimateXml,
   type ArchimateIssue,
 } from '../src/index.ts';
+import { parseArchimateXml } from '../src/parse.ts';
 
 const NAMESPACES =
   'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate"';

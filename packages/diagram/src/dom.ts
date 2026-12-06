@@ -250,11 +250,6 @@ export interface TouchOptions {
   /** Two fingers zoom around their centre and move the view. */
   readonly pinch?: boolean;
   /**
-   * The number of objects in a view from which a pinch shows its view by a transform until the
-   * fingers rest or lift, `PINCH_TRANSFORM_FROM` when not given (#271).
-   */
-  readonly pinchTransformFrom?: number;
-  /**
    * Handles drawn larger, and the corners only on figures too small on the screen for eight,
    * whatever the pointer; on touch and pen, handles and hit areas of at least 44 pixels (inside an
    * object no further than a mouse's), a wider reach for connections, and drags that start beyond
@@ -1992,15 +1987,6 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     return { dx, dy, guides: shownGuides, target, leaving };
   };
   /**
-   * The number of objects from which a pinch shows its view by the transform: the host's, when it
-   * is a number of 0 or more, and `PINCH_TRANSFORM_FROM` otherwise, so that a `NaN` of a missing
-   * setting changes nothing (#271).
-   */
-  const transformFrom = () => {
-    const given = touchOptions.pinchTransformFrom;
-    return given !== undefined && given >= 0 ? given : PINCH_TRANSFORM_FROM;
-  };
-  /**
    * Whether the drawing with its margin covers the whole area under the view that a pinch would
    * show by the transform: its scale and its move together, as the fingers both spread and move
    * (#276). The margin is the layer's, or the one it would make.
@@ -2046,7 +2032,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       const localB = offsetIn(b, gesture.place);
       const next = pinchViewport(gesture.start, localA, localB);
       const between = { x: (localA.x + localB.x) / 2, y: (localA.y + localB.y) / 2 };
-      if (scene.objects.length < transformFrom()) {
+      if (scene.objects.length < PINCH_TRANSFORM_FROM) {
         // A smaller view is set in every frame, as sharp as the drawing, within a frame (#271).
         setViewport(next);
       } else if (shown === undefined && !beyondRest(viewport, next, between)) {

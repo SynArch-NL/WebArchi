@@ -21,9 +21,7 @@ import {
   componentKindOf,
   isValidLegendOptions,
   legendOptionsString,
-  parseFeatureBoolean,
   parseFeatureInteger,
-  parseFeatureString,
   parseLegendOptions,
   readFormat,
   type LegendOptions,
@@ -126,26 +124,6 @@ describe('FeatureOptions (FeatureOptionsTests)', () => {
     expect(parseFeatureInteger('something=else,bogus=10,something=else', 'key', 1)).toBe(1);
     // Beyond a Java int, Integer.parseInt fails and gives the default.
     expect(parseFeatureInteger('key=99999999999', 'key', 3)).toBe(3);
-  });
-
-  it('parseBoolean', () => {
-    expect(parseFeatureBoolean('something=else,key=true,something=else', 'key', false)).toBe(true);
-    expect(parseFeatureBoolean('something=else,key=false,something=else', 'key', true)).toBe(false);
-    expect(parseFeatureBoolean('something=else,key=bogus,something=else', 'key', true)).toBe(true);
-    expect(parseFeatureBoolean('something=else,key=bogus,something=else', 'key', false)).toBe(
-      false,
-    );
-    expect(parseFeatureBoolean('something=else,bogus=true,something=else', 'key', true)).toBe(true);
-    expect(parseFeatureBoolean('something=else,bogus=false,something=else', 'key', false)).toBe(
-      false,
-    );
-  });
-
-  it('parseString', () => {
-    expect(parseFeatureString('something=else,key=value,something=else', 'key', '')).toBe('value');
-    expect(parseFeatureString('something=else,bogus=value,something=else', 'key', 'alt')).toBe(
-      'alt',
-    );
   });
 });
 

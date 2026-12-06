@@ -65,20 +65,6 @@ export interface ModelObject {
   readonly folderType?: string;
 }
 
-/** Documentation to read, as a view's details show it until T6. */
-export function Documentation({ text }: { text: string }) {
-  const { t } = useTranslation();
-  return (
-    <Section heading={t('touch.details.documentation')}>
-      {text.trim() === '' ? (
-        <p className={cls('muted')}>{t('touch.details.none')}</p>
-      ) : (
-        <p className={cls('prose')}>{text}</p>
-      )}
-    </Section>
-  );
-}
-
 /** The edits of one object shown, as the classic panel's fields make them for a selection. */
 function useObjectEdits(modelId: string, object: SelectedObject, canEdit: boolean) {
   const { id, kind, type, label, folderType } = object;

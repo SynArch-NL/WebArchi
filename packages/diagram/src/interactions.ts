@@ -7,7 +7,6 @@ import {
   drawnLines,
   hiddenConnections,
   midpoint,
-  moveObject,
   moveObjects,
   resizedObject,
   routeConnections,
@@ -231,28 +230,6 @@ export function connectionAt(scene: Scene, at: Point, tolerance = 4): SceneConne
     }
   }
   return undefined;
-}
-
-/** Dragging an object: the scene it started from, so that every step moves from there. */
-export interface Drag {
-  readonly objectId: string;
-  readonly origin: Point;
-  readonly base: Scene;
-}
-
-export function startDrag(scene: Scene, at: Point): Drag | undefined {
-  const object = objectAt(scene, at);
-  return object === undefined ? undefined : { objectId: object.id, origin: at, base: scene };
-}
-
-/** The scene with the dragged object moved to the pointer, in whole pixels as Archi stores them. */
-export function dragTo(drag: Drag, at: Point): Scene {
-  return moveObject(
-    drag.base,
-    drag.objectId,
-    Math.round(at.x - drag.origin.x),
-    Math.round(at.y - drag.origin.y),
-  );
 }
 
 // ---- Drawing a connection (rebuilt from the behaviour of GEF's ConnectionCreationTool, EPL, with

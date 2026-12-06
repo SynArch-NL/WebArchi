@@ -125,36 +125,6 @@ describe('loadConfig', () => {
     });
   });
 
-  describe('the removed client credential (W5d)', () => {
-    it.each(['HEALTHYDATA_CLIENT_ID', 'HEALTHYDATA_CLIENT_SECRET'])(
-      'refuses %s as removed, naming the certificate variables and never its value',
-      (name) => {
-        const value = 'webarchi-app-api-s3cret-value';
-        let message = '';
-        try {
-          loadConfig({
-            [name]: value,
-            HEALTHYDATA_CLIENT_CERT_FILE: '/certs/tls.crt',
-            HEALTHYDATA_CLIENT_KEY_FILE: '/certs/tls.key',
-          });
-        } catch (error: unknown) {
-          expect(error).toBeInstanceOf(ConfigError);
-          message = (error as Error).message;
-        }
-        expect(message).toMatch(new RegExp(`^${name} is set, but was removed in W5d`));
-        expect(message).toMatch(/HEALTHYDATA_CLIENT_CERT_FILE and HEALTHYDATA_CLIENT_KEY_FILE/);
-        expect(message).not.toContain(value);
-      },
-    );
-
-    it('ignores an empty one, as an unset variable', () => {
-      expect(
-        loadConfig({ HEALTHYDATA_CLIENT_ID: ' ', HEALTHYDATA_CLIENT_SECRET: '' })
-          .healthyDataClientCertificate,
-      ).toBeUndefined();
-    });
-  });
-
   describe('the origins of other shells (WEBARCHI_APP_API_CORS_ORIGINS)', () => {
     it('reads a comma-separated list of origins, each once, and none from an empty variable', () => {
       expect(

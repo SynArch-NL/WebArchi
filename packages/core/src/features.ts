@@ -13,15 +13,6 @@ export function getFeature(features: readonly Feature[], name: string): Feature 
   return features.find((feature) => feature.name === name);
 }
 
-/** The value of the first feature with the given name, or `defaultValue`. */
-export function getFeatureValue(
-  features: readonly Feature[],
-  name: string,
-  defaultValue: string,
-): string {
-  return getFeature(features, name)?.value ?? defaultValue;
-}
-
 /**
  * The features with `name` set to `value`: a value equal to `defaultValue` removes the feature;
  * an existing feature keeps its place with the new value; a new one is added at the end.

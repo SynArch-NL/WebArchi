@@ -195,28 +195,6 @@ describe('parseCliArguments', () => {
     });
   });
 
-  it.each(['HEALTHYDATA_INSTALL_CLIENT_ID', 'HEALTHYDATA_INSTALL_CLIENT_SECRET'])(
-    'refuses %s as removed in W5d, naming the certificate variables and never its value',
-    (name) => {
-      const parsed = parseCliArguments(['install'], {
-        ...env,
-        [name]: 'installer-s3cret-value',
-        HEALTHYDATA_INSTALL_CLIENT_CERT_FILE: '/certs/tls.crt',
-        HEALTHYDATA_INSTALL_CLIENT_KEY_FILE: '/certs/tls.key',
-      });
-      expect(parsed).toMatchObject({
-        error: expect.stringMatching(
-          new RegExp(
-            `^${name} is set, but was removed in W5d: .*HEALTHYDATA_INSTALL_CLIENT_CERT_FILE and HEALTHYDATA_INSTALL_CLIENT_KEY_FILE$`,
-          ),
-        ) as unknown,
-      });
-      expect(JSON.stringify(parsed)).not.toContain('installer-s3cret-value');
-      // An empty one counts as unset.
-      expect(parseCliArguments(['install'], { ...env, [name]: ' ' })).not.toHaveProperty('error');
-    },
-  );
-
   it("reads the installer's client certificate, both files or neither (plan W5)", () => {
     expect(
       parseCliArguments(['install'], {

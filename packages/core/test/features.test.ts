@@ -2,13 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  createObject,
-  getFeature,
-  getFeatureValue,
-  putFeature,
-  type Feature,
-} from '../src/index.ts';
+import { createObject, getFeature, putFeature, type Feature } from '../src/index.ts';
 
 const feature = (name: string, value: string): Feature => createObject('Feature', { name, value });
 
@@ -52,12 +46,10 @@ describe('putFeature (FeaturesEListTests)', () => {
   });
 });
 
-describe('getFeature and getFeatureValue', () => {
-  it('give the first feature of a name, or the default value', () => {
+describe('getFeature', () => {
+  it('gives the first feature of a name', () => {
     const features = [feature('x', '1'), feature('x', '2')];
     expect(getFeature(features, 'x')?.value).toBe('1');
     expect(getFeature(features, 'y')).toBeUndefined();
-    expect(getFeatureValue(features, 'x', 'default')).toBe('1');
-    expect(getFeatureValue(features, 'y', 'default')).toBe('default');
   });
 });

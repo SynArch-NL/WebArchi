@@ -12,7 +12,6 @@ describe('the oracle of the access matrix', () => {
     expect(table({ public: true })).toEqual(['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok']);
     expect(table({ signedIn: true })).toEqual([401, 'ok', 'ok', 'ok', 'ok', 'ok', 'ok']);
     expect(table({ level: 'admin' })).toEqual([401, 403, 403, 403, 403, 403, 'ok']);
-    expect(table({ level: 'model-admin' })).toEqual([401, 403, 403, 403, 403, 'ok', 'ok']);
     // A grant administrator without a grant reaches no content (decision 5.11).
     expect(table({ model: 'reader' })).toEqual([401, 403, 'ok', 'ok', 'ok', 403, 403]);
     expect(table({ model: 'editor' })).toEqual([401, 403, 403, 'ok', 'ok', 403, 403]);
@@ -29,8 +28,14 @@ describe('the oracle of the access matrix', () => {
     ]);
     expect(table({ template: 'reader' })).toEqual([401, 'ok', 'ok', 'ok', 'ok', 'ok', 'ok']);
     expect(table({ template: 'owner' })).toEqual([401, 403, 403, 403, 'ok', 403, 403]);
-    expect(table({ template: 'manage' })).toEqual([401, 403, 403, 403, 'ok', 'ok', 'ok']);
-    expect(() => expectedAnswer({ something: true }, 'admin')).toThrow(/unknown declaration/);
+    // No route declares these (#329), so the oracle knows them no more than the app-api does.
+    for (const declaration of [
+      { level: 'model-admin' },
+      { template: 'manage' },
+      { something: true },
+    ]) {
+      expect(() => expectedAnswer(declaration, 'admin')).toThrow(/unknown declaration/);
+    }
   });
 
   it("puts the matrix's IDs in a path, and a harmless value where it has none", () => {

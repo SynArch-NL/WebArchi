@@ -95,5 +95,3 @@ export function useInlineRename(input: InlineRenameInput) {
 
   return { renaming, start, change, cancel, commit };
 }
-
-export type InlineRename = ReturnType<typeof useInlineRename>;

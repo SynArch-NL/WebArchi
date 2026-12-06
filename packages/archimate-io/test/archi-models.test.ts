@@ -5,16 +5,15 @@
 import { indexModel, type ModelObject } from '@webarchi/core';
 import { describe, expect, it } from 'vitest';
 
+import { ArchimateParseError, type ArchimateIssue } from '../src/index.ts';
 import {
-  ArchimateParseError,
   classForXmlName,
-  parseArchimateXml,
   xmlFeatureOrder,
   xmlFeatures,
   xmlFormOf,
   xmlNameOf,
-  type ArchimateIssue,
-} from '../src/index.ts';
+} from '../src/xml-mapping.ts';
+import { parseArchimateXml } from '../src/parse.ts';
 import {
   rawAttributes,
   readArchiTestModel,

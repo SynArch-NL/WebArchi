@@ -4,11 +4,6 @@
       "count": 1
     }
   },
-  "apps/app-api/src/access/authorization.ts": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "apps/app-api/src/access/grants.ts": {
     "max-lines-per-function": {
       "count": 1

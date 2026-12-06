@@ -732,7 +732,6 @@
   list-style: none;
 }
 
-.listItem,
 .listButton {
   display: flex;
   align-items: center;

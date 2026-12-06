@@ -29,7 +29,7 @@ export function expectedAnswer(declaration, role) {
     if (declaration.level === 'admin') {
       return role === 'admin' ? 'ok' : 403;
     }
-    return GRANT_ADMINISTRATORS.has(role) ? 'ok' : 403;
+    throw new Error(`unknown declaration ${JSON.stringify(declaration)}`);
   }
   if ('model' in declaration) {
     const rank = ROLE_RANK[GRANT_OF[role] ?? ''] ?? 0;
@@ -46,7 +46,6 @@ export function expectedAnswer(declaration, role) {
     if (declaration.template === 'owner') {
       return role === 'owner' ? 'ok' : 403;
     }
-    return role === 'owner' || GRANT_ADMINISTRATORS.has(role) ? 'ok' : 403;
   }
   throw new Error(`unknown declaration ${JSON.stringify(declaration)}`);
 }

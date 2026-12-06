@@ -5,8 +5,6 @@
 // more. `AUTH_CLIENTS` holds nothing secret, so both compose files carry it as a fixed value, which
 // a unit test keeps equal to {@link authClients}.
 
-import { join } from 'node:path';
-
 /** HealthyData's scopes (its phase 1). */
 export const ALL_SCOPES = Object.freeze([
   'triples:read',
@@ -66,14 +64,4 @@ export function authClients(ids = CLIENT_IDS) {
       certificateSubject: id,
     })),
   );
-}
-
-/**
- * The file in which WebArchi before W5d kept the preview's client secrets. Nothing reads or writes
- * it since; `scripts/stack.mjs` names it while it exists, as it serves only a way back to W5c
- * (`docs/commit-summaries/commit-summary-healthydata-auth-w5d.md`) and is removed by hand after.
- * @param {string} cacheDir
- */
-export function formerPreviewSecretsFile(cacheDir) {
-  return join(cacheDir, 'preview-healthydata-clients.json');
 }

@@ -200,7 +200,7 @@ Empty, nginx ignores every `X-Forwarded-For` and the client's address is the con
   ```
 
   Over TCP, PostgreSQL takes only the roles `onedb_api` and `onedb_owner` from `net-db`, only over TLS, and only with a client certificate that chains to `ssl_ca_file` and whose CN is the role; HealthyData's certificate cannot log in as `onedb_owner`, nor the schema service's as `onedb_api`. It refuses a connection without TLS even when the client would accept one, has no line at all for the bootstrap superuser (`no pg_hba.conf entry`), and never asks for a password. Inside the container, the local socket trusts, for `docker exec … psql` (the equivalent of a shell on the database host; nobody else reaches the socket). W5's file had one line, `hostssl onedb onedb <net-db> cert`, for HealthyData and the schema service alike.
-- **An existing volume keeps its schema's owner, its roles and its `pg_hba.conf`**: the image runs its init scripts only on an empty data directory. The smoke stack starts empty after every `pnpm stack:test:down` (CI always does); a smoke stack that was not taken down since before W6 needs `pnpm stack:test:down` first. The preview got W5's file once by the conservative replacement below ("Replacing `pg_hba.conf` on an existing volume"), and gets W6's roles and lines by the one-time step after it ("Moving an existing volume to the database roles"). `pnpm stack:*:up` and `stack:preview:update` refuse, before anything changes, to update a stack whose PostgreSQL volume lacks either role, `onedb_owner` as the owner of the database and its relations, or the roles' lines (`requireDatabaseRoles` in `scripts/stack.mjs`; of a running PostgreSQL over its socket, of a stopped one from the `pg_hba.conf` in its volume): the update would give HealthyData a certificate for a role that cannot log in. They also refuse a HealthyData whose `sql` folder has no role files (before its pull request #45), with which a new volume's initialisation would fail.
+- **An existing volume keeps its schema's owner, its roles and its `pg_hba.conf`**: the image runs its init scripts only on an empty data directory. The smoke stack starts empty after every `pnpm stack:test:down` (CI always does). The preview got W5's file once by the conservative replacement below ("Replacing `pg_hba.conf` on an existing volume"), and W6's roles and lines by a one-time step that is gone with the last volume of before W6 (#329; W6's commit summary has it). `pnpm stack:*:up` and `stack:preview:update` refuse a HealthyData whose `sql` folder has no role files (before its pull request #45), with which a new volume's initialisation would fail.
 - HealthyData gets `DB_USER=onedb_api`, `DB_SSL_MODE=verify-full` with `DB_SSL_CA`, `DB_SSL_CERT` and `DB_SSL_KEY`, and no password (W5, W6; HealthyData's phases 1b.1 and 2): it verifies PostgreSQL's certificate against its host group's root and by `DB_HOST` (node-postgres verifies against `DB_HOST`, which is why `DB_HOST` is the certificate's name; `DB_SSL_SERVERNAME` is for an IP address only), logs in with its client certificate, and moves its connections to a renewed one; its `/health` reports `database.ssl`. Under `NODE_ENV=production`, which WebArchi's image sets, HealthyData refuses `disable` and `require`, `DB_SSL=true` alone included; the stacks set neither `DB_SSL` nor `DB_PASSWORD` since W5b. HealthyData only reads and writes rows; it never needed more.
 - The schema service is the migration host: it verifies (`PGSSLMODE=verify-full`) and logs in as `onedb_owner` with the client certificate of its own sidecar (`PGSSLCERT`, `PGSSLKEY`), without a password, applies the schema on every start, prints `schema applied as onedb_owner with /CN=onedb_owner`, which the smoke suite reads from its log, and analyzes the public schema (`vacuumdb --analyze-only --schema=public`, W6). A database-wide `ANALYZE` as the database's owner would warn for every shared catalog, which only a superuser may analyze (HealthyData's [`docs/operations/pki.md`](https://github.com/SynArch-NL/HealthyData/blob/main/docs/operations/pki.md)). In W5 the schema service logged in as `onedb`, HealthyData's role then. HealthyData starts once it has exited 0.
 
@@ -227,47 +227,6 @@ docker exec "$PG" sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql "host=postgres.web
 ```
 
 If step 3 shows an error, put the old file back (`mv "$PGDATA/pg_hba.conf.before-w5" "$PGDATA/pg_hba.conf"`) before any reload; nothing has changed then. To undo after step 4: the same `mv`, then `SELECT pg_reload_conf()` again.
-
-#### Moving an existing volume to the database roles (W6)
-
-For a volume that was initialised before W6 (the preview; a smoke stack that was not taken down). It changes no row: it creates the two roles, hands the database and its OneDB tables and sequences to `onedb_owner`, and replaces `pg_hba.conf`. It needs HealthyData's role files in `.cache/healthydata/sql` (HealthyData `main` with its pull request #45; `pnpm healthydata:sync` brings the clone there), a checkout with W6, and the stack still running its files of before W6 (HealthyData as `onedb`). That PostgreSQL does not mount HealthyData's SQL files yet, so they go in over standard input. For the preview, replace `smoke` by `preview` and the subnet by `10.231.12.0/24`; W6's commit summary has the rollout with the dataset fingerprint, rehearsed on the smoke stack. **Run the numbered steps one at a time, and go on only when a step succeeded and its output shows what its comment says**: from step 5's reload on, HealthyData of before W6 gets no new connection, and a step that failed before it must not be followed by the reload.
-
-```bash
-PG=webarchi-smoke-healthydata-postgres-1
-pnpm healthydata:sync && ls .cache/healthydata/sql/'OneDB Owner Role.sql' .cache/healthydata/sql/'OneDB API Role.sql'
-# 1. The roles, by the bootstrap superuser over the local socket, in HealthyData's order;
-#    idempotent. HealthyData and the schema service, still the superuser onedb, keep every right.
-docker exec -i "$PG" psql -X -q -v ON_ERROR_STOP=1 -U onedb -d onedb < ".cache/healthydata/sql/OneDB Owner Role.sql" &&
-  docker exec -i "$PG" psql -X -q -v ON_ERROR_STOP=1 -U onedb -d onedb < ".cache/healthydata/sql/OneDB API Role.sql" &&
-  echo 'roles: done'
-# 2. Check: both roles log in without a password and with no other attribute; the database and
-#    every relation of its public schema belong to onedb_owner.
-docker exec "$PG" psql -X -U onedb -d onedb \
-  -c "SELECT rolname, rolcanlogin, rolsuper, rolcreaterole, rolcreatedb, rolpassword IS NULL AS no_password FROM pg_authid WHERE rolname IN ('onedb_api', 'onedb_owner')" \
-  -c "SELECT pg_get_userbyid(datdba) AS database_owner FROM pg_database WHERE datname = current_database()" \
-  -c "SELECT pg_get_userbyid(c.relowner) AS owner, c.relkind, count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' GROUP BY 1, 2"
-# 3. Keep the current pg_hba.conf next to it, and write W6's from the template of this checkout.
-docker exec "$PG" sh -c 'cp -p "$PGDATA/pg_hba.conf" "$PGDATA/pg_hba.conf.before-w6"'
-API_HOST_CIDR=10.231.11.0/24 PG_HBA_API_USER=onedb_api PG_HBA_API_METHOD=cert \
-  ADMIN_HOST_CIDR=10.231.11.0/24 PG_HBA_OWNER_USER=onedb_owner PG_HBA_OWNER_METHOD=cert \
-  PG_HBA_LOCAL_METHOD=trust sh infra/docker/pki/pg-hba.sh \
-  | docker exec -i "$PG" sh -c 'cat > "$PGDATA/pg_hba.conf.new" && chown postgres:postgres "$PGDATA/pg_hba.conf.new" && chmod 0600 "$PGDATA/pg_hba.conf.new" && mv "$PGDATA/pg_hba.conf.new" "$PGDATA/pg_hba.conf"'
-# 4. Before the reload: PostgreSQL parses the file on disk; five lines, no error.
-docker exec "$PG" psql -X -U onedb -d onedb -c 'SELECT line_number, type, database, user_name, address, netmask, auth_method, error FROM pg_hba_file_rules'
-# 5. Activate it, and update the stack right away: from the reload until the new HealthyData runs,
-#    the old one (onedb) gets no new connection.
-docker exec "$PG" psql -X -U onedb -d onedb -c 'SELECT pg_reload_conf()' && pnpm stack:test:up
-# 6. The superuser's password to the value that scripts/stack.mjs passes now: the volume kept its
-#    password of before W6, which is in Git. No TCP line takes it either way.
-docker exec -i "$PG" psql -X -q -v ON_ERROR_STOP=1 -U onedb -d onedb <<'SQL'
-\getenv password POSTGRES_PASSWORD
-ALTER ROLE onedb PASSWORD :'password';
-SQL
-```
-
-Step 5's update recreates the CA with W6's policy lists, the two sidecars whose CN changes (`healthydata-db-cert` and `healthydata-schema-cert`), which issue afresh and so meet the new lists, PostgreSQL (its environment changed; the volume and the file of step 3 stay), the schema service, which now logs in as `onedb_owner`, and HealthyData as `onedb_api`. It refuses to start, before anything changes, while a role, the owner of the database or of one of its relations, or a line of step 3 is missing (`requireDatabaseRoles`; for a stopped PostgreSQL it reads the `pg_hba.conf` in the volume, by a throwaway container without network that mounts it read-only). If step 4 shows an error, put the old file back before any reload; nothing has changed then but the roles and the owner, which the stack of before W6 does not notice.
-
-**Way back** after step 5: put the old file back and reload it (`mv "$PGDATA/pg_hba.conf.before-w6" "$PGDATA/pg_hba.conf"`, then `SELECT pg_reload_conf()`), then update with a checkout from before W6, which issues the certificates of `onedb` again. The roles and the owner may stay: the superuser `onedb`, as whom HealthyData and the schema service log in before W6, has every right on tables that `onedb_owner` owns. Remove `pg_hba.conf.before-w6` once the stack has run a day with W6, a renewal of both changed certificates included.
 
 ### Inspecting
 
@@ -317,7 +276,7 @@ HealthyData (from its phase 1) authenticates every caller and refuses to start w
 
 HealthyData gets `AUTH_CLIENTS`, a JSON array of `{ "id", "scopes", "certificateSubject" }` in which the CN of the client's certificate is its ID (`authClients()` of `scripts/lib/healthydata-clients.mjs`). It holds nothing secret since W5d, so both compose files carry it as a fixed value, which `scripts/lib/healthydata-clients.test.mjs` keeps equal to `authClients()`; until W5c it held the `secretHashes` of the bearer secrets, and the preview's came from `scripts/stack.mjs`. Next to it: `TLS_MODE: required` with `TLS_CERT_FILE` and `TLS_KEY_FILE` (`required` is HealthyData's default, and `off` is refused under `NODE_ENV=production`).
 
-The removed variables: the app-api refuses to start while `HEALTHYDATA_CLIENT_ID` or `HEALTHYDATA_CLIENT_SECRET` is set, the installer while `HEALTHYDATA_INSTALL_CLIENT_ID` or `HEALTHYDATA_INSTALL_CLIENT_SECRET` is, naming the variable and never its value; the scripts read `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID` and `_SECRET` no more. `pnpm stack:preview:rotate-client` is gone; a certificate is renewed by its sidecar every 16 hours.
+The removed variables: the app-api reads `HEALTHYDATA_CLIENT_ID` and `HEALTHYDATA_CLIENT_SECRET` no more, the installer `HEALTHYDATA_INSTALL_CLIENT_ID` and `HEALTHYDATA_INSTALL_CLIENT_SECRET`, and the scripts `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID` and `_SECRET`; until #329 the app-api and the installer refused to start while one was set. `pnpm stack:preview:rotate-client` is gone; a certificate is renewed by its sidecar every 16 hours.
 
 ### Client certificates (W5c, required since W5d)
 
@@ -333,14 +292,14 @@ Every caller presents its sidecar's certificate: `createHealthyDataApi` of `pack
 **The test scripts** on this machine are a caller too: `smoke-cert` issues their certificate in a host group of its own, and the scripts use a copy of it, `.cache/pki/<smoke|preview>/webarchi-smoke.crt` and `.key` (mode `0600`), checked for its CN and that the key belongs to it when it is taken (`exportClientCertificate`). The copy is taken:
 
 - by `pnpm stack:*:up` and `stack:preview:update` after every start, as they export the root;
-- by every script that calls HealthyData (`healthyDataAccess` of `scripts/lib/healthydata-access.mjs`: the smoke suite, the measurements, `pnpm healthydata:fingerprint` and `healthydata:certificates`), before it starts and then at most once a minute while it runs (`ScriptsCertificate` of `scripts/lib/scripts-certificate.mjs`), when the copy is missing or past two thirds of its lifetime: from that point the sidecar holds a renewed certificate, with at least a third of its lifetime left. Before, the copy is the sidecar's own certificate and is left alone. The scripts read the sidecar with `docker exec … cat`; when that fails (the stack is down, no Docker access), they keep the copy and say why;
+- by every script that calls HealthyData (`healthyDataAccess` of `scripts/lib/healthydata-access.mjs`: the smoke suite, the measurements, and `pnpm healthydata:fingerprint`), before it starts and then at most once a minute while it runs (`ScriptsCertificate` of `scripts/lib/scripts-certificate.mjs`), when the copy is missing or past two thirds of its lifetime: from that point the sidecar holds a renewed certificate, with at least a third of its lifetime left. Before, the copy is the sidecar's own certificate and is left alone. The scripts read the sidecar with `docker exec … cat`; when that fails (the stack is down, no Docker access), they keep the copy and say why;
 - on demand by `pnpm stack:test:certificate` or `stack:preview:certificate`, for a long-running process that presents the copy, such as an app-api of `pnpm dev`, which reads the replaced files again by itself.
 
 `pnpm stack:test:down` removes the copy with the root. In W5c the copy was that of the last start only and expired 24 hours after it, which the secrets covered; under `required` a stale copy would lock the scripts out.
 
 **The app-api's limits** (`shapes:write` and `validation:audit` refused) are checked as the app-api: the smoke suite runs one call at a time inside the app-api's container (`docker exec -i … node -e`, `containerCaller` of `scripts/lib/healthydata-access.mjs`), with the URL, certificate and root of the app-api's own variables, so that its key never leaves its host group. Until W5c the suite sent the app-api's smoke secret from this machine.
 
-**The switch to `required`**, in an environment that ran under `optional`, waits for HealthyData's precondition: every caller has run through a renewal of its certificate and past the expiry of the certificate it had before, with its requests authenticated by the certificate and no `certificate-ignored` warning for it. Before that expiry the old certificate still authenticates, so a caller that never picked up its renewal would pass unnoticed. `pnpm healthydata:certificates -- <preview|test>` checks it and changes nothing (`scripts/lib/certificate-switch.mjs`): per caller, the sidecar's last renewal from its log and when the certificate before the current one expired, then, after that time, the app-api's audited writes (all `certificate`), the installer's last run (succeeded), and one read of the scripts with the current certificate alone (`200`), with no `certificate-ignored` warning and no refusal of the caller's certificate. The preview's steps: `docs/commit-summaries/commit-summary-healthydata-auth-w5d.md`.
+**The switch to `required`** of an environment that ran under `optional` waited for HealthyData's precondition: every caller through a renewal of its certificate and past the expiry of the one it had before, authenticated by the certificate alone. Every compose file has made the switch; its checker went with #329, and the preview's steps are in `docs/commit-summaries/commit-summary-healthydata-auth-w5d.md`.
 
 To inspect a client certificate, and what HealthyData was given:
 

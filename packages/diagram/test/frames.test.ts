@@ -50,36 +50,53 @@ const element = (
 });
 
 // In happy-dom the diagram lies at (0, 0) and is not zoomed, so client and model points agree.
-const scene = buildScene(
-  {
-    id: 'v',
-    children: [
-      element('a', at(0, 0, 300, 200), {
-        children: [element('r', at(20, 40, 120, 55))],
-      }),
-      element('r2', at(500, 40, 120, 55), {
-        sourceConnections: [
-          {
-            eClass: 'DiagramModelArchimateConnection',
-            id: 'c1',
-            source: 'r2',
-            target: 's',
-            archimateRelationship: 'serves',
-          },
-        ],
-      }),
-      element('s', at(500, 300, 120, 55)),
+const children: ViewNode[] = [
+  element('a', at(0, 0, 300, 200), {
+    children: [element('r', at(20, 40, 120, 55))],
+  }),
+  element('r2', at(500, 40, 120, 55), {
+    sourceConnections: [
+      {
+        eClass: 'DiagramModelArchimateConnection',
+        id: 'c1',
+        source: 'r2',
+        target: 's',
+        archimateRelationship: 'serves',
+      },
     ],
-  },
-  new Map([
-    ['a', { type: 'BusinessActor', name: 'Customer' }],
-    ['r', { type: 'BusinessRole', name: 'Insurant' }],
-    ['r2', { type: 'BusinessRole', name: 'Client' }],
-    ['s', { type: 'BusinessService', name: 'Claims' }],
-    ['serves', { type: 'ServingRelationship', name: '' }],
-  ]),
-  APPROXIMATE_MEASURE,
-);
+  }),
+  element('s', at(500, 300, 120, 55)),
+];
+const concepts = new Map([
+  ['a', { type: 'BusinessActor', name: 'Customer' }],
+  ['r', { type: 'BusinessRole', name: 'Insurant' }],
+  ['r2', { type: 'BusinessRole', name: 'Client' }],
+  ['s', { type: 'BusinessService', name: 'Claims' }],
+  ['serves', { type: 'ServingRelationship', name: '' }],
+]);
+const scene = buildScene({ id: 'v', children }, concepts, APPROXIMATE_MEASURE);
+
+/**
+ * The same view with small objects added between the others, up to `PINCH_TRANSFORM_FROM`, from
+ * which a pinch shows its view by a transform (#271). They lie within the drawing of the four, so
+ * that its bounds stay the same.
+ */
+const crowded = (() => {
+  const fillers = Array.from({ length: PINCH_TRANSFORM_FROM - 4 }, (_, index) =>
+    element(
+      `f${String(index)}`,
+      at(320 + (index % 15) * 10, 100 + Math.floor(index / 15) * 20, 5, 5),
+    ),
+  );
+  return buildScene(
+    { id: 'v', children: [...children, ...fillers] },
+    new Map([
+      ...concepts,
+      ...fillers.map((filler) => [filler.id, { type: 'BusinessActor', name: '' }] as const),
+    ]),
+    APPROXIMATE_MEASURE,
+  );
+})();
 
 /** The frames asked for and not run yet; `frame()` runs them as the browser would. */
 let frames: FrameRequestCallback[] = [];
@@ -117,13 +134,14 @@ function mount(
     readonly connected?: (ConnectionDrawn | undefined)[];
     readonly touch?: TouchOptions;
     readonly viewports?: Viewport[];
+    readonly scene?: Scene;
   } = {},
 ) {
   const host = document.createElement('div');
   document.body.append(host);
   const changes: Scene[] = [];
   const { longPresses, connected, viewports } = extra;
-  mounted = mountDiagram(host, scene, {
+  mounted = mountDiagram(host, extra.scene ?? scene, {
     onChange: (changed) => changes.push(changed),
     grid: { ...DEFAULT_GRID, snap: false, visible: false, guides: false, ...grid },
     ...(extra.connectRules === undefined ? {} : { connectRules: extra.connectRules }),
@@ -176,20 +194,20 @@ const boundsOf = (diagram: Diagram, id: string) =>
 
 describe('the moves of a pinch (#267)', () => {
   /**
-   * Two fingers pressed at (700, 500) and (800, 500), with what the view does from then on. The
-   * test's view has four objects; a pinch shows its view by the transform from one object on here,
-   * as it does from `PINCH_TRANSFORM_FROM` on (#271).
+   * Two fingers pressed at (700, 500) and (800, 500), with what the view does from then on: in the
+   * view with `PINCH_TRANSFORM_FROM` objects, where a pinch shows its view by the transform, or in
+   * the one with four (#271).
    */
-  const pinchStarted = (hostOverflow = '', pinchTransformFrom: number | 'default' = 1) => {
+  const pinchStarted = (hostOverflow = '', view: Scene = crowded) => {
     // The test's clock: a pinch catches up after PINCH_REFRESH_MS of it (#274), and only then.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const viewports: Viewport[] = [];
     const { diagram } = mount(
       {},
       {
-        touch:
-          pinchTransformFrom === 'default' ? { pinch: true } : { pinch: true, pinchTransformFrom },
+        touch: { pinch: true },
         viewports,
+        scene: view,
       },
     );
     const stage = diagram.svg.parentElement;
@@ -223,7 +241,7 @@ describe('the moves of a pinch (#267)', () => {
   const twice = { x: 750 - 750 * 2, y: 500 - 500 * 2, k: 2 };
 
   it('set the view in every frame in a view below PINCH_TRANSFORM_FROM objects (#271)', () => {
-    const { diagram, viewports, root, stage, host } = pinchStarted('', 'default');
+    const { diagram, viewports, root, stage, host } = pinchStarted('', scene);
     expect(diagram.scene().objects.length).toBeLessThan(PINCH_TRANSFORM_FROM);
     const place = vi.spyOn(diagram.svg, 'getBoundingClientRect');
     spread(diagram, 100);
@@ -243,6 +261,7 @@ describe('the moves of a pinch (#267)', () => {
   });
 
   it('show the view once per frame, from both fingers, by a transform of the drawing', () => {
+    expect(crowded.objects).toHaveLength(PINCH_TRANSFORM_FROM);
     const { diagram, viewports, root, stage, host, before } = pinchStarted();
     const place = vi.spyOn(diagram.svg, 'getBoundingClientRect');
     fire(diagram, 'pointermove', 650, 500, 'touch', 1);
@@ -403,7 +422,7 @@ describe('the moves of a pinch (#267)', () => {
 
   it('set the view at once when the drawing with its margin no longer covers it (#276)', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-    const { diagram } = mount({}, { touch: { pinch: true, pinchTransformFrom: 1 } });
+    const { diagram } = mount({}, { touch: { pinch: true }, scene: crowded });
     const stage = diagram.svg.parentElement;
     const root = diagram.svg.firstElementChild;
     // Fingers around the middle of a host of 400 by 300, at (150, 150) and (250, 150).
@@ -434,7 +453,7 @@ describe('the moves of a pinch (#267)', () => {
 
     // A zoom out to six tenths that also moves 80 px to the right: its scale alone is covered,
     // but the drawing's left edge would come into the host, so the view is set.
-    const second = mount({}, { touch: { pinch: true, pinchTransformFrom: 1 } });
+    const second = mount({}, { touch: { pinch: true }, scene: crowded });
     const secondRoot = second.diagram.svg.firstElementChild;
     const secondArea = vi
       .spyOn(second.diagram.svg, 'getBoundingClientRect')
@@ -456,7 +475,7 @@ describe('the moves of a pinch (#267)', () => {
     const viewports: Viewport[] = [];
     const { diagram } = mount(
       { visible: true },
-      { touch: { pinch: true, pinchTransformFrom: 1 }, viewports },
+      { touch: { pinch: true }, viewports, scene: crowded },
     );
     const area = vi
       .spyOn(diagram.svg, 'getBoundingClientRect')
@@ -513,24 +532,6 @@ describe('the moves of a pinch (#267)', () => {
     expect(second.stage.style.willChange).toBe('');
     expect(second.host.style.overflow).toBe('');
     expect(second.diagram.svg.getAttribute('viewBox')).toBeNull();
-  });
-
-  it('take a number of objects that is no number of 0 or more as none (#271)', () => {
-    // NaN, as of a missing setting, keeps the engine's own number: the four objects are set.
-    const viewports: Viewport[] = [];
-    const { diagram } = mount(
-      {},
-      { touch: { pinch: true, pinchTransformFrom: Number.NaN }, viewports },
-    );
-    fire(diagram, 'pointerdown', 700, 500, 'touch', 1);
-    fire(diagram, 'pointerdown', 800, 500, 'touch', 2);
-    spread(diagram, 100);
-    expect(diagram.svg.parentElement?.style.transform).toBe('');
-    expect(diagram.svg.firstElementChild?.getAttribute('transform')).toBe(
-      'translate(-750,-500) scale(2)',
-    );
-    fire(diagram, 'pointerup', 650, 500, 'touch', 1);
-    fire(diagram, 'pointerup', 850, 500, 'touch', 2);
   });
 
   it('end with the host as it was when the touch options drop the pinch or the diagram goes', () => {
