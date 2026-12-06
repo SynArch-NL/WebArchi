@@ -1,8 +1,9 @@
 // The reads of a compound through its pending change (overlay.ts, ADR-0014), which find the
 // pending triples by subject, by predicate, and by predicate and object rather than by a walk over
 // the whole pending change (issue #425): a search finds a subject that an insert makes match also
-// through its stored triples, and a triple that a later operation takes out again, or deletes,
-// is read by none of the reads.
+// through its stored triples, also when a change names it as new, and takes the known subjects
+// that the change alters through its most selective pattern; a triple that a later operation takes
+// out again, or deletes, is read by none of the reads.
 
 import { RDF_TERMS } from '@webarchi/core';
 import type { RdfTriple } from '@webarchi/model-rdf';
@@ -150,5 +151,48 @@ describe('the reads through a pending change', () => {
     expect(await overlay.client.triplesOfSubject(`${EX}b`)).toEqual([
       expect.objectContaining({ predicate: RDF_TERMS.type }),
     ]);
+  });
+
+  it('find a moved subject by its stored triples also when a change names it as new', async () => {
+    const overlay = overlayClient(healthyData());
+    const containers = await overlay.client.triplesWithPredicate(CONTAINER);
+    const b = containers.find((triple) => triple.subject === `${EX}b`);
+    // A read returned stored triples of `b`, so it is not new, whatever the change says.
+    overlay.apply(
+      { deleteTripleIds: [b?.id ?? ''], insert: [input(`${EX}b`, CONTAINER, `${EX}f2`)] },
+      [`${EX}b`],
+    );
+
+    expect(
+      subjectsOf(await overlay.client.subjectGraphsMatching([inFolder(`${EX}f2`), ofType])),
+    ).toEqual([`${EX}b`]);
+    expect(await overlay.client.triplesOfSubject(`${EX}b`)).toHaveLength(2);
+  });
+
+  it('find a known subject that a change alters through the most selective of the patterns', async () => {
+    const overlay = overlayClient(healthyData());
+    // `a` and `b` known and altered, `c` new: all three of the type, only `c` in the folder f3.
+    await overlay.client.triplesOfSubject(`${EX}a`);
+    await overlay.client.triplesOfSubject(`${EX}b`);
+    overlay.apply(
+      {
+        deleteTripleIds: [],
+        insert: [
+          input(`${EX}a`, NAME, `${EX}first`),
+          input(`${EX}b`, NAME, `${EX}first`),
+          input(`${EX}c`, RDF_TERMS.type, TYPE),
+          input(`${EX}c`, CONTAINER, `${EX}f3`),
+        ],
+      },
+      [`${EX}c`],
+    );
+    const before = overlay.visited();
+
+    expect(
+      subjectsOf(await overlay.client.subjectGraphsMatching([ofType, inFolder(`${EX}f3`)])),
+    ).toEqual([`${EX}c`]);
+    // The folder's one triple and the two of `c`, checked against the two patterns: not the type
+    // of `a` and `b`.
+    expect(overlay.visited() - before).toBeLessThanOrEqual(1 + 2 + 2 * 2);
   });
 });

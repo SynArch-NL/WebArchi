@@ -1,8 +1,8 @@
 // The work of an operation follows the objects it names (issue #359), counted rather than timed, so
 // that a walk which grows with the square of the objects fails however fast the machine is: the
 // steps over the places of a list (`ListPlaces`), the triples that the versions of a delete visit,
-// the reads of the targets while a view edit finds the versions of its inverse, and the pending
-// triples that the later operations of a compound visit when they read through the changes of the
+// the reads of the targets while a view edit finds the versions of its inverse, and the triples
+// that the overlay of a compound walks when its later operations read through the changes of the
 // earlier ones (issue #425). Four times the objects may cost at most six times the work: linear
 // growth makes it about 4, a walk per object about 16.
 
@@ -36,15 +36,24 @@ vi.mock('../src/models/versions.ts', async (importOriginal) => {
   };
 });
 
-/** The overlays that the compounds made, whose reads count the pending triples they visit. */
-const overlays = vi.hoisted(() => ({ made: [] as OverlayModule.Overlay[] }));
+/**
+ * The overlays that the compounds made, whose reads count the triples they walk, and the subjects
+ * whose triples they read from HealthyData.
+ */
+const overlays = vi.hoisted(() => ({ made: [] as OverlayModule.Overlay[], read: [] as string[] }));
 
 vi.mock('../src/models/overlay.ts', async (importOriginal) => {
   const original = await importOriginal<typeof OverlayModule>();
   return {
     ...original,
     overlayClient: (client: HealthyDataClient) => {
-      const overlay = original.overlayClient(client);
+      const overlay = original.overlayClient({
+        ...client,
+        triplesOfSubject: (subject) => {
+          overlays.read.push(subject);
+          return client.triplesOfSubject(subject);
+        },
+      });
       overlays.made.push(overlay);
       return overlay;
     },
@@ -90,17 +99,26 @@ describe('the places of a list (ListPlaces)', () => {
   });
 });
 
-/** A model with `LARGE` actors shown in a view, and `LARGE` actors in no view. */
+/**
+ * A model with `LARGE` actors shown in a view, and `LARGE` actors in no view, in the Business
+ * folder, which also holds the empty folder `steps`.
+ */
 function workModel() {
   let ids = 0;
   const model = createModel('Work', { newId: () => `folder-${String(++ids)}` });
   const folder = (type: string) =>
-    model.folders.find((each) => each.type === type) as unknown as { elements: ModelObject[] };
+    model.folders.find((each) => each.type === type) as unknown as {
+      elements: ModelObject[];
+      folders: ModelObject[];
+    };
   const actors = (prefix: string) =>
     Array.from({ length: LARGE }, (_, index) =>
       createObject('BusinessActor', { id: `${prefix}-${String(index)}`, name: 'Actor' }),
     );
   folder('business').elements = [...actors('shown'), ...actors('alone')];
+  folder('business').folders = [
+    createObject('Folder', { id: 'steps', name: 'Steps', type: 'user' }),
+  ];
   folder('diagrams').elements = [
     createObject('ArchimateDiagramModel', {
       id: 'v',
@@ -202,30 +220,33 @@ describe('the reads of a compound through the changes of its earlier operations'
   /** The operations of a compound for which the larger names four times as many. */
   const STEPS = 5;
 
-  /** A restore of `count` actors into the Business folder. */
-  const restore = (prefix: string, count: number): RestoreOperation => ({
+  /** A restore of `count` actors into a folder. */
+  const restore = (prefix: string, count: number, folder: string): RestoreOperation => ({
     type: 'restore',
     targets: range(count).map((index) => ({ kind: 'concept', id: `${prefix}-${index}` })),
     objects: range(count).map((index) => ({
-      container: { kind: 'folder', id: business },
+      container: { kind: 'folder', id: folder },
       object: { eClass: 'BusinessActor', id: `${prefix}-${index}`, name: 'Restored' },
     })),
     targetPositions: {},
   });
 
   /**
-   * The pending triples that the reads visited in a dry run of a compound that restores `count`
-   * actors and then `steps` actors one by one, each of which reads after the large restore.
+   * The triples that the overlays walked in a dry run of a compound that restores `count` actors
+   * into the Business folder and then `steps` actors one by one into the folder `steps`, each of
+   * which reads after the large restore. The later restores go into another folder, since a
+   * restore reads every object of its folder, and that read returns them.
    */
   async function pendingVisited(count: number, steps: number): Promise<number> {
     overlays.made = [];
+    overlays.read = [];
     const response = await operate(
       work.app,
       {
         type: 'compound',
         operations: [
-          restore('restored', count),
-          ...range(steps).map((step) => restore(`step-${step}`, 1)),
+          restore('restored', count, business),
+          ...range(steps).map((step) => restore(`step-${step}`, 1, 'steps')),
         ],
       },
       { dryRun: true },
@@ -243,6 +264,14 @@ describe('the reads of a compound through the changes of its earlier operations'
       expect(small).toBeGreaterThan(0);
       expect(await pendingVisited(LARGE, STEPS)).toBeLessThan(MAX_GROWTH * small);
       expect(await pendingVisited(SMALL, 4 * STEPS)).toBeLessThan(MAX_GROWTH * small);
+      expect(await pendingVisited(LARGE, 4 * STEPS)).toBeLessThan(MAX_GROWTH * small);
     },
   );
+
+  it('read none of the resources that a restore before them created from HealthyData', async () => {
+    await pendingVisited(SMALL, STEPS);
+    const restored = resourceIri(modelIri(BASE_IRI, 'm1'), 'concept', 'restored-');
+    expect(overlays.read.length).toBeGreaterThan(0);
+    expect(overlays.read.filter((subject) => subject.startsWith(restored))).toEqual([]);
+  });
 });

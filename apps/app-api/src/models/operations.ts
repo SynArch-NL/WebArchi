@@ -6206,7 +6206,16 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         moved.set(item.path, built.image);
       }
       if (built.change !== undefined) {
-        overlay.apply(built.change);
+        // A restore creates every resource it writes but the model's last change (it refuses
+        // objects that are stored already), so later searches need no read of them.
+        overlay.apply(
+          built.change,
+          item.type === 'restore'
+            ? built.change.insert
+                .map((input) => input.subject.value)
+                .filter((subject) => subject !== model)
+            : [],
+        );
       }
       // A compound holds single operations only; an inverse that is a compound, as that of a
       // reconnect, gives its operations in their order.
