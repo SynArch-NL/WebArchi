@@ -404,18 +404,27 @@ describe("a reader's workbench", () => {
     vi.stubGlobal('EventSource', FakeEventSource);
     withRole('reader');
     const sent = refusedOperations();
+    // A move reads the versions of what it moves first, so a drop that moved would be sent.
+    server.use(
+      http.get('*/api/models/:modelId/versions', () => HttpResponse.json(recorded.versions)),
+    );
     await openLayeredView();
     const client = await selected(await actorsRow('Client'));
     // Processes is a folder of the business layer, so it takes Client from Actors.
     const processes = row('Processes');
     const reads = recordReads();
-    const drop = (transfer: object) => {
-      dispatchDrag(processes, 'dragover', transfer);
-      return dispatchDrag(processes, 'drop', transfer);
-    };
 
     expect(dispatchDrag(client, 'dragstart', treeTransfer().transfer).defaultPrevented).toBe(true);
-    expect(drop(treeTransfer().transfer).defaultPrevented).toBe(false);
+    // The drag was cancelled, so a drag that still comes over the tree did not start in it. The
+    // tree does not take it (#428): the folder shows no drop target, and the drag resting on it
+    // does not open it. (The panel around the tree takes any drag for its own docking, so whether
+    // the browser's event was cancelled says nothing about the tree.)
+    const readers = treeTransfer().transfer;
+    dispatchDrag(processes, 'dragover', readers);
+    await settle();
+    expect(processes.getAttribute('data-drop-target')).toBeNull();
+    // A browser that sends the drop all the same moves nothing.
+    expect(dispatchDrag(processes, 'drop', readers).defaultPrevented).toBe(false);
     await settle();
     expect(sent).toEqual([]);
     expect(reads.stop()).toEqual([]);
@@ -428,14 +437,24 @@ describe("a reader's workbench", () => {
     const editors = treeTransfer();
     expect(dispatchDrag(client, 'dragstart', editors.transfer).defaultPrevented).toBe(false);
     expect([...editors.data.keys()]).toEqual([TREE_DRAG_FORMAT]);
-    // The tree takes the drag over the folder while the user may edit.
-    expect(dispatchDrag(processes, 'dragover', editors.transfer).defaultPrevented).toBe(true);
+    // The drag is over its own row first, and the tree takes it over the folder while the user
+    // may edit. It goes on in the same task: a drag that rests on a closed folder opens it after
+    // a while (headless-tree's `openOnDropDelay`), so a drag left on the folder while the test
+    // waits would open it whenever the wait takes longer than that (#428).
+    act(() => {
+      dispatchDrag(client, 'dragover', editors.transfer);
+      dispatchDrag(processes, 'dragover', editors.transfer);
+    });
+    expect(processes.getAttribute('data-drop-target')).toBe('true');
+    dispatchDrag(client, 'dragover', editors.transfer);
     withRole('reader');
     FakeEventSource.opened.at(-1)?.emit('access', {});
     await waitFor(() => {
       expect(screen.queryByRole('complementary', { name: 'Palette' })).toBeNull();
     });
     const later = recordReads();
+    // Back over the folder and dropped there: the drop moves nothing and opens nothing.
+    dispatchDrag(processes, 'dragover', editors.transfer);
     expect(dispatchDrag(processes, 'drop', editors.transfer).defaultPrevented).toBe(false);
     await settle();
     expect(sent).toEqual([]);
