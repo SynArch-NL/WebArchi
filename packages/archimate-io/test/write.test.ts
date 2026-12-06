@@ -7,11 +7,11 @@ import { describe, expect, it } from 'vitest';
 import {
   ArchimateWriteError,
   loadArchimateFile,
-  parseArchimateXml,
   readArchimateFile,
   serializeArchimateXml,
   writeArchimateFile,
 } from '../src/index.ts';
+import { parseArchimateXml } from '../src/parse.ts';
 import { readArchiTestData, readArchiTestModel, type ArchiTestModel } from './archi-test-models.ts';
 
 const FIXTURES = new URL('fixtures/archi-5.5/', import.meta.url);

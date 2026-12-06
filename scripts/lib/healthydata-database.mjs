@@ -6,9 +6,11 @@
 // from its phase 1b.1), and what PostgreSQL sees of HealthyData's connections (`pg_stat_ssl`), read
 // over PostgreSQL's local socket as on the database host; that PostgreSQL's `pg_hba.conf` lets
 // nothing else in over TCP (`pg_hba_file_rules`, and logins it must refuse); what the roles are and
-// may do; and as whom the schema service applied the schema. `scripts/stack.mjs` reads the roles
-// before it updates a stack whose PostgreSQL runs, and the password of PostgreSQL's bootstrap
-// superuser from here.
+// may do; and as whom the schema service applied the schema. `scripts/stack.mjs` refuses from here
+// a HealthyData whose `sql` folder has no role files and names OneDB's volume, and
+// `scripts/lib/stack-secrets.mjs` takes the password of PostgreSQL's bootstrap superuser from here.
+// No check reads the roles of an existing volume before an update any more: every volume of before
+// W6, which lacked them, is gone (#329).
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -70,9 +72,6 @@ export const ROLE_FILES = ['OneDB Owner Role.sql', 'OneDB API Role.sql'];
 export function missingRoleFiles(sqlDir) {
   return ROLE_FILES.filter((file) => !existsSync(join(sqlDir, file)));
 }
-
-/** The image of the schema service, which also reads a stopped PostgreSQL's pg_hba.conf. */
-const POSTGRES_IMAGE = 'postgres:16-alpine';
 
 /**
  * The password of PostgreSQL's bootstrap superuser in the smoke stack: fixed and not secret, like
@@ -600,104 +599,11 @@ export function checkDatabaseRoles({ roles, databaseOwner, relations, otherOwner
 }
 
 /**
- * What an existing volume lacks for the stack files of W6: the roles, the owner of the database and
- * of its relations, and the `pg_hba.conf` lines that let the roles in. An init script adds them to
- * a new volume only; an existing one gets them by a one-time step before the update
- * (infra/docker/README.md, "Moving an existing volume to the database roles"). Without `state`
- * (a stopped PostgreSQL), the lines alone. Empty when nothing is missing.
- * @param {{ state?: { roles: Array<{ name: string }>, databaseOwner: string,
- *   otherOwners: string[] }, rules: Array<object> }} options
- * @returns {string[]}
- */
-export function missingForRoles({ state, rules }) {
-  const missing = [];
-  if (state !== undefined) {
-    const names = new Set(state.roles.map((role) => role.name));
-    missing.push(...TCP_ROLES.filter((role) => !names.has(role)).map((role) => `the role ${role}`));
-    if (state.databaseOwner !== OWNER_ROLE) {
-      missing.push(`${OWNER_ROLE} as the owner of the database`);
-    }
-    if (state.otherOwners.length > 0) {
-      missing.push(`${OWNER_ROLE} as the owner of ${state.otherOwners.length} relation(s)`);
-    }
-  }
-  missing.push(
-    ...TCP_ROLES.filter(
-      (role) => !rules.some((rule) => !rule.error && certificateLineRole(rule) === role),
-    ).map((role) => `a pg_hba.conf line for ${role}`),
-  );
-  return missing;
-}
-
-/**
- * The lines of a `pg_hba.conf` file as text, in the fields that {@link missingForRoles} reads:
- * the type, the databases, the users and the method (the last field), comments left out.
- */
-export function parseHbaFile(text) {
-  return String(text)
-    .split('\n')
-    .map((line, index) => ({
-      line: index + 1,
-      fields: line.replace(/#.*$/, '').trim().split(/\s+/),
-    }))
-    .filter(({ fields }) => fields[0] !== '')
-    .map(({ line, fields }) => ({
-      line,
-      type: fields[0],
-      database: fields[1]?.split(',') ?? null,
-      user: fields[2]?.split(',') ?? null,
-      method: fields.at(-1) ?? null,
-      error: null,
-    }));
-}
-
-/**
  * The Docker volume of a stack's OneDB: the compose files' `healthydata_postgres_data`, which Compose
  * names after the project. The demo's reset removes it (issue #286).
  */
 export function postgresDataVolume(stackName) {
   return `${STACKS[stackName].project}_healthydata_postgres_data`;
-}
-
-/**
- * What the PostgreSQL volume of a stack lacks for the stack files of W6 ({@link missingForRoles}),
- * or null for a stack without one (the init scripts give a new volume everything). A running
- * PostgreSQL is asked over its local socket; of a stopped one, only the `pg_hba.conf` in its volume
- * is read, by a throwaway container without network that mounts the volume read-only: the
- * one-time step writes the lines after the roles exist.
- */
-export function readMissingForRoles(stackName) {
-  if (serviceContainer(stackName, 'healthydata-postgres') !== null) {
-    return missingForRoles({
-      state: readDatabaseRoles(stackName),
-      rules: JSON.parse(queryPostgres(stackName, HBA_RULES_QUERY)),
-    });
-  }
-  const volume = postgresDataVolume(stackName);
-  if (spawnSync('docker', ['volume', 'inspect', volume], { stdio: 'ignore' }).status !== 0) {
-    return null;
-  }
-  const file = spawnSync(
-    'docker',
-    [
-      'run',
-      '--rm',
-      '--network',
-      'none',
-      '--volume',
-      `${volume}:/data:ro`,
-      '--entrypoint',
-      'cat',
-      POSTGRES_IMAGE,
-      '/data/pg_hba.conf',
-    ],
-    { encoding: 'utf8' },
-  );
-  if (file.status !== 0) {
-    // A volume whose initialisation never finished; the image initialises it again.
-    return null;
-  }
-  return missingForRoles({ rules: parseHbaFile(file.stdout) });
 }
 
 /** The line the schema service prints last when it has applied the schema (the compose files). */

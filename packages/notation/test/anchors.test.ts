@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  chopboxAnchor,
   connectionPoints,
   ellipseAnchor,
   lineAnchor,
@@ -60,12 +59,8 @@ describe("Archi's orthogonal anchor", () => {
   });
 });
 
-describe('the chopbox and ellipse anchors', () => {
-  it('meet the border on the line from the centre to the reference', () => {
-    const chopbox = chopboxAnchor(bounds(0, 0, 100, 50));
-    expect(chopbox.location({ x: 200, y: 25 })).toEqual({ x: 100, y: 25 });
-    expect(chopbox.location({ x: 50, y: 200 })).toEqual({ x: 50, y: 50 });
-    expect(chopbox.location({ x: 150, y: 75 })).toEqual({ x: 100, y: 50 });
+describe('the ellipse anchor', () => {
+  it('meets the border on the line from the centre to the reference', () => {
     const ellipse = ellipseAnchor(bounds(0, 0, 100, 100));
     expect(ellipse.location({ x: 200, y: 50 })).toEqual({ x: 100, y: 50 });
     expect(ellipse.location({ x: 150, y: 150 })).toEqual({ x: 85, y: 85 });

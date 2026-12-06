@@ -7,8 +7,9 @@
 //   model/AbstractTemplate.java (createManifestDocument, loadManifest, getThumbnailCount,
 //     getKeyThumbnail), model/ITemplate.java and model/TemplateManager.java (the entry names and
 //     limits), model/ITemplateXMLTags.java (the manifest's tags), model/messages.properties,
-//   impl/wizard/SaveArchimateModelAsTemplateWizard.java (createZipFile: the order of the entries
-//     and the numbers of the thumbnails; createManifest),
+//   impl/wizard/SaveArchimateModelAsTemplateWizard.java (createZipFile: the order of the entries;
+//     createManifest; the numbers that it gives the thumbnails are the web's, in
+//     apps/web/src/templates/thumbnails.ts),
 //   impl/wizard/NewArchimateModelFromTemplateWizard.java (createNewModel: the name and new IDs).
 //
 // Deviations from Archi:
@@ -45,8 +46,6 @@ export const TEMPLATE_THUMBNAILS_FOLDER = 'Thumbnails/';
 export const MODEL_TEMPLATE_TYPE = 'model';
 /** At most this many thumbnails besides the key thumbnail (ITemplate.MAX_THUMBNAILS). */
 export const MAX_TEMPLATE_THUMBNAILS = 50;
-/** The largest width and height of a thumbnail (TemplateManager.THUMBNAIL_WIDTH and _HEIGHT). */
-export const TEMPLATE_THUMBNAIL_SIZE = 512;
 /** The number of the key thumbnail, which Archi gives the view chosen for it. */
 export const KEY_THUMBNAIL_NUMBER = 1;
 /** The name of a model from a template starts with this (NewArchimateModelFromTemplateWizard_1). */
@@ -278,27 +277,6 @@ export function writeTemplate(
   }
   entries[TEMPLATE_MODEL_ENTRY] = [template.modelFile, { mtime: ZIP_ENTRY_TIME }];
   return zipSync(entries);
-}
-
-/**
- * The numbers of the thumbnails of the views, as Save As Template gives them: the key view 1, the
- * other views 2, 3, … in their order, up to {@link MAX_TEMPLATE_THUMBNAILS}; a view past the
- * limit gets none.
- */
-export function thumbnailNumbers(
-  viewIds: readonly string[],
-  keyViewId: string | undefined,
-): Map<string, number> {
-  const numbers = new Map<string, number>();
-  let next = 2;
-  for (const id of viewIds) {
-    if (id === keyViewId) {
-      numbers.set(id, KEY_THUMBNAIL_NUMBER);
-    } else if (next <= MAX_TEMPLATE_THUMBNAILS) {
-      numbers.set(id, next++);
-    }
-  }
-  return numbers;
 }
 
 /**

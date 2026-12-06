@@ -2,7 +2,8 @@
 //   tests/com.archimatetool.csv.tests/src/com/archimatetool/csv/importer/CSVImporterTests.java
 // with the 13 files of its test data, read from the submodule. Archi's doImport takes one file
 // and finds the other two beside it by their names; here the test finds them the same way
-// (matchingCsvFileName). Archi's undo of the import is the target, which importCsv leaves
+// (`filesBeside`). Archi's tests of those names have their counterpart in the web app, which picks
+// the files (`csvFileKind`). Archi's undo of the import is the target, which importCsv leaves
 // unchanged. Archi's tests of the class checks of EClasses have no counterpart: WebArchi checks
 // class names with the metamodel of core.
 
@@ -23,10 +24,8 @@ import {
   CsvParseError,
   EXPECTED_ERROR_MESSAGE,
   checkCsvId,
-  csvFileKind,
   getProperty,
   importCsv,
-  matchingCsvFileName,
   normaliseCsvText,
   parseCsv,
   parseCsvWith,
@@ -48,7 +47,7 @@ function read(name: string): string | undefined {
 function filesBeside(name: string): CsvFiles {
   const files: Record<string, string> = {};
   for (const kind of ['elements', 'relations', 'properties'] as const) {
-    const text = read(matchingCsvFileName(name, kind) ?? '');
+    const text = read(name.replace(/(elements|relations|properties)(?=\.csv$)/, kind));
     if (text !== undefined) {
       files[kind] = text;
     }
@@ -258,28 +257,6 @@ describe('CSVImporterTests', () => {
     const model = doImport(emptyModel(), 'test5-elements.csv');
     expect(byId(model, 'id1')).toBeDefined();
     expect(byId(model, 'id2')).toBeDefined();
-  });
-
-  it('testIsElementsFileName, testIsRelationsFileName, testIsPropertiesFileName', () => {
-    for (const kind of ['elements', 'relations', 'properties'] as const) {
-      const other = kind === 'elements' ? 'relations' : 'elements';
-      expect(csvFileKind(`${other}.csv`)).not.toBe(kind);
-      expect(csvFileKind(`${kind}-suffix.csv`)).toBeUndefined();
-      expect(csvFileKind(`${kind}.csv`)).toBe(kind);
-      expect(csvFileKind(kind)).toBe(kind);
-      expect(csvFileKind(`prefix-${kind}`)).toBe(kind);
-    }
-  });
-
-  it('testGetMatchingFileElements, Relations, Properties', () => {
-    for (const target of ['elements', 'relations', 'properties'] as const) {
-      for (const from of ['elements', 'relations', 'properties']) {
-        expect(matchingCsvFileName(`parentFolder/prefix-${from}`, target)).toBe(
-          `parentFolder/prefix-${target}`,
-        );
-      }
-      expect(matchingCsvFileName('parentFolder/zoob', target)).toBeUndefined();
-    }
   });
 
   it('testNormalise', () => {

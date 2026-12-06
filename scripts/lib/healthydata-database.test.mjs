@@ -24,9 +24,7 @@ import {
   checkRolePrivileges,
   checkSchemaRun,
   hasCommonName,
-  missingForRoles,
   missingRoleFiles,
-  parseHbaFile,
   postgresDataVolume,
   postgresPassword,
   postgresPasswordFile,
@@ -623,102 +621,6 @@ describe('what the roles are and may do (W6)', () => {
       }),
     ).toThrow('onedb_api fails on SELECT count(*) FROM "Triples" with 42501');
   });
-
-  it('names what a volume from before W6 lacks, and nothing once the one-time step ran', () => {
-    expect(
-      missingForRoles({
-        state: {
-          roles: [],
-          databaseOwner: 'onedb',
-          otherOwners: ['Triples (onedb)', 'dataTypes (onedb)'],
-        },
-        rules: [line(5, 'hostssl', 'onedb')],
-      }),
-    ).toEqual([
-      'the role onedb_api',
-      'the role onedb_owner',
-      'onedb_owner as the owner of the database',
-      'onedb_owner as the owner of 2 relation(s)',
-      'a pg_hba.conf line for onedb_api',
-      'a pg_hba.conf line for onedb_owner',
-    ]);
-    expect(
-      missingForRoles({
-        state,
-        rules: [line(5, 'hostssl', 'onedb_api'), line(6, 'hostssl', 'onedb_owner')],
-      }),
-    ).toEqual([]);
-    // Roles created, pg_hba.conf not yet written.
-    expect(missingForRoles({ state, rules: [line(5, 'hostssl', 'onedb')] })).toEqual([
-      'a pg_hba.conf line for onedb_api',
-      'a pg_hba.conf line for onedb_owner',
-    ]);
-    // The owner role file did not hand everything over.
-    expect(
-      missingForRoles({
-        state: { ...state, databaseOwner: 'onedb', otherOwners: ['Triples (onedb)'] },
-        rules: [line(5, 'hostssl', 'onedb_api'), line(6, 'hostssl', 'onedb_owner')],
-      }),
-    ).toEqual([
-      'onedb_owner as the owner of the database',
-      'onedb_owner as the owner of 1 relation(s)',
-    ]);
-    // A stopped PostgreSQL: the lines of the file in its volume alone.
-    expect(missingForRoles({ rules: [line(5, 'hostssl', 'onedb')] })).toEqual([
-      'a pg_hba.conf line for onedb_api',
-      'a pg_hba.conf line for onedb_owner',
-    ]);
-    // A line PostgreSQL cannot read lets nobody in.
-    expect(
-      missingForRoles({
-        state,
-        rules: [
-          line(5, 'hostssl', 'onedb_api'),
-          { ...line(6, 'hostssl', 'onedb_owner'), error: 'x' },
-        ],
-      }),
-    ).toEqual(['a pg_hba.conf line for onedb_owner']);
-  });
-
-  it("reads the pg_hba.conf of a stopped PostgreSQL's volume as the template writes it", () => {
-    const w6 = [
-      '# Written by pg-hba.sh. Every TCP connection uses TLS; a connection without TLS is refused',
-      '# TYPE    DATABASE        USER            ADDRESS                 METHOD',
-      'local     all             all                                     trust',
-      'hostssl   onedb           onedb_api       10.231.12.0/24          cert',
-      'hostssl   onedb           onedb_owner     10.231.12.0/24          cert',
-      'hostnossl all             all             0.0.0.0/0               reject',
-      'hostnossl all             all             ::/0                    reject',
-      '',
-    ].join('\n');
-    const rules = parseHbaFile(w6);
-    expect(rules.map((rule) => [rule.line, rule.type, rule.user, rule.method])).toEqual([
-      [3, 'local', ['all'], 'trust'],
-      [4, 'hostssl', ['onedb_api'], 'cert'],
-      [5, 'hostssl', ['onedb_owner'], 'cert'],
-      [6, 'hostnossl', ['all'], 'reject'],
-      [7, 'hostnossl', ['all'], 'reject'],
-    ]);
-    expect(missingForRoles({ rules })).toEqual([]);
-    const w5 = w6.replace(/^hostssl.*onedb_owner.*\n/m, '').replace('onedb_api ', 'onedb     ');
-    expect(missingForRoles({ rules: parseHbaFile(w5) })).toEqual([
-      'a pg_hba.conf line for onedb_api',
-      'a pg_hba.conf line for onedb_owner',
-    ]);
-  });
-
-  function line(number, type, user) {
-    return {
-      line: number,
-      type,
-      database: ['onedb'],
-      user: [user],
-      address: '10.231.11.0',
-      netmask: '255.255.255.0',
-      method: 'cert',
-      error: null,
-    };
-  }
 });
 
 describe("the schema service's run (W6)", () => {

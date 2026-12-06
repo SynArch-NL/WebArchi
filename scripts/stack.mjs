@@ -43,9 +43,7 @@
 // sidecars' client certificates alone since W5d; both compose files carry their AUTH_CLIENTS, which
 // holds no secret, and nothing here generates or passes on a client secret any more.
 // PostgreSQL's bootstrap superuser gets its password from here (W6): fixed in the smoke stack,
-// generated once into .cache/preview-postgres-password for the preview. Before `up` changes
-// anything, it checks that a running PostgreSQL has the database roles of W6 and their pg_hba.conf
-// lines, which an existing volume gets by a one-time step only (infra/docker/README.md).
+// generated once into .cache/preview-postgres-password for the preview.
 // The web serves over TLS (ADR-0016): the smoke stack's from the stack's CA, the preview's from
 // Let's Encrypt through its ACME sidecar, whose deSEC token and account e-mail the user keeps in
 // .cache/preview-dns-credentials (scripts/lib/preview-web.mjs); a preview start refuses without it.
@@ -62,7 +60,7 @@
 // OneDB to a fresh installation (resetDemo below).
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { waitForMetamodel } from './lib/app-api-readiness.mjs';
@@ -99,13 +97,9 @@ import {
   serviceContainer,
   syncHealthyData,
 } from './lib/healthydata.mjs';
-import { SCRIPTS_CLIENT_ID, formerPreviewSecretsFile } from './lib/healthydata-clients.mjs';
+import { SCRIPTS_CLIENT_ID } from './lib/healthydata-clients.mjs';
 import { compareCopies, describeDifferences } from './lib/healthydata-copies.mjs';
-import {
-  missingRoleFiles,
-  postgresDataVolume,
-  readMissingForRoles,
-} from './lib/healthydata-database.mjs';
+import { missingRoleFiles, postgresDataVolume } from './lib/healthydata-database.mjs';
 import {
   CA_ROOT_PATH,
   caDataVolume,
@@ -372,46 +366,6 @@ function exportScriptsCertificateOf(env) {
 }
 
 /**
- * The preview's secrets file of before W5d, which nothing reads any more: named while it exists,
- * so that it is removed once the way back to W5c is no longer needed.
- */
-function noteFormerSecrets() {
-  const file = formerPreviewSecretsFile(CACHE_DIR);
-  if (stackName === 'preview' && existsSync(file)) {
-    console.log(
-      `${stackName}: ${relative(REPO_ROOT, file)} holds the client secrets of before W5d, which ` +
-        'nothing uses any more; keep it only for the way back to W5c, then remove it ' +
-        '(docs/commit-summaries/commit-summary-healthydata-auth-w5d.md)',
-    );
-  }
-}
-
-/**
- * Refuses to update a stack whose PostgreSQL volume lacks the database roles of W6, their
- * ownership or their pg_hba.conf lines, before anything changes: the init scripts give them to a
- * new volume only, and the update would otherwise issue HealthyData a certificate for a role that
- * cannot log in. A running PostgreSQL is asked; of a stopped one, the pg_hba.conf in its volume is
- * read. A stack without a volume is not checked.
- */
-function requireDatabaseRoles() {
-  const missing = readMissingForRoles(stackName);
-  if (missing === null) {
-    return;
-  }
-  if (missing.length > 0) {
-    throw new Error(
-      `${stackName}: PostgreSQL's volume is from before W6 and lacks ${missing.join(', ')}. ` +
-        (stackName === 'test'
-          ? 'Run pnpm stack:test:down first, or the one-time steps of '
-          : 'Carry out the one-time steps of ') +
-        'infra/docker/README.md, "Moving an existing volume to the database roles (W6)", ' +
-        'before this update. Nothing has been changed.',
-    );
-  }
-  console.log(`${stackName}: PostgreSQL has the database roles of W6 and their pg_hba.conf lines`);
-}
-
-/**
  * Refuses a checkout that the production stack or the demo may not be built from (a change that is
  * not committed, or a commit outside origin/main without --allow-unmerged), before anything changes.
  */
@@ -446,13 +400,12 @@ function requireCurrentCopies(state) {
 
 /**
  * What a start checks and fetches before it changes any container: the profile, the checkout of
- * the production stack or the demo (whose vetted revision the start compares after its build), the
- * database roles of an existing volume (not before a reset, which removes the volume), and
+ * the production stack or the demo (whose vetted revision the start compares after its build), and
  * HealthyData at the branch the stack follows, with its role files and the shell scripts that are
  * copies of its own.
  * @returns {{ profile: string, source: string, branch: string, state: object, revision?: string }}
  */
-function prepareStart({ checkRoles = true } = {}) {
+function prepareStart() {
   // What an earlier update with --profile noted and did not settle (issue #401).
   settleEarlierPending({ cacheDir: CACHE_DIR, stackName, flags });
   const { profile, source } = chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
@@ -469,9 +422,6 @@ function prepareStart({ checkRoles = true } = {}) {
       `${stackName}: HealthyData follows origin/${branch} (${HEALTHYDATA_REF_VARIABLE}), not ` +
         `${HEALTHYDATA_BRANCH}: a readiness run, whose results say nothing about WebArchi's main.`,
     );
-  }
-  if (checkRoles) {
-    requireDatabaseRoles();
   }
   const state = syncHealthyData({ branch });
   // PostgreSQL's init scripts run HealthyData's role files on a new volume (W6); a HealthyData
@@ -551,7 +501,6 @@ async function up(prepared = prepareStart()) {
   if (!hosted) {
     exportScriptsCertificateOf(env);
   }
-  noteFormerSecrets();
   const check = checkStack(stackName);
   console.log(check.message);
   if (!check.ok) {
@@ -697,7 +646,7 @@ async function resetDemo() {
       requirePinOfKeptCa(composeEnv(readSyncState(), undefined, 'check', { keepsCa: true }));
       requireBuildableCheckout();
     },
-    prepare: () => prepareStart({ checkRoles: false }),
+    prepare: prepareStart,
     build: (prepared) => {
       env = composeEnv(prepared.state, prepared.profile, 'check', { keepsCa: true });
       compose(['build'], env);

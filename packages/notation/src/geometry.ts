@@ -1,8 +1,7 @@
 // The geometry of views, ported from Archi (MIT, archi-analysis.md §4.3):
 //   com.archimatetool.editor/…/model/DiagramModelUtils.java   getAbsoluteBounds, getRelativeBounds,
 //                                                              getAbsoluteBendpointPositions,
-//                                                              createBendPointFromAbsolutePosition,
-//                                                              outerBoundsContainsInnerBounds
+//                                                              createBendPointFromAbsolutePosition
 //
 // Archi computes with Java integers: a centre is `x + width / 2` with integer division, which
 // truncates towards zero, and a bendpoint is the weighted sum in floating point, truncated towards
@@ -120,14 +119,4 @@ export function bendpointAt(source: Bounds, target: Bounds, position: Point): Be
     endX: position.x - to.x,
     endY: position.y - to.y,
   };
-}
-
-/** Whether the outer bounds contain the inner bounds (`outerBoundsContainsInnerBounds`). */
-export function containsBounds(outer: Bounds, inner: Bounds): boolean {
-  return (
-    outer.x <= inner.x &&
-    inner.x + inner.width <= outer.x + outer.width &&
-    outer.y <= inner.y &&
-    inner.y + inner.height <= outer.y + outer.height
-  );
 }

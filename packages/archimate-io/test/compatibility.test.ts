@@ -4,7 +4,8 @@
 import { createObject, indexModel, type ArchimateModel, type ModelObject } from '@webarchi/core';
 import { describe, expect, it } from 'vitest';
 
-import { COMPATIBILITY_HANDLERS, fixCompatibility, parseArchimateXml } from '../src/index.ts';
+import { COMPATIBILITY_HANDLERS, fixCompatibility } from '../src/compatibility.ts';
+import { parseArchimateXml } from '../src/parse.ts';
 import { readArchiTestModel } from './archi-test-models.ts';
 
 const NAMESPACES =

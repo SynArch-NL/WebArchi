@@ -21,7 +21,6 @@ import {
   hasAlternateFigure,
   hasIcon,
   readFormat,
-  readFormats,
   writeFormat,
   writeFormats,
   type ComponentKind,
@@ -45,6 +44,10 @@ const relationshipConnection: ComponentKind = {
   eClass: 'DiagramModelArchimateConnection',
   conceptType: 'ServingRelationship',
 };
+
+/** Every format of a component, as `readFormat` reads each. */
+const everyFormat = (component: Record<string, unknown>, kind: ComponentKind) =>
+  Object.fromEntries(formatsOf(kind).map((name) => [name, readFormat(component, kind, name)]));
 
 describe('exposed features (NoteUIProviderTests, AllArchiMateElementUIProviderTests)', () => {
   it('a legend hides its content, label, image, alignment, position, and border', () => {
@@ -229,7 +232,7 @@ describe('defaults (DiagramModelObjectTests, DiagramModelArchimateObjectTests)',
   >;
 
   it('a new object has none of its own', () => {
-    const formats = readFormats(plain, actor);
+    const formats = everyFormat(plain, actor);
     expect(formats).toEqual({
       fillColor: null,
       gradient: -1,
@@ -365,7 +368,7 @@ describe('writeFormat', () => {
       imagePosition: 9,
     } as const;
     const written = writeFormats(object, actor, formats);
-    expect(readFormats(written, componentKindOf(written, 'BusinessActor'))).toMatchObject(formats);
+    expect(everyFormat(written, componentKindOf(written, 'BusinessActor'))).toMatchObject(formats);
   });
 });
 

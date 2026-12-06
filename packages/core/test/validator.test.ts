@@ -6,14 +6,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  CHECK_LEVELS,
   RELATIONSHIP_KEY_LETTERS,
   RelationshipsMatrix,
   VALIDATION_CHECKS,
   createModel,
   createObject,
   defaultFolderType,
-  isValidationCheck,
   issueCategories,
   validateModel,
   validationTargets,
@@ -129,18 +127,6 @@ describe('the checks', () => {
       'duplicateElements',
       'junctions',
     ]);
-    expect(CHECK_LEVELS).toEqual({
-      invalidRelations: 'error',
-      unusedElements: 'warning',
-      unusedRelations: 'warning',
-      emptyViews: 'advice',
-      viewpoint: 'warning',
-      nesting: 'advice',
-      duplicateElements: 'warning',
-      junctions: 'error',
-    });
-    expect(isValidationCheck('nesting')).toBe(true);
-    expect(isValidationCheck('nested')).toBe(false);
   });
 });
 

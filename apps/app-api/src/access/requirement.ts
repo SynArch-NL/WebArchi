@@ -10,15 +10,15 @@ import type { Role } from '@webarchi/core';
 export type AccessRequirement =
   | { readonly public: true }
   | { readonly signedIn: true }
-  /** `admin`: admins only; `model-admin`: the grant administrators, admins included. */
-  | { readonly level: 'admin' | 'model-admin' }
+  /** Admins only. */
+  | { readonly level: 'admin' }
   /**
    * A role on the model of `params.modelId` (or of `body.modelId`): `reader`, `editor`, `owner`,
    * or `manage` (the grants: an owner or a grant administrator).
    */
   | { readonly model: Role | 'manage'; readonly from?: 'params.modelId' | 'body.modelId' }
-  /** The template of `params.templateId`: `reader` (every signed-in user), `owner`, or `manage`. */
-  | { readonly template: 'reader' | 'owner' | 'manage' };
+  /** The template of `params.templateId`: `reader` (every signed-in user) or `owner`. */
+  | { readonly template: 'reader' | 'owner' };
 
 /**
  * The role that a copy needs on the model copied from (the plan's table of section 2.2: the

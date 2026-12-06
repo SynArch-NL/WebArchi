@@ -240,42 +240,6 @@ export function Documentation({
   );
 }
 
-/** The user properties: a table of names and values. */
-export function PropertiesTable({
-  properties,
-}: {
-  properties: readonly { key: string; value: string }[];
-}) {
-  const { t } = useTranslation();
-  return (
-    <table className={styles.table}>
-      <thead>
-        <tr>
-          <th scope="col">{t('properties.name')}</th>
-          <th scope="col">{t('properties.value')}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {properties.length === 0 ? (
-          <tr>
-            <td colSpan={2} className={styles.muted}>
-              {t('properties.noProperties')}
-            </td>
-          </tr>
-        ) : (
-          properties.map((property, index) => (
-            // Keys may repeat, as in Archi; the position tells them apart.
-            <tr key={index}>
-              <td>{property.key}</td>
-              <td>{property.value}</td>
-            </tr>
-          ))
-        )}
-      </tbody>
-    </table>
-  );
-}
-
 /**
  * Shows objects in the model tree: their folders open, they are selected, and the first is scrolled
  * to. An object whose place cannot be read, such as one deleted meanwhile, is left out; when none

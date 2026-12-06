@@ -2,8 +2,9 @@
 // TreeTextCellEditor, RenameCommandHandler): it starts only by F2 or Rename..., never by a click;
 // it edits the stored name of one object; Enter or leaving the field applies it, Escape cancels
 // it; line breaks and characters that XML cannot hold are left out; an unchanged name makes no
-// edit. The version that the rename expects is read when the rename starts. The rename is shared
-// by both shells (ADR-0020), each with its own field.
+// edit. The version that the rename expects is read when the rename starts. The classic shell's
+// model tree renames with it; the touch shell renames an object in its details
+// (`useRenameSelection` of `propertyEdits.ts`).
 
 import { useQueryClient } from '@tanstack/react-query';
 import { nameText } from '@webarchi/editing';
@@ -95,5 +96,3 @@ export function useInlineRename(input: InlineRenameInput) {
 
   return { renaming, start, change, cancel, commit };
 }
-
-export type InlineRename = ReturnType<typeof useInlineRename>;

@@ -7,7 +7,7 @@ import {
   xmlFeatures,
   xmlFormOf,
   xmlNameOf,
-} from '../src/index.ts';
+} from '../src/xml-mapping.ts';
 
 const CONCRETE_CLASSES = METAMODEL_CLASSES.filter(
   (metamodelClass) => !metamodelClass.abstract && !metamodelClass.interface,

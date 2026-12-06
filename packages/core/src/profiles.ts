@@ -1,20 +1,19 @@
 // The rules of a model's specializations (profiles): finding and matching them by name and concept
-// type, their usage and order, and what Archi's Specializations Manager accepts.
+// type, their usage, and what Archi's Specializations Manager accepts.
 //
 // Ported from Archi (MIT, see THIRD_PARTY_NOTICES.md):
-// - ArchimateModelUtils.hasProfileByNameAndType, getProfileByNameAndType,
-//   findProfilesForConceptType, findProfilesUsage, isMatchingProfile, and sortProfiles
+// - ArchimateModelUtils.hasProfileByNameAndType, getProfileByNameAndType, and findProfilesUsage
 //   (archi-master/com.archimatetool.model/src/com/archimatetool/model/util/ArchimateModelUtils.java);
 // - ProfilesManagerDialog.isValidProfileNameAndType, generateNewProfileName, canHaveImage, the
 //   rename of its Name column, the concept types of its Restricted To column, and why that column
 //   cannot change a specialization in use (archi-master/com.archimatetool.editor/src/com/
 //   archimatetool/editor/tools/ProfilesManagerDialog.java).
 
-import { isElementType, isRelationshipType } from './metamodel.ts';
+import { isElementType } from './metamodel.ts';
 import { equalsIgnoreCase, compareToIgnoreCase } from './java-strings.ts';
 import { isJavaBlank } from './label-expressions.ts';
 import { visitModel } from './model.ts';
-import { compareLabels, defaultName } from './tree.ts';
+import { defaultName } from './tree.ts';
 import { ELEMENT_TYPES, RELATIONSHIP_TYPES } from './generated/metamodel.ts';
 import type { ArchimateModel } from './generated/model-types.ts';
 
@@ -50,23 +49,6 @@ export function hasProfileByNameAndType(
   return profileByNameAndType(profiles, name, conceptType) !== undefined;
 }
 
-/** Whether two specializations have the same name, compared without case, and concept type. */
-export function isMatchingProfile(a: ProfileLike, b: ProfileLike): boolean {
-  return (
-    a.conceptType !== undefined &&
-    a.conceptType === b.conceptType &&
-    equalsIgnoreCase(a.name, b.name)
-  );
-}
-
-/** The specializations of exactly a concept type, in the model's order. */
-export function profilesForConceptType<T extends ProfileLike>(
-  profiles: readonly T[],
-  conceptType: string,
-): T[] {
-  return profiles.filter((profile) => profile.conceptType === conceptType);
-}
-
 /**
  * The concepts that have each specialization, by the specialization's ID, in the model's order
  * (`findProfilesUsage`); a specialization that no concept has is left out.
@@ -86,23 +68,6 @@ export function profilesUsage(model: ArchimateModel): Map<string, string[]> {
     }
   });
   return usage;
-}
-
-/** 0 for an element type, 1 for a relationship type, 2 otherwise, as `sortProfiles` groups them. */
-function groupOf(profile: ProfileLike): number {
-  const type = profile.conceptType ?? '';
-  return isElementType(type) ? 0 : isRelationshipType(type) ? 1 : 2;
-}
-
-/**
- * The specializations sorted as the palette and the menus show them (`sortProfiles`): those of
- * elements, then of relationships, then the others, each by name.
- */
-export function sortProfiles<T extends ProfileLike>(
-  profiles: readonly T[],
-  compare: (a: string, b: string) => number = compareLabels,
-): T[] {
-  return [...profiles].sort((a, b) => groupOf(a) - groupOf(b) || compare(a.name, b.name));
 }
 
 /**

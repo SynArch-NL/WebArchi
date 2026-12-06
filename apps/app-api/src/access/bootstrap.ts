@@ -12,21 +12,16 @@ import type { GrantStore } from './grants.ts';
 import { hashPassword } from './password.ts';
 import type { AccessStore, User } from './store.ts';
 
-/** The username of the first admin. */
-export const BOOTSTRAP_ADMIN_USERNAME = 'admin';
-
 export interface BootstrapOptions {
   readonly store: Pick<
     AccessStore,
     | 'ensureRegistry'
     | 'hasUsers'
-    | 'userByUsername'
     | 'userByEmail'
     | 'listUsers'
     | 'createUser'
     | 'setPassword'
     | 'setEnabled'
-    | 'setVerifiedEmail'
     | 'markEmailVerified'
   >;
   /** The grants, for the adoption of the models without an owner (decision 5.10). */
@@ -36,7 +31,7 @@ export interface BootstrapOptions {
   readonly passwordFile: string | undefined;
   /**
    * The first admin's address (`WEBARCHI_BOOTSTRAP_ADMIN_EMAIL`, ADR-0017): required to create the
-   * first admin, given to an existing `admin` without one, verified by configuration.
+   * first admin, and verified by configuration for the admin who holds it.
    */
   readonly email?: string | undefined;
   readonly reset: boolean;
@@ -79,8 +74,9 @@ function readPassword(file: string): string {
 }
 
 /**
- * Who adopts the models without an owner: `admin` while it is an enabled admin, else the first
- * enabled admin; a demoted or disabled `admin` gains no content rights by its name.
+ * Who adopts the models without an owner: the bootstrap admin while it is an enabled admin, else
+ * the first enabled admin; a demoted or disabled bootstrap admin gains no content rights by its
+ * address.
  */
 export function adoptingOwner(admin: User | undefined, users: readonly User[]): User | undefined {
   return admin !== undefined && admin.enabled && admin.level === 'admin'
@@ -97,14 +93,9 @@ export async function bootstrapAccess(options: BootstrapOptions): Promise<void> 
   await adoptModels(options);
 }
 
-/**
- * The bootstrap admin: the user of the configured address, else the user named `admin` (an
- * installation of before iteration 20c, whose first admin has a username and no address yet).
- */
+/** The bootstrap admin: the user of the configured address. */
 async function bootstrapAdmin(options: BootstrapOptions): Promise<User | undefined> {
-  const byEmail =
-    options.email === undefined ? undefined : await options.store.userByEmail(options.email);
-  return byEmail ?? (await options.store.userByUsername(BOOTSTRAP_ADMIN_USERNAME));
+  return options.email === undefined ? undefined : await options.store.userByEmail(options.email);
 }
 
 /**
@@ -126,7 +117,7 @@ async function adoptModels(options: BootstrapOptions): Promise<void> {
   if (adopted > 0) {
     options.log.info(
       { userId: owner.id, models: adopted },
-      `"${owner.email ?? owner.username ?? owner.id}" is made the owner of the models without one`,
+      `"${owner.email ?? owner.id}" is made the owner of the models without one`,
     );
   }
 }
@@ -135,7 +126,7 @@ async function prepareUsers(options: BootstrapOptions): Promise<void> {
   const { store, log } = options;
   await store.ensureRegistry(options.systemActor);
   if (await store.hasUsers()) {
-    await giveAdminItsAddress(options);
+    await verifyAdminAddress(options);
     if (options.reset) {
       await resetAdmin(options);
     } else if (options.passwordFile !== undefined) {
@@ -178,11 +169,9 @@ async function prepareUsers(options: BootstrapOptions): Promise<void> {
 
 /**
  * The configured address at every start (ADR-0017, 9.9): an admin who holds it has it verified by
- * configuration; held by a user who is no admin, it is left as it is, with a warning; held by
- * nobody, it is given, verified, to an existing `admin` without an address, so that the first
- * admin of an installation of before iteration 20c can sign in.
+ * configuration; held by a user who is no admin, it is left as it is, with a warning.
  */
-async function giveAdminItsAddress(options: BootstrapOptions): Promise<void> {
+async function verifyAdminAddress(options: BootstrapOptions): Promise<void> {
   if (options.email === undefined) {
     return;
   }
@@ -200,23 +189,7 @@ async function giveAdminItsAddress(options: BootstrapOptions): Promise<void> {
         `${options.email} is verified by configuration (WEBARCHI_BOOTSTRAP_ADMIN_EMAIL)`,
       );
     }
-    return;
   }
-  const admin = await options.store.userByUsername(BOOTSTRAP_ADMIN_USERNAME);
-  if (admin === undefined || admin.email !== undefined) {
-    if (admin !== undefined) {
-      options.log.info(
-        { userId: admin.id },
-        `"${BOOTSTRAP_ADMIN_USERNAME}" has its own address; WEBARCHI_BOOTSTRAP_ADMIN_EMAIL is not given to it`,
-      );
-    }
-    return;
-  }
-  await options.store.setVerifiedEmail(admin.id, options.email, options.systemActor);
-  options.log.info(
-    { userId: admin.id },
-    `"${BOOTSTRAP_ADMIN_USERNAME}" signs in with ${options.email} from now on (WEBARCHI_BOOTSTRAP_ADMIN_EMAIL)`,
-  );
 }
 
 async function resetAdmin(options: BootstrapOptions): Promise<void> {
@@ -230,7 +203,7 @@ async function resetAdmin(options: BootstrapOptions): Promise<void> {
   if (admin === undefined) {
     throw new BootstrapConfigurationError(
       'WEBARCHI_BOOTSTRAP_ADMIN_RESET is set, but no bootstrap admin is stored (the user of ' +
-        `WEBARCHI_BOOTSTRAP_ADMIN_EMAIL, or "${BOOTSTRAP_ADMIN_USERNAME}")`,
+        'WEBARCHI_BOOTSTRAP_ADMIN_EMAIL)',
     );
   }
   // The break-glass resets an admin only: never a user who took the address over later.
@@ -238,12 +211,6 @@ async function resetAdmin(options: BootstrapOptions): Promise<void> {
     throw new BootstrapConfigurationError(
       `WEBARCHI_BOOTSTRAP_ADMIN_RESET is set, but the user of ${options.email ?? 'the address'} ` +
         'is not an admin; set WEBARCHI_BOOTSTRAP_ADMIN_EMAIL to the address of the admin to reset',
-    );
-  }
-  if (admin.email === undefined) {
-    throw new BootstrapConfigurationError(
-      `WEBARCHI_BOOTSTRAP_ADMIN_RESET is set, but "${BOOTSTRAP_ADMIN_USERNAME}" has no address to ` +
-        'sign in with; set WEBARCHI_BOOTSTRAP_ADMIN_EMAIL',
     );
   }
   const hash = await hashPassword(readPassword(options.passwordFile));
@@ -257,6 +224,6 @@ async function resetAdmin(options: BootstrapOptions): Promise<void> {
   }
   log.warn(
     { userId: admin.id },
-    `BREAK-GLASS: the password of ${admin.email ?? `"${BOOTSTRAP_ADMIN_USERNAME}"`} is set from the bootstrap file, the account is enabled, and its sessions have ended; unset WEBARCHI_BOOTSTRAP_ADMIN_RESET`,
+    `BREAK-GLASS: the password of ${admin.email ?? admin.id} is set from the bootstrap file, the account is enabled, and its sessions have ended; unset WEBARCHI_BOOTSTRAP_ADMIN_RESET`,
   );
 }

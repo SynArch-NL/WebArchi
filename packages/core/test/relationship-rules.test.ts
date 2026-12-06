@@ -18,7 +18,6 @@ import {
   isValidRelationship,
   isValidRelationshipStart,
   relationshipsMatrix,
-  sortConceptTypes,
   type ElementType,
 } from '../src/index.ts';
 import { TestModel } from './test-model.ts';
@@ -99,23 +98,6 @@ describe('ArchimateModelUtils (Archi ArchimateModelUtilsTests)', () => {
     model.connect('AssociationRelationship', element1, element2);
     expect(getAllRelationshipsForConcept(model.graph, element1)).toHaveLength(2);
     expect(getAllRelationshipsForConcept(model.graph, element2)).toHaveLength(2);
-  });
-
-  it('sortClasses with the business classes', () => {
-    const classes = categoryTypes('business');
-    expect(sortConceptTypes([...classes].reverse())).toEqual(classes);
-  });
-
-  it('sortClasses with mixed classes', () => {
-    const [strategy0, strategy1] = categoryTypes('strategy');
-    const [business0, business1] = categoryTypes('business');
-    const [application0] = categoryTypes('application');
-    const sorted = sortConceptTypes(
-      [application0, business1, business0, strategy1, strategy0].filter(
-        (type): type is ElementType => type !== undefined,
-      ),
-    );
-    expect(sorted).toEqual([strategy0, strategy1, business0, business1, application0]);
   });
 
   it('the category classes have the right abstract type', () => {

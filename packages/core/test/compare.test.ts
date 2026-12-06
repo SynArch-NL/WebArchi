@@ -6,7 +6,6 @@ import {
   compareModels,
   createModel,
   createObject,
-  modelsEqual,
   type ArchimateModel,
   type Folder,
 } from '../src/index.ts';
@@ -94,7 +93,6 @@ const changeView = (change: (view: Record<string, unknown>) => Record<string, un
 describe('compareModels', () => {
   it('finds no difference between equal models', () => {
     expect(compareModels(sample(), sample())).toEqual([]);
-    expect(modelsEqual(sample(), sample())).toBe(true);
   });
 
   it('names the path of a changed value', () => {
@@ -181,7 +179,7 @@ describe('compareModels', () => {
     expect(compareModels(sample(), withTargets).map((difference) => difference.path)).toEqual([
       'folders[id-9].elements[v1].children[d1].targetConnections',
     ]);
-    expect(modelsEqual(sample(), withTargets, { ignoreUnshownOrder: true })).toBe(true);
+    expect(compareModels(sample(), withTargets, { ignoreUnshownOrder: true })).toEqual([]);
 
     // The order of the children of a view (their z-order) always counts.
     const restacked = changeView((view) => ({

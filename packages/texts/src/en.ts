@@ -1681,7 +1681,6 @@ export const en = {
       several: '{{count}} selected objects',
       show: 'Show the details',
       hide: 'Hide the details',
-      documentation: 'Documentation',
       properties: 'Properties',
       relations: 'Model Relations',
       views: 'Used in Views',
@@ -1691,7 +1690,3 @@ export const en = {
     },
   },
 } as const;
-
-/** The shape of a catalogue: every language has the same keys. */
-type Catalogue<T> = { readonly [K in keyof T]: T[K] extends string ? string : Catalogue<T[K]> };
-export type Texts = Catalogue<typeof en>;

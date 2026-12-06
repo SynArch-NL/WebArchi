@@ -11,7 +11,8 @@ COPY wait-for-files.sh /pki/wait-for-files.sh
 # schema over (20, W6), and pg_hba.conf from the template and the variables API_HOST_CIDR,
 # ADMIN_HOST_CIDR and PG_HBA_* of the compose file (30, W5). 10 and 20 read HealthyData's SQL files
 # from /workspace/sql, which the compose files mount from .cache/healthydata/sql. An existing volume
-# keeps its schema, roles and file; the roles reach it by a one-time step (infra/docker/README.md).
+# keeps its schema, roles and file; no volume of before W6, without the roles, remains
+# (infra/docker/README.md, "PostgreSQL").
 # Executable, so that the entrypoint runs them in a shell of their own instead of sourcing them.
 COPY pg-hba.sh /pki/pg-hba.sh
 COPY --chmod=0755 10-onedb-schema.sh /docker-entrypoint-initdb.d/10-onedb-schema.sh

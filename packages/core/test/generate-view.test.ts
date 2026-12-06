@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   generatedViewContent,
-  generatedViewName,
   generateViewViewpoints,
   getAllViewpoints,
   getViewpoint,
@@ -159,9 +158,5 @@ describe('the dialog of Generate View (GenerateViewDialog)', () => {
 
   it('offers every viewpoint for a grouping or a junction, which every viewpoint allows', () => {
     expect(generateViewViewpoints(['Grouping', 'Junction'])).toEqual(getAllViewpoints());
-  });
-
-  it('proposes the name "Generated View for" the first element', () => {
-    expect(generatedViewName('Customer')).toBe('Generated View for Customer');
   });
 });

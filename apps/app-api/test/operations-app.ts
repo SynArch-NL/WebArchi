@@ -42,7 +42,8 @@ import { createOidcClient } from '../src/access/oidc-client.ts';
 import type { LogLevel, OidcProvision } from '../src/config.ts';
 import type { LogStream } from '../src/request-log.ts';
 import { STARTS_PER_CLIENT, STARTS_WINDOW_SECONDS } from '../src/routes/oidc.ts';
-import { NO_MAILER, recordingMailer, type Mailer, type MailMessage } from '../src/mail/mailer.ts';
+import { NO_MAILER, type Mailer, type MailMessage } from '../src/mail/mailer.ts';
+import { recordingMailer, type RecordingMailer } from './recording-mailer.ts';
 import { randomSessionKeys, type SessionKeys } from '../src/access/session-token.ts';
 import type { AccessStore } from '../src/access/store.ts';
 import {
@@ -79,7 +80,7 @@ export interface OperationsApp {
     readonly authentication: Authentication;
     readonly cookieName: string;
     /** What the app-api mailed (ADR-0017): the one-time codes. */
-    readonly mailer: ReturnType<typeof recordingMailer>;
+    readonly mailer: RecordingMailer;
     /** The sign-ins by unknown identities (iteration 20b). */
     readonly attempts: AttemptStore;
   };

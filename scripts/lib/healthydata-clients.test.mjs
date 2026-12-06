@@ -13,7 +13,6 @@ import {
   PRODUCTION_CLIENT_IDS,
   SCRIPTS_CLIENT_ID,
   authClients,
-  formerPreviewSecretsFile,
 } from './healthydata-clients.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
 
@@ -63,10 +62,6 @@ describe("WebArchi's clients of HealthyData (decision 6.1)", () => {
       { id: INSTALLER_CLIENT_ID, scopes: [...ALL_SCOPES], certificateSubject: INSTALLER_CLIENT_ID },
       { id: SCRIPTS_CLIENT_ID, scopes: [...ALL_SCOPES], certificateSubject: SCRIPTS_CLIENT_ID },
     ]);
-  });
-
-  it("name the preview's former secrets file in .cache/, which nothing reads any more", () => {
-    expect(formerPreviewSecretsFile('/c')).toBe(join('/c', 'preview-healthydata-clients.json'));
   });
 });
 

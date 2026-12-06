@@ -92,7 +92,7 @@ export interface AppConfig {
   readonly bootstrapAdminReset: boolean;
   /**
    * The first admin's e-mail address (`WEBARCHI_BOOTSTRAP_ADMIN_EMAIL`, ADR-0017): the address it
-   * signs in with, given to an existing `admin` without one at start, verified by configuration.
+   * signs in with, verified by configuration.
    */
   readonly bootstrapAdminEmail: string | undefined;
   /** The mail transport (ADR-0017); none when `WEBARCHI_SMTP_URL` is not set. */
@@ -228,27 +228,7 @@ export class ConfigError extends Error {
   override readonly name = 'ConfigError';
 }
 
-/**
- * Variables that the app-api no longer reads, with the reason. A value left set would otherwise be
- * ignored silently; its value is never shown.
- */
-const REMOVED_VARIABLES: Readonly<Record<string, string>> = {
-  HEALTHYDATA_CLIENT_ID:
-    'removed in W5d: HealthyData authenticates the app-api by its client certificate only ' +
-    '(TLS_CLIENT_CERT=required); unset it and set HEALTHYDATA_CLIENT_CERT_FILE and ' +
-    'HEALTHYDATA_CLIENT_KEY_FILE',
-  HEALTHYDATA_CLIENT_SECRET:
-    'removed in W5d: HealthyData authenticates the app-api by its client certificate only ' +
-    '(TLS_CLIENT_CERT=required) and takes no secret; unset it and set ' +
-    'HEALTHYDATA_CLIENT_CERT_FILE and HEALTHYDATA_CLIENT_KEY_FILE',
-};
-
 export function loadConfig(env: Environment = process.env): AppConfig {
-  for (const [name, reason] of Object.entries(REMOVED_VARIABLES)) {
-    if (nonEmpty(env[name]) !== undefined) {
-      throw new ConfigError(`${name} is set, but was ${reason}`);
-    }
-  }
   const semanticBaseIri = parseBaseIri(
     'WEBARCHI_SEMANTIC_BASE_IRI',
     nonEmpty(env.WEBARCHI_SEMANTIC_BASE_IRI) ?? DEFAULTS.semanticBaseIri,

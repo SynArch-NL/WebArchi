@@ -3,12 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   APPROXIMATE_MEASURE,
   buildScene,
-  manhattanPoints,
   routerOf,
-  sideOf,
   type SceneConcept,
   type ViewNode,
 } from '../src/index.ts';
+import { manhattanPoints, sideOf } from '../src/manhattan.ts';
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 

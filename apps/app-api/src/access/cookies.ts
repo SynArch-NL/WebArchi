@@ -40,8 +40,3 @@ export function sessionCookie(
 export function clearedSessionCookie(settings: CookieSettings): string {
   return `${settings.name}=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0${settings.secure ? '; Secure' : ''}`;
 }
-
-/** The name of the stack's cookie, so that two stacks on one host do not share one. */
-export function sessionCookieName(stackName: string): string {
-  return `webarchi_session_${stackName.replace(/[^a-z0-9]/gi, '_').toLowerCase()}`;
-}

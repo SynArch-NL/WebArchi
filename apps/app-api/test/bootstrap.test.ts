@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   adoptingOwner,
-  BOOTSTRAP_ADMIN_USERNAME,
   BootstrapConfigurationError,
   bootstrapAccess,
   shouldRetryBootstrap,
@@ -203,57 +202,7 @@ describe('the bootstrap of the access data', () => {
     );
     expect(await store.hasUsers()).toBe(false);
   }, 30_000);
-
-  it('gives an existing admin of before iteration 20c its address, verified, and resets it by that address', async () => {
-    // An installation of before: the first admin named `admin`, without an address.
-    await store.ensureRegistry(SYSTEM_ACTOR);
-    const before = await store.createUser(
-      {
-        email: 'placeholder@example.org',
-        displayName: 'Administrator',
-        level: 'admin',
-        passwordHash: 'scrypt$131072$8$1$c2FsdA$aGFzaA',
-        mustChangePassword: false,
-      },
-      SYSTEM_ACTOR,
-    );
-    await legacy(before.id);
-    expect((await store.userById(before.id))?.email).toBeUndefined();
-    await bootstrapAccess(options());
-    const given = defined(await store.userById(before.id));
-    expect(given).toMatchObject({ email: ADMIN_EMAIL, username: 'admin' });
-    expect(given.emailVerifiedAt).toBeDefined();
-    expect(log.lines.some((line) => line.includes(`signs in with ${ADMIN_EMAIL}`))).toBe(true);
-    // The break-glass finds the admin by the address now.
-    writeFileSync(join(dir, 'password'), 'the reset password\n');
-    await bootstrapAccess({ ...options(), reset: true });
-    const credential = defined(await store.credentialOf(given));
-    expect(await verifyPassword('the reset password', credential.passwordHash)).toBe(true);
-  }, 60_000);
 });
-
-/** Turns a stored user into one of before iteration 20c: the username `admin`, no address. */
-async function legacy(userId: string): Promise<void> {
-  const subject = `${BASE_IRI}user/${userId}`;
-  healthyData.remove(
-    (triple) => triple.subject === subject && triple.predicate === ACC_TERMS.email,
-  );
-  healthyData.remove(
-    (triple) => triple.subject === subject && triple.predicate === ACC_TERMS.emailVerifiedAt,
-  );
-  healthyData.insert([
-    {
-      subject,
-      predicate: ACC_TERMS.username,
-      object: {
-        termType: 'literal',
-        value: BOOTSTRAP_ADMIN_USERNAME,
-        datatype: 'http://www.w3.org/2001/XMLSchema#string',
-      },
-    },
-  ]);
-  await Promise.resolve();
-}
 
 /** A second store over an empty HealthyData of its own. */
 function createAccessStoreLike(): AccessStore {
@@ -276,7 +225,7 @@ function createAccessStoreLike(): AccessStore {
   });
 }
 
-describe('the addresses of before iteration 20c (the review of pull request #47)', () => {
+describe('an address that two users hold (the review of pull request #47)', () => {
   it('give an address that two users share to neither: no sign-in or code reaches one by chance', async () => {
     await bootstrapAccess(options());
     const admin = defined(await store.userByEmail(ADMIN_EMAIL));
@@ -289,8 +238,9 @@ describe('the addresses of before iteration 20c (the review of pull request #47)
       },
       admin.iri,
     );
-    // Before iteration 20c an address was neither unique nor checked: the other user has the
-    // admin's address too, written as the store of that time wrote it.
+    // Written past the registry, which keeps addresses unique (as the store of before iteration
+    // 20c wrote them, or another client of HealthyData could): the other user has the admin's
+    // address too.
     const subject = `${BASE_IRI}user/${other.id}`;
     healthyData.remove(
       (triple) => triple.subject === subject && triple.predicate === ACC_TERMS.email,
@@ -332,7 +282,7 @@ describe('the review of pull request B', () => {
     createdBy: SYSTEM_ACTOR,
   });
 
-  it('lets an enabled admin named admin adopt the ownerless models, else the first enabled admin', () => {
+  it('lets the bootstrap admin adopt the ownerless models while an enabled admin, else the first enabled admin', () => {
     const admin = someone('admin', 'admin', true);
     const second = someone('second', 'admin', true);
     const disabledAdmin = someone('third', 'admin', false);

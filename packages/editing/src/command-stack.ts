@@ -190,13 +190,6 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
     });
   }
 
-  /** Forgets the history, as Archi does when a model closes. */
-  clear(): void {
-    this.undos.length = 0;
-    this.redos.length = 0;
-    this.publish();
-  }
-
   private async step(
     from: Entry<Operation, Result>[],
     to: Entry<Operation, Result>[],

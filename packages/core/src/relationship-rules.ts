@@ -2,7 +2,7 @@
 // from Archi (archi-master/com.archimatetool.model/src/com/archimatetool/model/util/ArchimateModelUtils.java):
 // isValidRelationshipStart, isValidRelationship (both with the junction rules),
 // isGroupingOrLocationAggregationOrCompositionRelationship, hasDirectRelationship,
-// getValidRelationships, getAllRelationshipsForConcept, and sortClasses. MIT licence; see
+// getValidRelationships, and getAllRelationshipsForConcept. MIT licence; see
 // THIRD_PARTY_NOTICES.md.
 //
 // Deviations from Archi:
@@ -11,12 +11,10 @@
 //   same rules run in the browser and in the app-api.
 // - getValidRelationships has two functions: getValidRelationshipTypes for concept types and
 //   getValidRelationships for concepts in a graph.
-// - sortConceptTypes always sorts by the order of ELEMENT_TYPES followed by RELATIONSHIP_TYPES.
 // - The rules take the relationship matrix as an optional last argument, so that the app-api can
 //   pass the matrix of the rules installed in OneDB (ADR-0003); the default is the generated one.
 
 import {
-  ELEMENT_TYPES,
   RELATIONSHIP_TYPES,
   type ConceptType,
   type RelationshipType,
@@ -216,13 +214,4 @@ export function getValidRelationshipTypes(
   return RELATIONSHIP_TYPES.filter((type) =>
     matrix.isValidRelationship(sourceType, targetType, type),
   );
-}
-
-const conceptOrder: ReadonlyMap<string, number> = new Map(
-  [...ELEMENT_TYPES, ...RELATIONSHIP_TYPES].map((type, index) => [type, index]),
-);
-
-/** A copy of `types` sorted in Archi's order: element types by category, then relationships. */
-export function sortConceptTypes<T extends ConceptType>(types: Iterable<T>): T[] {
-  return [...types].sort((a, b) => (conceptOrder.get(a) ?? 0) - (conceptOrder.get(b) ?? 0));
 }

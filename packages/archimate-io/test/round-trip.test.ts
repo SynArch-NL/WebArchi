@@ -12,11 +12,11 @@ import { describe, expect, it } from 'vitest';
 import {
   imagePathsOf,
   loadArchimateFile,
-  parseArchimateXml,
   readArchimateFile,
   serializeArchimateXml,
   writeArchimateFile,
 } from '../src/index.ts';
+import { parseArchimateXml } from '../src/parse.ts';
 import { readArchiTestData, readArchiTestModel, type ArchiTestModel } from './archi-test-models.ts';
 
 /** Property-based tests run many models; they get more than the default 5 seconds. */
