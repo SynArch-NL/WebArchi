@@ -14,6 +14,7 @@ import {
   serializeArchimateXml,
 } from '@webarchi/archimate-io';
 import {
+  RDF_TERMS,
   createModel,
   createObject,
   topFolder,
@@ -24,6 +25,8 @@ import {
 import { nestedFoldersModel } from '@webarchi/core/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import type { StoredTriple, TripleChange } from '../src/healthydata/client.ts';
+import { objectLeftTooDeep } from '../src/models/nesting.ts';
 import type { Operation, Target } from '../src/models/operations-contract.ts';
 import { exists, operate, operationsApp, versionOf, type OperationsApp } from './operations-app.ts';
 
@@ -458,6 +461,141 @@ describe(
       expect(edited.healthyData.stored()).toHaveLength(before);
     });
 
+    it('refuses an import into a model that puts an object too deep, with its ID shortened', async () => {
+      const edited = await fresh();
+      // The file holds the innermost folder at the top, which the import leaves where it is
+      // stored, a level above the deepest place, with a folder inside it and one inside that.
+      const long = (letter: string) => `id-${letter.repeat(150)}`;
+      const file = createModel('Long');
+      (topFolder(file, 'other') as unknown as { folders: Folder[] }).folders.push(
+        createObject('Folder', {
+          id: `nested-${String(FOLDERS)}`,
+          name: 'Innermost',
+          folders: [
+            createObject('Folder', {
+              id: long('x'),
+              name: 'Deepest',
+              folders: [createObject('Folder', { id: long('y'), name: 'Deeper' })],
+            }),
+          ],
+        }),
+      );
+      const before = edited.healthyData.stored().length;
+      const refused = await edited.app.inject({
+        method: 'POST',
+        url: '/api/models/m1/import',
+        headers: { 'content-type': 'application/octet-stream' },
+        payload: Buffer.from(serializeArchimateXml(file)),
+      });
+      expect(refused.statusCode, refused.body.slice(0, 300)).toBe(400);
+      expect(refused.json()).toMatchObject({
+        code: 'NestingTooDeep',
+        message: tooDeep(`Object id-${'y'.repeat(57)}…`),
+      });
+      expect(edited.healthyData.stored()).toHaveLength(before);
+    });
+
+    it('moves a folder with two folders inside it to where they fit', async () => {
+      const edited = await fresh();
+      // `w` lands a level above the deepest place, and both folders inside it at the deepest.
+      await expectDone(edited, {
+        type: 'compound',
+        operations: [
+          { type: 'createFolder', parent: 'shallow', id: 'w' },
+          { type: 'createFolder', parent: 'w', id: 'w1' },
+          { type: 'createFolder', parent: 'w', id: 'w2' },
+        ],
+      });
+      await expectDone(edited, {
+        type: 'move',
+        moves: [
+          {
+            target: folder('w'),
+            expected: await versionOf(edited.app, folder('w')),
+            folder: `nested-${String(FOLDERS - 1)}`,
+          },
+        ],
+      });
+    });
+
+    it('tells what each of two folders that move deeper holds', async () => {
+      const edited = await fresh();
+      // `A` holds nothing and moves a level deeper; `B` moves to the deepest place, which takes
+      // the folder inside it a level too deep.
+      await expectDone(edited, {
+        type: 'compound',
+        operations: [
+          { type: 'createFolder', parent: 'shallow', id: 'A' },
+          { type: 'createFolder', parent: 'shallow', id: 'B' },
+          { type: 'createFolder', parent: 'B', id: 'B1' },
+        ],
+      });
+      await expectRefused(
+        edited,
+        {
+          type: 'move',
+          moves: [
+            {
+              target: folder('A'),
+              expected: await versionOf(edited.app, folder('A')),
+              folder: 'sub',
+            },
+            {
+              target: folder('B'),
+              expected: await versionOf(edited.app, folder('B')),
+              folder: `nested-${String(FOLDERS)}`,
+            },
+          ],
+        },
+        'folder B1',
+        MAX_OBJECT_DEPTH + 1,
+      );
+    });
+
+    it('moves a folder of a model stored deeper before higher, also beside another move', async () => {
+      // A model stored before the limit: `nested-k` lies k + 2 deep, down to three levels too
+      // deep, `sib` a level below the deepest place, in `nested-(MAX_OBJECT_DEPTH)`, and `low`
+      // in Other.
+      const stored = nestedFoldersModel(MAX_OBJECT_DEPTH + 2);
+      const other = topFolder(stored, 'other') as unknown as { folders: Folder[] };
+      let around: Folder | undefined = other.folders[0];
+      while (around !== undefined && around.id !== `nested-${String(MAX_OBJECT_DEPTH)}`) {
+        around = around.folders[0];
+      }
+      (around as unknown as { folders: Folder[] }).folders.push(
+        createObject('Folder', { id: 'sib', name: 'Sib' }),
+      );
+      other.folders.push(createObject('Folder', { id: 'low', name: 'Low' }));
+      opened = await operationsApp([['m1', stored]]);
+      const edited = opened;
+      const innermost = `nested-${String(MAX_OBJECT_DEPTH + 2)}`;
+      const moveTo = async (id: string, into: string) => ({
+        target: folder(id),
+        expected: await versionOf(edited.app, folder(id)),
+        folder: into,
+      });
+      // Moved alone to a place higher than it lies, still a level too deep, the innermost is
+      // moved: the chains of the two containers tell that it goes no deeper.
+      await expectDone(edited, {
+        type: 'move',
+        moves: [await moveTo(innermost, `nested-${String(MAX_OBJECT_DEPTH - 2)}`)],
+      });
+      // `sib` moves up to the deepest place, and a folder into it, so that the chain of the
+      // destination passes `sib`, which moves too: `low`, which lands a level too deep, much deeper
+      // than it lay, is refused; the innermost, which lands as deep as it lies, is moved.
+      const higher = `nested-${String(MAX_OBJECT_DEPTH - 3)}`;
+      await expectRefused(
+        edited,
+        { type: 'move', moves: [await moveTo('sib', higher), await moveTo('low', 'sib')] },
+        'folder low',
+        MAX_OBJECT_DEPTH + 1,
+      );
+      await expectDone(edited, {
+        type: 'move',
+        moves: [await moveTo('sib', higher), await moveTo(innermost, 'sib')],
+      });
+    });
+
     it('tells the deep objects of a deleted view from those of the views that stay', async () => {
       const edited = await fresh();
       const view: Target = { kind: 'view', id: 'v' };
@@ -518,3 +656,93 @@ describe(
     });
   },
 );
+
+/**
+ * A promise whose waits are counted: an `await` of one, or a `Promise.all` over it, calls its
+ * `then`, as it is not a plain promise. So the check's steps through the stored containers are
+ * counted, whatever the time they take.
+ */
+class Counted<T> extends Promise<T> {
+  static waits = 0;
+
+  static override get [Symbol.species]() {
+    return Promise;
+  }
+
+  override then<A = T, B = never>(
+    fulfilled?: ((value: T) => A | PromiseLike<A>) | null,
+    rejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
+  ): Promise<A | B> {
+    Counted.waits += 1;
+    return super.then(fulfilled, rejected);
+  }
+}
+
+describe('the cost of the depth check (#360)', () => {
+  const model = 'https://example.org/model/m1';
+  const iri = (kind: string, id: string) => `${model}/${kind}/${id}`;
+  // A view in a top-level folder, 3 deep, with groups inside one another, the innermost at
+  // `MAX_OBJECT_DEPTH - 1`, a level above the deepest place.
+  const groups = MAX_OBJECT_DEPTH - 4;
+  const group = (level: number) => iri('component', `g-${String(level)}`);
+  const containers = new Map<string, string>([
+    [iri('folder', 'diagrams'), model],
+    [iri('view', 'v'), iri('folder', 'diagrams')],
+    [group(1), iri('view', 'v')],
+  ]);
+  for (let level = 2; level <= groups; level++) {
+    containers.set(group(level), group(level - 1));
+  }
+  const notes = 2000;
+  const note = (index: number) => iri('component', `n-${String(index)}`);
+  const placedIn = (container: string): TripleChange => ({
+    deleteTripleIds: [],
+    insert: Array.from({ length: notes }, (_, index) => ({
+      subject: { termType: 'iri', value: note(index) },
+      predicate: { termType: 'iri', value: RDF_TERMS.container },
+      object: { termType: 'iri', value: container },
+    })),
+  });
+
+  /** The check of a change, with the stored containers read once each, and its waits counted. */
+  async function check(change: TripleChange, moved: ReadonlyMap<string, string> = new Map()) {
+    let reads = 0;
+    Counted.waits = 0;
+    const found = await objectLeftTooDeep(model, change, moved, {
+      own: (subject) => {
+        reads += 1;
+        const container = containers.get(subject) ?? group(groups);
+        const triple: StoredTriple = {
+          id: `t-${subject}`,
+          subject,
+          predicate: RDF_TERMS.container,
+          object: container,
+        };
+        return Counted.resolve([triple]);
+      },
+      within: () => Promise.resolve([]),
+    });
+    return { found, reads, waits: Counted.waits };
+  }
+
+  it('walks the levels above many objects in one deep group once, not once per object', async () => {
+    // Placed, as a restore, an `addComponents`, or a paste places them: each lies at the deepest
+    // place. Each stored container is read once, and waited for once.
+    const placed = await check(placedIn(group(groups)));
+    expect(placed.found).toBeUndefined();
+    expect(placed.reads).toBe(groups + 2);
+    expect(placed.waits).toBeLessThanOrEqual(2 * placed.reads);
+  });
+
+  it('compares the chains of many objects moved between the same containers once', async () => {
+    // Moved out of the innermost group to the view, which is no deeper, each one: the chains of
+    // the two containers are compared once for all of them.
+    const moved = new Map(
+      Array.from({ length: notes }, (_, index) => [note(index), group(groups)] as const),
+    );
+    const out = await check(placedIn(iri('view', 'v')), moved);
+    expect(out.found).toBeUndefined();
+    expect(out.reads).toBeLessThanOrEqual(groups + 2);
+    expect(out.waits).toBeLessThanOrEqual(2 * (groups + 2));
+  });
+});

@@ -43,8 +43,13 @@ class ChangeDepths {
   /** What the change puts in each container. */
   readonly #placedIn = new Map<string, string[]>();
   readonly #owns = new Map<string, Promise<readonly StoredTriple[]>>();
+  /** The containers read up from the resources whose depths are asked, after and before. */
+  readonly #containersAfter = new Map<string, string | undefined>();
+  readonly #containersBefore = new Map<string, string | undefined>();
   readonly #after = new Map<string, number>();
   readonly #before = new Map<string, number>();
+  /** Whether a container after the change lies deeper than one before it, by the pair. */
+  readonly #deeper = new Map<string, Promise<boolean | undefined>>();
 
   constructor(model: string, change: TripleChange, reads: NestingReads) {
     this.#model = model;
@@ -84,12 +89,46 @@ class ChangeDepths {
   }
 
   /**
-   * The depth of a resource after the change, or before it. A resource without a container that
-   * is not the model has none that the check can tell; a chain that is longer than a file may
-   * nest, or that turns round, is infinite.
+   * The depths of some resources after the change, or before it. Their chains are read up
+   * together, one level of all of them at a time, each container once, and the depths are then
+   * told from the containers read, each chain walked once: so that many objects under one deep
+   * container cost the objects and the levels, not the objects times the levels. A resource
+   * without a container that is not the model has none that the check can tell; a chain that is
+   * longer than a file may nest, or that turns round, is infinite.
    */
-  async depthOf(subject: string, changed: boolean): Promise<number> {
+  async depthsOf(subjects: readonly string[], changed: boolean): Promise<Map<string, number>> {
+    const containers = changed ? this.#containersAfter : this.#containersBefore;
     const known = changed ? this.#after : this.#before;
+    const unread = (subject: string | undefined): subject is string =>
+      subject !== undefined &&
+      subject !== this.#model &&
+      !known.has(subject) &&
+      !containers.has(subject);
+    let level = [...new Set(subjects.filter(unread))];
+    // A chain that has no end within as many levels as a file may nest is left unread there.
+    for (let step = 0; level.length > 0 && step <= MAX_XML_DEPTH; step++) {
+      const found = await Promise.all(level.map((subject) => this.containerOf(subject, changed)));
+      const next = new Set<string>();
+      level.forEach((subject, index) => {
+        const container = found[index];
+        containers.set(subject, container);
+        if (unread(container)) {
+          next.add(container);
+        }
+      });
+      level = [...next];
+    }
+    return new Map(
+      subjects.map((subject) => [subject, this.#depthFrom(subject, containers, known)] as const),
+    );
+  }
+
+  /** The depth of a resource from the containers read, walked up to one whose depth is known. */
+  #depthFrom(
+    subject: string,
+    containers: ReadonlyMap<string, string | undefined>,
+    known: Map<string, number>,
+  ): number {
     const path: string[] = [];
     let current: string | undefined = subject;
     let base: number;
@@ -107,12 +146,12 @@ class ChangeDepths {
         base = Number.NEGATIVE_INFINITY;
         break;
       }
-      if (path.length > MAX_XML_DEPTH) {
+      if (path.length > MAX_XML_DEPTH || !containers.has(current)) {
         base = Number.POSITIVE_INFINITY;
         break;
       }
       path.push(current);
-      current = await this.containerOf(current, changed);
+      current = containers.get(current);
     }
     path.forEach((item, index) => {
       known.set(item, base + path.length - index);
@@ -123,9 +162,20 @@ class ChangeDepths {
   /**
    * Whether a container after the change lies deeper than another one before it, told by their
    * chains up to the first container that both have; none when the chains do not meet, or pass
-   * an object that the change moves as well, whose own move the check follows instead.
+   * an object that the change moves as well, whose own move the check follows instead. Told once
+   * for each pair, which the objects moved between the same two containers share.
    */
-  async liesDeeper(to: string, from: string): Promise<boolean | undefined> {
+  liesDeeper(to: string, from: string): Promise<boolean | undefined> {
+    const pair = `${to}\n${from}`;
+    let deeper = this.#deeper.get(pair);
+    if (deeper === undefined) {
+      deeper = this.#chainsCompared(to, from);
+      this.#deeper.set(pair, deeper);
+    }
+    return deeper;
+  }
+
+  async #chainsCompared(to: string, from: string): Promise<boolean | undefined> {
     const up = new Map<string, number>();
     const down = new Map<string, number>();
     let next: string | undefined = to;
@@ -209,14 +259,18 @@ class ChangeDepths {
  *
  * `moved` names the stored objects that the change moves to another container, each with its
  * container before the change: what they contain moves along without a triple of the change. A
- * moved object that lies no deeper than before leaves what it contains no deeper either. Whether
- * it does is told by the chains of its two containers up to the first container that they share,
- * as a view or a top-level folder near them, so that a move within a view reads no folders; only
- * a move to a deeper place reads the depth of its destination, and what the object contains.
+ * moved object that lies no deeper than before leaves what it contains no deeper either, and is
+ * left where it lands, also when a model stored before the limit had it deeper than the limit.
+ * Whether it goes deeper is told by the chains of its two containers up to the first container
+ * that they share, as a view or a top-level folder near them, so that a move within a view reads
+ * no folders; when those chains pass another object that the change moves, by the depths of its
+ * destination and of the container that it left. Only a move to a deeper place reads what the
+ * object contains.
  *
- * The objects are checked together, so that a change that moves many objects costs the levels of
- * the chains and of what the objects contain, not a round trip per object: their chains share
- * their reads, and what they contain is read for all of them at once, level by level.
+ * The objects are checked together, so that a change that places or moves many objects costs the
+ * levels of the chains and of what the objects contain, not a round trip per object nor a walk of
+ * the levels per object: their chains are read up together, each container once, and what they
+ * contain is read for all of them at once, level by level.
  */
 export async function objectLeftTooDeep(
   model: string,
@@ -238,35 +292,47 @@ export async function objectLeftTooDeep(
   const descending = placed
     .filter(({ from }, index) => from !== undefined && deeper[index] !== false)
     .map(({ subject }) => subject);
-  // Their depths, and what the objects that move deeper contain, read at once.
-  const [checked, within] = await Promise.all([
-    Promise.all(
-      placed.map(async ({ subject, from }, index) => {
-        if (from !== undefined && deeper[index] === false) {
-          return undefined;
-        }
-        const [depth, was] = await Promise.all([
-          depths.depthOf(subject, true),
-          from === undefined || deeper[index] === true
-            ? Promise.resolve(Number.NEGATIVE_INFINITY)
-            : depths.depthOf(from, false),
-        ]);
-        return { subject, depth, was, descends: from !== undefined };
-      }),
+  // The objects to check: a new one, and a moved one unless it goes no deeper. One whose chains
+  // did not tell is compared with the depth of the container that it left as well.
+  const checked = placed.flatMap(({ subject, from }, index) =>
+    from !== undefined && deeper[index] === false
+      ? []
+      : [
+          {
+            subject,
+            descends: from !== undefined,
+            left: deeper[index] === undefined ? from : undefined,
+          },
+        ],
+  );
+  // Their depths, those of the containers left, and what the objects that move deeper contain,
+  // read at once.
+  const [after, before, within] = await Promise.all([
+    depths.depthsOf(
+      checked.map(({ subject }) => subject),
+      true,
+    ),
+    depths.depthsOf(
+      checked.flatMap(({ left }) => (left === undefined ? [] : [left])),
+      false,
     ),
     depths.levelsWithin(descending),
   ]);
-  for (const item of checked) {
-    if (item === undefined) {
+  for (const { subject, descends, left } of checked) {
+    const depth = after.get(subject) ?? Number.POSITIVE_INFINITY;
+    // A moved object that lies no deeper than it lay, a level below the container that it left,
+    // is left there, also deeper than the limit in a model stored before it, as are its contents.
+    const lay =
+      left === undefined
+        ? Number.NEGATIVE_INFINITY
+        : (before.get(left) ?? Number.NEGATIVE_INFINITY) + 1;
+    if (Number.isFinite(lay) && depth <= lay) {
       continue;
     }
-    if (item.depth > MAX_OBJECT_DEPTH) {
-      return { subject: item.subject, depth: item.depth };
+    if (depth > MAX_OBJECT_DEPTH) {
+      return { subject, depth };
     }
-    const first =
-      item.descends && item.depth > item.was + 1
-        ? within.get(item.subject)?.[MAX_OBJECT_DEPTH - item.depth]
-        : undefined;
+    const first = descends ? within.get(subject)?.[MAX_OBJECT_DEPTH - depth] : undefined;
     if (first !== undefined) {
       return { subject: first, depth: MAX_OBJECT_DEPTH + 1 };
     }
