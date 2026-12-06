@@ -42,7 +42,10 @@ const LARGE_SIZE = {
   foldersPerLayer: 20,
 };
 
-/** An image of Archi's tests (26 KB), an SVG image, and an image of 2 MiB (decision K). */
+/**
+ * An image of Archi's tests (26 KB), an SVG image, and an image of 2 MiB, the largest that a model
+ * stored until 2026-11-14 (decision K), kept so that the results compare with those of iteration 15.
+ */
 const PNG = readFileSync(
   join(REPO_ROOT, 'archi-master/tests/com.archimatetool.editor.tests/testdata/img/img2.png'),
 );
@@ -843,8 +846,8 @@ async function measureModel(label, modelId, model, times) {
     };
   }
 
-  // Images (iteration 15): an image of Archi's tests, an SVG image, and the largest image that a
-  // model stores (2 MiB, decision K), each added and deleted by its inverse.
+  // Images (iteration 15): an image of Archi's tests, an SVG image, and an image of 2 MiB, the
+  // largest that a model stored until 2026-11-14 (decision K), each added and deleted by its inverse.
   const addImage = (path, bytes) => () =>
     Promise.resolve({ type: 'addImage', path, data: Buffer.from(bytes).toString('base64') });
   results.addImage = await measure(

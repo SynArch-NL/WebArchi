@@ -165,8 +165,8 @@ describe('the image paths of a model (ArchiveManager.getImagePaths)', () => {
 });
 
 describe('the largest image (decision K)', () => {
-  it('is 2 MiB', () => {
-    expect(MAX_IMAGE_BYTES).toBe(2_097_152);
+  it('is 8 MiB', () => {
+    expect(MAX_IMAGE_BYTES).toBe(8_388_608);
   });
 });
 

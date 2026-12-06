@@ -6,14 +6,21 @@
 // shows the model reads it again after an edit. The app-api's answers are recorded
 // (fixtures/operations.ts).
 
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { QueryObserver, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Operation, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { Activity, useEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
-import { FRESH_FOR_MS, folderQuery, uncancelled, useModel, viewQuery } from '../src/api/queries.ts';
+import {
+  FRESH_FOR_MS,
+  folderQuery,
+  modelQuery,
+  uncancelled,
+  useModel,
+  viewQuery,
+} from '../src/api/queries.ts';
 import {
   CONFIRMING_READ_QUIET_MS,
   EditingProvider,
@@ -659,6 +666,58 @@ describe('reading again what an edit changed, once the hand is still', { timeout
     expect(cache.fetched).toBe(0);
     expect(reads).toEqual(before);
     expect(updates.updates).toBe(0);
+  });
+
+  it('keeps the mark of an edit answered after the end on a read of the model it started again, when that read is cancelled (#429)', async () => {
+    const held = heldOperations();
+    // The reads of the model are held, once `holding`, until the test lets them go.
+    let holding = false;
+    const heldReads: (() => void)[] = [];
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}`, async () => {
+        if (holding) {
+          await new Promise<void>((resolve) => heldReads.push(resolve));
+        }
+        return HttpResponse.json(fixtures.model);
+      }),
+    );
+    const { client, unmount } = renderHarness(<MoveHarness />);
+    await screen.findByText('Layered View');
+    const modelKey = ['models', fixtures.MODEL_ID];
+    await waitFor(() => {
+      expect(client.getQueryState(modelKey)?.status).toBe('success');
+    });
+    fireEvent.click(button('Rename Client'));
+    await waitFor(() => {
+      expect(held.requests).toBe(1);
+    });
+    unmount();
+    // What shows the model now, as a workbench opened again on it does, reads it as the rename is
+    // answered.
+    holding = true;
+    const reader = new QueryObserver(client, modelQuery(fixtures.MODEL_ID));
+    const leave = reader.subscribe(() => undefined);
+    void reader.refetch();
+    await waitFor(() => {
+      expect(client.getQueryState(modelKey)?.fetchStatus).toBe('fetching');
+    });
+    // The answer starts that read again for its last change, and marks the model, which the
+    // rename changed; then what shows the model goes before the read ends, which cancels it.
+    held.answer(HttpResponse.json(recorded.renameResult));
+    await waitFor(() => {
+      expect(client.getQueryState(modelKey)?.isInvalidated).toBe(true);
+    });
+    leave();
+    // The reads held answer only now, for nobody: the one started again was cancelled.
+    holding = false;
+    for (const release of heldReads) {
+      release();
+    }
+    await pause(50);
+    expect(client.getQueryState(modelKey)).toMatchObject({
+      isInvalidated: true,
+      fetchStatus: 'idle',
+    });
   });
 
   it('only marks the model after a refusal answered after the end: nothing is read, no notice and no state is set (#415)', async () => {
