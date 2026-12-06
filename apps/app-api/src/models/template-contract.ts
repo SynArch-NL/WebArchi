@@ -1,6 +1,7 @@
 // The contract of the template routes (iteration 17). The TypeBox schema is the single source for
 // validation, OpenAPI, and the TypeScript type.
 
+import { MAX_IMAGE_BYTES } from '@webarchi/core';
 import { Type, type Static } from 'typebox';
 
 import { ErrorResponse } from '../errors.ts';
@@ -60,8 +61,8 @@ export const TemplateListResponse = Type.Object({
 });
 export type TemplateListResponse = Static<typeof TemplateListResponse>;
 
-/** The largest PNG of a thumbnail in base64: 2 MiB, the limit of an image (ADR-0007). */
-const MAX_THUMBNAIL_BASE64 = Math.ceil((2 * 1024 * 1024) / 3) * 4;
+/** The largest PNG of a thumbnail in base64: the limit of an image (ADR-0007). */
+const MAX_THUMBNAIL_BASE64 = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
 
 export const SaveAsTemplateRequest = Type.Object({
   modelId: Type.String({

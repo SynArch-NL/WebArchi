@@ -22,6 +22,7 @@ import {
 import { ClientCertificate } from '../../packages/healthydata-client/src/index.ts';
 import {
   ARCHI_MODEL_VERSION,
+  MAX_IMAGE_BYTES,
   addDefaultFolders,
   compareModels,
   createObject,
@@ -140,7 +141,7 @@ const READ_BUDGET_MS = 10_000;
  * The floor of passed steps (scripts/lib/smoke-runner.mjs): a run on the smoke stack skips no step
  * and passes every one, so a run below it left steps out. Raise it when the suite grows.
  */
-const MINIMUM_PASSED_STEPS = 150;
+const MINIMUM_PASSED_STEPS = 152;
 const { results, step } = createRunner();
 
 async function get(url, { accept = 'application/json', authorization, dispatcher } = {}) {
@@ -857,6 +858,74 @@ await step('an exported model imports and exports again to the same bytes', asyn
   );
   return `${first.bytes.length} bytes`;
 });
+
+// The largest image that a model stores (decision K): HealthyData takes it as 16 MiB of
+// hexadecimal. A file that holds one imports through the web, as a user's file does, and exports
+// with the same bytes; one byte more is refused before anything is written.
+await step(
+  'an archive with an image of the largest size imports through the web and exports unchanged',
+  async () => {
+    const original = loadArchimateFile(readFileSync(MODEL_FILES.kitchenSink.path));
+    const [path] = [...original.images.keys()].sort();
+    assert(path !== undefined, 'the kitchen sink holds no image');
+    const withImage = (size) => {
+      // Bytes that do not compress, so that the file has the size of the image, after the
+      // signature of a PNG file.
+      const bytes = new Uint8Array(size);
+      let state = 0x2545f491;
+      for (let index = 0; index < size; index++) {
+        state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+        bytes[index] = state >>> 24;
+      }
+      bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const images = new Map(original.images);
+      images.set(path, bytes);
+      return { images, file: writeArchimateFile(original.model, images) };
+    };
+
+    const largest = withImage(MAX_IMAGE_BYTES);
+    const started = performance.now();
+    const response = await fetch(
+      `${WEB_URL}/api/models/import?fileName=${encodeURIComponent('large-image.archimate')}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+        body: largest.file,
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      },
+    );
+    const json = await response.json();
+    if (response.status === 201) {
+      storedModels.push(json.id);
+    }
+    assert(
+      response.status === 201,
+      `the import through the web answered HTTP ${response.status} ${json.code ?? ''} ${json.message ?? ''}`,
+    );
+    const importMs = performance.now() - started;
+    const exported = await exportModel(json.id);
+    const { problems } = exportDifferences({ ...original, images: largest.images }, exported.bytes);
+    assert(problems.length === 0, `the export differs: ${problems.join('; ')}`);
+    const image = loadArchimateFile(exported.bytes).images.get(path);
+    assert(
+      image !== undefined && image.length === MAX_IMAGE_BYTES,
+      `the export does not hold the largest image ${path}`,
+    );
+    // The gallery's list tells its size, from its stored hexadecimal.
+    const { json: gallery } = await getJson(`${APP_API_URL}/api/models/${json.id}/images`);
+    assert(
+      gallery.items.some((item) => item.path === path && item.bytes === MAX_IMAGE_BYTES),
+      `the images of the model do not list ${path} with its size`,
+    );
+
+    const tooLarge = await importModel(withImage(MAX_IMAGE_BYTES + 1).file, 'too-large.archimate');
+    assert(
+      tooLarge.response.status === 413 && tooLarge.json.code === 'ImageTooLarge',
+      `an image of one byte more answered HTTP ${tooLarge.response.status} ${tooLarge.json.code ?? ''}`,
+    );
+    return `${largest.file.length} bytes imported in ${Math.round(importMs)} ms, exported in ${Math.round(exported.durationMs)} ms`;
+  },
+);
 
 // The Open Group Exchange Format (iteration 17): the export of the demo model, validated by the
 // app-api against the format's XSDs; its import; and a second round trip that changes nothing.

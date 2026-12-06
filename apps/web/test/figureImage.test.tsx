@@ -10,6 +10,7 @@
 import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
+import { MAX_IMAGE_BYTES } from '@webarchi/core';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -400,18 +401,20 @@ describe('a new image (iteration 15)', () => {
     expect(await lastSent(sent)).toEqual({ type: 'deleteImage', path: 'images/unused.png' });
   });
 
-  it('refuses a file above 2 MiB without reading it, and sends nothing', async () => {
+  it('refuses a file above the largest image without reading it, and sends nothing', async () => {
     const sent = uploads();
     withOwnImage();
     await openTab([client], 'Image');
-    const large = imageFile(new Uint8Array(2 * 1024 * 1024 + 1), 'large.png');
+    const large = imageFile(new Uint8Array(MAX_IMAGE_BYTES + 1), 'large.png');
     Object.defineProperty(large, 'arrayBuffer', {
       value: () => Promise.reject(new Error('read')),
     });
     fireEvent.drop(await screen.findByTestId('image-preview'), {
       dataTransfer: { files: [large], types: ['Files'] },
     });
-    expect(await screen.findByText(/at most 2097152 can be stored/)).toBeTruthy();
+    expect(
+      await screen.findByText(new RegExp(`at most ${String(MAX_IMAGE_BYTES)} can be stored`)),
+    ).toBeTruthy();
     expect(sent).toHaveLength(0);
   });
 

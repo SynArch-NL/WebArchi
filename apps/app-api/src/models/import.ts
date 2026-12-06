@@ -68,7 +68,7 @@ export type ModelImportErrorCode =
   | 'DuplicateIri'
   | 'UnresolvedReference'
   | 'InvalidValue'
-  /** An image of the model is larger than 2 MiB. */
+  /** An image of the model is larger than the largest image (`MAX_IMAGE_BYTES`, decision K). */
   | 'ImageTooLarge'
   | ModelStoreErrorCode;
 
