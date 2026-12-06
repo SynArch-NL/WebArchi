@@ -59,6 +59,11 @@ export function draggedData(modelId: string, items: readonly TreeItem[]): Dragge
  * view, as a move or, with Ctrl, a copy (which adds no connections there). A user who may not
  * edit the model, by the app-api's `access` answer, starts no drag and drops nothing (#357): a
  * drag can only move in the tree or add to a view of the same model, and both are edits.
+ *
+ * The tree takes no drag that did not start in it, as it drops none (headless-tree's default
+ * `canDropForeignDragObject`). headless-tree's default for the drag over a row takes any such
+ * drag, in a reader's tree too: it shows the folder as the drop's target and opens it when the
+ * drag rests on it (`openOnDropDelay`), for a drop that does nothing (#428).
  */
 export function useTreeDrag(move: ReturnType<typeof useMove>) {
   const { modelId, canEdit } = useWorkbench();
@@ -75,6 +80,7 @@ export function useTreeDrag(move: ReturnType<typeof useMove>) {
         ),
         effectAllowed: 'copyMove' as const,
       }),
+      canDragForeignDragObjectOver: () => false,
       canDrag: (items: ItemInstance<TreeItem>[]) => canEdit && canDrag(items.map(placedOf)),
       canDrop: (items: ItemInstance<TreeItem>[], target: DragTarget<TreeItem>) =>
         canEdit && canDropOn(items.map(placedOf), placedOf(target.item)),
