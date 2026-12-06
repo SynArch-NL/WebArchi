@@ -16,7 +16,6 @@ import {
   LEGEND_DEFAULT_SIZE,
   buildScene,
   defaultFillColour,
-  drawFilledIcon,
   drawLegendEntries,
   junctionIcon,
   figureDefaultSize,
@@ -37,6 +36,7 @@ import {
   type ViewInput,
   type ViewNode,
 } from '../src/index.ts';
+import { drawFilledIcon } from '../src/icons.ts';
 
 /** Six pixels a character, a line of 15 with an ascent of 12: Segoe UI 9 on Windows. */
 const MEASURE: TextMeasure = {

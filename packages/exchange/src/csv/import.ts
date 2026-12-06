@@ -42,15 +42,12 @@ import {
   ACCESS_TYPES,
   ARCHIMATE_MODEL_TYPE,
   ASSOCIATION_DIRECTED,
-  ELEMENTS_FILENAME,
   INFLUENCE_STRENGTH,
   JUNCTION_AND,
   JUNCTION_TYPE,
   MODEL_ELEMENTS_HEADER,
-  PROPERTIES_FILENAME,
   PROPERTIES_HEADER,
   RELATIONSHIPS_HEADER,
-  RELATIONS_FILENAME,
 } from './constants.ts';
 import { CsvParseError, parseCsv, recordText, type CsvRecord } from './parse.ts';
 
@@ -129,41 +126,6 @@ function value(record: CsvRecord, index: number): string {
     throw new CsvParseError(`Incorrect record size - ${recordText(record)}`);
   }
   return found;
-}
-
-/** The base name of a file, without its extension (`FileUtils.getFileNameWithoutExtension`). */
-function baseName(fileName: string): string {
-  const name = fileName.split(/[\\/]/).at(-1) ?? fileName;
-  const dot = name.lastIndexOf('.');
-  return dot > 0 ? name.slice(0, dot) : name;
-}
-
-/** Which of the three files a file name is, by Archi's rule: its base name ends with the kind. */
-export function csvFileKind(fileName: string): 'elements' | 'relations' | 'properties' | undefined {
-  const name = baseName(fileName);
-  if (name.endsWith(ELEMENTS_FILENAME)) {
-    return 'elements';
-  }
-  if (name.endsWith(RELATIONS_FILENAME)) {
-    return 'relations';
-  }
-  if (name.endsWith(PROPERTIES_FILENAME)) {
-    return 'properties';
-  }
-  return undefined;
-}
-
-/** `getMatchingFile`: the name of another of the three files beside a file. */
-export function matchingCsvFileName(
-  fileName: string,
-  target: 'elements' | 'relations' | 'properties',
-): string | undefined {
-  const kind = csvFileKind(fileName);
-  if (kind === undefined) {
-    return undefined;
-  }
-  const index = fileName.lastIndexOf(kind);
-  return fileName.slice(0, index) + target + fileName.slice(index + kind.length);
 }
 
 /** `getProperty`: the first property of an object with the key. */

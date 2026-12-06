@@ -1,8 +1,9 @@
 import { X509Certificate } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { ClientCertificate } from '../../packages/healthydata-client/src/index.ts';
 import {
   CLIENT_CERTIFICATE_MODE,
   checkAuditCredentials,
@@ -91,6 +92,34 @@ describe('the check of the client certificates', () => {
     ).rejects.toThrow(
       /the certificate expired at 2026-10-01T00:00:00.000Z; pnpm stack:test:certificate/,
     );
+  });
+
+  it('names the expiry of the certificate that the smoke suite presents', async () => {
+    // The class that healthyDataAccess opens (ScriptsCertificate extends it), not a plain object:
+    // the hint reads its validTo once dispatcher() has loaded the files.
+    const foreign = makeForeignCertificate();
+    const certificate = new ClientCertificate({
+      certFile: foreign.certFile,
+      keyFile: foreign.keyFile,
+    });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // The certificate lives one day; two days later it has expired.
+      vi.setSystemTime(Date.now() + 2 * 86_400_000);
+      await expect(
+        checkClientCertificates({
+          url: 'https://hd.test',
+          certificate,
+          fetch: fakeHealthyData({ certificates: false }).fetch,
+        }),
+      ).rejects.toThrow(
+        /GET \/triples with the certificate alone \(the certificate expired at \d{4}-\d\d-\d\dT[^;]+; pnpm stack:test:certificate takes the current one\)/,
+      );
+    } finally {
+      vi.useRealTimers();
+      await certificate.close();
+      foreign.remove();
+    }
   });
 });
 

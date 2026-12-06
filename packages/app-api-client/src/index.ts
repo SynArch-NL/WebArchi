@@ -14,20 +14,16 @@ import type {
   GetApiModelsByModelIdConceptsByConceptIdViewsResponses,
   GetApiModelsByModelIdEventsResponses,
   GetApiModelsByModelIdFindResponses,
-  GetApiModelsByModelIdImagesResponses,
   GetApiModelsByModelIdProfilesResponses,
   GetApiModelsByModelIdPropertyKeysResponses,
   GetApiModelsByModelIdPropertyKeyUsageResponses,
-  GetApiModelsByModelIdPropertyValuesResponses,
   GetApiModelsByModelIdResponses,
-  GetApiModelsByModelIdSearchData,
   GetApiModelsByModelIdSearchResponses,
   GetApiModelsByModelIdTreeByFolderIdResponses,
   GetApiModelsByModelIdTreePathByObjectIdResponses,
   GetApiModelsByModelIdTreeResponses,
   GetApiModelsByModelIdValidationResponses,
   GetApiModelsByModelIdVersionsResponses,
-  GetApiModelsByModelIdViewsByViewIdLabelPreviewResponses,
   GetApiModelsByModelIdViewsByViewIdResponses,
   GetApiModelsResponses,
   GetApiSessionMethodsResponses,
@@ -98,20 +94,16 @@ export type ViewContent = GetApiModelsByModelIdViewsByViewIdResponses[200];
 export type LastChange = NonNullable<ModelDetails['lastChange']>;
 /** One message of a model's event stream (ADR-0019): the event's name and its data. */
 export type ModelEventMessage = GetApiModelsByModelIdEventsResponses[200];
-export type SearchQuery = NonNullable<GetApiModelsByModelIdSearchData['query']>;
 export type SearchResponse = GetApiModelsByModelIdSearchResponses[200];
 /** A node of the filtered tree: a match or a folder, with the folders above it. */
 export type SearchNode = SearchResponse['matches'][number];
 /** The matches of Find/Replace in the model tree, with the next one. */
 export type FindResponse = GetApiModelsByModelIdFindResponses[200];
 export type PropertyKeysResponse = GetApiModelsByModelIdPropertyKeysResponses[200];
-export type PropertyValuesResponse = GetApiModelsByModelIdPropertyValuesResponses[200];
 export type VersionsResponse = GetApiModelsByModelIdVersionsResponses[200];
 /** The version of a folder, concept, or view, as an operation expects it. */
 export type ObjectVersion = VersionsResponse['items'][number];
 export type TreePathResponse = GetApiModelsByModelIdTreePathByObjectIdResponses[200];
-export type LabelPreviewResponse = GetApiModelsByModelIdViewsByViewIdLabelPreviewResponses[200];
-export type ImagesResponse = GetApiModelsByModelIdImagesResponses[200];
 /** The specializations of a model with their usage and versions (the Specializations Manager). */
 export type ProfilesResponse = GetApiModelsByModelIdProfilesResponses[200];
 /** The keys of the user properties with their usage (the Properties Manager). */
@@ -125,7 +117,6 @@ export type ValidationCheckName = ValidationResponse['checks'][number];
 export type CopySnapshot = PostApiModelsByModelIdViewsByViewIdSnapshotResponses[200];
 /** A relationship of "Model Relations", with its ends. */
 export type Relation = RelationsResponse['items'][number];
-export type ViewRef = ConceptViewsResponse['items'][number];
 /** The installed metamodel: the concept types, the relationship rules, and the viewpoints. */
 export type MetamodelResponse = GetApiMetamodelResponses[200];
 export type HealthResponse = GetApiHealthResponses[200];

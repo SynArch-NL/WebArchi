@@ -35,7 +35,6 @@
     "audit:dependencies": "node scripts/audit-dependencies.mjs",
     "healthydata:sync": "node scripts/healthydata-sync.mjs",
     "healthydata:check": "node scripts/healthydata-check.mjs",
-    "healthydata:certificates": "node scripts/healthydata-certificates.mjs",
     "healthydata:fingerprint": "node scripts/healthydata-fingerprint.mjs",
     "healthydata:contract": "node scripts/healthydata-contract.mjs check",
     "healthydata:contract:update": "node scripts/healthydata-contract.mjs update",

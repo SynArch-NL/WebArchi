@@ -262,12 +262,6 @@ describe('the access store', () => {
     expect((await store.updateUser(kim.id, { email: 'kim.k@example.org' }, root.iri)).email).toBe(
       'kim.k@example.org',
     );
-    // The first admin's address, verified by configuration.
-    const given = await store.setVerifiedEmail(kim.id, 'kim@example.org', SYSTEM);
-    expect(given).toMatchObject({ email: 'kim@example.org', emailVerifiedAt: NOW.toISOString() });
-    await expect(store.setVerifiedEmail(kim.id, 'root@example.org', SYSTEM)).rejects.toMatchObject({
-      code: 'EmailTaken',
-    });
     expect(await store.updateUser(kim.id, { enabled: false }, root.iri)).toMatchObject({
       enabled: false,
       credentialVersion: 1,
@@ -300,7 +294,7 @@ describe('the access store', () => {
     expect(await store.credentialOf(gone)).toBeUndefined();
     expect(await store.userByEmail('root@example.org')).toBeUndefined();
     expect(await store.userById(root.id)).toEqual(gone);
-    expect((await store.listUsers()).map((user) => user.email)).toEqual(['kim@example.org']);
+    expect((await store.listUsers()).map((user) => user.email)).toEqual(['kim.k@example.org']);
     expect(
       (await store.listUsers({ includeDeleted: true })).map((user) => user.displayName),
     ).toEqual(['Kim K.', 'Root']);
@@ -609,7 +603,6 @@ describe('no write but the deletion reaches a deleted user (#385)', () => {
         store.setPassword(tombstone.id, 'scrypt$1$1$1$c2FsdA$aGFzaA', false, SYSTEM),
       endSessions: () => store.endSessions(tombstone.id, admin.iri),
       markEmailVerified: () => store.markEmailVerified(tombstone.id, SYSTEM),
-      setVerifiedEmail: () => store.setVerifiedEmail(tombstone.id, 'back@example.org', SYSTEM),
       // Refused for the tombstone before the address is weighed, which the admin holds.
       updateUser: () => store.updateUser(tombstone.id, { email: 'admin@example.org' }, admin.iri),
     };

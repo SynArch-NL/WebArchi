@@ -31,9 +31,7 @@ export type { TransactionResult, ValidationCapabilities, ValidationResult } from
 
 import type {
   CreateTripleDto,
-  SubjectGraphPatternDto,
   SubjectGraphResponseDto,
-  TripleComponentDto,
   TripleResponseDto,
 } from './generated/index.ts';
 
@@ -41,9 +39,5 @@ import type {
 export type TripleResponse = TripleResponseDto;
 /** The whole graph of one subject, as the subject search returns it. */
 export type SubjectGraphResponse = SubjectGraphResponseDto;
-/** A pattern of the subject search: a predicate and the objects it may have. */
-export type SubjectGraphPattern = SubjectGraphPatternDto;
-/** A subject, predicate, or object in a request. */
-export type TripleComponent = TripleComponentDto;
 /** A triple to write. */
 export type CreateTriple = CreateTripleDto;

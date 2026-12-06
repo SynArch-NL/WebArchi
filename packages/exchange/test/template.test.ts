@@ -10,7 +10,6 @@ import { loadArchimateFile, writeArchimateFile } from '@webarchi/archimate-io';
 import { checkModel, visitModel, type ArchimateModel } from '@webarchi/core';
 
 import {
-  MAX_TEMPLATE_THUMBNAILS,
   TEMPLATE_MESSAGES,
   TemplateReadError,
   isTemplateFile,
@@ -19,7 +18,6 @@ import {
   readManifest,
   readTemplate,
   thumbnailNumberOf,
-  thumbnailNumbers,
   thumbnailPath,
   writeManifest,
   writeTemplate,
@@ -232,22 +230,6 @@ describe('writeTemplate', () => {
       isTemplateFile(zipSync({ 'model.xml': strToU8('<x/>'), 'manifest.xml': strToU8('') })),
     ).toBe(false);
     expect(isTemplateFile(strToU8('<?xml version="1.0"?>'))).toBe(false);
-  });
-});
-
-describe('thumbnailNumbers', () => {
-  it('numbers the key view 1 and the others from 2, at most 50 besides the key', () => {
-    const views = Array.from({ length: 60 }, (_, index) => `v${String(index)}`);
-    const numbers = thumbnailNumbers(views, 'v55');
-    expect(numbers.get('v55')).toBe(1);
-    expect(numbers.get('v0')).toBe(2);
-    expect(numbers.get('v48')).toBe(MAX_TEMPLATE_THUMBNAILS);
-    expect(numbers.has('v49')).toBe(false);
-    expect(numbers.size).toBe(MAX_TEMPLATE_THUMBNAILS);
-    expect([...thumbnailNumbers(['a', 'b'], undefined)]).toEqual([
-      ['a', 2],
-      ['b', 3],
-    ]);
   });
 });
 

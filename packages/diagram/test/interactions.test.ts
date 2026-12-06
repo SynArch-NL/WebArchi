@@ -13,12 +13,10 @@ import {
   bendpointHandles,
   connectTo,
   connectionAt,
-  dragTo,
   endHandleAt,
   fitViewport,
   objectAt,
   startConnect,
-  startDrag,
   toModel,
   toScreen,
   type ConnectRules,
@@ -94,26 +92,6 @@ describe('what lies under the pointer', () => {
     // c1 runs from the actor (right edge, x 300) to the second role (x 500) at y 67.
     expect(connectionAt(scene, { x: 400, y: 70 })?.id).toBe('c1');
     expect(connectionAt(scene, { x: 400, y: 80 })).toBeUndefined();
-  });
-});
-
-describe('dragging an object', () => {
-  it('moves it in whole pixels with what is nested in it, from where the drag started', () => {
-    const drag = startDrag(scene, { x: 200, y: 150 });
-    expect(drag?.objectId).toBe('a');
-    const moved = dragTo(defined(drag), { x: 210.4, y: 179.6 });
-    const bounds = new Map(moved.objects.map((object) => [object.id, object.bounds]));
-    expect(bounds.get('a')).toEqual(at(10, 30, 300, 200));
-    expect(bounds.get('r')).toEqual(at(30, 70, 120, 55));
-    // Each step moves from the start, not from the previous step.
-    const back = dragTo(defined(drag), { x: 200, y: 150 });
-    expect(back.objects.find((object) => object.id === 'a')?.bounds).toEqual(at(0, 0, 300, 200));
-    // The connection follows.
-    expect(moved.connections[0]?.points).not.toEqual(scene.connections[0]?.points);
-  });
-
-  it('does not start on the background', () => {
-    expect(startDrag(scene, { x: 450, y: 10 })).toBeUndefined();
   });
 });
 

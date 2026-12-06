@@ -215,7 +215,7 @@ describe('the actions of the production stack (scripts/stack.mjs)', () => {
     expect(result.stderr).toContain('pnpm stack:session');
   });
 
-  it.each(['healthydata-certificates.mjs', 'healthydata-fingerprint.mjs'])(
+  it.each(['healthydata-fingerprint.mjs'])(
     'leaves the production stack out of %s, which needs a client on the host',
     (script) => {
       const result = spawnSync(

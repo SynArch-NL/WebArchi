@@ -503,13 +503,6 @@ export function readFormat<Name extends FormatName>(
   return result as NonNullable<Formats[Name]> | null;
 }
 
-/** The formats of a component, every one that it has. */
-export function readFormats(component: Fields, kind: ComponentKind): Formats {
-  return Object.fromEntries(
-    formatsOf(kind).map((name) => [name, readFormat(component, kind, name)]),
-  );
-}
-
 const COLOUR = /^#[0-9a-f]{6}$/i;
 const CONNECTION_LINES = [0, 2, 4];
 const TARGET_ARROWS = [0, 1, 16, 64];

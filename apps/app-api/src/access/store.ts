@@ -149,11 +149,9 @@ export interface AccessStoreOptions {
 export interface AccessStore {
   /** The user by ID, deleted or not; `undefined` when none is stored. */
   userById(id: string): Promise<User | undefined>;
-  /** The user that is not deleted with the username (any case); `undefined` when none. */
-  userByUsername(username: string): Promise<User | undefined>;
   /**
    * The user that is not deleted with the e-mail address (any case); `undefined` when none, or
-   * when users of before iteration 20c share it.
+   * when two users hold it, which only a write past the registry can cause.
    */
   userByEmail(email: string): Promise<User | undefined>;
   /** The local credential of a user, or `undefined` for one without. */
@@ -174,11 +172,6 @@ export interface AccessStore {
    * Like every write of a user but the deletion, `UserNotFound` for no user or a tombstone (#385).
    */
   markEmailVerified(userId: string, actor: string): Promise<User>;
-  /**
-   * Gives a user that is not deleted an address that counts as verified (the first admin's, by
-   * configuration); `EmailTaken` when another user that is not deleted has it.
-   */
-  setVerifiedEmail(userId: string, email: string, actor: string): Promise<User>;
   /**
    * Replaces the password of a user that is not deleted, which raises the credential version
    * (every session ends); a tombstone's credential went with the deletion and stays gone (#385).
@@ -502,27 +495,9 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     return triples.length === 0 ? undefined : { user: userFrom(subject, triples), triples };
   }
 
-  async function readUserByUsername(
-    username: string,
-  ): Promise<{ user: User; triples: StoredTriple[] } | undefined> {
-    const graphs = await client.subjectGraphsMatching([
-      {
-        predicate: ACC_TERMS.username,
-        objects: [{ termType: 'literal', value: username.toLowerCase(), datatype: 'xsd:string' }],
-      },
-    ]);
-    const candidates = graphs
-      .map((graph) => ({
-        user: userFrom(graph.subject, graph.triples),
-        triples: [...graph.triples],
-      }))
-      .filter(({ user }) => user.deletedAt === undefined);
-    return candidates[0];
-  }
-
   /**
-   * The users that are not deleted with the address. One at most since iteration 20c, which keeps
-   * the addresses unique; before it they were neither unique nor in lower case.
+   * The users that are not deleted with the address: one at most, as long as every write of an
+   * address goes through the registry ({@link guardEmailFree}); no shape keeps them unique.
    */
   async function readUsersByEmail(email: string): Promise<User[]> {
     const graphs = await client.subjectGraphsMatching([
@@ -713,18 +688,13 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       }
     },
 
-    async userByUsername(username) {
-      try {
-        return (await readUserByUsername(username))?.user;
-      } catch (error: unknown) {
-        throw accessFailureOf(error, `user ${username}`);
-      }
-    },
-
     async userByEmail(email) {
       try {
-        // An address that two users of before iteration 20c share names neither: no sign-in or
-        // code goes to one of them by chance, until an admin gives one of them another address.
+        // An address that two users hold names neither: no sign-in or code goes to one of them by
+        // chance, until an admin gives one of them another address. The registry keeps addresses
+        // unique and no installation holds the shared ones of before iteration 20c any more (#329),
+        // but no shape of OneDB does, so a write past the registry (another client of HealthyData,
+        // a restored copy) fails closed here.
         const holders = await readUsersByEmail(email);
         return holders.length === 1 ? holders[0] : undefined;
       } catch (error: unknown) {
@@ -876,20 +846,6 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
             ? undefined
             : { user: { ...user, emailVerifiedAt: now().toISOString() } },
         actor,
-      );
-    },
-
-    setVerifiedEmail(userId, email, actor) {
-      const address = email.trim().toLowerCase();
-      return changeUser(
-        userId,
-        `the address of ${userId}`,
-        (user) =>
-          user.email === address && user.emailVerifiedAt !== undefined
-            ? undefined
-            : { user: { ...user, email: address, emailVerifiedAt: now().toISOString() } },
-        actor,
-        { guard: () => guardEmailFree(address, userId) },
       );
     },
 

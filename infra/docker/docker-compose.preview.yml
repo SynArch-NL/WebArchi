@@ -262,8 +262,8 @@ services:
   # warns for every shared catalog, which only a superuser may analyze. The line it prints after
   # the schema names the role and the certificate it applied the schema with. psql and vacuumdb
   # verify PostgreSQL's certificate and name against the root that its own sidecar bootstrapped.
-  # onedb_owner cannot create roles: the roles come from PostgreSQL's init script on a new volume,
-  # and from a one-time step on an existing one (infra/docker/README.md, "PostgreSQL").
+  # onedb_owner cannot create roles: the roles come from PostgreSQL's init script, which runs on a
+  # new volume only; no volume of before W6 remains (infra/docker/README.md, "PostgreSQL").
   healthydata-schema:
     image: postgres:16-alpine
     depends_on:

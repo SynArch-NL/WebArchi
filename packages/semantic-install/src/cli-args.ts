@@ -28,21 +28,6 @@ export const USAGE =
   'HEALTHYDATA_INSTALL_CLIENT_KEY_FILE, WEBARCHI_INSTALL_PROFILE, ' +
   'WEBARCHI_SEMANTIC_BASE_IRI';
 
-/**
- * Variables that the installer no longer reads, with the reason. A value left set would otherwise
- * be ignored silently; its value is never shown.
- */
-const REMOVED_VARIABLES: Readonly<Record<string, string>> = {
-  HEALTHYDATA_INSTALL_CLIENT_ID:
-    'removed in W5d: HealthyData authenticates the installer by its client certificate only ' +
-    '(TLS_CLIENT_CERT=required); unset it and set HEALTHYDATA_INSTALL_CLIENT_CERT_FILE and ' +
-    'HEALTHYDATA_INSTALL_CLIENT_KEY_FILE',
-  HEALTHYDATA_INSTALL_CLIENT_SECRET:
-    'removed in W5d: HealthyData authenticates the installer by its client certificate only ' +
-    '(TLS_CLIENT_CERT=required) and takes no secret; unset it and set ' +
-    'HEALTHYDATA_INSTALL_CLIENT_CERT_FILE and HEALTHYDATA_INSTALL_CLIENT_KEY_FILE',
-};
-
 /** The arguments, or the reason they are not usable. */
 export function parseCliArguments(
   argv: readonly string[],
@@ -79,11 +64,6 @@ export function parseCliArguments(
     return {
       error: `WEBARCHI_SEMANTIC_BASE_IRI must be an absolute IRI that ends with a slash, got "${semanticBaseIri}"`,
     };
-  }
-  for (const [name, reason] of Object.entries(REMOVED_VARIABLES)) {
-    if ((env[name]?.trim() ?? '') !== '') {
-      return { error: `${name} is set, but was ${reason}` };
-    }
   }
   const certFile = env.HEALTHYDATA_INSTALL_CLIENT_CERT_FILE?.trim() ?? '';
   const keyFile = env.HEALTHYDATA_INSTALL_CLIENT_KEY_FILE?.trim() ?? '';

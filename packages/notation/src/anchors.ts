@@ -8,7 +8,7 @@
 //     the anchor on a connection: the middle of its points
 //
 // Rebuilt from their behaviour, without the code of Eclipse draw2d (EPL-2.0, archi-analysis.md
-// §9): the chopbox and ellipse anchors, the middle of a point list, the half-open containment of
+// §9): the ellipse anchor, the middle of a point list, the half-open containment of
 // a rectangle, and the routing of a connection along its bendpoints. Rounding may differ from
 // draw2d by a pixel; the reference exports of Archi tell where.
 
@@ -158,29 +158,6 @@ export function orthogonalAnchor(box: Bounds, corner: Corner = NO_CORNER, remote
           };
         }
       }
-    },
-  };
-}
-
-/**
- * The chopbox anchor (rebuilt from draw2d's behaviour): where the line from the centre of the
- * box to the reference crosses the border of the box. Archi uses it for figures that cannot use
- * the orthogonal anchor.
- */
-export function chopboxAnchor(box: Bounds): Anchor {
-  const middle = centre(box);
-  return {
-    reference: middle,
-    location(towards) {
-      const centreX = box.x + box.width / 2;
-      const centreY = box.y + box.height / 2;
-      const dx = towards.x - centreX;
-      const dy = towards.y - centreY;
-      if (dx === 0 && dy === 0) {
-        return middle;
-      }
-      const scale = 0.5 / Math.max(Math.abs(dx) / box.width, Math.abs(dy) / box.height);
-      return { x: Math.round(centreX + dx * scale), y: Math.round(centreY + dy * scale) };
     },
   };
 }

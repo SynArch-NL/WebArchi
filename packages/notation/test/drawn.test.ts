@@ -11,7 +11,8 @@ import { describe, expect, it } from 'vitest';
 
 import { ELEMENT_TYPES, RELATIONSHIP_TYPES } from '@webarchi/core';
 
-import { drawScene, iconOf, type SvgElement } from '../src/index.ts';
+import { drawScene, type SvgElement } from '../src/index.ts';
+import { iconOf } from '../src/icons.ts';
 import { demoScenes, drawnFixtures, fixtureText, viewDocument } from './drawn/drawings.ts';
 
 const FROZEN = new URL('./fixtures/drawn/', import.meta.url);

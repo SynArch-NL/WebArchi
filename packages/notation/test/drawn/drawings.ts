@@ -28,7 +28,6 @@ import {
 import {
   buildScene,
   defaultFillColour,
-  drawFilledIcon,
   drawObject,
   drawScene,
   drawSceneConnection,
@@ -46,6 +45,7 @@ import {
   type ViewInput,
   type ViewNode,
 } from '../../src/index.ts';
+import { drawFilledIcon } from '../../src/icons.ts';
 
 /** The demo model of the stacks, whose views are frozen. */
 export const DEMO_MODEL = new URL(

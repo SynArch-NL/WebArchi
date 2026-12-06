@@ -148,17 +148,10 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
       }
       const level = session.user.level;
       if ('level' in requirement) {
-        const allowed =
-          requirement.level === 'admin' ? level === 'admin' : isGrantAdministrator(level);
-        if (!allowed) {
-          await forbidden(
-            request,
-            reply,
-            requirement.level === 'admin'
-              ? 'Only an admin may do this'
-              : 'Only an admin or a model admin may do this',
-            { level: requirement.level },
-          );
+        if (level !== 'admin') {
+          await forbidden(request, reply, 'Only an admin may do this', {
+            level: requirement.level,
+          });
         }
         return;
       }
@@ -223,19 +216,8 @@ export function createAuthorization(options: AuthorizationOptions): Authorizatio
       if (requirement.template === 'reader') {
         return;
       }
-      const allowed =
-        requirement.template === 'owner'
-          ? access.role === 'owner'
-          : access.role === 'owner' || isGrantAdministrator(level);
-      if (!allowed) {
-        await forbidden(
-          request,
-          reply,
-          requirement.template === 'owner'
-            ? "Only the template's owner may do this"
-            : "Only the template's owner or a grant administrator may do this",
-          { role: 'owner' },
-        );
+      if (access.role !== 'owner') {
+        await forbidden(request, reply, "Only the template's owner may do this", { role: 'owner' });
       }
     },
     accessTo,

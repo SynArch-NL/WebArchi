@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { compareVersionNumbers, versionNumberAsInt } from '../src/index.ts';
+import { compareVersionNumbers, versionNumberAsInt } from '../src/version.ts';
 import { parseEmfBoolean, parseJavaInt } from '../src/java-values.ts';
 
 describe('compareVersionNumbers (Archi StringUtilsTests)', () => {

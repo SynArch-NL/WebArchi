@@ -143,8 +143,3 @@ export function generateViewViewpoints(types: readonly ConceptType[]): Viewpoint
     types.every((type) => isAllowedConcept(viewpoint, type)),
   );
 }
-
-/** The name that the dialog of Generate View proposes: "Generated View for <first element>". */
-export function generatedViewName(firstElementLabel: string): string {
-  return `Generated View for ${firstElementLabel}`;
-}

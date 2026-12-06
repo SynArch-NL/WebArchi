@@ -65,27 +65,10 @@ export const VALIDATION_CHECKS = [
 
 export type ValidationCheck = (typeof VALIDATION_CHECKS)[number];
 
-/** Whether a value names a check of the validator. */
-export function isValidationCheck(value: unknown): value is ValidationCheck {
-  return (VALIDATION_CHECKS as readonly unknown[]).includes(value);
-}
-
 /** The levels of an issue, in the order of Archi's categories. */
 export const ISSUE_LEVELS = ['error', 'warning', 'advice'] as const;
 
 export type IssueLevel = (typeof ISSUE_LEVELS)[number];
-
-/** The level of the issues of each check (ErrorType, WarningType, AdviceType). */
-export const CHECK_LEVELS: Readonly<Record<ValidationCheck, IssueLevel>> = {
-  invalidRelations: 'error',
-  unusedElements: 'warning',
-  unusedRelations: 'warning',
-  emptyViews: 'advice',
-  viewpoint: 'warning',
-  nesting: 'advice',
-  duplicateElements: 'warning',
-  junctions: 'error',
-};
 
 /** An object of an issue: a concept, a view, or an ArchiMate object in a view. */
 export interface IssueObject {

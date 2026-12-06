@@ -5,7 +5,6 @@ import {
   bendpointAt,
   bendpointPositions,
   centre,
-  containsBounds,
   relativeBounds,
 } from '../src/index.ts';
 
@@ -27,15 +26,6 @@ describe('absolute and relative bounds (DiagramModelUtilsTests)', () => {
     expect(dmo2).toMatchObject({ x: 40, y: 50 });
     const dmo3 = relativeBounds(bounds(90, 75, 500, 500), [dmo2, dmo1]);
     expect(dmo3).toMatchObject({ x: 40, y: 15 });
-  });
-
-  it('tells whether outer bounds contain inner bounds (outerBoundsContainsInnerBounds)', () => {
-    const outer = bounds(0, 0, 100, 100);
-    expect(containsBounds(outer, bounds(0, 0, 100, 100))).toBe(true);
-    expect(containsBounds(outer, bounds(10, 10, 100, 100))).toBe(false);
-    expect(containsBounds(outer, bounds(10, 10, 90, 90))).toBe(true);
-    expect(containsBounds(outer, bounds(-10, -10, 90, 90))).toBe(false);
-    expect(containsBounds(outer, bounds(-0, 0, 101, 100))).toBe(false);
   });
 });
 

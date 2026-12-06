@@ -198,12 +198,3 @@ export function compareModels(
   comparison.objects(left, right, '');
   return comparison.differences;
 }
-
-/** Whether two models are canonically equal. */
-export function modelsEqual(
-  left: ArchimateModel,
-  right: ArchimateModel,
-  options: CompareOptions = {},
-): boolean {
-  return compareModels(left, right, options).length === 0;
-}

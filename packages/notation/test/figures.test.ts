@@ -6,11 +6,11 @@ import {
   APPROXIMATE_MEASURE,
   defaultSize,
   drawFigure,
-  iconOf,
   resolveStyle,
   svgMarkup,
   type FigureInput,
 } from '../src/index.ts';
+import { iconOf } from '../src/icons.ts';
 
 const bounds = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 

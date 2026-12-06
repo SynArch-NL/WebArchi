@@ -1,13 +1,10 @@
 [
-  "scripts/healthydata-certificates.mjs",
   "scripts/lib/acme-sidecar.test.mjs",
   "scripts/lib/app-api-secrets.mjs",
   "scripts/lib/app-api-secrets.test.mjs",
   "scripts/lib/app-api-session.mjs",
   "scripts/lib/app-api-session.test.mjs",
   "scripts/lib/architecture-rules.test.mjs",
-  "scripts/lib/certificate-switch.mjs",
-  "scripts/lib/certificate-switch.test.mjs",
   "scripts/lib/demo-reset.test.mjs",
   "scripts/lib/demo-stack.test.mjs",
   "scripts/lib/doc-paths.mjs",
