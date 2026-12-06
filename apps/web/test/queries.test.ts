@@ -4,7 +4,12 @@
 // edit (iteration 10, workset 6). A read under way when the model is written is started again, so
 // that no read keeps the state before the write (iteration 10, workset 12).
 
-import { CancelledError, InfiniteQueryObserver, QueryClient } from '@tanstack/react-query';
+import {
+  CancelledError,
+  InfiniteQueryObserver,
+  QueryClient,
+  QueryObserver,
+} from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 
 import { READ_KINDS } from '@webarchi/editing';
@@ -143,6 +148,50 @@ describe('reading again after a write', () => {
     await vi.waitFor(() => {
       expect(client.getQueryData<{ pages: string[] }>(key)?.pages).toEqual(['after 0', 'after 1']);
     });
+    client.clear();
+  });
+
+  it('leaves a read it started again marked stale when its last observer leaves and cancels it (#429)', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000 } } });
+    const model = { state: 'before' };
+    const options = {
+      queryKey: folder,
+      // A read that takes the abort signal, as every read of the app-api does: the last observer
+      // that leaves cancels it, and TanStack Query restores the state from before the read.
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const seen = model.state;
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, 20);
+          signal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new Error('aborted'));
+          });
+        });
+        return seen;
+      },
+    };
+    await client.query(options);
+    const observer = new QueryObserver(client, options);
+    const unsubscribe = observer.subscribe(() => undefined);
+    void observer.refetch().catch(() => undefined);
+    await pause(5);
+    model.state = 'after';
+    void readAgain(client, { queryKey: ['models', 'm'] });
+    // The view or folder closes before the read that was started again ends.
+    unsubscribe();
+    await pause(30);
+    const state = client.getQueryState(folder);
+    expect(state?.fetchStatus).toBe('idle');
+    expect(state?.data).toBe('before');
+    expect(state?.isInvalidated).toBe(true);
+    // Opened again within the fresh time, it reads the state after the write.
+    const reopened = new QueryObserver(client, options);
+    const results: unknown[] = [];
+    const stop = reopened.subscribe((result) => results.push(result.data));
+    await vi.waitFor(() => {
+      expect(results.at(-1)).toBe('after');
+    });
+    stop();
     client.clear();
   });
 
