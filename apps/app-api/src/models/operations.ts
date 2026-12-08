@@ -1231,6 +1231,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         }
         case 'setViewpoint': {
           requireClass('ArchimateDiagramModel', 'viewpoint');
+          // A restore asks no installed viewpoint (issue #386), but its text is one that a model
+          // file can hold, as every text.
+          assertXmlText(operation.viewpoint, 'viewpoint');
           const previous = old('viewpoint');
           return {
             changed: { ...object, viewpoint: operation.viewpoint } as ModelObject,
@@ -2286,6 +2289,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         assertXmlText(feature.name, 'feature name');
         assertXmlText(feature.value, 'feature value');
       }
+      // Also of a restore, which asks no image that the model holds (issue #386).
+      if (operation.imagePath !== undefined) {
+        assertXmlText(operation.imagePath, 'image path');
+      }
       const conceptIds = (operation.concepts ?? []).map((concept) => concept.id);
       const [taken, profiles, concepts] = await Promise.all([
         byIds(model, [operation.id]),
@@ -2409,6 +2416,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const restore = operation.restore === true;
       if (operation.name !== undefined) {
         assertXmlText(operation.name, 'name');
+      }
+      // Also of a restore, which asks no image that the model holds (issue #386).
+      if (typeof operation.imagePath === 'string') {
+        assertXmlText(operation.imagePath, 'image path');
       }
       if (next.conceptType !== current.conceptType) {
         if (!restore) {

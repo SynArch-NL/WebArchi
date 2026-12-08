@@ -120,8 +120,12 @@ async function imported() {
   expect(response.statusCode, response.body).toBe(201);
   const { id } = response.json<ModelImportResponse>();
   const version = (target: Target) => versionOf(app, target, id);
+  const profileVersion = async () =>
+    (await app.inject({ url: `/api/models/${id}/versions?ids=flagless` })).json<{
+      items: { version: string }[];
+    }>().items[0]?.version ?? '';
   const send = (operation: Operation) => operate(app, operation, { modelId: id });
-  return { app, healthyData, id, version, send };
+  return { healthyData, version, profileVersion, send };
 }
 
 /**
@@ -294,11 +298,7 @@ describe(
     });
 
     it('takes an image that the model does not hold off a specialization and puts it back', async () => {
-      const { app, healthyData, id, send } = await imported();
-      const profileVersion = async () =>
-        (await app.inject({ url: `/api/models/${id}/versions?ids=flagless` })).json<{
-          items: { version: string }[];
-        }>().items[0]?.version ?? '';
+      const { healthyData, profileVersion, send } = await imported();
       await undoAndRedo(healthyData, send, {
         type: 'setProfile',
         target: { kind: 'profile', id: 'flagless' },
@@ -308,11 +308,7 @@ describe(
     });
 
     it('deletes a specialization with an image that the model does not hold and restores it', async () => {
-      const { app, healthyData, id, send } = await imported();
-      const profileVersion = async () =>
-        (await app.inject({ url: `/api/models/${id}/versions?ids=flagless` })).json<{
-          items: { version: string }[];
-        }>().items[0]?.version ?? '';
+      const { healthyData, profileVersion, send } = await imported();
       await undoAndRedo(healthyData, send, {
         type: 'deleteProfile',
         target: { kind: 'profile', id: 'flagless' },
@@ -321,11 +317,7 @@ describe(
     });
 
     it('still refuses a new edit what a restore puts back', async () => {
-      const { app, id, version, send } = await imported();
-      const profileVersion = async () =>
-        (await app.inject({ url: `/api/models/${id}/versions?ids=flagless` })).json<{
-          items: { version: string }[];
-        }>().items[0]?.version ?? '';
+      const { version, profileVersion, send } = await imported();
       const refused: Record<string, Operation> = {
         'ends that the relationship rules refuse': {
           type: 'setConnectionEnds',
@@ -377,6 +369,28 @@ describe(
             },
           ],
         },
+        'a move to a negative place in a group': {
+          type: 'reparentComponents',
+          moves: [
+            {
+              target: component('note'),
+              expected: await version(component('note')),
+              container: component('group'),
+              bounds: { x: -10, y: 10, width: 120, height: 55 },
+            },
+          ],
+        },
+        'a move with a width of 0': {
+          type: 'reparentComponents',
+          moves: [
+            {
+              target: component('note'),
+              expected: await version(component('note')),
+              container: component('group'),
+              bounds: { x: 10, y: 10, width: 0, height: 55 },
+            },
+          ],
+        },
         'a move into the figure of a junction': {
           type: 'reparentComponents',
           moves: [
@@ -422,6 +436,8 @@ describe(
         'a plain connection between two elements': '400 InvalidConnection',
         'a width of 0': '400 InvalidObject',
         'a negative place in a group': '400 InvalidObject',
+        'a move to a negative place in a group': '400 InvalidObject',
+        'a move with a width of 0': '400 InvalidObject',
         'a move into the figure of a junction': '400 WrongContainer',
         'a profile that is no specialization': '400 NotApplicable',
         'a viewpoint that is not installed': '400 UnknownViewpoint',
@@ -479,6 +495,56 @@ describe(
           ],
           restore: true,
         },
+        'a connection end in another view': {
+          type: 'setConnectionEnds',
+          relationships: [],
+          connections: [
+            await line('from-line', { source: 'junction-figure-2', target: 'process-figure' }),
+          ],
+          restore: true,
+        },
+        'a note at an end of the connection of a relationship': {
+          type: 'setConnectionEnds',
+          relationships: [],
+          connections: [await line('from-line', { source: 'note', target: 'process-figure' })],
+          restore: true,
+        },
+        'a move into itself': {
+          type: 'reparentComponents',
+          moves: [
+            {
+              target: component('group'),
+              expected: await version(component('group')),
+              container: component('group'),
+              bounds: { x: 2, y: 2, width: 100, height: 100 },
+            },
+          ],
+          restore: true,
+        },
+        'a move into an object nested in it': {
+          type: 'reparentComponents',
+          moves: [
+            {
+              target: component('group'),
+              expected: await version(component('group')),
+              container: component('odd-note'),
+              bounds: { x: 2, y: 2, width: 100, height: 100 },
+            },
+          ],
+          restore: true,
+        },
+        'a move into an object of another view': {
+          type: 'reparentComponents',
+          moves: [
+            {
+              target: component('note'),
+              expected: await version(component('note')),
+              container: component('process-figure-2'),
+              bounds: { x: 2, y: 2, width: 20, height: 20 },
+            },
+          ],
+          restore: true,
+        },
         'a move into a note': {
           type: 'reparentComponents',
           moves: [
@@ -509,8 +575,59 @@ describe(
         'a relationship at its own end': '400 InvalidRelationship',
         'a connection of the relationship left out': '400 InvalidRelationship',
         "a connection that does not show its relationship's ends": '400 InvalidRelationship',
+        'a connection end in another view': '400 WrongContainer',
+        'a note at an end of the connection of a relationship': '400 InvalidRelationship',
+        'a move into itself': '400 IntoOwnSubtree',
+        'a move into an object nested in it': '400 IntoOwnSubtree',
+        'a move into an object of another view': '400 WrongContainer',
         'a move into a note': '400 WrongContainer',
         'a specialization of another class': '400 NotApplicable',
+      });
+    });
+
+    it('refuses a restore a text that a model file cannot hold', async () => {
+      const { version, profileVersion, send } = await imported();
+      const view = { kind: 'view', id: 'main' } as const;
+      const refused: Record<string, Operation> = {
+        'a viewpoint with a control character': {
+          type: 'setViewpoint',
+          target: view,
+          viewpoint: 'vp\u0001x',
+          expected: await version(view),
+          restore: true,
+        },
+        'a viewpoint with half of a surrogate pair': {
+          type: 'setViewpoint',
+          target: view,
+          viewpoint: 'vp\uD800x',
+          expected: await version(view),
+          restore: true,
+        },
+        'the image path of a created specialization': {
+          type: 'createProfile',
+          id: 'new-profile',
+          name: 'New',
+          conceptType: 'BusinessActor',
+          imagePath: 'images/\u0001.png',
+          restore: true,
+        },
+        'the image path of a changed specialization': {
+          type: 'setProfile',
+          target: { kind: 'profile', id: 'flagless' },
+          imagePath: 'images/\uD800.png',
+          expected: await profileVersion(),
+          restore: true,
+        },
+      };
+      const answers: Record<string, string> = {};
+      for (const [what, operation] of Object.entries(refused)) {
+        answers[what] = refusal(await send(operation));
+      }
+      expect(answers).toEqual({
+        'a viewpoint with a control character': '400 InvalidText',
+        'a viewpoint with half of a surrogate pair': '400 InvalidText',
+        'the image path of a created specialization': '400 InvalidText',
+        'the image path of a changed specialization': '400 InvalidText',
       });
     });
   },
