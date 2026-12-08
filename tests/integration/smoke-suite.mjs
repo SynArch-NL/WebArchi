@@ -8,7 +8,7 @@
 
 import '../../scripts/lib/require-stack-lock.mjs';
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
@@ -141,7 +141,7 @@ const READ_BUDGET_MS = 10_000;
  * The floor of passed steps (scripts/lib/smoke-runner.mjs): a run on the smoke stack skips no step
  * and passes every one, so a run below it left steps out. Raise it when the suite grows.
  */
-const MINIMUM_PASSED_STEPS = 152;
+const MINIMUM_PASSED_STEPS = 153;
 const { results, step } = createRunner();
 
 async function get(url, { accept = 'application/json', authorization, dispatcher } = {}) {
@@ -2283,6 +2283,117 @@ await step('web passes an import above 1 MiB to the app-api', async () => {
   assert(json.code === 'InvalidFile', `import through the web answered ${json.code}`);
   return `${bytes.length} bytes reached the app-api`;
 });
+
+// What the logs of a stack hold of an import (#352). nginx buffers a request body above its buffer
+// (two memory pages, 8 kB on x86-64) to a temporary file and says so in its error log, the web
+// container's standard error, with the request line; it refuses a body above
+// `client_max_body_size` with a line of the same form. Both name the query, here the name of the
+// imported file, and the web's entrypoint passes the error log through a filter that cuts it
+// (infra/docker/web-error-log.sh). The import is a real one, of Archisurance under a name that holds
+// the probe; the refusal comes from inside the web container, a body of one byte that claims 40 MB.
+// The access log and the app-api's log name a request by its path already (#113, #299): the probe
+// is in none of the three.
+await step(
+  "the web's error log and both request logs hold an import without its query",
+  async () => {
+    const web = serviceContainer('test', 'web');
+    const appApi = serviceContainer('test', 'app-api');
+    assert(web !== null && appApi !== null, 'the smoke stack runs no web or no app-api');
+    const since = new Date(Date.now() - 2_000).toISOString();
+    const probe = `query-${Date.now().toString(36)}`;
+    const bytes = readFileSync(MODEL_FILES.archisurance.path);
+    assert(bytes.length > 16 * 1024, `the file has ${bytes.length} bytes, not above 16 kB`);
+    const response = await fetch(
+      `${WEB_URL}/api/models/import?fileName=${encodeURIComponent(`${probe}-import.archimate`)}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+        body: bytes,
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      },
+    );
+    const json = await response.json();
+    if (response.status === 201) {
+      storedModels.push(json.id);
+    }
+    assert(
+      response.status === 201,
+      `the import through the web answered HTTP ${response.status} ${json.code ?? ''}`,
+    );
+    const refused = execFileSync(
+      'docker',
+      [
+        'exec',
+        web,
+        'curl',
+        '--silent',
+        '--insecure',
+        '--http1.1',
+        '--output',
+        '/dev/null',
+        '--write-out',
+        '%{http_code}',
+        '--request',
+        'POST',
+        '--header',
+        'Content-Length: 40000000',
+        '--data-binary',
+        'x',
+        `https://127.0.0.1/api/models/import?fileName=${probe}-refused.archimate`,
+      ],
+      { encoding: 'utf8', timeout: 30_000 },
+    ).trim();
+    assert(refused === '413', `a body above the web's limit answered HTTP ${refused}`);
+
+    /** What a container wrote since the probe began, on its standard output and error. */
+    const logsOf = (container) => {
+      const result = spawnSync('docker', ['logs', '--since', since, container], {
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+      });
+      assert(result.status === 0, `docker logs of ${container} failed: ${result.stderr}`);
+      return { out: result.stdout, err: result.stderr };
+    };
+    // nginx's lines of both requests are there, by their paths: the filter cuts the query and
+    // keeps the line.
+    const expected = [
+      'a client request body is buffered to a temporary file',
+      'client intended to send too large body: 40000000 bytes',
+    ];
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      const lines = logsOf(web)
+        .err.split('\n')
+        .filter((line) => line.includes('request: "POST /api/models/import HTTP/1.1"'));
+      if (expected.every((text) => lines.some((line) => line.includes(text)))) {
+        break;
+      }
+      assert(
+        Date.now() < deadline,
+        `the web's error log has no line of the import or of the refusal by its path: ${lines.join(' | ')}`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    const webLogs = logsOf(web);
+    const appApiLogs = logsOf(appApi);
+    // The other two logs have the import, so that the probe's absence from them says something.
+    assert(
+      webLogs.out.includes('"POST /api/models/import HTTP/1.1" 201 '),
+      "the web's access log has no line of the import",
+    );
+    assert(
+      appApiLogs.out.includes('"url":"/api/models/import"'),
+      "the app-api's log has no line of the import",
+    );
+    assert(!webLogs.err.includes(probe), "the web's error log holds the query of a request");
+    assert(!webLogs.out.includes(probe), "the web's access log holds the query of a request");
+    assert(
+      !appApiLogs.out.includes(probe) && !appApiLogs.err.includes(probe),
+      "the app-api's log holds the query of a request",
+    );
+    return `${bytes.length} bytes imported and 40 MB refused; the error log names both by their paths, and none of the three logs holds the query`;
+  },
+);
 
 // A new model as Archi creates one, and the delete of a model (iteration 9).
 await step('app-api creates a model as Archi does, and deletes it again', async () => {

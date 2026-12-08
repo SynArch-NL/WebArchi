@@ -12,11 +12,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { startMockProvider, type StartedMockProvider } from '@webarchi/oidc-mock';
-import type { LightMyRequestResponse } from 'fastify';
+import { errorCodes, type FastifyLogFn, type LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
-import { loggedRequest, pathOf } from '../src/request-log.ts';
+import { loggedRequest, pathOf, withoutQueryOfReplySentTwice } from '../src/request-log.ts';
 import { SYSTEM_ACTOR, operationsApp, type OperationsApp } from './operations-app.ts';
 
 const PASSWORD = 'a password of twelve or more';
@@ -96,6 +96,14 @@ async function loggedOf<T>(
   return { response, of, incoming };
 }
 
+let listening: Promise<string> | undefined;
+
+/** The app's address over a connection, on a port of the loopback interface, opened once. */
+function addressOf(): Promise<string> {
+  listening ??= appOf().app.listen({ host: '127.0.0.1', port: 0 });
+  return listening;
+}
+
 /** A GET in process, as most of the tests send it, with the lines of the log it left. */
 function logged(url: string, headers: Record<string, string> = {}) {
   return loggedOf(url, () => appOf().app.inject({ method: 'GET', url, headers }));
@@ -170,6 +178,23 @@ beforeAll(async () => {
     app.app.log.info({ query: request.query }, 'a line of the instance');
     return { done: true };
   });
+  // Two with the defect of a route that answers twice (#352): one sends again once its answer is
+  // out, the other answers while the headers that it wrote itself are out.
+  app.app.get('/test/twice', { schema: { 'x-access': { public: true } } }, (_request, reply) => {
+    reply.raw.once('finish', () => {
+      void reply.send({ again: true });
+    });
+    return reply.send({ first: true });
+  });
+  app.app.get(
+    '/test/headers-out',
+    { schema: { 'x-access': { public: true } } },
+    (_request, reply) => {
+      reply.raw.writeHead(200, { 'content-type': 'text/plain' });
+      reply.raw.write('first');
+      return Promise.resolve('second');
+    },
+  );
   await bootstrapAccess({
     store: app.access.store,
     grants: app.access.grants,
@@ -352,7 +377,7 @@ describe("the app-api's log of a request", { timeout: 60_000 }, () => {
   });
 
   it('holds of a request over a connection five fields, and no header but the host', async () => {
-    const address = await appOf().app.listen({ host: '127.0.0.1', port: 0 });
+    const address = await addressOf();
     const sent = await loggedOf('/api/health', () =>
       fetch(`${address}/api/health?probe=Text-of-the-probe`, {
         headers: {
@@ -406,6 +431,99 @@ describe("the app-api's log of a request", { timeout: 60_000 }, () => {
     expect(() => {
       expectNoneHolds(sent.of, ['Text-of-the-instance']);
     }).toThrow();
+  });
+
+  it("holds the path alone in Fastify's warning for a reply sent twice, in both its forms", async () => {
+    const address = await addressOf();
+    const query = 'secret=Text-of-the-reply';
+    /** The lines written from `from` on, once one of them is Fastify's warning. */
+    const warnedFrom = async (from: number) => {
+      await vi.waitFor(() => {
+        expect(
+          lines.slice(from).some((line) => line.msg?.startsWith('Reply was already sent')),
+        ).toBe(true);
+      });
+      return lines.slice(from);
+    };
+
+    // A second `reply.send` once the answer is out: the error FST_ERR_REP_ALREADY_SENT as `err`,
+    // whose message pino writes as the line's `msg` too.
+    const from = lines.length;
+    const twice = await fetch(`${address}/test/twice?${query}`);
+    expect(twice.status).toBe(200);
+    expect(await twice.json()).toEqual({ first: true });
+    const of = await warnedFrom(from);
+    const warning = of.find((line) => line.err?.code === 'FST_ERR_REP_ALREADY_SENT');
+    const text = 'Reply was already sent, did you forget to "return reply" in "/test/twice" (GET)?';
+    expect(warning).toMatchObject({
+      level: WARN,
+      msg: text,
+      err: { type: 'FastifyError', message: text },
+    });
+    expect(String(warning?.err?.stack)).toMatch(
+      /^FastifyError: Reply was already sent, did you forget to "return reply" in "\/test\/twice" \(GET\)\?\n {4}at /,
+    );
+    expectNoneHolds(of, ['Text-of-the-reply']);
+
+    // An answer while the headers are out: a plain message, logged before the write fails; the
+    // error handler then cuts the connection, and Fastify writes no line that ends the request.
+    const second = lines.length;
+    await expect(
+      fetch(`${address}/test/headers-out?${query}`).then((r) => r.text()),
+    ).rejects.toThrow();
+    const headersOut = await warnedFrom(second);
+    expect(headersOut.find((line) => line.msg?.startsWith('Reply was already sent'))).toMatchObject(
+      {
+        level: WARN,
+        msg: 'Reply was already sent, did you forget to "return reply" in the "/test/headers-out" (GET) route?',
+      },
+    );
+    expectNoneHolds(headersOut, ['Text-of-the-reply']);
+    for (const line of headersOut) {
+      if (line.reqId !== undefined) {
+        open.delete(line.reqId);
+      }
+    }
+  });
+});
+
+describe("the logger's hook for a reply sent twice", () => {
+  /** The arguments that the hook passes on to the log method. */
+  const passed = (args: Parameters<FastifyLogFn>) => {
+    const method = vi.fn<FastifyLogFn>();
+    withoutQueryOfReplySentTwice.call(undefined, args, method);
+    return method.mock.calls[0];
+  };
+
+  it('cuts the query from both forms, and passes every other call as it came', () => {
+    const error = new errorCodes.FST_ERR_REP_ALREADY_SENT('/api/users?query=a"b" (GET', 'GET');
+    // A stack that was read already holds the address: V8 writes it at its first read.
+    expect(error.stack).toContain('?query=');
+    const [first] = passed([{ err: error }]) ?? [];
+    expect(first).toEqual({ err: error });
+    expect(error.message).toBe(
+      'Reply was already sent, did you forget to "return reply" in "/api/users" (GET)?',
+    );
+    expect(error.stack?.split('\n')[0]).toBe(`FastifyError: ${error.message}`);
+    expect(
+      passed([
+        'Reply was already sent, did you forget to "return reply" in the "/a?code=c#f" (POST) route?',
+      ]),
+    ).toEqual([
+      'Reply was already sent, did you forget to "return reply" in the "/a" (POST) route?',
+    ]);
+    const other = new Error('a failure in "/a?b" (GET)?');
+    const others: Parameters<FastifyLogFn>[] = [
+      ['a line with "/a?b"'],
+      [{ err: other }, 'a failure'],
+      [{ url: '/a?b' }],
+      [null],
+      [undefined, 'text'],
+    ];
+    for (const args of others) {
+      expect(passed(args)).toEqual(args);
+    }
+    expect(other.message).toBe('a failure in "/a?b" (GET)?');
   });
 });
 
