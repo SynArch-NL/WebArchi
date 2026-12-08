@@ -54,7 +54,7 @@ For conflicts, which the user decided:
   - nothing is written;
   - it is a POST because it computes (`AGENTS.md`).
 - **The answer:**
-  - the new versions of the objects the operation changed;
+  - the new versions of the objects the operation changed, each that it changed without expecting its version also with the version it had (`previous`, below);
   - its inverse operation;
   - the last change of the model.
 - **Why one route rather than resource routes:**
@@ -72,6 +72,7 @@ For conflicts, which the user decided:
   - The read models that carry an object's details answer its version: the model, a folder, a concept, and a view. A node of a folder's listing has none, because the listing does not read its properties; the client takes the version from the object's details. The view read model also answers the version of every diagram component of the view, by its ID, and the versions route answers components as it answers folders, concepts, and views (iteration 11, 2026-10-13): a component is an operation target of its own, and a drag in a view needs no read before it starts.
 - **An operation names the versions it expects** (`expected`) of the objects it changes. If one differs from the stored version, the answer is 409 `ConflictingChange`, with each object, the version expected, and the current one.
 - **An object that an operation only reads, or appends to, is not versioned by the client,** such as the folder that receives a new element. A concurrent change of it is no conflict for the user.
+- **An object that an operation changes without expecting its version is answered with the version it had** (`previous`; issue #365, 2026-12-08). The client follows its own change from that version as from an expected one (`OwnVersions` in `packages/editing`), so that its next edit of the object, built on a read before the operation, is no conflict. Such objects are those of a change of property keys and of an import, the concepts of a deleted specialization, the connections of a turned relationship, and the relationship of a reconnected connection with its connections in other views; the answer of an import and of its inverse names only the objects that existed before it. An object that receives a new one keeps its version, as a new object takes its place by triples of its own, its container and position, and goes to the end of its list when its place is taken: a create, a restore, a duplicate, an `addComponents`, a paste, Generate View, and the images change no object that exists.
 
 **The last change per model (the user, 2026-10-11):**
 

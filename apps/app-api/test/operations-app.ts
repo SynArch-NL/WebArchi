@@ -10,7 +10,8 @@ import {
   type ModelObject,
   type RelationshipsMatrix,
 } from '@webarchi/core';
-import { modelToTriples, type RdfTriple } from '@webarchi/model-rdf';
+import { expectations } from '@webarchi/editing';
+import { modelIri, modelToTriples, refOf, type RdfTriple } from '@webarchi/model-rdf';
 import { Compile } from 'typebox/compile';
 import { expect } from 'vitest';
 
@@ -22,10 +23,16 @@ import { createModelCatalog } from '../src/models/catalog.ts';
 import { createModelChanges, type ModelChanges } from '../src/models/changes.ts';
 import { createModelImporter } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
-import { OperationResult, type Operation, type Target } from '../src/models/operations-contract.ts';
+import {
+  OperationResult,
+  type Operation,
+  type Target,
+  type VersionedTarget,
+} from '../src/models/operations-contract.ts';
 import { createModelEditor, type ModelEditor } from '../src/models/operations.ts';
 import { onBehalfOfActor, requestActor, systemActor, uriFormOf } from '../src/models/actor.ts';
 import { createModelReader } from '../src/models/reader.ts';
+import { storedVersions } from '../src/models/versions.ts';
 import { createTemplateService } from '../src/models/templates.ts';
 import { createAuthentication, type Authentication } from '../src/access/authentication.ts';
 import { createAuthorization } from '../src/access/authorization.ts';
@@ -520,6 +527,82 @@ export async function versionOf(app: AppInstance, target: Target, modelId = 'm1'
     throw new Error(`${routeOf(target, modelId)} answered no version`);
   }
   return version;
+}
+
+/** The key of an object with a version: `model`, or its kind and Archi ID. */
+export const targetKey = (target: VersionedTarget): string =>
+  target.kind === 'model' ? 'model' : `${target.kind}:${target.id}`;
+
+/**
+ * The version of every object of a stored model as its read answers it (ADR-0014), by
+ * {@link targetKey}: the model, and each folder, concept, view, diagram component, and
+ * specialization, from the stored triples of the mapping, without a read through the app-api.
+ */
+export function versionsOfEveryObject(
+  healthyData: MemoryHealthyData,
+  modelId = 'm1',
+  baseIri = BASE_IRI,
+): Map<string, { readonly target: VersionedTarget; readonly version: string }> {
+  const model = modelIri(baseIri, modelId);
+  const stored = healthyData.stored().map(({ id, triple }) => ({
+    id,
+    subject: triple.subject,
+    predicate: triple.predicate,
+    object: triple.object.value,
+  }));
+  const targets = new Map<string, VersionedTarget>();
+  for (const { subject } of stored) {
+    const target: VersionedTarget | undefined =
+      subject === model ? { kind: 'model' } : refOf(model, subject);
+    if (target !== undefined) {
+      targets.set(subject, target);
+    }
+  }
+  const versions = storedVersions(targets.keys(), stored);
+  return new Map(
+    [...targets].map(([subject, target]) => [
+      targetKey(target),
+      { target, version: versions.get(subject) ?? '' },
+    ]),
+  );
+}
+
+/** The versions of every object of a model, as {@link versionsOfEveryObject} gives them. */
+export type EveryVersion = ReturnType<typeof versionsOfEveryObject>;
+
+/** The objects that the model held before and after an operation, whose version changed. */
+export function changedObjects(before: EveryVersion, after: EveryVersion): string[] {
+  return [...before].flatMap(([key, { version }]) => {
+    const now = after.get(key)?.version;
+    return now === undefined || now === version ? [] : [key];
+  });
+}
+
+/**
+ * The objects whose versions an operation changed and which its answer does not give as a client
+ * follows its own change (ADR-0014, issue #365): each with its version after the operation, and
+ * each whose version the operation does not expect also with the version it had (`previous`).
+ * Empty when the answer gives them all.
+ */
+export function unansweredChanges(
+  before: EveryVersion,
+  after: EveryVersion,
+  operation: Operation,
+  answer: OperationResult,
+): string[] {
+  const named = new Set(
+    expectations(operation as Parameters<typeof expectations>[0]).map(({ target }) =>
+      targetKey(target),
+    ),
+  );
+  const answered = new Map(answer.versions.map((version) => [targetKey(version.target), version]));
+  return changedObjects(before, after).flatMap((key) => {
+    const given = answered.get(key);
+    const previous = named.has(key) ? undefined : before.get(key)?.version;
+    return given?.version === after.get(key)?.version && given?.previous === previous
+      ? []
+      : [`${key}: ${JSON.stringify(given)}, ${String(previous)} before`];
+  });
 }
 
 /** Whether the read model of an object finds it. */

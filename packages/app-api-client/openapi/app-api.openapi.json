@@ -10844,9 +10844,13 @@
                       "type": "boolean"
                     },
                     "versions": {
-                      "description": "The versions of the objects that the operation changed, after it.",
+                      "description": "The versions of the objects that the operation changed, after it; of an import and of its inverse, the objects that existed before it.",
                       "items": {
                         "properties": {
+                          "previous": {
+                            "description": "The version that the object had before the operation, given for an object that the operation changed without expecting its version: the objects of a change of property keys or of an import, the concepts of a deleted specialization, and the connections and relationships that a turn or a reconnect takes along. A client follows its own change from it as from an expected version (ADR-0014).",
+                            "type": "string"
+                          },
                           "target": {
                             "anyOf": [
                               {
@@ -22325,9 +22329,13 @@
                       "type": "boolean"
                     },
                     "versions": {
-                      "description": "The versions of the objects that the operation changed, after it.",
+                      "description": "The versions of the objects that the operation changed, after it; of an import and of its inverse, the objects that existed before it.",
                       "items": {
                         "properties": {
+                          "previous": {
+                            "description": "The version that the object had before the operation, given for an object that the operation changed without expecting its version: the objects of a change of property keys or of an import, the concepts of a deleted specialization, and the connections and relationships that a turn or a reconnect takes along. A client follows its own change from it as from an expected version (ADR-0014).",
+                            "type": "string"
+                          },
                           "target": {
                             "anyOf": [
                               {

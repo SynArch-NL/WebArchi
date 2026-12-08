@@ -34,6 +34,7 @@ import {
 import {
   ModelRdfError,
   modelToTriples,
+  refOf,
   tripleChange,
   triplesToModel,
   type RdfTriple,
@@ -53,9 +54,11 @@ import type {
   Operation,
   OperationResult,
   ReplaceModelOperation,
+  TargetVersion,
+  VersionedTarget,
 } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
-import { storedRdf } from './versions.ts';
+import { objectVersions, storedRdf } from './versions.ts';
 
 /** What the two operations need of the editor: its reads, its errors, and the last change. */
 export interface ModelReplacementDeps {
@@ -124,6 +127,44 @@ export function contentVersion(triples: Iterable<RdfTriple>): string {
   }
   keys.sort();
   return createHash('sha256').update(keys.join('\n')).digest('hex').slice(0, 32);
+}
+
+/**
+ * The objects that a change of the whole content changed, with their versions after and before
+ * it: those that the model holds before and after it, whose version differs (ADR-0014, issue
+ * #365). An import and its inverse expect no version of an object, so the answer gives the one
+ * that each had: a client follows its own change from it, and forgets it after an undo or a redo.
+ * An object that the change adds or takes away is not named, so the answer follows what the model
+ * held, not what the file brings.
+ */
+export function changedObjects(
+  model: string,
+  before: readonly RdfTriple[],
+  after: readonly RdfTriple[],
+): TargetVersion[] {
+  const targets = new Map<string, VersionedTarget>([[model, { kind: 'model' }]]);
+  for (const { subject } of before) {
+    if (!targets.has(subject)) {
+      const ref = refOf(model, subject);
+      if (ref !== undefined) {
+        targets.set(subject, ref);
+      }
+    }
+  }
+  const kept = new Set(after.flatMap(({ subject }) => (targets.has(subject) ? [subject] : [])));
+  const was = objectVersions(kept, before);
+  const is = objectVersions(kept, after);
+  return [...kept].flatMap((subject) => {
+    const target = targets.get(subject);
+    const previous = was.get(subject);
+    const version = is.get(subject);
+    return target === undefined ||
+      previous === undefined ||
+      version === undefined ||
+      previous === version
+      ? []
+      : [{ target, version, previous }];
+  });
 }
 
 export function modelReplacement(deps: ModelReplacementDeps) {
@@ -342,7 +383,11 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     const next = nextTriples(modelId, result.model, current.model, images, idsOf(current.model));
     return {
       change: change(model, modelOwn, stored, next, at, operation),
-      versions: [],
+      versions: changedObjects(
+        model,
+        stored.map(({ triple }) => triple),
+        next,
+      ),
       inverse: inverseOf(current, next, images),
       importLog: result.messages.map((message) => ({
         ...message,
@@ -456,7 +501,11 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     }
     return {
       change: change(model, modelOwn, stored, triples, at, operation.type),
-      versions: [],
+      versions: changedObjects(
+        model,
+        stored.map(({ triple }) => triple),
+        triples,
+      ),
       inverse: inverseOf(current, triples, images),
     };
   }

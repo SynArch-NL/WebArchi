@@ -6,16 +6,42 @@
 // knows it: without that, the edit after such an operation would meet the client's own change as a
 // conflict.
 //
+// An operation may also change objects whose versions it does not expect (issue #365). Every type
+// that expects no version, and every type that changes objects beyond those it expects, runs here
+// on a stored model: each object that it changes is in its answer with the version it had, the
+// table follows it, and an edit of it built on a read before the operation is no conflict. A new
+// type that expects no version fails here until it has such a run and the table decides it. The
+// round trip of every operation (`round-trip.test.ts`) holds the answers of all types to the same.
+//
 // The versions are looked for in a sample filled from each schema. A sample cannot hold every
 // form of a schema (a record has no fixed keys, a union is filled with one alternative, and an
 // `expected` that may be null is filled with null), so every place where a schema has an
 // `expected`, read from the schema itself, must be a place where the sample holds one: an
 // `expected` in a form that the sample does not reach fails here, rather than passing unseen.
 
+import { readFileSync } from 'node:fs';
+
+import { loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
+import { createObject, visitModel, type ArchimateModel } from '@webarchi/core';
 import { expectations, NO_OBJECT_VERSIONS, OWN_VERSIONS_OF, OwnVersions } from '@webarchi/editing';
 import { describe, expect, it } from 'vitest';
 
-import { SingleOperation } from '../src/models/operations-contract.ts';
+import type { AppInstance } from '../src/app-instance.ts';
+import {
+  SingleOperation,
+  type Operation as ContractOperation,
+  type OperationResult,
+  type VersionedTarget,
+} from '../src/models/operations-contract.ts';
+import {
+  changedObjects,
+  operate,
+  operationsApp,
+  targetKey,
+  unansweredChanges,
+  versionOf,
+  versionsOfEveryObject,
+} from './operations-app.ts';
 
 interface Schema {
   readonly type?: string;
@@ -321,4 +347,301 @@ describe('the table of the versions that an operation expects', () => {
       expect(cases.find((each) => each.type === type)?.holders.length, type).toBeGreaterThan(0);
     }
   });
+});
+
+const ARCHISURANCE = new URL(
+  '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
+  import.meta.url,
+);
+const archisurance = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
+/** The smallest PNG file: one transparent pixel. */
+const PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+// Of Archisurance: an actor and a role, which get properties and the actor a specialization; the
+// "Goal and Principle View" with a group; a flow with a connection in a view; and a connection of
+// a triggering that is shown in three views, with another object in its view of the element at
+// its end's class.
+const ACTOR = '1337';
+const ROLE = '1368';
+const VIEW = '16fe3cf9';
+const GROUP = 'ecc8b6ec';
+const FLOW = '1778';
+const TRIGGERING_CONNECTION = '3798';
+const OTHER_END = '3776';
+const PROFILE = 'id-profile';
+
+const topFolder = (type: string) =>
+  (archisurance.folders.find((folder) => folder.type === type) as { id: string } | undefined)?.id ??
+  '';
+
+/** Archisurance with properties "owner" on the actor and the role, and the actor specialized. */
+function storedModel(): ArchimateModel {
+  const model = structuredClone(archisurance) as ArchimateModel & { profiles: unknown[] };
+  model.profiles = [
+    createObject('Profile', { id: PROFILE, name: 'Supplier', conceptType: 'BusinessActor' }),
+  ];
+  visitModel(model, (object) => {
+    const values = object as unknown as Record<string, unknown>;
+    if (values.id === ACTOR || values.id === ROLE) {
+      values.properties = [createObject('Property', { key: 'owner', value: values.id })];
+    }
+    if (values.id === ACTOR) {
+      values.profiles = [PROFILE];
+    }
+  });
+  return model;
+}
+
+/** The model as another file holds it, with the actor renamed, for an import that updates. */
+function importedFile(): string {
+  const source = structuredClone(storedModel());
+  visitModel(source, (object) => {
+    const values = object as unknown as Record<string, unknown>;
+    if (values.id === ACTOR) {
+      values.name = 'Renamed by the import';
+    }
+  });
+  return Buffer.from(serializeArchimateXml(source)).toString('base64');
+}
+
+/**
+ * Per type, an operation on the stored model, after what it needs: each that can change objects
+ * whose versions it does not expect does so. A type that expects no version needs one here.
+ */
+const RUNS: Readonly<
+  Record<string, ((app: AppInstance) => Promise<ContractOperation>) | undefined>
+> = {
+  // The types that expect no version.
+  restore: async (app) => {
+    const deleted = await operate(app, {
+      type: 'delete',
+      targets: [
+        {
+          target: { kind: 'concept', id: ACTOR },
+          expected: await versionOf(app, { kind: 'concept', id: ACTOR }),
+        },
+      ],
+    });
+    return deleted.json<OperationResult>().inverse;
+  },
+  createElement: () =>
+    Promise.resolve({
+      type: 'createElement',
+      folder: topFolder('business'),
+      elementType: 'BusinessActor',
+      id: 'id-new',
+    }),
+  createFolder: () =>
+    Promise.resolve({ type: 'createFolder', parent: topFolder('business'), id: 'id-folder' }),
+  createView: () =>
+    Promise.resolve({
+      type: 'createView',
+      folder: topFolder('diagrams'),
+      viewType: 'ArchimateDiagramModel',
+      id: 'id-view',
+    }),
+  createRelationship: () =>
+    Promise.resolve({
+      type: 'createRelationship',
+      relationshipType: 'AssociationRelationship',
+      source: ACTOR,
+      target: ROLE,
+      id: 'id-association',
+    }),
+  duplicate: () =>
+    Promise.resolve({
+      type: 'duplicate',
+      targets: [{ target: { kind: 'concept', id: ACTOR } }, { target: { kind: 'view', id: VIEW } }],
+    }),
+  // A note at a place in the view that another object has, one in the group, and a connection
+  // from the group: the view, the group, and the objects beside them keep their versions.
+  addComponents: () =>
+    Promise.resolve({
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'view', id: VIEW },
+          position: 0,
+          object: {
+            eClass: 'DiagramModelNote',
+            id: 'id-note',
+            bounds: { x: 900, y: 900, width: 120, height: 55 },
+          },
+        },
+        {
+          container: { kind: 'component', id: GROUP },
+          position: 0,
+          object: {
+            eClass: 'DiagramModelNote',
+            id: 'id-inner-note',
+            bounds: { x: 10, y: 10, width: 120, height: 55 },
+          },
+        },
+        {
+          container: { kind: 'component', id: GROUP },
+          object: {
+            eClass: 'DiagramModelConnection',
+            id: 'id-connection',
+            source: GROUP,
+            target: 'id-inner-note',
+          },
+        },
+      ],
+    }),
+  paste: async (app) => {
+    const snapshot = await app.inject({
+      method: 'POST',
+      url: `/api/models/m1/views/${VIEW}/snapshot`,
+      payload: { components: [GROUP] },
+    });
+    return {
+      type: 'paste',
+      view: VIEW,
+      snapshot: snapshot.json(),
+      offset: { x: 10, y: 10 },
+      special: 'duplicate',
+    };
+  },
+  generateView: () =>
+    Promise.resolve({
+      type: 'generateView',
+      id: 'id-generated',
+      elements: [ACTOR],
+      viewpoint: '',
+      name: 'Generated',
+      allConnections: true,
+    }),
+  addImage: () => Promise.resolve({ type: 'addImage', path: 'images/a.png', data: PNG }),
+  deleteImage: async (app) => {
+    await operate(app, { type: 'addImage', path: 'images/a.png', data: PNG });
+    return { type: 'deleteImage', path: 'images/a.png' };
+  },
+  changePropertyKeys: () =>
+    Promise.resolve({
+      type: 'changePropertyKeys',
+      renames: [{ key: 'owner', newKey: 'Owner' }],
+      deletes: [],
+    }),
+  importModel: () =>
+    Promise.resolve({ type: 'importModel', file: importedFile(), update: true, updateAll: false }),
+  importCsv: () =>
+    Promise.resolve({
+      type: 'importCsv',
+      elements: `"ID","Type","Name","Documentation","Specialization"\r\n"${ROLE}","BusinessRole","Renamed by the CSV","",""\r\n`,
+    }),
+  // The types that change objects beyond those they expect: the concepts of a deleted
+  // specialization, the connections of a turned relationship, and the relationship of a
+  // reconnected connection with its connections in the other views.
+  deleteProfile: async (app) => {
+    const read = await app.inject({ url: `/api/models/m1/versions?ids=${PROFILE}` });
+    return {
+      type: 'deleteProfile',
+      target: { kind: 'profile', id: PROFILE },
+      expected: read.json<{ items: { version: string }[] }>().items[0]?.version ?? '',
+    };
+  },
+  invertRelationships: async (app) => ({
+    type: 'invertRelationships',
+    targets: [
+      {
+        target: { kind: 'concept', id: FLOW },
+        expected: await versionOf(app, { kind: 'concept', id: FLOW }),
+      },
+    ],
+  }),
+  reconnect: async (app) => ({
+    type: 'reconnect',
+    target: { kind: 'component', id: TRIGGERING_CONNECTION },
+    expected: await versionOf(app, { kind: 'component', id: TRIGGERING_CONNECTION }),
+    end: 'target',
+    component: OTHER_END,
+  }),
+};
+
+/** An edit of an object that depends on nothing that was read: a rename, of a specialization too. */
+const independentEdit = (target: VersionedTarget, expected: string): Operation =>
+  target.kind === 'profile'
+    ? { type: 'setProfile', target, name: 'Edited', expected }
+    : { type: 'rename', target, name: 'Edited', expected };
+
+/** Whether the table follows objects that an operation of the type changes unexpected. */
+const answers = (type: string): boolean => {
+  const decision = (OWN_VERSIONS_OF as Readonly<Record<string, unknown>>)[type];
+  return typeof decision === 'object' && decision !== null && 'answered' in decision;
+};
+
+describe('the objects that an operation changes without expecting their versions', () => {
+  it('runs every type that expects no version, and the table follows what it changes', () => {
+    const without = cases.filter(({ holders }) => holders.length === 0).map(({ type }) => type);
+    expect(without.filter((type) => RUNS[type] === undefined)).toEqual([]);
+    // A type whose table entry follows such objects has a run that shows them.
+    const following = Object.keys(OWN_VERSIONS_OF).filter(answers);
+    expect(following.filter((type) => RUNS[type] === undefined)).toEqual([]);
+  });
+
+  it.each(Object.keys(RUNS))(
+    '%s: its answer gives every object it changes, and an edit after it built on the earlier read is no conflict',
+    { timeout: 60_000 },
+    async (type) => {
+      const { app, healthyData } = await operationsApp([['m1', storedModel()]]);
+      const operation = await (RUNS[type] ?? (() => Promise.reject(new Error(type))))(app);
+      const before = versionsOfEveryObject(healthyData);
+      const response = await operate(app, operation);
+      expect(response.statusCode, response.body).toBe(200);
+      const answer = response.json<OperationResult>();
+      const after = versionsOfEveryObject(healthyData);
+      expect(unansweredChanges(before, after, operation, answer)).toEqual([]);
+
+      // The table follows objects that an operation of the type changes without expecting their
+      // versions exactly when its run changes some: a type that the table says changes none
+      // changes none, and the run of one that it follows shows such objects.
+      const sent = operation as Operation;
+      const named = new Set(expectations(sent).map(({ target }) => targetKey(target)));
+      const changed = changedObjects(before, after);
+      const unexpected = changed.filter((key) => !named.has(key));
+      expect(unexpected.length > 0, unexpected.join(', ')).toBe(answers(type));
+
+      // Recorded as the client records its own edit, every changed object is followed: an edit
+      // that depends on nothing, built on the version before, is moved on to the one after, and
+      // the app-api takes it.
+      const own = new OwnVersions();
+      own.record(sent, answer.versions);
+      const edits = changed.map((key) => {
+        const { target, version } = before.get(key) ?? { target: { kind: 'model' }, version: '' };
+        const edit = own.rebase(independentEdit(target, version));
+        expect(edit, key).toEqual(independentEdit(target, after.get(key)?.version ?? ''));
+        return edit;
+      });
+      const concepts = edits.filter(
+        (edit) => edit.type === 'rename' && edit.target.kind === 'concept',
+      );
+      if (concepts.length > 0) {
+        const next = await operate(app, {
+          type: 'compound',
+          operations: concepts,
+        } as ContractOperation);
+        expect(next.statusCode, next.body).toBe(200);
+        // Undone, so that the undo of the operation below meets the state that it left.
+        const renamedBack = await operate(app, next.json<OperationResult>().inverse);
+        expect(renamedBack.statusCode, renamedBack.body).toBe(200);
+      }
+
+      // The undo gives every object that it changes, so that the client forgets its own changes
+      // of them, and an edit built on a read after the undo is not moved on.
+      const undone = versionsOfEveryObject(healthyData);
+      const undo = await operate(app, answer.inverse);
+      expect(undo.statusCode, undo.body).toBe(200);
+      const undoAnswer = undo.json<OperationResult>();
+      const back = versionsOfEveryObject(healthyData);
+      expect(unansweredChanges(undone, back, answer.inverse, undoAnswer)).toEqual([]);
+      own.forget(undoAnswer.versions);
+      for (const key of changedObjects(undone, back)) {
+        const { target, version } = back.get(key) ?? { target: { kind: 'model' }, version: '' };
+        expect(own.rebase(independentEdit(target, version)), key).toEqual(
+          independentEdit(target, version),
+        );
+      }
+    },
+  );
 });

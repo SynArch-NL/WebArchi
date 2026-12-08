@@ -1,6 +1,8 @@
 // The round trip of every operation (acceptance of iteration 9): after one operation of every type
 // of the contract, the model exports as a file that Archi's checker accepts, and that file reads as
-// the stored model. A new type of operation fails this test until it is added here.
+// the stored model. A new type of operation fails this test until it is added here. Each answer
+// gives every object whose version the operation changed, as a client follows its own change
+// (ADR-0014, issue #365).
 
 import { readFileSync } from 'node:fs';
 
@@ -25,7 +27,15 @@ import {
   type Operation,
   type OperationResult,
 } from '../src/models/operations-contract.ts';
-import { BASE_IRI, operate, operationsApp, versionOf, withChildOfView } from './operations-app.ts';
+import {
+  BASE_IRI,
+  operate,
+  operationsApp,
+  unansweredChanges,
+  versionOf,
+  versionsOfEveryObject,
+  withChildOfView,
+} from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
@@ -586,11 +596,17 @@ describe('the round trip of every operation', { timeout: 60_000 }, () => {
     let lastDelete: Operation | undefined;
     for (const step of steps) {
       const operation = await step(app);
+      const before = versionsOfEveryObject(healthyData);
       const response = await operate(app, operation);
       expect(response.statusCode, `${operation.type}: ${response.body}`).toBe(200);
+      const answer = response.json<OperationResult>();
+      expect(
+        unansweredChanges(before, versionsOfEveryObject(healthyData), operation, answer),
+        operation.type,
+      ).toEqual([]);
       applied.add(operation.type);
       if (operation.type === 'delete') {
-        lastDelete = response.json<OperationResult>().inverse;
+        lastDelete = answer.inverse;
       }
     }
     // The restore, as the inverse of the delete.

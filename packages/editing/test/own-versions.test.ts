@@ -1,6 +1,7 @@
 // The versions of this client's own edits (own-versions.ts): an edit that expects a version
-// that the client's own edit replaced expects the version after it; an undo or redo makes the
-// object's own changes forgotten.
+// that the client's own edit replaced expects the version after it, also of an object that the
+// own edit changed without expecting its version (issue #365); an undo or redo makes the object's
+// own changes forgotten.
 
 import type { Operation } from '@webarchi/app-api-client';
 import { describe, expect, it } from 'vitest';
@@ -343,5 +344,168 @@ describe("the versions of this client's own edits", () => {
     const unknown = { type: 'somethingNew', expected: 'v1' } as unknown as Operation;
     expect(expectations(unknown)).toEqual([]);
     expect(own.rebase(unknown)).toEqual(unknown);
+  });
+
+  describe('an own edit that changes objects without expecting their versions (#365)', () => {
+    const model = { kind: 'model' } as const;
+    const connection = { kind: 'component', id: 'c' } as const;
+    const at = (expected: string) => ({ target: actor, expected });
+    /** The answer: the object went from the version of the earlier read to a new one. */
+    const answered = [{ target: actor, version: 'v2', previous: 'v1' }];
+
+    /** The edits of the actor that the panel builds on the earlier read, at version v1. */
+    const edits = {
+      rename: rename('v1'),
+      setSpecialization: { type: 'setSpecialization', ...at('v1'), profile: 'p' },
+      setValue: { type: 'setProperty', ...at('v1'), index: 0, value: 'new' },
+      removeProperty: { type: 'removeProperty', ...at('v1'), index: 0 },
+      addPropertyAtEnd: { type: 'addProperty', ...at('v1'), key: '', value: '' },
+      setProperties: { type: 'setProperties', ...at('v1'), properties: [{ key: 'a', value: 'b' }] },
+    } as const satisfies Record<string, Operation>;
+    type Edit = keyof typeof edits;
+    const byPlace: readonly Edit[] = ['setValue', 'removeProperty', 'setProperties'];
+
+    /** Per own operation, the edits after it that keep their version and meet the conflict. */
+    const cases: readonly { name: string; own: Operation; kept: readonly Edit[] }[] = [
+      // Renamed keys stay in their places: only a whole list built from the read would put the
+      // old keys back.
+      {
+        name: 'changePropertyKeys that renames',
+        own: { type: 'changePropertyKeys', renames: [{ key: 'a', newKey: 'b' }], deletes: [] },
+        kept: ['setProperties'],
+      },
+      // A deleted key takes properties away: a place may name another property now.
+      {
+        name: 'changePropertyKeys that deletes',
+        own: { type: 'changePropertyKeys', renames: [], deletes: ['a'] },
+        kept: byPlace,
+      },
+      // An import may change anything of the objects it updates.
+      {
+        name: 'importModel',
+        own: { type: 'importModel', file: '', update: true, updateAll: true },
+        kept: byPlace,
+      },
+      { name: 'importCsv', own: { type: 'importCsv', elements: '' }, kept: byPlace },
+      // A deleted specialization leaves the concepts that had it: their specialization, a field.
+      {
+        name: 'deleteProfile',
+        own: { type: 'deleteProfile', target: { kind: 'profile', id: 'p' }, expected: 'p1' },
+        kept: [],
+      },
+    ];
+
+    it.each(cases.flatMap((each) => Object.keys(edits).map((edit) => ({ ...each, edit }))))(
+      'after an own $name, a $edit built on the earlier read',
+      ({ own, kept, edit }) => {
+        const versions = new OwnVersions();
+        versions.record(own, answered);
+        const operation = edits[edit as Edit];
+        expect(versions.rebase(operation)).toEqual({
+          ...operation,
+          expected: kept.includes(edit as Edit) ? 'v1' : 'v2',
+        });
+        // A version that someone else made, and another object, stay as they are.
+        expect(versions.rebase({ ...operation, expected: 'theirs' } as Operation)).toMatchObject({
+          expected: 'theirs',
+        });
+        expect(versions.rebase(rename('r1', role))).toEqual(rename('r1', role));
+      },
+    );
+
+    it('follows the connections that an own turn or reconnect takes along', () => {
+      const relationship = { kind: 'concept', id: 'rel' } as const;
+      const bendpoints = (expected: string): Operation => ({
+        type: 'setBendpoints',
+        changes: [{ target: connection, expected, bendpoints: [] }],
+      });
+      const owns: readonly Operation[] = [
+        { type: 'invertRelationships', targets: [{ target: relationship, expected: 'rel1' }] },
+        {
+          type: 'reconnect',
+          target: { kind: 'component', id: 'other' },
+          expected: 'o1',
+          end: 'source',
+          component: 'x',
+        },
+      ];
+      for (const own of owns) {
+        const versions = new OwnVersions();
+        versions.record(own, [
+          { target: { kind: 'component', id: 'other' }, version: 'o2' },
+          { target: relationship, version: 'rel2', previous: 'rel1' },
+          { target: connection, version: 'c2', previous: 'c1' },
+        ]);
+        const renamed = (expected: string): Operation => ({
+          type: 'rename',
+          target: relationship,
+          name: 'x',
+          expected,
+        });
+        expect(versions.rebase(bendpoints('c1'))).toEqual(bendpoints('c2'));
+        expect(versions.rebase(renamed('rel1'))).toEqual(renamed('rel2'));
+      }
+    });
+
+    it("keeps an import's change of the model's settings from an edit of them built on the read", () => {
+      const settings = {
+        useNestedConnections: true,
+        createRelationWhenAddingNewElement: true,
+        createRelationWhenAddingModelTreeElement: true,
+        createRelationWhenMovingElement: true,
+        newRelationsTypes: [],
+        newReverseRelationsTypes: [],
+        hiddenRelationsTypes: [],
+      };
+      const arm: Operation = { type: 'setArmSettings', settings, expected: 'm1' };
+      const purpose: Operation = { type: 'setPurpose', purpose: 'p', expected: 'm1' };
+      const versions = new OwnVersions();
+      versions.record({ type: 'importModel', file: '', update: true, updateAll: true }, [
+        { target: model, version: 'm2', previous: 'm1' },
+      ]);
+      expect(versions.rebase(arm)).toEqual(arm);
+      expect(versions.rebase(purpose)).toEqual({ ...purpose, expected: 'm2' });
+    });
+
+    it('records nothing of an answer for an operation that changes no object that exists', () => {
+      // Were an answer to give an earlier version for such an operation, the table decides: the
+      // operation makes new objects only, and nothing is followed.
+      const versions = new OwnVersions();
+      versions.record(
+        { type: 'createElement', folder: 'f', elementType: 'BusinessActor', id: 'new' },
+        [...answered, { target: { kind: 'concept', id: 'new' }, version: 'n1' }],
+      );
+      expect(versions.rebase(rename('v1'))).toEqual(rename('v1'));
+    });
+
+    it('follows an object that a compound both expects and changes without expecting it', () => {
+      // The rename expects v1; the change of keys changes the actor again, and the answer gives
+      // the actor without an earlier version: followed from v1 with both changes.
+      const versions = new OwnVersions();
+      versions.record(
+        {
+          type: 'compound',
+          operations: [
+            rename('v1') as Extract<Operation, { type: 'rename' }>,
+            { type: 'changePropertyKeys', renames: [{ key: 'a', newKey: 'b' }], deletes: [] },
+          ],
+        },
+        [
+          { target: actor, version: 'v3' },
+          { target: role, version: 'r2', previous: 'r1' },
+        ],
+      );
+      expect(versions.rebase(rename('v1'))).toEqual(rename('v3'));
+      expect(versions.rebase(edits.setProperties)).toEqual(edits.setProperties);
+      expect(versions.rebase(rename('r1', role))).toEqual(rename('r2', role));
+    });
+
+    it('forgets what an undo of such an edit changed', () => {
+      const versions = new OwnVersions();
+      versions.record({ type: 'importCsv', elements: '' }, answered);
+      // The undo, a replaceModel, gives the actor back at v1.
+      versions.forget([{ target: actor }]);
+      expect(versions.rebase(rename('v1'))).toEqual(rename('v1'));
+    });
   });
 });
