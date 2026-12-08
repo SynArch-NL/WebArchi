@@ -56,9 +56,10 @@ watch_certificate &
 # standard error into a named pipe, which web-error-log.sh reads and writes on to the container's
 # standard error without the queries. The filter, a child of this shell, waits on the pipe until
 # the exec below opens it as nginx's standard error; nginx then opens /var/log/nginx/error.log, the
-# image's link to /dev/stderr, which is the pipe, also at every reload. Should the filter end, nginx
-# writes its error log into nothing (it ignores SIGPIPE) and keeps serving, until the container
-# starts anew. The pipe is made anew at every start, as a restarted container keeps its files.
+# image's link to /dev/stderr, which is the pipe, also at every reload. That open waits while the
+# pipe has no reader, so the filter's shell stays its reader for its whole life and starts awk anew
+# should awk end with an error (web-error-log.sh). The pipe is made anew at every start, as a
+# restarted container keeps its files.
 ERROR_LOG_PIPE=/run/web-error-log
 rm -f "$ERROR_LOG_PIPE"
 mkfifo -m 600 "$ERROR_LOG_PIPE"

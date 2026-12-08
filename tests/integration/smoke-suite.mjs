@@ -2289,10 +2289,13 @@ await step('web passes an import above 1 MiB to the app-api', async () => {
 // container's standard error, with the request line; it refuses a body above
 // `client_max_body_size` with a line of the same form. Both name the query, here the name of the
 // imported file, and the web's entrypoint passes the error log through a filter that cuts it
-// (infra/docker/web-error-log.sh). The import is a real one, of Archisurance under a name that holds
-// the probe; the refusal comes from inside the web container, a body of one byte that claims 40 MB.
-// The access log and the app-api's log name a request by its path already (#113, #299): the probe
-// is in none of the three.
+// (infra/docker/web-error-log.sh). The refusal comes from inside the web container, a body of one
+// byte that claims 40 MB; the import is a real one, of Archisurance under a name that holds the
+// probe. The refusal comes first: nginx writes its line before it answers, and the pipe keeps the
+// order of the lines, so that this line, which no other step makes nginx write, marks where the
+// step's lines begin, and the line of a body buffered to a temporary file after it is the import's
+// own, not the one of the step before, which imports 2 MiB. The access log and the app-api's log
+// name a request by its path already (#113, #299): the probe is in none of the three.
 await step(
   "the web's error log and both request logs hold an import without its query",
   async () => {
@@ -2301,25 +2304,6 @@ await step(
     assert(web !== null && appApi !== null, 'the smoke stack runs no web or no app-api');
     const since = new Date(Date.now() - 2_000).toISOString();
     const probe = `query-${Date.now().toString(36)}`;
-    const bytes = readFileSync(MODEL_FILES.archisurance.path);
-    assert(bytes.length > 16 * 1024, `the file has ${bytes.length} bytes, not above 16 kB`);
-    const response = await fetch(
-      `${WEB_URL}/api/models/import?fileName=${encodeURIComponent(`${probe}-import.archimate`)}`,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
-        body: bytes,
-        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-      },
-    );
-    const json = await response.json();
-    if (response.status === 201) {
-      storedModels.push(json.id);
-    }
-    assert(
-      response.status === 201,
-      `the import through the web answered HTTP ${response.status} ${json.code ?? ''}`,
-    );
     const refused = execFileSync(
       'docker',
       [
@@ -2344,6 +2328,25 @@ await step(
       { encoding: 'utf8', timeout: 30_000 },
     ).trim();
     assert(refused === '413', `a body above the web's limit answered HTTP ${refused}`);
+    const bytes = readFileSync(MODEL_FILES.archisurance.path);
+    assert(bytes.length > 16 * 1024, `the file has ${bytes.length} bytes, not above 16 kB`);
+    const response = await fetch(
+      `${WEB_URL}/api/models/import?fileName=${encodeURIComponent(`${probe}-import.archimate`)}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+        body: bytes,
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      },
+    );
+    const json = await response.json();
+    if (response.status === 201) {
+      storedModels.push(json.id);
+    }
+    assert(
+      response.status === 201,
+      `the import through the web answered HTTP ${response.status} ${json.code ?? ''}`,
+    );
 
     /** What a container wrote since the probe began, on its standard output and error. */
     const logsOf = (container) => {
@@ -2354,23 +2357,27 @@ await step(
       assert(result.status === 0, `docker logs of ${container} failed: ${result.stderr}`);
       return { out: result.stdout, err: result.stderr };
     };
-    // nginx's lines of both requests are there, by their paths: the filter cuts the query and
-    // keeps the line.
-    const expected = [
-      'a client request body is buffered to a temporary file',
-      'client intended to send too large body: 40000000 bytes',
-    ];
+    // nginx's lines of both requests are there, by their paths, the import's after the refusal's:
+    // the filter cuts the query and keeps the line.
     const deadline = Date.now() + 10_000;
     for (;;) {
       const lines = logsOf(web)
         .err.split('\n')
         .filter((line) => line.includes('request: "POST /api/models/import HTTP/1.1"'));
-      if (expected.every((text) => lines.some((line) => line.includes(text)))) {
+      const refusal = lines.findLastIndex((line) =>
+        line.includes('client intended to send too large body: 40000000 bytes'),
+      );
+      if (
+        refusal >= 0 &&
+        lines
+          .slice(refusal + 1)
+          .some((line) => line.includes('a client request body is buffered to a temporary file'))
+      ) {
         break;
       }
       assert(
         Date.now() < deadline,
-        `the web's error log has no line of the import or of the refusal by its path: ${lines.join(' | ')}`,
+        `the web's error log has no line of the refusal by its path, or none of the import after it: ${lines.join(' | ')}`,
       );
       await new Promise((resolve) => setTimeout(resolve, 250));
     }

@@ -7,7 +7,9 @@
 // "the web's error log and both request logs hold an import without its query".
 
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
@@ -21,7 +23,10 @@ const filtered = (/** @type {readonly string[]} */ lines) => {
   const result = spawnSync('sh', [SCRIPT], {
     input: lines.map((line) => `${line}\n`).join(''),
     encoding: 'utf8',
+    // The filter ends at the end of its input.
+    timeout: 10_000,
   });
+  expect(result.error).toBeUndefined();
   expect(result.status, result.stderr).toBe(0);
   return result.stdout.split('\n').slice(0, -1);
 };
@@ -84,6 +89,9 @@ describe("nginx's error log without the queries of its requests (infra/docker/we
       `${AT} [notice] 7#7: start worker processes`,
       `${AT} [emerg] 7#7: "proxy_busy_buffers_size" must be less than the size of all "proxy_buffers" minus one buffer in /etc/nginx/nginx.conf:32`,
       `${AT} [error] 32#32: *8 connect() failed (111: Connection refused) while connecting to upstream, ${CLIENT}, request: "GET /api/health HTTP/1.1", upstream: "${UPSTREAM}/api/health", host: "localhost:5274"`,
+      // A query in the referrer alone: the cut of a field ends at its closing quotation mark, so
+      // it does not reach the referrer's.
+      `${AT} [error] 32#32: *8 connect() failed (111: Connection refused) while connecting to upstream, ${CLIENT}, request: "GET /api/health HTTP/1.1", upstream: "${UPSTREAM}/api/health", host: "localhost:5274", referrer: "https://localhost:5274/?from=a-link"`,
       'wait-for-files: waiting for /certs/tls.crt',
       '',
     ];
@@ -130,6 +138,104 @@ describe("nginx's error log without the queries of its requests (infra/docker/we
       child.kill();
     }
   }, 15_000);
+
+  // nginx opens its error log, the named pipe, again at every reload, and an open of a pipe for
+  // writing waits for a reader: the filter's shell stays one when its awk ends, which a filter that
+  // became awk (`exec awk`) does not.
+  it.runIf(process.platform === 'linux')(
+    'stays the reader of its pipe when its awk ends, starts awk anew, and ends with its input',
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'web-error-log-'));
+      const pipe = join(dir, 'error-log');
+      /** @type {import('node:child_process').ChildProcess[]} */
+      const started = [];
+      /** @type {NodeJS.Timeout | undefined} */
+      let timer;
+      try {
+        expect(spawnSync('mkfifo', ['-m', '600', pipe]).status).toBe(0);
+        // As the web's entrypoint starts it: its standard input is the pipe.
+        const filter = spawn('sh', ['-c', 'exec sh "$1" < "$2"', 'sh', SCRIPT, pipe], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        // nginx's standard error, open for as long as nginx runs; it writes every line as it
+        // comes, as nginx does.
+        const writeLines = 'while IFS= read -r line; do printf "%s\\n" "$line"; done > "$1"';
+        const nginx = spawn('sh', ['-c', writeLines, 'sh', pipe], {
+          stdio: ['pipe', 'ignore', 'ignore'],
+        });
+        started.push(filter, nginx);
+        const ended = new Promise((resolve) => {
+          filter.on('exit', (code, signal) => {
+            resolve({ code, signal });
+          });
+        });
+        const stillRunning = new Promise((resolve) => {
+          timer = setTimeout(() => {
+            resolve('still running');
+          }, 8_000);
+        });
+        let out = '';
+        let errors = '';
+        filter.stdout.setEncoding('utf8');
+        filter.stdout.on('data', (/** @type {string} */ chunk) => {
+          out += chunk;
+        });
+        filter.stderr.setEncoding('utf8');
+        filter.stderr.on('data', (/** @type {string} */ chunk) => {
+          errors += chunk;
+        });
+        /** The lines that the filter has written, once there are as many as expected. */
+        const written = async (/** @type {number} */ count) => {
+          const deadline = Date.now() + 8_000;
+          while (out.split('\n').length - 1 < count && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+          return out.split('\n').slice(0, -1);
+        };
+        const line = (/** @type {string} */ target) =>
+          `${AT} [warn] 29#29: *1 x, ${CLIENT}, request: "GET ${target} HTTP/1.1"`;
+
+        nginx.stdin.write(`${line('/a?b')}\n`);
+        expect(await written(1)).toEqual([line('/a')]);
+
+        // The filter's awk ends, as one killed or out of memory does. Its awk is the filter itself
+        // once it has become awk, or else its child.
+        const pid = String(filter.pid);
+        const children = readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8')
+          .trim()
+          .split(/\s+/u)
+          .filter((child) => child !== '');
+        const awk = [pid, ...children].filter(
+          (candidate) => readFileSync(`/proc/${candidate}/comm`, 'utf8').trim() === 'awk',
+        );
+        expect(awk).toHaveLength(1);
+        process.kill(Number(awk[0]), 'SIGKILL');
+
+        // A reload: nginx opens its error log again, an open that waits while the pipe has no
+        // reader, and writes to it.
+        const reopen = ['-c', 'printf "%s\\n" "$2" >> "$1"', 'sh', pipe, line('/c?d')];
+        const reload = spawnSync('sh', reopen, { timeout: 5_000 });
+        expect(reload.error, 'the open of the pipe waited for a reader').toBeUndefined();
+        expect(reload.status).toBe(0);
+        nginx.stdin.write(`${line('/e?f')}\n`);
+        expect(await written(3)).toEqual([line('/a'), line('/c'), line('/e')]);
+
+        // nginx ends: the filter ends at the end of its input, without an error.
+        nginx.stdin.end();
+        expect(await Promise.race([ended, stillRunning]), errors).toEqual({
+          code: 0,
+          signal: null,
+        });
+      } finally {
+        clearTimeout(timer);
+        for (const child of started) {
+          child.kill('SIGKILL');
+        }
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    30_000,
+  );
 
   it("is what the web's entrypoint puts between nginx's standard error and the container's", () => {
     expect(read('apps/web/Dockerfile')).toContain(

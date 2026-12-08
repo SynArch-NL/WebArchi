@@ -54,5 +54,5 @@ No Archi source is involved.
 ## Known limitations and follow-up
 
 - A client that writes a space or a quotation mark into its own query can leave the part after it in the error log: a browser encodes both, so only that client's own text remains.
-- Should the filter end while nginx runs, the error log is lost until the container starts anew; nginx keeps serving. Nothing restarts the filter alone.
+- Should the filter end while nginx runs, nginx's next reload waits for good in the open of its error log, the pipe, which then has no reader, and nginx takes no reload after it, a renewed certificate among them, while it serves on with the certificate that it has and its health check stays green, until the container is restarted. (Corrected by the review fixes, `commit-summary-352-review-fixes.md`: this said that only the error log was lost and that nginx kept serving. The review fixes keep a reader on the pipe while awk is started anew.)
 - The hook finds Fastify's warning by its texts. A change of them in an update of Fastify fails `apps/app-api/test/request-log.test.ts`, which then needs the new texts.
