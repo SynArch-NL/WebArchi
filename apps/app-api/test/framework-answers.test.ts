@@ -3,9 +3,10 @@
 // (414 PathParameterTooLong) and a malformed percent-encoding (400 InvalidRequest), to every
 // caller and with the request's two lines in the log; and a request that the parser cannot read
 // (400 InvalidRequest, 408 RequestTimeout, 431 RequestHeadersTooLarge), over a real connection,
-// which closes after the answer. No message names a part of the request. Over HealthyData in
-// memory, in the app with end users, as an installation runs it; the stream of events, which an
-// answer of the parser must not cut into, in the app without them.
+// which closes after the answer, also when the parser read the request's headers and failed on its
+// body. No message names a part of the request. Over HealthyData in memory, in the app with end
+// users behind a trusted proxy, as an installation runs it; the stream of events, which an answer
+// of the parser must not cut into, in the app without them.
 
 import { connect, type AddressInfo, type Socket } from 'node:net';
 
@@ -20,8 +21,9 @@ interface LogLine {
   readonly level: number;
   readonly msg?: string;
   readonly reqId?: string;
-  readonly req?: { readonly url?: string };
+  readonly req?: { readonly url?: string; readonly host?: string; readonly remoteAddress?: string };
   readonly res?: { readonly statusCode?: number };
+  readonly responseTime?: number;
   readonly raw: string;
 }
 
@@ -47,6 +49,8 @@ beforeAll(async () => {
       },
     },
     access: {},
+    // The web's proxy, from which the requests of the tests come, as every stack sets it.
+    trustProxy: ['127.0.0.1'],
   });
   await withUsers.app.listen({ host: '127.0.0.1', port: 0 });
   port = (withUsers.app.server.address() as AddressInfo).port;
@@ -209,8 +213,32 @@ describe("the router's refusal of a path", () => {
     expect(incoming?.req?.url).toBe(`/api/models/m1/concepts/${ABOVE_LIMIT}`);
     expect(completed?.reqId).toBe(incoming?.reqId);
     expect(completed?.res?.statusCode).toBe(414);
+    // The time of the answer, which Fastify's `reply.elapsedTime` has as 0 for such a request.
+    expect(completed?.responseTime).toBeGreaterThan(0);
     expect(lines.every((line) => line.level < WARN)).toBe(true);
     expect(lines.some((line) => line.raw.includes('Text-of-the-query'))).toBe(false);
+  });
+
+  it('logs the client and the host that the trusted proxy names, as for a routed request', async () => {
+    const forwarded = {
+      'x-forwarded-for': '203.0.113.7',
+      'x-forwarded-host': 'web.example.org',
+    };
+    const incoming = async (url: string) => {
+      lines.length = 0;
+      await withUsers.app.inject({ method: 'GET', url, headers: forwarded });
+      await vi.waitFor(() => {
+        expect(lines.map((line) => line.msg)).toContain('request completed');
+      });
+      return lines.find((line) => line.msg === 'incoming request')?.req;
+    };
+    const client = { host: 'web.example.org', remoteAddress: '203.0.113.7' };
+    // A routed request, which the hooks refuse, and an unknown route, as Fastify reads them.
+    expect(await incoming('/api/models/m1')).toMatchObject(client);
+    expect(await incoming('/api/nothing')).toMatchObject(client);
+    // The router's two refusals, whose request Fastify builds without the trusted proxy.
+    expect(await incoming(`/api/models/${ABOVE_LIMIT}`)).toMatchObject(client);
+    expect(await incoming('/api/models/%zz')).toMatchObject(client);
   });
 });
 
@@ -275,6 +303,30 @@ describe("the HTTP parser's answer to a request that it cannot read", () => {
     expect(answer.status).toBe(408);
     expect(answer.body).toEqual(
       shape(408, 'RequestTimeout', 'The request did not arrive in time', '', ''),
+    );
+  });
+
+  it('answers a body that it cannot read after the headers with 400 InvalidRequest, as nothing has been sent', async () => {
+    // The request's line and headers are read, and a route has it; its chunked body is not HTTP.
+    const sent = await exchange(
+      port,
+      [
+        'POST /api/session HTTP/1.1',
+        'host: 127.0.0.1',
+        'content-type: application/json',
+        'transfer-encoding: chunked',
+        '',
+        '5',
+        '{"a":',
+        'ZZZ',
+        '',
+      ].join('\r\n'),
+    );
+    expect(sent.closed).toBe(true);
+    const answer = answerOf(sent);
+    expect(answer.status).toBe(400);
+    expect(answer.body).toEqual(
+      shape(400, 'InvalidRequest', 'The request is not valid HTTP', '', ''),
     );
   });
 

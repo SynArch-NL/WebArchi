@@ -97,7 +97,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   // (`WEBARCHI_APP_API_TRUST_PROXY`, ADR-0016); without it, a request's address is its socket's.
   const trustProxy = deps.config.trustProxy ?? [];
   const app = Fastify({
-    logger: loggerOptions(deps.config.logLevel, deps.logStream),
+    logger: loggerOptions(deps.config.logLevel, deps.logStream, trustProxy),
     // An ID in a path may be as long as the contracts take one, which the router counts in UTF-16
     // code units, two for a character at most; its default of 100 refused longer IDs (#326).
     routerOptions: { maxParamLength: 2 * MAX_ARCHI_ID_LENGTH },

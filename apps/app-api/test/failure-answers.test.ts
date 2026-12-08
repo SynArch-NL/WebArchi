@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
 import { buildApp } from '../src/app.ts';
 import { STORAGE_FAILURE_MESSAGES } from '../src/errors.ts';
+import { PARSER_REFUSALS, UNREADABLE_REQUEST } from '../src/framework-answers.ts';
 import {
   HealthyDataError,
   createHealthyDataClient,
@@ -1238,6 +1239,17 @@ describe('the sources of the app-api', () => {
       }
       expect(text, name).not.toMatch(/\.status\(\s*[^)\s]/);
       expect(text, name).not.toMatch(/\.statusCode\s*=(?!=)/);
+    }
+  });
+
+  it("write a status line of their own only in the parser's answer, whose statuses are below 500", () => {
+    // The answer to a request that the HTTP parser cannot read goes on the connection by hand,
+    // without the line that `errors.ts` logs from 500 up: it looks its status up in a table of its
+    // own, which holds none from 500 up (development agreements §7, #373).
+    const writing = all.filter(({ text }) => /`HTTP\/1\.[01] /.test(text));
+    expect(writing.map(({ name }) => name)).toEqual(['framework-answers.ts']);
+    for (const { statusCode, code } of [...PARSER_REFUSALS.values(), UNREADABLE_REQUEST]) {
+      expect(statusCode, code).toBeLessThan(500);
     }
   });
 
