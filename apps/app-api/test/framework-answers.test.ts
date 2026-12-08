@@ -5,8 +5,9 @@
 // (400 InvalidRequest, 408 RequestTimeout, 431 RequestHeadersTooLarge), over a real connection,
 // which closes after the answer, also when the parser read the request's headers and failed on its
 // body. No message names a part of the request. Over HealthyData in memory, in the app with end
-// users behind a trusted proxy, as an installation runs it; the stream of events, which an answer
-// of the parser must not cut into, in the app without them.
+// users behind a trusted proxy, as an installation runs it, whose log takes the client and the host
+// from what that proxy forwards and not from what another peer does; the stream of events, which an
+// answer of the parser must not cut into, in the app without them.
 
 import { connect, type AddressInfo, type Socket } from 'node:net';
 
@@ -203,42 +204,74 @@ describe("the router's refusal of a path", () => {
 
   it('logs the request as it comes in, by its path without the query, and as it ends, and nothing more', async () => {
     const url = `/api/models/m1/concepts/${ABOVE_LIMIT}?secret=Text-of-the-query`;
+    const before = performance.now();
     const response = await withUsers.app.inject({ method: 'GET', url });
     expect(response.statusCode).toBe(414);
     await vi.waitFor(() => {
       expect(lines.map((line) => line.msg)).toContain('request completed');
     });
+    const elapsed = performance.now() - before;
     expect(lines.map((line) => line.msg)).toEqual(['incoming request', 'request completed']);
     const [incoming, completed] = lines;
     expect(incoming?.req?.url).toBe(`/api/models/m1/concepts/${ABOVE_LIMIT}`);
     expect(completed?.reqId).toBe(incoming?.reqId);
     expect(completed?.res?.statusCode).toBe(414);
-    // The time of the answer, which Fastify's `reply.elapsedTime` has as 0 for such a request.
+    // The time of the answer, which Fastify's `reply.elapsedTime` has as 0 for such a request: a
+    // part of the time that the test waited for it, not a reading of a clock.
     expect(completed?.responseTime).toBeGreaterThan(0);
+    expect(completed?.responseTime).toBeLessThanOrEqual(elapsed);
     expect(lines.every((line) => line.level < WARN)).toBe(true);
     expect(lines.some((line) => line.raw.includes('Text-of-the-query'))).toBe(false);
   });
 
+  /**
+   * A routed request, which the hooks refuse, an unknown route, and the router's two refusals,
+   * whose request Fastify builds without the trusted proxy.
+   */
+  const LOGGED = [
+    '/api/models/m1',
+    '/api/nothing',
+    `/api/models/${ABOVE_LIMIT}`,
+    '/api/models/%zz',
+  ];
+  /**
+   * The headers that the proxy sends: the address that connected to it last, after one that this
+   * client wrote itself, and the host that it was asked for last; `Host` names the app-api.
+   */
+  const FORWARDED = {
+    host: 'app-api.example.org',
+    'x-forwarded-for': '198.51.100.9, 203.0.113.7',
+    'x-forwarded-host': 'other.example.org, web.example.org',
+  };
+
+  /** The request of the line `incoming request` of a request from `remoteAddress`. */
+  async function incoming(url: string, remoteAddress: string) {
+    lines.length = 0;
+    await withUsers.app.inject({ method: 'GET', url, headers: FORWARDED, remoteAddress });
+    await vi.waitFor(() => {
+      expect(lines.map((line) => line.msg)).toContain('request completed');
+    });
+    return lines.find((line) => line.msg === 'incoming request')?.req;
+  }
+
   it('logs the client and the host that the trusted proxy names, as for a routed request', async () => {
-    const forwarded = {
-      'x-forwarded-for': '203.0.113.7',
-      'x-forwarded-host': 'web.example.org',
-    };
-    const incoming = async (url: string) => {
-      lines.length = 0;
-      await withUsers.app.inject({ method: 'GET', url, headers: forwarded });
-      await vi.waitFor(() => {
-        expect(lines.map((line) => line.msg)).toContain('request completed');
+    // The last of each that the proxy forwards: the address that connected to it, which it does
+    // not trust, and the host that it was asked for.
+    for (const url of LOGGED) {
+      expect(await incoming(url, '127.0.0.1'), url).toMatchObject({
+        host: 'web.example.org',
+        remoteAddress: '203.0.113.7',
       });
-      return lines.find((line) => line.msg === 'incoming request')?.req;
-    };
-    const client = { host: 'web.example.org', remoteAddress: '203.0.113.7' };
-    // A routed request, which the hooks refuse, and an unknown route, as Fastify reads them.
-    expect(await incoming('/api/models/m1')).toMatchObject(client);
-    expect(await incoming('/api/nothing')).toMatchObject(client);
-    // The router's two refusals, whose request Fastify builds without the trusted proxy.
-    expect(await incoming(`/api/models/${ABOVE_LIMIT}`)).toMatchObject(client);
-    expect(await incoming('/api/models/%zz')).toMatchObject(client);
+    }
+  });
+
+  it('logs the address and the host of the connection from a peer that it does not trust, whatever that one forwards', async () => {
+    for (const url of LOGGED) {
+      expect(await incoming(url, '192.0.2.1'), url).toMatchObject({
+        host: 'app-api.example.org',
+        remoteAddress: '192.0.2.1',
+      });
+    }
   });
 });
 
