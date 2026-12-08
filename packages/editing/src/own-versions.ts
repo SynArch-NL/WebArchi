@@ -22,15 +22,20 @@
 // An operation may change objects whose versions it does not expect: a change of property keys
 // changes every object with the keys, an import the objects it updates, a deleted specialization
 // the concepts that had it, a turned relationship its connections, and a reconnect the relationship
-// and its other connections. For those the answer gives the version that each had (`previous`),
-// and the client follows its own change from it as from an expected version (issue #365). A new
-// object does not change its container: it takes its place by triples of its own.
+// and its other connections, in the same view and in others. For those the answer gives the
+// version that each had (`previous`), and the client follows its own change from it as from an
+// expected version (issue #365). A new object does not change its container: it takes its place by
+// triples of its own. A view shows such a change only after it reads the view again, so a gesture
+// on the view before that read is not moved on over it (`drawing`).
 //
 // Where an operation carries its versions, what it changes, and what it depends on is one table
 // over the operation types of the contract, `OWN_VERSIONS_OF`: a type that the table does not
-// decide fails the typecheck here, and the test over the contract in the app-api holds every
-// `expected` of an operation's schema against it, and runs the types that change objects without
-// expecting their versions to hold the table to what they change.
+// decide fails the typecheck here. In the app-api, the test over the contract holds every
+// `expected` of an operation's schema against it, and the round trip of every operation records
+// the answer of each type's operation there as the client does and fails when an object that the
+// operation changed is not followed; the contract test runs the types that expect no version, and
+// those that change objects beyond the versions they expect, each in a run that changes such
+// objects.
 
 import type { Operation } from '@webarchi/app-api-client';
 
@@ -49,11 +54,20 @@ export interface Expectation {
 /**
  * What an own edit changed of an object, as far as later edits depend on it: the fields that the
  * operation names, the values or the list of its properties, a model's ARM settings or appearance
- * defaults, or something else (its place, its ends, its format, its being there). No operation
- * depends on `fields` or `other` today; they say what the edit was.
+ * defaults, what a view draws of it that the view shows only after it reads the view again
+ * (`drawing`: the ends of a connection that a reconnect or a turn of its relationship moved, and
+ * what an import changed of a component), or something else (its place in the tree, a
+ * relationship's ends, its format, its being there). No operation depends on `fields` or `other`
+ * today; they say what the edit was.
  */
 export type OwnChange =
-  'fields' | 'propertyValues' | 'propertyList' | 'armSettings' | 'appearanceDefaults' | 'other';
+  | 'fields'
+  | 'propertyValues'
+  | 'propertyList'
+  | 'armSettings'
+  | 'appearanceDefaults'
+  | 'drawing'
+  | 'other';
 
 /** Gives the version to expect of an object in place of the one that the operation carries. */
 type Visit = (target: Target, expected: string) => string;
@@ -91,7 +105,8 @@ export interface AnsweredVersionsDecision<O> {
 
 /**
  * The decision for an operation type that expects no version of an object and changes none that
- * exists: nothing to find, to move on, or to record. Each use says why.
+ * exists, or whose answer the client never records, as it sends the type only as an inverse:
+ * nothing to find, to move on, or to record. Each use says why.
  */
 export const NO_OBJECT_VERSIONS = 'no object versions';
 
@@ -128,6 +143,7 @@ const each = <I extends { readonly target: Target; readonly expected: string }>(
 
 const PROPERTY_LIST = ['propertyList'] as const;
 const PROPERTIES = ['propertyList', 'propertyValues'] as const;
+const DRAWING = ['drawing'] as const;
 /** Everything that an own edit can change of an object, as an import that updates it may. */
 const EVERYTHING = [
   'fields',
@@ -135,17 +151,26 @@ const EVERYTHING = [
   'propertyList',
   'armSettings',
   'appearanceDefaults',
+  'drawing',
   'other',
 ] as const;
+/**
+ * A gesture on a view: it is built on the scene that the view shows, which an own change that the
+ * view shows only after a read (`drawing`) has left behind.
+ */
+const onTheScene = (): readonly OwnChange[] => DRAWING;
 /** A property addressed by its place: an own edit of the list may have put another one there. */
 const byPlace = (): readonly OwnChange[] => PROPERTY_LIST;
 
 /**
  * The decision per operation type. A type that the table does not know fails the typecheck here;
  * the test over the contract in the app-api fails when an `expected` of a type's schema yields no
- * expectation, unless the test names the type with the reason why it gives none (`replaceModel`),
- * and when an operation of a type changes an object whose version it does not expect and the
- * table records nothing of it.
+ * expectation, unless the test names the type with the reason why it gives none (`replaceModel`).
+ * The round trip of every operation in the app-api fails when the operation that it runs of a type
+ * changes an object whose version it does not expect and the table records nothing of it, and so
+ * does the contract test's run of each type that expects no version or that the table follows
+ * beyond what it expects. Each holds what its run changes: a type that changes such objects only
+ * in a case that no run makes is held by the review.
  */
 export const OWN_VERSIONS_OF: {
   readonly [T in SingleType]:
@@ -201,42 +226,54 @@ export const OWN_VERSIONS_OF: {
   },
 
   // A view: the components changed, each with its version. What they carry (bounds, a parent, a
-  // place, bendpoints) is what the gesture left on the screen, not what an earlier read showed.
+  // place, bendpoints) is what the gesture left on the screen, not what an earlier read showed: the
+  // view shows its own gestures at once, so a gesture after them is moved on. An own change that the
+  // view shows only after a read (`drawing`) is not on that screen: a gesture made before the read,
+  // such as bendpoints as offsets from the ends before a turn, would be stored against what that
+  // change made, so it keeps its version and meets the conflict.
   setBounds: {
     versions: (operation, visit) => ({ ...operation, changes: each(operation.changes, visit) }),
     changes: 'fields',
+    notOver: onTheScene,
   },
   reparentComponents: {
     versions: (operation, visit) => ({ ...operation, moves: each(operation.moves, visit) }),
     changes: 'fields',
+    notOver: onTheScene,
   },
   reorderComponents: {
     versions: (operation, visit) => ({ ...operation, changes: each(operation.changes, visit) }),
     changes: 'fields',
+    notOver: onTheScene,
   },
   setBendpoints: {
     versions: (operation, visit) => ({ ...operation, changes: each(operation.changes, visit) }),
     changes: 'fields',
+    notOver: onTheScene,
   },
   // The formats and the label expression that the operation names, of one component or folder.
   setFormat: ofTarget('other'),
   setLabelExpression: ofTarget('other'),
 
   // The ends of relationships and connections: the operation names the new ends. A reconnect of a
-  // connection also moves the end of its relationship and of the relationship's connections in
-  // other views, and a turned relationship turns its connections; the answer gives their versions.
+  // connection also moves the end of its relationship and of the relationship's other connections,
+  // in the same view and in others, and a turned relationship turns its connections; the answer
+  // gives their versions. The view shows neither until it reads the view again (`drawing`), the
+  // reconnected connection included; and a reconnect names its end by its side, which a turn swaps,
+  // so it is a gesture on the scene as well.
   reconnect: {
     versions: (operation, visit) => ({
       ...operation,
       expected: visit(operation.target, operation.expected),
     }),
-    changes: 'other',
-    answered: () => ['other'],
+    changes: 'drawing',
+    notOver: onTheScene,
+    answered: () => DRAWING,
   },
   invertRelationships: {
     versions: (operation, visit) => ({ ...operation, targets: each(operation.targets, visit) }),
     changes: 'other',
-    answered: () => ['other'],
+    answered: () => DRAWING,
   },
   setConnectionEnds: {
     versions: (operation, visit) => ({
@@ -296,13 +333,14 @@ export const OWN_VERSIONS_OF: {
   changePropertyKeys: {
     answered: (operation) => (operation.deletes.length === 0 ? ['propertyValues'] : PROPERTIES),
   },
-  // An import may change anything of the objects that it updates, the model's settings included:
-  // only an edit that depends on nothing that was read is moved on over it.
+  // An import may change anything of the objects that it updates, the model's settings and what a
+  // view draws included: only an edit that depends on nothing that was read is moved on over it.
   importModel: { answered: () => EVERYTHING },
   importCsv: { answered: () => EVERYTHING },
   // Its `expected` is the version of the whole content of the model, a hash that no object has
   // and no answer gives: there is nothing to move it on to. It is an inverse only, which the
-  // stack sends as it is.
+  // stack sends as it is; its answer names the objects that it sets back with their versions
+  // before, and the client forgets their own changes, as after every undo and redo.
   replaceModel: NO_OBJECT_VERSIONS,
 };
 

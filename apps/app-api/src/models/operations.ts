@@ -6016,7 +6016,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         return ref === undefined ? [] : [ref.id];
       });
       // The client expects the version of the reconnected connection only: the relationship and
-      // the connections of it in other views are answered with the versions they had (#365).
+      // its other connections, in this view and in others, are answered with the versions they had
+      // (#365).
       const versions = withPrevious(
         set.versions,
         [...relationshipChanges, ...connectionChanges].filter(

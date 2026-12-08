@@ -11,7 +11,10 @@
 // on a stored model: each object that it changes is in its answer with the version it had, the
 // table follows it, and an edit of it built on a read before the operation is no conflict. A new
 // type that expects no version fails here until it has such a run and the table decides it. The
-// round trip of every operation (`round-trip.test.ts`) holds the answers of all types to the same.
+// round trip of every operation (`round-trip.test.ts`) holds the answer of an operation of every
+// type to the same, and fails for a type whose operation there changes such objects without a
+// decision of the table that follows them. Each holds what its runs change; a type that changes
+// such objects only in a case that no run makes is held by the review.
 //
 // The versions are looked for in a sample filled from each schema. A sample cannot hold every
 // form of a schema (a record has no fixed keys, a union is filled with one alternative, and an
@@ -31,14 +34,15 @@ import {
   SingleOperation,
   type Operation as ContractOperation,
   type OperationResult,
-  type VersionedTarget,
 } from '../src/models/operations-contract.ts';
 import {
   changedObjects,
+  independentEdit,
   operate,
   operationsApp,
   targetKey,
   unansweredChanges,
+  unfollowedChanges,
   versionOf,
   versionsOfEveryObject,
 } from './operations-app.ts';
@@ -367,6 +371,8 @@ const ROLE = '1368';
 const VIEW = '16fe3cf9';
 const GROUP = 'ecc8b6ec';
 const FLOW = '1778';
+const FLOW_CONNECTION = '3757';
+const FLOW_CONNECTION_SOURCE = '3732';
 const TRIGGERING_CONNECTION = '3798';
 const OTHER_END = '3776';
 const PROFILE = 'id-profile';
@@ -393,13 +399,21 @@ function storedModel(): ArchimateModel {
   return model;
 }
 
-/** The model as another file holds it, with the actor renamed, for an import that updates. */
+/**
+ * The model as another file holds it, for an import that updates: with the actor renamed, the
+ * group moved in its view, and the model's purpose, which an import with `updateAll` takes.
+ */
 function importedFile(): string {
-  const source = structuredClone(storedModel());
+  const source = structuredClone(storedModel()) as ArchimateModel & { purpose?: string };
+  source.purpose = 'Taken from the import';
   visitModel(source, (object) => {
     const values = object as unknown as Record<string, unknown>;
     if (values.id === ACTOR) {
       values.name = 'Renamed by the import';
+    }
+    if (values.id === GROUP) {
+      const bounds = values.bounds as { x: number };
+      values.bounds = { ...bounds, x: bounds.x + 40 };
     }
   });
   return Buffer.from(serializeArchimateXml(source)).toString('base64');
@@ -524,7 +538,7 @@ const RUNS: Readonly<
       deletes: [],
     }),
   importModel: () =>
-    Promise.resolve({ type: 'importModel', file: importedFile(), update: true, updateAll: false }),
+    Promise.resolve({ type: 'importModel', file: importedFile(), update: true, updateAll: true }),
   importCsv: () =>
     Promise.resolve({
       type: 'importCsv',
@@ -532,7 +546,8 @@ const RUNS: Readonly<
     }),
   // The types that change objects beyond those they expect: the concepts of a deleted
   // specialization, the connections of a turned relationship, and the relationship of a
-  // reconnected connection with its connections in the other views.
+  // reconnected connection with its other connections, in the same view and in others (here, in
+  // the other views that show it).
   deleteProfile: async (app) => {
     const read = await app.inject({ url: `/api/models/m1/versions?ids=${PROFILE}` });
     return {
@@ -558,12 +573,6 @@ const RUNS: Readonly<
     component: OTHER_END,
   }),
 };
-
-/** An edit of an object that depends on nothing that was read: a rename, of a specialization too. */
-const independentEdit = (target: VersionedTarget, expected: string): Operation =>
-  target.kind === 'profile'
-    ? { type: 'setProfile', target, name: 'Edited', expected }
-    : { type: 'rename', target, name: 'Edited', expected };
 
 /** Whether the table follows objects that an operation of the type changes unexpected. */
 const answers = (type: string): boolean => {
@@ -644,4 +653,146 @@ describe('the objects that an operation changes without expecting their versions
       }
     },
   );
+
+  it('answers an object that a compound changes twice with the version before the first change', async () => {
+    const { app, healthyData } = await operationsApp([['m1', storedModel()]]);
+    const actor = { kind: 'concept', id: ACTOR } as const;
+    // Two changes of keys, as the Properties Manager may send them: the actor and the role change
+    // twice, and the answer gives each with the version that it had before the compound.
+    const twice: ContractOperation = {
+      type: 'compound',
+      operations: [
+        { type: 'changePropertyKeys', renames: [{ key: 'owner', newKey: 'Owner' }], deletes: [] },
+        {
+          type: 'changePropertyKeys',
+          renames: [{ key: 'Owner', newKey: 'Responsible' }],
+          deletes: [],
+        },
+      ],
+    };
+    // A rename that expects the actor's version, and a change of keys that changes it again: the
+    // answer gives the actor without an earlier version, as the client expected it.
+    const expectedAndNot = async (): Promise<ContractOperation> => ({
+      type: 'compound',
+      operations: [
+        { type: 'rename', target: actor, name: 'Renamed', expected: await versionOf(app, actor) },
+        {
+          type: 'changePropertyKeys',
+          renames: [{ key: 'Responsible', newKey: 'owner' }],
+          deletes: [],
+        },
+      ],
+    });
+    for (const next of [() => Promise.resolve(twice), expectedAndNot]) {
+      const operation = await next();
+      const before = versionsOfEveryObject(healthyData);
+      const response = await operate(app, operation);
+      expect(response.statusCode, response.body).toBe(200);
+      const answer = response.json<OperationResult>();
+      const after = versionsOfEveryObject(healthyData);
+      expect(changedObjects(before, after)).toEqual(
+        expect.arrayContaining([`concept:${ACTOR}`, `concept:${ROLE}`]),
+      );
+      expect(unansweredChanges(before, after, operation, answer)).toEqual([]);
+      expect(unfollowedChanges(before, after, operation, answer)).toEqual([]);
+    }
+  });
+});
+
+describe('a gesture on a view built before an own change that the view shows only after a read', () => {
+  /** Operates, expecting it to be done, and gives the answer. */
+  const done = async (app: AppInstance, operation: ContractOperation) => {
+    const response = await operate(app, operation);
+    expect(response.statusCode, response.body).toBe(200);
+    return response.json<OperationResult>();
+  };
+
+  it('meets the conflict after an own turn of its relationship, and a change of its format does not', async () => {
+    const { app } = await operationsApp([['m1', storedModel()]]);
+    const connection = { kind: 'component', id: FLOW_CONNECTION } as const;
+    const flow = { kind: 'concept', id: FLOW } as const;
+    const bendpoints = (dx: number) => [
+      { startX: 20 + dx, startY: -30, endX: -60, endY: 10 },
+      { startX: 80, startY: 20, endX: -10, endY: 40 },
+    ];
+    await done(app, {
+      type: 'setBendpoints',
+      changes: [
+        {
+          target: connection,
+          expected: await versionOf(app, connection),
+          bendpoints: bendpoints(0),
+        },
+      ],
+    });
+    // The view's read, on which the gesture below is made.
+    const read = await versionOf(app, connection);
+    const own = new OwnVersions();
+    const turn: ContractOperation = {
+      type: 'invertRelationships',
+      targets: [{ target: flow, expected: await versionOf(app, flow) }],
+    };
+    own.record(turn, (await done(app, turn)).versions);
+    expect(await versionOf(app, connection)).not.toBe(read);
+
+    // A bendpoint dragged on the scene before the turn: its offsets are from the ends before it.
+    // Moved on, it would be stored against the turned ends; it keeps its version and conflicts.
+    const drag: Operation = {
+      type: 'setBendpoints',
+      changes: [{ target: connection, expected: read, bendpoints: bendpoints(20) }],
+    };
+    expect(own.rebase(drag)).toEqual(drag);
+    expect((await operate(app, drag as ContractOperation)).statusCode).toBe(409);
+    // A reconnect of it names its end by the side that the turn swapped: it keeps its version too.
+    const reconnect: Operation = {
+      type: 'reconnect',
+      target: connection,
+      expected: read,
+      end: 'source',
+      component: FLOW_CONNECTION_SOURCE,
+    };
+    expect(own.rebase(reconnect)).toEqual(reconnect);
+    // Its format depends on nothing that the view shows of its ends: moved on, and done.
+    const format = own.rebase({
+      type: 'setFormat',
+      target: connection,
+      formats: { lineWidth: 2 },
+      expected: read,
+    });
+    expect(format).toMatchObject({ expected: await versionOf(app, connection) });
+    await done(app, format as ContractOperation);
+  });
+
+  it('meets the conflict after an own import that moved it, and a change of its format does not', async () => {
+    const { app } = await operationsApp([['m1', storedModel()]]);
+    const group = { kind: 'component', id: GROUP } as const;
+    const read = await versionOf(app, group);
+    const own = new OwnVersions();
+    const imported: ContractOperation = {
+      type: 'importModel',
+      file: importedFile(),
+      update: true,
+      updateAll: false,
+    };
+    own.record(imported, (await done(app, imported)).versions);
+    expect(await versionOf(app, group)).not.toBe(read);
+
+    // The group dragged on the scene before the import: kept at its version, and a conflict.
+    const drag: Operation = {
+      type: 'setBounds',
+      changes: [
+        { target: group, expected: read, bounds: { x: 10, y: 10, width: 400, height: 300 } },
+      ],
+    };
+    expect(own.rebase(drag)).toEqual(drag);
+    expect((await operate(app, drag as ContractOperation)).statusCode).toBe(409);
+    const format = own.rebase({
+      type: 'setFormat',
+      target: group,
+      formats: { lineWidth: 2 },
+      expected: read,
+    });
+    expect(format).toMatchObject({ expected: await versionOf(app, group) });
+    await done(app, format as ContractOperation);
+  });
 });

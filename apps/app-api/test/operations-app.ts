@@ -10,7 +10,7 @@ import {
   type ModelObject,
   type RelationshipsMatrix,
 } from '@webarchi/core';
-import { expectations } from '@webarchi/editing';
+import { expectations, OwnVersions } from '@webarchi/editing';
 import { modelIri, modelToTriples, refOf, type RdfTriple } from '@webarchi/model-rdf';
 import { Compile } from 'typebox/compile';
 import { expect } from 'vitest';
@@ -602,6 +602,44 @@ export function unansweredChanges(
     return given?.version === after.get(key)?.version && given?.previous === previous
       ? []
       : [`${key}: ${JSON.stringify(given)}, ${String(previous)} before`];
+  });
+}
+
+/** An operation as the editing package takes it: the generated client's type of the contract. */
+type ClientOperation = Parameters<typeof expectations>[0];
+
+/** An edit of an object that depends on nothing that was read: a rename, of a specialization too. */
+export const independentEdit = (target: VersionedTarget, expected: string): ClientOperation =>
+  target.kind === 'profile'
+    ? { type: 'setProfile', target, name: 'Edited', expected }
+    : { type: 'rename', target, name: 'Edited', expected };
+
+/**
+ * The objects whose versions an operation changed and which a client does not follow when it
+ * records the answer as its own edit (`OwnVersions`, ADR-0014, issue #365): for each, an edit that
+ * depends on nothing, built on the version before the operation, is not moved on to the version
+ * after it. An object that the operation changes without expecting its version is followed only
+ * when the table of the own versions decides what the type changes of such objects (`answered`),
+ * so this holds the table to what the operation changed. Empty when every object is followed.
+ */
+export function unfollowedChanges(
+  before: EveryVersion,
+  after: EveryVersion,
+  operation: Operation,
+  answer: OperationResult,
+): string[] {
+  const own = new OwnVersions();
+  own.record(operation as ClientOperation, answer.versions);
+  return changedObjects(before, after).flatMap((key) => {
+    const was = before.get(key);
+    const now = after.get(key)?.version;
+    const moved =
+      was === undefined
+        ? undefined
+        : expectations(own.rebase(independentEdit(was.target, was.version)))[0]?.expected;
+    return moved !== undefined && moved === now
+      ? []
+      : [`${key}: ${String(moved)}, ${String(now)} after`];
   });
 }
 

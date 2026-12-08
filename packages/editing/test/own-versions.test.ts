@@ -413,38 +413,161 @@ describe("the versions of this client's own edits", () => {
       },
     );
 
-    it('follows the connections that an own turn or reconnect takes along', () => {
+    /** The gestures on a view of component `k`, built on the scene that the view shows. */
+    const gestures = (target: { kind: 'component'; id: string }, expected: string) =>
+      ({
+        setBounds: {
+          type: 'setBounds',
+          changes: [{ target, expected, bounds: { x: 10, y: 10, width: 120, height: 55 } }],
+        },
+        reparentComponents: {
+          type: 'reparentComponents',
+          moves: [
+            {
+              target,
+              expected,
+              container: { kind: 'view', id: 'v' },
+              bounds: { x: 10, y: 10, width: 120, height: 55 },
+            },
+          ],
+        },
+        reorderComponents: {
+          type: 'reorderComponents',
+          changes: [{ target, expected, position: 0 }],
+        },
+        setBendpoints: {
+          type: 'setBendpoints',
+          changes: [
+            { target, expected, bendpoints: [{ startX: 20, startY: 0, endX: -20, endY: 0 }] },
+          ],
+        },
+        reconnect: { type: 'reconnect', target, expected, end: 'source', component: 'x' },
+      }) as const satisfies Record<string, Operation>;
+    /** Edits of a component that depend on nothing that the view shows of it. */
+    const unrelated = (target: { kind: 'component'; id: string }, expected: string) =>
+      ({
+        setFormat: { type: 'setFormat', target, formats: { lineWidth: 2 }, expected },
+        rename: { type: 'rename', target, name: 'x', expected },
+      }) as const satisfies Record<string, Operation>;
+
+    it('follows the connections that an own turn or reconnect takes along, and keeps a gesture on the scene before it', () => {
       const relationship = { kind: 'concept', id: 'rel' } as const;
-      const bendpoints = (expected: string): Operation => ({
-        type: 'setBendpoints',
-        changes: [{ target: connection, expected, bendpoints: [] }],
-      });
+      const reconnected = { kind: 'component', id: 'other' } as const;
+      const reconnect: Operation = {
+        type: 'reconnect',
+        target: reconnected,
+        expected: 'o1',
+        end: 'source',
+        component: 'x',
+      };
       const owns: readonly Operation[] = [
         { type: 'invertRelationships', targets: [{ target: relationship, expected: 'rel1' }] },
-        {
-          type: 'reconnect',
-          target: { kind: 'component', id: 'other' },
-          expected: 'o1',
-          end: 'source',
-          component: 'x',
-        },
+        reconnect,
       ];
       for (const own of owns) {
         const versions = new OwnVersions();
         versions.record(own, [
-          { target: { kind: 'component', id: 'other' }, version: 'o2' },
+          { target: reconnected, version: 'o2' },
           { target: relationship, version: 'rel2', previous: 'rel1' },
           { target: connection, version: 'c2', previous: 'c1' },
         ]);
+        // The view shows the turn or the reconnect only after it reads the view again: bendpoints
+        // as offsets from the ends before it, or an end named by its side before a turn, would be
+        // stored against the ends after it. They keep their version and meet the conflict.
+        for (const gesture of Object.values(gestures(connection, 'c1'))) {
+          expect(versions.rebase(gesture), `${own.type}, ${gesture.type}`).toEqual(gesture);
+        }
+        // What depends on nothing that the view shows is moved on.
+        for (const edit of Object.values(unrelated(connection, 'c1'))) {
+          expect(versions.rebase(edit), `${own.type}, ${edit.type}`).toEqual({
+            ...edit,
+            expected: 'c2',
+          });
+        }
         const renamed = (expected: string): Operation => ({
           type: 'rename',
           target: relationship,
           name: 'x',
           expected,
         });
-        expect(versions.rebase(bendpoints('c1'))).toEqual(bendpoints('c2'));
         expect(versions.rebase(renamed('rel1'))).toEqual(renamed('rel2'));
       }
+      // The reconnected connection itself: the view shows its new end only after the read too.
+      const versions = new OwnVersions();
+      versions.record(reconnect, [{ target: reconnected, version: 'o2' }]);
+      for (const gesture of Object.values(gestures(reconnected, 'o1'))) {
+        expect(versions.rebase(gesture), gesture.type).toEqual(gesture);
+      }
+      for (const edit of Object.values(unrelated(reconnected, 'o1'))) {
+        expect(versions.rebase(edit), edit.type).toEqual({ ...edit, expected: 'o2' });
+      }
+    });
+
+    it('keeps a gesture on the scene before an own import, and moves on what depends on nothing', () => {
+      const component = { kind: 'component', id: 'k' } as const;
+      for (const own of [
+        { type: 'importModel', file: '', update: true, updateAll: false },
+        { type: 'importCsv', elements: '' },
+      ] as const satisfies readonly Operation[]) {
+        const versions = new OwnVersions();
+        versions.record(own, [{ target: component, version: 'k1', previous: 'k0' }]);
+        for (const gesture of Object.values(gestures(component, 'k0'))) {
+          expect(versions.rebase(gesture), `${own.type}, ${gesture.type}`).toEqual(gesture);
+        }
+        for (const edit of Object.values(unrelated(component, 'k0'))) {
+          expect(versions.rebase(edit), `${own.type}, ${edit.type}`).toEqual({
+            ...edit,
+            expected: 'k1',
+          });
+        }
+      }
+    });
+
+    it('moves a gesture on over the own gestures, which the view shows at once', () => {
+      const component = { kind: 'component', id: 'k' } as const;
+      const before = gestures(component, 'k0');
+      const after = gestures(component, 'k1');
+      const shown = [
+        'setBounds',
+        'reparentComponents',
+        'reorderComponents',
+        'setBendpoints',
+      ] as const;
+      for (const own of shown) {
+        for (const next of Object.keys(before) as (keyof typeof before)[]) {
+          const versions = new OwnVersions();
+          versions.record(before[own], [{ target: component, version: 'k1' }]);
+          expect(versions.rebase(before[next]), `${own}, then ${next}`).toEqual(after[next]);
+        }
+      }
+      // And over an own change of the format, which the view also shows at once.
+      const versions = new OwnVersions();
+      versions.record(unrelated(component, 'k0').setFormat, [{ target: component, version: 'k1' }]);
+      for (const next of Object.keys(before) as (keyof typeof before)[]) {
+        expect(versions.rebase(before[next]), next).toEqual(after[next]);
+      }
+    });
+
+    it('follows an answered object only from the version that the own edits led to', () => {
+      // The actor renamed by this client (v0 to v1), then changed by someone else (v1 to vX), then
+      // changed by an own change of keys (vX to v2). An edit built on v0 goes no further than v1
+      // and meets the other change; one built on vX goes on to v2.
+      const versions = new OwnVersions();
+      versions.record(rename('v0'), [{ target: actor, version: 'v1' }]);
+      versions.record(
+        { type: 'changePropertyKeys', renames: [{ key: 'a', newKey: 'b' }], deletes: [] },
+        [{ target: actor, version: 'v2', previous: 'vX' }],
+      );
+      expect(versions.rebase(rename('v0'))).toEqual(rename('v1'));
+      expect(versions.rebase(rename('vX'))).toEqual(rename('v2'));
+      // From v1, the own change of keys follows on: the rename's version leads to v2.
+      const own = new OwnVersions();
+      own.record(rename('v0'), [{ target: actor, version: 'v1' }]);
+      own.record(
+        { type: 'changePropertyKeys', renames: [{ key: 'a', newKey: 'b' }], deletes: [] },
+        [{ target: actor, version: 'v2', previous: 'v1' }],
+      );
+      expect(own.rebase(rename('v0'))).toEqual(rename('v2'));
     });
 
     it("keeps an import's change of the model's settings from an edit of them built on the read", () => {
@@ -458,12 +581,25 @@ describe("the versions of this client's own edits", () => {
         hiddenRelationsTypes: [],
       };
       const arm: Operation = { type: 'setArmSettings', settings, expected: 'm1' };
+      const appearance: Operation = {
+        type: 'setAppearanceDefaults',
+        defaults: {
+          fillColours: { BusinessActor: '#ff0000' },
+          figures: {},
+          elementLineColour: null,
+          connectionLineColour: null,
+          deriveElementLineColours: true,
+        },
+        expected: 'm1',
+      };
       const purpose: Operation = { type: 'setPurpose', purpose: 'p', expected: 'm1' };
       const versions = new OwnVersions();
       versions.record({ type: 'importModel', file: '', update: true, updateAll: true }, [
         { target: model, version: 'm2', previous: 'm1' },
       ]);
+      // Each set as a whole built from the read, they would put back what the import copied.
       expect(versions.rebase(arm)).toEqual(arm);
+      expect(versions.rebase(appearance)).toEqual(appearance);
       expect(versions.rebase(purpose)).toEqual({ ...purpose, expected: 'm2' });
     });
 
