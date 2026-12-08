@@ -4719,6 +4719,10 @@ export type PostApiModelsByModelIdImportResponses = {
            */
           expected: string;
           /**
+           * Sets back the viewpoint that was stored, as the inverse does: also one that is not installed, which an imported model may hold.
+           */
+          restore?: boolean;
+          /**
            * An ArchiMate view, by its Archi ID.
            */
           target: {
@@ -4743,6 +4747,10 @@ export type PostApiModelsByModelIdImportResponses = {
            * The Archi ID of a profile of the model; none without it.
            */
           profile?: string;
+          /**
+           * Gives a concept back the specialization it had, as the inverse does: also a profile that is no specialization, which an imported model may give a concept. The profile is still one of the class of the concept.
+           */
+          restore?: boolean;
           /**
            * A concept, by its Archi ID.
            */
@@ -5009,6 +5017,10 @@ export type PostApiModelsByModelIdImportResponses = {
               kind: 'component';
             };
           }>;
+          /**
+           * Puts bounds back as they were stored, as the inverse does: without the checks of a width or height of 0 and of a negative place inside a diagram object, since an imported model may hold them.
+           */
+          restore?: boolean;
           type: 'setBounds';
         }
       | {
@@ -5054,6 +5066,10 @@ export type PostApiModelsByModelIdImportResponses = {
               kind: 'component';
             };
           }>;
+          /**
+           * Puts objects back where they were stored, as the inverse does: also into the figure of a junction, and with bounds that setBounds refuses, since an imported model may hold them. The container is still one that holds diagram objects.
+           */
+          restore?: boolean;
           type: 'reparentComponents';
         }
       | {
@@ -5254,6 +5270,10 @@ export type PostApiModelsByModelIdImportResponses = {
               kind: 'concept';
             };
           }>;
+          /**
+           * Puts ends back as they were stored, as every inverse of this operation does: without the relationship rules and the rule of a plain connection, which an imported model may break already. The rest is still asked: the versions, ends that the model has, a relationship that is no end of itself, its connections among the connections and showing its ends, and the view.
+           */
+          restore?: boolean;
           type: 'setConnectionEnds';
         }
       | {
@@ -5476,6 +5496,10 @@ export type PostApiModelsByModelIdImportResponses = {
             textRelativePosition?: 2 | 1 | 4 | 16 | 8 | 17 | 9 | 20 | 12;
           };
           /**
+           * Sets back the formats that were stored, as the inverse does: also an image that the model does not hold, which an imported model may name.
+           */
+          restore?: boolean;
+          /**
            * A diagram object, by its Archi ID.
            */
           target: {
@@ -5690,7 +5714,7 @@ export type PostApiModelsByModelIdImportResponses = {
            */
           position?: number;
           /**
-           * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.
+           * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.
            */
           restore?: boolean;
           /**
@@ -5717,7 +5741,7 @@ export type PostApiModelsByModelIdImportResponses = {
            */
           name?: string;
           /**
-           * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.
+           * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.
            */
           restore?: boolean;
           /**
@@ -6188,6 +6212,10 @@ export type PostApiModelsByModelIdImportResponses = {
                  */
                 expected: string;
                 /**
+                 * Sets back the viewpoint that was stored, as the inverse does: also one that is not installed, which an imported model may hold.
+                 */
+                restore?: boolean;
+                /**
                  * An ArchiMate view, by its Archi ID.
                  */
                 target: {
@@ -6212,6 +6240,10 @@ export type PostApiModelsByModelIdImportResponses = {
                  * The Archi ID of a profile of the model; none without it.
                  */
                 profile?: string;
+                /**
+                 * Gives a concept back the specialization it had, as the inverse does: also a profile that is no specialization, which an imported model may give a concept. The profile is still one of the class of the concept.
+                 */
+                restore?: boolean;
                 /**
                  * A concept, by its Archi ID.
                  */
@@ -6478,6 +6510,10 @@ export type PostApiModelsByModelIdImportResponses = {
                     kind: 'component';
                   };
                 }>;
+                /**
+                 * Puts bounds back as they were stored, as the inverse does: without the checks of a width or height of 0 and of a negative place inside a diagram object, since an imported model may hold them.
+                 */
+                restore?: boolean;
                 type: 'setBounds';
               }
             | {
@@ -6523,6 +6559,10 @@ export type PostApiModelsByModelIdImportResponses = {
                     kind: 'component';
                   };
                 }>;
+                /**
+                 * Puts objects back where they were stored, as the inverse does: also into the figure of a junction, and with bounds that setBounds refuses, since an imported model may hold them. The container is still one that holds diagram objects.
+                 */
+                restore?: boolean;
                 type: 'reparentComponents';
               }
             | {
@@ -6723,6 +6763,10 @@ export type PostApiModelsByModelIdImportResponses = {
                     kind: 'concept';
                   };
                 }>;
+                /**
+                 * Puts ends back as they were stored, as every inverse of this operation does: without the relationship rules and the rule of a plain connection, which an imported model may break already. The rest is still asked: the versions, ends that the model has, a relationship that is no end of itself, its connections among the connections and showing its ends, and the view.
+                 */
+                restore?: boolean;
                 type: 'setConnectionEnds';
               }
             | {
@@ -6945,6 +6989,10 @@ export type PostApiModelsByModelIdImportResponses = {
                   textRelativePosition?: 2 | 1 | 4 | 16 | 8 | 17 | 9 | 20 | 12;
                 };
                 /**
+                 * Sets back the formats that were stored, as the inverse does: also an image that the model does not hold, which an imported model may name.
+                 */
+                restore?: boolean;
+                /**
                  * A diagram object, by its Archi ID.
                  */
                 target: {
@@ -7159,7 +7207,7 @@ export type PostApiModelsByModelIdImportResponses = {
                  */
                 position?: number;
                 /**
-                 * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.
+                 * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.
                  */
                 restore?: boolean;
                 /**
@@ -7186,7 +7234,7 @@ export type PostApiModelsByModelIdImportResponses = {
                  */
                 name?: string;
                 /**
-                 * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.
+                 * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.
                  */
                 restore?: boolean;
                 /**
@@ -7733,6 +7781,10 @@ export type PostApiModelsByModelIdOperationsData = {
            */
           expected: string;
           /**
+           * Sets back the viewpoint that was stored, as the inverse does: also one that is not installed, which an imported model may hold.
+           */
+          restore?: boolean;
+          /**
            * An ArchiMate view, by its Archi ID.
            */
           target: {
@@ -7757,6 +7809,10 @@ export type PostApiModelsByModelIdOperationsData = {
            * The Archi ID of a profile of the model; none without it.
            */
           profile?: string;
+          /**
+           * Gives a concept back the specialization it had, as the inverse does: also a profile that is no specialization, which an imported model may give a concept. The profile is still one of the class of the concept.
+           */
+          restore?: boolean;
           /**
            * A concept, by its Archi ID.
            */
@@ -8023,6 +8079,10 @@ export type PostApiModelsByModelIdOperationsData = {
               kind: 'component';
             };
           }>;
+          /**
+           * Puts bounds back as they were stored, as the inverse does: without the checks of a width or height of 0 and of a negative place inside a diagram object, since an imported model may hold them.
+           */
+          restore?: boolean;
           type: 'setBounds';
         }
       | {
@@ -8068,6 +8128,10 @@ export type PostApiModelsByModelIdOperationsData = {
               kind: 'component';
             };
           }>;
+          /**
+           * Puts objects back where they were stored, as the inverse does: also into the figure of a junction, and with bounds that setBounds refuses, since an imported model may hold them. The container is still one that holds diagram objects.
+           */
+          restore?: boolean;
           type: 'reparentComponents';
         }
       | {
@@ -8268,6 +8332,10 @@ export type PostApiModelsByModelIdOperationsData = {
               kind: 'concept';
             };
           }>;
+          /**
+           * Puts ends back as they were stored, as every inverse of this operation does: without the relationship rules and the rule of a plain connection, which an imported model may break already. The rest is still asked: the versions, ends that the model has, a relationship that is no end of itself, its connections among the connections and showing its ends, and the view.
+           */
+          restore?: boolean;
           type: 'setConnectionEnds';
         }
       | {
@@ -8490,6 +8558,10 @@ export type PostApiModelsByModelIdOperationsData = {
             textRelativePosition?: 2 | 1 | 4 | 16 | 8 | 17 | 9 | 20 | 12;
           };
           /**
+           * Sets back the formats that were stored, as the inverse does: also an image that the model does not hold, which an imported model may name.
+           */
+          restore?: boolean;
+          /**
            * A diagram object, by its Archi ID.
            */
           target: {
@@ -8704,7 +8776,7 @@ export type PostApiModelsByModelIdOperationsData = {
            */
           position?: number;
           /**
-           * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.
+           * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.
            */
           restore?: boolean;
           /**
@@ -8731,7 +8803,7 @@ export type PostApiModelsByModelIdOperationsData = {
            */
           name?: string;
           /**
-           * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.
+           * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.
            */
           restore?: boolean;
           /**
@@ -9202,6 +9274,10 @@ export type PostApiModelsByModelIdOperationsData = {
                  */
                 expected: string;
                 /**
+                 * Sets back the viewpoint that was stored, as the inverse does: also one that is not installed, which an imported model may hold.
+                 */
+                restore?: boolean;
+                /**
                  * An ArchiMate view, by its Archi ID.
                  */
                 target: {
@@ -9226,6 +9302,10 @@ export type PostApiModelsByModelIdOperationsData = {
                  * The Archi ID of a profile of the model; none without it.
                  */
                 profile?: string;
+                /**
+                 * Gives a concept back the specialization it had, as the inverse does: also a profile that is no specialization, which an imported model may give a concept. The profile is still one of the class of the concept.
+                 */
+                restore?: boolean;
                 /**
                  * A concept, by its Archi ID.
                  */
@@ -9492,6 +9572,10 @@ export type PostApiModelsByModelIdOperationsData = {
                     kind: 'component';
                   };
                 }>;
+                /**
+                 * Puts bounds back as they were stored, as the inverse does: without the checks of a width or height of 0 and of a negative place inside a diagram object, since an imported model may hold them.
+                 */
+                restore?: boolean;
                 type: 'setBounds';
               }
             | {
@@ -9537,6 +9621,10 @@ export type PostApiModelsByModelIdOperationsData = {
                     kind: 'component';
                   };
                 }>;
+                /**
+                 * Puts objects back where they were stored, as the inverse does: also into the figure of a junction, and with bounds that setBounds refuses, since an imported model may hold them. The container is still one that holds diagram objects.
+                 */
+                restore?: boolean;
                 type: 'reparentComponents';
               }
             | {
@@ -9737,6 +9825,10 @@ export type PostApiModelsByModelIdOperationsData = {
                     kind: 'concept';
                   };
                 }>;
+                /**
+                 * Puts ends back as they were stored, as every inverse of this operation does: without the relationship rules and the rule of a plain connection, which an imported model may break already. The rest is still asked: the versions, ends that the model has, a relationship that is no end of itself, its connections among the connections and showing its ends, and the view.
+                 */
+                restore?: boolean;
                 type: 'setConnectionEnds';
               }
             | {
@@ -9959,6 +10051,10 @@ export type PostApiModelsByModelIdOperationsData = {
                   textRelativePosition?: 2 | 1 | 4 | 16 | 8 | 17 | 9 | 20 | 12;
                 };
                 /**
+                 * Sets back the formats that were stored, as the inverse does: also an image that the model does not hold, which an imported model may name.
+                 */
+                restore?: boolean;
+                /**
                  * A diagram object, by its Archi ID.
                  */
                 target: {
@@ -10173,7 +10269,7 @@ export type PostApiModelsByModelIdOperationsData = {
                  */
                 position?: number;
                 /**
-                 * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.
+                 * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.
                  */
                 restore?: boolean;
                 /**
@@ -10200,7 +10296,7 @@ export type PostApiModelsByModelIdOperationsData = {
                  */
                 name?: string;
                 /**
-                 * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.
+                 * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.
                  */
                 restore?: boolean;
                 /**
@@ -11281,6 +11377,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
            */
           expected: string;
           /**
+           * Sets back the viewpoint that was stored, as the inverse does: also one that is not installed, which an imported model may hold.
+           */
+          restore?: boolean;
+          /**
            * An ArchiMate view, by its Archi ID.
            */
           target: {
@@ -11305,6 +11405,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
            * The Archi ID of a profile of the model; none without it.
            */
           profile?: string;
+          /**
+           * Gives a concept back the specialization it had, as the inverse does: also a profile that is no specialization, which an imported model may give a concept. The profile is still one of the class of the concept.
+           */
+          restore?: boolean;
           /**
            * A concept, by its Archi ID.
            */
@@ -11571,6 +11675,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
               kind: 'component';
             };
           }>;
+          /**
+           * Puts bounds back as they were stored, as the inverse does: without the checks of a width or height of 0 and of a negative place inside a diagram object, since an imported model may hold them.
+           */
+          restore?: boolean;
           type: 'setBounds';
         }
       | {
@@ -11616,6 +11724,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
               kind: 'component';
             };
           }>;
+          /**
+           * Puts objects back where they were stored, as the inverse does: also into the figure of a junction, and with bounds that setBounds refuses, since an imported model may hold them. The container is still one that holds diagram objects.
+           */
+          restore?: boolean;
           type: 'reparentComponents';
         }
       | {
@@ -11816,6 +11928,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
               kind: 'concept';
             };
           }>;
+          /**
+           * Puts ends back as they were stored, as every inverse of this operation does: without the relationship rules and the rule of a plain connection, which an imported model may break already. The rest is still asked: the versions, ends that the model has, a relationship that is no end of itself, its connections among the connections and showing its ends, and the view.
+           */
+          restore?: boolean;
           type: 'setConnectionEnds';
         }
       | {
@@ -12038,6 +12154,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
             textRelativePosition?: 2 | 1 | 4 | 16 | 8 | 17 | 9 | 20 | 12;
           };
           /**
+           * Sets back the formats that were stored, as the inverse does: also an image that the model does not hold, which an imported model may name.
+           */
+          restore?: boolean;
+          /**
            * A diagram object, by its Archi ID.
            */
           target: {
@@ -12252,7 +12372,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
            */
           position?: number;
           /**
-           * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.
+           * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.
            */
           restore?: boolean;
           /**
@@ -12279,7 +12399,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
            */
           name?: string;
           /**
-           * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.
+           * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.
            */
           restore?: boolean;
           /**
@@ -12750,6 +12870,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
                  */
                 expected: string;
                 /**
+                 * Sets back the viewpoint that was stored, as the inverse does: also one that is not installed, which an imported model may hold.
+                 */
+                restore?: boolean;
+                /**
                  * An ArchiMate view, by its Archi ID.
                  */
                 target: {
@@ -12774,6 +12898,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
                  * The Archi ID of a profile of the model; none without it.
                  */
                 profile?: string;
+                /**
+                 * Gives a concept back the specialization it had, as the inverse does: also a profile that is no specialization, which an imported model may give a concept. The profile is still one of the class of the concept.
+                 */
+                restore?: boolean;
                 /**
                  * A concept, by its Archi ID.
                  */
@@ -13040,6 +13168,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
                     kind: 'component';
                   };
                 }>;
+                /**
+                 * Puts bounds back as they were stored, as the inverse does: without the checks of a width or height of 0 and of a negative place inside a diagram object, since an imported model may hold them.
+                 */
+                restore?: boolean;
                 type: 'setBounds';
               }
             | {
@@ -13085,6 +13217,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
                     kind: 'component';
                   };
                 }>;
+                /**
+                 * Puts objects back where they were stored, as the inverse does: also into the figure of a junction, and with bounds that setBounds refuses, since an imported model may hold them. The container is still one that holds diagram objects.
+                 */
+                restore?: boolean;
                 type: 'reparentComponents';
               }
             | {
@@ -13285,6 +13421,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
                     kind: 'concept';
                   };
                 }>;
+                /**
+                 * Puts ends back as they were stored, as every inverse of this operation does: without the relationship rules and the rule of a plain connection, which an imported model may break already. The rest is still asked: the versions, ends that the model has, a relationship that is no end of itself, its connections among the connections and showing its ends, and the view.
+                 */
+                restore?: boolean;
                 type: 'setConnectionEnds';
               }
             | {
@@ -13507,6 +13647,10 @@ export type PostApiModelsByModelIdOperationsResponses = {
                   textRelativePosition?: 2 | 1 | 4 | 16 | 8 | 17 | 9 | 20 | 12;
                 };
                 /**
+                 * Sets back the formats that were stored, as the inverse does: also an image that the model does not hold, which an imported model may name.
+                 */
+                restore?: boolean;
+                /**
                  * A diagram object, by its Archi ID.
                  */
                 target: {
@@ -13721,7 +13865,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
                  */
                 position?: number;
                 /**
-                 * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.
+                 * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.
                  */
                 restore?: boolean;
                 /**
@@ -13748,7 +13892,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
                  */
                 name?: string;
                 /**
-                 * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.
+                 * Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.
                  */
                 restore?: boolean;
                 /**

@@ -1225,6 +1225,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               target: operation.target,
               ...(previous === undefined ? {} : { profile: previous }),
               expected: version,
+              restore: true,
             }),
           };
         }
@@ -1238,6 +1239,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               target: operation.target,
               viewpoint: previous,
               expected: version,
+              restore: true,
             }),
           };
         }
@@ -1508,6 +1510,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               target: operation.target,
               formats: previous,
               expected: version,
+              restore: true,
             }),
           };
         }
@@ -2298,10 +2301,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       if (!restore && !isValidProfileName(others, operation.name, operation.conceptType)) {
         throw invalidName(operation.conceptType);
       }
-      if (operation.imagePath !== undefined) {
-        if (!restore) {
-          checkProfileImage(operation.conceptType);
-        }
+      // An image that the model does not hold, as an imported model may name (issue #386).
+      if (operation.imagePath !== undefined && !restore) {
+        checkProfileImage(operation.conceptType);
         await checkImage(model, operation.imagePath);
       }
       if (
@@ -2429,10 +2431,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           throw invalidName(next.conceptType);
         }
       }
-      if (next.imagePath !== undefined) {
-        if (!restore) {
-          checkProfileImage(next.conceptType);
-        }
+      // An image that the model does not hold, as an imported model may name (issue #386).
+      if (next.imagePath !== undefined && !restore) {
+        checkProfileImage(next.conceptType);
         if (next.imagePath !== current.imagePath) {
           await checkImage(model, next.imagePath);
         }
@@ -2578,11 +2579,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       if (object === undefined) {
         throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
       }
+      // A restore, which the inverse of these is, puts back a value that was stored, which an
+      // imported model may hold against the rules of a new edit (issue #386).
       if (operation.type === 'setSpecialization' && operation.profile !== undefined) {
-        await checkProfile(model, operation.profile, object.eClass);
+        await checkProfile(model, operation.profile, object.eClass, operation.restore === true);
       }
       if (
         operation.type === 'setViewpoint' &&
+        operation.restore !== true &&
         operation.viewpoint !== '' &&
         object.eClass === 'ArchimateDiagramModel' &&
         !(await viewpoints()).includes(operation.viewpoint)
@@ -2605,7 +2609,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         conceptId === undefined
           ? undefined
           : classOf(await ownTriples(resourceIri(model, 'concept', conceptId)))?.[0];
-      if (operation.type === 'setFormat' && typeof operation.formats.imagePath === 'string') {
+      if (
+        operation.type === 'setFormat' &&
+        operation.restore !== true &&
+        typeof operation.formats.imagePath === 'string'
+      ) {
         await checkImage(model, operation.formats.imagePath);
       }
       const { changed, inverse } = changeText(
@@ -3042,6 +3050,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       model: string,
       profileId: string,
       className: string,
+      /**
+       * A specialization given back as it was stored: also one that is no specialization, which an
+       * imported model may hold (Archi's model checker asks only its concept type; issue #386).
+       */
+      restore = false,
     ): Promise<string> {
       const own = await read(() =>
         client.triplesOfSubject(resourceIri(model, 'profile', profileId)),
@@ -3051,7 +3064,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
       const value = (feature: string) =>
         own.find((triple) => triple.predicate === predicateOf(feature))?.object;
-      if (value('Profile.specialization') === 'false') {
+      if (!restore && value('Profile.specialization') === 'false') {
         throw new OperationError('NotApplicable', `The profile ${profileId} is no specialization`);
       }
       const conceptType = value('Profile.conceptType');
@@ -3734,6 +3747,19 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     const valueIn = (triples: readonly StoredTriple[], predicate: string) =>
       triples.find((triple) => triple.predicate === predicate)?.object;
 
+    /** Refuses an ID that no concept of the model has. */
+    async function assertConcepts(model: string, ids: readonly string[]): Promise<void> {
+      if (ids.length === 0) {
+        return;
+      }
+      const found = await byIds(model, ids);
+      for (const id of ids) {
+        if (classOf(found.get(id)?.triples ?? [])?.[1].iriKind !== 'concept') {
+          throw new OperationError('ObjectNotFound', `The model has no concept ${id}`);
+        }
+      }
+    }
+
     /** The stored resources with the Archi IDs, by ID: at most one each. */
     async function byIds(
       model: string,
@@ -3852,7 +3878,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     /**
      * Whether a view or a diagram object can hold diagram objects: a view, a group, or an object
      * that shows an element other than a junction (Archi: IDiagramModelContainer; a junction is a
-     * LeafEditPart). The class of a shown element is read when it is not given.
+     * LeafEditPart). The class of a shown element is read when it is not given. A restore puts an
+     * object back where it was stored, which may be the figure of a junction in an imported model
+     * (issue #386): only that the container is one is asked.
      */
     async function assertCanHold(
       what: string,
@@ -3860,6 +3888,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       iriKind: string | undefined,
       element: string | undefined,
       elementClass?: string,
+      restore = false,
     ): Promise<void> {
       if (iriKind === 'view') {
         return;
@@ -3874,7 +3903,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           `${what} is a ${className ?? 'resource'}, which holds no diagram objects`,
         );
       }
-      if (className === 'DiagramModelArchimateObject' && element !== undefined) {
+      if (!restore && className === 'DiagramModelArchimateObject' && element !== undefined) {
         const shown =
           elementClass ??
           classOf(await read(() => client.triplesOfSubject(element)))?.[0] ??
@@ -4958,6 +4987,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         readonly target: Target & { readonly kind: 'component' };
         readonly expected: string;
       }[] = operation.type === 'reparentComponents' ? operation.moves : operation.changes;
+      // A restore, which the inverse of a move or resize is, puts back the bounds and the place that
+      // were stored, which an imported model may hold against the rules of a new edit (issue #386).
+      const restore = 'restore' in operation && operation.restore;
       const named = new Set<string>();
       for (const { target } of items) {
         if (named.has(target.id)) {
@@ -5048,11 +5080,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             if (object === undefined) {
               return;
             }
-            checkBounds(
-              describe(change.target),
-              change.bounds,
-              refOf(model, currentContainer[index] ?? '')?.kind === 'component',
-            );
+            if (!restore) {
+              checkBounds(
+                describe(change.target),
+                change.bounds,
+                refOf(model, currentContainer[index] ?? '')?.kind === 'component',
+              );
+            }
             placed.push({
               container: currentContainer[index] ?? '',
               position: currentPosition[index] ?? 0,
@@ -5060,7 +5094,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             });
             back.push({ target: change.target, expected: '', bounds: boundsOf(object) });
           });
-          inverse = { type: 'setBounds', changes: back };
+          inverse = { type: 'setBounds', changes: back, restore: true };
           break;
         }
         case 'reparentComponents': {
@@ -5122,8 +5156,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               found[1].iriKind,
               self === undefined ? undefined : valueIn(self.triples, COMPONENT_PREDICATES.element),
               shownClass.get(destinationIri),
+              restore,
             );
-            checkBounds(what, move.bounds, move.container.kind === 'component');
+            if (!restore) {
+              checkBounds(what, move.bounds, move.container.kind === 'component');
+            }
             above.set(read.subject, destinationIri);
             const key = `${destinationIri} contents`;
             const used = taken.get(key) ?? new Set<number>();
@@ -5155,7 +5192,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               position: currentPosition[index] ?? 0,
             });
           }
-          inverse = { type: 'reparentComponents', moves: back.reverse() };
+          inverse = { type: 'reparentComponents', moves: back.reverse(), restore: true };
           break;
         }
         case 'reorderComponents': {
@@ -5340,7 +5377,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
      * the connections: the inverse of reconnect and invertRelationships (Archi undoes
      * ReconnectDiagramConnectionCommand and InvertConnectionCommand by restoring the ends and the
      * places in the connection lists). Every component is read with its version, changed, and
-     * written back, in one change with one last change of the model.
+     * written back, in one change with one last change of the model. A restore, which every inverse
+     * of it is, puts back ends that were stored without the rules of a new connection (ADR-0014,
+     * issue #386).
      */
     async function buildSetConnectionEnds(
       model: string,
@@ -5359,6 +5398,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       if (named.size === 0) {
         throw new OperationError('InvalidObject', 'The edit names no connection or relationship');
       }
+      const restore = operation.restore === true;
       const [relationshipReads, connectionReads] = await Promise.all([
         Promise.all(operation.relationships.map((item) => snapshot(model, modelId, item.target))),
         Promise.all(operation.connections.map((item) => snapshot(model, modelId, item.target))),
@@ -5417,15 +5457,24 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ({ item, before }) =>
           item.ends.source !== before.source || item.ends.target !== before.target,
       );
-      for (const { item, object } of changedRelationships) {
-        // The relationship moves: the rules see it as gone from its old ends.
-        await checkRelationship(
+      if (restore) {
+        // Ends that were stored, which a stored model may hold against the rules, as an imported
+        // one can (issue #386): only that they are concepts of the model is asked.
+        await assertConcepts(
           model,
-          object.eClass as RelationshipType,
-          item.ends.source,
-          item.ends.target,
-          item.target.id,
+          changedRelationships.flatMap(({ item }) => [item.ends.source, item.ends.target]),
         );
+      } else {
+        for (const { item, object } of changedRelationships) {
+          // The relationship moves: the rules see it as gone from its old ends.
+          await checkRelationship(
+            model,
+            object.eClass as RelationshipType,
+            item.ends.source,
+            item.ends.target,
+            item.target.id,
+          );
+        }
       }
       const namedConnections = new Set(operation.connections.map(({ target }) => target.id));
       for (const graph of await connectionsOf(
@@ -5522,7 +5571,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           }
         }
         if (object.eClass === PLAIN_CONNECTION) {
-          if (!isValidPlainConnection(classOfEnd(item.ends.source), classOfEnd(item.ends.target))) {
+          if (
+            !restore &&
+            !isValidPlainConnection(classOfEnd(item.ends.source), classOfEnd(item.ends.target))
+          ) {
             throw new OperationError(
               'InvalidConnection',
               `${what} is a plain connection, which needs a note, a group, or a view reference at one of its ends`,
@@ -5685,6 +5737,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           ...(targetPosition === undefined ? {} : { targetPosition }),
           bendpoints,
         })),
+        restore: true,
       };
       if (sets.every((set) => set.deleteIds.length === 0 && set.insert.length === 0)) {
         return { change: undefined, versions, inverse };

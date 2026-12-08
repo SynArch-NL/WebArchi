@@ -415,6 +415,7 @@ describe('setBounds', { timeout: 30_000 }, () => {
           bounds: bounds(36, 228, 400, 196),
         },
       ],
+      restore: true,
     });
     await apply(app, changed.inverse);
     const back = await readView(app);
@@ -493,6 +494,7 @@ describe('reparentComponents', { timeout: 30_000 }, () => {
           position: 0,
         },
       ],
+      restore: true,
     });
     await apply(app, moved.inverse);
     const back = await readView(app);

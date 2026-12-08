@@ -8,7 +8,8 @@
 //     actor-0, actor-1, actor-2 (each with the property kind=person), process, object
 //   Other (folder-other)         junction, junction-2
 //   Relations (folder-relations) from-junction (junction -> process, triggering),
-//                                to-junction (object -> junction-2, triggering)
+//                                to-junction (object -> junction-2, triggering),
+//                                into-junction (object -> junction, triggering)
 //   Views (folder-diagrams)
 //     view-0 "Main"
 //       group                    shows nothing; holds in-group-0, -1, -2 (actor-0, -1, -2)
@@ -21,13 +22,11 @@
 //     view-2 "Third"             empty
 //   Specializations              profile-0, profile-1, profile-2 (of BusinessActor)
 //
-// Each junction has one relationship, and not one in and one out, so that the stored model breaks
-// no relationship rule. That shapes the model around a defect (issue #386): in a stored model that
-// already breaks a relationship rule, as an imported file can, the undo of an inverted or moved
-// relationship is refused, because the inverse is asked the rules as a new edit is. With a
-// triggering from `object` into `junction` beside `from-junction`, the property test of undo
-// (`operations-undo.property.test.ts`) would meet that refusal. The fix of #386 gives the model
-// that junction back.
+// The model breaks a relationship rule, as an imported file can: `junction` leads from `object` to
+// `process`, both by triggering, and an object triggers no process. The relationship rules refuse
+// a new edit that makes such a junction, while the inverse of an edit puts back what was stored
+// (issue #386), so the property test of undo (`operations-undo.property.test.ts`) turns
+// `from-junction` round and back over it.
 
 import {
   createModel,
@@ -165,6 +164,11 @@ export function rulesModel(): ArchimateModel {
           id: 'to-junction',
           source: 'object',
           target: 'junction-2',
+        }),
+        createObject('TriggeringRelationship', {
+          id: 'into-junction',
+          source: 'object',
+          target: 'junction',
         }),
       ],
     },

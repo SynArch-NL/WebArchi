@@ -6262,11 +6262,15 @@
                               "type": "object"
                             },
                             {
-                              "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable.",
+                              "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable. The inverse sets the old viewpoint back (restore).",
                               "properties": {
                                 "expected": {
                                   "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
                                   "type": "string"
+                                },
+                                "restore": {
+                                  "description": "Sets back the viewpoint that was stored, as the inverse does: also one that is not installed, which an imported model may hold.",
+                                  "type": "boolean"
                                 },
                                 "target": {
                                   "description": "An ArchiMate view, by its Archi ID.",
@@ -6293,7 +6297,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept has at most one. Managing profiles is not part of it.",
+                              "description": "Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept has at most one. Managing profiles is not part of it. The inverse gives back what the concept had (restore).",
                               "properties": {
                                 "expected": {
                                   "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -6304,6 +6308,10 @@
                                   "maxLength": 200,
                                   "minLength": 1,
                                   "type": "string"
+                                },
+                                "restore": {
+                                  "description": "Gives a concept back the specialization it had, as the inverse does: also a profile that is no specialization, which an imported model may give a concept. The profile is still one of the class of the concept.",
+                                  "type": "boolean"
                                 },
                                 "target": {
                                   "description": "A concept, by its Archi ID.",
@@ -6761,7 +6769,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0 (400 InvalidObject), as Archi refuses. The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back.",
+                              "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0, as Archi refuses, and no width or height is 0 (400 InvalidObject). The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back (restore).",
                               "properties": {
                                 "changes": {
                                   "description": "The objects with their new bounds, in any order.",
@@ -6804,13 +6812,17 @@
                                   "minItems": 1,
                                   "type": "array"
                                 },
+                                "restore": {
+                                  "description": "Puts bounds back as they were stored, as the inverse does: without the checks of a width or height of 0 and of a negative place inside a diagram object, since an imported model may hold them.",
+                                  "type": "boolean"
+                                },
                                 "type": { "enum": ["setBounds"], "type": "string" }
                               },
                               "required": ["type", "changes"],
                               "type": "object"
                             },
                             {
-                              "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view (400 WrongContainer). The connections of the moved objects stay. The inverse moves them back.",
+                              "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view or the figure of a junction (400 WrongContainer). The bounds are checked as setBounds checks them. The connections of the moved objects stay. The inverse moves them back (restore).",
                               "properties": {
                                 "moves": {
                                   "description": "The objects to move, each with its new container and bounds.",
@@ -6876,6 +6888,10 @@
                                   "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
+                                },
+                                "restore": {
+                                  "description": "Puts objects back where they were stored, as the inverse does: also into the figure of a junction, and with bounds that setBounds refuses, since an imported model may hold them. The container is still one that holds diagram objects.",
+                                  "type": "boolean"
                                 },
                                 "type": { "enum": ["reparentComponents"], "type": "string" }
                               },
@@ -7089,7 +7105,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.",
+                              "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back (restore).",
                               "properties": {
                                 "connections": {
                                   "description": "The connections with their new ends.",
@@ -7212,6 +7228,10 @@
                                   "maxItems": 100000,
                                   "type": "array"
                                 },
+                                "restore": {
+                                  "description": "Puts ends back as they were stored, as every inverse of this operation does: without the relationship rules and the rule of a plain connection, which an imported model may break already. The rest is still asked: the versions, ends that the model has, a relationship that is no end of itself, its connections among the connections and showing its ends, and the view.",
+                                  "type": "boolean"
+                                },
                                 "type": { "enum": ["setConnectionEnds"], "type": "string" }
                               },
                               "required": ["type", "relationships", "connections"],
@@ -7327,7 +7347,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats.",
+                              "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats (restore).",
                               "properties": {
                                 "expected": {
                                   "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -7572,6 +7592,10 @@
                                     }
                                   },
                                   "type": "object"
+                                },
+                                "restore": {
+                                  "description": "Sets back the formats that were stored, as the inverse does: also an image that the model does not hold, which an imported model may name.",
+                                  "type": "boolean"
                                 },
                                 "target": {
                                   "description": "A diagram object, by its Archi ID.",
@@ -7949,7 +7973,7 @@
                                   "type": "integer"
                                 },
                                 "restore": {
-                                  "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                  "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.",
                                   "type": "boolean"
                                 },
                                 "specialization": {
@@ -7991,7 +8015,7 @@
                                   "type": "string"
                                 },
                                 "restore": {
-                                  "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                  "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.",
                                   "type": "boolean"
                                 },
                                 "target": {
@@ -8818,11 +8842,15 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable.",
+                                    "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable. The inverse sets the old viewpoint back (restore).",
                                     "properties": {
                                       "expected": {
                                         "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
                                         "type": "string"
+                                      },
+                                      "restore": {
+                                        "description": "Sets back the viewpoint that was stored, as the inverse does: also one that is not installed, which an imported model may hold.",
+                                        "type": "boolean"
                                       },
                                       "target": {
                                         "description": "An ArchiMate view, by its Archi ID.",
@@ -8849,7 +8877,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept has at most one. Managing profiles is not part of it.",
+                                    "description": "Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept has at most one. Managing profiles is not part of it. The inverse gives back what the concept had (restore).",
                                     "properties": {
                                       "expected": {
                                         "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -8860,6 +8888,10 @@
                                         "maxLength": 200,
                                         "minLength": 1,
                                         "type": "string"
+                                      },
+                                      "restore": {
+                                        "description": "Gives a concept back the specialization it had, as the inverse does: also a profile that is no specialization, which an imported model may give a concept. The profile is still one of the class of the concept.",
+                                        "type": "boolean"
                                       },
                                       "target": {
                                         "description": "A concept, by its Archi ID.",
@@ -9317,7 +9349,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0 (400 InvalidObject), as Archi refuses. The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back.",
+                                    "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0, as Archi refuses, and no width or height is 0 (400 InvalidObject). The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back (restore).",
                                     "properties": {
                                       "changes": {
                                         "description": "The objects with their new bounds, in any order.",
@@ -9360,13 +9392,17 @@
                                         "minItems": 1,
                                         "type": "array"
                                       },
+                                      "restore": {
+                                        "description": "Puts bounds back as they were stored, as the inverse does: without the checks of a width or height of 0 and of a negative place inside a diagram object, since an imported model may hold them.",
+                                        "type": "boolean"
+                                      },
                                       "type": { "enum": ["setBounds"], "type": "string" }
                                     },
                                     "required": ["type", "changes"],
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view (400 WrongContainer). The connections of the moved objects stay. The inverse moves them back.",
+                                    "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view or the figure of a junction (400 WrongContainer). The bounds are checked as setBounds checks them. The connections of the moved objects stay. The inverse moves them back (restore).",
                                     "properties": {
                                       "moves": {
                                         "description": "The objects to move, each with its new container and bounds.",
@@ -9432,6 +9468,10 @@
                                         "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
+                                      },
+                                      "restore": {
+                                        "description": "Puts objects back where they were stored, as the inverse does: also into the figure of a junction, and with bounds that setBounds refuses, since an imported model may hold them. The container is still one that holds diagram objects.",
+                                        "type": "boolean"
                                       },
                                       "type": { "enum": ["reparentComponents"], "type": "string" }
                                     },
@@ -9650,7 +9690,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.",
+                                    "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back (restore).",
                                     "properties": {
                                       "connections": {
                                         "description": "The connections with their new ends.",
@@ -9773,6 +9813,10 @@
                                         "maxItems": 100000,
                                         "type": "array"
                                       },
+                                      "restore": {
+                                        "description": "Puts ends back as they were stored, as every inverse of this operation does: without the relationship rules and the rule of a plain connection, which an imported model may break already. The rest is still asked: the versions, ends that the model has, a relationship that is no end of itself, its connections among the connections and showing its ends, and the view.",
+                                        "type": "boolean"
+                                      },
                                       "type": { "enum": ["setConnectionEnds"], "type": "string" }
                                     },
                                     "required": ["type", "relationships", "connections"],
@@ -9888,7 +9932,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats.",
+                                    "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats (restore).",
                                     "properties": {
                                       "expected": {
                                         "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -10141,6 +10185,10 @@
                                           }
                                         },
                                         "type": "object"
+                                      },
+                                      "restore": {
+                                        "description": "Sets back the formats that were stored, as the inverse does: also an image that the model does not hold, which an imported model may name.",
+                                        "type": "boolean"
                                       },
                                       "target": {
                                         "description": "A diagram object, by its Archi ID.",
@@ -10521,7 +10569,7 @@
                                         "type": "integer"
                                       },
                                       "restore": {
-                                        "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                        "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.",
                                         "type": "boolean"
                                       },
                                       "specialization": {
@@ -10563,7 +10611,7 @@
                                         "type": "string"
                                       },
                                       "restore": {
-                                        "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                        "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.",
                                         "type": "boolean"
                                       },
                                       "target": {
@@ -12503,11 +12551,15 @@
                             "type": "object"
                           },
                           {
-                            "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable.",
+                            "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable. The inverse sets the old viewpoint back (restore).",
                             "properties": {
                               "expected": {
                                 "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
                                 "type": "string"
+                              },
+                              "restore": {
+                                "description": "Sets back the viewpoint that was stored, as the inverse does: also one that is not installed, which an imported model may hold.",
+                                "type": "boolean"
                               },
                               "target": {
                                 "description": "An ArchiMate view, by its Archi ID.",
@@ -12534,7 +12586,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept has at most one. Managing profiles is not part of it.",
+                            "description": "Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept has at most one. Managing profiles is not part of it. The inverse gives back what the concept had (restore).",
                             "properties": {
                               "expected": {
                                 "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -12545,6 +12597,10 @@
                                 "maxLength": 200,
                                 "minLength": 1,
                                 "type": "string"
+                              },
+                              "restore": {
+                                "description": "Gives a concept back the specialization it had, as the inverse does: also a profile that is no specialization, which an imported model may give a concept. The profile is still one of the class of the concept.",
+                                "type": "boolean"
                               },
                               "target": {
                                 "description": "A concept, by its Archi ID.",
@@ -13002,7 +13058,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0 (400 InvalidObject), as Archi refuses. The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back.",
+                            "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0, as Archi refuses, and no width or height is 0 (400 InvalidObject). The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back (restore).",
                             "properties": {
                               "changes": {
                                 "description": "The objects with their new bounds, in any order.",
@@ -13045,13 +13101,17 @@
                                 "minItems": 1,
                                 "type": "array"
                               },
+                              "restore": {
+                                "description": "Puts bounds back as they were stored, as the inverse does: without the checks of a width or height of 0 and of a negative place inside a diagram object, since an imported model may hold them.",
+                                "type": "boolean"
+                              },
                               "type": { "enum": ["setBounds"], "type": "string" }
                             },
                             "required": ["type", "changes"],
                             "type": "object"
                           },
                           {
-                            "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view (400 WrongContainer). The connections of the moved objects stay. The inverse moves them back.",
+                            "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view or the figure of a junction (400 WrongContainer). The bounds are checked as setBounds checks them. The connections of the moved objects stay. The inverse moves them back (restore).",
                             "properties": {
                               "moves": {
                                 "description": "The objects to move, each with its new container and bounds.",
@@ -13117,6 +13177,10 @@
                                 "maxItems": 100000,
                                 "minItems": 1,
                                 "type": "array"
+                              },
+                              "restore": {
+                                "description": "Puts objects back where they were stored, as the inverse does: also into the figure of a junction, and with bounds that setBounds refuses, since an imported model may hold them. The container is still one that holds diagram objects.",
+                                "type": "boolean"
                               },
                               "type": { "enum": ["reparentComponents"], "type": "string" }
                             },
@@ -13330,7 +13394,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.",
+                            "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back (restore).",
                             "properties": {
                               "connections": {
                                 "description": "The connections with their new ends.",
@@ -13453,6 +13517,10 @@
                                 "maxItems": 100000,
                                 "type": "array"
                               },
+                              "restore": {
+                                "description": "Puts ends back as they were stored, as every inverse of this operation does: without the relationship rules and the rule of a plain connection, which an imported model may break already. The rest is still asked: the versions, ends that the model has, a relationship that is no end of itself, its connections among the connections and showing its ends, and the view.",
+                                "type": "boolean"
+                              },
                               "type": { "enum": ["setConnectionEnds"], "type": "string" }
                             },
                             "required": ["type", "relationships", "connections"],
@@ -13568,7 +13636,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats.",
+                            "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats (restore).",
                             "properties": {
                               "expected": {
                                 "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -13813,6 +13881,10 @@
                                   }
                                 },
                                 "type": "object"
+                              },
+                              "restore": {
+                                "description": "Sets back the formats that were stored, as the inverse does: also an image that the model does not hold, which an imported model may name.",
+                                "type": "boolean"
                               },
                               "target": {
                                 "description": "A diagram object, by its Archi ID.",
@@ -14184,7 +14256,7 @@
                                 "type": "integer"
                               },
                               "restore": {
-                                "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.",
                                 "type": "boolean"
                               },
                               "specialization": {
@@ -14226,7 +14298,7 @@
                                 "type": "string"
                               },
                               "restore": {
-                                "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.",
                                 "type": "boolean"
                               },
                               "target": {
@@ -15053,11 +15125,15 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable.",
+                                  "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable. The inverse sets the old viewpoint back (restore).",
                                   "properties": {
                                     "expected": {
                                       "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
                                       "type": "string"
+                                    },
+                                    "restore": {
+                                      "description": "Sets back the viewpoint that was stored, as the inverse does: also one that is not installed, which an imported model may hold.",
+                                      "type": "boolean"
                                     },
                                     "target": {
                                       "description": "An ArchiMate view, by its Archi ID.",
@@ -15084,7 +15160,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept has at most one. Managing profiles is not part of it.",
+                                  "description": "Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept has at most one. Managing profiles is not part of it. The inverse gives back what the concept had (restore).",
                                   "properties": {
                                     "expected": {
                                       "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -15095,6 +15171,10 @@
                                       "maxLength": 200,
                                       "minLength": 1,
                                       "type": "string"
+                                    },
+                                    "restore": {
+                                      "description": "Gives a concept back the specialization it had, as the inverse does: also a profile that is no specialization, which an imported model may give a concept. The profile is still one of the class of the concept.",
+                                      "type": "boolean"
                                     },
                                     "target": {
                                       "description": "A concept, by its Archi ID.",
@@ -15552,7 +15632,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0 (400 InvalidObject), as Archi refuses. The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back.",
+                                  "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0, as Archi refuses, and no width or height is 0 (400 InvalidObject). The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back (restore).",
                                   "properties": {
                                     "changes": {
                                       "description": "The objects with their new bounds, in any order.",
@@ -15595,13 +15675,17 @@
                                       "minItems": 1,
                                       "type": "array"
                                     },
+                                    "restore": {
+                                      "description": "Puts bounds back as they were stored, as the inverse does: without the checks of a width or height of 0 and of a negative place inside a diagram object, since an imported model may hold them.",
+                                      "type": "boolean"
+                                    },
                                     "type": { "enum": ["setBounds"], "type": "string" }
                                   },
                                   "required": ["type", "changes"],
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view (400 WrongContainer). The connections of the moved objects stay. The inverse moves them back.",
+                                  "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view or the figure of a junction (400 WrongContainer). The bounds are checked as setBounds checks them. The connections of the moved objects stay. The inverse moves them back (restore).",
                                   "properties": {
                                     "moves": {
                                       "description": "The objects to move, each with its new container and bounds.",
@@ -15667,6 +15751,10 @@
                                       "maxItems": 100000,
                                       "minItems": 1,
                                       "type": "array"
+                                    },
+                                    "restore": {
+                                      "description": "Puts objects back where they were stored, as the inverse does: also into the figure of a junction, and with bounds that setBounds refuses, since an imported model may hold them. The container is still one that holds diagram objects.",
+                                      "type": "boolean"
                                     },
                                     "type": { "enum": ["reparentComponents"], "type": "string" }
                                   },
@@ -15885,7 +15973,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.",
+                                  "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back (restore).",
                                   "properties": {
                                     "connections": {
                                       "description": "The connections with their new ends.",
@@ -16008,6 +16096,10 @@
                                       "maxItems": 100000,
                                       "type": "array"
                                     },
+                                    "restore": {
+                                      "description": "Puts ends back as they were stored, as every inverse of this operation does: without the relationship rules and the rule of a plain connection, which an imported model may break already. The rest is still asked: the versions, ends that the model has, a relationship that is no end of itself, its connections among the connections and showing its ends, and the view.",
+                                      "type": "boolean"
+                                    },
                                     "type": { "enum": ["setConnectionEnds"], "type": "string" }
                                   },
                                   "required": ["type", "relationships", "connections"],
@@ -16123,7 +16215,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats.",
+                                  "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats (restore).",
                                   "properties": {
                                     "expected": {
                                       "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -16368,6 +16460,10 @@
                                         }
                                       },
                                       "type": "object"
+                                    },
+                                    "restore": {
+                                      "description": "Sets back the formats that were stored, as the inverse does: also an image that the model does not hold, which an imported model may name.",
+                                      "type": "boolean"
                                     },
                                     "target": {
                                       "description": "A diagram object, by its Archi ID.",
@@ -16745,7 +16841,7 @@
                                       "type": "integer"
                                     },
                                     "restore": {
-                                      "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                      "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.",
                                       "type": "boolean"
                                     },
                                     "specialization": {
@@ -16787,7 +16883,7 @@
                                       "type": "string"
                                     },
                                     "restore": {
-                                      "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                      "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.",
                                       "type": "boolean"
                                     },
                                     "target": {
@@ -17743,11 +17839,15 @@
                               "type": "object"
                             },
                             {
-                              "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable.",
+                              "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable. The inverse sets the old viewpoint back (restore).",
                               "properties": {
                                 "expected": {
                                   "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
                                   "type": "string"
+                                },
+                                "restore": {
+                                  "description": "Sets back the viewpoint that was stored, as the inverse does: also one that is not installed, which an imported model may hold.",
+                                  "type": "boolean"
                                 },
                                 "target": {
                                   "description": "An ArchiMate view, by its Archi ID.",
@@ -17774,7 +17874,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept has at most one. Managing profiles is not part of it.",
+                              "description": "Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept has at most one. Managing profiles is not part of it. The inverse gives back what the concept had (restore).",
                               "properties": {
                                 "expected": {
                                   "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -17785,6 +17885,10 @@
                                   "maxLength": 200,
                                   "minLength": 1,
                                   "type": "string"
+                                },
+                                "restore": {
+                                  "description": "Gives a concept back the specialization it had, as the inverse does: also a profile that is no specialization, which an imported model may give a concept. The profile is still one of the class of the concept.",
+                                  "type": "boolean"
                                 },
                                 "target": {
                                   "description": "A concept, by its Archi ID.",
@@ -18242,7 +18346,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0 (400 InvalidObject), as Archi refuses. The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back.",
+                              "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0, as Archi refuses, and no width or height is 0 (400 InvalidObject). The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back (restore).",
                               "properties": {
                                 "changes": {
                                   "description": "The objects with their new bounds, in any order.",
@@ -18285,13 +18389,17 @@
                                   "minItems": 1,
                                   "type": "array"
                                 },
+                                "restore": {
+                                  "description": "Puts bounds back as they were stored, as the inverse does: without the checks of a width or height of 0 and of a negative place inside a diagram object, since an imported model may hold them.",
+                                  "type": "boolean"
+                                },
                                 "type": { "enum": ["setBounds"], "type": "string" }
                               },
                               "required": ["type", "changes"],
                               "type": "object"
                             },
                             {
-                              "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view (400 WrongContainer). The connections of the moved objects stay. The inverse moves them back.",
+                              "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view or the figure of a junction (400 WrongContainer). The bounds are checked as setBounds checks them. The connections of the moved objects stay. The inverse moves them back (restore).",
                               "properties": {
                                 "moves": {
                                   "description": "The objects to move, each with its new container and bounds.",
@@ -18357,6 +18465,10 @@
                                   "maxItems": 100000,
                                   "minItems": 1,
                                   "type": "array"
+                                },
+                                "restore": {
+                                  "description": "Puts objects back where they were stored, as the inverse does: also into the figure of a junction, and with bounds that setBounds refuses, since an imported model may hold them. The container is still one that holds diagram objects.",
+                                  "type": "boolean"
                                 },
                                 "type": { "enum": ["reparentComponents"], "type": "string" }
                               },
@@ -18570,7 +18682,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.",
+                              "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back (restore).",
                               "properties": {
                                 "connections": {
                                   "description": "The connections with their new ends.",
@@ -18693,6 +18805,10 @@
                                   "maxItems": 100000,
                                   "type": "array"
                                 },
+                                "restore": {
+                                  "description": "Puts ends back as they were stored, as every inverse of this operation does: without the relationship rules and the rule of a plain connection, which an imported model may break already. The rest is still asked: the versions, ends that the model has, a relationship that is no end of itself, its connections among the connections and showing its ends, and the view.",
+                                  "type": "boolean"
+                                },
                                 "type": { "enum": ["setConnectionEnds"], "type": "string" }
                               },
                               "required": ["type", "relationships", "connections"],
@@ -18808,7 +18924,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats.",
+                              "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats (restore).",
                               "properties": {
                                 "expected": {
                                   "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -19053,6 +19169,10 @@
                                     }
                                   },
                                   "type": "object"
+                                },
+                                "restore": {
+                                  "description": "Sets back the formats that were stored, as the inverse does: also an image that the model does not hold, which an imported model may name.",
+                                  "type": "boolean"
                                 },
                                 "target": {
                                   "description": "A diagram object, by its Archi ID.",
@@ -19430,7 +19550,7 @@
                                   "type": "integer"
                                 },
                                 "restore": {
-                                  "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                  "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.",
                                   "type": "boolean"
                                 },
                                 "specialization": {
@@ -19472,7 +19592,7 @@
                                   "type": "string"
                                 },
                                 "restore": {
-                                  "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                  "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.",
                                   "type": "boolean"
                                 },
                                 "target": {
@@ -20299,11 +20419,15 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable.",
+                                    "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable. The inverse sets the old viewpoint back (restore).",
                                     "properties": {
                                       "expected": {
                                         "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
                                         "type": "string"
+                                      },
+                                      "restore": {
+                                        "description": "Sets back the viewpoint that was stored, as the inverse does: also one that is not installed, which an imported model may hold.",
+                                        "type": "boolean"
                                       },
                                       "target": {
                                         "description": "An ArchiMate view, by its Archi ID.",
@@ -20330,7 +20454,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept has at most one. Managing profiles is not part of it.",
+                                    "description": "Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept has at most one. Managing profiles is not part of it. The inverse gives back what the concept had (restore).",
                                     "properties": {
                                       "expected": {
                                         "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -20341,6 +20465,10 @@
                                         "maxLength": 200,
                                         "minLength": 1,
                                         "type": "string"
+                                      },
+                                      "restore": {
+                                        "description": "Gives a concept back the specialization it had, as the inverse does: also a profile that is no specialization, which an imported model may give a concept. The profile is still one of the class of the concept.",
+                                        "type": "boolean"
                                       },
                                       "target": {
                                         "description": "A concept, by its Archi ID.",
@@ -20798,7 +20926,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0 (400 InvalidObject), as Archi refuses. The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back.",
+                                    "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0, as Archi refuses, and no width or height is 0 (400 InvalidObject). The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back (restore).",
                                     "properties": {
                                       "changes": {
                                         "description": "The objects with their new bounds, in any order.",
@@ -20841,13 +20969,17 @@
                                         "minItems": 1,
                                         "type": "array"
                                       },
+                                      "restore": {
+                                        "description": "Puts bounds back as they were stored, as the inverse does: without the checks of a width or height of 0 and of a negative place inside a diagram object, since an imported model may hold them.",
+                                        "type": "boolean"
+                                      },
                                       "type": { "enum": ["setBounds"], "type": "string" }
                                     },
                                     "required": ["type", "changes"],
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view (400 WrongContainer). The connections of the moved objects stay. The inverse moves them back.",
+                                    "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view or the figure of a junction (400 WrongContainer). The bounds are checked as setBounds checks them. The connections of the moved objects stay. The inverse moves them back (restore).",
                                     "properties": {
                                       "moves": {
                                         "description": "The objects to move, each with its new container and bounds.",
@@ -20913,6 +21045,10 @@
                                         "maxItems": 100000,
                                         "minItems": 1,
                                         "type": "array"
+                                      },
+                                      "restore": {
+                                        "description": "Puts objects back where they were stored, as the inverse does: also into the figure of a junction, and with bounds that setBounds refuses, since an imported model may hold them. The container is still one that holds diagram objects.",
+                                        "type": "boolean"
                                       },
                                       "type": { "enum": ["reparentComponents"], "type": "string" }
                                     },
@@ -21131,7 +21267,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.",
+                                    "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back (restore).",
                                     "properties": {
                                       "connections": {
                                         "description": "The connections with their new ends.",
@@ -21254,6 +21390,10 @@
                                         "maxItems": 100000,
                                         "type": "array"
                                       },
+                                      "restore": {
+                                        "description": "Puts ends back as they were stored, as every inverse of this operation does: without the relationship rules and the rule of a plain connection, which an imported model may break already. The rest is still asked: the versions, ends that the model has, a relationship that is no end of itself, its connections among the connections and showing its ends, and the view.",
+                                        "type": "boolean"
+                                      },
                                       "type": { "enum": ["setConnectionEnds"], "type": "string" }
                                     },
                                     "required": ["type", "relationships", "connections"],
@@ -21369,7 +21509,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats.",
+                                    "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats (restore).",
                                     "properties": {
                                       "expected": {
                                         "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -21622,6 +21762,10 @@
                                           }
                                         },
                                         "type": "object"
+                                      },
+                                      "restore": {
+                                        "description": "Sets back the formats that were stored, as the inverse does: also an image that the model does not hold, which an imported model may name.",
+                                        "type": "boolean"
                                       },
                                       "target": {
                                         "description": "A diagram object, by its Archi ID.",
@@ -22002,7 +22146,7 @@
                                         "type": "integer"
                                       },
                                       "restore": {
-                                        "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                        "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.",
                                         "type": "boolean"
                                       },
                                       "specialization": {
@@ -22044,7 +22188,7 @@
                                         "type": "string"
                                       },
                                       "restore": {
-                                        "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                        "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image (also whether the model holds it), and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name, without a concept type, or with an image that the file does not hold.",
                                         "type": "boolean"
                                       },
                                       "target": {

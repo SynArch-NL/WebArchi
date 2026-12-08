@@ -3,8 +3,9 @@
 // into it must be able to have the relationship to where it leads. A relationship that moves away
 // from one side of a junction to the other is no longer at its old side, so the rules must not
 // hold it against itself. The model has `from-junction` (junction -> process) and `to-junction`
-// (object -> junction-2), both triggering and each the only relationship of its junction; an
-// object cannot trigger a process.
+// (object -> junction-2), both triggering; an object cannot trigger a process. `to-junction` is
+// the only relationship of its junction, and `from-junction` leaves a junction that `into-junction`
+// (object -> junction) enters, which breaks that rule already, as an imported model can.
 
 import { relationshipsMatrix } from '@webarchi/core';
 import { describe, expect, it } from 'vitest';

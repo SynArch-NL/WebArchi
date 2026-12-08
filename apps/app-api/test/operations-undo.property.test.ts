@@ -1,7 +1,9 @@
 // The undo of operations as a property (ADR-0014; issue #325): any sequence of operations, undone
 // by their inverses in reverse order, leaves the stored model as it was. The sequences are drawn
 // from the operations of the model tree and of the views, over a small model
-// (`rules-model.ts`), so that many sequences run within seconds.
+// (`rules-model.ts`), so that many sequences run within seconds. The model holds a junction that
+// breaks a relationship rule, as an imported model can, and the inverse of turning its
+// relationship round puts back what was stored (issue #386).
 //
 // An operation that a rule refuses (an object that an earlier one deleted, a place that is taken)
 // changes nothing and is no part of the sequence. A run in which everything is refused shows
@@ -41,6 +43,8 @@ const OBJECTS = ['group', 'in-group-0', 'in-group-1', 'in-group-2', 'note', 'hub
 const NOTES = ['note', 'hub', 'source', 'other-source'];
 const CONNECTIONS = ['line-0', 'line-1', 'line-2', 'other-line'];
 const RELATIONSHIPS = ['from-junction', 'to-junction'];
+/** The relationship that leaves the junction into which an object leads, against the rules. */
+const AT_BROKEN_JUNCTION = 'from-junction';
 
 const LAST_CHANGE: readonly string[] = [
   RDF_TERMS.lastChangedBy,
@@ -393,6 +397,7 @@ describe('the operations of the model and its views, and their inverses', () => 
     const count = (counts: Map<string, number>, type: string) =>
       counts.set(type, (counts.get(type) ?? 0) + 1);
     let unchanged = 0;
+    let invertedAtBrokenJunction = 0;
     let shared: Awaited<ReturnType<typeof operationsApp>> | undefined;
 
     await fc.assert(
@@ -406,6 +411,7 @@ describe('the operations of the model and its views, and their inverses', () => 
         const before = stateOf(healthyData);
         const inverses: Operation[] = [];
         const outcomes: (readonly [string, boolean])[] = [];
+        let inverted = 0;
         for (const [index, step] of sequence.entries()) {
           const operation = await step(app, index);
           const response = await operate(app, operation);
@@ -414,6 +420,12 @@ describe('the operations of the model and its views, and their inverses', () => 
             inverses.unshift(result.inverse);
             outcomes.push([operation.type, true]);
             unchanged += result.changed ? 0 : 1;
+            if (
+              operation.type === 'invertRelationships' &&
+              operation.targets.some(({ target }) => target.id === AT_BROKEN_JUNCTION)
+            ) {
+              inverted += 1;
+            }
           } else {
             // A refused operation changes nothing and is no part of the sequence.
             expect(response.statusCode, JSON.stringify(response.json())).toBeGreaterThanOrEqual(
@@ -444,6 +456,7 @@ describe('the operations of the model and its views, and their inverses', () => 
         for (const [type, wasAccepted] of outcomes) {
           count(wasAccepted ? accepted : refused, type);
         }
+        invertedAtBrokenJunction += inverted;
       }),
       { numRuns: RUNS },
     );
@@ -458,6 +471,8 @@ describe('the operations of the model and its views, and their inverses', () => 
     expect(total(accepted)).toBeGreaterThan(2 * RUNS);
     // Most accepted operations changed something, so that their inverses had something to undo.
     expect(unchanged).toBeLessThan(total(accepted) / 4);
+    // The relationship at the junction that breaks a rule was turned round and back.
+    expect(invertedAtBrokenJunction).toBeGreaterThan(0);
     // The inverses bring the types that only an undo makes.
     expect([...inverseTypes]).toEqual(expect.arrayContaining(['restore', 'setConnectionEnds']));
     if (process.env.WEBARCHI_PROPERTY_COUNTS !== undefined) {

@@ -571,12 +571,21 @@ export const SetSpecializationOperation = Type.Object(
       }),
     ),
     expected: Expected,
+    restore: Type.Optional(
+      Type.Boolean({
+        description:
+          'Gives a concept back the specialization it had, as the inverse does: also a profile ' +
+          'that is no specialization, which an imported model may give a concept. The profile ' +
+          'is still one of the class of the concept.',
+      }),
+    ),
   },
   {
     description:
       'Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a ' +
       'specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept ' +
-      'has at most one. Managing profiles is not part of it.',
+      'has at most one. Managing profiles is not part of it. The inverse gives back what the ' +
+      'concept had (restore).',
   },
 );
 
@@ -608,11 +617,19 @@ export const SetViewpointOperation = Type.Object(
         'absent.',
     }),
     expected: Expected,
+    restore: Type.Optional(
+      Type.Boolean({
+        description:
+          'Sets back the viewpoint that was stored, as the inverse does: also one that is not ' +
+          'installed, which an imported model may hold.',
+      }),
+    ),
   },
   {
     description:
       'Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is ' +
-      'not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable.',
+      'not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable. The ' +
+      'inverse sets the old viewpoint back (restore).',
   },
 );
 
@@ -714,14 +731,23 @@ export const SetBoundsOperation = Type.Object(
         description: 'The objects with their new bounds, in any order.',
       },
     ),
+    restore: Type.Optional(
+      Type.Boolean({
+        description:
+          'Puts bounds back as they were stored, as the inverse does: without the checks of a ' +
+          'width or height of 0 and of a negative place inside a diagram object, since an ' +
+          'imported model may hold them.',
+      }),
+    ),
   },
   {
     description:
       'Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, ' +
       '"Move/Resize"; also Default Size, the alignment actions, and Match Width, Height, and ' +
-      'Size). Inside a diagram object, x and y stay at or above 0 (400 InvalidObject), as Archi ' +
-      'refuses. The objects nested in a moved object keep their relative bounds. A connection ' +
-      'has no bounds (400 NotApplicable). The inverse sets the bounds back.',
+      'Size). Inside a diagram object, x and y stay at or above 0, as Archi refuses, and no ' +
+      'width or height is 0 (400 InvalidObject). The objects nested in a moved object keep ' +
+      'their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets ' +
+      'the bounds back (restore).',
   },
 );
 
@@ -749,14 +775,23 @@ export const ReparentComponentsOperation = Type.Object(
         description: 'The objects to move, each with its new container and bounds.',
       },
     ),
+    restore: Type.Optional(
+      Type.Boolean({
+        description:
+          'Puts objects back where they were stored, as the inverse does: also into the figure ' +
+          'of a junction, and with bounds that setBounds refuses, since an imported model may ' +
+          'hold them. The container is still one that holds diagram objects.',
+      }),
+    ),
   },
   {
     description:
       'Moves diagram objects into another container of the same view, the view itself or a ' +
       'diagram object that can hold them, with their bounds relative to it (Archi: the layout ' +
       "policy's AddObjectCommand on a drop into another object). Never into themselves or an " +
-      'object nested in them (400 IntoOwnSubtree), never into another view (400 WrongContainer). ' +
-      'The connections of the moved objects stay. The inverse moves them back.',
+      'object nested in them (400 IntoOwnSubtree), never into another view or the figure of a ' +
+      'junction (400 WrongContainer). The bounds are checked as setBounds checks them. The ' +
+      'connections of the moved objects stay. The inverse moves them back (restore).',
   },
 );
 
@@ -955,6 +990,16 @@ export const SetConnectionEndsOperation = Type.Object(
       }),
       { maxItems: MAX_OPERATION_ITEMS, description: 'The connections with their new ends.' },
     ),
+    restore: Type.Optional(
+      Type.Boolean({
+        description:
+          'Puts ends back as they were stored, as every inverse of this operation does: without ' +
+          'the relationship rules and the rule of a plain connection, which an imported model ' +
+          'may break already. The rest is still asked: the versions, ends that the model has, ' +
+          'a relationship that is no end of itself, its connections among the connections and ' +
+          'showing its ends, and the view.',
+      }),
+    ),
   },
   {
     description:
@@ -963,7 +1008,8 @@ export const SetConnectionEndsOperation = Type.Object(
       "relationship's connection show the relationship's ends (400 InvalidRelationship); a " +
       'plain connection keeps a note, a group, or a view reference at an end (400 ' +
       'InvalidConnection); a relationship takes new ends only under the relationship rules, ' +
-      'and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.',
+      'and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back ' +
+      '(restore).',
   },
 );
 
@@ -1116,6 +1162,13 @@ export const SetFormatOperation = Type.Object(
     target: ComponentTarget,
     formats: Formats,
     expected: Expected,
+    restore: Type.Optional(
+      Type.Boolean({
+        description:
+          'Sets back the formats that were stored, as the inverse does: also an image that the ' +
+          'model does not hold, which an imported model may name.',
+      }),
+    ),
   },
   {
     description:
@@ -1125,7 +1178,7 @@ export const SetFormatOperation = Type.Object(
       '(a junction has no font, an image object no fill colour, a legend no text position), is ' +
       '400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image ' +
       'that the model does not hold is 404 ObjectNotFound. A selection of several components is ' +
-      'a compound of these. The inverse sets the old values of the same formats.',
+      'a compound of these. The inverse sets the old values of the same formats (restore).',
   },
 );
 
@@ -1427,9 +1480,10 @@ export const CreateProfileOperation = Type.Object(
       Type.Boolean({
         description:
           'Puts a specialization back as it was stored, as an inverse does: without the checks ' +
-          'of its name, its concept type, its image, and the classes of its concepts, since an ' +
-          'imported model may hold a specialization that a new one could not be, such as one ' +
-          'with a blank or a shared name or without a concept type.',
+          'of its name, its concept type, its image (also whether the model holds it), and the ' +
+          'classes of its concepts, since an imported model may hold a specialization that a ' +
+          'new one could not be, such as one with a blank or a shared name, without a concept ' +
+          'type, or with an image that the file does not hold.',
       }),
     ),
   },
@@ -1456,9 +1510,10 @@ export const SetProfileOperation = Type.Object(
       Type.Boolean({
         description:
           'Puts a specialization back as it was stored, as an inverse does: without the checks ' +
-          'of its name, its concept type, its image, and the classes of its concepts, since an ' +
-          'imported model may hold a specialization that a new one could not be, such as one ' +
-          'with a blank or a shared name or without a concept type.',
+          'of its name, its concept type, its image (also whether the model holds it), and the ' +
+          'classes of its concepts, since an imported model may hold a specialization that a ' +
+          'new one could not be, such as one with a blank or a shared name, without a concept ' +
+          'type, or with an image that the file does not hold.',
       }),
     ),
   },
