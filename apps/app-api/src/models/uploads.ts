@@ -231,10 +231,11 @@ export interface UploadOptions {
    */
   readonly maxUnpackedBytes: number;
   /**
-   * The capacity budget of a model (`WEBARCHI_DATASET_TRIPLE_BUDGET`): a model whose triples are
-   * more is refused where it is read, so that it does not travel back to the thread of the
-   * requests, which would map it, and for an import into a model merge it, before the store
-   * refused it (issue #358). Without it only the store checks the budget.
+   * The capacity of the store that the import writes to (`ModelStore.capacity`: the capacity
+   * budget, or HealthyData's own limit where it is lower): a model whose triples are more is
+   * refused where it is read, so that it does not travel back to the thread of the requests, which
+   * would map it, and for an import into a model merge it, before the store refused it (issue
+   * #358). Without it only the store checks its capacity.
    */
   readonly tripleBudget?: number;
 }
@@ -242,7 +243,8 @@ export interface UploadOptions {
 /**
  * Refuses a model whose triples, with those of the images that it uses, are more than the capacity
  * budget, counted as the mapping would give them (`modelTripleCount`), also of a model that the
- * mapping refuses for something else, which the import refuses afterwards. The work that the
+ * mapping refuses for something else, which the import refuses afterwards, and with every entry of
+ * a list of connections that the mapping leaves out, which the import into a model runs over. The work that the
  * thread of the requests does with the model follows its objects: the import of a model or a
  * template maps it, and the import into a model runs Archi's importer over all of the file's
  * objects, which grows faster than they do, whatever the model that it gives (issue #447). So the

@@ -173,11 +173,14 @@ describe('the reasons why a model is not stored', () => {
     const store = createModelStore(healthyData, OPTIONS);
     expect(await codeOf(() => store.write(triples))).toBe('ModelAboveCapacity');
     expect(healthyData.stored()).toEqual([]);
+    // The capacity that the reading of an upload checks is the write's (#358).
+    expect(await store.capacity()).toBe(0);
   });
 
   it('refuses a model above the capacity budget although HealthyData allows more', async () => {
     const healthyData = memoryClient();
     const store = createModelStore(healthyData, { ...OPTIONS, tripleBudget: triples.length - 1 });
+    expect(await store.capacity()).toBe(triples.length - 1);
     const error = await store.write(triples).catch((failure: unknown) => failure);
     expect(error).toMatchObject({
       code: 'ModelAboveCapacity',

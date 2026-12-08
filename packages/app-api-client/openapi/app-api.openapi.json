@@ -574,7 +574,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -644,7 +644,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -714,7 +714,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -784,7 +784,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -854,7 +854,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -924,7 +924,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -994,7 +994,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -1168,7 +1168,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -1238,7 +1238,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -1308,7 +1308,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -1378,7 +1378,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -1448,7 +1448,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -1518,7 +1518,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -1672,7 +1672,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -1793,7 +1793,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -1914,7 +1914,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -2035,7 +2035,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -2156,7 +2156,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -2277,7 +2277,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -2398,7 +2398,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -8145,7 +8145,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Imports another model into this one, as Archi's Import ▸ Another Model Into Selected Model does it (ModelImporter): objects matched by ID, specializations by type and name; what the model lacks is added with its ID in the source's folders; with update, existing objects take the source's attributes, properties, folders, and specializations, and a view its content; with updateAll, also the model and its top-level folders. Connections whose relationship changed ends are reconnected or removed. A result that Archi's model checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the error. The file is read in a process of its own, one at a time: an archive declares at most 10000 entries (400 InvalidFile, ArchiveTooLarge), a model of the file with more triples than the capacity budget is refused there (413 ModelAboveCapacity), and a file is not imported when its reading does not finish within 5 s (503 FileReadTimeout), takes more than 1024 MiB of memory (503 FileReadOutOfMemory), or has not begun 10 s after it was asked for, behind other readings (503 FileReadBusy); under a capacity budget above 200,000 triples the time, the wait, and from 2,000,000 the memory grow with it. The answer has the status log; the inverse is a replaceModel.",
+                              "description": "Imports another model into this one, as Archi's Import ▸ Another Model Into Selected Model does it (ModelImporter): objects matched by ID, specializations by type and name; what the model lacks is added with its ID in the source's folders; with update, existing objects take the source's attributes, properties, folders, and specializations, and a view its content; with updateAll, also the model and its top-level folders. Connections whose relationship changed ends are reconnected or removed. A result that Archi's model checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the error. The file is read in a process of its own, one at a time: an archive declares at most 10000 entries (400 InvalidFile, ArchiveTooLarge), a model of the file with more triples than the capacity budget is refused there (413 ModelAboveCapacity), and a file is not imported when its reading does not finish within 5 s (503 FileReadTimeout), takes more than 1024 MiB of memory (503 FileReadOutOfMemory), or has not begun 10 s after it was asked for, behind other readings, or finds 8 readings waiting already (503 FileReadBusy); under a capacity budget above 200,000 triples the time and the wait, and from 2,000,000 the memory, grow with it, up to 15 s, 30 s, and 2,048 MiB. The answer has the status log; the inverse is a replaceModel.",
                               "properties": {
                                 "file": {
                                   "description": "The .archimate file to import (XML or an archive with images), base64. The route POST /api/models/:modelId/import takes it as a file.",
@@ -10717,7 +10717,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Imports another model into this one, as Archi's Import ▸ Another Model Into Selected Model does it (ModelImporter): objects matched by ID, specializations by type and name; what the model lacks is added with its ID in the source's folders; with update, existing objects take the source's attributes, properties, folders, and specializations, and a view its content; with updateAll, also the model and its top-level folders. Connections whose relationship changed ends are reconnected or removed. A result that Archi's model checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the error. The file is read in a process of its own, one at a time: an archive declares at most 10000 entries (400 InvalidFile, ArchiveTooLarge), a model of the file with more triples than the capacity budget is refused there (413 ModelAboveCapacity), and a file is not imported when its reading does not finish within 5 s (503 FileReadTimeout), takes more than 1024 MiB of memory (503 FileReadOutOfMemory), or has not begun 10 s after it was asked for, behind other readings (503 FileReadBusy); under a capacity budget above 200,000 triples the time, the wait, and from 2,000,000 the memory grow with it. The answer has the status log; the inverse is a replaceModel.",
+                                    "description": "Imports another model into this one, as Archi's Import ▸ Another Model Into Selected Model does it (ModelImporter): objects matched by ID, specializations by type and name; what the model lacks is added with its ID in the source's folders; with update, existing objects take the source's attributes, properties, folders, and specializations, and a view its content; with updateAll, also the model and its top-level folders. Connections whose relationship changed ends are reconnected or removed. A result that Archi's model checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the error. The file is read in a process of its own, one at a time: an archive declares at most 10000 entries (400 InvalidFile, ArchiveTooLarge), a model of the file with more triples than the capacity budget is refused there (413 ModelAboveCapacity), and a file is not imported when its reading does not finish within 5 s (503 FileReadTimeout), takes more than 1024 MiB of memory (503 FileReadOutOfMemory), or has not begun 10 s after it was asked for, behind other readings, or finds 8 readings waiting already (503 FileReadBusy); under a capacity budget above 200,000 triples the time and the wait, and from 2,000,000 the memory, grow with it, up to 15 s, 30 s, and 2,048 MiB. The answer has the status log; the inverse is a replaceModel.",
                                     "properties": {
                                       "file": {
                                         "description": "The .archimate file to import (XML or an archive with images), base64. The route POST /api/models/:modelId/import takes it as a file.",
@@ -11000,7 +11000,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -11121,7 +11121,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -11242,7 +11242,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -11363,7 +11363,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -11484,7 +11484,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -11605,7 +11605,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -11726,7 +11726,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -11847,7 +11847,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -14380,7 +14380,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Imports another model into this one, as Archi's Import ▸ Another Model Into Selected Model does it (ModelImporter): objects matched by ID, specializations by type and name; what the model lacks is added with its ID in the source's folders; with update, existing objects take the source's attributes, properties, folders, and specializations, and a view its content; with updateAll, also the model and its top-level folders. Connections whose relationship changed ends are reconnected or removed. A result that Archi's model checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the error. The file is read in a process of its own, one at a time: an archive declares at most 10000 entries (400 InvalidFile, ArchiveTooLarge), a model of the file with more triples than the capacity budget is refused there (413 ModelAboveCapacity), and a file is not imported when its reading does not finish within 5 s (503 FileReadTimeout), takes more than 1024 MiB of memory (503 FileReadOutOfMemory), or has not begun 10 s after it was asked for, behind other readings (503 FileReadBusy); under a capacity budget above 200,000 triples the time, the wait, and from 2,000,000 the memory grow with it. The answer has the status log; the inverse is a replaceModel.",
+                            "description": "Imports another model into this one, as Archi's Import ▸ Another Model Into Selected Model does it (ModelImporter): objects matched by ID, specializations by type and name; what the model lacks is added with its ID in the source's folders; with update, existing objects take the source's attributes, properties, folders, and specializations, and a view its content; with updateAll, also the model and its top-level folders. Connections whose relationship changed ends are reconnected or removed. A result that Archi's model checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the error. The file is read in a process of its own, one at a time: an archive declares at most 10000 entries (400 InvalidFile, ArchiveTooLarge), a model of the file with more triples than the capacity budget is refused there (413 ModelAboveCapacity), and a file is not imported when its reading does not finish within 5 s (503 FileReadTimeout), takes more than 1024 MiB of memory (503 FileReadOutOfMemory), or has not begun 10 s after it was asked for, behind other readings, or finds 8 readings waiting already (503 FileReadBusy); under a capacity budget above 200,000 triples the time and the wait, and from 2,000,000 the memory, grow with it, up to 15 s, 30 s, and 2,048 MiB. The answer has the status log; the inverse is a replaceModel.",
                             "properties": {
                               "file": {
                                 "description": "The .archimate file to import (XML or an archive with images), base64. The route POST /api/models/:modelId/import takes it as a file.",
@@ -16941,7 +16941,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Imports another model into this one, as Archi's Import ▸ Another Model Into Selected Model does it (ModelImporter): objects matched by ID, specializations by type and name; what the model lacks is added with its ID in the source's folders; with update, existing objects take the source's attributes, properties, folders, and specializations, and a view its content; with updateAll, also the model and its top-level folders. Connections whose relationship changed ends are reconnected or removed. A result that Archi's model checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the error. The file is read in a process of its own, one at a time: an archive declares at most 10000 entries (400 InvalidFile, ArchiveTooLarge), a model of the file with more triples than the capacity budget is refused there (413 ModelAboveCapacity), and a file is not imported when its reading does not finish within 5 s (503 FileReadTimeout), takes more than 1024 MiB of memory (503 FileReadOutOfMemory), or has not begun 10 s after it was asked for, behind other readings (503 FileReadBusy); under a capacity budget above 200,000 triples the time, the wait, and from 2,000,000 the memory grow with it. The answer has the status log; the inverse is a replaceModel.",
+                                  "description": "Imports another model into this one, as Archi's Import ▸ Another Model Into Selected Model does it (ModelImporter): objects matched by ID, specializations by type and name; what the model lacks is added with its ID in the source's folders; with update, existing objects take the source's attributes, properties, folders, and specializations, and a view its content; with updateAll, also the model and its top-level folders. Connections whose relationship changed ends are reconnected or removed. A result that Archi's model checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the error. The file is read in a process of its own, one at a time: an archive declares at most 10000 entries (400 InvalidFile, ArchiveTooLarge), a model of the file with more triples than the capacity budget is refused there (413 ModelAboveCapacity), and a file is not imported when its reading does not finish within 5 s (503 FileReadTimeout), takes more than 1024 MiB of memory (503 FileReadOutOfMemory), or has not begun 10 s after it was asked for, behind other readings, or finds 8 readings waiting already (503 FileReadBusy); under a capacity budget above 200,000 triples the time and the wait, and from 2,000,000 the memory, grow with it, up to 15 s, 30 s, and 2,048 MiB. The answer has the status log; the inverse is a replaceModel.",
                                   "properties": {
                                     "file": {
                                       "description": "The .archimate file to import (XML or an archive with images), base64. The route POST /api/models/:modelId/import takes it as a file.",
@@ -19626,7 +19626,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Imports another model into this one, as Archi's Import ▸ Another Model Into Selected Model does it (ModelImporter): objects matched by ID, specializations by type and name; what the model lacks is added with its ID in the source's folders; with update, existing objects take the source's attributes, properties, folders, and specializations, and a view its content; with updateAll, also the model and its top-level folders. Connections whose relationship changed ends are reconnected or removed. A result that Archi's model checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the error. The file is read in a process of its own, one at a time: an archive declares at most 10000 entries (400 InvalidFile, ArchiveTooLarge), a model of the file with more triples than the capacity budget is refused there (413 ModelAboveCapacity), and a file is not imported when its reading does not finish within 5 s (503 FileReadTimeout), takes more than 1024 MiB of memory (503 FileReadOutOfMemory), or has not begun 10 s after it was asked for, behind other readings (503 FileReadBusy); under a capacity budget above 200,000 triples the time, the wait, and from 2,000,000 the memory grow with it. The answer has the status log; the inverse is a replaceModel.",
+                              "description": "Imports another model into this one, as Archi's Import ▸ Another Model Into Selected Model does it (ModelImporter): objects matched by ID, specializations by type and name; what the model lacks is added with its ID in the source's folders; with update, existing objects take the source's attributes, properties, folders, and specializations, and a view its content; with updateAll, also the model and its top-level folders. Connections whose relationship changed ends are reconnected or removed. A result that Archi's model checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the error. The file is read in a process of its own, one at a time: an archive declares at most 10000 entries (400 InvalidFile, ArchiveTooLarge), a model of the file with more triples than the capacity budget is refused there (413 ModelAboveCapacity), and a file is not imported when its reading does not finish within 5 s (503 FileReadTimeout), takes more than 1024 MiB of memory (503 FileReadOutOfMemory), or has not begun 10 s after it was asked for, behind other readings, or finds 8 readings waiting already (503 FileReadBusy); under a capacity budget above 200,000 triples the time and the wait, and from 2,000,000 the memory, grow with it, up to 15 s, 30 s, and 2,048 MiB. The answer has the status log; the inverse is a replaceModel.",
                               "properties": {
                                 "file": {
                                   "description": "The .archimate file to import (XML or an archive with images), base64. The route POST /api/models/:modelId/import takes it as a file.",
@@ -22198,7 +22198,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Imports another model into this one, as Archi's Import ▸ Another Model Into Selected Model does it (ModelImporter): objects matched by ID, specializations by type and name; what the model lacks is added with its ID in the source's folders; with update, existing objects take the source's attributes, properties, folders, and specializations, and a view its content; with updateAll, also the model and its top-level folders. Connections whose relationship changed ends are reconnected or removed. A result that Archi's model checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the error. The file is read in a process of its own, one at a time: an archive declares at most 10000 entries (400 InvalidFile, ArchiveTooLarge), a model of the file with more triples than the capacity budget is refused there (413 ModelAboveCapacity), and a file is not imported when its reading does not finish within 5 s (503 FileReadTimeout), takes more than 1024 MiB of memory (503 FileReadOutOfMemory), or has not begun 10 s after it was asked for, behind other readings (503 FileReadBusy); under a capacity budget above 200,000 triples the time, the wait, and from 2,000,000 the memory grow with it. The answer has the status log; the inverse is a replaceModel.",
+                                    "description": "Imports another model into this one, as Archi's Import ▸ Another Model Into Selected Model does it (ModelImporter): objects matched by ID, specializations by type and name; what the model lacks is added with its ID in the source's folders; with update, existing objects take the source's attributes, properties, folders, and specializations, and a view its content; with updateAll, also the model and its top-level folders. Connections whose relationship changed ends are reconnected or removed. A result that Archi's model checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the error. The file is read in a process of its own, one at a time: an archive declares at most 10000 entries (400 InvalidFile, ArchiveTooLarge), a model of the file with more triples than the capacity budget is refused there (413 ModelAboveCapacity), and a file is not imported when its reading does not finish within 5 s (503 FileReadTimeout), takes more than 1024 MiB of memory (503 FileReadOutOfMemory), or has not begun 10 s after it was asked for, behind other readings, or finds 8 readings waiting already (503 FileReadBusy); under a capacity budget above 200,000 triples the time and the wait, and from 2,000,000 the memory, grow with it, up to 15 s, 30 s, and 2,048 MiB. The answer has the status log; the inverse is a replaceModel.",
                                     "properties": {
                                       "file": {
                                         "description": "The .archimate file to import (XML or an archive with images), base64. The route POST /api/models/:modelId/import takes it as a file.",
@@ -22481,7 +22481,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -22602,7 +22602,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -22723,7 +22723,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -22844,7 +22844,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -22965,7 +22965,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -23086,7 +23086,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -23207,7 +23207,7 @@
                       "type": "array"
                     },
                     "issues": {
-                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).",
+                      "description": "The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": { "type": "string" },
@@ -27918,7 +27918,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -27984,7 +27984,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -28050,7 +28050,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -28116,7 +28116,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -28182,7 +28182,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -28248,7 +28248,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -28314,7 +28314,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -28490,7 +28490,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -28556,7 +28556,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -28622,7 +28622,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -28688,7 +28688,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -28754,7 +28754,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -28820,7 +28820,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -28886,7 +28886,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29029,7 +29029,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29095,7 +29095,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29161,7 +29161,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29227,7 +29227,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29293,7 +29293,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29359,7 +29359,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29425,7 +29425,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29491,7 +29491,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29577,7 +29577,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29643,7 +29643,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29709,7 +29709,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29775,7 +29775,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29841,7 +29841,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29907,7 +29907,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -29973,7 +29973,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -30113,7 +30113,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -30179,7 +30179,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -30245,7 +30245,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -30311,7 +30311,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -30377,7 +30377,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -30443,7 +30443,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -30509,7 +30509,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -30665,7 +30665,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -30731,7 +30731,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -30797,7 +30797,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -30863,7 +30863,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -30929,7 +30929,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -30995,7 +30995,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -31061,7 +31061,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -31158,7 +31158,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -31224,7 +31224,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -31290,7 +31290,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -31356,7 +31356,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -31422,7 +31422,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -31488,7 +31488,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -31554,7 +31554,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -31658,7 +31658,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -31724,7 +31724,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -31790,7 +31790,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -31856,7 +31856,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -31922,7 +31922,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -31988,7 +31988,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {
@@ -32054,7 +32054,7 @@
                       "type": "string"
                     },
                     "issues": {
-                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed).",
+                      "description": "The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.",
                       "items": {
                         "properties": {
                           "code": {

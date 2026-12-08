@@ -170,6 +170,16 @@ function toIssue(issue: ModelCheckIssue): ImportIssue {
   };
 }
 
+/** A failure of the store, as the import answers it. */
+function storeFailure(error: unknown): unknown {
+  return error instanceof ModelStoreError
+    ? new ModelImportError(error.code, error.message, {
+        violations: error.violations,
+        cause: error.cause,
+      })
+    : error;
+}
+
 function countModel(model: ArchimateModel): Omit<ImportCounts, 'images' | 'triples'> {
   let elements = 0;
   let relationships = 0;
@@ -246,13 +256,7 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
     try {
       await options.store.write([...triples, ...extra]);
     } catch (error: unknown) {
-      if (error instanceof ModelStoreError) {
-        throw new ModelImportError(error.code, error.message, {
-          violations: error.violations,
-          cause: error.cause,
-        });
-      }
-      throw error;
+      throw storeFailure(error);
     }
     return { id, iri: subject, importedAt, triples: triples.length };
   }
@@ -320,14 +324,21 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
 
     async importFile(bytes, importOptions = {}) {
       // Everything of the import that depends on the file alone, in the reading process (issue
-      // #358): the format, the model as Archi opens or imports it, its check, and its images.
+      // #358): the format, the model as Archi opens or imports it, its check, and its images,
+      // within the capacity that the store's write checks.
+      let capacity;
+      try {
+        capacity = await capacityOf(options.store);
+      } catch (error: unknown) {
+        throw storeFailure(error);
+      }
       let upload;
       try {
         upload = await readModelFile(
           bytes,
           {
             maxUnpackedBytes: options.maxUnpackedBytes,
-            ...capacityOf(options.store),
+            ...capacity,
             ...(importOptions.format === undefined ? {} : { format: importOptions.format }),
           },
           options.readingLimits,

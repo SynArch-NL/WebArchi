@@ -29,7 +29,7 @@ type Phase =
   | { readonly kind: 'choose' }
   | { readonly kind: 'importing' }
   | { readonly kind: 'log'; readonly lines: NonNullable<OperationResult['importLog']> }
-  | { readonly kind: 'modelError'; readonly messages: readonly string[] }
+  | { readonly kind: 'modelError'; readonly problems: OperationFailure['issues'] }
   | { readonly kind: 'failed'; readonly message: string };
 
 export function ImportModelDialog({
@@ -49,7 +49,7 @@ export function ImportModelDialog({
     return <StatusLogDialog lines={phase.lines} onClose={onClose} />;
   }
   if (phase.kind === 'modelError') {
-    return <ModelErrorDialog model={modelName} messages={phase.messages} onClose={onClose} />;
+    return <ModelErrorDialog model={modelName} problems={phase.problems} onClose={onClose} />;
   }
   if (phase.kind === 'failed') {
     return (
@@ -92,7 +92,7 @@ export function ImportModelDialog({
       undefined,
       (error) => {
         if (error instanceof OperationFailure && error.code === 'ModelCheckFailed') {
-          refusal = { kind: 'modelError', messages: error.issues.map((issue) => issue.message) };
+          refusal = { kind: 'modelError', problems: error.issues };
         } else {
           const detail =
             error instanceof OperationFailure && error.issues.length > 0

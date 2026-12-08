@@ -183,7 +183,10 @@ export const ModelImportErrorResponse = Type.Object(
     ...ErrorResponse.properties,
     issues: Type.Optional(
       Type.Array(ImportIssue, {
-        description: 'The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).',
+        description:
+          'The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an ' +
+          'uploaded file at most 100, errors first when it has more, and then one, ' +
+          'IssuesNotListed, that says how many more there are.',
       }),
     ),
     violations: Type.Optional(

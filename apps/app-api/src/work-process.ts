@@ -15,7 +15,8 @@
 // ready within the bound on its start is stopped too, and replaced when a job waits for it.
 //
 // There is no share per caller: a caller who keeps asking for jobs that run out their budget
-// delays everyone else's by those jobs, and beyond the wait they are refused as busy.
+// delays everyone else's by those jobs, and beyond the wait they are refused as busy. A kind of
+// work may bound the jobs that wait (`queue`), beyond which a job is refused at once.
 
 import { fork, type ChildProcess, type Serializable } from 'node:child_process';
 import type { Socket } from 'node:net';
@@ -65,6 +66,12 @@ export interface WorkProcessOptions<Answer, Value> {
   readonly outOfMemory: (limits: WorkLimits) => Error;
   /** The refusal of a job that was not begun within its wait. */
   readonly busy: (limits: WorkLimits) => Error;
+  /**
+   * The most jobs that may wait for their turn beside the one that has it, and the refusal of a
+   * job asked for beyond them, at once. Without it, as many jobs wait as are asked for, each until
+   * its wait ends.
+   */
+  readonly queue?: { readonly length: number; readonly full: (length: number) => Error };
 }
 
 export interface WorkProcess<Job extends Serializable, Value> {
@@ -312,6 +319,10 @@ class Runner<Job extends Serializable, Answer extends object, Value> {
 
   /** Does a job in the process, in its turn and within the limits. */
   run(job: Job, limits: WorkLimits): Promise<Value> {
+    const queue = this.#options.queue;
+    if (queue !== undefined && this.#waiting.length >= queue.length) {
+      return Promise.reject(queue.full(queue.length));
+    }
     return new Promise<Value>((resolve, reject) => {
       const queued: Turn<Job, Value> = { job, limits, resolve, reject };
       queued.timer = setTimeout(() => {

@@ -9,6 +9,7 @@
 import { MAX_ARCHIVE_ENTRIES, MAX_XML_DEPTH } from '@webarchi/archimate-io';
 import { declaringEntries, sharedStreamArchive } from '@webarchi/archimate-io/testing';
 import { createModel, MAX_IMAGE_BYTES } from '@webarchi/core';
+import { MEMORY_CAPABILITIES } from '@webarchi/healthydata-client/testing';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -31,6 +32,36 @@ const MANIFEST = strToU8('<manifest type="model"><name>T</name></manifest>');
 /** A template with the given model file. */
 const templateOf = (modelFile: Uint8Array) =>
   zipSync({ 'manifest.xml': MANIFEST, 'model.archimate': modelFile });
+
+/**
+ * A model file of two actors, their relationship, and a view that shows them with one connection,
+ * which the figure where it ends lists `times` times.
+ */
+function listing(times: number): Uint8Array {
+  const figure = (id: string, element: string, x: number, inner: string, more = '') =>
+    `<child xsi:type="archimate:DiagramObject" id="${id}"${more} archimateElement="${element}">` +
+    `<bounds x="${String(x)}" y="0" width="120" height="55"/>${inner}</child>`;
+  const connection =
+    '<sourceConnection xsi:type="archimate:Connection" id="c" source="o1" target="o2" ' +
+    'archimateRelationship="r1"/>';
+  return zipSync(
+    {
+      'model.xml': strToU8(
+        `${HEAD}<folder name="Business" id="fb" type="business">` +
+          '<element xsi:type="archimate:BusinessActor" name="A" id="a1"/>' +
+          '<element xsi:type="archimate:BusinessActor" name="B" id="a2"/></folder>' +
+          '<folder name="Relations" id="fr" type="relations">' +
+          '<element xsi:type="archimate:AssociationRelationship" id="r1" source="a1" target="a2"/>' +
+          '</folder><folder name="Views" id="fv" type="diagrams">' +
+          '<element xsi:type="archimate:ArchimateDiagramModel" name="V" id="v1">' +
+          figure('o1', 'a1', 0, connection) +
+          figure('o2', 'a2', 200, '', ` targetConnections="${'c '.repeat(times).trim()}"`) +
+          '</element></folder></archimate:model>',
+      ),
+    },
+    { level: 9 },
+  );
+}
 
 let context: OperationsApp | undefined;
 
@@ -255,6 +286,14 @@ describe('the reading of an uploaded file off the thread of the requests (#358)'
           bytes: file({ business: '<element xsi:type="archimate:BusinessActor" id="a b"/>' }),
           routes: ROUTES.filter((route) => route.url === '/api/models/m1/import'),
         },
+        // A model of some ten objects whose one connection its target lists 250,000 times, in a
+        // file of some kilobytes: the mapping stores the list as the place of the connection, so
+        // its length was no part of the count, and the import into a model took the whole list
+        // in and ran over it (15 million entries held the thread of the requests for 2 s).
+        'one connection listed 250,000 times': {
+          bytes: listing(250_000),
+          routes: ROUTES,
+        },
       };
       for (const [what, { bytes, routes }] of Object.entries(files)) {
         for (const route of routes) {
@@ -269,6 +308,61 @@ describe('the reading of an uploaded file off the thread of the requests (#358)'
         }
       }
       expect(context?.healthyData.stored()).toHaveLength(stored ?? -1);
+      // Within the budget the same model is imported: the count bounds the list.
+      expect((await post('/api/models/import', listing(1_000))).statusCode).toBe(201);
+    },
+  );
+
+  it(
+    "refuses a model above HealthyData's own limit where it reads it, when that is below the budget",
+    { timeout: 60_000 },
+    async () => {
+      // The store writes at most the lower of its budget, 200,000 triples in this app, and
+      // HealthyData's own limit. The reading checked the budget alone, so a model between the two
+      // was read, taken in, and mapped or merged on the thread of the requests before the store
+      // refused it.
+      const lower = await operationsApp([['m1', createModel('Target')]], {
+        capabilities: {
+          ...MEMORY_CAPABILITIES,
+          limits: { ...MEMORY_CAPABILITIES.limits, maxDataTriples: 100_000 },
+        },
+      });
+      try {
+        const stored = lower.healthyData.stored().length;
+        // 30,000 business actors, five triples each.
+        const elements = Array.from(
+          { length: 30_000 },
+          (_, index) =>
+            `<element xsi:type="archimate:BusinessActor" name="a" id="e${String(index)}"/>`,
+        ).join('');
+        const file = zipSync(
+          {
+            'model.xml': strToU8(
+              `${HEAD}<folder name="Business" id="fb" type="business">${elements}</folder>` +
+                '<folder name="Views" id="fv" type="diagrams"/></archimate:model>',
+            ),
+          },
+          { level: 9 },
+        );
+        for (const route of ROUTES) {
+          const response = await lower.app.inject({
+            method: 'POST',
+            url: route.url,
+            headers: { 'content-type': 'application/octet-stream' },
+            payload: Buffer.from(route.body(file)),
+          });
+          expect(response.statusCode, route.name).toBe(413);
+          expect(response.json(), route.name).toMatchObject({
+            code: 'ModelAboveCapacity',
+            message: expect.stringMatching(
+              /^The model of the file has \d+ triples; a dataset holds at most 100000 in all$/,
+            ) as unknown,
+          });
+        }
+        expect(lower.healthyData.stored()).toHaveLength(stored);
+      } finally {
+        await lower.app.close();
+      }
     },
   );
 

@@ -1,8 +1,9 @@
 // What an import found, as Archi reports it (rebuilt after showErrorDialog of
 // com.archimatetool.editor/src/com/archimatetool/editor/model/ModelChecker.java; Archi's own code,
 // MIT): a model that Archi's model checker refuses is "Error in model", with the model's name and
-// the problems sorted; an accepted model with warnings of its file shows them once, before it opens,
-// where Archi shows them when it opens a model. Both shells show them (`ImportReports`).
+// the problems sorted, and last the line that says how many more the app-api did not list, which
+// Archi has not (issue #358); an accepted model with warnings of its file shows them once, before
+// it opens, where Archi shows them when it opens a model. Both shells show them (`ImportReports`).
 
 import type { ImportResponse } from '@webarchi/app-api-client';
 import { useTranslation } from 'react-i18next';
@@ -16,13 +17,34 @@ export function sortedMessages(messages: readonly string[]): string[] {
   return [...messages].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
+/** A problem as the app-api answers it. */
+interface Problem {
+  readonly code: string;
+  readonly message: string;
+}
+
+/** The code of the entry with which the app-api ends a list of problems that it cuts. */
+const NOT_LISTED = 'IssuesNotListed';
+
+/**
+ * The lines of "Error in model": the problems sorted as Archi sorts them, and after them the entry
+ * that says how many more the app-api did not list, which would sort among them by its number.
+ */
+function reportedMessages(problems: readonly Problem[]): string[] {
+  const messagesOf = (listed: boolean) =>
+    problems
+      .filter((problem) => (problem.code === NOT_LISTED) !== listed)
+      .map((problem) => problem.message);
+  return [...sortedMessages(messagesOf(true)), ...messagesOf(false)];
+}
+
 export function ModelErrorDialog({
   model,
-  messages,
+  problems,
   onClose,
 }: {
   model: string;
-  messages: readonly string[];
+  problems: readonly Problem[];
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -36,7 +58,7 @@ export function ModelErrorDialog({
       onCancel={onClose}
     >
       <ul className={styles.report}>
-        {sortedMessages(messages).map((message, index) => (
+        {reportedMessages(problems).map((message, index) => (
           <li key={index}>{message}</li>
         ))}
       </ul>
@@ -79,7 +101,7 @@ export function ImportReports({ state }: { state: FileImport }) {
       {state.refusalShown === undefined ? null : (
         <ModelErrorDialog
           model={state.refusalShown.model ?? state.fileName}
-          messages={(state.refusalShown.issues ?? []).map((issue) => issue.message)}
+          problems={state.refusalShown.issues ?? []}
           onClose={state.closeRefusal}
         />
       )}

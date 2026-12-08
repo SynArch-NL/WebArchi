@@ -382,6 +382,28 @@ describe('the count of the triples (#358)', () => {
     expect(errorCode(() => store(smallModel(), large))).toBe('ImageTooLarge');
     expect(modelTripleCount(smallModel(), large)).toBe(store(smallModel(), small).length);
   });
+
+  it('counts an entry of a list of connections that the mapping leaves out as one', () => {
+    // The mapping stores the list of the connections that end at an object as the place of each
+    // connection: a connection listed again, or listed at an object where it does not end, is
+    // left out. A file can repeat one connection millions of times in some kilobytes, which the
+    // import into a model runs over all the same, so the count holds every entry.
+    const listing = (lists: Readonly<Record<string, string[]>>) =>
+      mapDiagramObjects(smallModel(), (object) => {
+        const targetConnections = lists[object.id];
+        return targetConnections === undefined ? object : { ...object, targetConnections };
+      });
+    const stored = store(smallModel()).length;
+    const repeated = listing({ roleFigure: Array.from({ length: 1_000 }, () => 'line') });
+    expect(store(repeated)).toEqual(store(smallModel()));
+    expect(modelTripleCount(repeated)).toBe(stored + 999);
+    // Listed where it does not end: at the figure that it starts from.
+    const elsewhere = listing({ actorFigure: ['line', 'line'] });
+    expect(store(elsewhere)).toEqual(store(smallModel()));
+    expect(modelTripleCount(elsewhere)).toBe(stored + 2);
+    // As the model lists it, once at its target, it counts as the mapping gives it.
+    expect(modelTripleCount(listing({ roleFigure: ['line'] }))).toBe(stored);
+  });
 });
 
 describe('errors on reading', () => {

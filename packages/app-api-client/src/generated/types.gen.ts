@@ -361,7 +361,7 @@ export type PostApiModelsErrors = {
      */
     code?: string;
     /**
-     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -415,7 +415,7 @@ export type PostApiModelsErrors = {
      */
     code?: string;
     /**
-     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -469,7 +469,7 @@ export type PostApiModelsErrors = {
      */
     code?: string;
     /**
-     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -523,7 +523,7 @@ export type PostApiModelsErrors = {
      */
     code?: string;
     /**
-     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -577,7 +577,7 @@ export type PostApiModelsErrors = {
      */
     code?: string;
     /**
-     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -631,7 +631,7 @@ export type PostApiModelsErrors = {
      */
     code?: string;
     /**
-     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -685,7 +685,7 @@ export type PostApiModelsErrors = {
      */
     code?: string;
     /**
-     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -820,7 +820,7 @@ export type PostApiModelsImportErrors = {
      */
     code?: string;
     /**
-     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -874,7 +874,7 @@ export type PostApiModelsImportErrors = {
      */
     code?: string;
     /**
-     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -928,7 +928,7 @@ export type PostApiModelsImportErrors = {
      */
     code?: string;
     /**
-     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -982,7 +982,7 @@ export type PostApiModelsImportErrors = {
      */
     code?: string;
     /**
-     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -1036,7 +1036,7 @@ export type PostApiModelsImportErrors = {
      */
     code?: string;
     /**
-     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -1090,7 +1090,7 @@ export type PostApiModelsImportErrors = {
      */
     code?: string;
     /**
-     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -1256,7 +1256,7 @@ export type DeleteApiModelsByModelIdErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -1331,7 +1331,7 @@ export type DeleteApiModelsByModelIdErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -1406,7 +1406,7 @@ export type DeleteApiModelsByModelIdErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -1481,7 +1481,7 @@ export type DeleteApiModelsByModelIdErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -1556,7 +1556,7 @@ export type DeleteApiModelsByModelIdErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -1631,7 +1631,7 @@ export type DeleteApiModelsByModelIdErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -1706,7 +1706,7 @@ export type DeleteApiModelsByModelIdErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -3748,7 +3748,7 @@ export type PostApiModelsByModelIdImportErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -3823,7 +3823,7 @@ export type PostApiModelsByModelIdImportErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -3898,7 +3898,7 @@ export type PostApiModelsByModelIdImportErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -3973,7 +3973,7 @@ export type PostApiModelsByModelIdImportErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -4048,7 +4048,7 @@ export type PostApiModelsByModelIdImportErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -4123,7 +4123,7 @@ export type PostApiModelsByModelIdImportErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -4198,7 +4198,7 @@ export type PostApiModelsByModelIdImportErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -4273,7 +4273,7 @@ export type PostApiModelsByModelIdImportErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -10385,7 +10385,7 @@ export type PostApiModelsByModelIdOperationsErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -10460,7 +10460,7 @@ export type PostApiModelsByModelIdOperationsErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -10535,7 +10535,7 @@ export type PostApiModelsByModelIdOperationsErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -10610,7 +10610,7 @@ export type PostApiModelsByModelIdOperationsErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -10685,7 +10685,7 @@ export type PostApiModelsByModelIdOperationsErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -10760,7 +10760,7 @@ export type PostApiModelsByModelIdOperationsErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -10835,7 +10835,7 @@ export type PostApiModelsByModelIdOperationsErrors = {
       version: string;
     }>;
     /**
-     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).
+     * The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). Of an imported file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       code: string;
@@ -17354,7 +17354,7 @@ export type GetApiTemplatesErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -17404,7 +17404,7 @@ export type GetApiTemplatesErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -17454,7 +17454,7 @@ export type GetApiTemplatesErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -17504,7 +17504,7 @@ export type GetApiTemplatesErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -17554,7 +17554,7 @@ export type GetApiTemplatesErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -17604,7 +17604,7 @@ export type GetApiTemplatesErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -17654,7 +17654,7 @@ export type GetApiTemplatesErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -17788,7 +17788,7 @@ export type PostApiTemplatesErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -17838,7 +17838,7 @@ export type PostApiTemplatesErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -17888,7 +17888,7 @@ export type PostApiTemplatesErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -17938,7 +17938,7 @@ export type PostApiTemplatesErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -17988,7 +17988,7 @@ export type PostApiTemplatesErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18038,7 +18038,7 @@ export type PostApiTemplatesErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18088,7 +18088,7 @@ export type PostApiTemplatesErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18202,7 +18202,7 @@ export type PostApiTemplatesImportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18252,7 +18252,7 @@ export type PostApiTemplatesImportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18302,7 +18302,7 @@ export type PostApiTemplatesImportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18352,7 +18352,7 @@ export type PostApiTemplatesImportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18402,7 +18402,7 @@ export type PostApiTemplatesImportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18452,7 +18452,7 @@ export type PostApiTemplatesImportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18502,7 +18502,7 @@ export type PostApiTemplatesImportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18552,7 +18552,7 @@ export type PostApiTemplatesImportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18668,7 +18668,7 @@ export type DeleteApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18718,7 +18718,7 @@ export type DeleteApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18768,7 +18768,7 @@ export type DeleteApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18818,7 +18818,7 @@ export type DeleteApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18868,7 +18868,7 @@ export type DeleteApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18918,7 +18918,7 @@ export type DeleteApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -18968,7 +18968,7 @@ export type DeleteApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19046,7 +19046,7 @@ export type GetApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19096,7 +19096,7 @@ export type GetApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19146,7 +19146,7 @@ export type GetApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19196,7 +19196,7 @@ export type GetApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19246,7 +19246,7 @@ export type GetApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19296,7 +19296,7 @@ export type GetApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19346,7 +19346,7 @@ export type GetApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19465,7 +19465,7 @@ export type PatchApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19515,7 +19515,7 @@ export type PatchApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19565,7 +19565,7 @@ export type PatchApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19615,7 +19615,7 @@ export type PatchApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19665,7 +19665,7 @@ export type PatchApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19715,7 +19715,7 @@ export type PatchApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19765,7 +19765,7 @@ export type PatchApiTemplatesByTemplateIdErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19881,7 +19881,7 @@ export type GetApiTemplatesByTemplateIdExportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19931,7 +19931,7 @@ export type GetApiTemplatesByTemplateIdExportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -19981,7 +19981,7 @@ export type GetApiTemplatesByTemplateIdExportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -20031,7 +20031,7 @@ export type GetApiTemplatesByTemplateIdExportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -20081,7 +20081,7 @@ export type GetApiTemplatesByTemplateIdExportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -20131,7 +20131,7 @@ export type GetApiTemplatesByTemplateIdExportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -20181,7 +20181,7 @@ export type GetApiTemplatesByTemplateIdExportErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -20263,7 +20263,7 @@ export type GetApiTemplatesByTemplateIdThumbnailsByNumberErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -20313,7 +20313,7 @@ export type GetApiTemplatesByTemplateIdThumbnailsByNumberErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -20363,7 +20363,7 @@ export type GetApiTemplatesByTemplateIdThumbnailsByNumberErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -20413,7 +20413,7 @@ export type GetApiTemplatesByTemplateIdThumbnailsByNumberErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -20463,7 +20463,7 @@ export type GetApiTemplatesByTemplateIdThumbnailsByNumberErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -20513,7 +20513,7 @@ export type GetApiTemplatesByTemplateIdThumbnailsByNumberErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**
@@ -20563,7 +20563,7 @@ export type GetApiTemplatesByTemplateIdThumbnailsByNumberErrors = {
      */
     code?: string;
     /**
-     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed).
+     * The problems of a refused file (InvalidFile) or model (ModelCheckFailed). Of an uploaded file at most 100, errors first when it has more, and then one, IssuesNotListed, that says how many more there are.
      */
     issues?: Array<{
       /**

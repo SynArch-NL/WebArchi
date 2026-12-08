@@ -533,14 +533,21 @@ export function createTemplateService(options: TemplateServiceOptions): Template
     },
 
     async importFile(bytes, importOptions = {}) {
-      // The template as its file gives it, read in the reading process (issue #358).
+      // The template as its file gives it, read in the reading process (issue #358), within the
+      // capacity that the store's write checks.
+      let capacity;
+      try {
+        capacity = await capacityOf(options.store);
+      } catch (error: unknown) {
+        throw storageFailure(error);
+      }
       let upload;
       try {
         upload = await readTemplateFile(
           bytes,
           {
             maxUnpackedBytes: options.maxUnpackedBytes,
-            ...capacityOf(options.store),
+            ...capacity,
           },
           options.readingLimits,
         );

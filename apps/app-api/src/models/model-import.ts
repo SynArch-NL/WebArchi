@@ -63,11 +63,12 @@ export interface ModelReplacementDeps {
   /** The limits of the reading of a file (`file-reading.ts`); the defaults unless a test sets others. */
   readonly readingLimits?: Partial<ReadingLimits> | undefined;
   /**
-   * The capacity budget of a model, above which the model of an imported file is refused where
-   * it is read (`uploads.ts`, issue #358): the importer's work follows the file's objects, also
-   * where the model that it gives keeps the target's.
+   * The capacity of the store (`ModelStore.capacity`), above which the model of an imported file
+   * is refused where it is read (`uploads.ts`, issue #358): the importer's work follows the file's
+   * objects, also where the model that it gives keeps the target's. Without it, the reading checks
+   * no capacity.
    */
-  readonly tripleBudget?: number | undefined;
+  readonly capacity?: (() => Promise<number>) | undefined;
   /** The actor of the request that runs, asked when the change is built (ADR-0016). */
   readonly actor: () => string;
   read<T>(task: () => Promise<T>): Promise<T>;
@@ -291,13 +292,15 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     }
     // The file is read in the reading process (issue #358), at every attempt of the change as
     // before: an attempt after a collision builds the import again from the start.
+    const { capacity } = deps;
+    const tripleBudget = capacity === undefined ? undefined : await deps.read(capacity);
     let source;
     try {
       source = await readSourceFile(
         bytes,
         {
           maxUnpackedBytes: deps.maxUnpackedBytes,
-          ...(deps.tripleBudget === undefined ? {} : { tripleBudget: deps.tripleBudget }),
+          ...(tripleBudget === undefined ? {} : { tripleBudget }),
         },
         deps.readingLimits,
       );

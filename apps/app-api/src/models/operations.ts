@@ -6107,7 +6107,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       baseIri: options.baseIri,
       maxUnpackedBytes: options.maxUnpackedBytes,
       readingLimits: options.readingLimits,
-      tripleBudget: options.store.tripleBudget,
+      capacity: () => options.store.capacity(),
       actor: actorNow,
       read,
       isModel: (own) => classesOf(own).some((mapping) => mapping.iriKind === 'model'),

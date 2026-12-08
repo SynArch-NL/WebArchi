@@ -118,7 +118,7 @@ For conflicts, which the user decided:
 | 409 | a changed version | `ConflictingChange` |
 | 409 | an Archi ID in use | `ObjectExists` |
 | 400 | importModel: the file is no model, or Archi's importer or model checker refuses the result | `InvalidFile`, `ImportConflict`, `ModelCheckFailed` |
-| 503 | importModel: the file was not read within the time, the memory, or the wait of its reading ([ADR-0010](0010-models-per-dataset.md), "The work of reading an upload", issue #358); a model of the file above the capacity budget is `413` `ModelAboveCapacity` | `FileReadTimeout`, `FileReadOutOfMemory`, `FileReadBusy` |
+| 503 | importModel: the file was not read within the time, the memory, or the wait of its reading, or found the most readings waiting already ([ADR-0010](0010-models-per-dataset.md), "The work of reading an upload", issue #358); a model of the file above the store's capacity is `413` `ModelAboveCapacity` | `FileReadTimeout`, `FileReadOutOfMemory`, `FileReadBusy` |
 | 413 | HealthyData refuses the change as larger than it takes in one request; or the inverse of the edit would be larger than an operation may be: more items than an operation takes, or a list longer than the contract takes for it and nothing else that the contract refuses (below, issue #359) | `RequestTooLarge` |
 | 503 | HealthyData refused the write: no or a refused client credential (401), or a missing scope (403) ([ADR-0015](0015-access-to-healthydata.md)) | `WritesDisabled` |
 | 503 | the validation did not finish in time | `ValidationTimeout` |

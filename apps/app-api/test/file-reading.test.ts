@@ -4,16 +4,22 @@
 // the layout's (work-process.ts), whose tests are in layout.test.ts.
 
 import type { ChildProcess } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 import { MAX_XML_DEPTH } from '@webarchi/archimate-io';
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
+import { loadConfig } from '../src/config.ts';
 import {
   READ_BUDGET_MS,
   READ_LIMITS_TRIPLES,
+  READ_MAX_BUDGET_MS,
+  READ_MAX_MEMORY_MB,
+  READ_MAX_WAIT_MS,
   READ_MEMORY_MB,
   READ_MEMORY_TRIPLES,
+  READ_QUEUE_LENGTH,
   READ_START_MS,
   READ_WAIT_MS,
   readModelFile,
@@ -103,6 +109,20 @@ describe(
         5_000, 10_000, 1_024, 5_000,
       ]);
       expect([READ_LIMITS_TRIPLES, READ_MEMORY_TRIPLES]).toEqual([200_000, 2_000_000]);
+      expect([READ_MAX_BUDGET_MS, READ_MAX_WAIT_MS, READ_MAX_MEMORY_MB, READ_QUEUE_LENGTH]).toEqual(
+        [15_000, 30_000, 2_048, 8],
+      );
+    });
+
+    it("leaves the write its timeout within the time that the web's proxy gives a request", () => {
+      // Under any capacity budget, a reading that waits and runs out its time, and then the write
+      // of the model with its own timeout, end before nginx answers 504 while the app-api goes on.
+      const nginx = readFileSync(new URL('../../web/nginx.conf', import.meta.url), 'utf8');
+      const proxyMs = Number(/proxy_read_timeout (\d+)s;/.exec(nginx)?.[1]) * 1000;
+      expect(proxyMs).toBe(180_000);
+      const { healthyDataWriteTimeoutMs } = loadConfig({});
+      const most = readingLimitsOf(10_000_000);
+      expect(most.waitMs + most.budgetMs + healthyDataWriteTimeoutMs).toBeLessThan(proxyMs);
     });
 
     it('reads within limits that grow with the capacity budget beyond the default', async () => {
@@ -113,14 +133,17 @@ describe(
         startMs: 5_000,
       });
       // Up to the default budget, the limits above; beyond it 5 s and 10 s per 200,000 triples
-      // and 1,024 MiB per two million, so that a model within a larger budget is read.
+      // and 1,024 MiB per two million, so that a model within a larger budget is read, up to
+      // 15 s, 30 s, and 2,048 MiB under any budget.
       for (const budget of [undefined, 1_000, 200_000]) {
         expect(readingLimitsOf(budget), String(budget)).toEqual(limits(5_000, 10_000, 1_024));
       }
       expect(readingLimitsOf(300_000)).toEqual(limits(7_500, 15_000, 1_024));
-      expect(readingLimitsOf(2_000_000)).toEqual(limits(50_000, 100_000, 1_024));
-      expect(readingLimitsOf(4_000_000)).toEqual(limits(100_000, 200_000, 2_048));
-      expect(readingLimitsOf(10_000_000)).toEqual(limits(250_000, 500_000, 5_120));
+      expect(readingLimitsOf(600_000)).toEqual(limits(15_000, 30_000, 1_024));
+      expect(readingLimitsOf(2_000_000)).toEqual(limits(15_000, 30_000, 1_024));
+      expect(readingLimitsOf(3_000_000)).toEqual(limits(15_000, 30_000, 1_536));
+      expect(readingLimitsOf(4_000_000)).toEqual(limits(15_000, 30_000, 2_048));
+      expect(readingLimitsOf(10_000_000)).toEqual(limits(15_000, 30_000, 2_048));
       // A reading takes the limits of the budget that it is given: its process has that heap.
       const heap = () => readingProcess()?.spawnargs.find((arg) => arg.startsWith('--max-old'));
       await readModelFile(actors(2), { maxUnpackedBytes: LIMIT, tripleBudget: 4_000_000 });
@@ -253,6 +276,27 @@ describe(
       expect((await refusalOf(first)).code).toBe('FileReadTimeout');
       // The one behind them, with the wait of every reading, is read once the first is stopped.
       expect((await third).model.name).toBe('Read');
+    });
+
+    it('refuses at once a reading beyond those that wait, as busy', async () => {
+      await small();
+      // A file that still runs at its budget on any machine, and as many behind it as may wait.
+      const first = readModelFile(slowFile(16), { maxUnpackedBytes: LIMIT }, { budgetMs: 1000 });
+      const waiting = Array.from({ length: READ_QUEUE_LENGTH }, () => small());
+      const started = performance.now();
+      const beyond = await refusalOf(small());
+      // At once, not at the end of its wait of 10 s, nor behind the first.
+      expect(performance.now() - started).toBeLessThan(500);
+      expect(beyond.code).toBe('FileReadBusy');
+      expect(beyond.message).toBe(
+        `The file was not read: ${String(READ_QUEUE_LENGTH)} other files wait for their reading. Send it again`,
+      );
+      expect((await refusalOf(first)).code).toBe('FileReadTimeout');
+      // Those that waited are read, and the next one with them.
+      for (const read of await Promise.all(waiting)) {
+        expect(read.model.name).toBe('Read');
+      }
+      expect((await small()).model.name).toBe('Read');
     });
 
     it('refuses a reading that takes more memory than it may, and reads the next', async () => {

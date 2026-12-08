@@ -99,14 +99,26 @@ function toLiteral(value: unknown, datatype: string, where: () => string): RdfLi
   );
 }
 
+/** The lists of the connections that end at each object, as the mapping stores them. */
+interface TargetLists {
+  /** The place of every connection in the list of the connections that end at its target. */
+  readonly positions: Map<string, number>;
+  /**
+   * The entries of the objects' lists (`targetConnections`) that the mapping leaves out: a
+   * connection listed again, and one that ends at another object.
+   */
+  readonly unstored: number;
+}
+
 /**
  * The place of every connection in the list of connections that end at its target: as the target
  * lists them, then the ones that the list misses in the order of the objects. Entries for other
  * connections are left out, so the stored lists always agree with the connection targets.
  */
-function targetPositions(roots: readonly ModelObject[]): Map<string, number> {
+function targetLists(roots: readonly ModelObject[]): TargetLists {
   const targetOf = new Map<string, string>();
-  const listed = new Map<string, readonly string[]>();
+  // Every object's list, also of objects that share an ID, whose lists all count.
+  const lists: (readonly [string, readonly string[]])[] = [];
   for (const root of roots) {
     visitModel(root, (object) => {
       const values = object as unknown as Values;
@@ -114,16 +126,18 @@ function targetPositions(roots: readonly ModelObject[]): Map<string, number> {
         targetOf.set(idOf(object) ?? '', String(values.target));
       }
       if (Array.isArray(values.targetConnections)) {
-        listed.set(idOf(object) ?? '', values.targetConnections as readonly string[]);
+        lists.push([idOf(object) ?? '', values.targetConnections as readonly string[]]);
       }
     });
   }
   const ordered = new Map<string, string[]>();
-  for (const [targetId, connections] of listed) {
-    ordered.set(
-      targetId,
-      [...new Set(connections)].filter((connection) => targetOf.get(connection) === targetId),
+  let unstored = 0;
+  for (const [targetId, connections] of lists) {
+    const kept = [...new Set(connections)].filter(
+      (connection) => targetOf.get(connection) === targetId,
     );
+    unstored += connections.length - kept.length;
+    ordered.set(targetId, kept);
   }
   for (const [connection, targetId] of targetOf) {
     const list = ordered.get(targetId) ?? [];
@@ -136,7 +150,7 @@ function targetPositions(roots: readonly ModelObject[]): Map<string, number> {
   for (const list of ordered.values()) {
     list.forEach((connection, index) => positions.set(connection, index));
   }
-  return positions;
+  return { positions, unstored };
 }
 
 /** Where an object sits: its container, and its place in the container's list. */
@@ -354,7 +368,11 @@ export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOpt
   };
   // The IRI of every object with an Archi ID, so that references can be written in one pass.
   const iris = collectIris(root, [model], true, options.isStoredId);
-  createWriter(root, iris, targetPositions([model]), undefined, add).write(model, root, undefined);
+  createWriter(root, iris, targetLists([model]).positions, undefined, add).write(
+    model,
+    root,
+    undefined,
+  );
 
   // Images by path, so that the triples do not depend on the order of the archive.
   const images = [...(options.images ?? [])].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -372,8 +390,13 @@ const IMAGE_TRIPLES = 4;
  * making them or encoding an image, also of a model that the mapping refuses: as though it stored
  * whatever it refuses, an ID that no object can have, two objects with one ID, a value outside its
  * datatype or its list, a reference to an object that the model lacks, or an image above
- * {@link MAX_IMAGE_BYTES}. The reading of an upload refuses a model above the capacity budget by
- * it, whatever else the import would refuse the model for (issue #358).
+ * {@link MAX_IMAGE_BYTES}. An entry of a list of the connections that end at an object, which the
+ * mapping leaves out when the connection is listed again or ends at another object, counts as one:
+ * the mapping stores such a list as the places of the connections, so its length is no part of
+ * the triples, while a file can list one connection millions of times, in some kilobytes, which
+ * the import into a model runs over all the same. The reading of an upload refuses a model above
+ * the capacity budget by the count, whatever else the import would refuse the model for (issue
+ * #358).
  */
 export function modelTripleCount(
   model: ArchimateModel,
@@ -390,7 +413,7 @@ export function modelTripleCount(
     root,
     undefined,
   );
-  return count + images.size * IMAGE_TRIPLES;
+  return count + images.size * IMAGE_TRIPLES + targetLists([model]).unstored;
 }
 
 /**
@@ -497,7 +520,7 @@ export function objectsToTriples(
   };
   const objects = placed.map((item) => item.object);
   const iris = collectIris(root, objects);
-  const positions = targetPositions(objects);
+  const { positions } = targetLists(objects);
   for (const [id, position] of options.targetPositions ?? []) {
     positions.set(id, position);
   }

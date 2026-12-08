@@ -26,27 +26,29 @@ import {
 /**
  * The time that the reading of one file may take, from the moment the reading process begins it,
  * under the default capacity budget ({@link READ_LIMITS_TRIPLES}); under a larger budget it grows
- * with it (`readingLimitsOf`). A model that a dataset can hold within the default budget is read
- * in well under a second, and the generated large model, three times the budget, in 0.7 s; the
- * costliest files within the limits on a file and on its nesting take far longer (ADR-0010 has the
- * measurements). A reading beyond the budget is stopped and refused (`FileReadTimeout`).
+ * with it, up to {@link READ_MAX_BUDGET_MS} (`readingLimitsOf`). A model that a dataset can hold
+ * within the default budget is read in well under a second, and the generated large model, three
+ * times the budget, in 0.7 s; the costliest files within the limits on a file and on its nesting
+ * take far longer (ADR-0010 has the measurements). A reading beyond the budget is stopped and
+ * refused (`FileReadTimeout`).
  */
 export const READ_BUDGET_MS = 5_000;
 
 /**
  * The time that a reading may wait for its turn, from the moment it is asked for until the reading
  * process begins it: the readings before it, and the start of a process. Twice the budget, so that
- * a reading behind one that runs out its budget is still made; it grows with the budget. A reading
- * that waits longer is refused as busy (`FileReadBusy`): it never ran, so its file is not what
- * refused it.
+ * a reading behind one that runs out its budget is still made; it grows with the budget, up to
+ * {@link READ_MAX_WAIT_MS}. A reading that waits longer is refused as busy (`FileReadBusy`): it
+ * never ran, so its file is not what refused it.
  */
 export const READ_WAIT_MS = 10_000;
 
 /**
  * The memory that one reading may take, in MiB: the limit on the heap of the reading process
  * (`--max-old-space-size`), up to a capacity budget of {@link READ_MEMORY_TRIPLES}, and beyond it
- * growing with the budget. Every file that is read within the budget of time is read within it
- * (ADR-0010). A reading beyond the limit ends its process and is refused (`FileReadOutOfMemory`).
+ * growing with the budget, up to {@link READ_MAX_MEMORY_MB}. Every file that is read within the
+ * budget of time is read within it (ADR-0010). A reading beyond the limit ends its process and is
+ * refused (`FileReadOutOfMemory`).
  */
 export const READ_MEMORY_MB = 1_024;
 
@@ -70,6 +72,39 @@ export const READ_LIMITS_TRIPLES = 200_000;
  * Under a larger budget the memory grows in proportion.
  */
 export const READ_MEMORY_TRIPLES = 2_000_000;
+
+/**
+ * The most time that a reading may take under any capacity budget: three times the budget of time
+ * under the default one, which it reaches at a budget of 600,000 triples. With the most that it
+ * may wait ({@link READ_MAX_WAIT_MS}), a reading takes at most 45 s of a request, so that the
+ * write of the model, whose own timeout is 120 s (`HEALTHYDATA_WRITE_TIMEOUT_MS`), still ends
+ * within the 180 s that the web's proxy gives a request (`apps/web/nginx.conf`); the proxy would
+ * answer `504` beyond them while the app-api went on with the import. A model that the store takes
+ * within its write's timeout is read well within it: a model of 197,051 triples took 47 s to
+ * import (ADR-0010), and model files of up to 9.6 million triples were read in under 15 s.
+ */
+export const READ_MAX_BUDGET_MS = 15_000;
+
+/** The most time that a reading may wait under any capacity budget: twice the most of its time. */
+export const READ_MAX_WAIT_MS = 30_000;
+
+/**
+ * The most memory that a reading may take under any capacity budget, in MiB, which it reaches at
+ * a budget of four million triples: an exchange file of 4.2 million triples was read within it,
+ * which takes longer than {@link READ_MAX_BUDGET_MS}, and a model file of 9.6 million within half
+ * of it (ADR-0010).
+ */
+export const READ_MAX_MEMORY_MB = 2_048;
+
+/**
+ * The most readings that may wait for their turn beside the one that runs; a reading asked for
+ * beyond them is refused at once as busy (`FileReadBusy`). Each holds its upload of up to the
+ * limit on a file (`WEBARCHI_IMPORT_MAX_BYTES`, 32 MiB by default) while it waits, so eight hold
+ * at most 256 MiB. A reading of a model within the default capacity budget takes less than half a
+ * second, so eight wait some seconds at most; behind two readings that run out their budget, a
+ * reading is refused at the end of its wait whatever the length of the queue.
+ */
+export const READ_QUEUE_LENGTH = 8;
 
 /** The limits of one reading; those of its capacity budget unless a test sets others. */
 export type ReadingLimits = WorkLimits;
@@ -132,6 +167,15 @@ const readings = createWorkProcess<ReadTask, ReadAnswer, unknown>({
       `The file was not read: it waited ${seconds(limits.waitMs)} s behind the reading of other ` +
         'files. Send it again',
     ),
+  queue: {
+    length: READ_QUEUE_LENGTH,
+    full: (length) =>
+      new UploadRefusal(
+        'FileReadBusy',
+        `The file was not read: ${String(length)} other files wait for their reading. Send it ` +
+          'again',
+      ),
+  },
 });
 
 /** The reading process of this moment, if there is one: for a test. */
@@ -140,28 +184,34 @@ export function readingProcess(): ChildProcess | undefined {
 }
 
 /**
- * The capacity budget of a model that the reading checks, from the budget of the store that the
- * import writes to; none when the store has none.
+ * The capacity budget of a model that the reading checks: the most triples of a model that the
+ * store that the import writes to takes, the configured budget or HealthyData's own limit when
+ * that is lower (`ModelStore.capacity`), so that a model that the store would refuse does not
+ * reach the thread of the requests either. Throws what the store throws.
  */
-export function capacityOf(store: {
-  readonly tripleBudget?: number;
-}): Pick<UploadOptions, 'tripleBudget'> {
-  return store.tripleBudget === undefined ? {} : { tripleBudget: store.tripleBudget };
+export async function capacityOf(store: {
+  capacity(): Promise<number>;
+}): Promise<Pick<UploadOptions, 'tripleBudget'>> {
+  return { tripleBudget: await store.capacity() };
 }
 
 /**
  * The limits of a reading under a capacity budget (issue #358): the constants above up to the
  * budgets for which they are measured, and beyond them in proportion to the capacity budget, 5 s
- * of time and 10 s of wait per 200,000 triples and 1,024 MiB per two million. The start of a
- * process does not depend on it.
+ * of time and 10 s of wait per 200,000 triples and 1,024 MiB per two million, up to the most that
+ * a reading may take under any budget ({@link READ_MAX_BUDGET_MS}, {@link READ_MAX_WAIT_MS},
+ * {@link READ_MAX_MEMORY_MB}). The start of a process does not depend on it.
  */
 export function readingLimitsOf(tripleBudget: number | undefined): ReadingLimits {
   const budget = tripleBudget ?? 0;
   const time = Math.max(1, budget / READ_LIMITS_TRIPLES);
   return {
-    budgetMs: Math.ceil(READ_BUDGET_MS * time),
-    waitMs: Math.ceil(READ_WAIT_MS * time),
-    memoryMb: Math.ceil(READ_MEMORY_MB * Math.max(1, budget / READ_MEMORY_TRIPLES)),
+    budgetMs: Math.min(READ_MAX_BUDGET_MS, Math.ceil(READ_BUDGET_MS * time)),
+    waitMs: Math.min(READ_MAX_WAIT_MS, Math.ceil(READ_WAIT_MS * time)),
+    memoryMb: Math.min(
+      READ_MAX_MEMORY_MB,
+      Math.ceil(READ_MEMORY_MB * Math.max(1, budget / READ_MEMORY_TRIPLES)),
+    ),
     startMs: READ_START_MS,
   };
 }
