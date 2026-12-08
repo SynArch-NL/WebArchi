@@ -16,6 +16,7 @@ import { ACCESS_ERROR_STATUS } from './access/route-guards.ts';
 import type { AppInstance } from './app-instance.ts';
 import type { AppConfig } from './config.ts';
 import { errorBody, sendDomainError, sendFailure } from './errors.ts';
+import { answerRouterRefusal, answerUnreadableRequest } from './framework-answers.ts';
 import { currentCallLog, serverTiming, withCallLog } from './healthydata/call-log.ts';
 import type { HealthyDataClient } from './healthydata/client.ts';
 import type { MetamodelService } from './metamodel/service.ts';
@@ -100,6 +101,10 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     // An ID in a path may be as long as the contracts take one, which the router counts in UTF-16
     // code units, two for a character at most; its default of 100 refused longer IDs (#326).
     routerOptions: { maxParamLength: 2 * MAX_ARCHI_ID_LENGTH },
+    // The router's refusals of a path and the HTTP parser's of a request answer in the error shape
+    // too (§7, #373).
+    frameworkErrors: answerRouterRefusal,
+    clientErrorHandler: answerUnreadableRequest,
     ...(trustProxy.length > 0 ? { trustProxy: [...trustProxy] } : {}),
   }).withTypeProvider<TypeBoxTypeProvider>();
 
