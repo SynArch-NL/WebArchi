@@ -32,4 +32,5 @@ The operations contract and the generated client do not change.
 
 ## Known limitations and follow-up
 
-- None from these fixes. Those of the first commit stay (`docs/commit-summaries/commit-summary-386-inverse-restores.md`): the property test of undo still draws no reconnect of a relationship (#387).
+- `replaceModel` still stores a text that a model file cannot hold (a model name with U+0001 is stored with 200, as the review reproduced); its builder asks only image paths. That needs a check of every text of the next model, other than the per-operation check fixed here: #445.
+- Those of the first commit stay (`docs/commit-summaries/commit-summary-386-inverse-restores.md`): the property test of undo still draws no reconnect of a relationship (#387).
