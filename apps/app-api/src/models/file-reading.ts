@@ -98,11 +98,15 @@ export const READ_MAX_MEMORY_MB = 2_048;
 
 /**
  * The most readings that may wait for their turn beside the one that runs; a reading asked for
- * beyond them is refused at once as busy (`FileReadBusy`). Each holds its upload of up to the
- * limit on a file (`WEBARCHI_IMPORT_MAX_BYTES`, 32 MiB by default) while it waits, so eight hold
- * at most 256 MiB. A reading of a model within the default capacity budget takes less than half a
- * second, so eight wait some seconds at most; behind two readings that run out their budget, a
- * reading is refused at the end of its wait whatever the length of the queue.
+ * beyond them is refused at once as busy (`FileReadBusy`). Each holds its upload while it waits,
+ * of up to the limit on a file (`WEBARCHI_IMPORT_MAX_BYTES`, 32 MiB by default): an import of a
+ * model or a template the file, so eight hold at most 256 MiB, and an import into a model three
+ * copies of it, the body of the request, the operation's base64 text of it (four thirds of the
+ * file, on the heap), and the bytes decoded from that, some 107 MiB for a file of 32 MiB, so
+ * eight such imports hold some 850 MiB (ADR-0010). A reading of a model within the default
+ * capacity budget takes less than half a second, so eight wait some seconds at most; behind two
+ * readings that run out their budget, a reading is refused at the end of its wait whatever the
+ * length of the queue.
  */
 export const READ_QUEUE_LENGTH = 8;
 

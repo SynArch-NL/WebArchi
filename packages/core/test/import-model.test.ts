@@ -3,7 +3,7 @@
 // whose relationship changed ends, the class mismatch, and a model imported into itself. Archi's
 // four tests are translated in packages/archimate-io/test/import-model.test.ts.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   ModelImportConflict,
@@ -241,6 +241,72 @@ describe('importModel', () => {
       labels: ['R', 'A', 'C'],
       objectIds: ['r', 'a', 'c'],
     });
+  });
+
+  it('orders the connections that end at an object once, also when source objects share its ID', () => {
+    // Figures of a view that share an ID, which the model checker refuses in the model that the
+    // import gives: each sorted the list of the one figure that the ID finds, so the work grew
+    // with their number times the list's length (11,000 such figures and 11,000 connections,
+    // within the capacity budget, held the thread of the requests for 2.5 s; issue #358).
+    const a = createObject('BusinessActor', { id: 'a', name: 'A' });
+    const b = createObject('BusinessRole', { id: 'b', name: 'B' });
+    const r = createObject('AssignmentRelationship', { id: 'r', source: 'a', target: 'b' });
+    const connections = ['x1', 'x2', 'x3'];
+    /** The number of sorts that the import does with the given copies of the target figure. */
+    const sortsWith = (copies: number) => {
+      const view = createObject('ArchimateDiagramModel', {
+        id: 'v',
+        name: 'V',
+        children: [
+          createObject('DiagramModelArchimateObject', {
+            id: 'oa',
+            archimateElement: 'a',
+            bounds: bounds(0, 0),
+            sourceConnections: connections.map((id) =>
+              createObject('DiagramModelArchimateConnection', {
+                id,
+                archimateRelationship: 'r',
+                source: 'oa',
+                target: 'ob',
+              }),
+            ),
+          }),
+          ...Array.from({ length: copies }, () =>
+            createObject('DiagramModelArchimateObject', {
+              id: 'ob',
+              archimateElement: 'b',
+              bounds: bounds(300, 0),
+              targetConnections: [...connections].reverse(),
+            }),
+          ),
+        ],
+      });
+      const source = model('source', { business: [a, b], relations: [r], diagrams: [view] });
+      const sort = vi.spyOn(Array.prototype, 'sort');
+      try {
+        const result = importModel(
+          { model: model('target', {}), images: new Map() },
+          { model: source, images: new Map() },
+          { update: false },
+        );
+        const sorts = sort.mock.calls.length;
+        // The figure that the connections end at, the last with the ID, lists them in the
+        // source's order, as before.
+        const lists: unknown[] = [];
+        visitModel(result.model, (object) => {
+          if ((object as { id?: string }).id === 'ob') {
+            lists.push((object as { targetConnections?: unknown }).targetConnections);
+          }
+        });
+        expect(lists).toHaveLength(copies);
+        expect(lists.at(-1)).toEqual(['x3', 'x2', 'x1']);
+        return sorts;
+      } finally {
+        sort.mockRestore();
+      }
+    };
+    expect(sortsWith(1)).toBeGreaterThan(0);
+    expect(sortsWith(20)).toBe(sortsWith(1));
   });
 
   it('reconnects or removes the connections of a relationship whose ends changed', () => {

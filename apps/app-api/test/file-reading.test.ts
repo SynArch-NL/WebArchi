@@ -115,8 +115,11 @@ describe(
     });
 
     it("leaves the write its timeout within the time that the web's proxy gives a request", () => {
-      // Under any capacity budget, a reading that waits and runs out its time, and then the write
-      // of the model with its own timeout, end before nginx answers 504 while the app-api goes on.
+      // Under any capacity budget, a reading that waits and runs out its time, and then the one
+      // write of an import of a model or a template with its own timeout, end before nginx
+      // answers 504 while the app-api goes on. An import into a model writes as an edit does, a
+      // dry run and a commit with that timeout each, in up to three attempts that each read the
+      // file again, which can pass it: a known limit (ADR-0010, "What this does not bound").
       const nginx = readFileSync(new URL('../../web/nginx.conf', import.meta.url), 'utf8');
       const proxyMs = Number(/proxy_read_timeout (\d+)s;/.exec(nginx)?.[1]) * 1000;
       expect(proxyMs).toBe(180_000);

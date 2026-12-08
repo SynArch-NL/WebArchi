@@ -34,16 +34,23 @@ const templateOf = (modelFile: Uint8Array) =>
   zipSync({ 'manifest.xml': MANIFEST, 'model.archimate': modelFile });
 
 /**
- * A model file of two actors, their relationship, and a view that shows them with one connection,
- * which the figure where it ends lists `times` times.
+ * A model file of two actors, their relationship, and a view that shows them with `connections`
+ * connections, which every figure where they end, `figures` figures with one ID, lists `times`
+ * times.
  */
-function listing(times: number): Uint8Array {
+function listing(times: number, { connections = 1, figures = 1 } = {}): Uint8Array {
   const figure = (id: string, element: string, x: number, inner: string, more = '') =>
     `<child xsi:type="archimate:DiagramObject" id="${id}"${more} archimateElement="${element}">` +
     `<bounds x="${String(x)}" y="0" width="120" height="55"/>${inner}</child>`;
-  const connection =
-    '<sourceConnection xsi:type="archimate:Connection" id="c" source="o1" target="o2" ' +
-    'archimateRelationship="r1"/>';
+  const ids = Array.from({ length: connections }, (_, index) => `c${String(index)}`);
+  const sources = ids
+    .map(
+      (id) =>
+        `<sourceConnection xsi:type="archimate:Connection" id="${id}" source="o1" target="o2" ` +
+        'archimateRelationship="r1"/>',
+    )
+    .join('');
+  const listed = ` targetConnections="${Array.from({ length: times }, () => ids.join(' ')).join(' ')}"`;
   return zipSync(
     {
       'model.xml': strToU8(
@@ -54,8 +61,8 @@ function listing(times: number): Uint8Array {
           '<element xsi:type="archimate:AssociationRelationship" id="r1" source="a1" target="a2"/>' +
           '</folder><folder name="Views" id="fv" type="diagrams">' +
           '<element xsi:type="archimate:ArchimateDiagramModel" name="V" id="v1">' +
-          figure('o1', 'a1', 0, connection) +
-          figure('o2', 'a2', 200, '', ` targetConnections="${'c '.repeat(times).trim()}"`) +
+          figure('o1', 'a1', 0, sources) +
+          figure('o2', 'a2', 200, '', listed).repeat(figures) +
           '</element></folder></archimate:model>',
       ),
     },
@@ -293,6 +300,14 @@ describe('the reading of an uploaded file off the thread of the requests (#358)'
         'one connection listed 250,000 times': {
           bytes: listing(250_000),
           routes: ROUTES,
+        },
+        // 500 figures with one ID, each listing the same 500 connections that end there: the
+        // mapping keeps one list per ID, so the lists after the first were not counted, and the
+        // import into a model took them in and ran over them (3,300 such figures held the thread
+        // of the requests for 1.9 s). A new model or template refuses the ID by the model check.
+        'figures that share an ID, each listing the connections that end there': {
+          bytes: listing(1, { connections: 500, figures: 500 }),
+          routes: ROUTES.filter((route) => route.url === '/api/models/m1/import'),
         },
       };
       for (const [what, { bytes, routes }] of Object.entries(files)) {

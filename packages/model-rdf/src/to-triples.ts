@@ -105,7 +105,8 @@ interface TargetLists {
   readonly positions: Map<string, number>;
   /**
    * The entries of the objects' lists (`targetConnections`) that the mapping leaves out: a
-   * connection listed again, and one that ends at another object.
+   * connection listed again, one that ends at another object, and every entry of a list of an
+   * object that shares its ID with an object before it.
    */
   readonly unstored: number;
 }
@@ -136,7 +137,9 @@ function targetLists(roots: readonly ModelObject[]): TargetLists {
     const kept = [...new Set(connections)].filter(
       (connection) => targetOf.get(connection) === targetId,
     );
-    unstored += connections.length - kept.length;
+    // The mapping keeps one list per ID: of objects that share an ID, the lists after the first
+    // count whole, also the connections that end there, which each such list may name again.
+    unstored += ordered.has(targetId) ? connections.length : connections.length - kept.length;
     ordered.set(targetId, kept);
   }
   for (const [connection, targetId] of targetOf) {
@@ -391,10 +394,12 @@ const IMAGE_TRIPLES = 4;
  * whatever it refuses, an ID that no object can have, two objects with one ID, a value outside its
  * datatype or its list, a reference to an object that the model lacks, or an image above
  * {@link MAX_IMAGE_BYTES}. An entry of a list of the connections that end at an object, which the
- * mapping leaves out when the connection is listed again or ends at another object, counts as one:
- * the mapping stores such a list as the places of the connections, so its length is no part of
- * the triples, while a file can list one connection millions of times, in some kilobytes, which
- * the import into a model runs over all the same. The reading of an upload refuses a model above
+ * mapping leaves out when the connection is listed again, ends at another object, or is listed by
+ * an object that shares its ID with one before it, counts as one: the mapping stores one such list
+ * per ID, as the places of the connections, so its length is no part of the triples, while a file
+ * can list one connection millions of times, or give thousands of objects one ID that each list
+ * the same thousands of connections, in some kilobytes, which the import into a model runs over
+ * all the same. The reading of an upload refuses a model above
  * the capacity budget by the count, whatever else the import would refuse the model for (issue
  * #358).
  */

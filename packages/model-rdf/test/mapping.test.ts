@@ -404,6 +404,32 @@ describe('the count of the triples (#358)', () => {
     // As the model lists it, once at its target, it counts as the mapping gives it.
     expect(modelTripleCount(listing({ roleFigure: ['line'] }))).toBe(stored);
   });
+
+  it('counts every entry of the lists of objects that share an ID, but of the first', () => {
+    // Copies of the figure that the connection ends at, with its ID, each listing the connection:
+    // the mapping keeps one list per ID, and refuses the model for the ID, but the import into a
+    // model runs over every list. Before, an entry of a connection that ends at the ID was not
+    // counted, so a file of thousands of figures with one ID, each listing the same thousands of
+    // connections, was read within the count and held the thread of the requests for 2 s.
+    const withCopies = (copies: number, targetConnections: readonly string[]) => {
+      const role = viewObjects(smallModel()).find((object) => object.id === 'roleFigure');
+      if (role === undefined) {
+        throw new Error('the small model has the figure of the role');
+      }
+      const added = Array.from({ length: copies }, () => ({ ...role, targetConnections }));
+      return mapModel(smallModel(), (object) =>
+        object.eClass === 'ArchimateDiagramModel'
+          ? { ...object, children: [...object.children, ...added] }
+          : object,
+      ) as ArchimateModel;
+    };
+    expect(errorCode(() => store(withCopies(3, ['line'])))).toBe('DuplicateIri');
+    const unlisted = modelTripleCount(withCopies(3, []));
+    expect(modelTripleCount(withCopies(3, ['line']))).toBe(unlisted + 3);
+    expect(modelTripleCount(withCopies(3, ['line', 'line']))).toBe(unlisted + 6);
+    // Without copies, the figure's own list counts as the mapping gives it.
+    expect(modelTripleCount(withCopies(0, ['line']))).toBe(store(smallModel()).length);
+  });
 });
 
 describe('errors on reading', () => {
