@@ -24,26 +24,29 @@ import {
 } from './uploads.ts';
 
 /**
- * The time that the reading of one file may take, from the moment the reading process begins it.
- * A model that a dataset can hold within the capacity budget is read in well under a second, and
- * the generated large model, three times the budget, in 0.7 s; the costliest files within the
- * limits on a file and on its nesting take far longer (ADR-0010 has the measurements). A reading
- * beyond the budget is stopped and refused (`FileReadTimeout`).
+ * The time that the reading of one file may take, from the moment the reading process begins it,
+ * under the default capacity budget ({@link READ_LIMITS_TRIPLES}); under a larger budget it grows
+ * with it (`readingLimitsOf`). A model that a dataset can hold within the default budget is read
+ * in well under a second, and the generated large model, three times the budget, in 0.7 s; the
+ * costliest files within the limits on a file and on its nesting take far longer (ADR-0010 has the
+ * measurements). A reading beyond the budget is stopped and refused (`FileReadTimeout`).
  */
 export const READ_BUDGET_MS = 5_000;
 
 /**
  * The time that a reading may wait for its turn, from the moment it is asked for until the reading
  * process begins it: the readings before it, and the start of a process. Twice the budget, so that
- * a reading behind one that runs out its budget is still made. A reading that waits longer is
- * refused as busy (`FileReadBusy`): it never ran, so its file is not what refused it.
+ * a reading behind one that runs out its budget is still made; it grows with the budget. A reading
+ * that waits longer is refused as busy (`FileReadBusy`): it never ran, so its file is not what
+ * refused it.
  */
 export const READ_WAIT_MS = 10_000;
 
 /**
  * The memory that one reading may take, in MiB: the limit on the heap of the reading process
- * (`--max-old-space-size`). Every file that is read within the budget is read within it (ADR-0010).
- * A reading beyond the limit ends its process and is refused (`FileReadOutOfMemory`).
+ * (`--max-old-space-size`), up to a capacity budget of {@link READ_MEMORY_TRIPLES}, and beyond it
+ * growing with the budget. Every file that is read within the budget of time is read within it
+ * (ADR-0010). A reading beyond the limit ends its process and is refused (`FileReadOutOfMemory`).
  */
 export const READ_MEMORY_MB = 1_024;
 
@@ -54,7 +57,21 @@ export const READ_MEMORY_MB = 1_024;
  */
 export const READ_START_MS = 5_000;
 
-/** The limits of one reading; the constants above unless a test sets others. */
+/**
+ * The capacity budget of a model (`WEBARCHI_DATASET_TRIPLE_BUDGET`) for which the budget of time
+ * and the wait above are measured: its default. A larger budget lets a dataset hold larger models,
+ * which take longer to read and to count, so under it they grow in proportion (`readingLimitsOf`).
+ */
+export const READ_LIMITS_TRIPLES = 200_000;
+
+/**
+ * The capacity budget up to which {@link READ_MEMORY_MB} reads every model within it: an exchange
+ * file of 2.1 million triples was read within it, and an `.archimate` file of 9.6 million (ADR-0010).
+ * Under a larger budget the memory grows in proportion.
+ */
+export const READ_MEMORY_TRIPLES = 2_000_000;
+
+/** The limits of one reading; those of its capacity budget unless a test sets others. */
 export type ReadingLimits = WorkLimits;
 
 /** What a reading is given: the file and what is read of it. */
@@ -123,24 +140,40 @@ export function readingProcess(): ChildProcess | undefined {
 }
 
 /**
- * The capacity of a model that the reading checks, from the budget of the store that the import
- * writes to; none when the store has none.
+ * The capacity budget of a model that the reading checks, from the budget of the store that the
+ * import writes to; none when the store has none.
  */
-export function capacityOf(
-  store: { readonly tripleBudget?: number },
-  baseIri: string,
-): Pick<UploadOptions, 'capacity'> {
-  return store.tripleBudget === undefined
-    ? {}
-    : { capacity: { baseIri, tripleBudget: store.tripleBudget } };
+export function capacityOf(store: {
+  readonly tripleBudget?: number;
+}): Pick<UploadOptions, 'tripleBudget'> {
+  return store.tripleBudget === undefined ? {} : { tripleBudget: store.tripleBudget };
 }
 
-function limitsOf(limits: Partial<ReadingLimits>): ReadingLimits {
+/**
+ * The limits of a reading under a capacity budget (issue #358): the constants above up to the
+ * budgets for which they are measured, and beyond them in proportion to the capacity budget, 5 s
+ * of time and 10 s of wait per 200,000 triples and 1,024 MiB per two million. The start of a
+ * process does not depend on it.
+ */
+export function readingLimitsOf(tripleBudget: number | undefined): ReadingLimits {
+  const budget = tripleBudget ?? 0;
+  const time = Math.max(1, budget / READ_LIMITS_TRIPLES);
   return {
-    budgetMs: limits.budgetMs ?? READ_BUDGET_MS,
-    waitMs: limits.waitMs ?? READ_WAIT_MS,
-    memoryMb: limits.memoryMb ?? READ_MEMORY_MB,
-    startMs: limits.startMs ?? READ_START_MS,
+    budgetMs: Math.ceil(READ_BUDGET_MS * time),
+    waitMs: Math.ceil(READ_WAIT_MS * time),
+    memoryMb: Math.ceil(READ_MEMORY_MB * Math.max(1, budget / READ_MEMORY_TRIPLES)),
+    startMs: READ_START_MS,
+  };
+}
+
+/** The limits of a reading: those of its capacity budget, unless a test sets others. */
+function limitsOf(options: UploadOptions, limits: Partial<ReadingLimits>): ReadingLimits {
+  const budgeted = readingLimitsOf(options.tripleBudget);
+  return {
+    budgetMs: limits.budgetMs ?? budgeted.budgetMs,
+    waitMs: limits.waitMs ?? budgeted.waitMs,
+    memoryMb: limits.memoryMb ?? budgeted.memoryMb,
+    startMs: limits.startMs ?? budgeted.startMs,
   };
 }
 
@@ -153,7 +186,10 @@ export async function readModelFile(
   options: UploadOptions & { readonly format?: ImportFormat },
   limits: Partial<ReadingLimits> = {},
 ): Promise<ModelUpload> {
-  return (await readings.run({ kind: 'model', bytes, options }, limitsOf(limits))) as ModelUpload;
+  return (await readings.run(
+    { kind: 'model', bytes, options },
+    limitsOf(options, limits),
+  )) as ModelUpload;
 }
 
 /**
@@ -167,7 +203,7 @@ export async function readTemplateFile(
 ): Promise<TemplateUpload> {
   return (await readings.run(
     { kind: 'template', bytes, options },
-    limitsOf(limits),
+    limitsOf(options, limits),
   )) as TemplateUpload;
 }
 
@@ -180,5 +216,8 @@ export async function readSourceFile(
   options: UploadOptions,
   limits: Partial<ReadingLimits> = {},
 ): Promise<SourceUpload> {
-  return (await readings.run({ kind: 'source', bytes, options }, limitsOf(limits))) as SourceUpload;
+  return (await readings.run(
+    { kind: 'source', bytes, options },
+    limitsOf(options, limits),
+  )) as SourceUpload;
 }

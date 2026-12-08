@@ -64,7 +64,8 @@ export interface ModelReplacementDeps {
   readonly readingLimits?: Partial<ReadingLimits> | undefined;
   /**
    * The capacity budget of a model, above which the model of an imported file is refused where
-   * it is read (`uploads.ts`, issue #358): the model that the import gives holds all of it.
+   * it is read (`uploads.ts`, issue #358): the importer's work follows the file's objects, also
+   * where the model that it gives keeps the target's.
    */
   readonly tripleBudget?: number | undefined;
   /** The actor of the request that runs, asked when the change is built (ADR-0016). */
@@ -296,9 +297,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
         bytes,
         {
           maxUnpackedBytes: deps.maxUnpackedBytes,
-          ...(deps.tripleBudget === undefined
-            ? {}
-            : { capacity: { baseIri, tripleBudget: deps.tripleBudget } }),
+          ...(deps.tripleBudget === undefined ? {} : { tripleBudget: deps.tripleBudget }),
         },
         deps.readingLimits,
       );

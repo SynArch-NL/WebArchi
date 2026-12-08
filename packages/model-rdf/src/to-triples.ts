@@ -197,7 +197,10 @@ function collectIris(
 
 /**
  * A writer of objects to triples. A reference resolves to the IRI of an object being written, or,
- * through `outside`, to one that is not; otherwise it fails with `UnresolvedReference`.
+ * through `outside`, to one that is not; otherwise it fails with `UnresolvedReference`. A writer
+ * that counts (`standIns`) writes a stand-in for a value that it would refuse, a literal outside
+ * its datatype or a value outside its list, and converts no literal: only the number of what it
+ * writes counts ({@link modelTripleCount}).
  */
 function createWriter(
   root: string,
@@ -206,7 +209,11 @@ function createWriter(
   outside: ((id: string, feature: ModelFeature) => string | undefined) | undefined,
   add: (subject: string, predicate: string, object: RdfObject) => void,
   places: ReadonlyMap<string, number> = new Map(),
+  standIns = false,
 ): Writer {
+  const literalOf: typeof toLiteral = standIns
+    ? (_value, datatype) => literal('', datatype)
+    : toLiteral;
   const referenceIri = (id: unknown, feature: ModelFeature, where: () => string): string => {
     const target = typeof id === 'string' ? (iris.get(id) ?? outside?.(id, feature)) : undefined;
     if (target === undefined) {
@@ -231,7 +238,7 @@ function createWriter(
         add(
           subject,
           mapping.predicate,
-          toLiteral(value, mapping.datatype, () => `${feature.name} of ${where()}`),
+          literalOf(value, mapping.datatype, () => `${feature.name} of ${where()}`),
         );
       }
     }
@@ -256,7 +263,7 @@ function createWriter(
             value !== undefined &&
             (feature.kind !== 'attribute' || value !== feature.defaultValue)
           ) {
-            add(subject, mapping.predicate, toLiteral(value, mapping.datatype, featureWhere));
+            add(subject, mapping.predicate, literalOf(value, mapping.datatype, featureWhere));
           }
           break;
         case 'value':
@@ -269,14 +276,14 @@ function createWriter(
               typeof value === 'string' || typeof value === 'number'
                 ? mapping.values[String(value)]
                 : undefined;
-            if (term === undefined) {
+            if (term === undefined && !standIns) {
               throw new ModelRdfError(
                 'UnknownValue',
                 `${featureWhere()} is ${JSON.stringify(value)}, which is not one of its values`,
                 idOf(object),
               );
             }
-            add(subject, mapping.predicate, iri(term));
+            add(subject, mapping.predicate, iri(term ?? root));
           }
           break;
         case 'reference':
@@ -357,10 +364,39 @@ export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOpt
   return triples;
 }
 
+/** The triples of one image: its class, its model, its path, and its bytes or its SVG source. */
+const IMAGE_TRIPLES = 4;
+
+/**
+ * The number of triples that {@link modelToTriples} gives a model with its images, counted without
+ * making them or encoding an image, also of a model that the mapping refuses: as though it stored
+ * whatever it refuses, an ID that no object can have, two objects with one ID, a value outside its
+ * datatype or its list, a reference to an object that the model lacks, or an image above
+ * {@link MAX_IMAGE_BYTES}. The reading of an upload refuses a model above the capacity budget by
+ * it, whatever else the import would refuse the model for (issue #358).
+ */
+export function modelTripleCount(
+  model: ArchimateModel,
+  images: ReadonlyMap<string, Uint8Array> = new Map(),
+): number {
+  // The IRIs are not counted: every object and every reference gets the model's.
+  const root = 'urn:webarchi:count';
+  let count = 0;
+  const add = () => {
+    count += 1;
+  };
+  createWriter(root, new Map(), new Map(), () => root, add, new Map(), true).write(
+    model,
+    root,
+    undefined,
+  );
+  return count + images.size * IMAGE_TRIPLES;
+}
+
 /**
  * The triples of one image of a model (decision K): its path, and its SVG source when it is an SVG
- * file whose UTF-8 text gives back its bytes, or else its bytes. Throws {@link ModelRdfError}
- * `ImageTooLarge` above {@link MAX_IMAGE_BYTES}.
+ * file whose UTF-8 text gives back its bytes, or else its bytes ({@link IMAGE_TRIPLES}). Throws
+ * {@link ModelRdfError} `ImageTooLarge` above {@link MAX_IMAGE_BYTES}.
  */
 export function imageToTriples(model: string, path: string, bytes: Uint8Array): RdfTriple[] {
   if (bytes.length > MAX_IMAGE_BYTES) {

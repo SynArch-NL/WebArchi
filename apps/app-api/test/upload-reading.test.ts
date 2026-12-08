@@ -8,8 +8,8 @@
 
 import { MAX_ARCHIVE_ENTRIES, MAX_XML_DEPTH } from '@webarchi/archimate-io';
 import { declaringEntries, sharedStreamArchive } from '@webarchi/archimate-io/testing';
-import { createModel } from '@webarchi/core';
-import { strToU8, zipSync } from 'fflate';
+import { createModel, MAX_IMAGE_BYTES } from '@webarchi/core';
+import { strToU8, zipSync, type Zippable } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { IMPORT_MAX_BYTES, operationsApp, type OperationsApp } from './operations-app.ts';
@@ -223,25 +223,78 @@ describe('the reading of an uploaded file off the thread of the requests (#358)'
         (_, index) =>
           `<element xsi:type="archimate:BusinessActor" name="a" id="e${String(index)}"/>`,
       ).join('');
-      const file = zipSync(
-        {
-          'model.xml': strToU8(
-            `${HEAD}<folder name="Business" id="fb" type="business">${elements}</folder></archimate:model>`,
-          ),
+      const file = (more: { business?: string; views?: string; images?: Zippable } = {}) =>
+        zipSync(
+          {
+            'model.xml': strToU8(
+              `${HEAD}<folder name="Business" id="fb" type="business">${more.business ?? ''}` +
+                `${elements}</folder><folder name="Views" id="fv" type="diagrams">` +
+                `${more.views ?? ''}</folder></archimate:model>`,
+            ),
+            ...more.images,
+          },
+          { level: 9 },
+        );
+      // Also when the mapping refuses the model for something else, which it finds before the
+      // end: a used image above 8 MiB, or an ID with a space, which Archi reads and which only an
+      // import into a model takes from a file (Archi's model checker refuses it in a new model or
+      // template). Before, such a model was not counted, and reached the thread of the requests.
+      const files = {
+        'the model': { bytes: file(), routes: ROUTES },
+        'a used image above 8 MiB': {
+          bytes: file({
+            views:
+              '<element xsi:type="archimate:ArchimateDiagramModel" name="V" id="v1">' +
+              '<child xsi:type="archimate:DiagramModelImage" id="i1" imagePath="images/big.png">' +
+              '<bounds x="0" y="0" width="10" height="10"/></child></element>',
+            images: { 'images/big.png': new Uint8Array(MAX_IMAGE_BYTES + 1) },
+          }),
+          routes: ROUTES,
         },
-        { level: 9 },
-      );
-      for (const route of ROUTES) {
-        const response = await post(route.url, route.body(file));
-        expect(response.statusCode, route.name).toBe(413);
-        expect(response.json(), route.name).toMatchObject({
-          code: 'ModelAboveCapacity',
-          message: expect.stringMatching(
-            /^The model of the file has \d+ triples; a dataset holds at most 200000 in all$/,
-          ) as unknown,
-        });
+        'an ID that no object can have': {
+          bytes: file({ business: '<element xsi:type="archimate:BusinessActor" id="a b"/>' }),
+          routes: ROUTES.filter((route) => route.url === '/api/models/m1/import'),
+        },
+      };
+      for (const [what, { bytes, routes }] of Object.entries(files)) {
+        for (const route of routes) {
+          const response = await post(route.url, route.body(bytes));
+          expect(response.statusCode, `${what}, ${route.name}`).toBe(413);
+          expect(response.json(), `${what}, ${route.name}`).toMatchObject({
+            code: 'ModelAboveCapacity',
+            message: expect.stringMatching(
+              /^The model of the file has \d+ triples; a dataset holds at most 200000 in all$/,
+            ) as unknown,
+          });
+        }
       }
       expect(context?.healthyData.stored()).toHaveLength(stored ?? -1);
     },
   );
+
+  it('answers the first problems and warnings of a file, and how many more there are', async () => {
+    // Some kilobytes whose every element is a feature that a model lacks, one warning each: the
+    // warnings crossed from the reading process and into the answer, millions of them from a file
+    // of some kilobytes, all on the thread of the requests.
+    const unknown = (end: string) =>
+      zipSync({ 'model.xml': strToU8(`${HEAD}${'<a/>'.repeat(20_000)}${end}`) }, { level: 9 });
+    const notListed = (count: number, kind: string) => ({
+      code: 'IssuesNotListed',
+      message: `${String(count)} more ${kind} are not listed`,
+    });
+    const accepted = await post('/api/models/import', unknown('</archimate:model>'));
+    expect(accepted.statusCode).toBe(201);
+    const { warnings } = accepted.json<{ warnings: unknown[] }>();
+    expect(warnings).toHaveLength(101);
+    expect(warnings.at(-1)).toEqual(notListed(19_900, 'warnings'));
+    // A file that is refused, its error first, on every route.
+    for (const route of ROUTES) {
+      const refused = await post(route.url, route.body(unknown('')));
+      expect(refused.statusCode, route.name).toBe(400);
+      const { issues } = refused.json<{ issues: { code: string }[] }>();
+      expect(issues, route.name).toHaveLength(101);
+      expect(issues[0]?.code, route.name).toBe('XmlError');
+      expect(issues.at(-1), route.name).toEqual(notListed(19_901, 'problems'));
+    }
+  });
 });

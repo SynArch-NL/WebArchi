@@ -22,6 +22,7 @@ import {
   modelIdOf,
   modelIri,
   modelToTriples,
+  modelTripleCount,
   toHex,
   triplesToModel,
   type ModelRdfErrorCode,
@@ -317,6 +318,69 @@ describe('errors on storing', () => {
         ),
       ),
     ).toBe('UnknownValue');
+  });
+});
+
+describe('the count of the triples (#358)', () => {
+  /** The model with one more concept in its folder of other concepts. */
+  const withOther = (concept: Folder['elements'][number]): ArchimateModel => {
+    const model = smallModel();
+    return {
+      ...model,
+      folders: model.folders.map((folder) =>
+        folder.type === 'other' ? { ...folder, elements: [concept] } : folder,
+      ),
+    };
+  };
+
+  it('counts what the mapping gives', () => {
+    const images = new Map([['images/x.png', new Uint8Array([1, 2, 3])]]);
+    expect(modelTripleCount(smallModel())).toBe(store(smallModel()).length);
+    expect(modelTripleCount(smallModel(), images)).toBe(store(smallModel(), images).length);
+  });
+
+  it('counts a model that the mapping refuses as though it stored what it refuses', () => {
+    // Each refused model beside one that the mapping stores, which differs only in what it
+    // refuses: an ID that no object can have, two objects with one ID, a reference to an object
+    // that the model lacks, a value outside its list or its datatype, an image above 8 MiB.
+    const relation = (target: string) =>
+      withOther(createObject('ServingRelationship', { id: 's', source: 'actor', target }));
+    const pairs: [string, ArchimateModel, ArchimateModel][] = [
+      [
+        'InvalidValue',
+        withOther(createObject('BusinessActor', { id: 'a b', name: 'Bad' })),
+        withOther(createObject('BusinessActor', { id: 'ab', name: 'Bad' })),
+      ],
+      ['DuplicateIri', { ...smallModel(), id: 'actor' }, smallModel()],
+      ['UnresolvedReference', relation('gone'), relation('role')],
+      [
+        'UnknownValue',
+        withOther(createObject('Junction', { id: 'j', type: 'xor' })),
+        withOther(createObject('Junction', { id: 'j', type: 'or' })),
+      ],
+      [
+        'InvalidValue',
+        mapDiagramObjects(smallModel(), (object) => ({
+          ...object,
+          bounds: createObject('Bounds', { x: 2 ** 40, y: 1, width: 1, height: 1 }),
+        })),
+        mapDiagramObjects(smallModel(), (object) => ({
+          ...object,
+          bounds: createObject('Bounds', { x: 1, y: 1, width: 1, height: 1 }),
+        })),
+      ],
+    ];
+    for (const [code, refused, stored] of pairs) {
+      expect(
+        errorCode(() => store(refused)),
+        code,
+      ).toBe(code);
+      expect(modelTripleCount(refused), code).toBe(store(stored).length);
+    }
+    const large = new Map([['images/large.png', new Uint8Array(MAX_IMAGE_BYTES + 1)]]);
+    const small = new Map([['images/large.png', new Uint8Array(1)]]);
+    expect(errorCode(() => store(smallModel(), large))).toBe('ImageTooLarge');
+    expect(modelTripleCount(smallModel(), large)).toBe(store(smallModel(), small).length);
   });
 });
 

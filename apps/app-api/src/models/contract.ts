@@ -157,7 +157,9 @@ export const ModelImportResponse = Type.Object({
     triples: Type.Integer({ description: 'The triples written to HealthyData.' }),
   }),
   warnings: Type.Array(ImportIssue, {
-    description: 'Problems that did not stop the import, such as a missing image.',
+    description:
+      'Problems that did not stop the import, such as a missing image: the first 100, and then ' +
+      'one, IssuesNotListed, that says how many more there are.',
   }),
   compatibilityHandlers: Type.Array(Type.String(), {
     description: 'The conversions of an older model, in the order they ran.',

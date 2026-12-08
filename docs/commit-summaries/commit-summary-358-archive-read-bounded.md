@@ -5,7 +5,7 @@
 Issue #358, found by the review of pull request #356 (issue #294), whose unpack limit bounds the bytes that an archive is unpacked into, not the work of reading it. That work ran on the thread that serves every request and every event stream:
 
 - **A compressed entry was inflated to the end of its stream**, whatever it declared, so entries that declared no bytes passed the limit and still cost their stream: 0.14 s for every entry that named one stream of 64 MiB.
-- **Nothing bounded the number of entries** that an archive's directory declares, which the detection of a template and the readers walked one by one: 1.5 s for four million declared by a file of 102 bytes, 56 s for 2^32 − 1.
+- **Nothing bounded the number of entries** that an archive's directory declares, which the detection of a template and the readers walked one by one: 1.5 s for four million declared by a file of 102 bytes, tens of minutes for 2^32 − 1 (about 51 s for the detection until its list of names could grow no further, then about 25 minutes for the reader of a model file, extrapolated).
 - **A file within the limits still took long to read**: 19.6 s for 32 MiB of XML at the nesting limit of 256, from an archive of 33 kB.
 
 The limits that #294 set stay as they are. The branch is `fix/358-archive-read-bounded` from `main` at `606983c`.
@@ -71,7 +71,7 @@ Each fails without its change. Tried: the inflation to the end of the stream (`i
 
 ## Known limitations and follow-up
 
-- **No share per caller in the readings**, as in the layouts: a caller who keeps sending files that run out their budget delays the other imports by 5 s each, and beyond their wait they are refused as busy (recorded in ADR-0010).
+- **No share per caller in the readings**, as in the layouts: a caller who keeps sending files that run out their budget delays the other imports by 5 s each, and beyond their wait they are refused as busy (recorded in ADR-0010). A known limit, not planned work, as for the layouts.
 - **An import into a model of a file whose model alone passes the capacity budget is refused**, also when the model that the import gives would hold no more than the stored one, as when a model that edits made larger than the budget takes its own export again. Such a model can only have grown past the budget by edits.
-- **Archi's importer, as ported, grows with the square of the objects** (64 s for 580,000 actors); the budget bounds it now to about 0.5 s for a model at the budget, but a larger budget lets it grow. Not part of this issue; reported for an issue of its own.
-- **The CSV import into a model reads its texts on the thread of the requests**, from a JSON body; not part of this issue, reported.
+- **Archi's importer, as ported, grows with the square of the objects** (64 s for 580,000 actors); the budget bounds it now to about 0.5 s for a model at the budget, but a larger budget lets it grow. Not part of this issue: #447.
+- **The CSV import into a model reads its texts on the thread of the requests**, from a JSON body; not part of this issue: #446.

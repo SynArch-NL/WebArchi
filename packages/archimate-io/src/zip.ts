@@ -113,8 +113,8 @@ function endRecord(bytes: Uint8Array): number {
 }
 
 /**
- * The number of entries that the directory of an archive declares, where the directory begins,
- * and whether the archive has the ZIP64 records, which declare more than 65,535 entries.
+ * The number of entries that the directory of an archive declares and where the directory begins,
+ * from the ZIP64 records when the archive has them, which can declare more than 65,535 entries.
  */
 function directoryOf(bytes: Uint8Array): { count: number; offset: number } {
   const end = endRecord(bytes);
@@ -202,6 +202,12 @@ function directoryEntries(bytes: Uint8Array): Entry[] {
  * A stream of one piece is inflated at once, which costs the same and spares the many small
  * entries of an archive the setting up of an inflater of pieces (10,000 entries of a few bytes:
  * half a second with it).
+ *
+ * The pieces are the compressed bytes that the directory declares for the entry. When it declares
+ * more than its stream takes, the inflater keeps the bytes after the end of the stream and copies
+ * them again with every piece, so that such an entry costs time that grows with the square of
+ * those bytes: 2.2 s for 8 MiB of them, which no writer of an archive leaves. The budget of time
+ * of a reading bounds it (ADR-0010).
  */
 function inflateWithin(data: Uint8Array, declared: number, name: string): Uint8Array {
   const holdsMore = () =>

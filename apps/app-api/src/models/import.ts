@@ -327,7 +327,7 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
           bytes,
           {
             maxUnpackedBytes: options.maxUnpackedBytes,
-            ...capacityOf(options.store, options.baseIri),
+            ...capacityOf(options.store),
             ...(importOptions.format === undefined ? {} : { format: importOptions.format }),
           },
           options.readingLimits,

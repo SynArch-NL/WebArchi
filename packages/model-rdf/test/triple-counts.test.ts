@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { modelToTriples } from '../src/index.ts';
+import { modelToTriples, modelTripleCount } from '../src/index.ts';
 import { REFERENCE_FILES, loadReferenceModel } from './reference-models.ts';
 
 const EXPECTED_TRIPLES: Readonly<Record<string, number>> = {
@@ -32,5 +32,7 @@ describe('triple counts', () => {
       images: file.usedImages,
     });
     expect(triples.length).toBe(EXPECTED_TRIPLES[name]);
+    // The count of the reading of an upload, without the triples (issue #358).
+    expect(modelTripleCount(file.model, file.usedImages)).toBe(EXPECTED_TRIPLES[name]);
   });
 });

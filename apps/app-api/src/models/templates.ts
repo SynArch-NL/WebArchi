@@ -540,7 +540,7 @@ export function createTemplateService(options: TemplateServiceOptions): Template
           bytes,
           {
             maxUnpackedBytes: options.maxUnpackedBytes,
-            ...capacityOf(options.store, options.baseIri),
+            ...capacityOf(options.store),
           },
           options.readingLimits,
         );

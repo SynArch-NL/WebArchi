@@ -1285,14 +1285,21 @@ await step(
       ),
     });
     started = Date.now();
-    const reading = importModel(file, 'Deep.archimate');
+    /** @type {number | undefined} */
+    let readingAnswered;
+    const reading = importModel(file, 'Deep.archimate').then((answer) => {
+      readingAnswered = Date.now();
+      return answer;
+    });
     await new Promise((resolve) => setTimeout(resolve, 500));
     const health = await getJson(`${APP_API_URL}/api/health`);
     const healthTook = Date.now() - started;
     assert(health.response.status === 200, `the health route answered ${health.response.status}`);
+    // Answered while the file was read: before the import, and well within the reading's budget.
+    assert(readingAnswered === undefined, 'the health route was answered after the import');
+    assert(healthTook < 2500, `the health route waited ${healthTook} ms for the reading`);
     ({ response, json } = await reading);
-    const readingTook = Date.now() - started;
-    assert(healthTook < readingTook, 'the health route waited for the reading');
+    const readingTook = (readingAnswered ?? Date.now()) - started;
     assert(response.status === 503, `the file at the limits answered HTTP ${response.status}`);
     assert(json.code === 'FileReadTimeout', `the file at the limits answered ${json.code}`);
     assert(readingTook >= 4900 && readingTook < 15_000, `the refusal took ${readingTook} ms`);

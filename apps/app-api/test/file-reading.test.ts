@@ -11,16 +11,19 @@ import { describe, expect, it } from 'vitest';
 
 import {
   READ_BUDGET_MS,
+  READ_LIMITS_TRIPLES,
   READ_MEMORY_MB,
+  READ_MEMORY_TRIPLES,
   READ_START_MS,
   READ_WAIT_MS,
   readModelFile,
   readSourceFile,
   readTemplateFile,
+  readingLimitsOf,
   readingProcess,
   type ReadingLimits,
 } from '../src/models/file-reading.ts';
-import { UploadRefusal } from '../src/models/uploads.ts';
+import { MAX_ISSUES, UploadRefusal } from '../src/models/uploads.ts';
 
 const MIB = 1024 * 1024;
 const LIMIT = 32 * MIB;
@@ -99,6 +102,31 @@ describe(
       expect([READ_BUDGET_MS, READ_WAIT_MS, READ_MEMORY_MB, READ_START_MS]).toEqual([
         5_000, 10_000, 1_024, 5_000,
       ]);
+      expect([READ_LIMITS_TRIPLES, READ_MEMORY_TRIPLES]).toEqual([200_000, 2_000_000]);
+    });
+
+    it('reads within limits that grow with the capacity budget beyond the default', async () => {
+      const limits = (budgetMs: number, waitMs: number, memoryMb: number) => ({
+        budgetMs,
+        waitMs,
+        memoryMb,
+        startMs: 5_000,
+      });
+      // Up to the default budget, the limits above; beyond it 5 s and 10 s per 200,000 triples
+      // and 1,024 MiB per two million, so that a model within a larger budget is read.
+      for (const budget of [undefined, 1_000, 200_000]) {
+        expect(readingLimitsOf(budget), String(budget)).toEqual(limits(5_000, 10_000, 1_024));
+      }
+      expect(readingLimitsOf(300_000)).toEqual(limits(7_500, 15_000, 1_024));
+      expect(readingLimitsOf(2_000_000)).toEqual(limits(50_000, 100_000, 1_024));
+      expect(readingLimitsOf(4_000_000)).toEqual(limits(100_000, 200_000, 2_048));
+      expect(readingLimitsOf(10_000_000)).toEqual(limits(250_000, 500_000, 5_120));
+      // A reading takes the limits of the budget that it is given: its process has that heap.
+      const heap = () => readingProcess()?.spawnargs.find((arg) => arg.startsWith('--max-old'));
+      await readModelFile(actors(2), { maxUnpackedBytes: LIMIT, tripleBudget: 4_000_000 });
+      expect(heap()).toBe('--max-old-space-size=2048');
+      await small();
+      expect(heap()).toBe('--max-old-space-size=1024');
     });
 
     it('reads the three kinds of upload, and answers a refusal of the file as the imports do', async () => {
@@ -128,9 +156,9 @@ describe(
     });
 
     it('refuses a model above the capacity budget where it reads it', async () => {
-      const capacity = { baseIri: 'https://example.org/id/', tripleBudget: 100 };
+      const capacity = { tripleBudget: 100 };
       const refused = await refusalOf(
-        readModelFile(actors(40), { maxUnpackedBytes: LIMIT, capacity }),
+        readModelFile(actors(40), { maxUnpackedBytes: LIMIT, ...capacity }),
       );
       expect(refused.code).toBe('ModelAboveCapacity');
       expect(refused.message).toMatch(
@@ -138,8 +166,33 @@ describe(
       );
       // Within the budget it is read.
       expect(
-        (await readModelFile(actors(2), { maxUnpackedBytes: LIMIT, capacity })).model.name,
+        (await readModelFile(actors(2), { maxUnpackedBytes: LIMIT, ...capacity })).model.name,
       ).toBe('Read');
+    });
+
+    it('lists the first problems and warnings of a file, and how many more there are', async () => {
+      // Some kilobytes whose every element is a feature that the model lacks: one warning each.
+      // Millions of them took seconds of the thread of the requests to take in and to answer.
+      const unknown = (count: number, end: string) =>
+        zipSync({ 'model.xml': strToU8(`${HEAD}${'<a/>'.repeat(count)}${end}`) }, { level: 9 });
+      const notListed = (count: number, kind: string) => ({
+        code: 'IssuesNotListed',
+        message: `${String(count)} more ${kind} are not listed`,
+      });
+      const read = await readModelFile(unknown(20_000, '</archimate:model>'), {
+        maxUnpackedBytes: LIMIT,
+      });
+      expect(read.warnings).toHaveLength(MAX_ISSUES + 1);
+      expect(read.warnings[0]).toMatchObject({ code: 'UnknownFeature' });
+      expect(read.warnings.at(-1)).toEqual(notListed(20_000 - MAX_ISSUES, 'warnings'));
+      // A file that is refused lists its errors first, which come last in the file.
+      const refused = await refusalOf(
+        readModelFile(unknown(20_000, ''), { maxUnpackedBytes: LIMIT }),
+      );
+      expect(refused.issues).toHaveLength(MAX_ISSUES + 1);
+      expect(refused.issues[0]).toMatchObject({ code: 'XmlError' });
+      expect(refused.issues[1]).toMatchObject({ code: 'UnknownFeature' });
+      expect(refused.issues.at(-1)).toEqual(notListed(20_001 - MAX_ISSUES, 'problems'));
     });
 
     it('stops a reading that takes longer, while the thread of the requests goes on', async () => {
@@ -161,6 +214,8 @@ describe(
           readModelFile(file, { maxUnpackedBytes: LIMIT }, { budgetMs: 300 }),
         );
       } finally {
+        // With the time since the last tick: a hold that ends with the answer is counted too.
+        longest = Math.max(longest, performance.now() - last);
         clearInterval(ticking);
       }
       const took = performance.now() - started;
@@ -182,7 +237,9 @@ describe(
 
     it('reads one file at a time, and refuses one that waits too long as busy', async () => {
       await small();
-      const first = readModelFile(slowFile(4), { maxUnpackedBytes: LIMIT }, { budgetMs: 1500 });
+      // A file that takes some ten seconds to read, so that it still runs at its budget on any
+      // machine: the second waits less than that budget, the third more.
+      const first = readModelFile(slowFile(16), { maxUnpackedBytes: LIMIT }, { budgetMs: 1500 });
       // A file read in milliseconds by itself waits for its turn behind the first: with less time
       // to wait than the first still runs, it is not begun.
       const second = small({ waitMs: 300 });

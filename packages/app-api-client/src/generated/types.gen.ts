@@ -771,7 +771,7 @@ export type PostApiModelsResponses = {
      */
     source?: string;
     /**
-     * Problems that did not stop the import, such as a missing image.
+     * Problems that did not stop the import, such as a missing image: the first 100, and then one, IssuesNotListed, that says how many more there are.
      */
     warnings: Array<{
       /**
@@ -1176,7 +1176,7 @@ export type PostApiModelsImportResponses = {
      */
     source?: string;
     /**
-     * Problems that did not stop the import, such as a missing image.
+     * Problems that did not stop the import, such as a missing image: the first 100, and then one, IssuesNotListed, that says how many more there are.
      */
     warnings: Array<{
       /**

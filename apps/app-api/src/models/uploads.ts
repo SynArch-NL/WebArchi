@@ -19,7 +19,7 @@ import {
   type ArchimateIssue,
 } from '@webarchi/archimate-io';
 import { checkModel, type ArchimateModel, type ModelCheckIssue } from '@webarchi/core';
-import { ModelRdfError, modelToTriples } from '@webarchi/model-rdf';
+import { modelTripleCount } from '@webarchi/model-rdf';
 import {
   ExchangeImportError,
   isExchangeXml,
@@ -95,8 +95,35 @@ function toIssue(issue: ArchimateIssue | ModelCheckIssue): ImportIssue {
   };
 }
 
-/** The most problems of a file that an answer lists. */
-const MAX_ISSUES = 100;
+/** The most problems or warnings of a file that an answer lists. */
+export const MAX_ISSUES = 100;
+
+/**
+ * The first {@link MAX_ISSUES} problems or warnings, and then one that says how many more there
+ * are (`IssuesNotListed`). A file of some kilobytes can hold millions of them, one for each of its
+ * elements, which would travel back from the reading process and into the answer, on the thread
+ * of the requests, in seconds (issue #358). Of a list that is cut, the errors come first, so that
+ * the answer names what refused the file.
+ */
+function listed<Issue extends object>(
+  issues: readonly Issue[],
+  kind: 'problems' | 'warnings',
+  toImportIssue: (issue: Issue) => ImportIssue,
+): ImportIssue[] {
+  const isError = (issue: Issue) => 'severity' in issue && issue.severity === 'error';
+  const ordered =
+    issues.length > MAX_ISSUES
+      ? [...issues.filter(isError), ...issues.filter((issue) => !isError(issue))]
+      : issues;
+  const shown = ordered.slice(0, MAX_ISSUES).map(toImportIssue);
+  const more = issues.length - shown.length;
+  return more > 0
+    ? [
+        ...shown,
+        { code: 'IssuesNotListed', message: `${String(more)} more ${kind} are not listed` },
+      ]
+    : shown;
+}
 
 /** The language whose texts an exchange import takes, where Archi takes its locale's. */
 const EXCHANGE_IMPORT_LANGUAGE = 'en';
@@ -146,7 +173,7 @@ function readExchangeFile(bytes: Uint8Array): ArchimateModel {
     throw new UploadRefusal(
       'InvalidFile',
       'The file is not valid against the XSDs of the Open Exchange format',
-      validation.issues.slice(0, MAX_ISSUES).map((issue) => ({
+      listed(validation.issues, 'problems', (issue) => ({
         code: 'SchemaViolation',
         message: issue.message,
         ...(issue.line === undefined ? {} : { line: issue.line }),
@@ -204,49 +231,38 @@ export interface UploadOptions {
    */
   readonly maxUnpackedBytes: number;
   /**
-   * The capacity budget of a model (`WEBARCHI_DATASET_TRIPLE_BUDGET`) and the base of its IRIs:
-   * a model whose triples are more is refused where it is read, so that it does not travel back
-   * to the thread of the requests, which would map it, and for an import into a model merge it,
-   * before the store refused it (issue #358). Without it only the store checks the budget.
+   * The capacity budget of a model (`WEBARCHI_DATASET_TRIPLE_BUDGET`): a model whose triples are
+   * more is refused where it is read, so that it does not travel back to the thread of the
+   * requests, which would map it, and for an import into a model merge it, before the store
+   * refused it (issue #358). Without it only the store checks the budget.
    */
-  readonly capacity?: { readonly baseIri: string; readonly tripleBudget: number };
+  readonly tripleBudget?: number;
 }
-
-/** The model ID under which a model is mapped to count its triples; the count does not use it. */
-const COUNTED_MODEL_ID = 'upload';
 
 /**
  * Refuses a model whose triples, with those of the images that it uses, are more than the capacity
- * budget: an import of a model or a template checks the budget for the model with its provenance,
- * and an import into a model gives a model that holds every object of it. A model that cannot be
- * mapped is left to the import, which refuses it for that as before.
+ * budget, counted as the mapping would give them (`modelTripleCount`), also of a model that the
+ * mapping refuses for something else, which the import refuses afterwards. The work that the
+ * thread of the requests does with the model follows its objects: the import of a model or a
+ * template maps it, and the import into a model runs Archi's importer over all of the file's
+ * objects, which grows faster than they do, whatever the model that it gives (issue #447). So the
+ * import into a model is refused for the file's own count, also without "Update existing objects",
+ * where the model that it gives keeps the target's objects and may hold fewer triples.
  */
 function refuseAboveCapacity(
   model: ArchimateModel,
   images: ReadonlyMap<string, Uint8Array>,
-  capacity: UploadOptions['capacity'],
+  tripleBudget: number | undefined,
 ): void {
-  if (capacity === undefined) {
+  if (tripleBudget === undefined) {
     return;
   }
-  let triples: number;
-  try {
-    triples = modelToTriples(model, {
-      baseIri: capacity.baseIri,
-      modelId: COUNTED_MODEL_ID,
-      images,
-    }).length;
-  } catch (error: unknown) {
-    if (error instanceof ModelRdfError) {
-      return;
-    }
-    throw error;
-  }
-  if (triples > capacity.tripleBudget) {
+  const triples = modelTripleCount(model, images);
+  if (triples > tripleBudget) {
     throw new UploadRefusal(
       'ModelAboveCapacity',
       `The model of the file has ${String(triples)} triples; a dataset holds at most ` +
-        `${String(capacity.tripleBudget)} in all`,
+        `${String(tripleBudget)} in all`,
     );
   }
 }
@@ -288,12 +304,12 @@ export function readModelUpload(
       throw new UploadRefusal(
         'ModelCheckFailed',
         MODEL_CHECK_MESSAGE,
-        problems.map(toIssue),
+        listed(problems, 'problems', toIssue),
         model.name,
       );
     }
     refuseTooDeep(model);
-    refuseAboveCapacity(model, new Map(), options.capacity);
+    refuseAboveCapacity(model, new Map(), options.tripleBudget);
     return { model, images: new Map(), warnings: [], compatibilityHandlers: [] };
   }
   let modelBytes = bytes;
@@ -317,7 +333,7 @@ export function readModelUpload(
       throw new UploadRefusal(
         'InvalidFile',
         error.ownLimitMessage ?? 'The file is no model that Archi opens',
-        error.issues.map(toIssue),
+        listed(error.issues, 'problems', toIssue),
       );
     }
     throw error;
@@ -326,18 +342,18 @@ export function readModelUpload(
     throw new UploadRefusal(
       'ModelCheckFailed',
       MODEL_CHECK_MESSAGE,
-      file.modelCheck.map(toIssue),
+      listed(file.modelCheck, 'problems', toIssue),
       file.model.name,
     );
   }
   const model = format === 'template' ? modelFromTemplate(file.model) : file.model;
   const images = usedImages(model, file.images);
   refuseTooDeep(model);
-  refuseAboveCapacity(model, images, options.capacity);
+  refuseAboveCapacity(model, images, options.tripleBudget);
   return {
     model,
     images,
-    warnings: file.warnings.map(toIssue),
+    warnings: listed(file.warnings, 'warnings', toIssue),
     compatibilityHandlers: file.compatibilityHandlers,
   };
 }
@@ -377,7 +393,7 @@ export function readTemplateUpload(bytes: Uint8Array, options: UploadOptions): T
       throw new UploadRefusal(
         'InvalidFile',
         error.ownLimitMessage ?? 'The model of the template is no model that Archi opens',
-        error.issues.map((issue) => ({ code: issue.code, message: issue.message })),
+        listed(error.issues, 'problems', ({ code, message }) => ({ code, message })),
       );
     }
     throw error;
@@ -386,12 +402,12 @@ export function readTemplateUpload(bytes: Uint8Array, options: UploadOptions): T
     throw new UploadRefusal(
       'ModelCheckFailed',
       TEMPLATE_MODEL_CHECK_MESSAGE,
-      file.modelCheck.map((issue) => ({ code: issue.code, message: issue.message })),
+      listed(file.modelCheck, 'problems', ({ code, message }) => ({ code, message })),
     );
   }
   refuseTooDeep(file.model);
   const images = usedImages(file.model, file.images);
-  refuseAboveCapacity(file.model, images, options.capacity);
+  refuseAboveCapacity(file.model, images, options.tripleBudget);
   return {
     manifest: template.manifest,
     model: file.model,
@@ -417,7 +433,7 @@ export function readSourceUpload(bytes: Uint8Array, options: UploadOptions): Sou
       throw new UploadRefusal(
         'InvalidFile',
         error.ownLimitMessage ?? 'The file is no model that Archi opens',
-        error.issues.map((issue) => ({
+        listed(error.issues, 'problems', (issue) => ({
           code: issue.code,
           message: issue.message,
           ...(issue.line === undefined ? {} : { line: issue.line }),
@@ -427,6 +443,6 @@ export function readSourceUpload(bytes: Uint8Array, options: UploadOptions): Sou
     }
     throw error;
   }
-  refuseAboveCapacity(file.model, usedImages(file.model, file.images), options.capacity);
+  refuseAboveCapacity(file.model, usedImages(file.model, file.images), options.tripleBudget);
   return { model: file.model, images: new Map(file.images) };
 }
