@@ -1,0 +1,247 @@
+// The cost of reading an uploaded file is bounded on every route that takes one (issue #358): the
+// import of a model, the import of a template, and the import into a model. An archive whose
+// entries hold more than they declare, and one whose directory declares more entries than the
+// readers take, are refused within moments, where they cost seconds to minutes; the file is read
+// in a process of its own, within a budget, while the app-api answers other requests; and a model
+// that no dataset can hold is refused where it is read, before it reaches the thread of the
+// requests.
+
+import { MAX_ARCHIVE_ENTRIES, MAX_XML_DEPTH } from '@webarchi/archimate-io';
+import { declaringEntries, sharedStreamArchive } from '@webarchi/archimate-io/testing';
+import { createModel } from '@webarchi/core';
+import { strToU8, zipSync } from 'fflate';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { IMPORT_MAX_BYTES, operationsApp, type OperationsApp } from './operations-app.ts';
+
+/**
+ * The budget of a reading in this file: the app-api's is 5 s (`READ_BUDGET_MS`, ADR-0010), which
+ * a test of three routes would wait three times.
+ */
+const BUDGET_MS = 1_000;
+/** The time within which an archive is refused: measured at some tens of milliseconds. */
+const REFUSED_WITHIN_MS = 2_000;
+
+const HEAD =
+  '<?xml version="1.0" encoding="UTF-8"?>\n<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ' +
+  'xmlns:archimate="http://www.archimatetool.com/archimate" name="Upload" id="m-upload" version="5.0.0">';
+const MODEL = strToU8(`${HEAD}<folder name="Views" id="fv" type="diagrams"/></archimate:model>`);
+const MANIFEST = strToU8('<manifest type="model"><name>T</name></manifest>');
+
+/** A template with the given model file. */
+const templateOf = (modelFile: Uint8Array) =>
+  zipSync({ 'manifest.xml': MANIFEST, 'model.archimate': modelFile });
+
+let context: OperationsApp | undefined;
+
+function app() {
+  if (context === undefined) {
+    throw new Error('The app was not built; see the beforeAll failure.');
+  }
+  return context.app;
+}
+
+beforeAll(async () => {
+  context = await operationsApp([['m1', createModel('Target')]], {
+    readingLimits: { budgetMs: BUDGET_MS },
+  });
+}, 30_000);
+
+afterAll(async () => {
+  await context?.app.close();
+});
+
+/** The three routes that take a file, each with what it is sent for a model file. */
+const ROUTES = [
+  { name: 'the import of a model', url: '/api/models/import', body: (file: Uint8Array) => file },
+  { name: 'the import of a template', url: '/api/templates/import', body: templateOf },
+  {
+    name: 'the import into a model',
+    url: '/api/models/m1/import',
+    body: (file: Uint8Array) => file,
+  },
+] as const;
+
+function post(url: string, file: Uint8Array) {
+  return app().inject({
+    method: 'POST',
+    url,
+    headers: { 'content-type': 'application/octet-stream' },
+    payload: Buffer.from(file),
+  });
+}
+
+/** The answer to a file, and how long it took. */
+async function timed(url: string, file: Uint8Array) {
+  const started = performance.now();
+  const response = await post(url, file);
+  return { response, ms: performance.now() - started };
+}
+
+describe('the work of reading an uploaded archive (#358)', () => {
+  it('refuses an archive whose entries hold more than they declare, on every route, at once', async () => {
+    const stored = context?.healthyData.stored().length;
+    // Forty entries that each declare no bytes and name one stream of 64 MiB, some tens of
+    // kilobytes: before, each was inflated to the end of the stream, 0.14 s an entry, and stored.
+    const forged = sharedStreamArchive({
+      files: { 'model.xml': MODEL },
+      shared: Array.from({ length: 40 }, (_, index) => `images/${String(index)}.png`),
+      content: new Uint8Array(64 * 1024 * 1024),
+      declared: 0,
+    });
+    expect(forged.length).toBeLessThan(100_000);
+    const problem = {
+      code: 'ArchiveError',
+      message:
+        'The zip archive cannot be read: the entry images/0.png holds more than the 0 bytes it declares',
+    };
+    for (const route of ROUTES) {
+      const { response, ms } = await timed(route.url, route.body(forged));
+      expect(response.statusCode, route.name).toBe(400);
+      expect(response.json(), route.name).toMatchObject({
+        code: 'InvalidFile',
+        message:
+          route.url === '/api/templates/import'
+            ? 'The model of the template is no model that Archi opens'
+            : 'The file is no model that Archi opens',
+        issues: [problem],
+      });
+      expect(ms, route.name).toBeLessThan(REFUSED_WITHIN_MS);
+    }
+    // A template whose own entry holds more than it declares, as a model and as a template.
+    const template = sharedStreamArchive({
+      files: { 'manifest.xml': MANIFEST },
+      shared: ['model.archimate'],
+      content: new Uint8Array(64 * 1024 * 1024),
+      declared: 10,
+    });
+    const message =
+      'The template cannot be read: the entry model.archimate holds more than the 10 bytes it declares';
+    for (const url of ['/api/models/import', '/api/templates/import']) {
+      const { response, ms } = await timed(url, template);
+      expect(response.statusCode, url).toBe(400);
+      expect(response.json(), url).toMatchObject({
+        code: 'InvalidFile',
+        message,
+        issues: [{ code: 'NotATemplate', message }],
+      });
+      expect(ms, url).toBeLessThan(REFUSED_WITHIN_MS);
+    }
+    expect(context?.healthyData.stored()).toHaveLength(stored ?? -1);
+  });
+
+  it('refuses an archive that declares more entries than it may, before walking them', async () => {
+    // A hundred bytes that declare four billion entries: before, the detection of a template and
+    // the readers walked them one by one, 0.35 s for every million.
+    const forged = declaringEntries(2 ** 32 - 1);
+    expect(forged.length).toBeLessThan(200);
+    const archive = `The archive has more than ${String(MAX_ARCHIVE_ENTRIES)} entries.`;
+    const template = `The template has more than ${String(MAX_ARCHIVE_ENTRIES)} entries.`;
+    const answers = [
+      ['/api/models/import', 'ArchiveTooLarge', archive],
+      ['/api/templates/import', 'TemplateTooLarge', template],
+      ['/api/models/m1/import', 'ArchiveTooLarge', archive],
+    ] as const;
+    for (const [url, code, message] of answers) {
+      const { response, ms } = await timed(url, forged);
+      expect(response.statusCode, url).toBe(400);
+      // WebArchi's own limit: the answer says it, not that Archi cannot open the file.
+      expect(response.json(), url).toMatchObject({
+        code: 'InvalidFile',
+        message,
+        issues: [{ code, message }],
+      });
+      expect(ms, url).toBeLessThan(REFUSED_WITHIN_MS);
+    }
+    // The model file inside a template is held to the limit by its own reader.
+    const nested = await post('/api/templates/import', templateOf(forged));
+    expect(nested.json()).toMatchObject({ code: 'InvalidFile', message: archive });
+  });
+});
+
+describe('the reading of an uploaded file off the thread of the requests (#358)', () => {
+  it(
+    'answers other requests while a file at the file limit and the nesting limit is read, and refuses it after its budget',
+    { timeout: 60_000 },
+    async () => {
+      const stored = context?.healthyData.stored().length;
+      // 32 MiB of empty elements at the nesting limit, an archive of some tens of kilobytes:
+      // read on the thread of the requests, it held every request for 19 s (ADR-0010).
+      const open = '<a>'.repeat(MAX_XML_DEPTH - 2);
+      const close = '</a>'.repeat(MAX_XML_DEPTH - 2);
+      const room = IMPORT_MAX_BYTES - HEAD.length - open.length - close.length - 100;
+      const file = zipSync(
+        {
+          'model.xml': strToU8(
+            `${HEAD}${open}${'<a/>'.repeat(Math.floor(room / 4))}${close}</archimate:model>`,
+          ),
+        },
+        { level: 9 },
+      );
+      expect(file.length).toBeLessThan(64 * 1024);
+      for (const route of ROUTES) {
+        const started = performance.now();
+        let importAnswered: number | undefined;
+        const importing = post(route.url, route.body(file)).then((response) => {
+          importAnswered = performance.now();
+          return response;
+        });
+        // Another request, sent while the file is read.
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        const health = await app().inject({ method: 'GET', url: '/api/health' });
+        const healthAnswered = performance.now() - started;
+        expect(health.statusCode, route.name).toBe(200);
+        expect(importAnswered, route.name).toBeUndefined();
+        expect(healthAnswered, route.name).toBeLessThan(BUDGET_MS);
+
+        const response = await importing;
+        const took = (importAnswered ?? Number.NaN) - started;
+        expect(response.statusCode, route.name).toBe(503);
+        expect(response.json(), route.name).toMatchObject({
+          code: 'FileReadTimeout',
+          message:
+            'The file was not read within 1 s, the time that the reading of an uploaded file may take',
+        });
+        // Refused at the budget, long before the reading would have ended.
+        expect(took, route.name).toBeGreaterThanOrEqual(BUDGET_MS - 1);
+        expect(took, route.name).toBeLessThan(BUDGET_MS + 5_000);
+      }
+      expect(context?.healthyData.stored()).toHaveLength(stored ?? -1);
+    },
+  );
+
+  it(
+    'refuses a model that no dataset holds where it reads it, on every route',
+    { timeout: 60_000 },
+    async () => {
+      const stored = context?.healthyData.stored().length;
+      // 45,000 business actors, five triples each: more than the budget of 200,000 of this app's
+      // store. Before, the import mapped the whole model on the thread of the requests before the
+      // store refused it, and the import into a model merged it into the model first.
+      const elements = Array.from(
+        { length: 45_000 },
+        (_, index) =>
+          `<element xsi:type="archimate:BusinessActor" name="a" id="e${String(index)}"/>`,
+      ).join('');
+      const file = zipSync(
+        {
+          'model.xml': strToU8(
+            `${HEAD}<folder name="Business" id="fb" type="business">${elements}</folder></archimate:model>`,
+          ),
+        },
+        { level: 9 },
+      );
+      for (const route of ROUTES) {
+        const response = await post(route.url, route.body(file));
+        expect(response.statusCode, route.name).toBe(413);
+        expect(response.json(), route.name).toMatchObject({
+          code: 'ModelAboveCapacity',
+          message: expect.stringMatching(
+            /^The model of the file has \d+ triples; a dataset holds at most 200000 in all$/,
+          ) as unknown,
+        });
+      }
+      expect(context?.healthyData.stored()).toHaveLength(stored ?? -1);
+    },
+  );
+});

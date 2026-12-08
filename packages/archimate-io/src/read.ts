@@ -6,7 +6,6 @@
 // archimatetool/editor/model/IArchiveManager.java and model/impl/ArchiveManager.java).
 
 import type { ArchimateModel } from '@webarchi/core';
-import { unzipSync, type UnzipFileInfo } from 'fflate';
 
 import { decodeXml } from './decode.ts';
 import { IMAGES_FOLDER, imagePathsOf } from './images.ts';
@@ -17,6 +16,12 @@ import {
   type ArchimateIssueCode,
 } from './issues.ts';
 import { parseArchimateXml, type ParseOptions } from './parse.ts';
+import {
+  ArchiveReadError,
+  MAX_ARCHIVE_ENTRIES,
+  unzipEntries,
+  type ArchiveEntryInfo,
+} from './zip.ts';
 
 /** The entry of the model in an archive. */
 export const ARCHIVE_MODEL_ENTRY = 'model.xml';
@@ -39,14 +44,13 @@ export interface ReadOptions extends ParseOptions {
 
 /**
  * The bytes that an entry of a zip archive takes once it is unpacked, known before it is. A
- * compressed entry is unpacked into as many bytes as it declares and no more, so its declaration
- * bounds the bytes that are kept. It does not bound the work: the entry is inflated to the end
- * of its stream, whatever it declares, and what lies beyond the declared bytes is dropped (issue
- * #358 takes that up). A stored entry is copied as it lies in the archive, whatever it declares,
- * so the bytes it holds count too: an archive whose entries all name the same stored bytes while
- * each declares none would otherwise unpack to any size.
+ * compressed entry is inflated into as many bytes as it declares and no further: one whose stream
+ * holds more is refused as a broken archive (issue #358), so its declaration bounds both the
+ * bytes that are kept and the work of inflating them. A stored entry is copied as it lies in the
+ * archive, whatever it declares, so the bytes it holds count too: an archive whose entries all
+ * name the same stored bytes while each declares none would otherwise unpack to any size.
  */
-export function unpackedSizeOf(file: UnzipFileInfo): number {
+export function unpackedSizeOf(file: ArchiveEntryInfo): number {
   return file.compression === 0 ? Math.max(file.size, file.originalSize) : file.originalSize;
 }
 
@@ -84,7 +88,7 @@ function unpackArchive(
   maxUnpackedBytes: number,
 ): { modelXml: Uint8Array; images: Map<string, Uint8Array> } {
   let unpackedBytes = 0;
-  const wanted = (file: UnzipFileInfo) => {
+  const wanted = (file: ArchiveEntryInfo) => {
     const keep =
       file.name === ARCHIVE_MODEL_ENTRY ||
       (file.name.startsWith(IMAGES_FOLDER) && !file.name.endsWith('/'));
@@ -101,12 +105,17 @@ function unpackArchive(
     }
     return keep;
   };
-  let entries: Record<string, Uint8Array>;
+  let entries: Map<string, Uint8Array>;
   try {
-    entries = unzipSync(bytes, { filter: wanted });
+    entries = unzipEntries(bytes, wanted);
   } catch (error) {
     if (error instanceof ArchimateParseError) {
       throw error;
+    }
+    if (error instanceof ArchiveReadError && error.failure === 'TooManyEntries') {
+      throw new ArchimateParseError([
+        issue('ArchiveTooLarge', `The archive has more than ${MAX_ARCHIVE_ENTRIES} entries.`),
+      ]);
     }
     throw new ArchimateParseError([
       issue(
@@ -115,14 +124,14 @@ function unpackArchive(
       ),
     ]);
   }
-  const modelXml = entries[ARCHIVE_MODEL_ENTRY];
+  const modelXml = entries.get(ARCHIVE_MODEL_ENTRY);
   if (modelXml === undefined) {
     throw new ArchimateParseError([
       issue('ArchiveError', `The zip archive has no ${ARCHIVE_MODEL_ENTRY}.`),
     ]);
   }
-  const images = new Map(Object.entries(entries).filter(([name]) => name !== ARCHIVE_MODEL_ENTRY));
-  return { modelXml, images };
+  entries.delete(ARCHIVE_MODEL_ENTRY);
+  return { modelXml, images: entries };
 }
 
 /** A warning for every image path of the model that has no image in the file. */

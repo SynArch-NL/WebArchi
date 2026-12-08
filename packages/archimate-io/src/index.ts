@@ -5,3 +5,4 @@ export * from './load.ts';
 export * from './read.ts';
 export * from './write.ts';
 export * from './xml-limits.ts';
+export * from './zip.ts';

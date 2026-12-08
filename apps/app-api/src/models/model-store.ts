@@ -124,6 +124,12 @@ export interface ModelStore {
   change(build: (attempt: number) => Promise<TripleChange | undefined>): Promise<ChangeResult>;
   /** Validates a change without writing it (a dry run). */
   check(change: TripleChange): Promise<ChangeCheck>;
+  /**
+   * The capacity budget of a model that `write` checks, for the reading of an uploaded file,
+   * which refuses a model above it before the model reaches the thread of the requests (issue
+   * #358). A store without one has its reading check nothing.
+   */
+  readonly tripleBudget?: number;
 }
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
@@ -221,6 +227,8 @@ export function createModelStore(
   options: ModelStoreOptions,
 ): ModelStore {
   return {
+    tripleBudget: options.tripleBudget,
+
     async write(triples) {
       let capacity: number;
       try {

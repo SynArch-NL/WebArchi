@@ -196,17 +196,26 @@ describe('readArchimateFile', () => {
       );
     });
 
-    it('keeps no more bytes of a compressed entry than it declares', () => {
-      // The declaration of a compressed entry bounds the bytes that are kept: what its stream
-      // holds beyond them is inflated all the same, and dropped (the work is issue #358's).
+    it('refuses a compressed entry whose stream holds more than it declares (#358)', () => {
+      // The entry is inflated no further than it declares: what its stream holds beyond that
+      // makes the archive a broken one, as no writer of an archive declares less than it packs.
       const model = strToU8(modelWithImages());
       const forged = withDeclaredSize(
         zipSync({ 'model.xml': model, 'images/a.png': new Uint8Array(100_000) }, { level: 9 }),
         'images/a.png',
         10,
       );
-      const file = readArchimateFile(forged, { maxUnpackedBytes: model.length + 10 });
-      expect(file.images.get('images/a.png')?.length).toBe(10);
+      expect(errorsOf(forged, { maxUnpackedBytes: model.length + 10 })).toEqual([
+        [
+          'ArchiveError',
+          'The zip archive cannot be read: the entry images/a.png holds more than the 10 bytes it declares',
+        ],
+      ]);
+      // With its true size it is read.
+      const file = readArchimateFile(
+        zipSync({ 'model.xml': model, 'images/a.png': new Uint8Array(100_000) }, { level: 9 }),
+      );
+      expect(file.images.get('images/a.png')?.length).toBe(100_000);
     });
 
     it('passes on the errors of the model in an archive', () => {

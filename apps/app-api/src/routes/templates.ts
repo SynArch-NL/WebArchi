@@ -67,6 +67,9 @@ export const TEMPLATE_ERROR_STATUS: Readonly<
   ValidationTimeout: 503,
   StorageUnavailable: 503,
   WritesDisabled: 503,
+  FileReadTimeout: 503,
+  FileReadOutOfMemory: 503,
+  FileReadBusy: 503,
 };
 
 const ERRORS = {

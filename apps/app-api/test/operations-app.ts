@@ -124,6 +124,11 @@ export async function operationsApp(
     readonly corsOrigins?: readonly string[];
     /** The limits of the layout of a generated view; the editor's own by default. */
     readonly layoutLimits?: Parameters<typeof createModelEditor>[0]['layoutLimits'];
+    /**
+     * The limits of the reading of an uploaded file, for the imports of a model, of a template,
+     * and into a model; the app-api's by default (issue #358).
+     */
+    readonly readingLimits?: Parameters<typeof createModelEditor>[0]['readingLimits'];
     /** The log, for a test that reads its lines: the level and where they go; silent by default. */
     readonly log?: { readonly level: LogLevel; readonly stream: LogStream };
     /**
@@ -175,6 +180,7 @@ export async function operationsApp(
     events,
     corsOrigins,
     layoutLimits,
+    readingLimits,
     log,
     ...memoryOptions
   } = options;
@@ -322,6 +328,7 @@ export async function operationsApp(
     baseIri,
     maxUnpackedBytes: IMPORT_MAX_BYTES,
     ...(layoutLimits === undefined ? {} : { layoutLimits }),
+    ...(readingLimits === undefined ? {} : { readingLimits }),
     rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
     viewpoints: viewpoints ?? (() => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id))),
     changes: access?.changes ?? changes,
@@ -392,6 +399,7 @@ export async function operationsApp(
       baseIri,
       newModelId: () => `created-${String(++created)}`,
       maxUnpackedBytes: IMPORT_MAX_BYTES,
+      ...(readingLimits === undefined ? {} : { readingLimits }),
       ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),
     }),
     catalog,
@@ -404,6 +412,7 @@ export async function operationsApp(
       baseIri,
       newTemplateId: () => `template-${String(++created)}`,
       maxUnpackedBytes: IMPORT_MAX_BYTES,
+      ...(readingLimits === undefined ? {} : { readingLimits }),
       changes: access?.changes ?? changes,
       ...(now === undefined ? {} : { now }),
       ...(ownerGrant === undefined ? {} : { extraTriples: ownerGrant }),

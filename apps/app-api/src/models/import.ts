@@ -4,16 +4,7 @@
  * all or nothing through the model store.
  */
 
-import {
-  ArchimateParseError,
-  decodeXml,
-  imagePathsOf,
-  isZip,
-  loadArchimateFile,
-  NESTING_TOO_DEEP_MESSAGE,
-  objectNestingProblem,
-  type ArchimateIssue,
-} from '@webarchi/archimate-io';
+import { objectNestingProblem } from '@webarchi/archimate-io';
 import {
   addDefaultFolders,
   checkModel,
@@ -37,32 +28,30 @@ import {
   type RdfTriple,
 } from '@webarchi/model-rdf';
 
-import {
-  ExchangeImportError,
-  isExchangeXml,
-  isTemplateFile,
-  modelFromTemplate,
-  nestsTooDeep,
-  parseExchangeXml,
-  readTemplate,
-  TemplateReadError,
-  validateExchangeXml,
-  XmlReadError,
-} from '@webarchi/exchange';
 import type { HealthyDataViolation } from '../healthydata/client.ts';
 import { requestActor } from './actor.ts';
+import { capacityOf, readModelFile, type ReadingLimits } from './file-reading.ts';
 import { ModelStoreError, type ModelStore, type ModelStoreErrorCode } from './model-store.ts';
+import {
+  UploadRefusal,
+  type ImportFormat,
+  type ImportIssue,
+  type UploadRefusalCode,
+} from './uploads.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
+
+export { IMPORT_FORMATS, importFormatOf, type ImportFormat, type ImportIssue } from './uploads.ts';
 
 /** The name and the view of a new model in Archi (EditorModelManager messages 0 and 1). */
 export const NEW_MODEL_NAME = '(new model)';
 export const DEFAULT_VIEW_NAME = 'Default View';
 
 export type ModelImportErrorCode =
-  /** The file is no `.archimate` file that Archi opens. */
-  | 'InvalidFile'
-  /** Archi's model checker finds problems; Archi would not save the model. */
-  | 'ModelCheckFailed'
+  /**
+   * The file is no `.archimate` file that Archi opens; Archi's model checker finds problems in it;
+   * or its reading did not finish within its limits (issue #358).
+   */
+  | UploadRefusalCode
   /** The model has something that the RDF mapping cannot store, such as an unknown access type. */
   | 'UnknownValue'
   | 'DuplicateIri'
@@ -101,15 +90,6 @@ export class ModelImportError extends Error {
   }
 }
 
-/** A problem or warning about the file or the model. */
-export interface ImportIssue {
-  readonly code: string;
-  readonly message: string;
-  readonly objectId?: string;
-  readonly line?: number;
-  readonly column?: number;
-}
-
 export interface ImportCounts {
   readonly elements: number;
   readonly relationships: number;
@@ -131,36 +111,12 @@ export interface ImportResult {
   readonly compatibilityHandlers: readonly string[];
 }
 
-/** The formats of a file that an import reads. */
-export const IMPORT_FORMATS = ['archimate', 'exchange', 'template'] as const;
-export type ImportFormat = (typeof IMPORT_FORMATS)[number];
-
 export interface ImportOptions {
   /** The name of the imported file, stored as `dcterms:source`. */
   readonly fileName?: string;
   /** The format of the file; recognised by its content when not given. */
   readonly format?: ImportFormat;
 }
-
-/**
- * The format of a file by its content: an archive with a manifest and no model.xml is a template,
- * any other archive an `.archimate` file with images, XML whose root is the exchange format's
- * `model` an exchange file, anything else is read as `.archimate`.
- */
-export function importFormatOf(bytes: Uint8Array): ImportFormat {
-  if (isZip(bytes)) {
-    return isTemplateFile(bytes) ? 'template' : 'archimate';
-  }
-  try {
-    return isExchangeXml(decodeXml(bytes)) ? 'exchange' : 'archimate';
-  } catch {
-    // Not text at all: the .archimate reader refuses it with its reason.
-    return 'archimate';
-  }
-}
-
-/** The language whose texts an exchange import takes, where Archi takes its locale's. */
-const EXCHANGE_IMPORT_LANGUAGE = 'en';
 
 export interface CreateModelOptions {
   /** The name of the new model; Archi's "(new model)", or that of the template's model. */
@@ -192,10 +148,12 @@ export interface ModelImporterOptions {
    * The most bytes that an uploaded archive may unpack to: its model and its images, or the
    * entries of a template and then the model file inside it, each archive on its own. The server
    * passes its limit on the file itself (`WEBARCHI_IMPORT_MAX_BYTES`), so that no more bytes of
-   * an archive are kept than the largest plain file has. The limit is on those bytes, not on the
-   * time of the unpacking (ADR-0010, issue #294).
+   * an archive are kept than the largest plain file has. The limit is on those bytes; the reader
+   * of an archive bounds the work of unpacking them (ADR-0010, issues #294 and #358).
    */
   readonly maxUnpackedBytes: number;
+  /** The limits of the reading of a file (`file-reading.ts`); the defaults unless a test sets others. */
+  readonly readingLimits?: Partial<ReadingLimits>;
   readonly now?: () => Date;
   /**
    * Triples that join the batch of a new model (ADR-0016: the creator's owner grant), given the
@@ -204,13 +162,11 @@ export interface ModelImporterOptions {
   readonly extraTriples?: (modelIri: string, at: string) => readonly RdfTriple[];
 }
 
-function toIssue(issue: ArchimateIssue | ModelCheckIssue): ImportIssue {
+function toIssue(issue: ModelCheckIssue): ImportIssue {
   return {
     code: issue.code,
     message: issue.message,
-    ...('objectId' in issue ? { objectId: issue.objectId } : {}),
-    ...('line' in issue ? { line: issue.line } : {}),
-    ...('column' in issue ? { column: issue.column } : {}),
+    ...(issue.objectId === undefined ? {} : { objectId: issue.objectId }),
   };
 }
 
@@ -229,77 +185,6 @@ function countModel(model: ArchimateModel): Omit<ImportCounts, 'images' | 'tripl
   });
   return { elements, relationships, views };
 }
-
-/**
- * The model of an exchange file, as Archi imports one (XMLExchangeImportHandler): validated
- * against the XSDs of the format first, then read.
- */
-function readExchangeFile(bytes: Uint8Array): ArchimateModel {
-  let text: string;
-  try {
-    text = decodeXml(bytes);
-  } catch (error: unknown) {
-    throw new ModelImportError('InvalidFile', 'The file is no Open Exchange file', {
-      issues: [
-        { code: 'XmlError', message: error instanceof Error ? error.message : String(error) },
-      ],
-    });
-  }
-  // A file that nests too deep is refused for it in the words of a model file, before the
-  // validation, whose library refuses the same depth in its own words (issue #360).
-  if (nestsTooDeep(text)) {
-    throw new ModelImportError('InvalidFile', NESTING_TOO_DEEP_MESSAGE, {
-      issues: [{ code: 'NestingTooDeep', message: NESTING_TOO_DEEP_MESSAGE }],
-    });
-  }
-  const validation = validateExchangeXml(text);
-  if (!validation.valid) {
-    throw new ModelImportError(
-      'InvalidFile',
-      'The file is not valid against the XSDs of the Open Exchange format',
-      {
-        issues: validation.issues.slice(0, MAX_ISSUES).map((issue) => ({
-          code: 'SchemaViolation',
-          message: issue.message,
-          ...(issue.line === undefined ? {} : { line: issue.line }),
-        })),
-      },
-    );
-  }
-  try {
-    return parseExchangeXml(text, { language: EXCHANGE_IMPORT_LANGUAGE });
-  } catch (error: unknown) {
-    if (error instanceof ExchangeImportError) {
-      throw new ModelImportError('InvalidFile', 'The file is no model that Archi imports', {
-        issues: [
-          {
-            code: 'ExchangeError',
-            message: error.message,
-            ...(error.line === undefined ? {} : { line: error.line }),
-          },
-        ],
-      });
-    }
-    // What the reader itself refuses and the validation let through, such as a DOCTYPE, which
-    // the XSDs do not see: a refusal of the file, never a failure of the app-api. (A file that
-    // nests too deep does not get here: it is refused before the validation.)
-    if (error instanceof XmlReadError) {
-      throw new ModelImportError('InvalidFile', 'The file is no Open Exchange file', {
-        issues: [
-          {
-            code: 'XmlError',
-            message: error.message,
-            ...(error.line === undefined ? {} : { line: error.line }),
-          },
-        ],
-      });
-    }
-    throw error;
-  }
-}
-
-/** The most problems of a file that an answer lists. */
-const MAX_ISSUES = 100;
 
 export function createModelImporter(options: ModelImporterOptions): ModelImporter {
   const now = options.now ?? (() => new Date());
@@ -434,89 +319,42 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
     },
 
     async importFile(bytes, importOptions = {}) {
-      const format = importOptions.format ?? importFormatOf(bytes);
-      if (format === 'exchange') {
-        const model = readExchangeFile(bytes);
-        const problems = checkModel(model);
-        if (problems.length > 0) {
-          throw new ModelImportError(
-            'ModelCheckFailed',
-            "Archi's model checker finds problems in the model, so Archi would not save it",
-            { issues: problems.map(toIssue), model: model.name },
-          );
-        }
-        const stored = await store(model, new Map(), importOptions.fileName);
-        return {
-          id: stored.id,
-          iri: stored.iri,
-          name: model.name,
-          source: importOptions.fileName,
-          importedAt: stored.importedAt,
-          counts: { ...countModel(model), images: 0, triples: stored.triples },
-          warnings: [],
-          compatibilityHandlers: [],
-        };
-      }
-      let modelBytes = bytes;
-      if (format === 'template') {
-        // Archi's Open... of New Model From Template: the template's model with new IDs and the
-        // name "(new) <name>", without keeping the template.
-        try {
-          modelBytes = readTemplate(bytes, {
-            maxUnpackedBytes: options.maxUnpackedBytes,
-          }).modelFile;
-        } catch (error: unknown) {
-          if (error instanceof TemplateReadError) {
-            throw new ModelImportError('InvalidFile', error.message, {
-              issues: [{ code: error.code, message: error.message }],
-            });
-          }
-          throw error;
-        }
-      }
-      let file;
+      // Everything of the import that depends on the file alone, in the reading process (issue
+      // #358): the format, the model as Archi opens or imports it, its check, and its images.
+      let upload;
       try {
-        file = loadArchimateFile(modelBytes, { maxUnpackedBytes: options.maxUnpackedBytes });
+        upload = await readModelFile(
+          bytes,
+          {
+            maxUnpackedBytes: options.maxUnpackedBytes,
+            ...capacityOf(options.store, options.baseIri),
+            ...(importOptions.format === undefined ? {} : { format: importOptions.format }),
+          },
+          options.readingLimits,
+        );
       } catch (error: unknown) {
-        if (error instanceof ArchimateParseError) {
-          throw new ModelImportError(
-            'InvalidFile',
-            error.ownLimitMessage ?? 'The file is no model that Archi opens',
-            { issues: error.issues.map(toIssue) },
-          );
+        if (error instanceof UploadRefusal) {
+          throw new ModelImportError(error.code, error.message, {
+            issues: error.issues,
+            ...(error.model === undefined ? {} : { model: error.model }),
+          });
         }
         throw error;
       }
-      if (file.modelCheck.length > 0) {
-        throw new ModelImportError(
-          'ModelCheckFailed',
-          "Archi's model checker finds problems in the model, so Archi would not save it",
-          { issues: file.modelCheck.map(toIssue), model: file.model.name },
-        );
-      }
-      if (format === 'template') {
-        file = { ...file, model: modelFromTemplate(file.model) };
-      }
-      // The images that the model uses, as Archi keeps them when it saves the model.
-      const images = new Map<string, Uint8Array>();
-      for (const path of imagePathsOf(file.model)) {
-        const image = file.images.get(path);
-        if (image !== undefined) {
-          images.set(path, image);
-        }
-      }
-
-      const stored = await store(file.model, images, importOptions.fileName);
-
+      const stored = await store(upload.model, upload.images, importOptions.fileName);
       return {
         id: stored.id,
         iri: stored.iri,
-        name: file.model.name,
+        name: upload.model.name,
         source: importOptions.fileName,
         importedAt: stored.importedAt,
-        counts: { ...countModel(file.model), images: images.size, triples: stored.triples },
-        warnings: file.warnings.map(toIssue),
-        compatibilityHandlers: file.compatibilityHandlers,
+        counts: {
+          ...countModel(upload.model),
+          images: upload.images.size,
+          triples: stored.triples,
+        },
+        warnings: upload.warnings,
+        compatibilityHandlers: upload.compatibilityHandlers,
       };
     },
   };

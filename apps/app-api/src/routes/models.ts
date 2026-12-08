@@ -50,7 +50,8 @@ export interface ModelRouteDependencies {
 /**
  * The HTTP status per reason (development agreements §7): 400 for a file or model that cannot be
  * stored as it is, 413 for one that is too large, 507 for a dataset without room for it, 503
- * when HealthyData cannot do the write, and 500 when HealthyData refuses what the app-api sent.
+ * when HealthyData cannot do the write or the file was not read within the limits of its reading
+ * (issue #358), and 500 when HealthyData refuses what the app-api sent.
  */
 export const IMPORT_ERROR_STATUS: Readonly<
   Record<ModelImportErrorCode, 400 | 413 | 500 | 503 | 507>
@@ -73,6 +74,9 @@ export const IMPORT_ERROR_STATUS: Readonly<
   // should one, HealthyData cannot do the write.
   ConflictingChange: 503,
   WritesDisabled: 503,
+  FileReadTimeout: 503,
+  FileReadOutOfMemory: 503,
+  FileReadBusy: 503,
 };
 
 const CATALOG_ERROR_STATUS: Readonly<Record<ModelCatalogErrorCode, 404 | 422 | 500 | 503>> = {

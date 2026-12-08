@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
-import { loadArchimateFile, writeArchimateFile } from '@webarchi/archimate-io';
+import { MAX_ARCHIVE_ENTRIES, loadArchimateFile, writeArchimateFile } from '@webarchi/archimate-io';
+import { declaringEntries, withDeclaredCount } from '@webarchi/archimate-io/testing';
 import { checkModel, visitModel, type ArchimateModel } from '@webarchi/core';
 
 import {
@@ -148,6 +149,41 @@ describe('readTemplate', () => {
     expect(
       readTemplate(forged, { maxUnpackedBytes: manifest.length + 5000 }).modelFile.length,
     ).toBe(5000);
+  });
+
+  it('inflates an entry no further than it declares (#358)', () => {
+    // The model entry's stream holds 100,000 bytes and declares 10: the template is broken, and
+    // is refused once its stream passes the declaration, not inflated to its end.
+    const manifest = strToU8('<manifest type="model"><name>T</name></manifest>');
+    const forged = withDeclaredSize(
+      zipSync(
+        { 'manifest.xml': manifest, 'model.archimate': new Uint8Array(100_000) },
+        { level: 9 },
+      ),
+      'model.archimate',
+      10,
+    );
+    const refused = failure(() => readTemplate(forged));
+    expect([refused.code, refused.message]).toEqual([
+      'NotATemplate',
+      'The template cannot be read: the entry model.archimate holds more than the 10 bytes it declares',
+    ]);
+  });
+
+  it('refuses a template that declares more entries than are read, before walking them (#358)', () => {
+    const message = `The template has more than ${String(MAX_ARCHIVE_ENTRIES)} entries.`;
+    // Four billion entries declared by some hundred bytes, which the detection of a template and
+    // the reader walked one by one.
+    const declaring = declaringEntries(2 ** 32 - 1);
+    const started = performance.now();
+    const refused = failure(() => readTemplate(declaring));
+    expect([refused.code, refused.message]).toEqual(['TemplateTooLarge', message]);
+    expect(isTemplateFile(declaring)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(2_000);
+    // A template whose end record declares 65,535 entries.
+    const template = withDeclaredCount(installed(), 0xffff);
+    expect(failure(() => readTemplate(template)).code).toBe('TemplateTooLarge');
+    expect(isTemplateFile(template)).toBe(false);
   });
 
   it('reads a manifest without a type, name, or description, as from Archi before 2.1', () => {

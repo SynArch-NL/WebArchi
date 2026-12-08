@@ -192,6 +192,7 @@ import { isOperation, refusedOnlyForListLength } from './operations-contract.ts'
 import { operationSizeProblem } from './operation-size.ts';
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
+import type { ReadingLimits } from './file-reading.ts';
 import {
   LayoutBusy,
   LayoutOutOfMemory,
@@ -282,6 +283,10 @@ export type OperationErrorCode =
   | 'ProfileInUse'
   /** importModel: the file is no model that Archi opens. */
   | 'InvalidFile'
+  /** importModel: the file was not read within the limits of its reading (issue #358). */
+  | 'FileReadTimeout'
+  | 'FileReadOutOfMemory'
+  | 'FileReadBusy'
   /** importModel: Archi's importer refuses it, as for an object of another class with an ID. */
   | 'ImportConflict'
   /** importModel and replaceModel: the model has problems of Archi's model checker. */
@@ -464,6 +469,8 @@ export interface ModelEditorOptions {
    * layout.ts: its time, its wait for its turn, its memory, and the start of its process.
    */
   readonly layoutLimits?: Partial<LayoutLimits>;
+  /** The limits of the reading of the file of an importModel, where a test sets others (#358). */
+  readonly readingLimits?: Partial<ReadingLimits>;
   /** The time of a change; the clock by default. */
   readonly now?: () => Date;
   /** The relationship rules installed in OneDB (ADR-0003), from the metamodel. */
@@ -6099,6 +6106,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       client,
       baseIri: options.baseIri,
       maxUnpackedBytes: options.maxUnpackedBytes,
+      readingLimits: options.readingLimits,
+      tripleBudget: options.store.tripleBudget,
       actor: actorNow,
       read,
       isModel: (own) => classesOf(own).some((mapping) => mapping.iriKind === 'model'),

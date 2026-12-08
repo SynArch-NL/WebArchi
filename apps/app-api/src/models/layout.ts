@@ -8,11 +8,11 @@
 // ELK lays out in a process of its own, one layout at a time, within a budget of time and of
 // memory (issue #294).
 
-import { fork, type ChildProcess } from 'node:child_process';
-import type { Socket } from 'node:net';
-import { fileURLToPath } from 'node:url';
+import type { ChildProcess } from 'node:child_process';
 
 import type { ElkNode } from 'elkjs/lib/elk-api.js';
+
+import { createWorkProcess, type WorkLimits } from '../work-process.ts';
 
 export interface LayoutNode {
   readonly id: string;
@@ -74,15 +74,7 @@ export const LAYOUT_MEMORY_MB = 512;
 export const LAYOUT_START_MS = 5_000;
 
 /** The limits of one layout; the constants above unless a test sets others. */
-export interface LayoutLimits {
-  readonly budgetMs: number;
-  readonly waitMs: number;
-  readonly memoryMb: number;
-  readonly startMs: number;
-}
-
-/** What a layout process is started with: the limit on its heap, and the bound on its start. */
-type ProcessLimits = Pick<LayoutLimits, 'memoryMb' | 'startMs'>;
+export type LayoutLimits = WorkLimits;
 
 /** The layout of a view did not finish within its budget; the view is not generated. */
 export class LayoutTimeout extends Error {
@@ -132,265 +124,39 @@ export class LayoutBusy extends Error {
   }
 }
 
-interface Job {
-  readonly graph: ElkNode;
-  readonly limits: LayoutLimits;
-  readonly resolve: (laid: ElkNode) => void;
-  readonly reject: (error: Error) => void;
-  /** First the wait for the layout to begin, then its budget. */
-  timer?: NodeJS.Timeout;
-}
+/** The worker's answer to a graph (layout-worker.ts). */
+type Answer = { readonly laid: ElkNode } | { readonly tooDeep: true } | { readonly error: string };
 
 /**
- * ELK in a process of its own (layout-worker.ts), started at its first use, so that a start of
- * the app-api does not wait for it, and kept for the next layout. A layout blocks its thread for
- * as long as it takes, which on the thread of the requests stopped every request and event
- * stream. In its own process it can be stopped, and its memory has a limit: a thread of this
- * process that runs out of a limit of its own can end the whole process with it (measured,
- * ADR-0014), a process of its own only itself.
- *
- * One layout runs at a time, so that layouts take one processor at most; the others wait their
- * turn, in the order they were asked for. The layout whose turn it is begins once the process
- * has loaded ELK and says so, and its budget counts from there: neither the wait nor the start
- * of a process takes from it. A process that is stopped, with the layout that ran out its budget,
- * its memory, or its stack, is replaced at once, so that the next layout finds one that is
- * starting or ready. A process that does not say that it is ready within the bound on its start
- * is stopped too, and replaced when a layout waits for it.
- *
- * There is no share per caller: a caller who keeps asking for layouts that run out their budget
- * delays everyone else's by those layouts, and beyond the wait they are refused as busy.
+ * ELK in a process of its own (layout-worker.ts, `work-process.ts`), started at its first use and
+ * kept for the next layout, one layout at a time. A layout that runs out its budget or its memory
+ * is stopped with its process; so is one that runs out of its stack, as the engine was stopped
+ * wherever it was and is not given the next graph.
  */
-let worker: ChildProcess | undefined;
-/** The memory limit that `worker` was started with. */
-let workerMemoryMb = 0;
-/** Whether `worker` has loaded ELK and takes a graph. */
-let ready = false;
-/** The layout whose turn it is, and whether the layout process has begun it. */
-let turn: Job | undefined;
-let begun = false;
-const waiting: Job[] = [];
-/** Whether the layout process is stopped when this one ends, which is arranged once. */
-let stoppedAtExit = false;
-
-type Answer =
-  | { readonly ready: true }
-  | { readonly laid: ElkNode }
-  | { readonly tooDeep: true }
-  | { readonly error: string };
+const layouts = createWorkProcess<ElkNode, Answer, ElkNode>({
+  name: 'layout',
+  module: new URL('./layout-worker.ts', import.meta.url),
+  serialization: 'json',
+  outcome: (answer) => {
+    if ('laid' in answer) {
+      return { value: answer.laid };
+    }
+    if ('tooDeep' in answer) {
+      return { error: new LayoutTooDeep(), replace: true };
+    }
+    return { error: new Error(answer.error) };
+  },
+  timeout: (limits) => new LayoutTimeout(limits.budgetMs),
+  outOfMemory: (limits) => new LayoutOutOfMemory(limits.memoryMb),
+  busy: (limits) => new LayoutBusy(limits.waitMs),
+});
 
 /**
  * The layout process of this moment, if there is one: for a test, which looks at the end of a
  * process that was stopped, or stops one from outside.
  */
 export function layoutProcess(): ChildProcess | undefined {
-  return worker;
-}
-
-/** A layout process counts for whether this process may end only while it has a layout to do. */
-function hold(held: ChildProcess, on: boolean): void {
-  // The pipe of its error output is a socket, which the type of a child process does not say.
-  const errors = held.stderr as Socket | null;
-  if (on) {
-    held.ref();
-    held.channel?.ref();
-    errors?.ref();
-  } else {
-    held.unref();
-    held.channel?.unref();
-    errors?.unref();
-  }
-}
-
-/**
- * Whether a layout process ended for its memory: the engine says so when it aborts at the limit
- * of its heap ("JavaScript heap out of memory"), and a system that is out of memory kills
- * (SIGKILL, which is not this module's own: a process that it stops is no longer `worker`).
- */
-const endedForMemory = (signal: NodeJS.Signals | null, errors: string) =>
-  signal === 'SIGKILL' || /out of memory/i.test(errors);
-
-/** The process with ELK, which says when it is ready and answers each graph with its layout. */
-function startWorker(limits: ProcessLimits): ChildProcess {
-  const { memoryMb } = limits;
-  // The memory limit is the only option of the engine: none of this process's own is passed on.
-  // What the process writes as errors is kept, its end only: the engine's report of a heap that
-  // is full, which is no error of the app-api, or the reason of another failure.
-  const started = fork(fileURLToPath(new URL('./layout-worker.ts', import.meta.url)), [], {
-    execArgv: [`--max-old-space-size=${String(memoryMb)}`],
-    stdio: ['ignore', 'inherit', 'pipe', 'ipc'],
-  });
-  let errors = '';
-  started.stderr?.setEncoding('utf8').on('data', (text: string) => {
-    errors = (errors + text).slice(-4000);
-  });
-  ready = false;
-  workerMemoryMb = memoryMb;
-  hold(started, false);
-  // The bound on its start. Nothing else ends a process that hangs before it is ready: the wait
-  // of a layout refuses that layout, and the budget begins only once the process is ready.
-  const starting = setTimeout(() => {
-    if (worker !== started || ready) {
-      return;
-    }
-    worker = undefined;
-    started.kill('SIGKILL');
-    if (turn !== undefined) {
-      // For the layout whose turn it is, which goes on waiting; without one, the next layout
-      // starts a process, so that processes that do not start are not started in a circle.
-      worker = startWorker(limits);
-      hold(worker, true);
-    }
-  }, limits.startMs);
-  // The bound alone does not keep this process from ending.
-  starting.unref();
-  if (!stoppedAtExit) {
-    stoppedAtExit = true;
-    // A layout that runs when this process ends would run on to its end otherwise.
-    process.on('exit', () => {
-      worker?.kill('SIGKILL');
-    });
-  }
-  const ended = (error: Error, outOfMemory: boolean) => {
-    if (worker !== started) {
-      return;
-    }
-    worker = undefined;
-    ready = false;
-    // Only a layout that ran can have taken the memory.
-    const tookMemory = outOfMemory && begun;
-    if (tookMemory) {
-      // The next layout finds a new process starting. A process that fails otherwise is started
-      // again by the next layout only, not in a circle.
-      worker = startWorker(limits);
-    }
-    finish((failed) => {
-      failed.reject(tookMemory ? new LayoutOutOfMemory(memoryMb) : error);
-    });
-  };
-  started.on('message', (answer: Answer) => {
-    if (worker !== started) {
-      return;
-    }
-    if ('ready' in answer) {
-      clearTimeout(starting);
-      ready = true;
-      begin();
-    } else if (begun) {
-      if ('tooDeep' in answer) {
-        // The engine was stopped by its stack wherever it was, so it is not given the next
-        // graph: a new process, as after a layout that was stopped for its time.
-        replaceWorker(limits);
-      }
-      finish((done) => {
-        if ('laid' in answer) {
-          done.resolve(answer.laid);
-        } else if ('tooDeep' in answer) {
-          done.reject(new LayoutTooDeep());
-        } else {
-          done.reject(new Error(answer.error));
-        }
-      });
-    }
-  });
-  started.on('error', (error) => {
-    clearTimeout(starting);
-    ended(error, false);
-  });
-  // Its end, once its error output is read to the end.
-  started.on('close', (code, signal) => {
-    clearTimeout(starting);
-    const outOfMemory = endedForMemory(signal, errors);
-    if (!outOfMemory && errors !== '' && worker === started) {
-      process.stderr.write(errors);
-    }
-    ended(
-      new Error(`The layout process stopped (${signal ?? `exit code ${String(code)}`})`),
-      outOfMemory,
-    );
-  });
-  return started;
-}
-
-/** Stops the layout process and starts another, which the next layout finds starting or ready. */
-function replaceWorker(limits: ProcessLimits): void {
-  const stopped = worker;
-  worker = startWorker(limits);
-  stopped?.kill('SIGKILL');
-}
-
-/** Gives the turn to the layout that waited longest, if no layout has it. */
-function next(): void {
-  if (turn !== undefined) {
-    return;
-  }
-  turn = waiting.shift();
-  if (turn === undefined) {
-    if (worker !== undefined) {
-      hold(worker, false);
-    }
-    return;
-  }
-  if (worker !== undefined && workerMemoryMb !== turn.limits.memoryMb) {
-    // Another limit than the process has, which only a test asks for: a process of its own.
-    const other = worker;
-    worker = undefined;
-    other.kill('SIGKILL');
-  }
-  worker ??= startWorker(turn.limits);
-  hold(worker, true);
-  begin();
-}
-
-/** Begins the layout whose turn it is, once the process is ready: its budget counts from here. */
-function begin(): void {
-  const job = turn;
-  if (job === undefined || begun || !ready || worker === undefined) {
-    return;
-  }
-  begun = true;
-  clearTimeout(job.timer);
-  job.timer = setTimeout(() => {
-    // A running layout cannot be interrupted: its process is stopped, and a new one started.
-    replaceWorker(job.limits);
-    finish((late) => {
-      late.reject(new LayoutTimeout(job.limits.budgetMs));
-    });
-  }, job.limits.budgetMs);
-  worker.send(job.graph);
-}
-
-/** Ends the layout whose turn it is, and gives the turn to the next one. */
-function finish(settle: (job: Job) => void): void {
-  const job = turn;
-  turn = undefined;
-  begun = false;
-  if (job !== undefined) {
-    clearTimeout(job.timer);
-    settle(job);
-  }
-  next();
-}
-
-/** Lays a graph out in the layout process, in its turn and within the limits. */
-function layoutInWorker(graph: ElkNode, limits: LayoutLimits): Promise<ElkNode> {
-  return new Promise<ElkNode>((resolve, reject) => {
-    const job: Job = { graph, limits, resolve, reject };
-    job.timer = setTimeout(() => {
-      // Not begun in time: it waits behind other layouts, or has the turn while the process
-      // still starts. Once begun, this timer is the budget's.
-      const index = waiting.indexOf(job);
-      if (index >= 0) {
-        waiting.splice(index, 1);
-        reject(new LayoutBusy(limits.waitMs));
-      } else if (turn === job) {
-        finish((late) => {
-          late.reject(new LayoutBusy(limits.waitMs));
-        });
-      }
-    }, limits.waitMs);
-    waiting.push(job);
-    next();
-  });
+  return layouts.process();
 }
 
 const snap = (value: number) => Math.round(value / LAYOUT_GRID) * LAYOUT_GRID;
@@ -424,7 +190,7 @@ export async function layeredLayout(
       .filter((edge) => ids.has(edge.source) && ids.has(edge.target))
       .map((edge) => ({ id: edge.id, sources: [edge.source], targets: [edge.target] })),
   };
-  const laid = await layoutInWorker(graph, {
+  const laid = await layouts.run(graph, {
     budgetMs: limits.budgetMs ?? LAYOUT_BUDGET_MS,
     waitMs: limits.waitMs ?? LAYOUT_WAIT_MS,
     memoryMb: limits.memoryMb ?? LAYOUT_MEMORY_MB,

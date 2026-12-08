@@ -12,12 +12,7 @@
 
 import { createHash } from 'node:crypto';
 
-import {
-  ArchimateParseError,
-  loadArchimateFile,
-  objectMadeTooDeep,
-  objectTooDeepMessage,
-} from '@webarchi/archimate-io';
+import { objectMadeTooDeep, objectTooDeepMessage } from '@webarchi/archimate-io';
 import { CsvParseError, importCsv } from '@webarchi/exchange';
 import {
   ModelImportConflict,
@@ -44,6 +39,7 @@ import {
 import type { HealthyDataClient, StoredTriple } from '../healthydata/client.ts';
 import type { TripleChange } from '../healthydata/client.ts';
 import { base64Bytes, base64Text } from './base64.ts';
+import { readSourceFile, type ReadingLimits } from './file-reading.ts';
 import { unknownClassAt } from './model-classes.ts';
 import { toTripleInput } from './model-store.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
@@ -55,6 +51,7 @@ import type {
   ReplaceModelOperation,
 } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
+import { UploadRefusal, type UploadRefusalCode } from './uploads.ts';
 import { storedRdf } from './versions.ts';
 
 /** What the two operations need of the editor: its reads, its errors, and the last change. */
@@ -63,6 +60,13 @@ export interface ModelReplacementDeps {
   readonly baseIri: string;
   /** The most bytes that an imported archive may unpack to (ADR-0010, issue #294). */
   readonly maxUnpackedBytes: number;
+  /** The limits of the reading of a file (`file-reading.ts`); the defaults unless a test sets others. */
+  readonly readingLimits?: Partial<ReadingLimits> | undefined;
+  /**
+   * The capacity budget of a model, above which the model of an imported file is refused where
+   * it is read (`uploads.ts`, issue #358): the model that the import gives holds all of it.
+   */
+  readonly tripleBudget?: number | undefined;
   /** The actor of the request that runs, asked when the change is built (ADR-0016). */
   readonly actor: () => string;
   read<T>(task: () => Promise<T>): Promise<T>;
@@ -82,9 +86,9 @@ export interface ModelReplacementDeps {
 export type ReplacementErrorCode =
   | 'ModelNotFound'
   | 'StoredModelInvalid'
-  | 'InvalidFile'
+  /** The refusals of the reading of an uploaded file, its limits included (issue #358). */
+  | UploadRefusalCode
   | 'ImportConflict'
-  | 'ModelCheckFailed'
   | 'ConflictingChange'
   | 'InvalidObject'
   | 'NestingTooDeep'
@@ -284,21 +288,23 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     if (bytes === undefined) {
       throw deps.error('InvalidFile', 'The file is not base64');
     }
+    // The file is read in the reading process (issue #358), at every attempt of the change as
+    // before: an attempt after a collision builds the import again from the start.
     let source;
     try {
-      source = loadArchimateFile(bytes, { maxUnpackedBytes: deps.maxUnpackedBytes });
+      source = await readSourceFile(
+        bytes,
+        {
+          maxUnpackedBytes: deps.maxUnpackedBytes,
+          ...(deps.tripleBudget === undefined
+            ? {}
+            : { capacity: { baseIri, tripleBudget: deps.tripleBudget } }),
+        },
+        deps.readingLimits,
+      );
     } catch (error: unknown) {
-      if (error instanceof ArchimateParseError) {
-        throw deps.error(
-          'InvalidFile',
-          error.ownLimitMessage ?? 'The file is no model that Archi opens',
-          error.issues.map((issue) => ({
-            code: issue.code,
-            message: issue.message,
-            ...(issue.line === undefined ? {} : { line: issue.line }),
-            ...(issue.column === undefined ? {} : { column: issue.column }),
-          })),
-        );
+      if (error instanceof UploadRefusal) {
+        throw deps.error(error.code, error.message, error.issues);
       }
       throw error;
     }

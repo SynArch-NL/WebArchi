@@ -13,14 +13,7 @@
  * impl/wizard/NewArchimateModelFromTemplateWizard.java (createNewModel).
  */
 
-import {
-  ArchimateParseError,
-  ArchimateWriteError,
-  imagePathsOf,
-  loadArchimateFile,
-  objectNestingProblem,
-  writeArchimateFile,
-} from '@webarchi/archimate-io';
+import { ArchimateWriteError, imagePathsOf, writeArchimateFile } from '@webarchi/archimate-io';
 import {
   RDF_TERMS,
   checkModel,
@@ -32,10 +25,8 @@ import {
   KEY_THUMBNAIL_NUMBER,
   MAX_TEMPLATE_THUMBNAILS,
   TEMPLATE_FILE_EXTENSION,
-  TemplateReadError,
   keyThumbnailNumber,
   modelFromTemplate,
-  readTemplate,
   thumbnailNumberOf,
   thumbnailPath,
   writeTemplate,
@@ -77,12 +68,13 @@ import {
   type ModelStore,
   type ModelStoreErrorCode,
 } from './model-store.ts';
+import { capacityOf, readTemplateFile, type ReadingLimits } from './file-reading.ts';
+import { TEMPLATE_MODEL_CHECK_MESSAGE, UploadRefusal, type UploadRefusalCode } from './uploads.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
 
 const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
 
-/** Archi's message when the copy of a model fails the model checker (SaveArchimateModelAsTemplateWizard_4). */
-export const TEMPLATE_MODEL_CHECK_MESSAGE = 'Error in model! Please check the error log.';
+export { TEMPLATE_MODEL_CHECK_MESSAGE } from './uploads.ts';
 
 /** The first bytes of every PNG file. */
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -106,6 +98,8 @@ export type TemplateErrorCode =
   | 'InvalidValue'
   /** An image or thumbnail is larger than the largest image (`MAX_IMAGE_BYTES`, decision K). */
   | 'ImageTooLarge'
+  /** The refusals of the reading of an uploaded file, its limits included (issue #358). */
+  | UploadRefusalCode
   | ModelStoreErrorCode;
 
 export class TemplateError extends Error {
@@ -202,10 +196,12 @@ export interface TemplateServiceOptions {
    * The most bytes that an uploaded archive may unpack to: its model and its images, or the
    * entries of a template and then the model file inside it, each archive on its own. The server
    * passes its limit on the file itself (`WEBARCHI_IMPORT_MAX_BYTES`), so that no more bytes of
-   * an archive are kept than the largest plain file has. The limit is on those bytes, not on the
-   * time of the unpacking (ADR-0010, issue #294).
+   * an archive are kept than the largest plain file has. The limit is on those bytes; the reader
+   * of an archive bounds the work of unpacking them (ADR-0010, issues #294 and #358).
    */
   readonly maxUnpackedBytes: number;
+  /** The limits of the reading of a file (`file-reading.ts`); the defaults unless a test sets others. */
+  readonly readingLimits?: Partial<ReadingLimits>;
   /** New Archi IDs for the copy of a model. */
   readonly newArchiId?: () => string;
   readonly now?: () => Date;
@@ -282,44 +278,6 @@ function catalogFailure(error: unknown): unknown {
     }
   }
   return storageFailure(error);
-}
-
-/** The model of a template file, opened as Archi opens a `.archimate` file and checked. */
-function loadTemplateModel(
-  bytes: Uint8Array,
-  maxUnpackedBytes: number,
-): {
-  model: ArchimateModel;
-  images: ReadonlyMap<string, Uint8Array>;
-} {
-  let file;
-  try {
-    file = loadArchimateFile(bytes, { maxUnpackedBytes });
-  } catch (error: unknown) {
-    if (error instanceof ArchimateParseError) {
-      throw new TemplateError(
-        'InvalidFile',
-        error.ownLimitMessage ?? 'The model of the template is no model that Archi opens',
-        {
-          issues: error.issues.map((issue) => ({ code: issue.code, message: issue.message })),
-        },
-      );
-    }
-    throw error;
-  }
-  if (file.modelCheck.length > 0) {
-    throw new TemplateError('ModelCheckFailed', TEMPLATE_MODEL_CHECK_MESSAGE, {
-      issues: file.modelCheck.map((issue) => ({ code: issue.code, message: issue.message })),
-    });
-  }
-  // Its objects lie no deeper than an edit may put them, as a model's (issue #360).
-  const tooDeep = objectNestingProblem(file.model);
-  if (tooDeep !== undefined) {
-    throw new TemplateError('InvalidFile', tooDeep, {
-      issues: [{ code: 'NestingTooDeep', message: tooDeep }],
-    });
-  }
-  return { model: file.model, images: file.images };
 }
 
 export function createTemplateService(options: TemplateServiceOptions): TemplateService {
@@ -575,25 +533,32 @@ export function createTemplateService(options: TemplateServiceOptions): Template
     },
 
     async importFile(bytes, importOptions = {}) {
-      let template;
+      // The template as its file gives it, read in the reading process (issue #358).
+      let upload;
       try {
-        template = readTemplate(bytes, { maxUnpackedBytes: options.maxUnpackedBytes });
+        upload = await readTemplateFile(
+          bytes,
+          {
+            maxUnpackedBytes: options.maxUnpackedBytes,
+            ...capacityOf(options.store, options.baseIri),
+          },
+          options.readingLimits,
+        );
       } catch (error: unknown) {
-        if (error instanceof TemplateReadError) {
-          throw new TemplateError('InvalidFile', error.message, {
-            issues: [{ code: error.code, message: error.message }],
+        if (error instanceof UploadRefusal) {
+          throw new TemplateError(error.code, error.message, {
+            issues: error.issues.map(({ code, message }) => ({ code, message })),
           });
         }
         throw error;
       }
-      const file = loadTemplateModel(template.modelFile, options.maxUnpackedBytes);
-      checkText('InvalidName', 'name', template.manifest.name);
-      checkText('InvalidName', 'description', template.manifest.description);
-      const images = usedImages(file.model, file.images);
-      for (const [number, png] of template.thumbnails) {
+      checkText('InvalidName', 'name', upload.manifest.name);
+      checkText('InvalidName', 'description', upload.manifest.description);
+      const images = new Map(upload.images);
+      for (const [number, png] of upload.thumbnails) {
         images.set(thumbnailPath(number), png);
       }
-      return store(file.model, images, template.manifest, importOptions.fileName);
+      return store(upload.model, images, upload.manifest, importOptions.fileName);
     },
 
     async exportFile(id) {
