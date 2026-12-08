@@ -413,7 +413,10 @@ describe("the versions of this client's own edits", () => {
       },
     );
 
-    /** The gestures on a view of component `k`, built on the scene that the view shows. */
+    /**
+     * The edits of a component of a view that are built on the scene that the view shows: those
+     * of a drag, of Order ▸ (`reorderComponents`), and a reconnect.
+     */
     const gestures = (target: { kind: 'component'; id: string }, expected: string) =>
       ({
         setBounds: {
@@ -523,24 +526,30 @@ describe("the versions of this client's own edits", () => {
       }
     });
 
-    it('moves a gesture on over the own gestures, which the view shows at once', () => {
+    it('moves a gesture on over an own edit of these types, as the table decides by type', () => {
+      // The engine shows a drag at once (a move, a resize, a nesting, a bendpoint dragged), so a
+      // gesture after it is built on what it left. Order ▸ (`reorderComponents`), Align, Match
+      // Width, Height, and Size, Default Size, Reset Image Aspect Ratio, Delete from View (keep
+      // children), and Delete Bendpoints send these types too and are shown only after the view's
+      // read: a gesture built before the read is moved on over them all the same and may undo
+      // them, as the table decides by type (#448).
       const component = { kind: 'component', id: 'k' } as const;
       const before = gestures(component, 'k0');
       const after = gestures(component, 'k1');
-      const shown = [
+      const ofTheScene = [
         'setBounds',
         'reparentComponents',
         'reorderComponents',
         'setBendpoints',
       ] as const;
-      for (const own of shown) {
+      for (const own of ofTheScene) {
         for (const next of Object.keys(before) as (keyof typeof before)[]) {
           const versions = new OwnVersions();
           versions.record(before[own], [{ target: component, version: 'k1' }]);
           expect(versions.rebase(before[next]), `${own}, then ${next}`).toEqual(after[next]);
         }
       }
-      // And over an own change of the format, which the view also shows at once.
+      // And over an own change of the format, which no gesture carries.
       const versions = new OwnVersions();
       versions.record(unrelated(component, 'k0').setFormat, [{ target: component, version: 'k1' }]);
       for (const next of Object.keys(before) as (keyof typeof before)[]) {

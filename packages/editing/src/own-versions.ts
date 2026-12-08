@@ -226,11 +226,16 @@ export const OWN_VERSIONS_OF: {
   },
 
   // A view: the components changed, each with its version. What they carry (bounds, a parent, a
-  // place, bendpoints) is what the gesture left on the screen, not what an earlier read showed: the
-  // view shows its own gestures at once, so a gesture after them is moved on. An own change that the
-  // view shows only after a read (`drawing`) is not on that screen: a gesture made before the read,
-  // such as bendpoints as offsets from the ends before a turn, would be stored against what that
-  // change made, so it keeps its version and meets the conflict.
+  // place, bendpoints) is what the scene showed, not what an earlier read showed. The engine shows
+  // its drags at once (a move, a resize, a nesting, a bendpoint dragged), so a gesture after them
+  // is built on what they left and is moved on. An own change that the view shows only after a
+  // read (`drawing`) is not on that scene: a gesture made before the read, such as bendpoints as
+  // offsets from the ends before a turn, would be stored against what that change made, so it
+  // keeps its version and meets the conflict. Order ▸, Align, Match Width, Height, and Size,
+  // Default Size, Reset Image Aspect Ratio, Delete from View (keep children), and Delete
+  // Bendpoints are shown only after the read too, but they send these types as well, and the table
+  // decides by type: a gesture built before the read after one of them is moved on over it and may
+  // undo it (#448).
   setBounds: {
     versions: (operation, visit) => ({ ...operation, changes: each(operation.changes, visit) }),
     changes: 'fields',
