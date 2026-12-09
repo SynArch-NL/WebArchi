@@ -81,6 +81,7 @@ describe('the viewpoint of a view', { timeout: 20_000 }, () => {
       target: view,
       viewpoint: typeof start === 'string' ? start : '',
       expected: await versionOf(app, view),
+      restore: true,
     });
     expect(result.lastChange).toMatchObject({ operation: 'setViewpoint' });
 

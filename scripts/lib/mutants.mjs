@@ -237,6 +237,22 @@ export const MUTANTS = [
     packages: APP_API_TESTS,
   },
 
+  // An inverse puts back what was stored, also in a model that already breaks a rule (#386).
+  {
+    id: 'restore-connection-ends-asks-rules',
+    rule:
+      'The restore form of setConnectionEnds, which every inverse of it is, puts stored ends ' +
+      'back without asking the relationship rules',
+    file: OPERATIONS,
+    find: 'if (restore) {\n        // Ends that were stored',
+    replace: 'if (false) {\n        // Ends that were stored',
+    tests: [
+      'apps/app-api/test/inverse-restore.test.ts',
+      'apps/app-api/test/operations-undo.property.test.ts',
+    ],
+    packages: APP_API_TESTS,
+  },
+
   // Deletion impact.
   {
     id: 'impact-components-of-deleted-views',
