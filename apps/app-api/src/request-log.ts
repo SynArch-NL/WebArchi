@@ -7,7 +7,10 @@
 // logs of a stack follow one rule. No header is logged but the host that the request names (its
 // `Host`, or `X-Forwarded-Host` from the trusted proxy): no cookie, no token, not the page the
 // request came from, and not `accept-version`, which Fastify's serialiser logs as `version` and no
-// route of the app-api reads.
+// route of the app-api reads. Fastify's warning for a reply sent twice names the address too, which
+// no serialiser reaches; the logger's hook cuts the query from it (#352, below).
+
+import type { FastifyLogFn } from 'fastify';
 
 import type { LogLevel } from './config.ts';
 
@@ -51,14 +54,68 @@ export function loggedRequest(request: LoggedRequest) {
 }
 
 /**
- * The options of the app-api's logger: its level, the serialiser of a request above, and Fastify's
- * own for a response (the status) and an error. Without a stream the log goes to the standard
- * output.
+ * Fastify's warning for a reply sent twice, the defect of a route, names the request's address with
+ * its query, in two forms (#352). A second `reply.send` logs the error `FST_ERR_REP_ALREADY_SENT` as
+ * `err`, with the address in its message and its stack, and pino writes that message as the line's
+ * `msg` too, before any serialiser runs. A reply whose headers are already out logs a plain message
+ * with the address. The texts are Fastify's (its `lib/errors.js` and `lib/reply.js`):
+ *
+ *   Reply was already sent, did you forget to "return reply" in "<address>" (<method>)?
+ *   Reply was already sent, did you forget to "return reply" in the "<address>" (<method>) route?
+ *
+ * The pattern finds the address in either, also in the first line of the stack; a change of the
+ * texts fails `apps/app-api/test/request-log.test.ts`, which makes a route answer twice.
+ */
+const ALREADY_SENT_CODE = 'FST_ERR_REP_ALREADY_SENT';
+const ALREADY_SENT_TEXT = 'Reply was already sent, did you forget to "return reply" in ';
+const ALREADY_SENT_ADDRESS =
+  /(did you forget to "return reply" in (?:the )?")(.*)(" \([^()\n]*\)(?: route)?\?)/;
+
+/** A text of the warning with the path of the address in place of the address. */
+function alreadySentWithPath(text: string): string {
+  return text.replace(
+    ALREADY_SENT_ADDRESS,
+    (_text, before: string, address: string, after: string) =>
+      `${before}${pathOf(address)}${after}`,
+  );
+}
+
+/**
+ * The logger's hook of every call (pino's `hooks.logMethod`), before pino reads the arguments: the
+ * warning for a reply sent twice gets the path in place of the address, in both forms. The error of
+ * the first form is Fastify's own, made for this one line, so its message and stack are cut where
+ * it stands. Every other call passes as it came.
+ */
+export function withoutQueryOfReplySentTwice(
+  this: unknown,
+  args: Parameters<FastifyLogFn>,
+  method: FastifyLogFn,
+): void {
+  const [first] = args;
+  if (typeof first === 'string' && first.startsWith(ALREADY_SENT_TEXT)) {
+    args[0] = alreadySentWithPath(first);
+  } else if (typeof first === 'object' && first !== null && 'err' in first) {
+    const error = first.err;
+    if (error instanceof Error && 'code' in error && error.code === ALREADY_SENT_CODE) {
+      error.message = alreadySentWithPath(error.message);
+      if (error.stack !== undefined) {
+        error.stack = alreadySentWithPath(error.stack);
+      }
+    }
+  }
+  method.apply(this, args);
+}
+
+/**
+ * The options of the app-api's logger: its level, the serialiser of a request above, Fastify's own
+ * for a response (the status) and an error, and the hook above. Without a stream the log goes to
+ * the standard output.
  */
 export function loggerOptions(level: LogLevel, stream?: LogStream) {
   return {
     level,
     serializers: { req: loggedRequest },
+    hooks: { logMethod: withoutQueryOfReplySentTwice },
     ...(stream === undefined ? {} : { stream }),
   };
 }

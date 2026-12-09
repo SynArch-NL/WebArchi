@@ -26,15 +26,16 @@ RUN pnpm --filter @webarchi/web build
 
 # nginx serves over TLS with the certificate its sidecar writes into /certs (the stack's CA in the
 # smoke stack, ACME in the preview). The entrypoint (infra/docker/web-entrypoint.sh) writes the HSTS
-# map and the trusted proxies (web-config.sh), waits for the files, and reloads nginx itself when the
-# certificate changes; the container
-# runs with init: true so that the watcher's processes are reaped (infra/docker/README.md, "The
-# web").
+# map and the trusted proxies (web-config.sh), waits for the files, reloads nginx itself when the
+# certificate changes, and passes nginx's error log through a filter that cuts the queries from it
+# (web-error-log.sh); the container runs with init: true so that the watcher's processes are reaped
+# (infra/docker/README.md, "The web").
 FROM nginx:stable-alpine
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY infra/docker/pki/wait-for-files.sh /pki/wait-for-files.sh
 COPY infra/docker/web-config.sh /pki/web-config.sh
 COPY infra/docker/web-entrypoint.sh /pki/web-entrypoint.sh
+COPY infra/docker/web-error-log.sh /pki/web-error-log.sh
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
 EXPOSE 443
 ENTRYPOINT ["/bin/sh", "/pki/web-entrypoint.sh"]
