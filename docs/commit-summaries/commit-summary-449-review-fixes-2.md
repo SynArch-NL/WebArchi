@@ -24,6 +24,6 @@ The fixes for the second round of the agent's own review of pull request #453, o
 
 ## Known limitations and follow-up
 
-- A reconnect question open when an edit before it is refused stays open until the user answers; its Yes sends nothing (above).
+- A reconnect question open when an edit before it is refused stays open until the user answers; its Yes sends nothing (above), and the reads wait for the answer: #457.
 - A dry run refused as a conflict still does not read the model again: #455.
 - The scene still shows some own edits only after the view's read: #448.
