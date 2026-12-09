@@ -932,6 +932,23 @@ function versionsByTarget(
   return (target) => found.get(describe(target)) ?? '';
 }
 
+/**
+ * The versions of an answer, each object of `before` with the version that it had: the objects
+ * that an operation changes without expecting their versions, which the app-api read and expected
+ * itself, as the connections that a turn of their relationship takes along. A client follows its
+ * own change from that version (ADR-0014, issue #365).
+ */
+function withPrevious(
+  versions: readonly TargetVersion[],
+  before: readonly { readonly target: VersionedTarget; readonly expected: string }[],
+): TargetVersion[] {
+  const previous = new Map(before.map(({ target, expected }) => [describe(target), expected]));
+  return versions.map((version) => {
+    const was = previous.get(describe(version.target));
+    return was === undefined || was === version.version ? version : { ...version, previous: was };
+  });
+}
+
 /** What a component or folder is, for a message: its class, with that of its concept. */
 function kindName(kind: ComponentKind): string {
   if (kind.legend === true) {
@@ -1988,7 +2005,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         const written = propertyListChange(owner, modelId, items);
         deleteIds.push(...written.deleteIds);
         insert.push(...written.insert);
-        versions.push({ target: owner.target, version: written.version });
+        // The operation expects no version of the objects it changes: the answer gives the one it
+        // replaced, from which the client follows its own change (issue #365).
+        versions.push({ target: owner.target, version: written.version, previous: owner.version });
         lists.push({
           target: owner.target,
           properties: [...owner.properties],
@@ -2192,9 +2211,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         const set = tripleChange(stored, next);
         deleteIds.push(...set.deleteIds);
         insert.push(...set.insert);
+        // A concept whose version the operation does not expect, as those of a deleted
+        // specialization, is answered with the version it had (issue #365).
         versions.push({
           target: { kind: 'concept', id },
           version: objectVersion(graph.subject, next),
+          ...(wanted === undefined ? { previous: version } : {}),
         });
       }
       if (conflicts.length > 0) {
@@ -5993,16 +6015,25 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         const ref = refOf(model, iri);
         return ref === undefined ? [] : [ref.id];
       });
+      // The client expects the version of the reconnected connection only: the relationship and
+      // its other connections, in this view and in others, are answered with the versions they had
+      // (#365).
+      const versions = withPrevious(
+        set.versions,
+        [...relationshipChanges, ...connectionChanges].filter(
+          (change) => describe(change.target) !== describe(target),
+        ),
+      );
       const sum = overlay.change();
       if (sum.deleteTripleIds.length === 0 && sum.insert.length === 0) {
-        return { change: undefined, versions: set.versions, inverse, affectedViews };
+        return { change: undefined, versions, inverse, affectedViews };
       }
       const modelOwn = await read(() => overlay.client.triplesOfSubject(model));
       const last = lastChange(model, modelOwn, { by: actorNow(), at, operation: operation.type });
       overlay.apply({ deleteTripleIds: last.deleteIds, insert: last.insert.map(toTripleInput) });
       return {
         change: overlay.change(),
-        versions: set.versions,
+        versions,
         inverse,
         affectedViews,
         nestingChecked: true,
@@ -6078,7 +6109,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           };
         }),
       );
-      return buildSetConnectionEnds(
+      const built = await buildSetConnectionEnds(
         model,
         modelId,
         {
@@ -6093,6 +6124,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         at,
         operation.type,
       );
+      // The client expects the versions of the relationships only: the connections are answered
+      // with the versions they had (issue #365).
+      return { ...built, versions: withPrevious(built.versions, connections) };
     }
 
     const replacement = modelReplacement({
@@ -6304,7 +6338,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         inverses.unshift(built.inverse);
       }
       for (const version of built.versions) {
-        versions.set(JSON.stringify(version.target), version);
+        // An object that an earlier operation of the compound changed keeps what that one gave
+        // of its version before: none for an object it expected or made (issue #365).
+        const key = JSON.stringify(version.target);
+        const earlier = versions.get(key);
+        const { previous, ...after } = version;
+        const before = earlier === undefined ? previous : earlier.previous;
+        versions.set(key, before === undefined ? after : { ...after, previous: before });
       }
     }
     const inverse: Operation = { type: 'compound', operations: inverses };
