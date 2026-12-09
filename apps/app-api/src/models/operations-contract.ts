@@ -1693,8 +1693,10 @@ export const ReplaceModelOperation = Type.Object(
 /**
  * The most characters of an ID that `changeId` takes (issue #372; ADR-0014, "A new ID for a stored
  * object"): fifty times the 200 of `ArchiId`, as a model imported before the rule of issue #326 can
- * hold a longer ID, which no tool writes. It bounds the IRIs that the operation renames and the
- * answer that repeats the ID, before anything is read.
+ * hold a longer ID. It bounds the IRIs that the operation renames and the answer that repeats the
+ * ID, before anything is read. It does not bound what is stored: a `restore` or a `replaceModel`
+ * still stores an object with a longer ID, as every restore takes any ID (ADR-0007, choice 4); such
+ * an object is named by the validation, and the way out is to delete or replace what holds it.
  */
 export const MAX_STORED_ARCHI_ID_LENGTH = 10_000;
 

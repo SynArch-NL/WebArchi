@@ -436,4 +436,18 @@ describe('a new ID', { timeout: 60_000 }, () => {
     await done(restored.inverse, REFUSALS);
     expect(await versionOf(app(), role, REFUSALS)).toBe(expected);
   });
+
+  it('that restores still refuses every character that a file cannot hold but U+000B and U+000C', async () => {
+    const role = { kind: 'concept', id: 'role' } as const;
+    const expected = await versionOf(app(), role, REFUSALS);
+    const calls = context?.healthyData.calls() ?? 0;
+    for (const id of ['a\u0001', 'a\uD800b', 'a\u000Bb\u0001']) {
+      expect(
+        await refused({ type: 'changeId', target: role, id, expected, restore: true }),
+        JSON.stringify(id),
+      ).toEqual({ status: 400, code: 'InvalidText' });
+    }
+    expect(context?.healthyData.calls()).toBe(calls);
+    expect(await versionOf(app(), role, REFUSALS)).toBe(expected);
+  });
 });
