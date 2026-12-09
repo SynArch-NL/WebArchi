@@ -2274,6 +2274,64 @@ describe('reconnecting in a view', { timeout: 30_000 }, () => {
     expect(notices().filter((text) => text.includes('was not done'))).toEqual([]);
   });
 
+  it('drops a reconnect behind a refused own edit: no dry run, and no question (review fix)', async () => {
+    await openLayeredView();
+    let refuse: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      refuse = resolve;
+    });
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        if (body.operation.type === 'setBendpoints') {
+          // Refused once the reconnect after it waits in the view's order.
+          await held;
+          return HttpResponse.json(
+            {
+              ...recorded.conflictError,
+              message: `component ${CONNECTION} has changed since it was read`,
+            },
+            { status: 409 },
+          );
+        }
+        // A dry run that names another view would ask Archi's question.
+        const result: OperationResult = {
+          dryRun: body.dryRun === true,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [],
+          inverse: body.operation,
+          affectedViews: ['another-view'],
+          lastChange: {
+            by: 'test',
+            at: '2026-12-09T00:00:00.000Z',
+            operation: body.operation.type,
+          },
+        };
+        return HttpResponse.json(result);
+      }),
+    );
+    bendTheConnection();
+    await waitFor(() => {
+      expect(sent.map((each) => each.operation.type)).toEqual(['setBendpoints']);
+    });
+    reconnectToClient();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    refuse();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(
+        expect.stringContaining('The edit of this view after it was not done either.'),
+      );
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Nothing after the refusal: no dry run of the dropped reconnect, and no question for it.
+    expect(sent.map((each) => each.operation.type)).toEqual(['setBendpoints']);
+    expect(screen.queryByRole('dialog', { name: 'Reconnect' })).toBeNull();
+  });
+
   it("takes its place in the view's order at once: a gesture after it is sent after it", async () => {
     await openLayeredView();
     let answer: () => void = () => undefined;

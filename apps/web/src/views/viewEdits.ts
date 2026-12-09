@@ -252,6 +252,16 @@ export interface ViewEdits {
    * run them, as a read that must see them does, such as the snapshot of a copy.
    */
   readonly settled: () => Promise<void>;
+  /**
+   * Waits until the edits of the view handed over so far are answered, a refusal among them
+   * handled: a preparation in the view's order may then ask `dropped`.
+   */
+  readonly answered: () => Promise<void>;
+  /**
+   * Whether a refusal since the preparation under `guard` began dropped it: its edit is not sent,
+   * so it reads and asks nothing more either.
+   */
+  readonly dropped: (guard: Guard) => boolean;
   /** The version of a component, or of the view, as the read that the engine shows has it. */
   readonly versionOf: (id: string) => string;
   /** The relationships of the concepts whose relations are read: what the rules know of the model. */
@@ -358,6 +368,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   const generation = useRef(0);
   /** The preparations of edits that wait their turn, not handed over yet. */
   const preparing = useRef(0);
+  /** The answer of the last edit of the view handed over, its refusal handled, for `answered`. */
+  const lastAnswer = useRef<Promise<unknown>>(Promise.resolve());
   /** The holds on the reads of the guards that have not ended, released when the view closes. */
   const guardHolds = useRef(new Set<() => void>());
   /**
@@ -442,7 +454,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       return Promise.resolve(undefined);
     }
     handOver(guard);
-    return editing
+    const answer = editing
       .run(
         label,
         operation,
@@ -497,6 +509,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         }
         return result;
       });
+    // The stack answers the edits in the order they were handed over, so the last answer comes
+    // after the ones before it.
+    lastAnswer.current = answer.catch(() => undefined);
+    return answer;
   };
   /**
    * Prepares an edit in turn, under its guard from now on: the edits after it wait until it has
@@ -1542,6 +1558,8 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     guardedInOrder,
     send,
     settled: () => order.current.then(() => editing.settled()),
+    answered: () => lastAnswer.current.then(() => undefined),
+    dropped: (guard: Guard) => guard.generation !== generation.current,
     versionOf,
     knownRelations,
     appearance,

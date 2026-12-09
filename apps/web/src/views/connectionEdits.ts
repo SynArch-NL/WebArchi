@@ -648,7 +648,9 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
    * (`guardedInOrder`), so a gesture after it waits for it. Its dry run comes after the edits
    * handed over before it, moved on over the user's own edits as the edit is (#449): a reconnect
    * right after an own change of the connection, such as its format, does not meet that change as
-   * a conflict. The promise ends when the edit is handed over, or not made.
+   * a conflict. A refusal of an edit before it drops it before its dry run, or before the question
+   * when the refusal comes during the dry run. The promise ends when the edit is handed over, or
+   * not made.
    */
   const reconnectAt = (moved: ReconnectedEnd): Promise<void> => {
     const label = t(
@@ -665,7 +667,16 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       edits.guardedInOrder(
         async (guard) => {
           try {
+            // A refusal of an edit before it, while the stack runs that edit, drops the reconnect:
+            // it then sends no dry run and asks nothing.
+            await edits.answered();
+            if (edits.dropped(guard)) {
+              return;
+            }
             const dryRun = await editing.dryRun(operation);
+            if (edits.dropped(guard)) {
+              return;
+            }
             if ((dryRun.affectedViews ?? []).length > 0) {
               const proceed = await shell.current.askReconnect();
               if (!proceed) {
