@@ -1686,7 +1686,9 @@ export const ReplaceModelOperation = Type.Object(
     description:
       'Sets the whole content of the model to the given model, the stored model of the same ID: ' +
       "the inverse of importModel and of itself. The model passes Archi's model checker (400 " +
-      'ModelCheckFailed otherwise).',
+      'ModelCheckFailed otherwise), and every text of it is one that an .archimate file can ' +
+      'hold (400 InvalidText otherwise, naming the object and the field), as the model that an ' +
+      'importModel or an importCsv gives is asked.',
   },
 );
 

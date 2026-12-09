@@ -45,7 +45,7 @@ import { base64Bytes, base64Text } from './base64.ts';
 import { readSourceFile, type ReadingLimits } from './file-reading.ts';
 import { unknownClassAt } from './model-classes.ts';
 import { toTripleInput } from './model-store.ts';
-import { firstNonXmlCharacter } from './xml-text.ts';
+import { firstNonXmlCharacter, firstNonXmlText } from './xml-text.ts';
 import type {
   ImportCsvOperation,
   ImportModelOperation,
@@ -98,6 +98,7 @@ export type ReplacementErrorCode =
   | 'ImportConflict'
   | 'ConflictingChange'
   | 'InvalidObject'
+  | 'InvalidText'
   | 'NestingTooDeep'
   | 'UnsupportedImage'
   | 'ImageTooLarge';
@@ -301,6 +302,18 @@ export function modelReplacement(deps: ModelReplacementDeps) {
           message: problem.message,
           ...(problem.objectId === undefined ? {} : { objectId: problem.objectId }),
         })),
+      );
+    }
+    // Every text of the next model, as every operation asks of the texts it writes (ADR-0007,
+    // issue #445): the file's reader takes a character that XML 1.1 holds, a CSV file and a
+    // replaceModel any, and the export would drop it silently.
+    const text = firstNonXmlText(next);
+    if (text !== undefined) {
+      const holder =
+        text.objectId === undefined ? 'the model' : `object ${shownArchiId(text.objectId)}`;
+      throw deps.error(
+        'InvalidText',
+        `The ${text.field} of ${holder} holds the character ${text.character}, which an .archimate file cannot hold`,
       );
     }
     try {

@@ -773,4 +773,19 @@ describe('the paste operation', { timeout: 60_000 }, () => {
       expect(incomplete.body.message).toMatch(/^The snapshot has no concept /);
     }
   });
+
+  it('refuses a snapshot with a text that a model file cannot hold (#445)', async () => {
+    const { app } = await operationsApp([['m1', archisurance]]);
+    const [first] = (await viewOf(app, LAYERED_VIEW)).view.children as Fields[];
+    const snapshot = await snapshotOf(app, LAYERED_VIEW, [String(first?.id)]);
+    const [concept, ...concepts] = snapshot.concepts;
+    const response = await refused(app, {
+      type: 'paste',
+      view: LAYERED_VIEW,
+      snapshot: { ...snapshot, concepts: [{ ...concept, name: 'a\u0001b' }, ...concepts] },
+      offset: ORIGIN,
+    });
+    expect([response.status, response.body.code]).toEqual([400, 'InvalidText']);
+    expect(response.body.message).toContain('snapshot concepts 0.name');
+  });
 });

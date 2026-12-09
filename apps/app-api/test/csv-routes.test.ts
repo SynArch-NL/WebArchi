@@ -136,4 +136,34 @@ describe('importCsv', { timeout: 60_000 }, () => {
     const none = await operate(app(), { type: 'importCsv' });
     expect(none.statusCode).toBe(400);
   });
+
+  it('refuses a text that a model file cannot hold, in any of the three files, changing nothing', async () => {
+    const before = await exported();
+    const header = '"ID","Type","Name","Documentation","Specialization"\r\n';
+    const cases: [Operation, string][] = [
+      [
+        { type: 'importCsv', elements: `${header}"csv-1","BusinessActor","a\u0001b","",""` },
+        'The name of object csv-1 holds the character U+0001',
+      ],
+      [
+        { type: 'importCsv', elements: `${header}"csv-1","BusinessActor","a","doc\u0002",""` },
+        'The documentation of object csv-1 holds the character U+0002',
+      ],
+      [
+        {
+          type: 'importCsv',
+          elements: `${header}"csv-1","BusinessActor","a","",""`,
+          properties: '"ID","Key","Value"\r\n"csv-1","k","v\u0003"',
+        },
+        'The properties[0].value of object csv-1 holds the character U+0003',
+      ],
+    ];
+    for (const [operation, message] of cases) {
+      const response = await operate(app(), operation);
+      expect(response.statusCode, response.body.slice(0, 300)).toBe(400);
+      expect(response.json()).toMatchObject({ code: 'InvalidText' });
+      expect(response.json<{ message: string }>().message).toContain(message);
+    }
+    expect(compareModels(before, await exported())).toEqual([]);
+  });
 });

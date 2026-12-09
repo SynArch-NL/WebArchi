@@ -289,6 +289,79 @@ describe('POST /api/models/:modelId/import', { timeout: 60_000 }, () => {
     }
   });
 
+  it('refuses a replaceModel with a text that a model file cannot hold, writing nothing', async () => {
+    const response = await importInto('m3', new Uint8Array(readFileSync(IMPORTER_TEST)));
+    const inverse = response.json<Answer>().inverse as Extract<Operation, { type: 'replaceModel' }>;
+    const before = await exported('m3');
+    type Element = Record<string, unknown> & { id: string };
+    const changed = (edit: (element: Element) => void) => {
+      const model = structuredClone(inverse.model) as unknown as {
+        folders: { elements: Element[] }[];
+      };
+      const element = model.folders.flatMap((folder) => folder.elements)[0];
+      if (element === undefined) {
+        throw new Error('The model has no element');
+      }
+      edit(element);
+      return { element: element.id, model: model as unknown as Record<string, unknown> };
+    };
+    const cases: [string, ReturnType<typeof changed>][] = [
+      ['name', changed((element) => (element.name = 'a\u0001b'))],
+      ['documentation', changed((element) => (element.documentation = 'line\u000b'))],
+      [
+        'properties[0].value',
+        changed(
+          (element) => (element.properties = [{ eClass: 'Property', key: 'k', value: '\ud800' }]),
+        ),
+      ],
+      [
+        'features[0].name',
+        changed(
+          (element) => (element.features = [{ eClass: 'Feature', name: '\uffff', value: 'v' }]),
+        ),
+      ],
+    ];
+    for (const [field, { element, model }] of cases) {
+      const answer = await operate(app(), { ...inverse, model }, { modelId: 'm3' });
+      expect(answer.statusCode, answer.body.slice(0, 300)).toBe(400);
+      expect(answer.json(), field).toMatchObject({ code: 'InvalidText' });
+      expect(answer.json<{ message: string }>().message).toContain(
+        `The ${field} of object ${element} holds the character`,
+      );
+    }
+    // The model's own texts too.
+    const purpose = await operate(
+      app(),
+      { ...inverse, model: { ...inverse.model, purpose: 'x\u001f' } },
+      { modelId: 'm3' },
+    );
+    expect(purpose.statusCode).toBe(400);
+    expect(purpose.json<{ message: string }>().message).toContain(
+      'The purpose of the model holds the character U+001F',
+    );
+    expect(compareModels(before, await exported('m3'))).toEqual([]);
+    // The content as it was is taken.
+    expect((await operate(app(), inverse, { modelId: 'm3' })).statusCode).toBe(200);
+  });
+
+  it('refuses an XML 1.1 file with a text that a model file cannot hold, writing nothing', async () => {
+    const before = await exported('m3');
+    // XML 1.1 holds the character as a reference; XML 1.0, which Archi writes, does not.
+    const file = readFileSync(IMPORTER_TEST, 'utf8')
+      .replace('<?xml version="1.0"', '<?xml version="1.1"')
+      .replace('name="BA1"', 'name="BA&#1;1"');
+    expect(file).toContain('BA&#1;1');
+    const response = await importInto('m3', new TextEncoder().encode(file), '?update=true');
+    expect(response.statusCode, response.body.slice(0, 300)).toBe(400);
+    expect(response.json()).toMatchObject({
+      code: 'InvalidText',
+      message:
+        'The name of object 5dde26f7-9d5e-4685-aada-5d66ad27bdb0 holds the character U+0001, ' +
+        'which an .archimate file cannot hold',
+    });
+    expect(compareModels(before, await exported('m3'))).toEqual([]);
+  });
+
   it('undoes a replaceModel that gives an image other bytes, back to the bytes it had', async () => {
     const zipped = new URL(
       'com.archimatetool.editor.tests/testdata/models/model_zipped.archimate',
