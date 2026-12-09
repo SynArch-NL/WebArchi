@@ -1627,7 +1627,9 @@ export const ImportModelOperation = Type.Object(
       'content; with updateAll, also the model and its top-level folders. Connections whose ' +
       "relationship changed ends are reconnected or removed. A result that Archi's model " +
       'checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the ' +
-      'error. The file is read in a process of its own, one at a time: an archive declares at ' +
+      'error, and so is one with a text that an .archimate file cannot hold, which a file in ' +
+      'XML 1.1 can give or the model held already (400 InvalidText, naming the object and the ' +
+      'field). The file is read in a process of its own, one at a time: an archive declares at ' +
       `most ${String(MAX_ARCHIVE_ENTRIES)} entries (400 InvalidFile, ArchiveTooLarge), a model ` +
       'of the file with more triples than the capacity budget is refused there (413 ' +
       'ModelAboveCapacity), and a file is not imported when its reading does not finish within ' +
@@ -1657,8 +1659,9 @@ export const ImportCsvOperation = Type.Object(
       "Imports Archi's CSV files into this model, as Archi's Import ▸ CSV Data Into Selected " +
       'Model does it (CSVImporter): the texts of the elements, relations, and properties files, ' +
       'any of them; concepts updated by ID or created, properties updated by key or added, and ' +
-      'nothing deleted. A file that Archi refuses answers 400 InvalidFile with its message. The ' +
-      'answer has the status log of the import; the inverse is a replaceModel.',
+      'nothing deleted. A file that Archi refuses answers 400 InvalidFile with its message, and ' +
+      'a result with a text that an .archimate file cannot hold 400 InvalidText, naming the ' +
+      'object and the field. The answer has the status log of the import; the inverse is a replaceModel.',
   },
 );
 
@@ -1688,7 +1691,7 @@ export const ReplaceModelOperation = Type.Object(
       "the inverse of importModel and of itself. The model passes Archi's model checker (400 " +
       'ModelCheckFailed otherwise), and every text of it is one that an .archimate file can ' +
       'hold (400 InvalidText otherwise, naming the object and the field), as the model that an ' +
-      'importModel or an importCsv gives is asked.',
+      'importModel or an importCsv gives is asked, also a text that the stored model holds.',
   },
 );
 

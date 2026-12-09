@@ -11,9 +11,12 @@ import { nestedFoldersModel } from '@webarchi/core/testing';
 import { strToU8, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { modelToTriples, type RdfTriple } from '@webarchi/model-rdf';
+
 import type { Operation } from '../src/models/operations-contract.ts';
 import { withDeclaredSize } from './forged-archive.ts';
 import {
+  BASE_IRI,
   IMPORT_MAX_BYTES,
   expectExactResult,
   operate,
@@ -47,12 +50,28 @@ function app() {
   return context.app;
 }
 
+/**
+ * Archisurance as a model stored with a text that a model file cannot hold (issue #445): the name
+ * of its element 651 holds U+0001, as an earlier version, which asked no text of a whole model,
+ * could store it.
+ */
+function storedWithControlCharacter(modelId: string): RdfTriple[] {
+  return modelToTriples(load(ARCHISURANCE), { baseIri: BASE_IRI, modelId }).map((triple) =>
+    triple.object.termType === 'literal' && triple.object.value === 'Damage Occured'
+      ? { ...triple, object: { ...triple.object, value: 'Damage\u0001Occured' } }
+      : triple,
+  );
+}
+
 beforeAll(async () => {
-  context = await operationsApp([
-    ['m1', load(ARCHISURANCE)],
-    ['m2', load(ARCHISURANCE)],
-    ['m3', load(ARCHISURANCE)],
-  ]);
+  context = await operationsApp(
+    [
+      ['m1', load(ARCHISURANCE)],
+      ['m2', load(ARCHISURANCE)],
+      ['m3', load(ARCHISURANCE)],
+    ],
+    { stored: storedWithControlCharacter('m4') },
+  );
 }, 30_000);
 
 afterAll(async () => {
@@ -360,6 +379,27 @@ describe('POST /api/models/:modelId/import', { timeout: 60_000 }, () => {
         'which an .archimate file cannot hold',
     });
     expect(compareModels(before, await exported('m3'))).toEqual([]);
+  });
+
+  it('refuses an import into a model that holds such a text already, writing nothing', async () => {
+    // The choice of ADR-0014 (issue #445): a text that the stored model holds is asked too, as
+    // white space in an ID is, not exempted as the rules of an address are for a stored ID.
+    const before = await app().inject({ method: 'GET', url: '/api/models/m4/export' });
+    expect(before.statusCode).toBe(200);
+    const message =
+      'The name of object 651 holds the character U+0001, which an .archimate file cannot hold';
+    const response = await importInto('m4', new Uint8Array(readFileSync(IMPORTER_TEST)));
+    expect(response.statusCode, response.body.slice(0, 300)).toBe(400);
+    expect(response.json()).toMatchObject({ code: 'InvalidText', message });
+    const csv = await operate(
+      app(),
+      { type: 'importCsv', elements: '"ID","Type","Name","Documentation","Specialization"\n' },
+      { modelId: 'm4' },
+    );
+    expect(csv.statusCode, csv.body.slice(0, 300)).toBe(400);
+    expect(csv.json()).toMatchObject({ code: 'InvalidText', message });
+    const after = await app().inject({ method: 'GET', url: '/api/models/m4/export' });
+    expect(after.body).toBe(before.body);
   });
 
   it('undoes a replaceModel that gives an image other bytes, back to the bytes it had', async () => {

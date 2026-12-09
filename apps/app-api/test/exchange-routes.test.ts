@@ -170,6 +170,47 @@ describe('POST /api/models/import with an exchange file', () => {
   });
 });
 
+describe('POST /api/models/import with a text that a model file cannot hold (#445)', () => {
+  // XML 1.1 holds a control character as a reference; XML 1.0, which Archi writes, does not, so
+  // the export would drop it. The new model is refused, naming the object and the field.
+  const stored = () => healthyData.stored().length;
+
+  it('refuses an .archimate file in XML 1.1, writing nothing', async () => {
+    const before = stored();
+    const file = readFileSync(ARCHISURANCE, 'utf8')
+      .replace('<?xml version="1.0"', '<?xml version="1.1"')
+      .replace('name="Damage Occured" id="651"', 'name="Damage&#1;Occured" id="651"');
+    expect(file).toContain('Damage&#1;Occured');
+    const response = await postFile(file, '?fileName=Archisurance.archimate');
+    expect(response.statusCode, response.body.slice(0, 300)).toBe(400);
+    expect(response.json()).toMatchObject({
+      code: 'InvalidText',
+      message:
+        'The name of object 651 holds the character U+0001, which an .archimate file cannot hold',
+    });
+    expect(stored()).toBe(before);
+  });
+
+  it('refuses an exchange file in XML 1.1 at its validation, writing nothing', async () => {
+    // The validation against the XSDs, which every exchange file passes before it is read,
+    // refuses the reference already, so the check of the mapping stays behind it.
+    const before = stored();
+    const file = readFileSync(SAMPLE, 'utf8')
+      .replace('<?xml version="1.0"', '<?xml version="1.1"')
+      .replace('A description of a sales person', 'A description&#2; of a sales person');
+    const response = await postFile(file, '?format=exchange');
+    expect(response.statusCode, response.body.slice(0, 300)).toBe(400);
+    const body = response.json<{ code: string; issues: unknown[] }>();
+    expect(body.code).toBe('InvalidFile');
+    expect(body.issues).toContainEqual({
+      code: 'SchemaViolation',
+      message: 'xmlParseCharRef: invalid xmlChar value 2',
+      line: 7,
+    });
+    expect(stored()).toBe(before);
+  });
+});
+
 describe('POST /api/models/import with an exchange file that nests too deep (#290)', () => {
   it('answers 400 InvalidFile with the problem NestingTooDeep, as for a model file (#360)', async () => {
     const deep = (levels: number) =>

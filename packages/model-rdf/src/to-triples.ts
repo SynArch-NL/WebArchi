@@ -36,6 +36,7 @@ import {
   type RdfObject,
   type RdfTriple,
 } from './triples.ts';
+import { firstNonXmlCharacter, firstNonXmlText, nonXmlTextMessage } from './xml-text.ts';
 
 /** The largest image that a model can store (ADR-0007), from `core`. */
 export { MAX_IMAGE_BYTES };
@@ -360,8 +361,8 @@ function createWriter(
  * The triples of a model and its images, in a fixed order: each object before what it contains,
  * features in the order of Archi's files. Throws {@link ModelRdfError} when the model cannot be
  * stored: a duplicate Archi ID, an ID that no object can have, a reference to an object that the
- * model lacks, a value outside its value list or datatype, or an image above
- * {@link MAX_IMAGE_BYTES}.
+ * model lacks, a value outside its value list or datatype, a text or an image path that a model
+ * file cannot hold (`InvalidText`), or an image above {@link MAX_IMAGE_BYTES}.
  */
 export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOptions): RdfTriple[] {
   const root = modelIriOf(options.baseIri, options.modelId);
@@ -371,6 +372,23 @@ export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOpt
   };
   // The IRI of every object with an Archi ID, so that references can be written in one pass.
   const iris = collectIris(root, [model], true, options.isStoredId);
+  // Every text of a whole model, wherever it comes from (an import into a model, a replaceModel, a
+  // file as a new model, a template): a file in XML 1.1 holds such a character as a reference, a
+  // CSV file or a client any, and the export would drop it silently (ADR-0007, issue #445). A text
+  // that a stored model holds already is refused too, as an ID with white space is.
+  const text = firstNonXmlText(model);
+  if (text !== undefined) {
+    throw new ModelRdfError('InvalidText', nonXmlTextMessage(text), text.objectId);
+  }
+  for (const path of options.images?.keys() ?? []) {
+    const character = firstNonXmlCharacter(path);
+    if (character !== undefined) {
+      throw new ModelRdfError(
+        'InvalidText',
+        `The path of an image holds the character ${character}, which an .archimate file cannot hold`,
+      );
+    }
+  }
   createWriter(root, iris, targetLists([model]).positions, undefined, add).write(
     model,
     root,

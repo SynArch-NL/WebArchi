@@ -333,6 +333,33 @@ describe('template files', () => {
   });
 });
 
+describe('a template with a text that a model file cannot hold (#445)', () => {
+  it('is refused as a template and as a new model, naming the object and the field', async () => {
+    // XML 1.1 holds a control character as a reference; XML 1.0, which Archi writes, does not, so
+    // the export would drop it.
+    const installed = readTemplate(new Uint8Array(readFileSync(INSTALLED)));
+    const xml = new TextDecoder()
+      .decode(installed.modelFile)
+      .replace('<?xml version="1.0"', '<?xml version="1.1"')
+      .replace(/(<element [^>]*?name=")([^"]*)"/, '$1$2&#1;"');
+    expect(xml).toContain('&#1;');
+    const file = writeTemplate({ ...installed, modelFile: new TextEncoder().encode(xml) });
+    const before = await app().inject({ method: 'GET', url: '/api/templates' });
+    const message =
+      /^The name of object \S+ holds the character U\+0001, which an \.archimate file cannot hold$/;
+    const refused = await postFile('/api/templates/import', file);
+    expect(refused.statusCode, refused.body.slice(0, 300)).toBe(400);
+    expect(refused.json()).toMatchObject({ code: 'InvalidText' });
+    expect(refused.json<{ message: string }>().message).toMatch(message);
+    const asModel = await postFile('/api/models/import', file);
+    expect(asModel.statusCode, asModel.body.slice(0, 300)).toBe(400);
+    expect(asModel.json()).toMatchObject({ code: 'InvalidText' });
+    expect(asModel.json<{ message: string }>().message).toMatch(message);
+    const after = await app().inject({ method: 'GET', url: '/api/templates' });
+    expect(after.json()).toEqual(before.json());
+  });
+});
+
 describe('the name and description, and the delete', () => {
   it("changes them as Archi's template manager does, and deletes the template", async () => {
     const { id } = (

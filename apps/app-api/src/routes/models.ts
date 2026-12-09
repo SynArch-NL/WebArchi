@@ -62,6 +62,7 @@ export const IMPORT_ERROR_STATUS: Readonly<
   DuplicateIri: 400,
   UnresolvedReference: 400,
   InvalidValue: 400,
+  InvalidText: 400,
   ValidationFailed: 400,
   StorageRejected: 500,
   ImageTooLarge: 413,
@@ -399,8 +400,10 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
           "Archi's Import Model From Open Exchange File reads it. An .architemplate file is " +
           "opened as Archi's New Model From Template opens a file: its model gets new IDs and " +
           'the name "(new) <name>". A model with problems of ' +
-          "Archi's model checker is refused, because Archi would not save it. The model is " +
-          'stored under a new ID, all or nothing, with its provenance.',
+          "Archi's model checker is refused, because Archi would not save it, and so is a text " +
+          'that an .archimate file cannot hold, which a file in XML 1.1 can give (400 ' +
+          'InvalidText, naming the object and the field). The model is stored under a new ID, ' +
+          'all or nothing, with its provenance.',
         tags: ['models'],
         consumes: ['application/octet-stream'],
         querystring: ModelImportQuery,

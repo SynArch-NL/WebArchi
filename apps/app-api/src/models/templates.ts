@@ -96,6 +96,8 @@ export type TemplateErrorCode =
   | 'StoredModelInvalid'
   /** The model has something that the RDF mapping cannot store. */
   | 'InvalidValue'
+  /** A text of the model holds a character that a file cannot hold (issue #445). */
+  | 'InvalidText'
   /** An image or thumbnail is larger than the largest image (`MAX_IMAGE_BYTES`, decision K). */
   | 'ImageTooLarge'
   /** The refusals of the reading of an uploaded file, its limits included (issue #358). */
@@ -393,7 +395,9 @@ export function createTemplateService(options: TemplateServiceOptions): Template
     } catch (error: unknown) {
       if (error instanceof ModelRdfError) {
         throw new TemplateError(
-          error.code === 'ImageTooLarge' ? 'ImageTooLarge' : 'InvalidValue',
+          error.code === 'ImageTooLarge' || error.code === 'InvalidText'
+            ? error.code
+            : 'InvalidValue',
           error.message,
         );
       }

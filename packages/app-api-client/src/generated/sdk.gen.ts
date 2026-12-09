@@ -289,7 +289,7 @@ export const postApiModels = <ThrowOnError extends boolean = false>(
 /**
  * Import an .archimate file, an Open Exchange file, or a template as a new model
  *
- * The body is the file (`application/octet-stream`): an .archimate file as Archi saves it (XML or an archive with images), or an Open Group Exchange Format 3.1 file, recognised by its content or named by format. An .archimate file is opened as Archi opens it; an exchange file is validated against the XSDs of the format and read as Archi's Import Model From Open Exchange File reads it. An .architemplate file is opened as Archi's New Model From Template opens a file: its model gets new IDs and the name "(new) <name>". A model with problems of Archi's model checker is refused, because Archi would not save it. The model is stored under a new ID, all or nothing, with its provenance.
+ * The body is the file (`application/octet-stream`): an .archimate file as Archi saves it (XML or an archive with images), or an Open Group Exchange Format 3.1 file, recognised by its content or named by format. An .archimate file is opened as Archi opens it; an exchange file is validated against the XSDs of the format and read as Archi's Import Model From Open Exchange File reads it. An .architemplate file is opened as Archi's New Model From Template opens a file: its model gets new IDs and the name "(new) <name>". A model with problems of Archi's model checker is refused, because Archi would not save it, and so is a text that an .archimate file cannot hold, which a file in XML 1.1 can give (400 InvalidText, naming the object and the field). The model is stored under a new ID, all or nothing, with its provenance.
  */
 export const postApiModelsImport = <ThrowOnError extends boolean = false>(
   options: Options<PostApiModelsImportData, ThrowOnError>,
@@ -1058,7 +1058,7 @@ export const postApiTemplates = <ThrowOnError extends boolean = false>(
 /**
  * Add a template from an .architemplate file
  *
- * The body is the file (`application/octet-stream`), as Archi's template manager adds one: its manifest, its thumbnails, and its model, which is opened as Archi opens a .archimate file and refused with problems of Archi's model checker.
+ * The body is the file (`application/octet-stream`), as Archi's template manager adds one: its manifest, its thumbnails, and its model, which is opened as Archi opens a .archimate file and refused with problems of Archi's model checker, or with a text that an .archimate file cannot hold (400 InvalidText, naming the object and the field).
  */
 export const postApiTemplatesImport = <ThrowOnError extends boolean = false>(
   options: Options<PostApiTemplatesImportData, ThrowOnError>,

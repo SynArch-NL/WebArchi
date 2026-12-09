@@ -57,6 +57,11 @@ export type ModelImportErrorCode =
   | 'DuplicateIri'
   | 'UnresolvedReference'
   | 'InvalidValue'
+  /**
+   * A text of the model holds a character that an .archimate file cannot hold, which a file in
+   * XML 1.1 can give (issue #445).
+   */
+  | 'InvalidText'
   /** An image of the model is larger than the largest image (`MAX_IMAGE_BYTES`, decision K). */
   | 'ImageTooLarge'
   | ModelStoreErrorCode;
@@ -225,6 +230,7 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
           error.code === 'DuplicateIri' ||
           error.code === 'UnresolvedReference' ||
           error.code === 'InvalidValue' ||
+          error.code === 'InvalidText' ||
           error.code === 'ImageTooLarge'
             ? error.code
             : 'InvalidValue';

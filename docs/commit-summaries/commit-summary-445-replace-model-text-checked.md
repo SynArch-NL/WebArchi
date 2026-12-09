@@ -34,7 +34,7 @@ On `main`:
 - **The CSV import (`importCsv`):** the same gap; fixed by the same check, with a test.
 - **`restore`:** not this gap. `buildRestore` asks `assertXmlTexts` of every restored object, so does `addComponents`, which builds as a restore, and the restore forms of #386 (pull request #440) are checked there; `apps/app-api/test/deletion.test.ts` holds it.
 - **`paste`:** not this gap. `buildPaste` asks `assertXmlTexts` of every item of the snapshot; a test now holds it.
-- **Outside the issue, reported, not changed:** the import of a file as a new model (`POST /api/models/import`) takes an `.archimate` file declared as XML 1.1 with `&#1;` in a name and stores it (201). It is no operation and builds no next model through `nextTriples`, so this change does not reach it; the template import may share the reader and was not tried.
+- **The import of a file as a new model and the template import:** the import of a file as a new model (`POST /api/models/import`) takes an `.archimate` file declared as XML 1.1 with `&#1;` in a name and stores it (201). It is no operation and builds no next model through `nextTriples`, so this change does not reach it. The issue's scope includes these ways in; the review fixes handle them (`docs/commit-summaries/commit-summary-445-review-fixes.md`, which corrected this item: it called them outside the issue).
 
 ## Validation
 
@@ -45,5 +45,5 @@ On `main`:
 
 ## Known limitations and follow-up
 
-- The import of a file as a new model takes a text that XML 1.1 holds and XML 1.0 does not (above); it is reported for an issue of its own.
+- The import of a file as a new model takes a text that XML 1.1 holds and XML 1.0 does not (above); the review fixes refuse it.
 - No length bound is added for texts; that is #354.
