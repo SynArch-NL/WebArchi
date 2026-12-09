@@ -260,7 +260,10 @@ export type OperationErrorCode =
   | 'LayoutOutOfMemory'
   /** generateView: the graph of the view is too deep for the stack of its layout (issue #294). */
   | 'LayoutTooDeep'
-  /** generateView: the layout of the view was not begun in time, behind other layouts. */
+  /**
+   * generateView: the layout of the view was not begun in time behind other layouts, or was refused
+   * at once because as many layouts as may wait already wait (issue #451).
+   */
   | 'LayoutBusy'
   /** A value that a format does not take, such as a colour that is not #rrggbb. */
   | 'InvalidFormat'

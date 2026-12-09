@@ -76,11 +76,11 @@ export const LAYOUT_START_MS = 5_000;
 /**
  * The most layouts that may wait for their turn beside the one that runs, as for the reading of an
  * uploaded file (issue #451); a layout asked for beyond them is refused at once as busy
- * ({@link LayoutBusy}). Each request that waits holds its graph and what it read of the model: the
- * graph of the largest view within the contract, 9,000 objects with 16,000 connections, is some
- * 2.3 MB as JSON. A layout of a view of some hundred objects takes milliseconds, so eight wait
- * well within their wait; behind one that runs out its budget, a burst of more than eight is
- * refused at once rather than held open.
+ * ({@link LayoutBusy}). Each request that waits holds its graph and what it read of the model.
+ * The contract bounds the selected elements, not those that the model relates to them: the view of
+ * 9,000 objects with 16,000 connections of ADR-0014 is some 2.3 MB as JSON. A layout of a view of
+ * some hundred objects takes milliseconds, so eight wait well within their wait; behind one that
+ * runs out its budget, a burst of more than eight is refused at once rather than held open.
  */
 export const LAYOUT_QUEUE_LENGTH = 8;
 

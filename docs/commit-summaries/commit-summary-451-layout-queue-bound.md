@@ -13,13 +13,14 @@ Since issue #358 (pull request #444) the reading of an uploaded file lets at mos
 
 ### Choices
 
-- **The number is eight, the reading's.** A layout that waits holds no upload, only its graph and what its request read of the model (the graph of the largest view within the contract, 9,000 objects with 16,000 connections, is some 2.3 MB as JSON), so the bound keeps the open requests from piling up rather than their memory. A layout of a view of some hundred objects takes milliseconds, so eight that wait are made within their wait. Not chosen: a larger number, such as the some fifty layouts that the review of pull request #356 asked for behind one heavy layout (one every 100 ms) and that were all made; no measurement asks for it, and behind a layout that runs out its budget a caller is better told at once than kept open for up to 10 s. Not chosen: a number derived from the wait and the budget; the duration of a layout follows the shape of its graph, not a number that the app-api knows before it runs.
+- **The number is eight, the reading's.** A layout that waits holds no upload, only its graph and what its request read of the model (the contract bounds the selected elements, not those that the model relates to them; the view of 9,000 objects with 16,000 connections that the second review of pull request #356 built is some 2.3 MB as JSON), so the bound keeps the open requests from piling up rather than their memory. A layout of a view of some hundred objects takes milliseconds, so eight that wait are made within their wait. Not chosen: a larger number, such as the some fifty layouts that the review of pull request #356 asked for behind one heavy layout (one every 100 ms) and that were all made; no measurement asks for it, and behind a layout that runs out its budget a caller is better told at once than kept open for up to 10 s. Not chosen: a number derived from the wait and the budget; the duration of a layout follows the shape of its graph, not a number that the app-api knows before it runs.
 - **The refusal stays `LayoutBusy`, with its own message**, as the reading keeps `FileReadBusy` for both cases. Not chosen: a new code such as `LayoutQueueFull`; a client does the same for both (generate the view again), and the web already handles `LayoutBusy`.
 
 ## Validation
 
 - Targeted: `apps/app-api/test/layout.test.ts` and `apps/app-api/test/generate-view.test.ts` (24 tests). New: the layout refuses at once a layout beyond the eight that wait behind a slow one (`LayoutBusy` with `waiting: 8`, within 0.5 s), and makes those eight and the next; Generate View answers `503` `LayoutBusy` with the message above, writes nothing, and the eight that waited are made. The test of the documented limits includes `LAYOUT_QUEUE_LENGTH`. Both new tests fail without the `queue` option of the layout's work process (the ninth layout waits and is made).
-- `pnpm check`, and the smoke suite with `generate-view.spec.ts` on a fresh smoke stack: see the pull request for their results and the HealthyData commit.
+- `pnpm check`: passed (374 test files, 5,453 tests, 2 skipped; the performance suite 24 of 24).
+- The smoke suite on a fresh smoke stack with HealthyData `main` at `7befee5`: 168 of 168 steps; the GUI spec `generate-view.spec.ts`: 2 of 2.
 
 ## Known limitations and follow-up
 
