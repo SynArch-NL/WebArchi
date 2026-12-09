@@ -260,7 +260,10 @@ export type OperationErrorCode =
   | 'LayoutOutOfMemory'
   /** generateView: the graph of the view is too deep for the stack of its layout (issue #294). */
   | 'LayoutTooDeep'
-  /** generateView: the layout of the view was not begun in time, behind other layouts. */
+  /**
+   * generateView: the layout of the view was not begun in time behind other layouts, or was refused
+   * at once because as many layouts as may wait already wait (issue #451).
+   */
   | 'LayoutBusy'
   /** A value that a format does not take, such as a colour that is not #rrggbb. */
   | 'InvalidFormat'
@@ -4884,7 +4887,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       // In a process of its own, in its turn, and within a budget of time and memory (layout.ts):
       // a layout that takes more is stopped, and the view is not generated. A layout that ran
       // out its budget or its stack is refused with the size of the view and the advice to take
-      // fewer elements; one that never began, behind other layouts, with neither.
+      // fewer elements; one that never began, behind other layouts or beyond those that may wait,
+      // with neither.
       const places = await layeredLayout(
         nodes,
         connections.map(({ relationship, id }) => ({
@@ -4921,9 +4925,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         if (error instanceof LayoutBusy) {
           throw new OperationError(
             'LayoutBusy',
-            'The layout of the view was not begun within ' +
-              `${String(error.waitMs / 1000)} s, behind the layouts of other views; ` +
-              'generate the view again in a moment',
+            error.waiting === undefined
+              ? 'The layout of the view was not begun within ' +
+                  `${String((error.waitMs ?? 0) / 1000)} s, behind the layouts of other views; ` +
+                  'generate the view again in a moment'
+              : `The layout of the view was not begun: the layouts of ${String(error.waiting)} ` +
+                  'other views wait for their turn; generate the view again in a moment',
           );
         }
         throw error;

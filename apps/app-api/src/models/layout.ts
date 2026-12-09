@@ -73,6 +73,17 @@ export const LAYOUT_MEMORY_MB = 512;
  */
 export const LAYOUT_START_MS = 5_000;
 
+/**
+ * The most layouts that may wait for their turn beside the one that runs, as for the reading of an
+ * uploaded file (issue #451); a layout asked for beyond them is refused at once as busy
+ * ({@link LayoutBusy}). Each request that waits holds its graph and what it read of the model.
+ * The contract bounds the selected elements, not those that the model relates to them: the view of
+ * 9,000 objects with 16,000 connections of ADR-0014 is some 2.3 MB as JSON. A layout of a view of
+ * some hundred objects takes milliseconds, so eight wait well within their wait; behind one that
+ * runs out its budget, a burst of more than eight is refused at once rather than held open.
+ */
+export const LAYOUT_QUEUE_LENGTH = 8;
+
 /** The limits of one layout; the constants above unless a test sets others. */
 export type LayoutLimits = WorkLimits;
 
@@ -113,14 +124,24 @@ export class LayoutTooDeep extends Error {
   }
 }
 
-/** The layout of a view was not begun in time, behind other layouts; the view is not generated. */
+/**
+ * The layout of a view was not begun, behind other layouts: it waited longer than it may
+ * (`waitMs`), or as many layouts as may wait were waiting already when it was asked for
+ * (`waiting`, issue #451). The view is not generated.
+ */
 export class LayoutBusy extends Error {
   override readonly name = 'LayoutBusy';
-  readonly waitMs: number;
+  readonly waitMs: number | undefined;
+  readonly waiting: number | undefined;
 
-  constructor(waitMs: number) {
-    super(`The layout of the view was not begun within ${String(waitMs)} ms`);
-    this.waitMs = waitMs;
+  constructor(cause: { readonly waitMs: number } | { readonly waiting: number }) {
+    super(
+      'waitMs' in cause
+        ? `The layout of the view was not begun within ${String(cause.waitMs)} ms`
+        : `The layout of the view was not begun: ${String(cause.waiting)} other layouts wait`,
+    );
+    this.waitMs = 'waitMs' in cause ? cause.waitMs : undefined;
+    this.waiting = 'waiting' in cause ? cause.waiting : undefined;
   }
 }
 
@@ -129,7 +150,8 @@ type Answer = { readonly laid: ElkNode } | { readonly tooDeep: true } | { readon
 
 /**
  * ELK in a process of its own (layout-worker.ts, `work-process.ts`), started at its first use and
- * kept for the next layout, one layout at a time. A layout that runs out its budget or its memory
+ * kept for the next layout, one layout at a time, with at most {@link LAYOUT_QUEUE_LENGTH} waiting
+ * for their turn. A layout that runs out its budget or its memory
  * is stopped with its process; so is one that runs out of its stack, as the engine was stopped
  * wherever it was and is not given the next graph.
  */
@@ -148,7 +170,8 @@ const layouts = createWorkProcess<ElkNode, Answer, ElkNode>({
   },
   timeout: (limits) => new LayoutTimeout(limits.budgetMs),
   outOfMemory: (limits) => new LayoutOutOfMemory(limits.memoryMb),
-  busy: (limits) => new LayoutBusy(limits.waitMs),
+  busy: (limits) => new LayoutBusy({ waitMs: limits.waitMs }),
+  queue: { length: LAYOUT_QUEUE_LENGTH, full: (length) => new LayoutBusy({ waiting: length }) },
 });
 
 /**
@@ -167,7 +190,7 @@ const snap = (value: number) => Math.round(value / LAYOUT_GRID) * LAYOUT_GRID;
  * other is left out. The same input gives the same places. A layout that does not finish within
  * its budget of time or memory is stopped ({@link LayoutTimeout}, {@link LayoutOutOfMemory}), one
  * that runs out of the stack is refused ({@link LayoutTooDeep}), and so is one that is not begun
- * in time behind other layouts ({@link LayoutBusy}).
+ * in time behind other layouts, or that finds as many waiting as may ({@link LayoutBusy}).
  */
 export async function layeredLayout(
   nodes: readonly LayoutNode[],

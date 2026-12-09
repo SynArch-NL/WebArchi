@@ -16,7 +16,7 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
-import { LayoutTimeout, layeredLayout } from '../src/models/layout.ts';
+import { LAYOUT_QUEUE_LENGTH, LayoutTimeout, layeredLayout } from '../src/models/layout.ts';
 import type {
   Operation,
   OperationErrorResponse,
@@ -310,5 +310,40 @@ describe('Generate View (GenerateViewCommand)', { timeout: 60_000 }, () => {
     await apply(patient, generate([client.id], { id: 'waited' }));
     expect(await exists(patient, { kind: 'view', id: 'waited' })).toBe(true);
     await other;
+  }, 60_000);
+
+  it('refuses at once a view whose layout finds as many waiting as may, as busy (#451)', async () => {
+    const { app, healthyData } = await operationsApp([['m1', archisurance]]);
+    const client = named('Client');
+    const stored = healthyData.stored().length;
+    // Another layout has the turn, and as many as may wait behind it.
+    const { nodes, edges } = slowGraph();
+    const other = expect(layeredLayout(nodes, edges, { budgetMs: 1000 })).rejects.toBeInstanceOf(
+      LayoutTimeout,
+    );
+    const two = [
+      { id: 'a', width: 120, height: 55 },
+      { id: 'b', width: 120, height: 55 },
+    ];
+    const waiting = Array.from({ length: LAYOUT_QUEUE_LENGTH }, () =>
+      layeredLayout(two, [{ id: 'r', source: 'a', target: 'b' }]),
+    );
+
+    const response = await operate(app, generate([client.id], { id: 'beyond' }));
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json<OperationErrorResponse>()).toMatchObject({
+      code: 'LayoutBusy',
+      message:
+        `The layout of the view was not begun: the layouts of ${String(LAYOUT_QUEUE_LENGTH)} ` +
+        'other views wait for their turn; generate the view again in a moment',
+    });
+    expect(await exists(app, { kind: 'view', id: 'beyond' })).toBe(false);
+    expect(healthyData.stored()).toHaveLength(stored);
+    await other;
+    // The layouts that waited are made.
+    for (const places of await Promise.all(waiting)) {
+      expect(places.size).toBe(2);
+    }
   }, 60_000);
 });
