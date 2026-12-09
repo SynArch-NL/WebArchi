@@ -43,3 +43,7 @@ Each fails without its change. Tried: the count of a list without its entries of
 - **An import into a model can outlast the web's proxy** (above, and ADR-0010): a known limit, not planned work.
 - **The mapping's walk over the lists of a target costs the square of the connections that end at one object** (`targetLists`, `list.includes`, as on `main`): within the default budget some 0.5 s for 22,000 connections that end at one figure, on the thread of the requests in every import and in the reading's count. Not changed here: #450.
 - The limitations of the earlier summaries of this issue stand: the CSV import (#446), the importer's square cost (#447), an entry that overstates its compressed size, no share per caller, and the unbounded queue of the layouts of Generate View (#451).
+
+## Merging main
+
+Merging `main` after issue #365 (pull request #441) conflicted in the imports of `apps/app-api/src/models/model-import.ts`: both this change's `UploadRefusal` and #365's `objectVersions` stay.

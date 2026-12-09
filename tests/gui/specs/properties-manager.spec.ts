@@ -1,9 +1,11 @@
 // The Properties Manager (iteration 15, workset 8): opened from the model tree's menu, a key renamed
 // and another deleted across the model as one "Change Properties", undone as one; and the Properties
-// tab of a group, which now edits its properties and opens the manager with Manage.... On a copy of
-// Archisurance that the test imports and deletes again.
+// tab of a group, which now edits its properties and opens the manager with Manage.... A value
+// edited right after a key changed, before the panel has read the object again, meets no conflict
+// with that own change (issue #365). On a copy of Archisurance that the test imports and deletes
+// again.
 
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import {
   deleteModel,
@@ -11,6 +13,7 @@ import {
   importArchisurance,
   openModel,
   propertiesTab,
+  selectClient,
   treeRow,
   viewCanvas,
   MUTATION_HEADERS,
@@ -98,6 +101,92 @@ test('renames and deletes property keys across the model as one edit, and edits 
     await expect(manager.getByRole('textbox', { name: 'New Name of Theme' })).toBeVisible();
     await manager.getByRole('button', { name: 'Cancel' }).click();
     await exportPassesTheChecker(request, modelId);
+  } finally {
+    await deleteModel(request, modelId);
+  }
+});
+
+/**
+ * Holds the answers of the model's reads from now on until `release`: each read is sent to the
+ * app-api at once, and its answer reaches the page only then, so that the panels show what they
+ * read before. The event stream and the edits pass.
+ */
+async function holdReads(page: Page, modelId: string) {
+  const released: (() => void)[] = [];
+  let holding = true;
+  const holds = () => holding;
+  const reads = (url: URL) =>
+    url.pathname.startsWith(`/api/models/${modelId}/`) && !url.pathname.endsWith('/events');
+  await page.route(reads, async (route) => {
+    if (!holds() || route.request().method() !== 'GET') {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    // A read whose answer came after the release passes at once.
+    await new Promise<void>((release) => {
+      if (holds()) {
+        released.push(release);
+      } else {
+        release();
+      }
+    });
+    // The page may have given the read up meanwhile; then there is nothing to deliver.
+    await route.fulfill({ response }).catch(() => undefined);
+  });
+  return {
+    held: () => released.length,
+    release: async () => {
+      holding = false;
+      for (const release of released.splice(0)) {
+        release();
+      }
+      await page.unroute(reads);
+    },
+  };
+}
+
+test('edits a property right after a change of its key, before the panel reads it again, without a conflict', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const modelId = await importArchisurance(request);
+  try {
+    await withProperties(request, modelId);
+    await openModel(page, modelId);
+    // Client's Properties tab shows its property "Owner".
+    await selectClient(page);
+    await propertiesTab(page, 'Properties').click();
+    const table = page.getByRole('table', { name: 'User properties' });
+    await expect(table.getByRole('row').nth(1)).toHaveText('Ownervalue 0');
+
+    // Manage... renames the key across the model; the reads after it are held.
+    await page.getByRole('button', { name: 'Manage...', exact: true }).click();
+    const manager = page.getByRole('dialog', { name: 'Properties Manager' });
+    await manager.getByRole('textbox', { name: 'New Name of Owner' }).fill('Responsible');
+    const reads = await holdReads(page, modelId);
+    await manager.getByRole('button', { name: 'OK' }).click();
+    await expect(page.getByRole('button', { name: 'Undo Change Properties' })).toBeVisible();
+    await expect.poll(reads.held).toBeGreaterThan(0);
+
+    // The table still shows the read before the change; its value is edited from there. The edit
+    // expects the version of that read, which the own change of the key replaced.
+    await expect(table.getByRole('row').nth(1)).toHaveText('Ownervalue 0');
+    await table.getByRole('row').nth(1).getByRole('cell').last().dblclick();
+    const value = page.getByRole('combobox', { name: 'Property value' });
+    await value.fill('value new');
+    await value.press('Enter');
+    await expect(page.getByRole('button', { name: 'Undo Set Property Value' })).toBeEnabled();
+    await expect(page.getByRole('region', { name: 'Messages' }).getByRole('alert')).toHaveCount(0);
+
+    // Stored: the key of the one edit and the value of the other.
+    await reads.release();
+    await expect(table.getByRole('row').nth(1)).toHaveText('Responsiblevalue new');
+    const client = await request.get(`/api/models/${modelId}/concepts/1337`);
+    expect(((await client.json()) as { properties: unknown }).properties).toEqual([
+      { key: 'Responsible', value: 'value new' },
+    ]);
   } finally {
     await deleteModel(request, modelId);
   }

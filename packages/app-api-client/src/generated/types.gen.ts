@@ -7339,9 +7339,13 @@ export type PostApiModelsByModelIdImportResponses = {
      */
     valid: boolean;
     /**
-     * The versions of the objects that the operation changed, after it.
+     * The versions of the objects that the operation changed, after it; of an import and of its inverse, the objects that existed before it.
      */
     versions: Array<{
+      /**
+       * The version that the object had before the operation, given for an object that the operation changed without expecting its version: the objects of a change of property keys, of an import, and of its inverse (replaceModel), the concepts of a deleted specialization, and the connections and relationships that a turn or a reconnect takes along. A client follows its own change from it as from an expected version (ADR-0014).
+       */
+      previous?: string;
       /**
        * An object with a version: the model, an object of it, or a specialization.
        */
@@ -13901,9 +13905,13 @@ export type PostApiModelsByModelIdOperationsResponses = {
      */
     valid: boolean;
     /**
-     * The versions of the objects that the operation changed, after it.
+     * The versions of the objects that the operation changed, after it; of an import and of its inverse, the objects that existed before it.
      */
     versions: Array<{
+      /**
+       * The version that the object had before the operation, given for an object that the operation changed without expecting its version: the objects of a change of property keys, of an import, and of its inverse (replaceModel), the concepts of a deleted specialization, and the connections and relationships that a turn or a reconnect takes along. A client follows its own change from it as from an expected version (ADR-0014).
+       */
+      previous?: string;
       /**
        * An object with a version: the model, an object of it, or a specialization.
        */

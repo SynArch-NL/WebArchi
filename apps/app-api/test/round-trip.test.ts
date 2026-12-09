@@ -1,6 +1,12 @@
 // The round trip of every operation (acceptance of iteration 9): after one operation of every type
 // of the contract, the model exports as a file that Archi's checker accepts, and that file reads as
-// the stored model. A new type of operation fails this test until it is added here.
+// the stored model. A new type of operation fails this test until it is added here. Each answer
+// gives every object whose version the operation changed, as a client follows its own change
+// (ADR-0014, issue #365), and recorded as the client records its own edit, every such object is
+// followed, but after an inverse, which the client sends as an undo or a redo and after which it
+// forgets the objects that the answer names. This holds what each operation here changes: a type
+// that changes objects only in a case that no operation here makes is held by the contract runs of
+// `own-versions.test.ts` where it has one, and by the review.
 
 import { readFileSync } from 'node:fs';
 
@@ -25,7 +31,16 @@ import {
   type Operation,
   type OperationResult,
 } from '../src/models/operations-contract.ts';
-import { BASE_IRI, operate, operationsApp, versionOf, withChildOfView } from './operations-app.ts';
+import {
+  BASE_IRI,
+  operate,
+  operationsApp,
+  unansweredChanges,
+  unfollowedChanges,
+  versionOf,
+  versionsOfEveryObject,
+  withChildOfView,
+} from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
@@ -69,6 +84,10 @@ const actor = concept(firstOf('BusinessActor'));
 const role = concept(firstOf('BusinessRole'));
 const access = concept(firstOf('AccessRelationship'));
 const association = concept(firstOf('AssociationRelationship'));
+const node = concept(firstOf('Node'));
+/** A triggering's connection that three views show, and an object in its view to move it to. */
+const TRIGGERING_CONNECTION = '3798';
+const TRIGGERING_OTHER_END = '3776';
 
 const SVG_PATH = 'images/_roundTripRoundTripRoundTr.svg';
 const SVG = new TextEncoder().encode(
@@ -228,14 +247,22 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
     connectionRouterType: 2,
     expected: await versionOf(app, { kind: 'view', id: GOAL_VIEW }),
   }),
-  // The connection operations of the model: the plain connection to the group and back, an
-  // association turned round in every view, and the model's ARM settings.
+  // The connection operations of the model: the plain connection to the group and back, a
+  // triggering's connection to another object, which moves the triggering's end and its connections
+  // in the other views, an association turned round in every view, and the model's ARM settings.
   async (app) => ({
     type: 'reconnect',
     target: { kind: 'component', id: 'id-connection' },
     expected: await versionOf(app, { kind: 'component', id: 'id-connection' }),
     end: 'target',
     component: GROUP,
+  }),
+  async (app) => ({
+    type: 'reconnect',
+    target: { kind: 'component', id: TRIGGERING_CONNECTION },
+    expected: await versionOf(app, { kind: 'component', id: TRIGGERING_CONNECTION }),
+    end: 'target',
+    component: TRIGGERING_OTHER_END,
   }),
   async (app) => ({
     type: 'setConnectionEnds',
@@ -281,7 +308,7 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
       data: Buffer.from(SVG).toString('base64'),
     }),
   // Specializations: one created with the SVG image, renamed, given to the actor, and one
-  // created and deleted again.
+  // created, given to a node, and deleted again, which takes it from the node.
   () =>
     Promise.resolve({
       type: 'createProfile',
@@ -309,6 +336,12 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
       name: 'Gone',
       conceptType: 'Node',
     }),
+  async (app) => ({
+    type: 'setSpecialization',
+    target: node,
+    profile: 'id-gone',
+    expected: await versionOf(app, node),
+  }),
   async (app) => ({
     type: 'deleteProfile',
     target: { kind: 'profile', id: 'id-gone' },
@@ -583,23 +616,38 @@ describe('the round trip of every operation', { timeout: 60_000 }, () => {
   it('exports the model after every type of operation as the stored model', async () => {
     const { app, healthyData } = await operationsApp([['m1', model]]);
     const applied = new Set<string>();
+    /**
+     * Operates, and holds the answer to every object whose version the operation changed: given
+     * with its version, and followed as the client follows its own edit unless it is an inverse.
+     */
+    const operated = async (operation: Operation, inverse = false): Promise<OperationResult> => {
+      const before = versionsOfEveryObject(healthyData);
+      const response = await operate(app, operation);
+      expect(response.statusCode, `${operation.type}: ${response.body}`).toBe(200);
+      const answer = response.json<OperationResult>();
+      const after = versionsOfEveryObject(healthyData);
+      expect(unansweredChanges(before, after, operation, answer), operation.type).toEqual([]);
+      if (!inverse) {
+        expect(unfollowedChanges(before, after, operation, answer), operation.type).toEqual([]);
+      }
+      applied.add(operation.type);
+      return answer;
+    };
     let lastDelete: Operation | undefined;
     for (const step of steps) {
       const operation = await step(app);
-      const response = await operate(app, operation);
-      expect(response.statusCode, `${operation.type}: ${response.body}`).toBe(200);
-      applied.add(operation.type);
+      const answer = await operated(operation);
       if (operation.type === 'delete') {
-        lastDelete = response.json<OperationResult>().inverse;
+        lastDelete = answer.inverse;
       }
     }
     // The restore, as the inverse of the delete.
     if (lastDelete !== undefined) {
-      expect((await operate(app, lastDelete)).statusCode).toBe(200);
-      applied.add(lastDelete.type);
+      await operated(lastDelete, true);
     }
-    // The import of Archi's importer test model, and its inverse, which puts the model back.
-    const imported = await operate(app, {
+    // The import of Archi's importer test model, with the model's settings, and its inverse,
+    // which puts the model back.
+    const imported = await operated({
       type: 'importModel',
       file: readFileSync(
         new URL(
@@ -607,22 +655,16 @@ describe('the round trip of every operation', { timeout: 60_000 }, () => {
           import.meta.url,
         ),
       ).toString('base64'),
-      update: false,
-      updateAll: false,
+      update: true,
+      updateAll: true,
     });
-    expect(imported.statusCode, imported.body).toBe(200);
-    applied.add('importModel');
-    const replaced = await operate(app, imported.json<OperationResult>().inverse);
-    expect(replaced.statusCode, replaced.body).toBe(200);
-    applied.add('replaceModel');
-    const csvImported = await operate(app, {
+    await operated(imported.inverse, true);
+    const csvImported = await operated({
       type: 'importCsv',
       elements:
         '"ID","Type","Name","Documentation","Specialization"\r\n"csv-actor","BusinessActor","From CSV","",""',
     });
-    expect(csvImported.statusCode, csvImported.body).toBe(200);
-    applied.add('importCsv');
-    expect((await operate(app, csvImported.json<OperationResult>().inverse)).statusCode).toBe(200);
+    await operated(csvImported.inverse, true);
     expect([...applied].sort()).toEqual(CONTRACT_TYPES);
 
     const exported = await app.inject({ url: '/api/models/m1/export' });
