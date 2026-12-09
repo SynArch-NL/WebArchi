@@ -572,6 +572,15 @@ const RUNS: Readonly<
     end: 'target',
     component: OTHER_END,
   }),
+  // A new ID for the actor (issue #372), in the form that restores, which any ID takes: its
+  // relationships, the objects that show it, and its folder refer to it.
+  changeId: async (app) => ({
+    type: 'changeId',
+    target: { kind: 'concept', id: ACTOR },
+    id: 'id-actor',
+    expected: await versionOf(app, { kind: 'concept', id: ACTOR }),
+    restore: true,
+  }),
 };
 
 /** Whether the table follows objects that an operation of the type changes unexpected. */

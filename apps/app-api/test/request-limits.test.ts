@@ -582,7 +582,7 @@ describe('an edit whose inverse the contract refuses (#359)', () => {
     for (const operation of SingleOperation.anyOf) {
       walk(operation, operation.properties.type.const, false, new Set());
     }
-    expect(SingleOperation.anyOf).toHaveLength(49);
+    expect(SingleOperation.anyOf).toHaveLength(50);
     expect(listsInUnions).toEqual([]);
   });
 });

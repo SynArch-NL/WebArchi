@@ -56,7 +56,14 @@ export const MAX_ARCHI_ID_LENGTH = 200;
  *   percent-encoded, so that no address can name the object;
  * - `TooLong`: more than {@link MAX_ARCHI_ID_LENGTH} characters, which no contract takes.
  */
-export type ArchiIdProblem = 'WhiteSpace' | 'UnpairedSurrogate' | 'DotSegment' | 'TooLong';
+export const ARCHI_ID_PROBLEMS = [
+  'WhiteSpace',
+  'UnpairedSurrogate',
+  'DotSegment',
+  'TooLong',
+] as const;
+
+export type ArchiIdProblem = (typeof ARCHI_ID_PROBLEMS)[number];
 
 /** With the Unicode flag a surrogate pair is one character, so this finds unpaired ones only. */
 const UNPAIRED_SURROGATE = /\p{Cs}/u;

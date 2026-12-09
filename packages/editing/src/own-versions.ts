@@ -347,6 +347,17 @@ export const OWN_VERSIONS_OF: {
   // stack sends as it is; its answer names the objects that it sets back with their versions
   // before, and the client forgets their own changes, as after every undo and redo.
   replaceModel: NO_OBJECT_VERSIONS,
+  // A new ID for an object (issue #372): the object is a new target after it, as a created one is,
+  // and the objects that refer to it change that reference only, which no edit depends on; the
+  // answer gives them with the version each had.
+  changeId: {
+    versions: (operation, visit) => ({
+      ...operation,
+      expected: visit(operation.target, operation.expected),
+    }),
+    changes: 'other',
+    answered: () => ['other'],
+  },
 };
 
 /** The decision for an operation type that expects versions, or changes objects without. */

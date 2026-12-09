@@ -1109,6 +1109,91 @@ await step(
   },
 );
 
+await step(
+  'app-api names an object stored with an ID that the import refuses, and gives it a new ID',
+  async () => {
+    // Issue #372: a model stored before the rule of issue #326 can hold such an ID. The restoring
+    // form of changeId, which an inverse sends, gives the actor one through HealthyData; the
+    // repair gives it a new ID, after which the export imports again, and the undo gives it back.
+    const file = new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8"?>
+<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="Smoke repair" id="id-smoke-repair" version="${ARCHI_MODEL_VERSION}">
+  <folder name="Business" id="id-smoke-repair-business" type="business">
+    <element xsi:type="archimate:BusinessActor" name="Actor" id="id-smoke-repair-actor"/>
+    <element xsi:type="archimate:BusinessRole" name="Role" id="id-smoke-repair-role"/>
+  </folder>
+  <folder name="Relations" id="id-smoke-repair-relations" type="relations">
+    <element xsi:type="archimate:AssignmentRelationship" id="id-smoke-repair-assignment" source="id-smoke-repair-actor" target="id-smoke-repair-role"/>
+  </folder>
+  <folder name="Views" id="id-smoke-repair-views" type="diagrams">
+    <element xsi:type="archimate:ArchimateDiagramModel" name="View" id="id-smoke-repair-view">
+      <child xsi:type="archimate:DiagramObject" id="id-smoke-repair-object" archimateElement="id-smoke-repair-actor">
+        <bounds x="10" y="10" width="120" height="55"/>
+      </child>
+    </element>
+  </folder>
+</archimate:model>`);
+    const { response, json } = await importModel(file, 'Repair.archimate');
+    assert(response.status === 201, `import answered HTTP ${response.status}: ${json.code}`);
+    const model = json.id;
+    const operate = async (operation) => {
+      const answer = await fetch(`${APP_API_URL}/api/models/${model}/operations`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ operation }),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      const body = await answer.json();
+      assert(
+        answer.status === 200,
+        `${operation.type} answered HTTP ${answer.status}: ${body.code}`,
+      );
+      return body;
+    };
+    const invalidIds = async () => {
+      const { json: answer } = await getJson(`${APP_API_URL}/api/models/${model}/validation`);
+      return answer.invalidIds;
+    };
+    const { json: actor } = await getJson(
+      `${APP_API_URL}/api/models/${model}/concepts/id-smoke-repair-actor`,
+    );
+    await operate({
+      type: 'changeId',
+      target: { kind: 'concept', id: 'id-smoke-repair-actor' },
+      id: 'a b',
+      expected: actor.version,
+      restore: true,
+    });
+    const named = await invalidIds();
+    assert(
+      named.length === 1 && named[0].id === 'a b' && named[0].problem === 'WhiteSpace',
+      `the validation named ${JSON.stringify(named).slice(0, 300)}`,
+    );
+    const refused = await fetch(`${APP_API_URL}/api/models/${model}/export`, {
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(refused.status === 500, `the export answered HTTP ${refused.status}`);
+    const repaired = await operate({
+      type: 'changeId',
+      target: { kind: 'concept', id: 'a b' },
+      id: 'id-smoke-repaired',
+      expected: named[0].version,
+    });
+    assert((await invalidIds()).length === 0, 'the validation still names an object');
+    const { json: view } = await getJson(
+      `${APP_API_URL}/api/models/${model}/views/id-smoke-repair-view`,
+    );
+    assert(JSON.stringify(view).includes('"id-smoke-repaired"'), 'the view shows no new ID');
+    const { bytes } = await exportModel(model);
+    const again = await importModel(bytes, 'Repaired.archimate');
+    assert(again.response.status === 201, `the export imported with HTTP ${again.response.status}`);
+    await operate(repaired.inverse);
+    const back = await invalidIds();
+    assert(back.length === 1 && back[0].id === 'a b', 'the undo did not give the ID back');
+    // Both models are deleted by the last step, with every model that the suite imported.
+    return 'named, repaired, exported and imported again, and undone';
+  },
+);
+
 await step("app-api refuses a model that Archi's model checker refuses", async () => {
   const file = MODEL_FILES.edgeCases;
   const { response, json } = await importModel(readFileSync(file.path), file.name);

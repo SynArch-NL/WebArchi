@@ -56,6 +56,17 @@ export function withNewIds(
       renamed.set(value, newId());
     }
   });
+  return withIdsRenamed(model, renamed);
+}
+
+/**
+ * A copy of the model in which every object whose ID the map names has the ID it maps to, and
+ * every reference by ID follows. An object or a reference with another ID stays as it is.
+ */
+export function withIdsRenamed(
+  model: ArchimateModel,
+  renamed: ReadonlyMap<string, string>,
+): ArchimateModel {
   const follow = (value: unknown) =>
     typeof value === 'string' ? (renamed.get(value) ?? value) : value;
   return mapModel(model, (object: ModelObject) => {

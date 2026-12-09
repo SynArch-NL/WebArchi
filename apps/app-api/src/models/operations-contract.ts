@@ -1690,6 +1690,49 @@ export const ReplaceModelOperation = Type.Object(
   },
 );
 
+/**
+ * An Archi ID as a stored model may hold it (issue #372): also one that no new object may have
+ * (ADR-0007, "Which IDs an object may have"), such as one of more characters than `ArchiId` takes,
+ * which a model imported before that rule can hold. The size of the body bounds it.
+ */
+const StoredArchiId = Type.String({
+  minLength: 1,
+  description: 'An Archi ID as the model stores it, also one that no new object may have.',
+});
+
+export const ChangeIdOperation = Type.Object(
+  {
+    type: Type.Literal('changeId'),
+    target: Type.Union(
+      [
+        Type.Object({ kind: ObjectKind, id: StoredArchiId }),
+        Type.Object({ kind: Type.Literal('profile'), id: StoredArchiId }),
+      ],
+      { description: 'The object, by the ID that it has: an object of the model, or a profile.' },
+    ),
+    id: StoredArchiId,
+    expected: Expected,
+    restore: Type.Optional(
+      Type.Boolean({
+        description:
+          'Gives the object back the ID that it had, as the inverse does: also an ID that no new ' +
+          'object may have, from any ID.',
+      }),
+    ),
+  },
+  {
+    description:
+      'Gives a stored object whose ID no new object may have (white space, . or .., more than ' +
+      '200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may ' +
+      'have (400 InvalidObject) and no object of the model has (409 ObjectExists). Every ' +
+      'reference to the object follows, and so do the objects without an ID that it owns. The ' +
+      'validation of a model names such objects with their versions (invalidIds). The answer ' +
+      'gives the object under its new ID, and every object that refers to it with the version ' +
+      "it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no " +
+      'command that changes an ID.',
+  },
+);
+
 export const SingleOperation = Type.Union(
   [
     RenameOperation,
@@ -1741,6 +1784,7 @@ export const SingleOperation = Type.Union(
     ImportModelOperation,
     ImportCsvOperation,
     ReplaceModelOperation,
+    ChangeIdOperation,
   ],
   { description: 'One edit of a model.' },
 );
@@ -1967,6 +2011,7 @@ export type DeleteOperation = Static<typeof DeleteOperation>;
 export type ImportModelOperation = Static<typeof ImportModelOperation>;
 export type ImportCsvOperation = Static<typeof ImportCsvOperation>;
 export type ReplaceModelOperation = Static<typeof ReplaceModelOperation>;
+export type ChangeIdOperation = Static<typeof ChangeIdOperation>;
 export type RestoreOperation = Static<typeof RestoreOperation>;
 export type CreateElementOperation = Static<typeof CreateElementOperation>;
 export type CreateFolderOperation = Static<typeof CreateFolderOperation>;

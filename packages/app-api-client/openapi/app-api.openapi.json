@@ -8252,6 +8252,63 @@
                               },
                               "required": ["type", "expected", "model", "images"],
                               "type": "object"
+                            },
+                            {
+                              "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject) and no object of the model has (409 ObjectExists). Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
+                              "properties": {
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "restore": {
+                                  "description": "Gives the object back the ID that it had, as the inverse does: also an ID that no new object may have, from any ID.",
+                                  "type": "boolean"
+                                },
+                                "target": {
+                                  "anyOf": [
+                                    {
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "anyOf": [
+                                            { "enum": ["folder"], "type": "string" },
+                                            { "enum": ["concept"], "type": "string" },
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
+                                          ]
+                                        }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["profile"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    }
+                                  ],
+                                  "description": "The object, by the ID that it has: an object of the model, or a profile."
+                                },
+                                "type": { "enum": ["changeId"], "type": "string" }
+                              },
+                              "required": ["type", "target", "id", "expected"],
+                              "type": "object"
                             }
                           ],
                           "description": "One edit of a model."
@@ -10847,6 +10904,63 @@
                                       "type": { "enum": ["replaceModel"], "type": "string" }
                                     },
                                     "required": ["type", "expected", "model", "images"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject) and no object of the model has (409 ObjectExists). Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
+                                    "properties": {
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "id": {
+                                        "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "restore": {
+                                        "description": "Gives the object back the ID that it had, as the inverse does: also an ID that no new object may have, from any ID.",
+                                        "type": "boolean"
+                                      },
+                                      "target": {
+                                        "anyOf": [
+                                          {
+                                            "properties": {
+                                              "id": {
+                                                "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "kind": {
+                                                "anyOf": [
+                                                  { "enum": ["folder"], "type": "string" },
+                                                  { "enum": ["concept"], "type": "string" },
+                                                  { "enum": ["view"], "type": "string" },
+                                                  { "enum": ["component"], "type": "string" }
+                                                ]
+                                              }
+                                            },
+                                            "required": ["kind", "id"],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "properties": {
+                                              "id": {
+                                                "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "kind": { "enum": ["profile"], "type": "string" }
+                                            },
+                                            "required": ["kind", "id"],
+                                            "type": "object"
+                                          }
+                                        ],
+                                        "description": "The object, by the ID that it has: an object of the model, or a profile."
+                                      },
+                                      "type": { "enum": ["changeId"], "type": "string" }
+                                    },
+                                    "required": ["type", "target", "id", "expected"],
                                     "type": "object"
                                   }
                                 ],
@@ -14539,6 +14653,63 @@
                             },
                             "required": ["type", "expected", "model", "images"],
                             "type": "object"
+                          },
+                          {
+                            "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject) and no object of the model has (409 ObjectExists). Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
+                            "properties": {
+                              "expected": {
+                                "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                "type": "string"
+                              },
+                              "id": {
+                                "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "restore": {
+                                "description": "Gives the object back the ID that it had, as the inverse does: also an ID that no new object may have, from any ID.",
+                                "type": "boolean"
+                              },
+                              "target": {
+                                "anyOf": [
+                                  {
+                                    "properties": {
+                                      "id": {
+                                        "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "anyOf": [
+                                          { "enum": ["folder"], "type": "string" },
+                                          { "enum": ["concept"], "type": "string" },
+                                          { "enum": ["view"], "type": "string" },
+                                          { "enum": ["component"], "type": "string" }
+                                        ]
+                                      }
+                                    },
+                                    "required": ["kind", "id"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "properties": {
+                                      "id": {
+                                        "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "kind": { "enum": ["profile"], "type": "string" }
+                                    },
+                                    "required": ["kind", "id"],
+                                    "type": "object"
+                                  }
+                                ],
+                                "description": "The object, by the ID that it has: an object of the model, or a profile."
+                              },
+                              "type": { "enum": ["changeId"], "type": "string" }
+                            },
+                            "required": ["type", "target", "id", "expected"],
+                            "type": "object"
                           }
                         ],
                         "description": "One edit of a model."
@@ -17123,6 +17294,63 @@
                                     "type": { "enum": ["replaceModel"], "type": "string" }
                                   },
                                   "required": ["type", "expected", "model", "images"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject) and no object of the model has (409 ObjectExists). Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
+                                  "properties": {
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "restore": {
+                                      "description": "Gives the object back the ID that it had, as the inverse does: also an ID that no new object may have, from any ID.",
+                                      "type": "boolean"
+                                    },
+                                    "target": {
+                                      "anyOf": [
+                                        {
+                                          "properties": {
+                                            "id": {
+                                              "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "anyOf": [
+                                                { "enum": ["folder"], "type": "string" },
+                                                { "enum": ["concept"], "type": "string" },
+                                                { "enum": ["view"], "type": "string" },
+                                                { "enum": ["component"], "type": "string" }
+                                              ]
+                                            }
+                                          },
+                                          "required": ["kind", "id"],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "properties": {
+                                            "id": {
+                                              "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "kind": { "enum": ["profile"], "type": "string" }
+                                          },
+                                          "required": ["kind", "id"],
+                                          "type": "object"
+                                        }
+                                      ],
+                                      "description": "The object, by the ID that it has: an object of the model, or a profile."
+                                    },
+                                    "type": { "enum": ["changeId"], "type": "string" }
+                                  },
+                                  "required": ["type", "target", "id", "expected"],
                                   "type": "object"
                                 }
                               ],
@@ -19833,6 +20061,63 @@
                               },
                               "required": ["type", "expected", "model", "images"],
                               "type": "object"
+                            },
+                            {
+                              "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject) and no object of the model has (409 ObjectExists). Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
+                              "properties": {
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "restore": {
+                                  "description": "Gives the object back the ID that it had, as the inverse does: also an ID that no new object may have, from any ID.",
+                                  "type": "boolean"
+                                },
+                                "target": {
+                                  "anyOf": [
+                                    {
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "anyOf": [
+                                            { "enum": ["folder"], "type": "string" },
+                                            { "enum": ["concept"], "type": "string" },
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
+                                          ]
+                                        }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["profile"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    }
+                                  ],
+                                  "description": "The object, by the ID that it has: an object of the model, or a profile."
+                                },
+                                "type": { "enum": ["changeId"], "type": "string" }
+                              },
+                              "required": ["type", "target", "id", "expected"],
+                              "type": "object"
                             }
                           ],
                           "description": "One edit of a model."
@@ -22428,6 +22713,63 @@
                                       "type": { "enum": ["replaceModel"], "type": "string" }
                                     },
                                     "required": ["type", "expected", "model", "images"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject) and no object of the model has (409 ObjectExists). Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
+                                    "properties": {
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "id": {
+                                        "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "restore": {
+                                        "description": "Gives the object back the ID that it had, as the inverse does: also an ID that no new object may have, from any ID.",
+                                        "type": "boolean"
+                                      },
+                                      "target": {
+                                        "anyOf": [
+                                          {
+                                            "properties": {
+                                              "id": {
+                                                "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "kind": {
+                                                "anyOf": [
+                                                  { "enum": ["folder"], "type": "string" },
+                                                  { "enum": ["concept"], "type": "string" },
+                                                  { "enum": ["view"], "type": "string" },
+                                                  { "enum": ["component"], "type": "string" }
+                                                ]
+                                              }
+                                            },
+                                            "required": ["kind", "id"],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "properties": {
+                                              "id": {
+                                                "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "kind": { "enum": ["profile"], "type": "string" }
+                                            },
+                                            "required": ["kind", "id"],
+                                            "type": "object"
+                                          }
+                                        ],
+                                        "description": "The object, by the ID that it has: an object of the model, or a profile."
+                                      },
+                                      "type": { "enum": ["changeId"], "type": "string" }
+                                    },
+                                    "required": ["type", "target", "id", "expected"],
                                     "type": "object"
                                   }
                                 ],
@@ -25193,7 +25535,7 @@
     },
     "/api/models/{modelId}/validation": {
       "get": {
-        "description": "Reads the whole model, as the export does, and answers the issues of the asked checks (all of them by default) with the levels error, warning, and advice, as Archi's Validator finds them, with the relationship rules installed in OneDB. Only reads, and answers the last change of the model it validated, so a client can tell when the model changed since.",
+        "description": "Reads the whole model, as the export does, and answers the issues of the asked checks (all of them by default) with the levels error, warning, and advice, as Archi's Validator finds them, with the relationship rules installed in OneDB. Only reads, and answers the last change of the model it validated, so a client can tell when the model changed since. Beside the issues, whatever checks are asked, it names the objects whose ID no new object may have, which the operation changeId repairs.",
         "parameters": [
           {
             "description": "The checks to run, as a repeated parameter (checks=nesting&checks=viewpoint); all of them when it is left out.",
@@ -25249,6 +25591,48 @@
                           "junctions"
                         ],
                         "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "invalidIds": {
+                      "description": "The objects whose ID no new object may have, in the order of the model: not one of Archi's checks, so answered whatever checks are asked. A model stored before WebArchi refused such IDs can hold them; the operation changeId gives each a new ID.",
+                      "items": {
+                        "description": "An object whose ID no new object may have: its export is refused where it comes in again.",
+                        "properties": {
+                          "id": {
+                            "description": "The ID as it is stored, also one of more characters.",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "anyOf": [
+                              { "enum": ["folder"], "type": "string" },
+                              { "enum": ["concept"], "type": "string" },
+                              { "enum": ["view"], "type": "string" },
+                              { "enum": ["component"], "type": "string" },
+                              { "enum": ["profile"], "type": "string" }
+                            ],
+                            "description": "The kind of object, as the target of changeId names it."
+                          },
+                          "name": {
+                            "description": "The name, empty when it has none.",
+                            "type": "string"
+                          },
+                          "problem": {
+                            "description": "Why no new object may have the ID: WhiteSpace, UnpairedSurrogate, DotSegment (. or ..), or TooLong (more than 200 characters).",
+                            "enum": ["WhiteSpace", "UnpairedSurrogate", "DotSegment", "TooLong"],
+                            "type": "string"
+                          },
+                          "type": {
+                            "description": "The class of the object, such as BusinessActor.",
+                            "type": "string"
+                          },
+                          "version": {
+                            "description": "The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["kind", "id", "type", "name", "problem", "version"],
+                        "type": "object"
                       },
                       "type": "array"
                     },
@@ -25490,7 +25874,7 @@
                     },
                     "validatedAt": { "format": "date-time", "type": "string" }
                   },
-                  "required": ["checks", "validatedAt", "issues"],
+                  "required": ["checks", "validatedAt", "issues", "invalidIds"],
                   "type": "object"
                 }
               }

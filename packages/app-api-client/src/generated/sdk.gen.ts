@@ -743,7 +743,7 @@ export const getApiModelsByModelIdTreeByFolderIdLabelPreview = <
 /**
  * Validate a stored model with the checks of Archi's Validator
  *
- * Reads the whole model, as the export does, and answers the issues of the asked checks (all of them by default) with the levels error, warning, and advice, as Archi's Validator finds them, with the relationship rules installed in OneDB. Only reads, and answers the last change of the model it validated, so a client can tell when the model changed since.
+ * Reads the whole model, as the export does, and answers the issues of the asked checks (all of them by default) with the levels error, warning, and advice, as Archi's Validator finds them, with the relationship rules installed in OneDB. Only reads, and answers the last change of the model it validated, so a client can tell when the model changed since. Beside the issues, whatever checks are asked, it names the objects whose ID no new object may have, which the operation changeId repairs.
  */
 export const getApiModelsByModelIdValidation = <ThrowOnError extends boolean = false>(
   options: Options<GetApiModelsByModelIdValidationData, ThrowOnError>,
