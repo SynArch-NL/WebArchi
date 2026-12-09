@@ -59,7 +59,7 @@ export function useDelete(input: DeleteInput) {
   const { t } = useTranslation();
   const { modelId, closeViews } = input;
   const client = useQueryClient();
-  const { run, report } = useEditingActions();
+  const { run, report, dryRun } = useEditingActions();
   const [asking, setAsking] = useState<DeleteQuestion | undefined>(undefined);
   // A confirmed delete runs with the editing and the tabs as they are when the user confirms it.
   const latest = useRef({ run, closeViews });
@@ -91,7 +91,7 @@ export function useDelete(input: DeleteInput) {
       if (deleted.length === 0) {
         return;
       }
-      prepareDelete(modelId, client, deleted)
+      prepareDelete(modelId, client, dryRun, deleted)
         .then((prepared) => {
           const label = labelOf(prepared.impact, deleted.length === 1 ? deleted[0] : undefined);
           setAsking({
@@ -105,7 +105,7 @@ export function useDelete(input: DeleteInput) {
           report(t('editing.labels.delete'), error);
         });
     },
-    [modelId, client, labelOf, report, t],
+    [modelId, client, dryRun, labelOf, report, t],
   );
 
   const ask = useCallback((question: DeleteQuestion) => {

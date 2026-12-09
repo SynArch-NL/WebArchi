@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { UndoRedo } from '../src/editing/EditingControls.tsx';
 import { prepareDelete } from '../src/editing/deletes.ts';
+import { applyOperation } from '../src/editing/operations.ts';
 import { useDuplicate } from '../src/model/removeAndDuplicate.tsx';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import {
@@ -271,7 +272,10 @@ describe('an object that a selection names twice', { timeout: 20_000 }, () => {
     });
 
     // The classic workbench's selection of two figures of Client and one of its relationship.
-    const prepared = await prepareDelete(fixtures.MODEL_ID, new QueryClient(), [
+    // The dry run as it is sent, without own edits to move it on over.
+    const dryRun = (operation: Parameters<typeof applyOperation>[1]) =>
+      applyOperation(fixtures.MODEL_ID, operation, { dryRun: true });
+    const prepared = await prepareDelete(fixtures.MODEL_ID, new QueryClient(), dryRun, [
       { id: '1337', kind: 'element' },
       { id: '1337', kind: 'element' },
       { id: '1338', kind: 'relationship' },

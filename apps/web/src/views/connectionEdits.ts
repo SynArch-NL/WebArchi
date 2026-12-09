@@ -57,7 +57,7 @@ import { useRef, type RefObject } from 'react';
 
 import { conceptQuery, relationsQuery, uncancelled } from '../api/queries.ts';
 import { invalidateModel, type EditingActions } from '../editing/EditingContext.tsx';
-import { applyOperation, OperationFailure } from '../editing/operations.ts';
+import { OperationFailure } from '../editing/operations.ts';
 import type { MenuEntry } from '../menu/ContextMenu.tsx';
 import {
   elementsFirstEntries,
@@ -643,7 +643,10 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
   /**
    * A reconnect (ReconnectDiagramConnectionCommand, "Change Source Connection" and "Change Target
    * Connection"): its dry run names the other views whose connections it moves or deletes, and
-   * then Archi's warning asks first; the edit expects the connection's version as read.
+   * then Archi's warning asks first; the edit expects the connection's version as read. The dry
+   * run comes after the view's edits handed over before it, moved on over the user's own edits as
+   * the edit is (#449): a reconnect right after an own change of the connection, such as its
+   * format, does not meet that change as a conflict.
    */
   const reconnectAt = async (moved: ReconnectedEnd) => {
     const label = t(
@@ -657,7 +660,8 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       component: moved.componentId,
     };
     try {
-      const dryRun = await applyOperation(modelId, operation, { dryRun: true });
+      await edits.settled();
+      const dryRun = await editing.dryRun(operation);
       if ((dryRun.affectedViews ?? []).length > 0) {
         const proceed = await shell.current.askReconnect();
         if (!proceed) {

@@ -279,6 +279,78 @@ describe('editing a model', { timeout: 20_000 }, () => {
   });
 });
 
+// A dry run before an edit, as a delete's question asks it, expects what the edit will expect at
+// its turn: the versions after the user's own edits before it, once they are answered (#449).
+describe('a dry run after an own edit', { timeout: 20_000 }, () => {
+  const remove: Operation = {
+    type: 'delete',
+    targets: [{ target: { kind: 'concept', id: CLIENT }, expected: client.version }],
+  };
+
+  function DryRunHarness() {
+    const editing = useEditingActions();
+    const [impact, setImpact] = useState('');
+    return (
+      <>
+        <UndoRedo />
+        <button
+          type="button"
+          onClick={() => {
+            void editing.run('Rename', rename);
+          }}
+        >
+          Rename Client
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            void editing.dryRun(remove).then((result) => {
+              setImpact(String(result.impact?.concepts.length ?? 0));
+            });
+          }}
+        >
+          Check the delete
+        </button>
+        <output aria-label="impact">{impact}</output>
+      </>
+    );
+  }
+
+  it('waits for the own edit, and expects the version after it; it keeps nothing for Undo', async () => {
+    const sent = operationsRoute(
+      HttpResponse.json(recorded.renameResult),
+      HttpResponse.json(recorded.deleteDryRun),
+    );
+    renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+        <DryRunHarness />
+      </WorkbenchProvider>,
+    );
+    // The check right after the rename, before its answer.
+    fireEvent.click(button('Rename Client'));
+    fireEvent.click(button('Check the delete'));
+    await waitFor(() => {
+      expect(screen.getByRole('status', { name: 'impact' }).textContent).not.toBe('');
+    });
+    expect(sent).toEqual([
+      { operation: rename },
+      {
+        operation: {
+          ...remove,
+          targets: [
+            {
+              target: { kind: 'concept', id: CLIENT },
+              expected: recorded.renameResult.versions[0]?.version,
+            },
+          ],
+        },
+        dryRun: true,
+      },
+    ]);
+    expect(button('Undo Rename')).toBeTruthy();
+  });
+});
+
 describe('reading the versions of a selection', () => {
   it('reads at most 100 IDs per call, and keeps the URL short', async () => {
     const queries: string[][] = [];

@@ -1325,7 +1325,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
       return;
     }
     const label = t('editing.labels.deleteFromModel');
-    prepareDelete(modelId, queries, deleted)
+    prepareDelete(modelId, queries, editing.dryRun, deleted)
       .then((prepared) => {
         ask({
           impact: prepared.impact,

@@ -2016,6 +2016,198 @@ describe('deleting in a view', { timeout: 30_000 }, () => {
   });
 });
 
+// A reconnect asks its dry run which other views it changes before it runs (#449): the dry run
+// is moved on over the user's own edits as the edit is, so that only another user's change meets it.
+describe('reconnecting in a view', { timeout: 30_000 }, () => {
+  // The serving relationship from Claim Registration Service to Insurant, from (140.5, 216.5) to
+  // (240.5, 103.5); Client (in its group at 20, 20) is a figure of a business actor beside it.
+  const CONNECTION = '4150';
+  const pointer = (type: string, x: number, y: number) => {
+    canvas()?.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y }),
+    );
+  };
+  const drag = (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    pointer('pointerdown', from.x, from.y);
+    pointer('pointermove', (from.x + to.x) / 2, (from.y + to.y) / 2);
+    pointer('pointermove', to.x, to.y);
+    pointer('pointerup', to.x, to.y);
+  };
+  /** The points of the connection's line as the view draws it. */
+  const pointsOf = (id: string) =>
+    (
+      layer(1)
+        .find((node) => node.getAttribute('data-id') === id)
+        ?.querySelector('polyline')
+        ?.getAttribute('points') ?? ''
+    )
+      .split(' ')
+      .map((pair) => {
+        const [x, y] = pair.split(',').map(Number);
+        return { x: x ?? 0, y: y ?? 0 };
+      });
+  /** The versions that an operation expects of the component, wherever it names them. */
+  const expectedOf = (operation: unknown, id: string): string[] => {
+    if (Array.isArray(operation)) {
+      return operation.flatMap((each) => expectedOf(each, id));
+    }
+    if (operation === null || typeof operation !== 'object') {
+      return [];
+    }
+    const record = operation as Record<string, unknown>;
+    const target = record.target as { kind?: string; id?: string } | undefined;
+    const own =
+      target?.kind === 'component' && target.id === id && typeof record.expected === 'string'
+        ? [record.expected]
+        : [];
+    return [...own, ...Object.values(record).flatMap((value) => expectedOf(value, id))];
+  };
+  /**
+   * The app-api over the connection's versions: an operation that expects another version than
+   * the stored one is refused as a conflict, and an edit stores a new one.
+   */
+  function versionedRoute(start: string, answerHeld?: Promise<void>) {
+    const stored = { version: start };
+    const sent: OperationRequest[] = [];
+    let serial = 0;
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        const expected = expectedOf(body.operation, CONNECTION);
+        if (expected.some((version) => version !== stored.version)) {
+          return HttpResponse.json(
+            {
+              ...recorded.conflictError,
+              message: `component ${CONNECTION} has changed since it was read`,
+              conflicts: [
+                {
+                  target: { kind: 'component', id: CONNECTION },
+                  expected: expected[0],
+                  version: stored.version,
+                },
+              ],
+            },
+            { status: 409 },
+          );
+        }
+        if (body.dryRun !== true && expected.length > 0) {
+          serial += 1;
+          stored.version = `own-${String(serial)}`;
+        }
+        // The answer of an own edit may come after the next gesture.
+        if (body.dryRun !== true && answerHeld !== undefined) {
+          await answerHeld;
+        }
+        const result: OperationResult = {
+          dryRun: body.dryRun === true,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions:
+            expected.length === 0
+              ? []
+              : [{ target: { kind: 'component', id: CONNECTION }, version: stored.version }],
+          inverse: body.operation,
+          affectedViews: [],
+          lastChange: {
+            by: 'test',
+            at: '2026-12-09T00:00:00.000Z',
+            operation: body.operation.type,
+          },
+        };
+        return HttpResponse.json(result);
+      }),
+    );
+    return { sent, stored };
+  }
+  const read = fixtures.views[LAYERED]?.versions[CONNECTION] ?? '';
+  const notices = () => screen.queryAllByRole('alert').map((each) => each.textContent);
+  /** Selects the connection, and drags its middle away: a bendpoint, the user's own edit. */
+  const bendTheConnection = () => {
+    const [source, target] = pointsOf(CONNECTION);
+    const middle = {
+      x: ((source?.x ?? 0) + (target?.x ?? 0)) / 2,
+      y: ((source?.y ?? 0) + (target?.y ?? 0)) / 2,
+    };
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    drag(middle, { x: middle.x - 40, y: middle.y });
+  };
+  /** Drags the target end of the connection, where the view draws it now, onto Client. */
+  const reconnectToClient = () => {
+    const end = pointsOf(CONNECTION).at(-1);
+    if (end === undefined) {
+      throw new Error('The connection is not drawn');
+    }
+    drag(end, { x: 440, y: 90 });
+  };
+
+  it('runs the dry run and the edit right after an own edit of the connection, before the read', async () => {
+    await openLayeredView();
+    let answer: () => void = () => undefined;
+    const { sent } = versionedRoute(
+      read,
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    bendTheConnection();
+    await waitFor(() => {
+      expect(sent.map((each) => each.operation.type)).toContain('setBendpoints');
+    });
+    // At once, before the bendpoint is answered and before the view is read again: the dry run
+    // waits for the answer.
+    reconnectToClient();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(sent.map((each) => each.operation.type)).toEqual(['setBendpoints']);
+    answer();
+    await waitFor(() => {
+      expect(sent.filter((each) => each.operation.type === 'reconnect')).toHaveLength(2);
+    });
+    const [dryRun, edit] = sent.filter((each) => each.operation.type === 'reconnect');
+    expect(dryRun?.dryRun).toBe(true);
+    expect(edit?.dryRun).toBeUndefined();
+    // Both expect the version after the own bendpoint, as the view still shows the one read.
+    expect(expectedOf(dryRun?.operation, CONNECTION)).toEqual(['own-1']);
+    expect(expectedOf(edit?.operation, CONNECTION)).toEqual(['own-1']);
+    expect(edit?.operation).toMatchObject({ end: 'target', component: '4071' });
+    expect(
+      await screen.findByRole('button', { name: 'Undo Change Target Connection' }),
+    ).toBeTruthy();
+    expect(notices().filter((text) => text.includes('was not done'))).toEqual([]);
+  });
+
+  it("still meets another user's change of the connection: no edit, and the conflict shows", async () => {
+    await openLayeredView();
+    const { sent, stored } = versionedRoute(read);
+    // Someone else changed the connection since the view was read.
+    stored.version = 'someone-else';
+    clickOn('Client');
+    const [source, target] = pointsOf(CONNECTION);
+    const middle = {
+      x: ((source?.x ?? 0) + (target?.x ?? 0)) / 2,
+      y: ((source?.y ?? 0) + (target?.y ?? 0)) / 2,
+    };
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    reconnectToClient();
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.dryRun).toBe(true);
+    expect(expectedOf(sent[0]?.operation, CONNECTION)).toEqual([read]);
+    await waitFor(() => {
+      expect(notices()).toContainEqual(
+        expect.stringContaining(
+          'Change Target Connection was not done: what it changes was changed since it was read',
+        ),
+      );
+    });
+    expect(sent).toHaveLength(1);
+  });
+});
+
 describe('order and position in a view', { timeout: 30_000 }, () => {
   const canvasHost = () => {
     const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
