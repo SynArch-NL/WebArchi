@@ -19,7 +19,12 @@ import {
   READ_QUEUE_LENGTH,
   READ_WAIT_MS,
 } from './file-reading.ts';
-import { LAYOUT_BUDGET_MS, LAYOUT_MEMORY_MB, LAYOUT_WAIT_MS } from './layout.ts';
+import {
+  LAYOUT_BUDGET_MS,
+  LAYOUT_MEMORY_MB,
+  LAYOUT_QUEUE_LENGTH,
+  LAYOUT_WAIT_MS,
+} from './layout.ts';
 import {
   AppearanceDefaults,
   ArchiId,
@@ -1374,8 +1379,9 @@ export const GenerateViewOperation = Type.Object(
       'LayoutOutOfMemory), meets a graph in which so many objects follow one another along the ' +
       'relationships, some thousands, that it runs out of its stack (503 LayoutTooDeep), or has ' +
       'not begun ' +
-      `${String(LAYOUT_WAIT_MS / 1000)} s after it was asked for, behind other layouts (503 ` +
-      'LayoutBusy). The inverse deletes the view.',
+      `${String(LAYOUT_WAIT_MS / 1000)} s after it was asked for, behind other layouts, or ` +
+      `finds ${String(LAYOUT_QUEUE_LENGTH)} layouts waiting already (503 LayoutBusy). The ` +
+      'inverse deletes the view.',
   },
 );
 export type GenerateViewOperation = Static<typeof GenerateViewOperation>;

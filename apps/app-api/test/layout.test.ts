@@ -10,6 +10,7 @@ import {
   LAYOUT_BUDGET_MS,
   LAYOUT_GRID,
   LAYOUT_MEMORY_MB,
+  LAYOUT_QUEUE_LENGTH,
   LAYOUT_START_MS,
   LAYOUT_WAIT_MS,
   LayoutBusy,
@@ -146,6 +147,7 @@ describe('the layout of a generated view', () => {
       expect([LAYOUT_BUDGET_MS, LAYOUT_WAIT_MS, LAYOUT_MEMORY_MB, LAYOUT_START_MS]).toEqual([
         5_000, 10_000, 512, 5_000,
       ]);
+      expect(LAYOUT_QUEUE_LENGTH).toBe(8);
     });
 
     it('stops a layout that takes longer, while the thread of the requests goes on', async () => {
@@ -210,6 +212,29 @@ describe('the layout of a generated view', () => {
       await expect(first).rejects.toBeInstanceOf(LayoutTimeout);
       // The one behind them, with the wait of every layout, is made once the first is stopped.
       expect((await third).size).toBe(2);
+    });
+
+    it('refuses at once a layout beyond those that wait, as busy (#451)', async () => {
+      await small();
+      const { nodes, edges } = slowGraph();
+      // A layout that still runs at its budget on any machine, and as many behind it as may wait.
+      const first = layeredLayout(nodes, edges, { budgetMs: 1000 });
+      const waiting = Array.from({ length: LAYOUT_QUEUE_LENGTH }, () => small());
+      const started = performance.now();
+      const beyond = await small().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      // At once, not at the end of its wait of 10 s, nor behind the first.
+      expect(performance.now() - started).toBeLessThan(500);
+      expect(beyond).toBeInstanceOf(LayoutBusy);
+      expect(beyond).toMatchObject({ waiting: LAYOUT_QUEUE_LENGTH, waitMs: undefined });
+      await expect(first).rejects.toBeInstanceOf(LayoutTimeout);
+      // Those that waited are made, and the next one with them.
+      for (const places of await Promise.all(waiting)) {
+        expect(places.size).toBe(2);
+      }
+      expect((await small()).size).toBe(2);
     });
 
     it('makes the layouts that wait in the order they were asked for', async () => {
