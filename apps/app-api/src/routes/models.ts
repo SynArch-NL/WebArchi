@@ -327,8 +327,10 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
           'Stores a new model as Archi creates one (EditorModelManager.createNewModel): the given ' +
           'name or "(new model)", the nine top-level folders, and one view, "Default View", with ' +
           'its provenance. With templateId, as New Model From Template creates one: the ' +
-          'template\'s model with new IDs and the name "(new) <name>". There is no file, so the ' +
-          'answer has no source.',
+          'template\'s model with new IDs and the name "(new) <name>"; a template with a text ' +
+          'that an .archimate file cannot hold, which an earlier version could store, is ' +
+          'refused (400 InvalidText, naming the object by its ID in the template and the ' +
+          'field). There is no file, so the answer has no source.',
         tags: ['models'],
         body: ModelCreateRequest,
         response: {

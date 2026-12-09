@@ -37,6 +37,7 @@ import {
   TEMPLATE_TERMS,
   XSD_DATE_TIME,
   XSD_STRING,
+  firstNonXmlText,
   fromHex,
   imageIri,
   iri,
@@ -45,6 +46,7 @@ import {
   modelIdOf,
   modelIri,
   modelOfImage,
+  nonXmlTextMessage,
   templateMarkOf,
   templateToTriples,
   triplesToModel,
@@ -262,6 +264,18 @@ function checkText(code: 'InvalidName', label: string, text: string): void {
       code,
       `The ${label} holds the character ${character}, which a template file cannot hold`,
     );
+  }
+}
+
+/**
+ * Refuses a stored model or template with a text that a model file cannot hold (issue #445) before
+ * it is copied with new IDs, so that the refusal names the object by the ID that it is stored
+ * under, which an edit of it can find; the mapping of the copy would name an ID of the copy.
+ */
+function checkStoredText(model: ArchimateModel): void {
+  const text = firstNonXmlText(model);
+  if (text !== undefined) {
+    throw new TemplateError('InvalidText', nonXmlTextMessage(text));
   }
 }
 
@@ -518,6 +532,7 @@ export function createTemplateService(options: TemplateServiceOptions): Template
       } catch (error: unknown) {
         throw catalogFailure(error);
       }
+      checkStoredText(stored.model);
       // A copy with new IDs that passes the model checker (saveModelToTempFile).
       const copy = withNewIds(stored.model, options.newArchiId);
       const problems = checkModel(copy);
@@ -679,6 +694,7 @@ export function createTemplateService(options: TemplateServiceOptions): Template
 
     async newModel(id) {
       const { stored } = await readStored(id);
+      checkStoredText(stored.model);
       const model = modelFromTemplate(stored.model, options.newArchiId);
       return { model, images: usedImages(model, stored.images) };
     },

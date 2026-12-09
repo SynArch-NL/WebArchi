@@ -76,6 +76,25 @@ describe('firstNonXmlText', () => {
     expect(
       firstNonXmlText({ ...modelWith(createObject('BusinessActor')), purpose: 'x\u001f' }),
     ).toEqual({ objectId: undefined, field: 'purpose', character: 'U+001F' });
+    // The model's metadata is the one contained feature that is no list, and no operation edits
+    // it, so a text there would stay.
+    const metadata = {
+      ...modelWith(createObject('BusinessActor')),
+      metadata: createObject('Metadata', {
+        entries: [
+          createObject('Property', { key: 'k', value: 'v' }),
+          createObject('Property', { key: 'k\u0001', value: 'v' }),
+        ],
+      }),
+    };
+    expect(firstNonXmlText(metadata)).toEqual({
+      objectId: undefined,
+      field: 'metadata.entries[1].key',
+      character: 'U+0001',
+    });
+    expect(refusal(metadata).message).toBe(
+      'The metadata.entries[1].key of the model holds the character U+0001, which an .archimate file cannot hold',
+    );
   });
 
   it('asks no value that the mapping does not store, and bounds the ID that it shows', () => {

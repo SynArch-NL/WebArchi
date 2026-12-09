@@ -13,11 +13,12 @@ import {
 import { ARCHI_MODEL_VERSION, checkModel, visitModel, type ArchimateModel } from '@webarchi/core';
 import { readTemplate, writeTemplate } from '@webarchi/exchange';
 import { nestedFoldersModel } from '@webarchi/core/testing';
+import { modelToTriples, templateToTriples, type RdfTriple } from '@webarchi/model-rdf';
 import { strToU8, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { withDeclaredSize } from './forged-archive.ts';
-import { IMPORT_MAX_BYTES, operationsApp, type OperationsApp } from './operations-app.ts';
+import { BASE_IRI, IMPORT_MAX_BYTES, operationsApp, type OperationsApp } from './operations-app.ts';
 
 const MODEL = new URL(
   '../../../archi-master/tests/com.archimatetool.editor.tests/testdata/models/model_zipped.archimate',
@@ -357,6 +358,51 @@ describe('a template with a text that a model file cannot hold (#445)', () => {
     expect(asModel.json<{ message: string }>().message).toMatch(message);
     const after = await app().inject({ method: 'GET', url: '/api/templates' });
     expect(after.json()).toEqual(before.json());
+  });
+  it('is refused by the ID that it is stored under when it is copied with new IDs', async () => {
+    // A model and a template as an earlier version, which asked no text of a whole model, could
+    // store them: the name of View1 holds U+0001. Save As Template and a new model from the
+    // template copy them with new IDs; the refusal names the stored ID, which an edit can find.
+    const model = { ...original.model, version: ARCHI_MODEL_VERSION };
+    const withControlCharacter = (triples: RdfTriple[]) =>
+      triples.map((triple) =>
+        triple.object.termType === 'literal' && triple.object.value === 'View1'
+          ? { ...triple, object: { ...triple.object, value: 'View\u00011' } }
+          : triple,
+      );
+    const stored = await operationsApp([], {
+      stored: [
+        ...withControlCharacter(modelToTriples(model, { baseIri: BASE_IRI, modelId: 'm9' })),
+        ...withControlCharacter(
+          templateToTriples(
+            model,
+            { baseIri: BASE_IRI, modelId: 't9' },
+            { name: 'Stored', description: '' },
+          ),
+        ),
+      ],
+    });
+    try {
+      const message =
+        'The name of object id-9e7f2e0dbf484497b1e0f3937033e5cb holds the character U+0001, ' +
+        'which an .archimate file cannot hold';
+      const saved = await stored.app.inject({
+        method: 'POST',
+        url: '/api/templates',
+        payload: { modelId: 'm9', name: 'Copy' },
+      });
+      expect(saved.statusCode, saved.body.slice(0, 300)).toBe(400);
+      expect(saved.json()).toMatchObject({ code: 'InvalidText', message });
+      const created = await stored.app.inject({
+        method: 'POST',
+        url: '/api/models',
+        payload: { templateId: 't9' },
+      });
+      expect(created.statusCode, created.body.slice(0, 300)).toBe(400);
+      expect(created.json()).toMatchObject({ code: 'InvalidText', message });
+    } finally {
+      await stored.app.close();
+    }
   });
 });
 

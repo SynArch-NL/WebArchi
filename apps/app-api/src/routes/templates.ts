@@ -238,7 +238,9 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
           "Archi's Save As Template: the model is read as the export reads it, copied with new " +
           "IDs, checked with Archi's model checker, and stored as a template with its name, " +
           'description, and the thumbnails that the web rendered; with thumbnails, the key ' +
-          'thumbnail is Thumbnails/1.png, as in Archi.',
+          'thumbnail is Thumbnails/1.png, as in Archi. A model with a text that an .archimate ' +
+          'file cannot hold, which an earlier version could store, is refused (400 InvalidText, ' +
+          'naming the object by its ID in the model and the field).',
         tags: ['templates'],
         body: SaveAsTemplateRequest,
         response: { 201: TemplateSummary, ...ERRORS },

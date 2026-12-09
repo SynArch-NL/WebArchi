@@ -272,7 +272,7 @@ export const getApiModels = <ThrowOnError extends boolean = false>(
 /**
  * Create a new model, empty or from a template
  *
- * Stores a new model as Archi creates one (EditorModelManager.createNewModel): the given name or "(new model)", the nine top-level folders, and one view, "Default View", with its provenance. With templateId, as New Model From Template creates one: the template's model with new IDs and the name "(new) <name>". There is no file, so the answer has no source.
+ * Stores a new model as Archi creates one (EditorModelManager.createNewModel): the given name or "(new model)", the nine top-level folders, and one view, "Default View", with its provenance. With templateId, as New Model From Template creates one: the template's model with new IDs and the name "(new) <name>"; a template with a text that an .archimate file cannot hold, which an earlier version could store, is refused (400 InvalidText, naming the object by its ID in the template and the field). There is no file, so the answer has no source.
  */
 export const postApiModels = <ThrowOnError extends boolean = false>(
   options: Options<PostApiModelsData, ThrowOnError>,
@@ -1041,7 +1041,7 @@ export const getApiTemplates = <ThrowOnError extends boolean = false>(
 /**
  * Save a model as a template
  *
- * Archi's Save As Template: the model is read as the export reads it, copied with new IDs, checked with Archi's model checker, and stored as a template with its name, description, and the thumbnails that the web rendered; with thumbnails, the key thumbnail is Thumbnails/1.png, as in Archi.
+ * Archi's Save As Template: the model is read as the export reads it, copied with new IDs, checked with Archi's model checker, and stored as a template with its name, description, and the thumbnails that the web rendered; with thumbnails, the key thumbnail is Thumbnails/1.png, as in Archi. A model with a text that an .archimate file cannot hold, which an earlier version could store, is refused (400 InvalidText, naming the object by its ID in the model and the field).
  */
 export const postApiTemplates = <ThrowOnError extends boolean = false>(
   options: Options<PostApiTemplatesData, ThrowOnError>,
