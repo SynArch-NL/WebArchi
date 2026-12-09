@@ -3,6 +3,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { CopySnapshot, OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import type * as ConnectionEditsModule from '../src/views/connectionEdits.ts';
 import { TREE_DRAG_FORMAT } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,10 +27,33 @@ import { useLayoutHeight } from './layoutHeight.ts';
 const LAYOUT_KEY = 'webarchi.workbench.layout.v1';
 const LAYERED = '4056';
 
+// The Magic Connector's questions, each with whether it has ended and with what (#424).
+const magicQuestions = vi.hoisted(() => [] as { settled: boolean; choice: string | undefined }[]);
+vi.mock('../src/views/connectionEdits.ts', async (load) => {
+  const actual = await load<typeof ConnectionEditsModule>();
+  return {
+    ...actual,
+    useConnectionEdits: (input: Parameters<typeof actual.useConnectionEdits>[0]) =>
+      actual.useConnectionEdits({
+        ...input,
+        askChoice: (...args) => {
+          const question = { settled: false, choice: undefined as string | undefined };
+          magicQuestions.push(question);
+          return input.askChoice(...args).then((choice) => {
+            question.settled = true;
+            question.choice = choice === undefined ? undefined : JSON.stringify(choice);
+            return choice;
+          });
+        },
+      }),
+  };
+});
+
 useLayoutHeight(4000);
 useFixtureServer();
 beforeEach(() => {
   window.localStorage.clear();
+  magicQuestions.length = 0;
 });
 afterEach(() => {
   cleanup();
@@ -1181,8 +1205,9 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
     ).toBe('true');
   });
 
-  it("ends the Magic Connector's question when its menu closes, also when the editor goes in the same task (#424)", async () => {
-    const { unmount } = await renderLayeredView();
+  /** The Magic Connector drawn from Client to Archisurance, with its menu open (#424). */
+  async function openMagicMenu() {
+    const rendered = await renderLayeredView();
     const sent = operationsRoute((body) => ({
       dryRun: false,
       changed: true,
@@ -1202,6 +1227,12 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
     clickBackground(435, 83);
     clickBackground(659, 413);
     const menu = await screen.findByRole('menu', { name: 'Magic Connector' });
+    expect(magicQuestions).toEqual([{ settled: false, choice: undefined }]);
+    return { ...rendered, sent, menu };
+  }
+
+  it("ends the Magic Connector's question when its menu closes, also when the editor goes in the same task (#424)", async () => {
+    const { unmount, sent, menu } = await openMagicMenu();
     const timers = editorTimers();
     try {
       fireEvent.keyDown(menu, { key: 'Escape' });
@@ -1214,6 +1245,15 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
     } finally {
       timers.restore();
     }
+    expect(magicQuestions).toEqual([{ settled: true, choice: undefined }]);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("ends the Magic Connector's question with no choice when the editor goes with its menu open (#424)", async () => {
+    const { unmount, sent } = await openMagicMenu();
+    unmount();
+    await nextTask();
+    expect(magicQuestions).toEqual([{ settled: true, choice: undefined }]);
     expect(sent).toHaveLength(0);
   });
 

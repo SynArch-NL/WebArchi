@@ -397,7 +397,10 @@ function ViewEditor({
       }
     | undefined
   >(undefined);
-  /** Called when the Magic Connector's menu closes without a choice. */
+  /**
+   * Ends the Magic Connector's question with no choice: when its menu closes without one, or when
+   * the editor unmounts (#424).
+   */
   const magicClosed = useRef<() => void>(() => undefined);
   // What the menus leave for the next task: the rename that the view's menu starts, and the close
   // of the Magic Connector's menu. When the editor goes first, in the task in which its menu
