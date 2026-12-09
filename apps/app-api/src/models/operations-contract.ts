@@ -1802,7 +1802,20 @@ export const DeleteImpact = Type.Object(
   { description: 'What a delete takes along.' },
 );
 
-export const TargetVersion = Type.Object({ target: VersionedTarget, version: Version });
+export const TargetVersion = Type.Object({
+  target: VersionedTarget,
+  version: Version,
+  previous: Type.Optional(
+    Type.String({
+      description:
+        'The version that the object had before the operation, given for an object that the ' +
+        'operation changed without expecting its version: the objects of a change of property ' +
+        'keys, of an import, and of its inverse (replaceModel), the concepts of a deleted ' +
+        'specialization, and the connections and relationships that a turn or a reconnect takes ' +
+        'along. A client follows its own change from it as from an expected version (ADR-0014).',
+    }),
+  ),
+});
 export type TargetVersion = Static<typeof TargetVersion>;
 
 export const ImportStatusMessage = Type.Object({
@@ -1833,7 +1846,9 @@ export const OperationResult = Type.Object(
     }),
     violations: Type.Array(Violation, { description: "HealthyData's SHACL violations, if any." }),
     versions: Type.Array(TargetVersion, {
-      description: 'The versions of the objects that the operation changed, after it.',
+      description:
+        'The versions of the objects that the operation changed, after it; of an import and of ' +
+        'its inverse, the objects that existed before it.',
     }),
     inverse: Operation,
     impact: Type.Optional(DeleteImpact),

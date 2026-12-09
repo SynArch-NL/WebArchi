@@ -34,11 +34,14 @@ import {
 import {
   ModelRdfError,
   modelToTriples,
+  ownersOf,
+  refOf,
   tripleChange,
   triplesToModel,
   type RdfTriple,
   type StoredModel,
   type StoredRdfTriple,
+  type TripleChangeSet,
 } from '@webarchi/model-rdf';
 
 import type { HealthyDataClient, StoredTriple } from '../healthydata/client.ts';
@@ -53,9 +56,11 @@ import type {
   Operation,
   OperationResult,
   ReplaceModelOperation,
+  TargetVersion,
+  VersionedTarget,
 } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
-import { storedRdf } from './versions.ts';
+import { objectVersions, storedRdf } from './versions.ts';
 
 /** What the two operations need of the editor: its reads, its errors, and the last change. */
 export interface ModelReplacementDeps {
@@ -124,6 +129,77 @@ export function contentVersion(triples: Iterable<RdfTriple>): string {
   }
   keys.sort();
   return createHash('sha256').update(keys.join('\n')).digest('hex').slice(0, 32);
+}
+
+/**
+ * The objects that a change of the whole content changed, with their versions after and before
+ * it: those that the model holds before and after it, whose version differs (ADR-0014, issue
+ * #365). An import and its inverse expect no version of an object, so the answer gives the one
+ * that each had: a client follows its own change from it, and forgets it after an undo or a redo.
+ * An object that the change adds or takes away is not named, so the answer follows what the model
+ * held, not what the file brings.
+ *
+ * An object's version covers the triples that belong to it (`ownersOf`), so only an object that a
+ * triple of the difference belongs to, deleted or inserted, can have another version after it:
+ * the versions are computed for those alone, from their triples, which are found by the owners of
+ * each subject once, so that the cost follows the change and the subjects rather than every
+ * triple's owners (`changed-objects.test.ts` holds the answer to the versions of every object).
+ */
+export function changedObjects(
+  model: string,
+  stored: readonly StoredRdfTriple[],
+  next: readonly RdfTriple[],
+  difference: TripleChangeSet,
+): TargetVersion[] {
+  const deleted = new Set(difference.deleteIds);
+  const touched = new Set<string>();
+  const held = new Set<string>();
+  for (const { id, triple } of stored) {
+    held.add(triple.subject);
+    if (deleted.has(id)) {
+      ownersOf(triple.subject).forEach((owner) => touched.add(owner));
+    }
+  }
+  for (const { subject } of difference.insert) {
+    ownersOf(subject).forEach((owner) => touched.add(owner));
+  }
+  const holds = new Set(next.map(({ subject }) => subject));
+  const targets = new Map<string, VersionedTarget>();
+  for (const owner of touched) {
+    const target =
+      owner === model
+        ? { kind: 'model' as const }
+        : held.has(owner)
+          ? refOf(model, owner)
+          : undefined;
+    if (target !== undefined && holds.has(owner)) {
+      targets.set(owner, target);
+    }
+  }
+  const belongs = new Map<string, boolean>();
+  const theirs = (triples: Iterable<RdfTriple>): RdfTriple[] => {
+    const found: RdfTriple[] = [];
+    for (const triple of triples) {
+      let theirsToo = belongs.get(triple.subject);
+      if (theirsToo === undefined) {
+        theirsToo = ownersOf(triple.subject).some((owner) => targets.has(owner));
+        belongs.set(triple.subject, theirsToo);
+      }
+      if (theirsToo) {
+        found.push(triple);
+      }
+    }
+    return found;
+  };
+  const was = objectVersions(targets.keys(), theirs(stored.map(({ triple }) => triple)));
+  const is = objectVersions(targets.keys(), theirs(next));
+  return [...targets].flatMap(([subject, target]) => {
+    const previous = was.get(subject);
+    const version = is.get(subject);
+    return previous === undefined || version === undefined || previous === version
+      ? []
+      : [{ target, version, previous }];
+  });
 }
 
 export function modelReplacement(deps: ModelReplacementDeps) {
@@ -238,12 +314,10 @@ export function modelReplacement(deps: ModelReplacementDeps) {
   function change(
     model: string,
     modelOwn: readonly StoredTriple[],
-    stored: readonly StoredRdfTriple[],
-    next: readonly RdfTriple[],
+    difference: TripleChangeSet,
     at: string,
     operation: string,
   ): TripleChange | undefined {
-    const difference = tripleChange(stored, next);
     if (difference.deleteIds.length === 0 && difference.insert.length === 0) {
       return undefined;
     }
@@ -340,9 +414,10 @@ export function modelReplacement(deps: ModelReplacementDeps) {
       [...result.images].filter(([path]) => current.images.has(path) || used.has(path)),
     );
     const next = nextTriples(modelId, result.model, current.model, images, idsOf(current.model));
+    const difference = tripleChange(stored, next);
     return {
-      change: change(model, modelOwn, stored, next, at, operation),
-      versions: [],
+      change: change(model, modelOwn, difference, at, operation),
+      versions: changedObjects(model, stored, next, difference),
       inverse: inverseOf(current, next, images),
       importLog: result.messages.map((message) => ({
         ...message,
@@ -454,9 +529,10 @@ export function modelReplacement(deps: ModelReplacementDeps) {
       }
       throw error;
     }
+    const difference = tripleChange(stored, triples);
     return {
-      change: change(model, modelOwn, stored, triples, at, operation.type),
-      versions: [],
+      change: change(model, modelOwn, difference, at, operation.type),
+      versions: changedObjects(model, stored, triples, difference),
       inverse: inverseOf(current, triples, images),
     };
   }

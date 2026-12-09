@@ -19,10 +19,23 @@
 // earlier version: after one, the object's own changes are forgotten, so that a read of the
 // earlier version is not taken for a stale one.
 //
+// An operation may change objects whose versions it does not expect: a change of property keys
+// changes every object with the keys, an import the objects it updates, a deleted specialization
+// the concepts that had it, a turned relationship its connections, and a reconnect the relationship
+// and its other connections, in the same view and in others. For those the answer gives the
+// version that each had (`previous`), and the client follows its own change from it as from an
+// expected version (issue #365). A new object does not change its container: it takes its place by
+// triples of its own. A view shows such a change only after it reads the view again, so a gesture
+// on the view before that read is not moved on over it (`drawing`).
+//
 // Where an operation carries its versions, what it changes, and what it depends on is one table
 // over the operation types of the contract, `OWN_VERSIONS_OF`: a type that the table does not
-// decide fails the typecheck here, and the test over the contract in the app-api holds every
-// `expected` of an operation's schema against it.
+// decide fails the typecheck here. In the app-api, the test over the contract holds every
+// `expected` of an operation's schema against it, and the round trip of every operation records
+// the answer of each type's operation there as the client does and fails when an object that the
+// operation changed is not followed; the contract test runs the types that expect no version, and
+// those that change objects beyond the versions they expect, each in a run that changes such
+// objects.
 
 import type { Operation } from '@webarchi/app-api-client';
 
@@ -41,11 +54,20 @@ export interface Expectation {
 /**
  * What an own edit changed of an object, as far as later edits depend on it: the fields that the
  * operation names, the values or the list of its properties, a model's ARM settings or appearance
- * defaults, or something else (its place, its ends, its format, its being there). No operation
- * depends on `fields` or `other` today; they say what the edit was.
+ * defaults, what a view draws of it that the view shows only after it reads the view again
+ * (`drawing`: the ends of a connection that a reconnect or a turn of its relationship moved, and
+ * what an import changed of a component), or something else (its place in the tree, a
+ * relationship's ends, its format, its being there). No operation depends on `fields` or `other`
+ * today; they say what the edit was.
  */
 export type OwnChange =
-  'fields' | 'propertyValues' | 'propertyList' | 'armSettings' | 'appearanceDefaults' | 'other';
+  | 'fields'
+  | 'propertyValues'
+  | 'propertyList'
+  | 'armSettings'
+  | 'appearanceDefaults'
+  | 'drawing'
+  | 'other';
 
 /** Gives the version to expect of an object in place of the one that the operation carries. */
 type Visit = (target: Target, expected: string) => string;
@@ -65,11 +87,26 @@ export interface OwnVersionsDecision<O> {
    * read and would undo them or name something else; without it, the operation depends on none.
    */
   readonly notOver?: (operation: O) => readonly OwnChange[];
+  /**
+   * What the operation changes of the objects whose versions it does not expect, which the answer
+   * gives with the version each had (`previous`); without it, the operation changes no such object.
+   */
+  readonly answered?: (operation: O) => readonly OwnChange[];
 }
 
 /**
- * The decision for an operation type that expects no version of an object: nothing to find, to
- * move on, or to record. Each use says why.
+ * The decision for an operation type that expects no version of an object, yet changes objects
+ * that exist: the answer gives the version that each had (`previous`), and `answered` says what
+ * the operation changes of them.
+ */
+export interface AnsweredVersionsDecision<O> {
+  readonly answered: (operation: O) => readonly OwnChange[];
+}
+
+/**
+ * The decision for an operation type that expects no version of an object and changes none that
+ * exists, or whose answer the client never records, as it sends the type only as an inverse:
+ * nothing to find, to move on, or to record. Each use says why.
  */
 export const NO_OBJECT_VERSIONS = 'no object versions';
 
@@ -106,6 +143,22 @@ const each = <I extends { readonly target: Target; readonly expected: string }>(
 
 const PROPERTY_LIST = ['propertyList'] as const;
 const PROPERTIES = ['propertyList', 'propertyValues'] as const;
+const DRAWING = ['drawing'] as const;
+/** Everything that an own edit can change of an object, as an import that updates it may. */
+const EVERYTHING = [
+  'fields',
+  'propertyValues',
+  'propertyList',
+  'armSettings',
+  'appearanceDefaults',
+  'drawing',
+  'other',
+] as const;
+/**
+ * A gesture on a view: it is built on the scene that the view shows, which an own change that the
+ * view shows only after a read (`drawing`) has left behind.
+ */
+const onTheScene = (): readonly OwnChange[] => DRAWING;
 /** A property addressed by its place: an own edit of the list may have put another one there. */
 const byPlace = (): readonly OwnChange[] => PROPERTY_LIST;
 
@@ -113,10 +166,17 @@ const byPlace = (): readonly OwnChange[] => PROPERTY_LIST;
  * The decision per operation type. A type that the table does not know fails the typecheck here;
  * the test over the contract in the app-api fails when an `expected` of a type's schema yields no
  * expectation, unless the test names the type with the reason why it gives none (`replaceModel`).
+ * The round trip of every operation in the app-api fails when the operation that it runs of a type
+ * changes an object whose version it does not expect and the table records nothing of it, and so
+ * does the contract test's run of each type that expects no version or that the table follows
+ * beyond what it expects. Each holds what its run changes: a type that changes such objects only
+ * in a case that no run makes is held by the review.
  */
 export const OWN_VERSIONS_OF: {
   readonly [T in SingleType]:
-    OwnVersionsDecision<Extract<Single, { type: T }>> | typeof NO_OBJECT_VERSIONS;
+    | OwnVersionsDecision<Extract<Single, { type: T }>>
+    | AnsweredVersionsDecision<Extract<Single, { type: T }>>
+    | typeof NO_OBJECT_VERSIONS;
 } = {
   // One field of one object, which the operation names: it depends on nothing that was read.
   rename: ofTarget('fields'),
@@ -166,32 +226,59 @@ export const OWN_VERSIONS_OF: {
   },
 
   // A view: the components changed, each with its version. What they carry (bounds, a parent, a
-  // place, bendpoints) is what the gesture left on the screen, not what an earlier read showed.
+  // place, bendpoints) is what the scene showed, not what an earlier read showed. The engine shows
+  // its drags at once (a move, a resize, a nesting, a bendpoint dragged), so a gesture after them
+  // is built on what they left and is moved on. An own change that the view shows only after a
+  // read (`drawing`) is not on that scene: a gesture made before the read, such as bendpoints as
+  // offsets from the ends before a turn, would be stored against what that change made, so it
+  // keeps its version and meets the conflict. Order ▸, Align, Match Width, Height, and Size,
+  // Default Size, Reset Image Aspect Ratio, Delete from View (keep children), and Delete
+  // Bendpoints are shown only after the read too, but they send these types as well, and the table
+  // decides by type: a gesture built before the read after one of them is moved on over it and may
+  // undo it (#448).
   setBounds: {
     versions: (operation, visit) => ({ ...operation, changes: each(operation.changes, visit) }),
     changes: 'fields',
+    notOver: onTheScene,
   },
   reparentComponents: {
     versions: (operation, visit) => ({ ...operation, moves: each(operation.moves, visit) }),
     changes: 'fields',
+    notOver: onTheScene,
   },
   reorderComponents: {
     versions: (operation, visit) => ({ ...operation, changes: each(operation.changes, visit) }),
     changes: 'fields',
+    notOver: onTheScene,
   },
   setBendpoints: {
     versions: (operation, visit) => ({ ...operation, changes: each(operation.changes, visit) }),
     changes: 'fields',
+    notOver: onTheScene,
   },
   // The formats and the label expression that the operation names, of one component or folder.
   setFormat: ofTarget('other'),
   setLabelExpression: ofTarget('other'),
 
-  // The ends of relationships and connections: the operation names the new ends.
-  reconnect: ofTarget('other'),
+  // The ends of relationships and connections: the operation names the new ends. A reconnect of a
+  // connection also moves the end of its relationship and of the relationship's other connections,
+  // in the same view and in others, and a turned relationship turns its connections; the answer
+  // gives their versions. The view shows neither until it reads the view again (`drawing`), the
+  // reconnected connection included; and a reconnect names its end by its side, which a turn swaps,
+  // so it is a gesture on the scene as well.
+  reconnect: {
+    versions: (operation, visit) => ({
+      ...operation,
+      expected: visit(operation.target, operation.expected),
+    }),
+    changes: 'drawing',
+    notOver: onTheScene,
+    answered: () => DRAWING,
+  },
   invertRelationships: {
     versions: (operation, visit) => ({ ...operation, targets: each(operation.targets, visit) }),
     changes: 'other',
+    answered: () => DRAWING,
   },
   setConnectionEnds: {
     versions: (operation, visit) => ({
@@ -217,14 +304,23 @@ export const OWN_VERSIONS_OF: {
           },
     changes: 'fields',
   },
-  // The fields of a specialization that the operation names, and its deletion.
+  // The fields of a specialization that the operation names, and its deletion, which takes it from
+  // the concepts that had it: their specialization, a field that no edit depends on.
   setProfile: ofTarget('fields'),
-  deleteProfile: ofTarget('other'),
+  deleteProfile: {
+    versions: (operation, visit) => ({
+      ...operation,
+      expected: visit(operation.target, operation.expected),
+    }),
+    changes: 'other',
+    answered: () => ['fields'],
+  },
 
-  // These expect no version: the contract gives them no `expected`. They make new objects
-  // (and what they change of a container, a view, or a concept they change whatever its version),
-  // they store or remove an image, which has no version (`addImage`, `deleteImage`), or they
-  // change the model as a whole.
+  // These expect no version, and change no object that exists. They make new objects, which take
+  // their places by triples of their own (their container and position), so the folder, view, or
+  // component that takes them keeps its version, and so do the objects beside them, as a place
+  // that is taken sends a new object to the end; or they store or remove an image, which has no
+  // version (`addImage`, `deleteImage`). The test over the contract runs each and holds it to that.
   restore: NO_OBJECT_VERSIONS,
   createElement: NO_OBJECT_VERSIONS,
   createFolder: NO_OBJECT_VERSIONS,
@@ -236,24 +332,51 @@ export const OWN_VERSIONS_OF: {
   generateView: NO_OBJECT_VERSIONS,
   addImage: NO_OBJECT_VERSIONS,
   deleteImage: NO_OBJECT_VERSIONS,
-  changePropertyKeys: NO_OBJECT_VERSIONS,
-  importModel: NO_OBJECT_VERSIONS,
-  importCsv: NO_OBJECT_VERSIONS,
+  // These expect no version, yet change objects that exist; the answer gives the version that each
+  // had. A change of keys leaves the properties in their places, so that only a whole list built
+  // from the read would put the old keys back, unless it deletes keys, which moves the places.
+  changePropertyKeys: {
+    answered: (operation) => (operation.deletes.length === 0 ? ['propertyValues'] : PROPERTIES),
+  },
+  // An import may change anything of the objects that it updates, the model's settings and what a
+  // view draws included: only an edit that depends on nothing that was read is moved on over it.
+  importModel: { answered: () => EVERYTHING },
+  importCsv: { answered: () => EVERYTHING },
   // Its `expected` is the version of the whole content of the model, a hash that no object has
   // and no answer gives: there is nothing to move it on to. It is an inverse only, which the
-  // stack sends as it is.
+  // stack sends as it is; its answer names the objects that it sets back with their versions
+  // before, and the client forgets their own changes, as after every undo and redo.
   replaceModel: NO_OBJECT_VERSIONS,
 };
 
-/** The decision for an operation, or nothing when it expects no version of an object. */
-function decisionOf(type: string): OwnVersionsDecision<Single> | undefined {
+/** The decision for an operation type that expects versions, or changes objects without. */
+function entryOf(
+  type: string,
+): OwnVersionsDecision<Single> | AnsweredVersionsDecision<Single> | undefined {
   // A type that this table does not know yet, as from a newer contract, is left as it is.
   const entry = (
     OWN_VERSIONS_OF as Record<string, (typeof OWN_VERSIONS_OF)[SingleType] | undefined>
   )[type];
   return entry === undefined || entry === NO_OBJECT_VERSIONS
     ? undefined
-    : (entry as unknown as OwnVersionsDecision<Single>);
+    : (entry as unknown as OwnVersionsDecision<Single> | AnsweredVersionsDecision<Single>);
+}
+
+/** The decision for an operation, or nothing when it expects no version of an object. */
+function decisionOf(type: string): OwnVersionsDecision<Single> | undefined {
+  const entry = entryOf(type);
+  return entry !== undefined && 'versions' in entry ? entry : undefined;
+}
+
+/** The single operations of an operation, those of a compound in their order. */
+const singlesOf = (operation: Operation): readonly Single[] =>
+  operation.type === 'compound' ? operation.operations : [operation];
+
+/** What an operation changes of the objects whose versions it does not expect. */
+function answeredChanges(operation: Operation): ReadonlySet<OwnChange> {
+  return new Set(
+    singlesOf(operation).flatMap((single) => entryOf(single.type)?.answered?.(single) ?? []),
+  );
 }
 
 /** Whether an operation can expect the version after own edits that made these changes. */
@@ -316,30 +439,63 @@ export class OwnVersions {
     });
   }
 
-  /** Keeps the versions that an edit produced, as `sent` expected them and `answered` gives them. */
+  /**
+   * Keeps the versions that an edit produced, as `sent` expected them and `answered` gives them,
+   * and those of the objects that it changed without expecting their versions, as `answered` gives
+   * them with the version each had (`previous`).
+   */
   record(
     sent: Operation,
-    answered: readonly { readonly target: Target; readonly version: string }[],
+    answered: readonly {
+      readonly target: Target;
+      readonly version: string;
+      readonly previous?: string;
+    }[],
   ): void {
-    for (const { target, expected, type } of expectations(sent)) {
+    const expected = expectations(sent);
+    const alongside = [...answeredChanges(sent)];
+    // An object that one operation of a compound expects may be one that another changes without
+    // expecting it; the answer then gives it without an earlier version, and it is followed from
+    // the expected one with both changes.
+    for (const { target, expected: before, type } of expected) {
       const after = answered.find((each) => keyOf(each.target) === keyOf(target))?.version;
-      if (after === undefined || after === expected) {
-        continue;
+      if (after !== undefined) {
+        this.replace(keyOf(target), before, after, [
+          decisionOf(type)?.changes ?? 'other',
+          ...alongside,
+        ]);
       }
-      const change = decisionOf(type)?.changes ?? 'other';
-      const key = keyOf(target);
-      const versions = this.replacedBy.get(key) ?? new Map<string, Replaced>();
-      // Every version that led to the one this edit replaced leads on to the new one, with this
-      // change added to what led there.
-      for (const [stale, replaced] of versions) {
-        if (replaced.current === expected) {
-          versions.set(stale, { current: after, changes: new Set([...replaced.changes, change]) });
-        }
-      }
-      versions.set(expected, { current: after, changes: new Set([change]) });
-      versions.delete(after);
-      this.replacedBy.set(key, versions);
     }
+    if (alongside.length === 0) {
+      return;
+    }
+    const named = new Set(expected.map(({ target }) => keyOf(target)));
+    for (const { target, version, previous } of answered) {
+      if (previous !== undefined && !named.has(keyOf(target))) {
+        this.replace(keyOf(target), previous, version, alongside);
+      }
+    }
+  }
+
+  /** Keeps that own edits that made these changes replaced the version `before` by `after`. */
+  private replace(key: string, before: string, after: string, changes: readonly OwnChange[]): void {
+    if (after === before) {
+      return;
+    }
+    const versions = this.replacedBy.get(key) ?? new Map<string, Replaced>();
+    // Every version that led to the one this edit replaced leads on to the new one, with these
+    // changes added to what led there.
+    for (const [stale, replaced] of versions) {
+      if (replaced.current === before) {
+        versions.set(stale, {
+          current: after,
+          changes: new Set([...replaced.changes, ...changes]),
+        });
+      }
+    }
+    versions.set(before, { current: after, changes: new Set(changes) });
+    versions.delete(after);
+    this.replacedBy.set(key, versions);
   }
 
   /** Forgets the own changes of the objects that an undo or redo changed. */

@@ -32,3 +32,7 @@ None: each of the four candidates held.
 
 - The scan of the sources reads text: a status line whose `HTTP/` is itself split into parts, or a status set through a name that the scan does not know, still passes it. The reviews hold that part, as AGENTS.md's "The checks behind the rules" says of the rules that a check holds only in part.
 - As before: the three answers outside the error shape, [#443](https://github.com/SynArch-NL/WebArchi/issues/443); the request's bytes in the line at `trace`, [#352](https://github.com/SynArch-NL/WebArchi/issues/352).
+
+## Merging main
+
+Merging `main` after issue #352 (pull request #442) conflicted in `apps/app-api/src/request-log.ts`: the logger's options keep both this change's serialiser with the trusted proxies and #352's hook `withoutQueryOfReplySentTwice`, and the file's header names both. `docs/testing.md`'s item on the level `trace`, which #352 wrote, now names the app-api's own handler of an unreadable request in `apps/app-api/src/framework-answers.ts` as the writer of the line with the request's bytes, in place of Fastify's.
