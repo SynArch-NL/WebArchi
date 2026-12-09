@@ -399,6 +399,32 @@ function ViewEditor({
   >(undefined);
   /** Called when the Magic Connector's menu closes without a choice. */
   const magicClosed = useRef<() => void>(() => undefined);
+  // What the menus leave for the next task: the rename that the view's menu starts, and the close
+  // of the Magic Connector's menu. When the editor goes first, in the task in which its menu
+  // closed, the rename is dropped, and the Magic Connector's question ends at once with no choice,
+  // as a close ends it; so also a question whose menu is still open (#424).
+  const renameTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const magicCloseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const nextTask = (
+    timer: { current: ReturnType<typeof setTimeout> | undefined },
+    run: () => void,
+  ) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = undefined;
+      run();
+    }, 0);
+  };
+  useEffect(
+    () => () => {
+      clearTimeout(renameTimer.current);
+      renameTimer.current = undefined;
+      clearTimeout(magicCloseTimer.current);
+      magicCloseTimer.current = undefined;
+      magicClosed.current();
+    },
+    [],
+  );
 
   const view = content.data?.view;
   const viewSelection = useMemo<Selected | undefined>(
@@ -1203,9 +1229,9 @@ function ViewEditor({
         // Once the menu has closed and given the focus back, so that the editor keeps it.
         const primary = current?.selection().primary;
         if (primary !== undefined) {
-          setTimeout(() => {
+          nextTask(renameTimer, () => {
             editLabel.current(primary);
-          }, 0);
+          });
         }
         break;
       }
@@ -1601,9 +1627,9 @@ function ViewEditor({
           onClose={() => {
             setMagicMenu(undefined);
             // The menu closes before it reports a choice: the choice wins, a close alone ends it.
-            setTimeout(() => {
+            nextTask(magicCloseTimer, () => {
               magicClosed.current();
-            }, 0);
+            });
           }}
         />
       )}
