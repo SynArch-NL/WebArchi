@@ -317,9 +317,17 @@ describe('a dry run after an own edit', { timeout: 20_000 }, () => {
   }
 
   it('waits for the own edit, and expects the version after it; it keeps nothing for Undo', async () => {
+    const after = recorded.renameResult.versions[0]?.version;
     const sent = operationsRoute(
       HttpResponse.json(recorded.renameResult),
-      HttpResponse.json(recorded.deleteDryRun),
+      // A dry run's answer names the version that the edit would give: the client keeps none of it.
+      HttpResponse.json({
+        ...recorded.deleteDryRun,
+        versions: [{ target: { kind: 'concept', id: CLIENT }, version: 'v-of-the-dry-run' }],
+      }),
+      HttpResponse.json(recorded.renameResult),
+      HttpResponse.json(recorded.renameUndoResult),
+      HttpResponse.json(recorded.renameUndoResult),
     );
     renderWithProviders(
       <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
@@ -337,17 +345,36 @@ describe('a dry run after an own edit', { timeout: 20_000 }, () => {
       {
         operation: {
           ...remove,
-          targets: [
-            {
-              target: { kind: 'concept', id: CLIENT },
-              expected: recorded.renameResult.versions[0]?.version,
-            },
-          ],
+          targets: [{ target: { kind: 'concept', id: CLIENT }, expected: after }],
         },
         dryRun: true,
       },
     ]);
-    expect(button('Undo Rename')).toBeTruthy();
+    // An edit after the dry run still expects the version after the own rename, not the dry run's.
+    fireEvent.click(button('Rename Client'));
+    await waitFor(() => {
+      expect(sent).toHaveLength(3);
+    });
+    expect(sent[2]).toEqual({ operation: { ...rename, expected: after } });
+    // Undo goes back over the two renames only: the dry run left no entry.
+    await waitFor(() => {
+      expect(button('Undo Rename')).toHaveProperty('disabled', false);
+    });
+    fireEvent.click(button('Undo Rename'));
+    await waitFor(() => {
+      expect(sent).toHaveLength(4);
+    });
+    await waitFor(() => {
+      expect(button('Undo Rename')).toHaveProperty('disabled', false);
+    });
+    fireEvent.click(button('Undo Rename'));
+    await waitFor(() => {
+      expect(sent).toHaveLength(5);
+    });
+    await waitFor(() => {
+      expect(button('Undo')).toHaveProperty('disabled', true);
+    });
+    expect(sent.slice(3).map((each) => each.operation.type)).toEqual(['rename', 'rename']);
   });
 });
 

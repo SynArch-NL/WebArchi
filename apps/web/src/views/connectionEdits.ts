@@ -643,12 +643,14 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
   /**
    * A reconnect (ReconnectDiagramConnectionCommand, "Change Source Connection" and "Change Target
    * Connection"): its dry run names the other views whose connections it moves or deletes, and
-   * then Archi's warning asks first; the edit expects the connection's version as read. The dry
-   * run comes after the view's edits handed over before it, moved on over the user's own edits as
-   * the edit is (#449): a reconnect right after an own change of the connection, such as its
-   * format, does not meet that change as a conflict.
+   * then Archi's warning asks first; the edit expects the connection's version as read. It takes
+   * its place in the view's order at once, as the other gestures that prepare do
+   * (`guardedInOrder`), so a gesture after it waits for it. Its dry run comes after the edits
+   * handed over before it, moved on over the user's own edits as the edit is (#449): a reconnect
+   * right after an own change of the connection, such as its format, does not meet that change as
+   * a conflict. The promise ends when the edit is handed over, or not made.
    */
-  const reconnectAt = async (moved: ReconnectedEnd) => {
+  const reconnectAt = (moved: ReconnectedEnd): Promise<void> => {
     const label = t(
       moved.end === 'source' ? 'editing.labels.changeSource' : 'editing.labels.changeTarget',
     );
@@ -659,20 +661,29 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       end: moved.end,
       component: moved.componentId,
     };
-    try {
-      await edits.settled();
-      const dryRun = await editing.dryRun(operation);
-      if ((dryRun.affectedViews ?? []).length > 0) {
-        const proceed = await shell.current.askReconnect();
-        if (!proceed) {
-          return;
-        }
-      }
-    } catch (error: unknown) {
-      editing.report(label, error);
-      return;
-    }
-    void runEdit(label, operation);
+    return new Promise((resolve) => {
+      edits.guardedInOrder(
+        async (guard) => {
+          try {
+            const dryRun = await editing.dryRun(operation);
+            if ((dryRun.affectedViews ?? []).length > 0) {
+              const proceed = await shell.current.askReconnect();
+              if (!proceed) {
+                return;
+              }
+            }
+          } catch (error: unknown) {
+            editing.report(label, error);
+            return;
+          }
+          void edits.send(guard, label, operation);
+          resolve();
+        },
+        () => {
+          resolve();
+        },
+      );
+    });
   };
 
   /**

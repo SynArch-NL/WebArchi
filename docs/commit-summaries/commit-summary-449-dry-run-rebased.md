@@ -41,5 +41,5 @@ No other dry run is sent by the web.
 
 ## Known limitations and follow-up
 
-- A dry run refused as a conflict shows the notice of a refused edit, which says that the model has been read again, but the dry run does not read it again, on `main` as here: a reconnect or a delete refused by its dry run leaves the view as it was until the next read. That is not this defect; it is reported for an issue.
+- A dry run refused as a conflict shows the notice of a refused edit, which says that the model has been read again, but the dry run does not read it again, on `main` as here: a reconnect or a delete refused by its dry run leaves the view as it was until the next read. That is not this defect; it is #455.
 - The scene still shows some own edits only after the view's read; that is #448, separate work.

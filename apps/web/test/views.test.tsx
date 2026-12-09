@@ -2206,6 +2206,109 @@ describe('reconnecting in a view', { timeout: 30_000 }, () => {
     });
     expect(sent).toHaveLength(1);
   });
+
+  it('runs the dry run and the edit right after an own format change of the connection, before the read', async () => {
+    await openLayeredView();
+    let answer: () => void = () => undefined;
+    const { sent } = versionedRoute(
+      read,
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    // The serving relationship's details, for the properties of its connection, on those of
+    // another relationship of Insurant.
+    const assignment = fixtures.concepts['1381'];
+    server.use(
+      http.get('*/api/models/:modelId/concepts/1438', () =>
+        HttpResponse.json({
+          ...assignment,
+          id: '1438',
+          type: 'ServingRelationship',
+          label: 'Serving relation',
+          version: 'v-1438',
+          source: {
+            id: '1202',
+            kind: 'element',
+            type: 'BusinessService',
+            name: 'Claim Registration Service',
+            label: 'Claim Registration Service',
+          },
+        }),
+      ),
+    );
+    // Selects the connection, and changes its line width in its Appearance tab.
+    const [source, target] = pointsOf(CONNECTION);
+    const middle = {
+      x: ((source?.x ?? 0) + (target?.x ?? 0)) / 2,
+      y: ((source?.y ?? 0) + (target?.y ?? 0)) / 2,
+    };
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    // The panel shows the connection once its relationship is read.
+    await waitFor(() => {
+      expect(heading()).toBe('Serving relation (Claim Registration Service - Insurant)');
+    });
+    openPropertyTab('appearance');
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Line Width' }), {
+      target: { value: '3' },
+    });
+    await waitFor(() => {
+      expect(sent.map((each) => each.operation.type)).toEqual(['setFormat']);
+    });
+    // At once, before the format is answered and before the view is read again.
+    reconnectToClient();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(sent.map((each) => each.operation.type)).toEqual(['setFormat']);
+    answer();
+    await waitFor(() => {
+      expect(sent.filter((each) => each.operation.type === 'reconnect')).toHaveLength(2);
+    });
+    const [dryRun, edit] = sent.filter((each) => each.operation.type === 'reconnect');
+    expect(dryRun?.dryRun).toBe(true);
+    expect(expectedOf(dryRun?.operation, CONNECTION)).toEqual(['own-1']);
+    expect(expectedOf(edit?.operation, CONNECTION)).toEqual(['own-1']);
+    expect(
+      await screen.findByRole('button', { name: 'Undo Change Target Connection' }),
+    ).toBeTruthy();
+    expect(notices().filter((text) => text.includes('was not done'))).toEqual([]);
+  });
+
+  it("takes its place in the view's order at once: a gesture after it is sent after it", async () => {
+    await openLayeredView();
+    let answer: () => void = () => undefined;
+    const { sent } = versionedRoute(
+      read,
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    bendTheConnection();
+    await waitFor(() => {
+      expect(sent.map((each) => each.operation.type)).toEqual(['setBendpoints']);
+    });
+    // While the bendpoint is not answered: the reconnect, and then Delete from View of the
+    // connection, which waits for the reconnect as the user made them in this order.
+    reconnectToClient();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    fireEvent.keyDown(host, { key: 'Delete' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent.map((each) => each.operation.type)).toEqual(['setBendpoints']);
+    answer();
+    await waitFor(() => {
+      expect(sent).toHaveLength(4);
+    });
+    expect(sent.map((each) => [each.operation.type, each.dryRun === true])).toEqual([
+      ['setBendpoints', false],
+      ['reconnect', true],
+      ['reconnect', false],
+      ['delete', false],
+    ]);
+  });
 });
 
 describe('order and position in a view', { timeout: 30_000 }, () => {
@@ -2423,6 +2526,66 @@ describe('direct editing in a view', { timeout: 30_000 }, () => {
     });
     expect(noEditor()).toBeNull();
     expect(await screen.findByRole('button', { name: 'Undo Rename' })).toBeTruthy();
+  });
+
+  it('asks the dry run of Delete from Model after an own rename of the concept, with the version after it (#449)', async () => {
+    await openLayeredView();
+    const read = fixtures.concepts['1337']?.version ?? '';
+    server.use(
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids.map((id) => ({ target: { kind: 'concept', id }, version: read })),
+          missing: [],
+        });
+      }),
+    );
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        if (body.operation.type === 'rename') {
+          // The rename is answered after the delete was asked for.
+          await held;
+          return HttpResponse.json({
+            ...done(body),
+            versions: [{ target: { kind: 'concept', id: '1337' }, version: 'v-renamed' }],
+          });
+        }
+        return HttpResponse.json(recorded.deleteDryRun);
+      }),
+    );
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    clickLabel('Client');
+    await waitFor(() => {
+      expect(noEditor()).not.toBeNull();
+    });
+    fireEvent.change(editor(), { target: { value: 'Client Desk' } });
+    fireEvent.keyDown(editor(), { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // Delete from Model before the rename is answered: its dry run waits for the answer.
+    fireEvent.keyDown(canvasHost(), { key: 'Delete', shiftKey: true });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(sent).toHaveLength(1);
+    answer();
+    await screen.findByRole('dialog', { name: 'Delete' });
+    expect(sent[1]).toEqual({
+      operation: {
+        type: 'delete',
+        targets: [{ target: { kind: 'concept', id: '1337' }, expected: 'v-renamed' }],
+      },
+      dryRun: true,
+    });
   });
 
   it('does not overwrite a name that someone changed since the view was read: the commit meets the conflict', async () => {
