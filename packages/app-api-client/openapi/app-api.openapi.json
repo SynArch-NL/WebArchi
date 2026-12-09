@@ -8254,14 +8254,15 @@
                               "type": "object"
                             },
                             {
-                              "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject) and no object of the model has (409 ObjectExists). Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
+                              "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject, before the model is read) and no object of the model has (409 ObjectExists). Both IDs have at most 10,000 characters. Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
                               "properties": {
                                 "expected": {
                                   "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
                                   "type": "string"
                                 },
                                 "id": {
-                                  "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                  "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                  "maxLength": 10000,
                                   "minLength": 1,
                                   "type": "string"
                                 },
@@ -8274,7 +8275,8 @@
                                     {
                                       "properties": {
                                         "id": {
-                                          "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                          "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                          "maxLength": 10000,
                                           "minLength": 1,
                                           "type": "string"
                                         },
@@ -8293,7 +8295,8 @@
                                     {
                                       "properties": {
                                         "id": {
-                                          "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                          "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                          "maxLength": 10000,
                                           "minLength": 1,
                                           "type": "string"
                                         },
@@ -10907,14 +10910,15 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject) and no object of the model has (409 ObjectExists). Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
+                                    "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject, before the model is read) and no object of the model has (409 ObjectExists). Both IDs have at most 10,000 characters. Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
                                     "properties": {
                                       "expected": {
                                         "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
                                         "type": "string"
                                       },
                                       "id": {
-                                        "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                        "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                        "maxLength": 10000,
                                         "minLength": 1,
                                         "type": "string"
                                       },
@@ -10927,7 +10931,8 @@
                                           {
                                             "properties": {
                                               "id": {
-                                                "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                                "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                                "maxLength": 10000,
                                                 "minLength": 1,
                                                 "type": "string"
                                               },
@@ -10946,7 +10951,8 @@
                                           {
                                             "properties": {
                                               "id": {
-                                                "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                                "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                                "maxLength": 10000,
                                                 "minLength": 1,
                                                 "type": "string"
                                               },
@@ -14655,14 +14661,15 @@
                             "type": "object"
                           },
                           {
-                            "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject) and no object of the model has (409 ObjectExists). Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
+                            "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject, before the model is read) and no object of the model has (409 ObjectExists). Both IDs have at most 10,000 characters. Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
                             "properties": {
                               "expected": {
                                 "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
                                 "type": "string"
                               },
                               "id": {
-                                "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                "maxLength": 10000,
                                 "minLength": 1,
                                 "type": "string"
                               },
@@ -14675,7 +14682,8 @@
                                   {
                                     "properties": {
                                       "id": {
-                                        "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                        "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                        "maxLength": 10000,
                                         "minLength": 1,
                                         "type": "string"
                                       },
@@ -14694,7 +14702,8 @@
                                   {
                                     "properties": {
                                       "id": {
-                                        "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                        "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                        "maxLength": 10000,
                                         "minLength": 1,
                                         "type": "string"
                                       },
@@ -17297,14 +17306,15 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject) and no object of the model has (409 ObjectExists). Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
+                                  "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject, before the model is read) and no object of the model has (409 ObjectExists). Both IDs have at most 10,000 characters. Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
                                   "properties": {
                                     "expected": {
                                       "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
                                       "type": "string"
                                     },
                                     "id": {
-                                      "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                      "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                      "maxLength": 10000,
                                       "minLength": 1,
                                       "type": "string"
                                     },
@@ -17317,7 +17327,8 @@
                                         {
                                           "properties": {
                                             "id": {
-                                              "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                              "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                              "maxLength": 10000,
                                               "minLength": 1,
                                               "type": "string"
                                             },
@@ -17336,7 +17347,8 @@
                                         {
                                           "properties": {
                                             "id": {
-                                              "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                              "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                              "maxLength": 10000,
                                               "minLength": 1,
                                               "type": "string"
                                             },
@@ -20063,14 +20075,15 @@
                               "type": "object"
                             },
                             {
-                              "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject) and no object of the model has (409 ObjectExists). Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
+                              "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject, before the model is read) and no object of the model has (409 ObjectExists). Both IDs have at most 10,000 characters. Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
                               "properties": {
                                 "expected": {
                                   "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
                                   "type": "string"
                                 },
                                 "id": {
-                                  "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                  "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                  "maxLength": 10000,
                                   "minLength": 1,
                                   "type": "string"
                                 },
@@ -20083,7 +20096,8 @@
                                     {
                                       "properties": {
                                         "id": {
-                                          "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                          "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                          "maxLength": 10000,
                                           "minLength": 1,
                                           "type": "string"
                                         },
@@ -20102,7 +20116,8 @@
                                     {
                                       "properties": {
                                         "id": {
-                                          "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                          "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                          "maxLength": 10000,
                                           "minLength": 1,
                                           "type": "string"
                                         },
@@ -22716,14 +22731,15 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject) and no object of the model has (409 ObjectExists). Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
+                                    "description": "Gives a stored object whose ID no new object may have (white space, . or .., more than 200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may have (400 InvalidObject, before the model is read) and no object of the model has (409 ObjectExists). Both IDs have at most 10,000 characters. Every reference to the object follows, and so do the objects without an ID that it owns. The validation of a model names such objects with their versions (invalidIds). The answer gives the object under its new ID, and every object that refers to it with the version it had; the inverse is a changeId that restores. WebArchi's own repair: Archi has no command that changes an ID.",
                                     "properties": {
                                       "expected": {
                                         "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
                                         "type": "string"
                                       },
                                       "id": {
-                                        "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                        "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                        "maxLength": 10000,
                                         "minLength": 1,
                                         "type": "string"
                                       },
@@ -22736,7 +22752,8 @@
                                           {
                                             "properties": {
                                               "id": {
-                                                "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                                "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                                "maxLength": 10000,
                                                 "minLength": 1,
                                                 "type": "string"
                                               },
@@ -22755,7 +22772,8 @@
                                           {
                                             "properties": {
                                               "id": {
-                                                "description": "An Archi ID as the model stores it, also one that no new object may have.",
+                                                "description": "An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.",
+                                                "maxLength": 10000,
                                                 "minLength": 1,
                                                 "type": "string"
                                               },

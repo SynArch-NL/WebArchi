@@ -11,12 +11,14 @@
  * is: the positions of the model, and what refers to other objects. It reads the model's triples
  * whole, as an import into a model does, since a reference to the object can be anywhere in it.
  * Nothing else of the model changes, so Archi's model checker and the depth of the objects are not
- * asked again: the new ID is asked the rule of an ID by the build of every operation, on the
- * `mdl:archiId` that it adds, and here only that no object has it. An inverse, which says that it
- * restores, gives the object back the ID that it had, whatever that was.
+ * asked again: the new ID is asked the rule of an ID before anything is read, as the build of every
+ * operation asks it again on the `mdl:archiId` that it adds, and that no object has it. An inverse,
+ * which says that it restores, gives the object back the ID that it had, whatever that was, also
+ * one with white space that a file cannot hold (U+000B, U+000C).
  */
 
 import {
+  ARCHI_ID_PROBLEM_TEXT,
   MAX_ARCHI_ID_LENGTH,
   RDF_FEATURES,
   RDF_TERMS,
@@ -52,6 +54,7 @@ export type IdChangeErrorCode =
   | 'ObjectNotFound'
   | 'ObjectExists'
   | 'NotApplicable'
+  | 'InvalidObject'
   | 'InvalidText'
   | 'ConflictingChange';
 
@@ -85,20 +88,36 @@ function isBeyondTargets(id: string): boolean {
   return id.length > MAX_ARCHI_ID_LENGTH && Array.from(id).length > MAX_ARCHI_ID_LENGTH;
 }
 
+/**
+ * The white space that no .archimate file can hold (U+000B and U+000C): an ID stored before the rule
+ * of issue #326 can have it, so the inverse of its repair gives it back (issue #372).
+ */
+const NON_XML_WHITE_SPACE = /[\v\f]/g;
+
 export function idChanges(deps: IdChangeDeps) {
   /** Refuses what the request asks before anything is read. */
   function assertAsked(operation: ChangeIdOperation): void {
     const { target, id } = operation;
-    const character = firstNonXmlCharacter(id);
+    const restores = operation.restore === true;
+    const character = firstNonXmlCharacter(restores ? id.replace(NON_XML_WHITE_SPACE, '') : id);
     if (character !== undefined) {
       throw deps.error(
         'InvalidText',
         `The ID holds the character ${character}, which an .archimate file cannot hold`,
       );
     }
+    // The rule of a new ID, which the build of every operation asks of the `mdl:archiId` that it
+    // adds, asked here too, so that an ID that it refuses is refused before the model is read.
+    const problem = restores ? undefined : archiIdProblem(id);
+    if (problem !== undefined) {
+      throw deps.error(
+        'InvalidObject',
+        `The ID '${shownArchiId(id)}' ${ARCHI_ID_PROBLEM_TEXT[problem]}`,
+      );
+    }
     // Only an object that needs it gets a new ID: what refers to an ID from outside the model,
     // such as another copy of it that an import updates, would find the object no more.
-    if (operation.restore !== true && archiIdProblem(target.id) === undefined) {
+    if (!restores && archiIdProblem(target.id) === undefined) {
       throw deps.error(
         'NotApplicable',
         `The ${target.kind} ${shownArchiId(target.id)} has an ID that an object may have; only an ` +

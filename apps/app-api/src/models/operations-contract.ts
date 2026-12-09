@@ -1691,13 +1691,24 @@ export const ReplaceModelOperation = Type.Object(
 );
 
 /**
+ * The most characters of an ID that `changeId` takes (issue #372; ADR-0014, "A new ID for a stored
+ * object"): fifty times the 200 of `ArchiId`, as a model imported before the rule of issue #326 can
+ * hold a longer ID, which no tool writes. It bounds the IRIs that the operation renames and the
+ * answer that repeats the ID, before anything is read.
+ */
+export const MAX_STORED_ARCHI_ID_LENGTH = 10_000;
+
+/**
  * An Archi ID as a stored model may hold it (issue #372): also one that no new object may have
  * (ADR-0007, "Which IDs an object may have"), such as one of more characters than `ArchiId` takes,
- * which a model imported before that rule can hold. The size of the body bounds it.
+ * which a model imported before that rule can hold, up to {@link MAX_STORED_ARCHI_ID_LENGTH}.
  */
 const StoredArchiId = Type.String({
   minLength: 1,
-  description: 'An Archi ID as the model stores it, also one that no new object may have.',
+  maxLength: MAX_STORED_ARCHI_ID_LENGTH,
+  description:
+    'An Archi ID as the model stores it, also one that no new object may have, of at most ' +
+    `${String(MAX_STORED_ARCHI_ID_LENGTH)} characters.`,
 });
 
 export const ChangeIdOperation = Type.Object(
@@ -1724,7 +1735,8 @@ export const ChangeIdOperation = Type.Object(
     description:
       'Gives a stored object whose ID no new object may have (white space, . or .., more than ' +
       '200 characters; 400 NotApplicable for another) the new ID `id`, which a new object may ' +
-      'have (400 InvalidObject) and no object of the model has (409 ObjectExists). Every ' +
+      'have (400 InvalidObject, before the model is read) and no object of the model has (409 ' +
+      'ObjectExists). Both IDs have at most 10,000 characters. Every ' +
       'reference to the object follows, and so do the objects without an ID that it owns. The ' +
       'validation of a model names such objects with their versions (invalidIds). The answer ' +
       'gives the object under its new ID, and every object that refers to it with the version ' +

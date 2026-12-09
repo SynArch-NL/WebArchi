@@ -5874,7 +5874,7 @@ export type PostApiModelsByModelIdImportResponses = {
            */
           expected: string;
           /**
-           * An Archi ID as the model stores it, also one that no new object may have.
+           * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
            */
           id: string;
           /**
@@ -5887,14 +5887,14 @@ export type PostApiModelsByModelIdImportResponses = {
           target:
             | {
                 /**
-                 * An Archi ID as the model stores it, also one that no new object may have.
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                  */
                 id: string;
                 kind: 'folder' | 'concept' | 'view' | 'component';
               }
             | {
                 /**
-                 * An Archi ID as the model stores it, also one that no new object may have.
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                  */
                 id: string;
                 kind: 'profile';
@@ -7400,7 +7400,7 @@ export type PostApiModelsByModelIdImportResponses = {
                  */
                 expected: string;
                 /**
-                 * An Archi ID as the model stores it, also one that no new object may have.
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                  */
                 id: string;
                 /**
@@ -7413,14 +7413,14 @@ export type PostApiModelsByModelIdImportResponses = {
                 target:
                   | {
                       /**
-                       * An Archi ID as the model stores it, also one that no new object may have.
+                       * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                        */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
                     }
                   | {
                       /**
-                       * An Archi ID as the model stores it, also one that no new object may have.
+                       * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                        */
                       id: string;
                       kind: 'profile';
@@ -9006,7 +9006,7 @@ export type PostApiModelsByModelIdOperationsData = {
            */
           expected: string;
           /**
-           * An Archi ID as the model stores it, also one that no new object may have.
+           * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
            */
           id: string;
           /**
@@ -9019,14 +9019,14 @@ export type PostApiModelsByModelIdOperationsData = {
           target:
             | {
                 /**
-                 * An Archi ID as the model stores it, also one that no new object may have.
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                  */
                 id: string;
                 kind: 'folder' | 'concept' | 'view' | 'component';
               }
             | {
                 /**
-                 * An Archi ID as the model stores it, also one that no new object may have.
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                  */
                 id: string;
                 kind: 'profile';
@@ -10532,7 +10532,7 @@ export type PostApiModelsByModelIdOperationsData = {
                  */
                 expected: string;
                 /**
-                 * An Archi ID as the model stores it, also one that no new object may have.
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                  */
                 id: string;
                 /**
@@ -10545,14 +10545,14 @@ export type PostApiModelsByModelIdOperationsData = {
                 target:
                   | {
                       /**
-                       * An Archi ID as the model stores it, also one that no new object may have.
+                       * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                        */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
                     }
                   | {
                       /**
-                       * An Archi ID as the model stores it, also one that no new object may have.
+                       * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                        */
                       id: string;
                       kind: 'profile';
@@ -12668,7 +12668,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
            */
           expected: string;
           /**
-           * An Archi ID as the model stores it, also one that no new object may have.
+           * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
            */
           id: string;
           /**
@@ -12681,14 +12681,14 @@ export type PostApiModelsByModelIdOperationsResponses = {
           target:
             | {
                 /**
-                 * An Archi ID as the model stores it, also one that no new object may have.
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                  */
                 id: string;
                 kind: 'folder' | 'concept' | 'view' | 'component';
               }
             | {
                 /**
-                 * An Archi ID as the model stores it, also one that no new object may have.
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                  */
                 id: string;
                 kind: 'profile';
@@ -14194,7 +14194,7 @@ export type PostApiModelsByModelIdOperationsResponses = {
                  */
                 expected: string;
                 /**
-                 * An Archi ID as the model stores it, also one that no new object may have.
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                  */
                 id: string;
                 /**
@@ -14207,14 +14207,14 @@ export type PostApiModelsByModelIdOperationsResponses = {
                 target:
                   | {
                       /**
-                       * An Archi ID as the model stores it, also one that no new object may have.
+                       * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                        */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
                     }
                   | {
                       /**
-                       * An Archi ID as the model stores it, also one that no new object may have.
+                       * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
                        */
                       id: string;
                       kind: 'profile';

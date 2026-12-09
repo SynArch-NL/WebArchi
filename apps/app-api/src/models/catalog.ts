@@ -205,41 +205,57 @@ const ARCHI_ID = (() => {
   return mapping.predicate;
 })();
 
+/** The fields of an object that name it: its own name, or the concept whose name it shows. */
+interface Named {
+  readonly id?: unknown;
+  readonly name?: unknown;
+  readonly archimateElement?: unknown;
+  readonly archimateRelationship?: unknown;
+}
+
 /**
  * The objects of a model whose ID no new object may have (ADR-0007, issue #372), in the order of
  * the model, each with the kind and version by which the operation `changeId` gives it a new ID.
- * The model's own Archi ID is in no IRI and no address, so it is no such object.
+ * The model's own Archi ID is in no IRI and no address, so it is no such object. A diagram object
+ * or connection that shows a concept has the concept's name, as it stores none of its own.
  */
 function invalidIdsOf(
   iri: string,
   model: ArchimateModel,
   triples: readonly RdfTriple[],
 ): InvalidIdObject[] {
-  const found: Omit<InvalidIdObject, 'version'>[] = [];
+  const found: (Omit<InvalidIdObject, 'version' | 'name'> & { readonly named: Named })[] = [];
+  const names = new Map<string, string>();
   visitModel(model, (object) => {
-    const { id, name } = object as { readonly id?: unknown; readonly name?: unknown };
+    const named = object as Named;
+    const { id, name } = named;
+    if (typeof id === 'string' && typeof name === 'string') {
+      names.set(id, name);
+    }
     const problem = typeof id === 'string' ? archiIdProblem(id) : undefined;
     if (problem === undefined || typeof id !== 'string') {
       return;
     }
     const { iriKind } = classMapping(object.eClass);
     if (iriKind !== undefined && iriKind !== 'model') {
-      found.push({
-        kind: iriKind,
-        id,
-        type: object.eClass,
-        name: typeof name === 'string' ? name : '',
-        problem,
-      });
+      found.push({ kind: iriKind, id, type: object.eClass, problem, named });
     }
   });
   if (found.length === 0) {
     return [];
   }
+  const nameOf = ({ name, archimateElement, archimateRelationship }: Named): string => {
+    const concept = archimateElement ?? archimateRelationship;
+    if (typeof concept === 'string') {
+      return names.get(concept) ?? '';
+    }
+    return typeof name === 'string' ? name : '';
+  };
   const subjects = found.map(({ kind, id }) => resourceIri(iri, kind, id));
   const versions = objectVersions(subjects, triples);
-  return found.map((object, index) => ({
+  return found.map(({ named, ...object }, index) => ({
     ...object,
+    name: nameOf(named),
     version: versions.get(subjects[index] ?? '') ?? '',
   }));
 }

@@ -31,7 +31,7 @@ No Archi source was ported. Archi has no command that changes an ID. `withIdsRen
 4. **Where the validation names them.** **Chosen:** a list `invalidIds` beside the issues. **Not chosen:** a ninth check of the Validator. The checks are those of Archi's Validator, each with its preference and texts in the web; a check of WebArchi's own would change the web's Validator panel, which this issue does not ask for (below).
 5. **The export of a model with white space in an ID.** **Chosen:** it stays `500` `StoredModelInvalid`, with a message that names the IDs and the repair. A file writes references as IDs separated by white space, so it cannot hold the model, which is what the code says. **Not chosen:** a new code or a `4xx` status, which would change the contract of the export for a state that the validation now names. **Not chosen:** a file with broken references.
 6. **What the answer names.** **Chosen:** the object under its new ID as a new target, and the objects that refer to it with their earlier versions. An object with an ID longer than a target of the contract takes is left out, because the contract's `VersionedTarget` refuses it and no other route or operation names it; the inverse carries the version that a `changeId` of it expects.
-7. **The web.** **Chosen:** not in this issue. Its acceptance criteria are the operation and the validation's naming, tested through the routes. Showing `invalidIds` in the Validator panel with a repair action is follow-up work.
+7. **The web.** **Chosen:** not in this issue. Its acceptance criteria are the operation and the validation's naming, tested through the routes. Showing `invalidIds` in the Validator panel with a repair action is follow-up work (#459).
 
 ## Tests
 
@@ -39,7 +39,7 @@ No Archi source was ported. Archi has no command that changes an ID. `withIdsRen
 - `apps/app-api/test/repair-stored-id.test.ts`: route tests over a stored model seeded with each of the four kinds of ID on an actor that has a property, a specialization, a folder, a relationship, and an object in a view with a connection. For each kind: the validation names the object (also when only one check is asked); after the repair the object is read by its address with its property, the view shows the new ID, the validation names nothing, and the export answers `200` and imports again with `201`; the inverse gives the ID back, and the export is the same file or the same refusal as before. A model with a folder, a view, a diagram object, and a profile with such IDs is repaired object by object, with the versions that the answers give, and undone as one compound. The refusals above, and the export message. Mutations: without the check that the new ID is unused, 3 tests fail; without the check that the object needs a new ID, 1 fails; without the renaming of references, 6 fail.
 - `apps/app-api/test/own-versions.test.ts` (a run of `changeId`, the form that restores, on Archisurance's actor), `round-trip.test.ts` (a step for the role), `request-limits.test.ts`, `packages/editing/test/reads-of-table.test.ts`: the counts of the operation types go from 49 to 50.
 - `apps/app-api/test/unreadable-file.test.ts`: a comment on the limitation, now that it has a repair.
-- `tests/integration/smoke-suite.mjs`: a step through HealthyData. An actor is given `a b` by the form that restores, the validation names it, the export answers `500`, the repair gives it a new ID that its view shows, the export imports again, and the undo gives the ID back. Both models are then deleted.
+- `tests/integration/smoke-suite.mjs`: a step through HealthyData. An actor is given `a b` by the form that restores, the validation names it, the export answers `500`, the repair gives it a new ID that its view shows, the export imports again, and the undo gives the ID back. Both models are left to the suite's last step, which deletes every model that the suite imported.
 
 ## Validation
 
@@ -49,6 +49,6 @@ No Archi source was ported. Archi has no command that changes an ID. `withIdsRen
 
 ## Known limitations and follow-up
 
-- The web does not show `invalidIds` yet and offers no repair; a client that is not the web can send `changeId` (follow-up, to be made an issue).
+- The web does not show `invalidIds` yet and offers no repair; a client that is not the web can send `changeId` (#459).
 - A model holding objects with white space in their IDs still answers `500` at its export until each object is repaired.
 - The form of `changeId` that restores takes any ID, as every restore does (ADR-0007, choice 4), so an editor can still store such an ID in their own model that way.

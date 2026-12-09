@@ -9,7 +9,11 @@ import { visitModel } from '@webarchi/core';
 import { encodeIriSegment, modelToTriples, type RdfTriple } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import type { Operation, OperationResult } from '../src/models/operations-contract.ts';
+import {
+  MAX_STORED_ARCHI_ID_LENGTH,
+  type Operation,
+  type OperationResult,
+} from '../src/models/operations-contract.ts';
 import type { InvalidIdObject, ValidationResponse } from '../src/models/read-contract.ts';
 import {
   BASE_IRI,
@@ -96,6 +100,8 @@ const KINDS: readonly (readonly [string, string, InvalidIdObject['problem']])[] 
   ['..', 'stored-dots', 'DotSegment'],
   ['a'.repeat(201), 'stored-long', 'TooLong'],
   ['a b', 'stored-space', 'WhiteSpace'],
+  // White space that no file can hold: the inverse of its repair still gives it back.
+  ['a\u000Bb', 'stored-vertical-tab', 'WhiteSpace'],
 ];
 
 /** A model with an object of every kind with an ID that the import refuses. */
@@ -264,11 +270,14 @@ describe('an object stored with an ID that the import refuses', { timeout: 60_00
 
   it('of every kind is named, given a new ID, and given its ID back', async () => {
     const named = await validation(EVERY_KIND);
-    expect(named.invalidIds.map(({ kind, id, problem }) => ({ kind, id, problem }))).toEqual([
-      { kind: 'folder', id: '.', problem: 'DotSegment' },
-      { kind: 'view', id: 'the view', problem: 'WhiteSpace' },
-      { kind: 'component', id: '..', problem: 'DotSegment' },
-      { kind: 'profile', id: 'p'.repeat(201), problem: 'TooLong' },
+    expect(
+      named.invalidIds.map(({ kind, id, name, problem }) => ({ kind, id, name, problem })),
+    ).toEqual([
+      { kind: 'folder', id: '.', name: 'Kept', problem: 'DotSegment' },
+      { kind: 'view', id: 'the view', name: 'View', problem: 'WhiteSpace' },
+      // A diagram object stores no name: it has that of the concept that it shows.
+      { kind: 'component', id: '..', name: 'Actor', problem: 'DotSegment' },
+      { kind: 'profile', id: 'p'.repeat(201), name: 'Supplier', problem: 'TooLong' },
     ]);
     const before = await exportOf(EVERY_KIND);
     // One after another, as a client sends them: a new ID changes the version of what refers to
@@ -343,18 +352,48 @@ describe('a new ID', { timeout: 60_000 }, () => {
   const version = async () =>
     (await validation(REFUSALS)).invalidIds.find(({ id }) => id === '.')?.version ?? '';
 
-  it('is refused when no new object may have it', async () => {
+  it('is refused when no new object may have it, before the model is read', async () => {
     const expected = await version();
+    const calls = context?.healthyData.calls() ?? 0;
     for (const id of ['..', 'a b', 'a'.repeat(201)]) {
       expect(await refused({ type: 'changeId', target: actor, id, expected }), id).toEqual({
         status: 400,
         code: 'InvalidObject',
       });
     }
-    expect(await refused({ type: 'changeId', target: actor, id: 'a\u0001', expected })).toEqual({
-      status: 400,
-      code: 'InvalidText',
-    });
+    for (const id of ['a\u0001', 'a\u000Bb']) {
+      expect(await refused({ type: 'changeId', target: actor, id, expected }), id).toEqual({
+        status: 400,
+        code: 'InvalidText',
+      });
+    }
+    expect(context?.healthyData.calls()).toBe(calls);
+  });
+
+  it('is refused by the contract beyond the most characters that it takes', async () => {
+    const expected = await version();
+    const calls = context?.healthyData.calls() ?? 0;
+    const longest = 'a'.repeat(MAX_STORED_ARCHI_ID_LENGTH);
+    const beyond = `${longest}a`;
+    for (const operation of [
+      { type: 'changeId', target: actor, id: beyond, expected, restore: true },
+      { type: 'changeId', target: { kind: 'concept', id: beyond }, id: 'x', expected },
+    ] as const) {
+      const response = await operate(app(), operation, { modelId: REFUSALS });
+      expect(response.statusCode, response.body.slice(0, 300)).toBe(400);
+      expect(response.json<{ code: string }>().code).toBe('InvalidRequest');
+    }
+    expect(context?.healthyData.calls()).toBe(calls);
+    // The inverse gives back an ID of the most characters, as a stored one can be that long.
+    const role = { kind: 'concept', id: 'role' } as const;
+    const before = await versionOf(app(), role, REFUSALS);
+    const restored = await done(
+      { type: 'changeId', target: role, id: longest, expected: before, restore: true },
+      REFUSALS,
+    );
+    expect(restored.inverse).toMatchObject({ target: { kind: 'concept', id: longest } });
+    await done(restored.inverse, REFUSALS);
+    expect(await versionOf(app(), role, REFUSALS)).toBe(before);
   });
 
   it('is refused when an object of the model has it, of any kind', async () => {
