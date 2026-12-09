@@ -12,12 +12,15 @@ export const ARCHIMATE_ERROR_CODES = [
    */
   'NestingTooDeep',
   /**
-   * A zip archive that unpacks to more than the reader's limit (`maxUnpackedBytes`). WebArchi's
-   * own refusal too, made before the entry that passes the limit is unpacked; the entries before
-   * it are unpacked by then. Archi has no such limit (issue #294).
+   * A zip archive that unpacks to more than the reader's limit (`maxUnpackedBytes`, issue #294),
+   * or whose directory declares more entries than the reader takes (`MAX_ARCHIVE_ENTRIES`, issue
+   * #358). WebArchi's own refusal too, made before any entry is unpacked. Archi has no such limit.
    */
   'ArchiveTooLarge',
-  /** A zip archive that cannot be read, or has no model.xml. */
+  /**
+   * A zip archive that cannot be read, has no model.xml, or has a compressed entry whose stream
+   * holds more than the entry declares (issue #358).
+   */
   'ArchiveError',
   /** The root element is a known class, but not a model. */
   'NotAModel',
@@ -88,8 +91,8 @@ export class ArchimateParseError extends Error {
 
   /**
    * The sentence of a refusal that is WebArchi's own, when the file was refused for nothing else:
-   * its one error is the limit on nesting or on the unpacked size, so Archi may well open the
-   * file. A caller answers this sentence then, and otherwise that the file is no model that Archi
+   * its one error is the limit on nesting, on the unpacked size, or on the entries of an archive,
+   * so Archi may well open the file. A caller answers this sentence then, and otherwise that the file is no model that Archi
    * opens. A file with another error too, which Archi refuses as well, has none.
    */
   get ownLimitMessage(): string | undefined {

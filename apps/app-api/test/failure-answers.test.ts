@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { loadArchimateFile } from '@webarchi/archimate-io';
 import { visitModel, type ArchimateModel, type ModelObject } from '@webarchi/core';
 import type { InjectOptions } from 'fastify';
+import { strToU8, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
@@ -41,6 +42,11 @@ const ARCHISURANCE = new URL(
 );
 const file = readFileSync(ARCHISURANCE);
 const archisurance = loadArchimateFile(new Uint8Array(file)).model;
+/** Archisurance as a template. */
+const template = zipSync({
+  'manifest.xml': strToU8('<manifest type="model"><name>Archisurance</name></manifest>'),
+  'model.archimate': new Uint8Array(file),
+});
 /** Archisurance's business actor "Client". */
 let client = '';
 visitModel(archisurance, (object: ModelObject) => {
@@ -226,6 +232,8 @@ const isTransaction = (request: Request) =>
 const isBatch = (request: Request) =>
   request.method === 'POST' && new URL(request.url).pathname === '/triples/batch';
 const isWrite = (request: Request) => isTransaction(request) || isBatch(request);
+const isCapabilities = (request: Request) =>
+  request.method === 'GET' && new URL(request.url).pathname === '/validation/capabilities';
 
 describe('a failure of the storage, without end users', () => {
   let app: Failing;
@@ -309,6 +317,33 @@ describe('a failure of the storage, without end users', () => {
 
       expectStorageFailure(imported, name, statusCode, code);
       expectStorageFailure(created, name, statusCode, code);
+    });
+
+    it.each<[string, string, Uint8Array, 'write' | 'read']>([
+      ['an import of a model (import.ts)', '/api/models/import', file, 'write'],
+      ['an import of a template (templates.ts)', '/api/templates/import', template, 'write'],
+      ['an import into a model (model-import.ts)', '/api/models/m1/import', file, 'read'],
+    ])('the capacity that %s asks before the reading fails', async (_what, url, bytes, as) => {
+      // Every import asks HealthyData for its capacity before the file is read (issue #358): the
+      // import of a model and of a template answer its failure as that of the write it is for,
+      // the import into a model as that of the read of an edit.
+      const stored = app.built.healthyData.stored().length;
+      const [statusCode, code] = as === 'write' ? OF_A_WRITE[name] : [503, 'StorageUnavailable'];
+
+      const answered = await failed(
+        app,
+        name,
+        {
+          method: 'POST',
+          url,
+          headers: { 'content-type': 'application/octet-stream' },
+          payload: Buffer.from(bytes),
+        },
+        isCapabilities,
+      );
+
+      expectStorageFailure(answered, name, statusCode, code);
+      expect(app.built.healthyData.stored()).toHaveLength(stored);
     });
   });
 

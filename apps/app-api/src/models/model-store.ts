@@ -124,6 +124,13 @@ export interface ModelStore {
   change(build: (attempt: number) => Promise<TripleChange | undefined>): Promise<ChangeResult>;
   /** Validates a change without writing it (a dry run). */
   check(change: TripleChange): Promise<ChangeCheck>;
+  /**
+   * The most triples of a model that `write` takes: the capacity budget, or HealthyData's own
+   * limit when that is lower. The reading of an uploaded file refuses a model above it before the
+   * model reaches the thread of the requests, and sizes its limits by it (issue #358). Throws
+   * {@link ModelStoreError} as `write` does when HealthyData does not answer.
+   */
+  capacity(): Promise<number>;
 }
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
@@ -220,18 +227,23 @@ export function createModelStore(
   client: HealthyDataClient,
   options: ModelStoreOptions,
 ): ModelStore {
+  async function capacity(): Promise<number> {
+    try {
+      return Math.min(options.tripleBudget, (await client.capabilities()).maxDataTriples);
+    } catch (error: unknown) {
+      throw storeError(error, 'write');
+    }
+  }
+
   return {
+    capacity,
+
     async write(triples) {
-      let capacity: number;
-      try {
-        capacity = Math.min(options.tripleBudget, (await client.capabilities()).maxDataTriples);
-      } catch (error: unknown) {
-        throw storeError(error, 'write');
-      }
-      if (triples.length > capacity) {
+      const most = await capacity();
+      if (triples.length > most) {
         throw new ModelStoreError(
           'ModelAboveCapacity',
-          `The model has ${String(triples.length)} triples; a dataset holds at most ${String(capacity)} in all`,
+          `The model has ${String(triples.length)} triples; a dataset holds at most ${String(most)} in all`,
         );
       }
       try {

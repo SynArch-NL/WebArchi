@@ -157,6 +157,7 @@ describe('the import of another model into the open model', () => {
           message: "Archi's model checker finds problems in the model",
           issues: [
             { code: 'DuplicateIdentifier', message: 'b: duplicate' },
+            { code: 'IssuesNotListed', message: '7 more problems are not listed' },
             { code: 'DuplicateIdentifier', message: 'a: duplicate' },
           ],
         },
@@ -172,7 +173,7 @@ describe('the import of another model into the open model', () => {
       within(error)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['a: duplicate', 'b: duplicate']);
+    ).toEqual(['a: duplicate', 'b: duplicate', '7 more problems are not listed']);
   });
 
   it("shows Import Model with Archi's reason for another refusal", async () => {

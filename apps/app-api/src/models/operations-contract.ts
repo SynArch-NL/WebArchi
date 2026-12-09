@@ -2,11 +2,23 @@
 // closed union of operation types, each with its own schema. The TypeBox schemas are the single
 // source for validation, OpenAPI, and the TypeScript types.
 
+import { MAX_ARCHIVE_ENTRIES } from '@webarchi/archimate-io';
 import { Type, type Static } from 'typebox';
 import { Compile } from 'typebox/compile';
 
 import { ErrorResponse } from '../errors.ts';
 import { Violation } from './contract.ts';
+import {
+  READ_BUDGET_MS,
+  READ_LIMITS_TRIPLES,
+  READ_MAX_BUDGET_MS,
+  READ_MAX_MEMORY_MB,
+  READ_MAX_WAIT_MS,
+  READ_MEMORY_MB,
+  READ_MEMORY_TRIPLES,
+  READ_QUEUE_LENGTH,
+  READ_WAIT_MS,
+} from './file-reading.ts';
 import { LAYOUT_BUDGET_MS, LAYOUT_MEMORY_MB, LAYOUT_WAIT_MS } from './layout.ts';
 import {
   AppearanceDefaults,
@@ -1615,7 +1627,19 @@ export const ImportModelOperation = Type.Object(
       'content; with updateAll, also the model and its top-level folders. Connections whose ' +
       "relationship changed ends are reconnected or removed. A result that Archi's model " +
       'checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the ' +
-      'error. The answer has the status log; the inverse is a replaceModel.',
+      'error. The file is read in a process of its own, one at a time: an archive declares at ' +
+      `most ${String(MAX_ARCHIVE_ENTRIES)} entries (400 InvalidFile, ArchiveTooLarge), a model ` +
+      'of the file with more triples than the capacity budget is refused there (413 ' +
+      'ModelAboveCapacity), and a file is not imported when its reading does not finish within ' +
+      `${String(READ_BUDGET_MS / 1000)} s (503 FileReadTimeout), takes more than ` +
+      `${String(READ_MEMORY_MB)} MiB of memory (503 FileReadOutOfMemory), or has not begun ` +
+      `${String(READ_WAIT_MS / 1000)} s after it was asked for, behind other readings, or ` +
+      `finds ${String(READ_QUEUE_LENGTH)} readings waiting already (503 FileReadBusy); under a ` +
+      `capacity budget above ${READ_LIMITS_TRIPLES.toLocaleString('en')} triples the time and ` +
+      `the wait, and from ${READ_MEMORY_TRIPLES.toLocaleString('en')} the memory, grow with it, ` +
+      `up to ${String(READ_MAX_BUDGET_MS / 1000)} s, ${String(READ_MAX_WAIT_MS / 1000)} s, and ` +
+      `${READ_MAX_MEMORY_MB.toLocaleString('en')} MiB. The answer has the status log; the ` +
+      'inverse is a replaceModel.',
   },
 );
 
@@ -1992,7 +2016,9 @@ export const OperationErrorResponse = Type.Object(
         {
           description:
             'The problems of an imported file (InvalidFile), of the model an import or ' +
-            'replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).',
+            'replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). ' +
+            'Of an imported file at most 100, errors first when it has more, and then one, ' +
+            'IssuesNotListed, that says how many more there are.',
         },
       ),
     ),

@@ -22,6 +22,7 @@ import {
   modelIdOf,
   modelIri,
   modelToTriples,
+  modelTripleCount,
   toHex,
   triplesToModel,
   type ModelRdfErrorCode,
@@ -317,6 +318,117 @@ describe('errors on storing', () => {
         ),
       ),
     ).toBe('UnknownValue');
+  });
+});
+
+describe('the count of the triples (#358)', () => {
+  /** The model with one more concept in its folder of other concepts. */
+  const withOther = (concept: Folder['elements'][number]): ArchimateModel => {
+    const model = smallModel();
+    return {
+      ...model,
+      folders: model.folders.map((folder) =>
+        folder.type === 'other' ? { ...folder, elements: [concept] } : folder,
+      ),
+    };
+  };
+
+  it('counts what the mapping gives', () => {
+    const images = new Map([['images/x.png', new Uint8Array([1, 2, 3])]]);
+    expect(modelTripleCount(smallModel())).toBe(store(smallModel()).length);
+    expect(modelTripleCount(smallModel(), images)).toBe(store(smallModel(), images).length);
+  });
+
+  it('counts a model that the mapping refuses as though it stored what it refuses', () => {
+    // Each refused model beside one that the mapping stores, which differs only in what it
+    // refuses: an ID that no object can have, two objects with one ID, a reference to an object
+    // that the model lacks, a value outside its list or its datatype, an image above 8 MiB.
+    const relation = (target: string) =>
+      withOther(createObject('ServingRelationship', { id: 's', source: 'actor', target }));
+    const pairs: [string, ArchimateModel, ArchimateModel][] = [
+      [
+        'InvalidValue',
+        withOther(createObject('BusinessActor', { id: 'a b', name: 'Bad' })),
+        withOther(createObject('BusinessActor', { id: 'ab', name: 'Bad' })),
+      ],
+      ['DuplicateIri', { ...smallModel(), id: 'actor' }, smallModel()],
+      ['UnresolvedReference', relation('gone'), relation('role')],
+      [
+        'UnknownValue',
+        withOther(createObject('Junction', { id: 'j', type: 'xor' })),
+        withOther(createObject('Junction', { id: 'j', type: 'or' })),
+      ],
+      [
+        'InvalidValue',
+        mapDiagramObjects(smallModel(), (object) => ({
+          ...object,
+          bounds: createObject('Bounds', { x: 2 ** 40, y: 1, width: 1, height: 1 }),
+        })),
+        mapDiagramObjects(smallModel(), (object) => ({
+          ...object,
+          bounds: createObject('Bounds', { x: 1, y: 1, width: 1, height: 1 }),
+        })),
+      ],
+    ];
+    for (const [code, refused, stored] of pairs) {
+      expect(
+        errorCode(() => store(refused)),
+        code,
+      ).toBe(code);
+      expect(modelTripleCount(refused), code).toBe(store(stored).length);
+    }
+    const large = new Map([['images/large.png', new Uint8Array(MAX_IMAGE_BYTES + 1)]]);
+    const small = new Map([['images/large.png', new Uint8Array(1)]]);
+    expect(errorCode(() => store(smallModel(), large))).toBe('ImageTooLarge');
+    expect(modelTripleCount(smallModel(), large)).toBe(store(smallModel(), small).length);
+  });
+
+  it('counts an entry of a list of connections that the mapping leaves out as one', () => {
+    // The mapping stores the list of the connections that end at an object as the place of each
+    // connection: a connection listed again, or listed at an object where it does not end, is
+    // left out. A file can repeat one connection millions of times in some kilobytes, which the
+    // import into a model runs over all the same, so the count holds every entry.
+    const listing = (lists: Readonly<Record<string, string[]>>) =>
+      mapDiagramObjects(smallModel(), (object) => {
+        const targetConnections = lists[object.id];
+        return targetConnections === undefined ? object : { ...object, targetConnections };
+      });
+    const stored = store(smallModel()).length;
+    const repeated = listing({ roleFigure: Array.from({ length: 1_000 }, () => 'line') });
+    expect(store(repeated)).toEqual(store(smallModel()));
+    expect(modelTripleCount(repeated)).toBe(stored + 999);
+    // Listed where it does not end: at the figure that it starts from.
+    const elsewhere = listing({ actorFigure: ['line', 'line'] });
+    expect(store(elsewhere)).toEqual(store(smallModel()));
+    expect(modelTripleCount(elsewhere)).toBe(stored + 2);
+    // As the model lists it, once at its target, it counts as the mapping gives it.
+    expect(modelTripleCount(listing({ roleFigure: ['line'] }))).toBe(stored);
+  });
+
+  it('counts every entry of the lists of objects that share an ID, but of the first', () => {
+    // Copies of the figure that the connection ends at, with its ID, each listing the connection:
+    // the mapping keeps one list per ID, and refuses the model for the ID, but the import into a
+    // model runs over every list. Before, an entry of a connection that ends at the ID was not
+    // counted, so a file of thousands of figures with one ID, each listing the same thousands of
+    // connections, was read within the count and held the thread of the requests for 2 s.
+    const withCopies = (copies: number, targetConnections: readonly string[]) => {
+      const role = viewObjects(smallModel()).find((object) => object.id === 'roleFigure');
+      if (role === undefined) {
+        throw new Error('the small model has the figure of the role');
+      }
+      const added = Array.from({ length: copies }, () => ({ ...role, targetConnections }));
+      return mapModel(smallModel(), (object) =>
+        object.eClass === 'ArchimateDiagramModel'
+          ? { ...object, children: [...object.children, ...added] }
+          : object,
+      ) as ArchimateModel;
+    };
+    expect(errorCode(() => store(withCopies(3, ['line'])))).toBe('DuplicateIri');
+    const unlisted = modelTripleCount(withCopies(3, []));
+    expect(modelTripleCount(withCopies(3, ['line']))).toBe(unlisted + 3);
+    expect(modelTripleCount(withCopies(3, ['line', 'line']))).toBe(unlisted + 6);
+    // Without copies, the figure's own list counts as the mapping gives it.
+    expect(modelTripleCount(withCopies(0, ['line']))).toBe(store(smallModel()).length);
   });
 });
 

@@ -27,8 +27,8 @@
 // reconnection), this function does it after the walk too. Deviations, recorded in the commit
 // summary:
 // - the connections of a rebuilt view are connected in the order of the source, and the lists of
-//   connections that end at its objects keep the source's order, where Archi takes them from a
-//   hash table, in no defined order;
+//   connections that end at its objects keep the source's order, that of the first source object
+//   with the ID (issue #358), where Archi takes them from a hash table, in no defined order;
 // - a reconnection or removal of a connection that an earlier removal took away is skipped, where
 //   Archi's commands act on the detached connection;
 // - the message of a class mismatch names the class and ID, where Archi prints the Java object.
@@ -222,6 +222,8 @@ class Importer {
   readonly #sourceProfiles: ReadonlyMap<string, Mutable>;
   /** The concepts whose specializations are set after the walk (`UpdateProfilesCommand`). */
   readonly #profileUpdates: (readonly [Mutable, Mutable])[] = [];
+  /** The objects of rebuilt views whose list of the connections that end at them is ordered. */
+  readonly #ordered = new Set<Mutable>();
   readonly #messages: { level: 'info' | 'warning'; code: ImportStatusCode; objects: Mutable[] }[] =
     [];
 
@@ -743,7 +745,10 @@ class Importer {
 
   /**
    * The connections that end at each object of a rebuilt view in the order of the source's list,
-   * which Archi leaves to the order of a hash table.
+   * which Archi leaves to the order of a hash table. Each object is ordered once, by the first
+   * source object with its ID: source objects of a view that share an ID, which the model checker
+   * refuses in the model that the import gives, would sort the list of the one object that the ID
+   * finds once each, in time that grows with their number times its length (issue #358).
    */
   #orderTargetConnections(view: Mutable): void {
     visitModel(view as unknown as ModelObject, (object) => {
@@ -756,9 +761,14 @@ class Importer {
         return;
       }
       const clone = this.#findById(source.id);
-      if (clone === undefined || !Array.isArray(clone.targetConnections)) {
+      if (
+        clone === undefined ||
+        !Array.isArray(clone.targetConnections) ||
+        this.#ordered.has(clone)
+      ) {
         return;
       }
+      this.#ordered.add(clone);
       const order = new Map((source.targetConnections as string[]).map((id, index) => [id, index]));
       const ids = clone.targetConnections as string[];
       ids.sort((a, b) => (order.get(a) ?? ids.length) - (order.get(b) ?? ids.length));

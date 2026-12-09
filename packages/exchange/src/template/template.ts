@@ -19,9 +19,18 @@
 // - the zip's entries carry a fixed time, so that the same template gives the same bytes;
 // - the model entry stays bytes here: whoever reads a template loads it as a `.archimate` file.
 
-import { unzipSync, zipSync, type UnzipFileInfo, type Zippable } from 'fflate';
+import { zipSync, type Zippable } from 'fflate';
 
-import { ARCHIVE_MODEL_ENTRY, isZip, unpackedSizeOf } from '@webarchi/archimate-io';
+import {
+  ARCHIVE_MODEL_ENTRY,
+  ArchiveReadError,
+  MAX_ARCHIVE_ENTRIES,
+  archiveEntryNames,
+  isZip,
+  unpackedSizeOf,
+  unzipEntries,
+  type ArchiveEntryInfo,
+} from '@webarchi/archimate-io';
 import { withNewIds, type ArchimateModel } from '@webarchi/core';
 
 import { XmlReadError, attributeOf, childOf, readXml } from '../xml/read.ts';
@@ -62,7 +71,10 @@ export const TEMPLATE_MESSAGES = {
 export type TemplateReadErrorCode =
   /** The file is not a zip archive, or the archive cannot be read. */
   | 'NotATemplate'
-  /** The archive is larger than the limit when unpacked. */
+  /**
+   * The archive is larger than the limit when unpacked, or declares more entries than are read
+   * (`MAX_ARCHIVE_ENTRIES` of `@webarchi/archimate-io`, issue #358).
+   */
   | 'TemplateTooLarge'
   /** The archive has no `manifest.xml` (Archi's "Template manifest is missing."). */
   | 'ManifestMissing'
@@ -179,9 +191,9 @@ export function readManifest(text: string): TemplateManifest {
 export interface ReadTemplateOptions {
   /**
    * The largest total size in bytes of the entries read (`unpackedSizeOf` of
-   * `@webarchi/archimate-io`); a larger template is refused before the entry that passes the
-   * limit is unpacked. The limit is on the bytes kept, not on the time of the reading. The model
-   * of a template may be an archive itself, which its own reader bounds.
+   * `@webarchi/archimate-io`); a larger template is refused before any entry is unpacked. The
+   * limit is on the bytes kept; the reader of the archive bounds the work of unpacking them
+   * (issue #358). The model of a template may be an archive itself, which its own reader bounds.
    */
   readonly maxUnpackedBytes?: number;
 }
@@ -196,7 +208,7 @@ export function readTemplate(
   }
   const limit = options.maxUnpackedBytes ?? DEFAULT_MAX_TEMPLATE_BYTES;
   let unpacked = 0;
-  const wanted = (file: UnzipFileInfo) => {
+  const wanted = (file: ArchiveEntryInfo) => {
     const keep =
       file.name === TEMPLATE_MANIFEST_ENTRY ||
       file.name === TEMPLATE_MODEL_ENTRY ||
@@ -212,19 +224,25 @@ export function readTemplate(
     }
     return keep;
   };
-  let entries: Record<string, Uint8Array>;
+  let entries: Map<string, Uint8Array>;
   try {
-    entries = unzipSync(bytes, { filter: wanted });
+    entries = unzipEntries(bytes, wanted);
   } catch (error: unknown) {
     if (error instanceof TemplateReadError) {
       throw error;
+    }
+    if (error instanceof ArchiveReadError && error.failure === 'TooManyEntries') {
+      throw new TemplateReadError(
+        'TemplateTooLarge',
+        `The template has more than ${String(MAX_ARCHIVE_ENTRIES)} entries.`,
+      );
     }
     throw new TemplateReadError(
       'NotATemplate',
       `The template cannot be read: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  const manifestBytes = entries[TEMPLATE_MANIFEST_ENTRY];
+  const manifestBytes = entries.get(TEMPLATE_MANIFEST_ENTRY);
   if (manifestBytes === undefined) {
     throw new TemplateReadError('ManifestMissing', TEMPLATE_MESSAGES.manifestMissing);
   }
@@ -235,12 +253,12 @@ export function readTemplate(
     throw new TemplateReadError('ManifestInvalid', 'The manifest is not UTF-8.');
   }
   const manifest = readManifest(manifestText);
-  const modelFile = entries[TEMPLATE_MODEL_ENTRY];
+  const modelFile = entries.get(TEMPLATE_MODEL_ENTRY);
   if (modelFile === undefined) {
     throw new TemplateReadError('ModelMissing', `The template has no ${TEMPLATE_MODEL_ENTRY}.`);
   }
   const thumbnails = new Map<number, Uint8Array>();
-  for (const [name, entry] of Object.entries(entries)) {
+  for (const [name, entry] of entries) {
     const number = thumbnailNumberOf(name);
     if (number !== undefined) {
       thumbnails.set(number, entry);
@@ -288,19 +306,17 @@ export function modelFromTemplate(model: ArchimateModel, newId?: () => string): 
   return { ...renewed, name: `${NEW_MODEL_NAME_PREFIX} ${model.name}` };
 }
 
-/** Whether bytes look like a template: a zip with a manifest and no `model.xml` of its own. */
+/**
+ * Whether bytes look like a template: a zip with a manifest and no `model.xml` of its own. An
+ * archive that declares more entries than are read is none, before its directory is walked: the
+ * reader of a model file then refuses it for that (issue #358).
+ */
 export function isTemplateFile(bytes: Uint8Array): boolean {
   if (!isZip(bytes)) {
     return false;
   }
   try {
-    const names: string[] = [];
-    unzipSync(bytes, {
-      filter: (file) => {
-        names.push(file.name);
-        return false;
-      },
-    });
+    const names = archiveEntryNames(bytes);
     return names.includes(TEMPLATE_MANIFEST_ENTRY) && !names.includes(ARCHIVE_MODEL_ENTRY);
   } catch {
     return false;

@@ -27,6 +27,11 @@ import {
   compareModels,
   createObject,
 } from '../../packages/core/src/index.ts';
+import {
+  declaringEntries,
+  deflatedArchive,
+  sharedStreamArchive,
+} from '../../packages/archimate-io/testing/index.ts';
 import { nestedFoldersModel, nestedFoldersXml } from '../../packages/core/testing/index.ts';
 import { readTemplate } from '../../packages/exchange/src/index.ts';
 import {
@@ -1226,6 +1231,79 @@ await step(
     );
     assert(took < 5000, `the refusal took ${took} ms`);
     return `${json.message} (${file.length} bytes, ${took} ms)`;
+  },
+);
+
+await step(
+  'app-api bounds the work of reading an upload, and reads it while it answers other requests',
+  async () => {
+    // Issue #358. An archive whose entries name one stream of 64 MiB while each declares no
+    // bytes, and one whose directory declares four billion entries, some kilobytes and a hundred
+    // bytes: refused at once, where they cost seconds to minutes.
+    const inflating = sharedStreamArchive({
+      files: {
+        'model.xml': new TextEncoder().encode(serializeArchimateXml(nestedFoldersModel(1))),
+      },
+      shared: Array.from({ length: 40 }, (_, index) => `images/${index}.png`),
+      content: new Uint8Array(64 * 1024 * 1024),
+      declared: 0,
+    });
+    let started = Date.now();
+    let { response, json } = await importModel(inflating, 'Inflating.archimate');
+    const inflatingTook = Date.now() - started;
+    assert(response.status === 400, `the inflating archive answered HTTP ${response.status}`);
+    assert(
+      json.code === 'InvalidFile' &&
+        json.issues?.[0]?.code === 'ArchiveError' &&
+        /holds more than the 0 bytes it declares$/.test(json.issues[0].message),
+      `the inflating archive answered ${JSON.stringify({ code: json.code, issue: json.issues?.[0] })}`,
+    );
+    assert(inflatingTook < 5000, `the refusal took ${inflatingTook} ms`);
+    started = Date.now();
+    ({ response, json } = await importModel(declaringEntries(2 ** 32 - 1), 'Declaring.archimate'));
+    const declaringTook = Date.now() - started;
+    assert(response.status === 400, `the declaring archive answered HTTP ${response.status}`);
+    assert(
+      json.code === 'InvalidFile' &&
+        json.issues?.[0]?.code === 'ArchiveTooLarge' &&
+        json.message === 'The archive has more than 10000 entries.',
+      `the declaring archive answered ${JSON.stringify({ code: json.code, message: json.message })}`,
+    );
+    assert(declaringTook < 5000, `the refusal took ${declaringTook} ms`);
+    // A model file at the limit on a file, 32 MiB, and at the nesting limit, an archive of some
+    // tens of kilobytes whose reading takes most of a minute: read in the app-api's reading
+    // process, refused after its budget of 5 s, while the health route is answered.
+    const head =
+      '<?xml version="1.0" encoding="UTF-8"?>\n<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ' +
+      'xmlns:archimate="http://www.archimatetool.com/archimate" name="Deep" id="m-deep" version="5.0.0">';
+    const open = '<a>'.repeat(254);
+    const close = '</a>'.repeat(254);
+    const room = 32 * 1024 * 1024 - head.length - open.length - close.length - 100;
+    const file = deflatedArchive({
+      'model.xml': new TextEncoder().encode(
+        `${head}${open}${'<a/>'.repeat(Math.floor(room / 4))}${close}</archimate:model>`,
+      ),
+    });
+    started = Date.now();
+    /** @type {number | undefined} */
+    let readingAnswered;
+    const reading = importModel(file, 'Deep.archimate').then((answer) => {
+      readingAnswered = Date.now();
+      return answer;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const health = await getJson(`${APP_API_URL}/api/health`);
+    const healthTook = Date.now() - started;
+    assert(health.response.status === 200, `the health route answered ${health.response.status}`);
+    // Answered while the file was read: before the import, and well within the reading's budget.
+    assert(readingAnswered === undefined, 'the health route was answered after the import');
+    assert(healthTook < 2500, `the health route waited ${healthTook} ms for the reading`);
+    ({ response, json } = await reading);
+    const readingTook = (readingAnswered ?? Date.now()) - started;
+    assert(response.status === 503, `the file at the limits answered HTTP ${response.status}`);
+    assert(json.code === 'FileReadTimeout', `the file at the limits answered ${json.code}`);
+    assert(readingTook >= 4900 && readingTook < 15_000, `the refusal took ${readingTook} ms`);
+    return `inflating archive refused in ${inflatingTook} ms, declaring archive in ${declaringTook} ms; the file at the limits (${file.length} bytes) refused after ${readingTook} ms, the health route answered after ${healthTook} ms`;
   },
 );
 

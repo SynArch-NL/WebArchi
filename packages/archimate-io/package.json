@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Reads and writes Archi's .archimate files; isomorphic and independent of storage.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./testing/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -b"

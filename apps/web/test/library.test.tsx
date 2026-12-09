@@ -151,6 +151,8 @@ describe('the model library', () => {
             issues: [
               { code: 'MissingEnd', message: 'Relationship r2 has no target' },
               { code: 'MissingEnd', message: 'Relationship r1 has no target' },
+              // The app-api lists the first 100 and then how many more there are (#358).
+              { code: 'IssuesNotListed', message: '150 more problems are not listed' },
             ],
           },
           { status: 400 },
@@ -167,12 +169,17 @@ describe('the model library', () => {
     ).toBeTruthy();
     const dialog = await screen.findByRole('dialog', { name: 'Error in model' });
     expect(within(dialog).getByText('There was an error in model: Broken')).toBeTruthy();
-    // Sorted, as Archi sorts them.
+    // Sorted, as Archi sorts them, and after them how many more there are, which its digits
+    // would sort first.
     expect(
       within(dialog)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['Relationship r1 has no target', 'Relationship r2 has no target']);
+    ).toEqual([
+      'Relationship r1 has no target',
+      'Relationship r2 has no target',
+      '150 more problems are not listed',
+    ]);
     fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Error in model' })).toBeNull();

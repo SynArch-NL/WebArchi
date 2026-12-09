@@ -99,14 +99,27 @@ function toLiteral(value: unknown, datatype: string, where: () => string): RdfLi
   );
 }
 
+/** The lists of the connections that end at each object, as the mapping stores them. */
+interface TargetLists {
+  /** The place of every connection in the list of the connections that end at its target. */
+  readonly positions: Map<string, number>;
+  /**
+   * The entries of the objects' lists (`targetConnections`) that the mapping leaves out: a
+   * connection listed again, one that ends at another object, and every entry of a list of an
+   * object that shares its ID with an object before it.
+   */
+  readonly unstored: number;
+}
+
 /**
  * The place of every connection in the list of connections that end at its target: as the target
  * lists them, then the ones that the list misses in the order of the objects. Entries for other
  * connections are left out, so the stored lists always agree with the connection targets.
  */
-function targetPositions(roots: readonly ModelObject[]): Map<string, number> {
+function targetLists(roots: readonly ModelObject[]): TargetLists {
   const targetOf = new Map<string, string>();
-  const listed = new Map<string, readonly string[]>();
+  // Every object's list, also of objects that share an ID, whose lists all count.
+  const lists: (readonly [string, readonly string[]])[] = [];
   for (const root of roots) {
     visitModel(root, (object) => {
       const values = object as unknown as Values;
@@ -114,16 +127,20 @@ function targetPositions(roots: readonly ModelObject[]): Map<string, number> {
         targetOf.set(idOf(object) ?? '', String(values.target));
       }
       if (Array.isArray(values.targetConnections)) {
-        listed.set(idOf(object) ?? '', values.targetConnections as readonly string[]);
+        lists.push([idOf(object) ?? '', values.targetConnections as readonly string[]]);
       }
     });
   }
   const ordered = new Map<string, string[]>();
-  for (const [targetId, connections] of listed) {
-    ordered.set(
-      targetId,
-      [...new Set(connections)].filter((connection) => targetOf.get(connection) === targetId),
+  let unstored = 0;
+  for (const [targetId, connections] of lists) {
+    const kept = [...new Set(connections)].filter(
+      (connection) => targetOf.get(connection) === targetId,
     );
+    // The mapping keeps one list per ID: of objects that share an ID, the lists after the first
+    // count whole, also the connections that end there, which each such list may name again.
+    unstored += ordered.has(targetId) ? connections.length : connections.length - kept.length;
+    ordered.set(targetId, kept);
   }
   for (const [connection, targetId] of targetOf) {
     const list = ordered.get(targetId) ?? [];
@@ -136,7 +153,7 @@ function targetPositions(roots: readonly ModelObject[]): Map<string, number> {
   for (const list of ordered.values()) {
     list.forEach((connection, index) => positions.set(connection, index));
   }
-  return positions;
+  return { positions, unstored };
 }
 
 /** Where an object sits: its container, and its place in the container's list. */
@@ -197,7 +214,10 @@ function collectIris(
 
 /**
  * A writer of objects to triples. A reference resolves to the IRI of an object being written, or,
- * through `outside`, to one that is not; otherwise it fails with `UnresolvedReference`.
+ * through `outside`, to one that is not; otherwise it fails with `UnresolvedReference`. A writer
+ * that counts (`standIns`) writes a stand-in for a value that it would refuse, a literal outside
+ * its datatype or a value outside its list, and converts no literal: only the number of what it
+ * writes counts ({@link modelTripleCount}).
  */
 function createWriter(
   root: string,
@@ -206,7 +226,11 @@ function createWriter(
   outside: ((id: string, feature: ModelFeature) => string | undefined) | undefined,
   add: (subject: string, predicate: string, object: RdfObject) => void,
   places: ReadonlyMap<string, number> = new Map(),
+  standIns = false,
 ): Writer {
+  const literalOf: typeof toLiteral = standIns
+    ? (_value, datatype) => literal('', datatype)
+    : toLiteral;
   const referenceIri = (id: unknown, feature: ModelFeature, where: () => string): string => {
     const target = typeof id === 'string' ? (iris.get(id) ?? outside?.(id, feature)) : undefined;
     if (target === undefined) {
@@ -231,7 +255,7 @@ function createWriter(
         add(
           subject,
           mapping.predicate,
-          toLiteral(value, mapping.datatype, () => `${feature.name} of ${where()}`),
+          literalOf(value, mapping.datatype, () => `${feature.name} of ${where()}`),
         );
       }
     }
@@ -256,7 +280,7 @@ function createWriter(
             value !== undefined &&
             (feature.kind !== 'attribute' || value !== feature.defaultValue)
           ) {
-            add(subject, mapping.predicate, toLiteral(value, mapping.datatype, featureWhere));
+            add(subject, mapping.predicate, literalOf(value, mapping.datatype, featureWhere));
           }
           break;
         case 'value':
@@ -269,14 +293,14 @@ function createWriter(
               typeof value === 'string' || typeof value === 'number'
                 ? mapping.values[String(value)]
                 : undefined;
-            if (term === undefined) {
+            if (term === undefined && !standIns) {
               throw new ModelRdfError(
                 'UnknownValue',
                 `${featureWhere()} is ${JSON.stringify(value)}, which is not one of its values`,
                 idOf(object),
               );
             }
-            add(subject, mapping.predicate, iri(term));
+            add(subject, mapping.predicate, iri(term ?? root));
           }
           break;
         case 'reference':
@@ -347,7 +371,11 @@ export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOpt
   };
   // The IRI of every object with an Archi ID, so that references can be written in one pass.
   const iris = collectIris(root, [model], true, options.isStoredId);
-  createWriter(root, iris, targetPositions([model]), undefined, add).write(model, root, undefined);
+  createWriter(root, iris, targetLists([model]).positions, undefined, add).write(
+    model,
+    root,
+    undefined,
+  );
 
   // Images by path, so that the triples do not depend on the order of the archive.
   const images = [...(options.images ?? [])].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -357,10 +385,46 @@ export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOpt
   return triples;
 }
 
+/** The triples of one image: its class, its model, its path, and its bytes or its SVG source. */
+const IMAGE_TRIPLES = 4;
+
+/**
+ * The number of triples that {@link modelToTriples} gives a model with its images, counted without
+ * making them or encoding an image, also of a model that the mapping refuses: as though it stored
+ * whatever it refuses, an ID that no object can have, two objects with one ID, a value outside its
+ * datatype or its list, a reference to an object that the model lacks, or an image above
+ * {@link MAX_IMAGE_BYTES}. An entry of a list of the connections that end at an object, which the
+ * mapping leaves out when the connection is listed again, ends at another object, or is listed by
+ * an object that shares its ID with one before it, counts as one: the mapping stores one such list
+ * per ID, as the places of the connections, so its length is no part of the triples, while a file
+ * can list one connection millions of times, or give thousands of objects one ID that each list
+ * the same thousands of connections, in some kilobytes, which the import into a model runs over
+ * all the same. The reading of an upload refuses a model above
+ * the capacity budget by the count, whatever else the import would refuse the model for (issue
+ * #358).
+ */
+export function modelTripleCount(
+  model: ArchimateModel,
+  images: ReadonlyMap<string, Uint8Array> = new Map(),
+): number {
+  // The IRIs are not counted: every object and every reference gets the model's.
+  const root = 'urn:webarchi:count';
+  let count = 0;
+  const add = () => {
+    count += 1;
+  };
+  createWriter(root, new Map(), new Map(), () => root, add, new Map(), true).write(
+    model,
+    root,
+    undefined,
+  );
+  return count + images.size * IMAGE_TRIPLES + targetLists([model]).unstored;
+}
+
 /**
  * The triples of one image of a model (decision K): its path, and its SVG source when it is an SVG
- * file whose UTF-8 text gives back its bytes, or else its bytes. Throws {@link ModelRdfError}
- * `ImageTooLarge` above {@link MAX_IMAGE_BYTES}.
+ * file whose UTF-8 text gives back its bytes, or else its bytes ({@link IMAGE_TRIPLES}). Throws
+ * {@link ModelRdfError} `ImageTooLarge` above {@link MAX_IMAGE_BYTES}.
  */
 export function imageToTriples(model: string, path: string, bytes: Uint8Array): RdfTriple[] {
   if (bytes.length > MAX_IMAGE_BYTES) {
@@ -461,7 +525,7 @@ export function objectsToTriples(
   };
   const objects = placed.map((item) => item.object);
   const iris = collectIris(root, objects);
-  const positions = targetPositions(objects);
+  const { positions } = targetLists(objects);
   for (const [id, position] of options.targetPositions ?? []) {
     positions.set(id, position);
   }
