@@ -7,9 +7,15 @@
 // logs of a stack follow one rule. No header is logged but the host that the request names (its
 // `Host`, or `X-Forwarded-Host` from the trusted proxy): no cookie, no token, not the page the
 // request came from, and not `accept-version`, which Fastify's serialiser logs as `version` and no
-// route of the app-api reads. Fastify's warning for a reply sent twice names the address too, which
-// no serialiser reaches; the logger's hook cuts the query from it (#352, below).
+// route of the app-api reads. The client's address and the host are read with the proxies that the
+// app-api trusts, as Fastify reads them for a route, also for a request that the router refuses,
+// whose request Fastify builds without them (#373). Fastify's warning for a reply sent twice names
+// the address too, which no serialiser reaches; the logger's hook cuts the query from it (#352,
+// below).
 
+import type { IncomingMessage } from 'node:http';
+
+import proxyAddr from '@fastify/proxy-addr';
 import type { FastifyLogFn } from 'fastify';
 
 import type { LogLevel } from './config.ts';
@@ -26,6 +32,33 @@ interface LoggedRequest {
   readonly host?: string | undefined;
   readonly ip?: string | undefined;
   readonly socket?: { readonly remotePort?: number | undefined } | null | undefined;
+  /** Node's request under Fastify's, from which the client is read behind a trusted proxy. */
+  readonly raw?: IncomingMessage | undefined;
+}
+
+/** Whether an address, the given number of hops from the app-api, is a proxy that it trusts. */
+type Trust = (address: string, hop: number) => boolean;
+
+/**
+ * The client's address and the host of a request behind the proxies that the app-api trusts: as
+ * Fastify gives them to a routed request with the same `trustProxy` (`request.ip` from
+ * `X-Forwarded-For`, by the same library; `request.host` from the last `X-Forwarded-Host` when
+ * the connection comes from a trusted proxy, else from `Host`), here from Node's request. The
+ * request of a router's refusal (`frameworkErrors`) is Fastify's base request, whose `ip` and
+ * `host` are the connection's address and the `Host` header whatever the proxy (#373).
+ */
+function forwardedClient(raw: IncomingMessage, trust: Trust): { ip: string; host: string } {
+  const peer = raw.socket.remoteAddress;
+  // One text: Node joins the values of this header with commas when a request repeats it.
+  const forwardedHost = raw.headers['x-forwarded-host'];
+  const host =
+    typeof forwardedHost === 'string' &&
+    forwardedHost !== '' &&
+    peer !== undefined &&
+    trust(peer, 0)
+      ? (forwardedHost.split(',').at(-1) ?? '').trim()
+      : (raw.headers.host ?? '');
+  return { ip: proxyAddr(raw, trust), host };
 }
 
 /**
@@ -42,13 +75,17 @@ export function pathOf(url: string): string {
  * the address with its query, and without its `version`, which is the text of a header that the
  * client chooses and the app-api has no use for (it has no versioned routes).
  */
-export function loggedRequest(request: LoggedRequest) {
+export function loggedRequest(request: LoggedRequest, trust?: Trust) {
   const remotePort = request.socket?.remotePort;
+  const { host, ip } =
+    trust === undefined || request.raw?.socket.remoteAddress === undefined
+      ? request
+      : forwardedClient(request.raw, trust);
   return {
     ...(request.method === undefined ? {} : { method: request.method }),
     ...(request.url === undefined ? {} : { url: pathOf(request.url) }),
-    ...(request.host === undefined ? {} : { host: request.host }),
-    ...(request.ip === undefined ? {} : { remoteAddress: request.ip }),
+    ...(host === undefined ? {} : { host }),
+    ...(ip === undefined ? {} : { remoteAddress: ip }),
     ...(remotePort === undefined ? {} : { remotePort }),
   };
 }
@@ -107,14 +144,20 @@ export function withoutQueryOfReplySentTwice(
 }
 
 /**
- * The options of the app-api's logger: its level, the serialiser of a request above, Fastify's own
+ * The options of the app-api's logger: its level, the serialiser of a request above with the
+ * proxies that the app-api trusts (`WEBARCHI_APP_API_TRUST_PROXY`, none by default), Fastify's own
  * for a response (the status) and an error, and the hook above. Without a stream the log goes to
  * the standard output.
  */
-export function loggerOptions(level: LogLevel, stream?: LogStream) {
+export function loggerOptions(
+  level: LogLevel,
+  stream?: LogStream,
+  trustProxy: readonly string[] = [],
+) {
+  const trust = trustProxy.length > 0 ? proxyAddr.compile([...trustProxy]) : undefined;
   return {
     level,
-    serializers: { req: loggedRequest },
+    serializers: { req: (request: LoggedRequest) => loggedRequest(request, trust) },
     hooks: { logMethod: withoutQueryOfReplySentTwice },
     ...(stream === undefined ? {} : { stream }),
   };

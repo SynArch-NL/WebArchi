@@ -22,6 +22,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bootstrapAccess } from '../src/access/bootstrap.ts';
 import { buildApp } from '../src/app.ts';
 import { STORAGE_FAILURE_MESSAGES } from '../src/errors.ts';
+import { PARSER_REFUSALS, UNREADABLE_REQUEST, parserAnswer } from '../src/framework-answers.ts';
 import {
   HealthyDataError,
   createHealthyDataClient,
@@ -1273,6 +1274,37 @@ describe('the sources of the app-api', () => {
       }
       expect(text, name).not.toMatch(/\.status\(\s*[^)\s]/);
       expect(text, name).not.toMatch(/\.statusCode\s*=(?!=)/);
+      // Node's own `writeHead`, as a stream of events uses it, takes a status written out too.
+      const heads = [...text.matchAll(/\.writeHead\(\s*([^,)]*?)\s*[,)]/g)].map(
+        ([, status]) => status,
+      );
+      for (const status of heads) {
+        expect(status, `${name}: .writeHead(${status ?? ''}, …)`).toMatch(/^[1-4]\d\d$/);
+      }
+    }
+  });
+
+  it("write a status line of their own only in the parser's answer, whose statuses are below 500", () => {
+    // The answer to a request that the HTTP parser cannot read goes on the connection by hand,
+    // without the line that `errors.ts` logs from 500 up: it looks its status up in a table of its
+    // own, which holds none from 500 up (development agreements §7, #373). Every `HTTP/` of the
+    // sources counts, in quotes, in backticks, as a part of a text that is joined, or in a comment:
+    // there is one, the line of that answer, whose status is the one that it looked up.
+    const named = all.flatMap(({ name, text }) =>
+      text
+        .split('\n')
+        .flatMap((line) => [...line.matchAll(/HTTP\//gi)].map(() => ({ name, line: line.trim() }))),
+    );
+    expect(named.map(({ name }) => name)).toEqual(['framework-answers.ts']);
+    expect(named[0]?.line).toMatch(/^`HTTP\/1\.1 \$\{String\(statusCode\)\} /);
+    for (const [code, { statusCode }] of [
+      ...PARSER_REFUSALS,
+      ['HPE_OF_NO_TABLE', UNREADABLE_REQUEST] as const,
+    ]) {
+      expect(statusCode, code).toBeLessThan(500);
+      expect(parserAnswer(code).split('\r\n')[0], code).toMatch(
+        new RegExp(`^HTTP/1\\.1 ${String(statusCode)} `),
+      );
     }
   });
 

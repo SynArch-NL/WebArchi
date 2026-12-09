@@ -129,6 +129,8 @@ export async function operationsApp(
     };
     /** The origins of other shells (`WEBARCHI_APP_API_CORS_ORIGINS`); none by default. */
     readonly corsOrigins?: readonly string[];
+    /** The proxies in front of the app-api (`WEBARCHI_APP_API_TRUST_PROXY`); none by default. */
+    readonly trustProxy?: readonly string[];
     /** The limits of the layout of a generated view; the editor's own by default. */
     readonly layoutLimits?: Parameters<typeof createModelEditor>[0]['layoutLimits'];
     /**
@@ -186,6 +188,7 @@ export async function operationsApp(
     access: accessOption,
     events,
     corsOrigins,
+    trustProxy,
     layoutLimits,
     readingLimits,
     log,
@@ -350,6 +353,7 @@ export async function operationsApp(
       revision: 'test',
       importMaxBytes: IMPORT_MAX_BYTES,
       ...(corsOrigins === undefined ? {} : { corsOrigins }),
+      ...(trustProxy === undefined ? {} : { trustProxy }),
     },
     ...(log === undefined ? {} : { logStream: log.stream }),
     healthyData: client,
