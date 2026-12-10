@@ -32,6 +32,11 @@ import { IMPORT_MAX_BYTES, operationsApp, type OperationsApp } from './operation
  * request counted the start of the process too, which a loaded machine took past two seconds.
  */
 const BUDGET_MS = 1_000;
+/**
+ * The processor time that the thread of the requests may spend on a request whose file is read
+ * elsewhere: measured at some 10 to 40 ms, also on a loaded machine (issue #460).
+ */
+const HELD_PROCESSOR_MS = 300;
 
 const HEAD =
   '<?xml version="1.0" encoding="UTF-8"?>\n<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ' +
@@ -268,9 +273,10 @@ describe('the reading of an uploaded file off the thread of the requests (#358)'
         // above would not show a hold that ends within the budget of the reading, as the other
         // request is answered then while the file is read. Processor time, not the clock, which a
         // loaded machine stretches (issue #460): measured at some 10 to 40 ms, also beside a
-        // process that spins on every processor; the bound is the budget of the reading.
+        // process that spins on every processor. The bound is about ten times that, well below a
+        // hold that the order above lets through (up to the budget of the reading).
         const { user, system } = process.cpuUsage(processor);
-        expect((user + system) / 1000, route.name).toBeLessThan(BUDGET_MS);
+        expect((user + system) / 1000, route.name).toBeLessThan(HELD_PROCESSOR_MS);
         const took = (importAnswered ?? Number.NaN) - started;
         expect(response.statusCode, route.name).toBe(503);
         expect(response.json(), route.name).toMatchObject({
