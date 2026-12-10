@@ -1,0 +1,285 @@
+// The scene that an own edit of a view leaves, which the engine shows at once (#448), is the scene
+// that a read of the view gives after the app-api stored the edit: each case builds the scene of a
+// view, applies the edit to it, and compares it with the scene of the view as stored after it.
+
+import {
+  APPROXIMATE_MEASURE,
+  buildScene,
+  type Bounds,
+  type Scene,
+  type SceneConcept,
+  type ViewConnection,
+  type ViewInput,
+  type ViewNode,
+} from '@webarchi/notation';
+import { describe, expect, it } from 'vitest';
+
+import {
+  bendpointsScene,
+  boundsScene,
+  deletedScene,
+  invertedScene,
+  keptChildrenScene,
+  reconnectedScene,
+  reorderedScene,
+  routerScene,
+} from '../src/views/ownScene.ts';
+
+const CONCEPTS: ReadonlyMap<string, SceneConcept> = new Map([
+  ['x', { type: 'BusinessActor', name: 'X' }],
+  ['y', { type: 'BusinessRole', name: 'Y' }],
+  ['z', { type: 'BusinessActor', name: 'Z' }],
+  ['r1', { type: 'AssociationRelationship', name: '', directed: false }],
+  ['r2', { type: 'AssociationRelationship', name: '', directed: false }],
+]);
+
+const at = (x: number, y: number, width = 120, height = 55): Bounds => ({ x, y, width, height });
+
+const connection = (
+  id: string,
+  source: string,
+  target: string,
+  relationship: string,
+  extra: Partial<ViewConnection> = {},
+): ViewConnection => ({
+  eClass: 'DiagramModelArchimateConnection',
+  id,
+  source,
+  target,
+  archimateRelationship: relationship,
+  ...extra,
+});
+
+const element = (
+  id: string,
+  concept: string,
+  bounds: Bounds,
+  extra: Partial<ViewNode> = {},
+): ViewNode => ({
+  eClass: 'DiagramModelArchimateObject',
+  id,
+  archimateElement: concept,
+  bounds,
+  ...extra,
+});
+
+const BENT = [{ startX: 40, startY: 120, endX: -60, endY: 20 }];
+
+/**
+ * A group `g` holding `a` (X), `b` (Y), and `c` (Z), in that order; beside it `d` (Y), `e` (Z),
+ * and `f` (Y). The relationship r1 from X to Y has the connections `ca` (a to d, bent) and `cb`
+ * (a to f); r2 from Y to Z has `cd` (d to e).
+ */
+function stored(change: (view: ViewInput) => void = () => undefined): ViewInput {
+  const view: ViewInput = {
+    id: 'v',
+    children: [
+      {
+        eClass: 'DiagramModelGroup',
+        id: 'g',
+        name: 'Group',
+        bounds: at(10, 10, 400, 300),
+        children: [
+          element('a', 'x', at(20, 30), {
+            sourceConnections: [
+              connection('ca', 'a', 'd', 'r1', { bendpoints: BENT }),
+              connection('cb', 'a', 'f', 'r1'),
+            ],
+          }),
+          element('b', 'y', at(60, 120)),
+          element('c', 'z', at(100, 210)),
+        ],
+      },
+      element('d', 'y', at(500, 20), { sourceConnections: [connection('cd', 'd', 'e', 'r2')] }),
+      element('e', 'z', at(500, 220)),
+      element('f', 'y', at(700, 120)),
+    ],
+  };
+  const copy = structuredClone(view);
+  change(copy);
+  return copy;
+}
+
+const build = (view: ViewInput): Scene => buildScene(view, CONCEPTS, APPROXIMATE_MEASURE);
+
+/** What a scene draws, with the connections by ID: their order follows the stored lists. */
+const drawn = (scene: Scene) => ({
+  router: scene.router,
+  objects: scene.objects.map(({ id, parentId, bounds, label }) => ({
+    id,
+    parentId,
+    bounds,
+    label,
+  })),
+  connections: [...scene.connections]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(({ id, sourceId, targetId, bendpoints, hidden, points }) => ({
+      id,
+      sourceId,
+      targetId,
+      bendpoints,
+      hidden,
+      points,
+    })),
+});
+
+/** The node with this ID in a stored view. */
+function nodeIn(view: ViewInput, id: string): ViewNode {
+  const visit = (nodes: readonly ViewNode[] | undefined): ViewNode | undefined => {
+    for (const node of nodes ?? []) {
+      const found = node.id === id ? node : visit(node.children);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
+  };
+  const found = visit(view.children);
+  if (found === undefined) {
+    throw new Error(`No node ${id}`);
+  }
+  return found;
+}
+
+const groupOf = (view: ViewInput) => nodeIn(view, 'g') as ViewNode & { children: ViewNode[] };
+
+describe('the scene that an own edit of a view leaves (#448)', () => {
+  it('Order ▸: the children of the container in their new places', () => {
+    const scene = build(stored());
+    const after = reorderedScene(scene, [
+      { id: 'b', position: 0 },
+      { id: 'c', position: 1 },
+      { id: 'a', position: 2 },
+    ]);
+    const view = stored((each) => {
+      const group = groupOf(each);
+      const [a, b, c] = group.children;
+      group.children = [b, c, a].filter((node) => node !== undefined);
+    });
+    expect(drawn(after)).toEqual(drawn(build(view)));
+  });
+
+  it('Align and Match: new bounds, with what is nested in a moved container moving along', () => {
+    const scene = build(stored());
+    // b lined up with a's left edge and given a's width and height; the group moved and widened.
+    const after = boundsScene(scene, [
+      { id: 'b', bounds: { x: 30, y: 130, width: 200, height: 80 } },
+      { id: 'g', bounds: { x: 50, y: 40, width: 450, height: 300 } },
+    ]);
+    const view = stored((each) => {
+      nodeIn(each, 'b').bounds = { x: 20, y: 120, width: 200, height: 80 };
+      nodeIn(each, 'g').bounds = { x: 50, y: 40, width: 450, height: 300 };
+    });
+    expect(drawn(after)).toEqual(drawn(build(view)));
+  });
+
+  it('Delete Bendpoints: the connection without them', () => {
+    const after = bendpointsScene(build(stored()), [{ id: 'ca', bendpoints: [] }]);
+    const view = stored((each) => {
+      const [ca] = nodeIn(each, 'a').sourceConnections ?? [];
+      if (ca !== undefined) {
+        ca.bendpoints = [];
+      }
+    });
+    expect(drawn(after)).toEqual(drawn(build(view)));
+  });
+
+  it('Delete from View: the object leaves with the connections attached to it', () => {
+    const after = deletedScene(build(stored()), ['d']);
+    const view = stored((each) => {
+      each.children = (each.children ?? []).filter((node) => node.id !== 'd');
+      nodeIn(each, 'a').sourceConnections = [connection('cb', 'a', 'f', 'r1')];
+    });
+    expect(drawn(after)).toEqual(drawn(build(view)));
+  });
+
+  it('Delete from View (keep children): the children go to the end of the view at their places', () => {
+    const after = keptChildrenScene(
+      build(stored()),
+      [
+        { id: 'a', containerId: undefined },
+        { id: 'b', containerId: undefined },
+        { id: 'c', containerId: undefined },
+      ],
+      ['g'],
+    );
+    const view = stored((each) => {
+      const group = groupOf(each);
+      const moved = group.children.map((child) => ({
+        ...child,
+        bounds: {
+          ...at(0, 0),
+          ...child.bounds,
+          x: (child.bounds?.x ?? 0) + 10,
+          y: (child.bounds?.y ?? 0) + 10,
+        },
+      }));
+      each.children = [...(each.children ?? []).filter((node) => node.id !== 'g'), ...moved];
+    });
+    expect(drawn(after)).toEqual(drawn(build(view)));
+  });
+
+  it('Connection Router ▸ Manhattan: every connection routed with it', () => {
+    const after = routerScene(build(stored()), 'manhattan');
+    expect(drawn(after)).toEqual(drawn(build(stored((each) => (each.connectionRouterType = 2)))));
+  });
+
+  const sizeOf = () => ({ width: 120, height: 55 });
+
+  it('a reconnect to another concept: every connection of the relationship in the view follows', () => {
+    const own = reconnectedScene(build(stored()), 'ca', 'source', 'c', sizeOf);
+    const view = stored((each) => {
+      nodeIn(each, 'a').sourceConnections = [];
+      nodeIn(each, 'c').sourceConnections = [
+        connection('ca', 'c', 'd', 'r1', { bendpoints: BENT }),
+        connection('cb', 'c', 'f', 'r1'),
+      ];
+    });
+    expect(own?.connections).toEqual(['ca', 'cb']);
+    expect(drawn(own?.scene ?? build(stored()))).toEqual(drawn(build(view)));
+  });
+
+  it('a reconnect to another component of the same concept: only the connection moves', () => {
+    const own = reconnectedScene(build(stored()), 'ca', 'target', 'f', sizeOf);
+    const view = stored((each) => {
+      const [ca] = nodeIn(each, 'a').sourceConnections ?? [];
+      if (ca !== undefined) {
+        ca.target = 'f';
+      }
+    });
+    expect(own?.connections).toEqual(['ca']);
+    expect(drawn(own?.scene ?? build(stored()))).toEqual(drawn(build(view)));
+  });
+
+  it("a reconnect that makes a loop without bendpoints gives Archi's three", () => {
+    const own = reconnectedScene(build(stored()), 'cd', 'target', 'd', sizeOf);
+    const view = stored((each) => {
+      nodeIn(each, 'd').sourceConnections = [
+        connection('cd', 'd', 'd', 'r2', {
+          bendpoints: [
+            { startX: 0, startY: 60, endX: 0, endY: 60 },
+            { startX: 100, startY: 60, endX: 100, endY: 60 },
+            { startX: 100, startY: 0, endX: 100, endY: 0 },
+          ],
+        }),
+      ];
+    });
+    expect(drawn(own?.scene ?? build(stored()))).toEqual(drawn(build(view)));
+  });
+
+  it('a turn of a relationship: its connections run the other way, their bendpoints turned', () => {
+    const own = invertedScene(build(stored()), ['r1']);
+    const view = stored((each) => {
+      nodeIn(each, 'a').sourceConnections = [];
+      nodeIn(each, 'd').sourceConnections = [
+        connection('cd', 'd', 'e', 'r2'),
+        connection('ca', 'd', 'a', 'r1', {
+          bendpoints: [{ startX: -60, startY: 20, endX: 40, endY: 120 }],
+        }),
+      ];
+      nodeIn(each, 'f').sourceConnections = [connection('cb', 'f', 'a', 'r1')];
+    });
+    expect(own.connections).toEqual(['ca', 'cb']);
+    expect(drawn(own.scene)).toEqual(drawn(build(view)));
+  });
+});
