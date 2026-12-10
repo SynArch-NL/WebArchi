@@ -11,9 +11,12 @@ import { nestedFoldersModel } from '@webarchi/core/testing';
 import { strToU8, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { modelToTriples, type RdfTriple } from '@webarchi/model-rdf';
+
 import type { Operation } from '../src/models/operations-contract.ts';
 import { withDeclaredSize } from './forged-archive.ts';
 import {
+  BASE_IRI,
   IMPORT_MAX_BYTES,
   expectExactResult,
   operate,
@@ -47,12 +50,28 @@ function app() {
   return context.app;
 }
 
+/**
+ * Archisurance as a model stored with a text that a model file cannot hold (issue #445): the name
+ * of its element 651 holds U+0001, as an earlier version, which asked no text of a whole model,
+ * could store it.
+ */
+function storedWithControlCharacter(modelId: string): RdfTriple[] {
+  return modelToTriples(load(ARCHISURANCE), { baseIri: BASE_IRI, modelId }).map((triple) =>
+    triple.object.termType === 'literal' && triple.object.value === 'Damage Occured'
+      ? { ...triple, object: { ...triple.object, value: 'Damage\u0001Occured' } }
+      : triple,
+  );
+}
+
 beforeAll(async () => {
-  context = await operationsApp([
-    ['m1', load(ARCHISURANCE)],
-    ['m2', load(ARCHISURANCE)],
-    ['m3', load(ARCHISURANCE)],
-  ]);
+  context = await operationsApp(
+    [
+      ['m1', load(ARCHISURANCE)],
+      ['m2', load(ARCHISURANCE)],
+      ['m3', load(ARCHISURANCE)],
+    ],
+    { stored: storedWithControlCharacter('m4') },
+  );
 }, 30_000);
 
 afterAll(async () => {
@@ -287,6 +306,100 @@ describe('POST /api/models/:modelId/import', { timeout: 60_000 }, () => {
       expect(answer.statusCode).toBe(400);
       expect(answer.json()).toMatchObject({ code });
     }
+  });
+
+  it('refuses a replaceModel with a text that a model file cannot hold, writing nothing', async () => {
+    const response = await importInto('m3', new Uint8Array(readFileSync(IMPORTER_TEST)));
+    const inverse = response.json<Answer>().inverse as Extract<Operation, { type: 'replaceModel' }>;
+    const before = await exported('m3');
+    type Element = Record<string, unknown> & { id: string };
+    const changed = (edit: (element: Element) => void) => {
+      const model = structuredClone(inverse.model) as unknown as {
+        folders: { elements: Element[] }[];
+      };
+      const element = model.folders.flatMap((folder) => folder.elements)[0];
+      if (element === undefined) {
+        throw new Error('The model has no element');
+      }
+      edit(element);
+      return { element: element.id, model: model as unknown as Record<string, unknown> };
+    };
+    const cases: [string, ReturnType<typeof changed>][] = [
+      ['name', changed((element) => (element.name = 'a\u0001b'))],
+      ['documentation', changed((element) => (element.documentation = 'line\u000b'))],
+      [
+        'properties[0].value',
+        changed(
+          (element) => (element.properties = [{ eClass: 'Property', key: 'k', value: '\ud800' }]),
+        ),
+      ],
+      [
+        'features[0].name',
+        changed(
+          (element) => (element.features = [{ eClass: 'Feature', name: '\uffff', value: 'v' }]),
+        ),
+      ],
+    ];
+    for (const [field, { element, model }] of cases) {
+      const answer = await operate(app(), { ...inverse, model }, { modelId: 'm3' });
+      expect(answer.statusCode, answer.body.slice(0, 300)).toBe(400);
+      expect(answer.json(), field).toMatchObject({ code: 'InvalidText' });
+      expect(answer.json<{ message: string }>().message).toContain(
+        `The ${field} of object ${element} holds the character`,
+      );
+    }
+    // The model's own texts too.
+    const purpose = await operate(
+      app(),
+      { ...inverse, model: { ...inverse.model, purpose: 'x\u001f' } },
+      { modelId: 'm3' },
+    );
+    expect(purpose.statusCode).toBe(400);
+    expect(purpose.json<{ message: string }>().message).toContain(
+      'The purpose of the model holds the character U+001F',
+    );
+    expect(compareModels(before, await exported('m3'))).toEqual([]);
+    // The content as it was is taken.
+    expect((await operate(app(), inverse, { modelId: 'm3' })).statusCode).toBe(200);
+  });
+
+  it('refuses an XML 1.1 file with a text that a model file cannot hold, writing nothing', async () => {
+    const before = await exported('m3');
+    // XML 1.1 holds the character as a reference; XML 1.0, which Archi writes, does not.
+    const file = readFileSync(IMPORTER_TEST, 'utf8')
+      .replace('<?xml version="1.0"', '<?xml version="1.1"')
+      .replace('name="BA1"', 'name="BA&#1;1"');
+    expect(file).toContain('BA&#1;1');
+    const response = await importInto('m3', new TextEncoder().encode(file), '?update=true');
+    expect(response.statusCode, response.body.slice(0, 300)).toBe(400);
+    expect(response.json()).toMatchObject({
+      code: 'InvalidText',
+      message:
+        'The name of object 5dde26f7-9d5e-4685-aada-5d66ad27bdb0 holds the character U+0001, ' +
+        'which an .archimate file cannot hold',
+    });
+    expect(compareModels(before, await exported('m3'))).toEqual([]);
+  });
+
+  it('refuses an import into a model that holds such a text already, writing nothing', async () => {
+    // The choice of ADR-0014 (issue #445): a text that the stored model holds is asked too, as
+    // white space in an ID is, not exempted as the rules of an address are for a stored ID.
+    const before = await app().inject({ method: 'GET', url: '/api/models/m4/export' });
+    expect(before.statusCode).toBe(200);
+    const message =
+      'The name of object 651 holds the character U+0001, which an .archimate file cannot hold';
+    const response = await importInto('m4', new Uint8Array(readFileSync(IMPORTER_TEST)));
+    expect(response.statusCode, response.body.slice(0, 300)).toBe(400);
+    expect(response.json()).toMatchObject({ code: 'InvalidText', message });
+    const csv = await operate(
+      app(),
+      { type: 'importCsv', elements: '"ID","Type","Name","Documentation","Specialization"\n' },
+      { modelId: 'm4' },
+    );
+    expect(csv.statusCode, csv.body.slice(0, 300)).toBe(400);
+    expect(csv.json()).toMatchObject({ code: 'InvalidText', message });
+    const after = await app().inject({ method: 'GET', url: '/api/models/m4/export' });
+    expect(after.body).toBe(before.body);
   });
 
   it('undoes a replaceModel that gives an image other bytes, back to the bytes it had', async () => {

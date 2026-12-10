@@ -56,6 +56,7 @@ export const TEMPLATE_ERROR_STATUS: Readonly<
   InvalidThumbnail: 400,
   ModelCheckFailed: 400,
   InvalidValue: 400,
+  InvalidText: 400,
   ValidationFailed: 400,
   ImageTooLarge: 413,
   ModelAboveCapacity: 413,
@@ -237,7 +238,9 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
           "Archi's Save As Template: the model is read as the export reads it, copied with new " +
           "IDs, checked with Archi's model checker, and stored as a template with its name, " +
           'description, and the thumbnails that the web rendered; with thumbnails, the key ' +
-          'thumbnail is Thumbnails/1.png, as in Archi.',
+          'thumbnail is Thumbnails/1.png, as in Archi. A model with a text that an .archimate ' +
+          'file cannot hold, which an earlier version could store, is refused (400 InvalidText, ' +
+          'naming the object by its ID in the model and the field).',
         tags: ['templates'],
         body: SaveAsTemplateRequest,
         response: { 201: TemplateSummary, ...ERRORS },
@@ -277,7 +280,9 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
         description:
           "The body is the file (`application/octet-stream`), as Archi's template manager adds " +
           'one: its manifest, its thumbnails, and its model, which is opened as Archi opens ' +
-          "a .archimate file and refused with problems of Archi's model checker.",
+          "a .archimate file and refused with problems of Archi's model checker, or with a " +
+          'text that an .archimate file cannot hold (400 InvalidText, naming the object and ' +
+          'the field).',
         tags: ['templates'],
         consumes: ['application/octet-stream'],
         querystring: TemplateImportQuery,

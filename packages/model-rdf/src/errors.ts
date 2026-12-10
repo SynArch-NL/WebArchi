@@ -11,6 +11,8 @@ export const MODEL_RDF_ERROR_CODES = [
   'UnknownValue',
   /** A value does not fit its datatype, or a literal cannot be read as one. */
   'InvalidValue',
+  /** A text of a model, or the path of an image, holds a character that XML 1.0 cannot hold. */
+  'InvalidText',
   /** An image is larger than {@link MAX_IMAGE_BYTES}. */
   'ImageTooLarge',
   /** The triples hold no model with the given IRI. */

@@ -9,3 +9,4 @@ export * from './provenance.ts';
 export * from './template.ts';
 export * from './to-triples.ts';
 export * from './triples.ts';
+export * from './xml-text.ts';

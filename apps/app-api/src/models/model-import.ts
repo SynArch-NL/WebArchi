@@ -98,6 +98,7 @@ export type ReplacementErrorCode =
   | 'ImportConflict'
   | 'ConflictingChange'
   | 'InvalidObject'
+  | 'InvalidText'
   | 'NestingTooDeep'
   | 'UnsupportedImage'
   | 'ImageTooLarge';
@@ -307,8 +308,12 @@ export function modelReplacement(deps: ModelReplacementDeps) {
       return modelToTriples(next, { baseIri, modelId, images, isStoredId });
     } catch (error: unknown) {
       if (error instanceof ModelRdfError) {
+        // A text of the next model that a model file cannot hold is InvalidText, as in every other
+        // operation (ADR-0007, issue #445), also one that the stored model holds already.
         throw deps.error(
-          error.code === 'ImageTooLarge' ? 'ImageTooLarge' : 'InvalidObject',
+          error.code === 'ImageTooLarge' || error.code === 'InvalidText'
+            ? error.code
+            : 'InvalidObject',
           error.message,
         );
       }
