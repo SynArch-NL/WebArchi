@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { SearchResponse, TreeNode } from '@webarchi/app-api-client';
 import { isFiltering, NO_FILTER, searchParams } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
 import { useEffect } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditingActions } from '../src/editing/EditingContext.tsx';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
@@ -252,6 +252,36 @@ describe('the search of the model tree', () => {
     // A folder without matches is there, without contents.
     const strategy = rows().find((row) => row.title === 'Strategy');
     expect(strategy?.getAttribute('aria-expanded')).toBeNull();
+  });
+
+  it("applies the text 600 ms after the last key press, Archi's TIMER_DELAY", async () => {
+    // A bound of the product, not a wait for the screen (#462): the delay is Archi's, so it is
+    // written here as a number rather than read from TEXT_DELAY_MS. The clock is faked only for
+    // the typing, so the check does not depend on the speed of the machine.
+    const searched: string[] = [];
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}/search`, ({ request }) => {
+        searched.push(new URL(request.url).search);
+      }),
+    );
+    renderPanel();
+    const field = await openSearch();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      type(field, 'cust');
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      // A key press within the delay starts it again.
+      type(field, 'customer');
+      await act(() => vi.advanceTimersByTimeAsync(599));
+      expect(searched).toEqual([]);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+    } finally {
+      // A timer that is still pending when the real clock comes back never fires.
+      vi.useRealTimers();
+    }
+    await waitFor(() => {
+      expect(searched).toEqual(['?text=customer']);
+    });
   });
 
   it('filters on concept types from the menus of the layers', async () => {

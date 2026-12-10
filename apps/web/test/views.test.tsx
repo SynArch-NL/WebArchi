@@ -3083,6 +3083,8 @@ describe('the view after the Codex review', () => {
     await waitFor(() => {
       expect(placeOf()).toBe(before);
     });
+    // A guard that the dropped drag is not sent and offers no Undo after the refusal: a pause and
+    // then a look, which a busy machine cannot make fail on correct code.
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(sent).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /^Undo Move/ })).toBeNull();

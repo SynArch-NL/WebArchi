@@ -662,6 +662,8 @@ describe('the touch shell', () => {
     fireEvent.click(row);
     fireEvent.doubleClick(row);
     expect(await screen.findByRole('heading', { level: 2, name: 'Layered View' })).toBeTruthy();
+    // A guard that the selection handed over does not come back after the view opened: a pause
+    // and then a look, which a busy machine cannot make fail on correct code.
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(screen.queryByRole('heading', { level: 2, name: 'Client (Business Actor)' })).toBeNull();
     await act(() => Promise.resolve());

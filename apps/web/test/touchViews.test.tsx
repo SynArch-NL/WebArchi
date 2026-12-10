@@ -232,6 +232,8 @@ describe('views in the touch shell', () => {
       await waitFor(() => {
         expect(screen.queryByRole('listbox')).toBeNull();
       });
+      // The time in which the field would take the keys back after the list closed. A pause rather
+      // than a wait, as the finger's choice checks that the field stays unfocused.
       await new Promise((resolve) => {
         setTimeout(resolve, 10);
       });

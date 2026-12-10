@@ -25,7 +25,13 @@ import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { refused } from './mocks/handlers.ts';
-import { renderWithProviders, server, useClassicShell, useFixtureServer } from './render.tsx';
+import {
+  readsSettled,
+  renderWithProviders,
+  server,
+  useClassicShell,
+  useFixtureServer,
+} from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 useLayoutHeight(4000);
@@ -208,7 +214,7 @@ async function selected(found: HTMLElement) {
   await waitFor(() => {
     expect(heading()).toBe(`${found.title} (Business Actor)`);
   });
-  await settle();
+  await readsSettled();
   return found;
 }
 /** The Client (1337) of the Layered View, the business actor that the tests drag. */

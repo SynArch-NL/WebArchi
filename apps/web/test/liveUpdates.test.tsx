@@ -20,7 +20,7 @@ import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { FakeEventSource } from './fakeEventSource.ts';
 import { refused } from './mocks/handlers.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 useLayoutHeight(4000);
@@ -87,8 +87,8 @@ async function openWorkbench() {
   });
   expect(stream().url).toBe(`${MODEL}/events`);
   stream().emit('hello', { stream: 'S1', lastChange: null });
-  // Let the reads of the opening settle before counting.
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  // The reads of the opening end before counting.
+  await readsSettled();
   reads = [];
   return rendered;
 }

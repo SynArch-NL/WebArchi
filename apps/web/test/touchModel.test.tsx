@@ -110,7 +110,8 @@ async function clientSheet(): Promise<HTMLElement> {
   fireEvent.click(within(search).getByRole('button', { name: 'Filters' }));
   fireEvent.click(within(search).getByRole('button', { name: 'Business' }));
   fireEvent.click(within(search).getByRole('checkbox', { name: 'Business Actor' }));
-  // The text applies once typing rests.
+  // The text applies once typing rests; the test of that delay is "applies the text 600 ms after
+  // the last key press" below. A findBy… follows, so a slow machine only waits longer.
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 650));
   });
@@ -120,6 +121,36 @@ async function clientSheet(): Promise<HTMLElement> {
 }
 
 describe('the search over the model in the touch shell', () => {
+  it('applies the text 600 ms after the last key press, as the classic search does', async () => {
+    // A bound of the product, not a wait for the screen (#462): the delay is the classic search's,
+    // Archi's TIMER_DELAY, so it is written here as a number rather than read from TEXT_DELAY_MS.
+    // The clock is faked only for the typing, so the check does not depend on the machine's speed.
+    const searched: string[] = [];
+    server.use(
+      http.get(`*/api/models/${MODEL}/search`, ({ request }) => {
+        searched.push(new URL(request.url).search);
+      }),
+    );
+    const search = await openSearch();
+    const field = within(search).getByRole('searchbox');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.change(field, { target: { value: 'Cli' } });
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      // A key press within the delay starts it again.
+      fireEvent.change(field, { target: { value: 'Client' } });
+      await act(() => vi.advanceTimersByTimeAsync(599));
+      expect(searched).toEqual([]);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+    } finally {
+      // A timer that is still pending when the real clock comes back never fires.
+      vi.useRealTimers();
+    }
+    await waitFor(() => {
+      expect(searched).toEqual(['?text=Client']);
+    });
+  });
+
   it('finds an element by a filter, shows it, and adds it to the view', async () => {
     const sent = recordOperations();
     const sheet = await clientSheet();

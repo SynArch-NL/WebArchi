@@ -5,7 +5,7 @@
 // property sections, which use the context's functions and its revision only. Their renders are
 // counted through what each render of them calls.
 
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +17,7 @@ import type * as WorkbenchContextModule from '../src/workbench/WorkbenchContext.
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { useLayoutHeight } from './layoutHeight.ts';
-import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+import { readsSettled, renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 const renders = vi.hoisted(() => ({
   view: 0,
@@ -207,6 +207,46 @@ async function activatesOnce(reads: () => number) {
   expect(renders.outline).toBeGreaterThan(told);
 }
 
+/**
+ * Makes an edit, and lets the requests after it run on a faked clock until a second of it has
+ * passed with no request under way: the reads that wait for a quiet time are made, however slow
+ * the machine is. Then waits on the real clock until nothing is read and the screen drew it.
+ */
+async function editAndItsReads(edit: () => void) {
+  let underWay = 0;
+  let quietSince: number;
+  const started = () => {
+    underWay += 1;
+    quietSince = Date.now();
+  };
+  const ended = () => {
+    underWay -= 1;
+    quietSince = Date.now();
+  };
+  server.events.on('request:start', started);
+  server.events.on('request:end', ended);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    edit();
+    quietSince = Date.now();
+    while (underWay > 0 || Date.now() - quietSince < 1000) {
+      await act(() => vi.advanceTimersByTimeAsync(50));
+      // The answers of the server come in tasks of their own, which the faked clock does not run.
+      await act(
+        () =>
+          new Promise<void>((resolve) => {
+            setImmediate(resolve);
+          }),
+      );
+    }
+  } finally {
+    vi.useRealTimers();
+    server.events.removeListener('request:start', started);
+    server.events.removeListener('request:end', ended);
+  }
+  await readsSettled();
+}
+
 describe('the editing context split by how often its parts change', () => {
   it('renders neither the view editor nor the tree nor the properties for the busy flag', async () => {
     server.use(
@@ -227,12 +267,15 @@ describe('the editing context split by how often its parts change', () => {
     await waitFor(() => {
       expect(figures().length).toBeGreaterThan(0);
     });
-    // An edit, so that Undo is offered, and the reads after it.
-    drag('Client', 30, 10);
-    const undo = await screen.findByRole('button', { name: 'Undo Move/Resize' });
-    await new Promise((resolve) => {
-      setTimeout(resolve, 600);
+    await readsSettled();
+    // An edit, so that Undo is offered, and the reads after it, the last of which confirms the move
+    // after its quiet time. They run on a faked clock until a second of it has passed with no
+    // request under way, then on the real one until nothing is read: a wait for the state, which
+    // the speed of the machine does not change, before the renders are counted.
+    await editAndItsReads(() => {
+      drag('Client', 30, 10);
     });
+    const undo = screen.getByRole('button', { name: 'Undo Move/Resize' });
 
     // Undo's answer held: the stack is busy until it comes.
     let release: () => void = () => undefined;
@@ -255,6 +298,8 @@ describe('the editing context split by how often its parts change', () => {
     await waitFor(() => {
       expect(screen.getByText('Saving…')).toBeTruthy();
     });
+    // A guard that nothing renders while the stack is busy: a pause and then a look, which a busy
+    // machine cannot make fail on correct code.
     await new Promise((resolve) => {
       setTimeout(resolve, 50);
     });

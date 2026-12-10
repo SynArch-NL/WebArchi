@@ -2,7 +2,7 @@
 // server of the recorded fixtures.
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 import { setupServer } from 'msw/node';
 import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
@@ -68,4 +68,30 @@ export function renderWithProviders(element: ReactElement) {
     render(<QueryClientProvider client={client}>{element}</QueryClientProvider>),
     { client },
   );
+}
+
+/** How many reads the query clients of the test that runs have under way. */
+const fetching = () => [...clients].reduce((sum, client) => sum + client.isFetching(), 0);
+
+const nextTask = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+/**
+ * Waits until the query clients of the test read nothing, and the screen drew what the last reads
+ * answered: a wait for a state rather than a pause on the clock, which a busy machine can outlast
+ * (#462). It waits inside `act`, so that what the answers draw is drawn before it ends, also when
+ * React renders it in several tasks; the cache tells its observers on the next task after a read.
+ * A read that what they draw starts is waited for too.
+ */
+export async function readsSettled(): Promise<void> {
+  do {
+    await act(async () => {
+      while (fetching() > 0) {
+        await nextTask();
+      }
+      await nextTask();
+    });
+  } while (fetching() > 0);
 }
