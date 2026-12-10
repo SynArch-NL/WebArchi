@@ -3,6 +3,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { CopySnapshot, OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import type * as ConnectionEditsModule from '../src/views/connectionEdits.ts';
 import { TREE_DRAG_FORMAT } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,10 +27,33 @@ import { useLayoutHeight } from './layoutHeight.ts';
 const LAYOUT_KEY = 'webarchi.workbench.layout.v1';
 const LAYERED = '4056';
 
+// The Magic Connector's questions, each with whether it has ended and with what (#424).
+const magicQuestions = vi.hoisted(() => [] as { settled: boolean; choice: string | undefined }[]);
+vi.mock('../src/views/connectionEdits.ts', async (load) => {
+  const actual = await load<typeof ConnectionEditsModule>();
+  return {
+    ...actual,
+    useConnectionEdits: (input: Parameters<typeof actual.useConnectionEdits>[0]) =>
+      actual.useConnectionEdits({
+        ...input,
+        askChoice: (...args) => {
+          const question = { settled: false, choice: undefined as string | undefined };
+          magicQuestions.push(question);
+          return input.askChoice(...args).then((choice) => {
+            question.settled = true;
+            question.choice = choice === undefined ? undefined : JSON.stringify(choice);
+            return choice;
+          });
+        },
+      }),
+  };
+});
+
 useLayoutHeight(4000);
 useFixtureServer();
 beforeEach(() => {
   window.localStorage.clear();
+  magicQuestions.length = 0;
 });
 afterEach(() => {
   cleanup();
@@ -69,7 +93,12 @@ function openPropertyTab(tab: string) {
 }
 
 async function openLayeredView() {
-  const { client } = renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
+  return (await renderLayeredView()).client;
+}
+
+/** The workbench with the Layered View open, with its unmount. */
+async function renderLayeredView() {
+  const rendered = renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
   // The first render loads the workbench and its tree, slower under the load of the full check.
   await waitFor(
     () => {
@@ -83,8 +112,47 @@ async function openLayeredView() {
   await waitFor(() => {
     expect(layer(0).length).toBeGreaterThan(0);
   });
-  return client;
+  return rendered;
 }
+
+/**
+ * The zero-delay timers that the view editor sets from now on, each with whether it has run, until
+ * `restore` (#424).
+ */
+function editorTimers() {
+  // Node's timers, which the test environment keeps.
+  const real: (
+    run: (...args: unknown[]) => void,
+    delay?: number,
+    ...args: unknown[]
+  ) => NodeJS.Timeout = globalThis.setTimeout;
+  const set: { ran: boolean }[] = [];
+  const spy = vi
+    .spyOn(globalThis, 'setTimeout')
+    .mockImplementation((run: () => void, delay?: number, ...rest: unknown[]) => {
+      if (delay === 0 && new Error().stack?.includes('ViewEditor.tsx') === true) {
+        const timer = { ran: false };
+        set.push(timer);
+        return real(() => {
+          timer.ran = true;
+          run();
+        }, 0);
+      }
+      return real(run, delay, ...rest);
+    });
+  return {
+    set,
+    restore: () => {
+      spy.mockRestore();
+    },
+  };
+}
+
+/** A task later, after every zero-delay timer set before. */
+const nextTask = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
 
 /** Presses on the figure with this text; in happy-dom the view is at (0, 0) and not zoomed. */
 function pressOn(text: string) {
@@ -1135,6 +1203,58 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
     expect(
       within(palette()).getByRole('button', { name: 'Select' }).getAttribute('aria-pressed'),
     ).toBe('true');
+  });
+
+  /** The Magic Connector drawn from Client to Archisurance, with its menu open (#424). */
+  async function openMagicMenu() {
+    const rendered = await renderLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+    }));
+    // Neither end has a relationship yet: the menu offers every relationship that the rules allow.
+    server.use(
+      http.get('*/api/models/:modelId/concepts/:conceptId/relations', () =>
+        HttpResponse.json({ items: [] }),
+      ),
+    );
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Magic Connector' }));
+    // From Client to Archisurance, as the association above.
+    clickBackground(435, 83);
+    clickBackground(659, 413);
+    const menu = await screen.findByRole('menu', { name: 'Magic Connector' });
+    expect(magicQuestions).toEqual([{ settled: false, choice: undefined }]);
+    return { ...rendered, sent, menu };
+  }
+
+  it("ends the Magic Connector's question when its menu closes, also when the editor goes in the same task (#424)", async () => {
+    const { unmount, sent, menu } = await openMagicMenu();
+    const timers = editorTimers();
+    try {
+      fireEvent.keyDown(menu, { key: 'Escape' });
+      // The workbench closes in the task in which the menu closed: the question ends with it.
+      unmount();
+      expect(timers.set).toHaveLength(1);
+      await nextTask();
+      await nextTask();
+      expect(timers.set).toEqual([{ ran: false }]);
+    } finally {
+      timers.restore();
+    }
+    expect(magicQuestions).toEqual([{ settled: true, choice: undefined }]);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("ends the Magic Connector's question with no choice when the editor goes with its menu open (#424)", async () => {
+    const { unmount, sent } = await openMagicMenu();
+    unmount();
+    await nextTask();
+    expect(magicQuestions).toEqual([{ settled: true, choice: undefined }]);
+    expect(sent).toHaveLength(0);
   });
 
   it('creates a note at a click with its default size, and returns to the selection tool', async () => {
@@ -2715,6 +2835,27 @@ describe('direct editing in a view', { timeout: 30_000 }, () => {
       name: 'Services',
       expected: fixtures.views[LAYERED]?.versions['4073'],
     });
+  });
+
+  it("leaves nothing of the menu's Rename for the next task when the editor goes in the same task (#424)", async () => {
+    const { unmount } = await renderLayeredView();
+    const sent = operationsRoute(done);
+    fireEvent.contextMenu(canvas() ?? canvasHost(), clickOn('External Business Services'));
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    const timers = editorTimers();
+    try {
+      fireEvent.click(within(menu).getByRole('menuitem', { name: /^Rename/ }));
+      // The workbench closes in the task in which the menu chose Rename.
+      unmount();
+      expect(timers.set).toHaveLength(1);
+      await nextTask();
+      await nextTask();
+      // The rename, which would set the editor's state, never ran.
+      expect(timers.set).toEqual([{ ran: false }]);
+    } finally {
+      timers.restore();
+    }
+    expect(sent).toHaveLength(0);
   });
 
   it('renames a group from the Name field of its Main tab, with the version of the view', async () => {
