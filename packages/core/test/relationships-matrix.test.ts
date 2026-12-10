@@ -128,6 +128,24 @@ describe('RelationshipsMatrix (Archi RelationshipsMatrixTests)', () => {
   });
 });
 
+describe('the table of a matrix (not in Archi)', () => {
+  it('gives the table it was made from, which makes the same matrix again', () => {
+    // A matrix crosses to another process as its table and key letters (issue #446).
+    expect(matrix.table()).toEqual(RELATIONSHIP_MATRIX);
+    const again = new RelationshipsMatrix(
+      structuredClone(matrix.table()),
+      Object.fromEntries(matrix.getRelationKeyMap()),
+    );
+    expect(again.getRelationKeys('BusinessActor', 'Grouping')).toBe('acfginorstv');
+    expect(again.getRelationKeyMap()).toEqual(matrix.getRelationKeyMap());
+    const own = new RelationshipsMatrix(
+      { BusinessActor: { BusinessRole: 'aO' } },
+      { a: 'AccessRelationship', o: 'AssociationRelationship' },
+    );
+    expect(own.table()).toEqual({ BusinessActor: { BusinessRole: 'aO' } });
+  });
+});
+
 describe('generated relationship matrix against relationships.xml', () => {
   const entries = readRelationshipsXml();
   const keyLetters = readRelationshipKeysXml();

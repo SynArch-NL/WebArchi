@@ -1,19 +1,25 @@
 /**
  * The reading of an uploaded file in a process of its own (issue #358), as the layout of Generate
  * View has one (issue #294, `work-process.ts`): the imports of a model, of a template, and into a
- * model read their file there (`uploads.ts`, `file-reading-worker.ts`), one file at a time, within
- * a budget of time and of memory. On the thread of the requests the reading held every request and
- * event stream for as long as it took: 19 s for 32 MiB of XML at the nesting limit, from an
- * archive of 32 kB. The upload travels to the process and the model back, by the engine's
- * structured clone; what the import does with the model afterwards, its mapping to triples and its
- * storing, stays on the thread of the requests (ADR-0010 has what that costs).
+ * model read their file there (`uploads.ts`, `file-reading-worker.ts`), and the CSV import into a
+ * model applies its texts there (issue #446), one at a time, within a budget of time and of
+ * memory. On the thread of the requests the reading held every request and event stream for as
+ * long as it took: 19 s for 32 MiB of XML at the nesting limit, from an archive of 32 kB. The
+ * upload travels to the process and the model back, by the engine's structured clone; what the
+ * import does with the model afterwards, its mapping to triples and its storing, stays on the
+ * thread of the requests (ADR-0010 has what that costs).
  */
 
 import type { ChildProcess } from 'node:child_process';
 
+import type { ArchimateModel } from '@webarchi/core';
+import type { CsvFiles } from '@webarchi/exchange';
+
 import { createWorkProcess, type WorkLimits } from '../work-process.ts';
 import {
   UploadRefusal,
+  type CsvRules,
+  type CsvSource,
   type ImportFormat,
   type ImportIssue,
   type ModelUpload,
@@ -103,10 +109,12 @@ export const READ_MAX_MEMORY_MB = 2_048;
  * model or a template the file, so eight hold at most 256 MiB, and an import into a model three
  * copies of it, the body of the request, the operation's base64 text of it (four thirds of the
  * file, on the heap), and the bytes decoded from that, some 107 MiB for a file of 32 MiB, so
- * eight such imports hold some 850 MiB (ADR-0010). A reading of a model within the default
- * capacity budget takes less than half a second, so eight wait some seconds at most; behind two
- * readings that run out their budget, a reading is refused at the end of its wait whatever the
- * length of the queue.
+ * eight such imports hold some 850 MiB (ADR-0010). A CSV import into a model (issue #446) holds
+ * its body and its texts, and beside them the read of its target, taken before its turn: the
+ * stored triples and the model, within the capacity of the store, not measured. A reading of a
+ * model within the default capacity budget takes less than half a second, so eight wait some
+ * seconds at most; behind two readings that run out their budget, a reading is refused at the end
+ * of its wait whatever the length of the queue.
  */
 export const READ_QUEUE_LENGTH = 8;
 
@@ -121,11 +129,17 @@ export type ReadTask =
       readonly options: UploadOptions & { readonly format?: ImportFormat };
     }
   | { readonly kind: 'template'; readonly bytes: Uint8Array; readonly options: UploadOptions }
-  | { readonly kind: 'source'; readonly bytes: Uint8Array; readonly options: UploadOptions };
+  | { readonly kind: 'source'; readonly bytes: Uint8Array; readonly options: UploadOptions }
+  | {
+      readonly kind: 'csv';
+      readonly target: ArchimateModel;
+      readonly files: CsvFiles;
+      readonly options: Pick<UploadOptions, 'tripleBudget'> & { readonly rules?: CsvRules };
+    };
 
 /** The reading process's answer to a file (file-reading-worker.ts). */
 export type ReadAnswer =
-  | { readonly value: ModelUpload | TemplateUpload | SourceUpload }
+  | { readonly value: ModelUpload | TemplateUpload | SourceUpload | CsvSource }
   | {
       readonly refusal: {
         readonly code: UploadRefusalCode;
@@ -221,7 +235,10 @@ export function readingLimitsOf(tripleBudget: number | undefined): ReadingLimits
 }
 
 /** The limits of a reading: those of its capacity budget, unless a test sets others. */
-function limitsOf(options: UploadOptions, limits: Partial<ReadingLimits>): ReadingLimits {
+function limitsOf(
+  options: Pick<UploadOptions, 'tripleBudget'>,
+  limits: Partial<ReadingLimits>,
+): ReadingLimits {
   const budgeted = readingLimitsOf(options.tripleBudget);
   return {
     budgetMs: limits.budgetMs ?? budgeted.budgetMs,
@@ -274,4 +291,32 @@ export async function readSourceFile(
     { kind: 'source', bytes, options },
     limitsOf(options, limits),
   )) as SourceUpload;
+}
+
+/**
+ * The model that Archi's CSV files give to import into a target (`readCsvSource`), made in the
+ * reading process within the limits of a reading (issue #446). The target travels without its
+ * views, which the importer leaves out of its copy, so that the process is not sent what it drops.
+ * Throws {@link UploadRefusal}.
+ */
+export async function readCsvFiles(
+  target: ArchimateModel,
+  files: CsvFiles,
+  options: Pick<UploadOptions, 'tripleBudget'> & { readonly rules?: CsvRules },
+  limits: Partial<ReadingLimits> = {},
+): Promise<CsvSource> {
+  return (await readings.run(
+    { kind: 'csv', target: withoutViews(target), files, options },
+    limitsOf(options, limits),
+  )) as CsvSource;
+}
+
+/** The model with its folder of views emptied, as the CSV importer copies it (`CsvImporter`). */
+function withoutViews(model: ArchimateModel): ArchimateModel {
+  return {
+    ...model,
+    folders: model.folders.map((folder) =>
+      folder.type === 'diagrams' ? { ...folder, folders: [], elements: [] } : folder,
+    ),
+  };
 }
