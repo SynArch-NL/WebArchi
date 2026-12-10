@@ -25,7 +25,7 @@ Besides the corrections named above, its validation now states the result of the
 ## Validation
 
 - Targeted: `apps/web/test/validator.test.tsx` (20 tests) and `apps/web/test/touchTools.test.tsx` (11 tests) pass; every mutation named above makes at least one of them fail. `pnpm docs:check` passes.
-- `pnpm check`: see the pull request.
+- `pnpm check` on the head of these fixes (838dc49): passed, 5,526 tests and 2 skipped; the performance budgets 24 of 24.
 - No smoke run in this round: the smoke suite and the whole GUI suite run in the pull request's CI. The last local smoke run was the one of the first commit, with HealthyData `7befee5`.
 
 ## Known limitations and follow-up
