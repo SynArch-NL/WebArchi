@@ -8,8 +8,8 @@
 // its address: an object with an ID of more than 200 characters has no address that a route takes.
 
 import { useQueryClient } from '@tanstack/react-query';
-import { createArchiId } from '@webarchi/core';
-import { useState } from 'react';
+import { archiIdProblem, createArchiId } from '@webarchi/core';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useModel } from '../api/queries.ts';
@@ -50,6 +50,76 @@ export function useInvalidIdTexts(): (entry: InvalidIdObject) => InvalidIdTexts 
   };
 }
 
+/**
+ * A stored ID that this client changed, by a repair or by its Undo or Redo: the shells follow it
+ * where they hold the ID, such as an open view (issue #459). A change by another client is not
+ * told: the live updates carry no content (ADR-0019).
+ */
+export interface IdChange {
+  readonly modelId: string;
+  readonly kind: InvalidIdObject['kind'];
+  readonly from: string;
+  readonly to: string;
+}
+
+/** What follows the changes of IDs: the shell that shows the model. */
+const idChangeListeners = new Set<(change: IdChange) => void>();
+
+/** The IDs that this client changed away from and has not given back, by model. */
+const changedAway = new Map<string, Set<string>>();
+
+/**
+ * Whether this client changed the ID of an object away from this one, and did not give it back:
+ * a read of it that finds nothing does not mean that the object left the model, as the shell
+ * follows it to its new ID.
+ */
+export function isChangedAway(modelId: string, id: string): boolean {
+  return changedAway.get(modelId)?.has(id) === true;
+}
+
+function announce(change: IdChange): void {
+  const ids = changedAway.get(change.modelId) ?? new Set<string>();
+  ids.add(change.from);
+  ids.delete(change.to);
+  changedAway.set(change.modelId, ids);
+  for (const listener of [...idChangeListeners]) {
+    listener(change);
+  }
+}
+
+/**
+ * Follows the IDs of a model that this client changes. The listener is the shell's, not the
+ * Validator's, as an Undo or Redo of a repair comes also after the Validator closed, or after a
+ * switch to the other shell, which keeps the command stack (ADR-0020).
+ */
+export function useIdChanges(modelId: string, listener: (change: IdChange) => void): void {
+  const latest = useRef(listener);
+  useEffect(() => {
+    latest.current = listener;
+  });
+  useEffect(() => {
+    const each = (change: IdChange) => {
+      if (change.modelId === modelId) {
+        latest.current(change);
+      }
+    };
+    idChangeListeners.add(each);
+    return () => {
+      idChangeListeners.delete(each);
+    };
+  }, [modelId]);
+}
+
+/**
+ * Whether an address can name the object with the ID, so that a view with it can be opened: an ID
+ * with white space can; one with half a character, `.` or `..`, or more than 200 characters cannot
+ * (`archiIdProblem`, asked of the ID with its white space as another character of one code unit,
+ * so that the other problems are found behind it).
+ */
+export function addressable(id: string): boolean {
+  return archiIdProblem(id.replace(/\s/gu, '-')) === undefined;
+}
+
 export interface IdRepair {
   /** Whether the user may give an object a new ID: an editor or an owner. */
   readonly canRepair: boolean;
@@ -71,16 +141,35 @@ export function useIdRepair(modelId: string): IdRepair {
   const [busy, setBusy] = useState(false);
   const repair = async (entry: InvalidIdObject) => {
     setBusy(true);
+    const id = createArchiId();
+    // The shell follows the new ID, and the old one again after an Undo (issue #459).
+    const changed = (from: string, to: string) => {
+      announce({ modelId, kind: entry.kind, from, to });
+    };
     try {
-      await editing.run(t('editing.labels.changeId'), {
-        type: 'changeId',
-        target:
-          entry.kind === 'profile'
-            ? { kind: 'profile', id: entry.id }
-            : { kind: entry.kind, id: entry.id },
-        id: createArchiId(),
-        expected: entry.version,
-      });
+      const made = await editing.run(
+        t('editing.labels.changeId'),
+        {
+          type: 'changeId',
+          target:
+            entry.kind === 'profile'
+              ? { kind: 'profile', id: entry.id }
+              : { kind: entry.kind, id: entry.id },
+          id,
+          expected: entry.version,
+        },
+        {
+          undone: () => {
+            changed(id, entry.id);
+          },
+          redone: () => {
+            changed(entry.id, id);
+          },
+        },
+      );
+      if (made !== undefined) {
+        changed(entry.id, id);
+      }
       // Also after a refusal, such as a change by someone else since the validation: the list then
       // holds the object's version of now, or no longer holds it, so that a retry is not refused
       // again with the old version.

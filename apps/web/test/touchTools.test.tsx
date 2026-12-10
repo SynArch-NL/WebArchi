@@ -306,6 +306,97 @@ describe("the touch shell's model tools", () => {
     expect(count.querySelector('img')?.getAttribute('src')).toMatch(/hammer\/error\.png$/);
   });
 
+  it('follows a view that the Validator gives a new ID, and its Undo and Redo, in the route (#459)', async () => {
+    withRole('editor');
+    const sent: OperationRequest[] = [];
+    const layered = fixtures.views[LAYERED];
+    if (layered === undefined) {
+      throw new Error('No Layered View');
+    }
+    server.use(
+      http.get('*/api/models/:modelId/validation', () =>
+        HttpResponse.json({
+          ...validation,
+          invalidIds: [
+            {
+              kind: 'view',
+              id: LAYERED,
+              type: 'ArchimateDiagramModel',
+              name: 'Layered View',
+              problem: 'WhiteSpace',
+              version: 'v-view',
+            },
+          ],
+        }),
+      ),
+      // The view is read by the ID that it has now, and by no other.
+      http.get('*/api/models/:modelId/views/:viewId', ({ params }) => {
+        const id = String(params.viewId);
+        const last = sent.at(-1)?.operation;
+        const current = last?.type === 'changeId' ? last.id : LAYERED;
+        return id === current
+          ? HttpResponse.json({ ...layered, view: { ...layered.view, id } })
+          : HttpResponse.json({ code: 'ViewNotFound', message: `No view ${id}` }, { status: 404 });
+      }),
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        const { operation } = body;
+        if (operation.type !== 'changeId') {
+          return HttpResponse.json({}, { status: 400 });
+        }
+        return HttpResponse.json({
+          dryRun: false,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: [{ target: { kind: 'view', id: operation.id }, version: 'v-new' }],
+          inverse: {
+            type: 'changeId',
+            target: { kind: 'view', id: operation.id },
+            id: operation.target.id,
+            expected: 'v-new',
+            restore: true,
+          },
+        });
+      }),
+    );
+    const drawn = (id: string) =>
+      document.querySelector(`[data-view="${id}"] > div > svg`) !== null;
+    await showLayered();
+    await more('Validate Model');
+    const sheet = await screen.findByRole('dialog', { name: 'Validator' });
+    const list = await within(sheet).findByRole('list', { name: 'IDs to repair' });
+    fireEvent.click(within(list).getByRole('button', { name: 'New ID for Layered View' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const [repair] = sent;
+    const newId = repair?.operation.type === 'changeId' ? repair.operation.id : '';
+    await waitFor(() => {
+      expect(window.location.hash).toBe(`#/models/${MODEL}/views/${newId}`);
+    });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(drawn(newId)).toBe(true);
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo New ID' }));
+    await waitFor(() => {
+      expect(window.location.hash).toBe(`#/models/${MODEL}/views/${LAYERED}`);
+    });
+    await waitFor(() => {
+      expect(drawn(LAYERED)).toBe(true);
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Redo New ID' }));
+    await waitFor(() => {
+      expect(window.location.hash).toBe(`#/models/${MODEL}/views/${newId}`);
+    });
+    expect(
+      sent.map(({ operation }) => (operation.type === 'changeId' ? operation.id : '')),
+    ).toEqual([newId, LAYERED, newId]);
+  });
+
   it('shows "About this type" of a selected element in the details sheet', async () => {
     withRole('editor');
     await showLayered();

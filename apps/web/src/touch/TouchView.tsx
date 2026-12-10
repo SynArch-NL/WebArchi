@@ -57,6 +57,7 @@ import { DeleteDialog } from '../editing/DeleteDialog.tsx';
 import type { DeleteQuestion } from '../editing/deletes.ts';
 import { isTextField, useEditingActions } from '../editing/EditingContext.tsx';
 import { ClassIcon } from '../icons.tsx';
+import { isChangedAway } from '../model/idRepair.ts';
 import { openFindReplace } from '../model/findReplace.ts';
 import { LEVEL_ICONS, type IssueLevel } from '../model/validation.ts';
 import { menuProfiles } from '../model/profiles.ts';
@@ -596,8 +597,14 @@ export function TouchView({
   }, [adding, scene]);
 
   // A view that left the model, as another user's deletion that the event stream told of, is
-  // left with a message, and the picker opens, as the classic shell closes its tab.
-  const gone = content.error instanceof AppApiError && content.error.status === 404;
+  // left with a message, and the picker opens, as the classic shell closes its tab. A view that
+  // this client gave a new ID is not gone: the route follows it (`TouchModel`, issue #459). Nor is
+  // one whose read of before failed while it is read again, as when an Undo gave its ID back.
+  const gone =
+    content.error instanceof AppApiError &&
+    content.error.status === 404 &&
+    !content.isFetching &&
+    !isChangedAway(modelId, viewId);
   useEffect(() => {
     if (gone) {
       editing.notice(t('touch.view.gone'));

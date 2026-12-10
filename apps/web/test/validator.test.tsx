@@ -12,6 +12,8 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { UndoRedo } from '../src/editing/EditingControls.tsx';
+import { addressable } from '../src/model/idRepair.ts';
+import { withChangedId } from '../src/model/selected.ts';
 import { HintsPanel } from '../src/workbench/hints/HintsPanel.tsx';
 import { RULE_ORDER, enabledRules, setEnabledRules } from '../src/model/validatorRules.ts';
 import { requestValidation } from '../src/model/validation.ts';
@@ -638,5 +640,42 @@ describe('the objects whose ID no new object may have (#459)', () => {
     expect(
       sent.map(({ operation }) => (operation.type === 'changeId' ? operation.expected : '')),
     ).toEqual(['v-long', 'v-later']);
+  });
+});
+
+describe('what follows an ID that this client changed (#459)', () => {
+  const change = (kind: string, from: string, to: string) => ({ kind, from, to });
+
+  it('names the objects whose view can be opened by its address', () => {
+    expect(addressable('a view')).toBe(true);
+    expect(addressable('id-1')).toBe(true);
+    expect(addressable('.')).toBe(false);
+    expect(addressable('..')).toBe(false);
+    expect(addressable('a\uD800b')).toBe(false);
+    expect(addressable('x'.repeat(201))).toBe(false);
+    // White space hides no other problem behind it.
+    expect(addressable(`a ${'x'.repeat(200)}`)).toBe(false);
+  });
+
+  it('gives a selected object, or its view or component, the new ID, and leaves the rest', () => {
+    const element = { id: 'a b', kind: 'element', type: 'BusinessActor', label: 'A' } as const;
+    expect(withChangedId(element, change('concept', 'a b', 'id-1'))).toEqual({
+      ...element,
+      id: 'id-1',
+    });
+    // The same ID of another kind of object is another object.
+    expect(withChangedId(element, change('view', 'a b', 'id-1'))).toBe(element);
+    const figure = { ...element, component: { viewId: 'v w', id: 'c d' } };
+    expect(withChangedId(figure, change('view', 'v w', 'id-2'))).toEqual({
+      ...figure,
+      component: { viewId: 'id-2', id: 'c d' },
+    });
+    expect(withChangedId(figure, change('component', 'c d', 'id-3'))).toEqual({
+      ...figure,
+      component: { viewId: 'v w', id: 'id-3' },
+    });
+    const view = { id: 'v w', kind: 'view', type: 'ArchimateDiagramModel', label: 'V' } as const;
+    expect(withChangedId(view, change('view', 'v w', 'id-4')).id).toBe('id-4');
+    expect(withChangedId(view, change('folder', 'v w', 'id-4'))).toBe(view);
   });
 });

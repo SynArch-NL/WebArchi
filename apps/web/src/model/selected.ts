@@ -22,3 +22,48 @@ export interface SelectedComponent {
   readonly viewId: string;
   readonly id: string;
 }
+
+/** The kinds of object of a selection by the kind of target that `changeId` names. */
+const KINDS_OF_TARGET: Readonly<Record<string, readonly string[]>> = {
+  folder: ['folder'],
+  concept: ['element', 'relationship'],
+  view: ['view'],
+  component: ['component'],
+};
+
+/**
+ * An object of a selection, or of a sheet, with a new ID that this client gave an object (issue
+ * #459): its own, or that of the view or the component that it was selected in; the same object
+ * when none changed.
+ */
+export function withChangedId<
+  Object extends {
+    readonly id: string;
+    readonly kind: string;
+    readonly component?: SelectedComponent;
+  },
+>(
+  object: Object,
+  change: { readonly kind: string; readonly from: string; readonly to: string },
+): Object {
+  const { kind, from, to } = change;
+  const own = object.id === from && (KINDS_OF_TARGET[kind] ?? []).includes(object.kind);
+  const { component } = object;
+  const view = kind === 'view' && component?.viewId === from;
+  const figure = kind === 'component' && component?.id === from;
+  if (!own && !view && !figure) {
+    return object;
+  }
+  return {
+    ...object,
+    ...(own ? { id: to } : {}),
+    ...(component === undefined
+      ? {}
+      : {
+          component: {
+            viewId: view ? to : component.viewId,
+            id: figure ? to : component.id,
+          },
+        }),
+  };
+}
