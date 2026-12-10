@@ -34,8 +34,10 @@ export function previewedText(text: string): string {
 }
 
 /**
- * The characters of a text as its reader counts them: its code points, so that a character outside
- * the basic plane, as an emoji, counts once and not as the two code units of its pair.
+ * The code points of a text, so that a character outside the basic plane, as an emoji, counts once
+ * and not as the two code units of its pair. Closer to what a reader counts than code units, not
+ * equal to it: a sequence joined by a zero width joiner, a flag, or a letter with a combining mark
+ * counts as several, and the cut may fall inside such a sequence.
  */
 export function characterCount(text: string): number {
   let count = text.length;

@@ -9,7 +9,8 @@ import { characterCount, PREVIEW_LENGTH, previewedText } from './markdownPreview
 /**
  * A paragraph below the preview of a text longer than the preview renders: how much it shows, and
  * that the field's Text shows all of it. Nothing for a text that the preview renders whole. The
- * bound is in code units; the note counts characters (`characterCount`), as its reader does.
+ * bound is in code units; the note counts code points (`characterCount`), closer to what
+ * its reader counts.
  */
 export function PreviewCut({ text }: { text: string }) {
   const { t } = useTranslation();
