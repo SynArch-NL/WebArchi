@@ -26,8 +26,10 @@ export async function codeFor(to: string, after: number, timeoutMs = 20_000): Pr
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const query = encodeURIComponent(`to:"${address}"`);
+    // Each answer of Mailpit is waited for as long as an assertion of the suite waits (20 s), which
+    // only bounds a Mailpit that does not answer.
     const search = await fetch(`${MAILPIT_URL}/api/v1/search?query=${query}&limit=10`, {
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(20_000),
     });
     if (!search.ok) {
       throw new Error(`Mailpit's search answered HTTP ${String(search.status)}`);
@@ -38,7 +40,7 @@ export async function codeFor(to: string, after: number, timeoutMs = 20_000): Pr
       .sort((a, b) => Date.parse(b.Created) - Date.parse(a.Created))[0];
     if (newest !== undefined) {
       const message = await fetch(`${MAILPIT_URL}/api/v1/message/${newest.ID}`, {
-        signal: AbortSignal.timeout(5_000),
+        signal: AbortSignal.timeout(20_000),
       });
       const { Text: text } = (await message.json()) as { readonly Text?: string };
       // The line of the code alone, as scripts/lib/mailpit.mjs reads it.

@@ -23,7 +23,16 @@ import {
 
 const LAYERED = '4056';
 const PASSWORD = 'a password for the gui editor';
-/** How long the other user may wait for a change: the acceptance of issue #145. */
+/**
+ * How long the other user may wait for a change: the acceptance of issue #145, "a change by one
+ * shows in the other within 2 seconds". A guard of that promise, not a wait for a state, so it
+ * stays below the suite's default of 20 s for `expect`: what the event stream replaces comes later
+ * (the browser connects again after 3 s, the web after a refusal from 5 s, and a read is fresh for
+ * 60 s, ADR-0019), so a stream that lost the change and connected again would pass a wait of 20 s.
+ * The clock starts when the editor's write is answered, after the app-api announced the change.
+ * The spec runs alone (`ALONE` in `playwright.config.ts`, #232), as beside the other workers'
+ * writes the reads after an event come late.
+ */
 const LIVE_MS = 2_000;
 
 /** The transform of a figure's node: where the engine places it. */

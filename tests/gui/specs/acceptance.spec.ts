@@ -390,7 +390,8 @@ test('two sessions move the same object: the later move meets the conflict, and 
  * has loaded.) Made before the page opens anything, so that it sees every request start. The
  * requests are kept by identity, not counted: a request that started before would otherwise end
  * below zero, and the page would never be quiet. The model's event stream (ADR-0019) is under way
- * as long as the model is open, and is no read.
+ * as long as the model is open, and is no read. Its pauses of 100 ms are how often it looks, not a
+ * limit: it waits for three looks in a row without a request, within the test's timeout.
  */
 function quietOf(page: Page): () => Promise<void> {
   const underWay = new Set<Request>();
