@@ -16,7 +16,7 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { EditingProvider } from '../src/editing/EditingContext.tsx';
-import { PREVIEW_LENGTH, previewedText } from '../src/model/markdownPreview.ts';
+import { characterCount, PREVIEW_LENGTH, previewedText } from '../src/model/markdownPreview.ts';
 import menuStyles from '../src/menu/ContextMenu.module.css';
 import { cls } from '../src/touch/classes.ts';
 import { TextArea } from '../src/touch/ObjectFields.tsx';
@@ -196,6 +196,21 @@ describe('a text longer than the preview renders (issue #354)', () => {
     const rendered = await longPreview('Documentation');
     expect(rendered.textContent).not.toContain('End of the text.');
     expect(rendered.textContent).toContain(NOTE);
+  });
+
+  it('counts the characters of the note as its reader does, a pair as one', async () => {
+    expect(characterCount('a\u{1F600}b')).toBe(3);
+    // Half of a pair stands alone, and counts as one.
+    expect(characterCount('a\uD83D')).toBe(2);
+    expect(characterCount('\uDE00\uD83D\uDE00')).toBe(2);
+    // 19 characters and 6,000 outside the basic plane: 12,019 code units. The preview renders the
+    // first 9,999 of them (not half of a pair): the 19 and 4,990 of the others.
+    const pairs = `Start of the text. ${'\u{1F600}'.repeat(6000)}`;
+    show(<Documentation label="Documentation:" text={pairs} />);
+    const rendered = await longPreview('Documentation:');
+    expect(rendered.textContent).toContain(
+      'The preview shows the first 5,009 of the 6,019 characters of the text; Text shows all of them.',
+    );
   });
 
   it('says nothing of a text that the preview renders whole', async () => {

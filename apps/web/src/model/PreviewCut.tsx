@@ -1,25 +1,34 @@
 // What a Markdown preview says when it renders only the start of its text (`PREVIEW_LENGTH`,
 // ADR-0022, issue #354), in both shells.
 
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { PREVIEW_LENGTH, previewedText } from './markdownPreview.ts';
+import { characterCount, PREVIEW_LENGTH, previewedText } from './markdownPreview.ts';
 
 /**
  * A paragraph below the preview of a text longer than the preview renders: how much it shows, and
- * that the field's Text shows all of it. Nothing for a text that the preview renders whole.
+ * that the field's Text shows all of it. Nothing for a text that the preview renders whole. The
+ * bound is in code units; the note counts characters (`characterCount`), as its reader does.
  */
 export function PreviewCut({ text }: { text: string }) {
   const { t } = useTranslation();
-  if (text.length <= PREVIEW_LENGTH) {
+  const counts = useMemo(
+    () =>
+      text.length <= PREVIEW_LENGTH
+        ? undefined
+        : { shown: characterCount(previewedText(text)), total: characterCount(text) },
+    [text],
+  );
+  if (!counts) {
     return null;
   }
   return (
     <p>
       <em>
         {t('properties.previewCut', {
-          shown: previewedText(text).length.toLocaleString('en'),
-          total: text.length.toLocaleString('en'),
+          shown: counts.shown.toLocaleString('en'),
+          total: counts.total.toLocaleString('en'),
         })}
       </em>
     </p>

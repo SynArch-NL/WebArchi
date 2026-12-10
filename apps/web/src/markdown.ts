@@ -23,9 +23,10 @@ const markdown = new MarkdownIt({ html: true, linkify: true }).use(insert);
  * markdown-it bounds per table and not per text. A browser took seconds to lay out the tables of
  * ten kilobytes of such text. Beyond this bound a row ends with its last cell that holds text, so
  * nothing of the text is lost and no cell moves to another column; the cells left out are empty,
- * and only their borders are missing.
+ * and only their borders are missing. A row whose cells are all empty keeps its first cell, so the
+ * row still shows; that is one cell more per such row, which the length of the text bounds.
  */
-const EMPTY_END_CELLS = 10_000;
+export const EMPTY_END_CELLS = 10_000;
 
 markdown.core.ruler.after('block', 'bounded_empty_cells', (state) => {
   let left = EMPTY_END_CELLS;
@@ -36,6 +37,10 @@ markdown.core.ruler.after('block', 'bounded_empty_cells', (state) => {
       let empty = 0;
       while (isEmptyCell(kept, kept.length - 3 * (empty + 1))) {
         empty += 1;
+      }
+      // A row whose cells are all empty keeps its first, so that it keeps its height.
+      if (empty > 0 && kept[kept.length - 3 * empty - 1]?.type === 'tr_open') {
+        empty -= 1;
       }
       const dropped = Math.max(0, empty - left);
       left -= empty - dropped;

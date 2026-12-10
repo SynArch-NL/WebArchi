@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { renderMarkdown } from '../src/markdown.ts';
+import { EMPTY_END_CELLS, renderMarkdown } from '../src/markdown.ts';
 import { PREVIEW_LENGTH, previewedText } from '../src/model/markdownPreview.ts';
 
 /**
@@ -61,12 +61,20 @@ const SLOW_SHAPES = [
 ] as const;
 
 describe('documentation longer than the preview renders (issue #354)', () => {
-  it.each(SLOW_SHAPES)('renders the preview of %s within 2 s', (_name, source) => {
+  // What the browser's tab spends on these texts is laying out the output, which jsdom does not do,
+  // so the time taken here says little, and a loaded machine stretches it (#460). The cases measure
+  // the work instead. The text of the output, white space aside, comes from the text rendered and
+  // so stays within the preview's bound: without the cut it is 19,000 to 125,000 characters, and
+  // the filled tables exhaust the worker's memory. Every element of the output but the empty cells
+  // that markdown-it adds stands for at least one character of the text rendered: without the bound
+  // on those cells, the filled tables make 330,000 elements.
+  it.each(SLOW_SHAPES)('renders a bounded preview of %s', (_name, source) => {
     expect(source.length).toBeGreaterThan(90 * PREVIEW_LENGTH);
-    const started = performance.now();
-    renderMarkdown(previewedText(source));
-    // The budget of the advisories' inputs above. In jsdom, which lays nothing out: the browser's
-    // own times, with the layout of a table, are in ADR-0022.
-    expect(performance.now() - started).toBeLessThan(2000);
+    const output = document.createElement('div');
+    output.innerHTML = renderMarkdown(previewedText(source));
+    expect(output.textContent.replace(/\s/g, '').length).toBeLessThanOrEqual(PREVIEW_LENGTH);
+    expect(output.querySelectorAll('*').length).toBeLessThanOrEqual(
+      PREVIEW_LENGTH + EMPTY_END_CELLS,
+    );
   });
 });

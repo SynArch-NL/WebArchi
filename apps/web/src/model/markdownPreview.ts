@@ -34,6 +34,23 @@ export function previewedText(text: string): string {
 }
 
 /**
+ * The characters of a text as its reader counts them: its code points, so that a character outside
+ * the basic plane, as an emoji, counts once and not as the two code units of its pair.
+ */
+export function characterCount(text: string): number {
+  let count = text.length;
+  for (let at = 0; at < text.length - 1; at += 1) {
+    const unit = text.charCodeAt(at);
+    const next = text.charCodeAt(at + 1);
+    if (unit >= 0xd800 && unit <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+      count -= 1;
+      at += 1;
+    }
+  }
+  return count;
+}
+
+/**
  * The HTML of the start of a Markdown text that the preview renders (`previewedText`): markdown-it
  * and DOMPurify load only when a preview is asked for.
  */

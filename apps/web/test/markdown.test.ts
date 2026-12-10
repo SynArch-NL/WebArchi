@@ -401,6 +401,18 @@ describe('documentation as Markdown', () => {
     ).toEqual(['x', '', '']);
   });
 
+  it('keeps a row whose cells are all empty beyond the bound on empty cells (issue #354)', () => {
+    // 40 rows of one cell under a head of 256 columns spend the 10,000 empty cells.
+    const spent = `|${'h|'.repeat(256)}\n|${'-|'.repeat(256)}\n${'|x\n'.repeat(40)}\n`;
+    const rendered = html(`${spent}|a|b|\n|-|-|\n|x|y|\n||\n|z|w|\n`);
+    const rows = [...(rendered.querySelectorAll('table')[1]?.querySelectorAll('tbody tr') ?? [])];
+    expect(rows.map((row) => [...row.children].map((cell) => cell.textContent))).toEqual([
+      ['x', 'y'],
+      [''],
+      ['z', 'w'],
+    ]);
+  });
+
   it('keeps an attribute only on its own tag: an address on a link, a start on an ordered list', () => {
     const rendered = html(
       '<div href="https://example.org/x" start="3" title="t" colspan="2" value="4" type="a">d</div>\n\n' +
