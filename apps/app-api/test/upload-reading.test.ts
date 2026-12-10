@@ -16,12 +16,21 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { IMPORT_MAX_BYTES, operationsApp, type OperationsApp } from './operations-app.ts';
 
 /**
- * The budget of a reading in this file: the app-api's is 5 s (`READ_BUDGET_MS`, ADR-0010), which
- * a test of three routes would wait three times.
+ * The budget of a reading of the forged archives and of the file that runs out its budget: the
+ * app-api's is 5 s (`READ_BUDGET_MS`, ADR-0010), which a test of three routes would wait three
+ * times.
+ *
+ * It is also what shows that a forged archive is refused at once, without a clock of the test's
+ * own (issue #460): the reading process measures the budget from the moment it is ready, so
+ * neither the start of the process nor the wait for it counts, and a reading past it is answered
+ * `FileReadTimeout`, not the archive's problem. The refusals take some tens of milliseconds, far
+ * within it also on a loaded machine; the work that they spare took seconds (0.14 s for every
+ * entry inflated to the end of its stream, 0.35 s for every million entries walked), past it. The
+ * test of the reader itself counts that work (`packages/archimate-io/test/archive-work.test.ts`).
+ * A clock around the request counted the start of the process too, which a loaded machine took
+ * past two seconds.
  */
 const BUDGET_MS = 1_000;
-/** The time within which an archive is refused: measured at some tens of milliseconds. */
-const REFUSED_WITHIN_MS = 2_000;
 
 const HEAD =
   '<?xml version="1.0" encoding="UTF-8"?>\n<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ' +
@@ -70,23 +79,32 @@ function listing(times: number, { connections = 1, figures = 1 } = {}): Uint8Arr
   );
 }
 
+/** The app whose readings have the budget of {@link BUDGET_MS}. */
 let context: OperationsApp | undefined;
+/**
+ * The app with the app-api's own limits of a reading, for the files that are read to their end:
+ * a loaded machine took them past the budget of 1 s, which answered `FileReadTimeout` where the
+ * test expects what the reading finds (issue #460).
+ */
+let roomy: OperationsApp | undefined;
 
-function app() {
-  if (context === undefined) {
+function app(of: OperationsApp | undefined = context) {
+  if (of === undefined) {
     throw new Error('The app was not built; see the beforeAll failure.');
   }
-  return context.app;
+  return of.app;
 }
 
 beforeAll(async () => {
   context = await operationsApp([['m1', createModel('Target')]], {
     readingLimits: { budgetMs: BUDGET_MS },
   });
+  roomy = await operationsApp([['m1', createModel('Target')]]);
 }, 30_000);
 
 afterAll(async () => {
   await context?.app.close();
+  await roomy?.app.close();
 });
 
 /** The three routes that take a file, each with what it is sent for a model file. */
@@ -100,8 +118,8 @@ const ROUTES = [
   },
 ] as const;
 
-function post(url: string, file: Uint8Array) {
-  return app().inject({
+function post(url: string, file: Uint8Array, to = app()) {
+  return to.inject({
     method: 'POST',
     url,
     headers: { 'content-type': 'application/octet-stream' },
@@ -109,14 +127,11 @@ function post(url: string, file: Uint8Array) {
   });
 }
 
-/** The answer to a file, and how long it took. */
-async function timed(url: string, file: Uint8Array) {
-  const started = performance.now();
-  const response = await post(url, file);
-  return { response, ms: performance.now() - started };
-}
-
-describe('the work of reading an uploaded archive (#358)', () => {
+// The first reading of this file starts the reading process, which takes seconds on a loaded
+// machine, and each test makes several readings: the default timeout of 5 s was crossed while the
+// code was correct (issue #460). The timeout guards only against a reading that never ends; the
+// budget of a reading (`BUDGET_MS`) is what bounds its work.
+describe('the work of reading an uploaded archive (#358)', { timeout: 60_000 }, () => {
   it('refuses an archive whose entries hold more than they declare, on every route, at once', async () => {
     const stored = context?.healthyData.stored().length;
     // Forty entries that each declare no bytes and name one stream of 64 MiB, some tens of
@@ -134,7 +149,8 @@ describe('the work of reading an uploaded archive (#358)', () => {
         'The zip archive cannot be read: the entry images/0.png holds more than the 0 bytes it declares',
     };
     for (const route of ROUTES) {
-      const { response, ms } = await timed(route.url, route.body(forged));
+      // Refused for its problem within the budget of the reading (`BUDGET_MS`).
+      const response = await post(route.url, route.body(forged));
       expect(response.statusCode, route.name).toBe(400);
       expect(response.json(), route.name).toMatchObject({
         code: 'InvalidFile',
@@ -144,7 +160,6 @@ describe('the work of reading an uploaded archive (#358)', () => {
             : 'The file is no model that Archi opens',
         issues: [problem],
       });
-      expect(ms, route.name).toBeLessThan(REFUSED_WITHIN_MS);
     }
     // A template whose own entry holds more than it declares, as a model and as a template.
     const template = sharedStreamArchive({
@@ -156,14 +171,13 @@ describe('the work of reading an uploaded archive (#358)', () => {
     const message =
       'The template cannot be read: the entry model.archimate holds more than the 10 bytes it declares';
     for (const url of ['/api/models/import', '/api/templates/import']) {
-      const { response, ms } = await timed(url, template);
+      const response = await post(url, template);
       expect(response.statusCode, url).toBe(400);
       expect(response.json(), url).toMatchObject({
         code: 'InvalidFile',
         message,
         issues: [{ code: 'NotATemplate', message }],
       });
-      expect(ms, url).toBeLessThan(REFUSED_WITHIN_MS);
     }
     expect(context?.healthyData.stored()).toHaveLength(stored ?? -1);
   });
@@ -181,7 +195,8 @@ describe('the work of reading an uploaded archive (#358)', () => {
       ['/api/models/m1/import', 'ArchiveTooLarge', archive],
     ] as const;
     for (const [url, code, message] of answers) {
-      const { response, ms } = await timed(url, forged);
+      // Refused for its count within the budget of the reading (`BUDGET_MS`).
+      const response = await post(url, forged);
       expect(response.statusCode, url).toBe(400);
       // WebArchi's own limit: the answer says it, not that Archi cannot open the file.
       expect(response.json(), url).toMatchObject({
@@ -189,7 +204,6 @@ describe('the work of reading an uploaded archive (#358)', () => {
         message,
         issues: [{ code, message }],
       });
-      expect(ms, url).toBeLessThan(REFUSED_WITHIN_MS);
     }
     // The model file inside a template is held to the limit by its own reader.
     const nested = await post('/api/templates/import', templateOf(forged));
@@ -227,10 +241,11 @@ describe('the reading of an uploaded file off the thread of the requests (#358)'
         // Another request, sent while the file is read.
         await new Promise((resolve) => setTimeout(resolve, 200));
         const health = await app().inject({ method: 'GET', url: '/api/health' });
-        const healthAnswered = performance.now() - started;
+        // Answered while the file is still read: by the order of the answers, not by a clock, which
+        // a loaded machine stretches (issue #460). On the thread of the requests the reading held
+        // the other request until its end.
         expect(health.statusCode, route.name).toBe(200);
         expect(importAnswered, route.name).toBeUndefined();
-        expect(healthAnswered, route.name).toBeLessThan(BUDGET_MS);
 
         const response = await importing;
         const took = (importAnswered ?? Number.NaN) - started;
@@ -240,9 +255,12 @@ describe('the reading of an uploaded file off the thread of the requests (#358)'
           message:
             'The file was not read within 1 s, the time that the reading of an uploaded file may take',
         });
-        // Refused at the budget, long before the reading would have ended.
+        // Refused at the budget, long before the reading would have ended: it held the thread of
+        // the requests for 19 s. The time around the request also holds the start of the reading
+        // process, which the budget does not count and a loaded machine takes seconds for, so the
+        // bound leaves 10 s for it (issue #460).
         expect(took, route.name).toBeGreaterThanOrEqual(BUDGET_MS - 1);
-        expect(took, route.name).toBeLessThan(BUDGET_MS + 5_000);
+        expect(took, route.name).toBeLessThan(BUDGET_MS + 10_000);
       }
       expect(context?.healthyData.stored()).toHaveLength(stored ?? -1);
     },
@@ -252,7 +270,7 @@ describe('the reading of an uploaded file off the thread of the requests (#358)'
     'refuses a model that no dataset holds where it reads it, on every route',
     { timeout: 60_000 },
     async () => {
-      const stored = context?.healthyData.stored().length;
+      const stored = roomy?.healthyData.stored().length;
       // 45,000 business actors, five triples each: more than the budget of 200,000 of this app's
       // store. Before, the import mapped the whole model on the thread of the requests before the
       // store refused it, and the import into a model merged it into the model first.
@@ -312,7 +330,7 @@ describe('the reading of an uploaded file off the thread of the requests (#358)'
       };
       for (const [what, { bytes, routes }] of Object.entries(files)) {
         for (const route of routes) {
-          const response = await post(route.url, route.body(bytes));
+          const response = await post(route.url, route.body(bytes), app(roomy));
           expect(response.statusCode, `${what}, ${route.name}`).toBe(413);
           expect(response.json(), `${what}, ${route.name}`).toMatchObject({
             code: 'ModelAboveCapacity',
@@ -322,9 +340,9 @@ describe('the reading of an uploaded file off the thread of the requests (#358)'
           });
         }
       }
-      expect(context?.healthyData.stored()).toHaveLength(stored ?? -1);
+      expect(roomy?.healthyData.stored()).toHaveLength(stored ?? -1);
       // Within the budget the same model is imported: the count bounds the list.
-      expect((await post('/api/models/import', listing(1_000))).statusCode).toBe(201);
+      expect((await post('/api/models/import', listing(1_000), app(roomy))).statusCode).toBe(201);
     },
   );
 
@@ -391,14 +409,14 @@ describe('the reading of an uploaded file off the thread of the requests (#358)'
       code: 'IssuesNotListed',
       message: `${String(count)} more ${kind} are not listed`,
     });
-    const accepted = await post('/api/models/import', unknown('</archimate:model>'));
+    const accepted = await post('/api/models/import', unknown('</archimate:model>'), app(roomy));
     expect(accepted.statusCode).toBe(201);
     const { warnings } = accepted.json<{ warnings: unknown[] }>();
     expect(warnings).toHaveLength(101);
     expect(warnings.at(-1)).toEqual(notListed(19_900, 'warnings'));
     // A file that is refused, its error first, on every route.
     for (const route of ROUTES) {
-      const refused = await post(route.url, route.body(unknown('')));
+      const refused = await post(route.url, route.body(unknown('')), app(roomy));
       expect(refused.statusCode, route.name).toBe(400);
       const { issues } = refused.json<{ issues: { code: string }[] }>();
       expect(issues, route.name).toHaveLength(101);

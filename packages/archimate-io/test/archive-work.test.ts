@@ -3,9 +3,13 @@
 // that a directory declares is checked before the directory is walked. Both were measured with
 // the reader before: 0.14 s for every entry that named one stream of 64 MiB while declaring
 // nothing, and 1.5 s for a directory of a hundred bytes that declared four million entries.
+//
+// The tests measure that work by what the reader hands the inflater, not by the time it takes,
+// which a loaded machine stretches past any bound that a regression would cross too (issue #460).
 
+import type * as Fflate from 'fflate';
 import { strToU8, zipSync, type Zippable } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   declaringEntries,
@@ -29,29 +33,50 @@ const MODEL = strToU8(`<?xml version="1.0" encoding="UTF-8"?>
 </archimate:model>`);
 const MIB = 1024 * 1024;
 const LIMIT = 32 * MIB;
+
 /**
- * The time within which a refusal comes, measured at some tens of milliseconds: far below what the
- * same archives cost before the bounds (seconds), and far above what the refusal takes on a
- * machine under load.
+ * The work that the reader hands the inflater of `fflate`: the compressed bytes that it inflates,
+ * and the inflaters of pieces that it sets up, counted since the last test began.
  */
-const REFUSED_WITHIN_MS = 2_000;
+const inflation = vi.hoisted(() => ({ compressed: 0, inflaters: 0 }));
+
+vi.mock('fflate', async (importOriginal) => {
+  const fflate = await importOriginal<typeof Fflate>();
+  class Inflate extends fflate.Inflate {
+    constructor(...args: ConstructorParameters<typeof fflate.Inflate>) {
+      super(...args);
+      inflation.inflaters++;
+    }
+
+    override push(chunk: Uint8Array, final?: boolean): void {
+      inflation.compressed += chunk.length;
+      super.push(chunk, final);
+    }
+  }
+  const inflateSync = (data: Uint8Array): Uint8Array => {
+    inflation.compressed += data.length;
+    return fflate.inflateSync(data);
+  };
+  return { ...fflate, Inflate, inflateSync };
+});
+
+beforeEach(() => {
+  inflation.compressed = 0;
+  inflation.inflaters = 0;
+});
 
 /** Whether two byte arrays hold the same bytes; quicker than a deep comparison of large ones. */
 function same(a: Uint8Array | undefined, b: Uint8Array): boolean {
   return a !== undefined && Buffer.compare(a, b) === 0;
 }
 
-/** The problems of a refusal, and how long it took. */
-function refusalOf(bytes: Uint8Array): { issues: [string, string][]; ms: number } {
-  const started = performance.now();
+/** The problems of a refusal. */
+function refusalOf(bytes: Uint8Array): { issues: [string, string][] } {
   try {
     readArchimateFile(bytes, { maxUnpackedBytes: LIMIT });
   } catch (error) {
     if (error instanceof ArchimateParseError) {
-      return {
-        issues: error.issues.map((issue) => [issue.code, issue.message]),
-        ms: performance.now() - started,
-      };
+      return { issues: error.issues.map((issue) => [issue.code, issue.message]) };
     }
     throw error;
   }
@@ -69,14 +94,19 @@ describe('a compressed entry is inflated no further than it declares (#358)', ()
       declared: 0,
     });
     expect(bytes.length).toBeLessThan(100_000);
-    const { issues, ms } = refusalOf(bytes);
+    const { issues } = refusalOf(bytes);
     expect(issues).toEqual([
       [
         'ArchiveError',
         'The zip archive cannot be read: the entry images/0.png holds more than the 0 bytes it declares',
       ],
     ]);
-    expect(ms).toBeLessThan(REFUSED_WITHIN_MS);
+    // The first entry alone was opened, and of its stream no more than its first piece inflated:
+    // inflated to its end, as before, the stream of one entry is nearly the whole archive (each
+    // entry took 0.14 s), and of all forty entries forty times that.
+    expect(inflation.inflaters).toBe(1);
+    expect(inflation.compressed).toBeGreaterThan(0);
+    expect(inflation.compressed).toBeLessThan(bytes.length / 2);
   });
 
   it('refuses an entry whose stream holds one byte more than it declares, and reads it at its size', () => {
@@ -126,10 +156,11 @@ describe('the number of entries of an archive is checked before its directory is
   it('refuses a directory of a hundred bytes that declares four billion entries', () => {
     const bytes = declaringEntries(2 ** 32 - 1);
     expect(bytes.length).toBeLessThan(200);
-    const { issues, ms } = refusalOf(bytes);
+    const { issues } = refusalOf(bytes);
     const message = `The archive has more than ${String(MAX_ARCHIVE_ENTRIES)} entries.`;
+    // Refused by its count, before the directory is walked: a walk would refuse this archive for
+    // the first entry that it does not hold, with another problem, or walk it if it held them.
     expect(issues).toEqual([['ArchiveTooLarge', message]]);
-    expect(ms).toBeLessThan(REFUSED_WITHIN_MS);
     // WebArchi's own limit: a caller answers its sentence.
     let refused: unknown;
     try {
@@ -150,10 +181,12 @@ describe('the number of entries of an archive is checked before its directory is
       return zipSync(entries);
     };
     const full = images(MAX_ARCHIVE_ENTRIES);
-    const started = performance.now();
     expect(readArchimateFile(full).images.size).toBe(MAX_ARCHIVE_ENTRIES - 1);
-    // Within a fraction of a second, every entry unpacked (ADR-0010).
-    expect(performance.now() - started).toBeLessThan(REFUSED_WITHIN_MS);
+    // Every entry inflated at once, without an inflater of pieces: setting one up for each of
+    // 10,000 small entries took half a second, where the whole archive takes a fraction of one
+    // (ADR-0010).
+    expect(inflation.inflaters).toBe(0);
+    expect(inflation.compressed).toBeGreaterThan(0);
     expect(refusalOf(images(MAX_ARCHIVE_ENTRIES + 1)).issues).toEqual([
       ['ArchiveTooLarge', `The archive has more than ${String(MAX_ARCHIVE_ENTRIES)} entries.`],
     ]);

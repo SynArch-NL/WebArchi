@@ -408,7 +408,12 @@ describe('the HealthyData calls of the read routes that reader.test.ts does not 
     expect(copied).toBeGreaterThan(0);
   });
 
-  describe('what label expressions add', () => {
+  // The time of these tests grows with the model, not with what they check: each reads every
+  // folder, concept, or view of Archisurance twice, and the search of the in-memory HealthyData
+  // walks every subject. The views of its 296 concepts take some 2 s alone and more than 5 s on a
+  // loaded machine (issue #460). The timeout guards only against a read that never ends; a count
+  // above its bound fails whatever the time.
+  describe('what label expressions add', { timeout: 60_000 }, () => {
     it('reads a folder in at most 3 more calls', async () => {
       const extras: number[] = [];
       for (const folder of archisuranceContents.folders) {

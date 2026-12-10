@@ -50,6 +50,13 @@ const parser = new ConfigCommentParser();
  * @returns {Directive[]}
  */
 export function eslintDirectives(text, file = 'example.tsx') {
+  // Every label of a directive that switches a rule off or configures one begins with `eslint`,
+  // which ESLint matches as written: a text without it holds none, and is not parsed. Most source
+  // files are such texts, and parsing each made a test that reads them all wait on the speed of
+  // the machine (issue #460).
+  if (!text.includes('eslint')) {
+    return [];
+  }
   /** @type {import('eslint').AST.Program['comments']} */
   let comments = [];
   const collector = {
