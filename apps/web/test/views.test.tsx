@@ -4029,6 +4029,47 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     expect(bendpointsSent(sent[2])?.expected).toBe(read);
   });
 
+  it('a bendpoint dragged after a reconnect shown while moves by the keys wait to rest, through an Escape, still meets the reconnect as a conflict', async () => {
+    await openLayeredView();
+    const route = versionedRoute({}, { holdDryRun: true });
+    const { sent, release } = route;
+    const read = fixtures.views[LAYERED]?.versions[SERVING];
+    const middle = middleOf(SERVING);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    const end = pointsOf(SERVING).at(-1);
+    if (end === undefined) {
+      throw new Error('The connection is not drawn');
+    }
+    drag(end, { x: 440, y: 90 });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // While the dry run is not answered: a move by the keys, and an Escape before the keys rest,
+    // which leaves the moves to be reported once they rest.
+    clickOn('Client');
+    fireEvent.keyDown(canvasHost(), { key: 'ArrowDown' });
+    fireEvent.keyDown(canvasHost(), { key: 'Escape' });
+    release();
+    // The reconnect is handed over, and so shown, while the moves still hold the scene; then
+    // the moves are reported.
+    await waitFor(() => {
+      expect(route.answers.filter((each) => !each.dryRun)).toHaveLength(2);
+    });
+    bend(SERVING);
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    expect(route.answers.map((each) => [each.type, each.dryRun, each.status])).toEqual([
+      ['reconnect', true, 200],
+      ['reconnect', false, 200],
+      ['setBounds', false, 200],
+      ['setBendpoints', false, 409],
+    ]);
+    // Built on the ends before the reconnect: it is not moved on over it.
+    expect(bendpointsSent(sent[3])?.expected).toBe(read);
+  });
+
   it('a bendpoint drag pressed while a turn reads its relationship, and released after it is shown, still meets the turn as a conflict', async () => {
     // The triggering relationship as the model has it, read once the test lets it through.
     let readAsked = false;

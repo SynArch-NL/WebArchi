@@ -315,7 +315,9 @@ export interface DiagramOptions {
   /**
    * Called when a gesture that can change the scene begins (a press on an object, a resize, a
    * bendpoint drag, or a move by the keys) and when it ends, with or without a change, so that
-   * the editor can hold the reads after its edits meanwhile (performance plan, phase C).
+   * the editor can hold the reads after its edits meanwhile (performance plan, phase C). It is
+   * true exactly while `update` holds a scene: a gesture cancelled while moves by the keys wait to
+   * rest ends only once they are reported (#448).
    */
   readonly onGesture?: (underWay: boolean) => void;
   /**
@@ -1421,6 +1423,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
   };
   const endGesture = (changed: boolean) => {
+    // Moves by the keys that have not rested yet still hold the scene: their own end
+    // (`flushNudge`) takes or drops it and reports the end, so `onGesture` stays true exactly
+    // while `update` holds a scene, also after a cancel, a freeze, or a change of mode (#448).
+    if (nudgeBase !== undefined) {
+      return;
+    }
     const held = heldScene;
     heldScene = undefined;
     if (held !== undefined && !changed) {
