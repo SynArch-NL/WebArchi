@@ -3,7 +3,13 @@
 
 import { readFileSync } from 'node:fs';
 
-import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import {
+  expect,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  type Request,
+} from '@playwright/test';
 import { loadArchimateFile } from '@webarchi/archimate-io';
 
 import { MUTATION_HEADERS } from './auth.ts';
@@ -251,4 +257,122 @@ export async function dragTo(
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 8 });
   await page.mouse.up();
+}
+
+/**
+ * Waits until no request of a page has been under way for a while. (Playwright's
+ * `waitForLoadState('networkidle')` would not do: it answers at once once the page has loaded.)
+ * Made before the page opens anything, so that it sees every request start. The requests are kept
+ * by identity, not counted: a request that started before would otherwise end below zero, and the
+ * page would never be quiet. The model's event stream (ADR-0019) is under way as long as the model
+ * is open, and is no read. Its pauses of 100 ms are how often it looks, not a limit: it waits for
+ * three looks in a row without a request, within the test's timeout.
+ */
+export function quietOf(page: Page): () => Promise<void> {
+  const underWay = new Set<Request>();
+  page.on('request', (started) => {
+    if (started.resourceType() !== 'eventsource') {
+      underWay.add(started);
+    }
+  });
+  const done = (ended: Request) => {
+    underWay.delete(ended);
+  };
+  page.on('requestfinished', done);
+  page.on('requestfailed', done);
+  return async () => {
+    for (let quiet = 0; quiet < 3;) {
+      await page.waitForTimeout(100);
+      quiet = underWay.size === 0 ? quiet + 1 : 0;
+    }
+  };
+}
+
+/**
+ * How long a flow watches, after a read of the view has reached the page, before it looks at what
+ * the read drew. The page draws an answer within a frame or two of its arrival. A guard of a check
+ * that the screen kept or shows something: on a busy machine it can only be too short to see what
+ * the read changed, which lets a regression pass unseen. It is no wait for a state that a next
+ * action needs, such as the end of a view's freeze; a flow waits for that state itself.
+ */
+export const ANSWER_DRAWN_MS = 400;
+
+/**
+ * A read of a view, and a write of a model: what `readsAfterEdits` follows. A dry run of an
+ * operation (`dryRun` in its body, as a reconnect or a delete sends before it asks) writes nothing
+ * and is followed by no read, so it is no write here.
+ */
+function editingRequest(request: Request): 'view read' | 'write' | undefined {
+  const path = new URL(request.url()).pathname;
+  if (request.method() === 'GET' && /^\/api\/models\/[^/]+\/views\/[^/]+$/.test(path)) {
+    return 'view read';
+  }
+  if (request.method() === 'POST' && /^\/api\/models\/[^/]+\/operations$/.test(path)) {
+    const body: unknown = request.postDataJSON();
+    const dryRun =
+      typeof body === 'object' && body !== null && 'dryRun' in body && body.dryRun === true;
+    return dryRun ? undefined : 'write';
+  }
+  return undefined;
+}
+
+/**
+ * Waits for the reads of the view after the edits (#466): the view is read again once the edits'
+ * answers are in and a quiet time has passed (`CONFIRMING_READ_QUIET_MS` of the web's
+ * `EditingContext`), and a refused edit, or one whose outcome is not known, reads it at once. The
+ * wait ends once no read of a view and no write is under way, a held one included, and a read of a
+ * view that started after the last write ended has been answered with success (a read that failed,
+ * or was answered with an error, is followed by a retry, which the wait waits for); then it watches
+ * `ANSWER_DRAWN_MS` for the page to draw that answer. A check after it therefore sees what the
+ * reads put on the screen, where a check of the state that the edit drew would pass before the
+ * reads arrive. Made before the edits, so that it sees their requests start; the requests are kept
+ * by identity, as in `quietOf`.
+ */
+export function readsAfterEdits(page: Page): () => Promise<void> {
+  /** The order in which requests started and writes ended. */
+  let clock = 0;
+  const underWay = new Map<Request, { kind: 'view read' | 'write'; startedAt: number }>();
+  let lastWriteEndedAt = 0;
+  let readAfterLastWrite = true;
+  /**
+   * The requests answered with success; the answer comes before the request finishes. A 304 is
+   * one: the view's reads answer conditionally, and an unrouted page keeps the browser's cache.
+   */
+  const succeeded = new WeakSet<Request>();
+  page.on('response', (response) => {
+    if (response.ok() || response.status() === 304) {
+      succeeded.add(response.request());
+    }
+  });
+  page.on('request', (started) => {
+    const kind = editingRequest(started);
+    if (kind !== undefined) {
+      clock += 1;
+      underWay.set(started, { kind, startedAt: clock });
+    }
+  });
+  const done = (ended: Request) => {
+    const entry = underWay.get(ended);
+    if (entry === undefined) {
+      return;
+    }
+    underWay.delete(ended);
+    if (entry.kind === 'write') {
+      clock += 1;
+      lastWriteEndedAt = clock;
+      readAfterLastWrite = false;
+    } else if (entry.startedAt > lastWriteEndedAt && succeeded.has(ended)) {
+      readAfterLastWrite = true;
+    }
+  };
+  page.on('requestfinished', done);
+  page.on('requestfailed', done);
+  return async () => {
+    await expect
+      .poll(() => underWay.size === 0 && readAfterLastWrite, {
+        message: 'the reads of the view after the edits',
+      })
+      .toBe(true);
+    await page.waitForTimeout(ANSWER_DRAWN_MS);
+  };
 }

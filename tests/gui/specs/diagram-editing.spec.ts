@@ -11,6 +11,7 @@ import {
   importArchisurance,
   openFolders,
   openModel,
+  readsAfterEdits,
   treeRow,
   viewCanvas,
 } from '../support.ts';
@@ -47,6 +48,7 @@ test('moves a figure by dragging, undoes and redoes it, and moves the selection 
   const client = figure(page, LAYERED, 'Client');
   const before = await placeOf(page, 'Client');
   const box = await boxOf(client);
+  const afterTheReads = readsAfterEdits(page);
   // From the middle of the figure, 60 to the right and 36 down: whole grid steps at 100%.
   const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await drag(page, centre, { x: centre.x + 60, y: centre.y + 36 });
@@ -54,8 +56,9 @@ test('moves a figure by dragging, undoes and redoes it, and moves the selection 
   await expect(undo).toBeVisible();
   const moved = await placeOf(page, 'Client');
   expect(moved).not.toBe(before);
-  // The view is read again after the edit; the figure stays where it was dragged.
-  await expect(client).toHaveAttribute('transform', moved ?? '');
+  // The view is read again after the edit; after that read, the figure stays where it was dragged.
+  await afterTheReads();
+  expect(await placeOf(page, 'Client')).toBe(moved);
   await undo.click();
   await expect(client).toHaveAttribute('transform', before ?? '');
   await page.getByRole('button', { name: 'Redo Move/Resize' }).click();
@@ -439,8 +442,11 @@ test(
     const widthOf = async () => Math.round((await client.boundingBox())?.width ?? 0);
     const box = await boxOf(client);
     const widthBefore = Math.round(box.width);
+    const afterTheReads = readsAfterEdits(page);
     const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     await drag(page, centre, { x: centre.x + 60, y: centre.y + 36 });
+    await expect(client).not.toHaveAttribute('transform', before ?? '');
+    const moved = await placeOf(page, 'Client');
     // At once, without waiting for the read that follows the move: the east handle, slowly, so
     // that the read comes during the resize. It goes on with the scene it started on.
     const east = await boxOf(viewCanvas(page, LAYERED).locator('[data-handle="primary"]').nth(3));
@@ -451,8 +457,10 @@ test(
     await page.mouse.up();
     await expect.poll(widthOf).toBeGreaterThan(widthBefore + 30);
     // Both edits are stored: after the reads, the figure keeps its new place and size.
+    await afterTheReads();
     await expect(page.getByRole('region', { name: 'Messages' }).getByRole('alert')).toHaveCount(0);
-    await expect.poll(widthOf).toBeGreaterThan(widthBefore + 30);
+    expect(await placeOf(page, 'Client')).toBe(moved);
+    expect(await widthOf()).toBeGreaterThan(widthBefore + 30);
     await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
     await expect.poll(widthOf).toBe(widthBefore);
     await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
