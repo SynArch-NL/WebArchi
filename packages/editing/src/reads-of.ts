@@ -144,6 +144,8 @@ export const READS_OF: {
   importModel: 'everything',
   importCsv: 'everything',
   replaceModel: 'everything',
+  // A new ID changes the object and what refers to it, wherever that is; no image.
+  changeId: 'everything but images',
 };
 
 const EVERYTHING: ReadonlySet<ReadKind> = new Set(READ_KINDS);

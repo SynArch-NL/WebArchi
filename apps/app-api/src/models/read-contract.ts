@@ -2,7 +2,13 @@
 // and the views that use it, a view, and the search. The TypeBox schemas are the single source for
 // validation, OpenAPI, and the TypeScript types.
 
-import { ISSUE_LEVELS, RELATIONSHIP_TYPES, VALIDATION_CHECKS } from '@webarchi/core';
+import {
+  ARCHI_ID_PROBLEMS,
+  ISSUE_LEVELS,
+  RELATIONSHIP_TYPES,
+  VALIDATION_CHECKS,
+  type ArchiIdProblem,
+} from '@webarchi/core';
 import { Type, type Static } from 'typebox';
 
 import { ModelSummary } from './contract.ts';
@@ -846,6 +852,41 @@ export const ValidationIssue = Type.Object(
 );
 export type ValidationIssue = Static<typeof ValidationIssue>;
 
+/**
+ * An object stored with an ID that no new object may have (ADR-0007, "Which IDs an object may
+ * have"; issue #372), as the operation `changeId` names it, with its version.
+ */
+export const InvalidIdObject = Type.Object(
+  {
+    kind: Type.Union(
+      [
+        Type.Literal('folder'),
+        Type.Literal('concept'),
+        Type.Literal('view'),
+        Type.Literal('component'),
+        Type.Literal('profile'),
+      ],
+      { description: 'The kind of object, as the target of changeId names it.' },
+    ),
+    id: Type.String({ description: 'The ID as it is stored, also one of more characters.' }),
+    type: Type.String({ description: 'The class of the object, such as BusinessActor.' }),
+    name: Type.String({ description: 'The name, empty when it has none.' }),
+    problem: Type.Unsafe<ArchiIdProblem>({
+      type: 'string',
+      enum: [...ARCHI_ID_PROBLEMS],
+      description:
+        'Why no new object may have the ID: WhiteSpace, UnpairedSurrogate, DotSegment (. or ..), ' +
+        'or TooLong (more than 200 characters).',
+    }),
+    version: Version,
+  },
+  {
+    description:
+      'An object whose ID no new object may have: its export is refused where it comes in again.',
+  },
+);
+export type InvalidIdObject = Static<typeof InvalidIdObject>;
+
 export const ValidationResponse = Type.Object({
   checks: Type.Array(ValidationCheck, { description: 'The checks that ran, in their order.' }),
   validatedAt: Type.String({ format: 'date-time' }),
@@ -854,6 +895,12 @@ export const ValidationResponse = Type.Object({
     description:
       'The errors, then the warnings, then the advice, each in the order of the checks and of ' +
       'the model, as Archi collects them.',
+  }),
+  invalidIds: Type.Array(InvalidIdObject, {
+    description:
+      "The objects whose ID no new object may have, in the order of the model: not one of Archi's " +
+      'checks, so answered whatever checks are asked. A model stored before WebArchi refused ' +
+      'such IDs can hold them; the operation changeId gives each a new ID.',
   }),
 });
 export type ValidationResponse = Static<typeof ValidationResponse>;

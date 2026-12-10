@@ -610,6 +610,14 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
     type: 'delete',
     targets: [{ target: concept('id-new'), expected: await versionOf(app, concept('id-new')) }],
   }),
+  // A new ID for the role (issue #372), in the form that restores, which any ID takes.
+  async (app) => ({
+    type: 'changeId',
+    target: role,
+    id: 'id-role',
+    expected: await versionOf(app, role),
+    restore: true,
+  }),
 ];
 
 describe('the round trip of every operation', { timeout: 60_000 }, () => {

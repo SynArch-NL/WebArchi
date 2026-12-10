@@ -5870,6 +5870,39 @@ export type PostApiModelsByModelIdImportResponses = {
         }
       | {
           /**
+           * The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.
+           */
+          expected: string;
+          /**
+           * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+           */
+          id: string;
+          /**
+           * Gives the object back the ID that it had, as the inverse does: also an ID that no new object may have, from any ID.
+           */
+          restore?: boolean;
+          /**
+           * The object, by the ID that it has: an object of the model, or a profile.
+           */
+          target:
+            | {
+                /**
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                 */
+                id: string;
+                kind: 'folder' | 'concept' | 'view' | 'component';
+              }
+            | {
+                /**
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                 */
+                id: string;
+                kind: 'profile';
+              };
+          type: 'changeId';
+        }
+      | {
+          /**
            * One edit of a model.
            */
           operations: Array<
@@ -7360,6 +7393,39 @@ export type PostApiModelsByModelIdImportResponses = {
                   [key: string]: unknown;
                 };
                 type: 'replaceModel';
+              }
+            | {
+                /**
+                 * The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.
+                 */
+                expected: string;
+                /**
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                 */
+                id: string;
+                /**
+                 * Gives the object back the ID that it had, as the inverse does: also an ID that no new object may have, from any ID.
+                 */
+                restore?: boolean;
+                /**
+                 * The object, by the ID that it has: an object of the model, or a profile.
+                 */
+                target:
+                  | {
+                      /**
+                       * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                       */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /**
+                       * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                       */
+                      id: string;
+                      kind: 'profile';
+                    };
+                type: 'changeId';
               }
           >;
           type: 'compound';
@@ -8936,6 +9002,39 @@ export type PostApiModelsByModelIdOperationsData = {
         }
       | {
           /**
+           * The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.
+           */
+          expected: string;
+          /**
+           * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+           */
+          id: string;
+          /**
+           * Gives the object back the ID that it had, as the inverse does: also an ID that no new object may have, from any ID.
+           */
+          restore?: boolean;
+          /**
+           * The object, by the ID that it has: an object of the model, or a profile.
+           */
+          target:
+            | {
+                /**
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                 */
+                id: string;
+                kind: 'folder' | 'concept' | 'view' | 'component';
+              }
+            | {
+                /**
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                 */
+                id: string;
+                kind: 'profile';
+              };
+          type: 'changeId';
+        }
+      | {
+          /**
            * One edit of a model.
            */
           operations: Array<
@@ -10426,6 +10525,39 @@ export type PostApiModelsByModelIdOperationsData = {
                   [key: string]: unknown;
                 };
                 type: 'replaceModel';
+              }
+            | {
+                /**
+                 * The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.
+                 */
+                expected: string;
+                /**
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                 */
+                id: string;
+                /**
+                 * Gives the object back the ID that it had, as the inverse does: also an ID that no new object may have, from any ID.
+                 */
+                restore?: boolean;
+                /**
+                 * The object, by the ID that it has: an object of the model, or a profile.
+                 */
+                target:
+                  | {
+                      /**
+                       * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                       */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /**
+                       * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                       */
+                      id: string;
+                      kind: 'profile';
+                    };
+                type: 'changeId';
               }
           >;
           type: 'compound';
@@ -12532,6 +12664,39 @@ export type PostApiModelsByModelIdOperationsResponses = {
         }
       | {
           /**
+           * The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.
+           */
+          expected: string;
+          /**
+           * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+           */
+          id: string;
+          /**
+           * Gives the object back the ID that it had, as the inverse does: also an ID that no new object may have, from any ID.
+           */
+          restore?: boolean;
+          /**
+           * The object, by the ID that it has: an object of the model, or a profile.
+           */
+          target:
+            | {
+                /**
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                 */
+                id: string;
+                kind: 'folder' | 'concept' | 'view' | 'component';
+              }
+            | {
+                /**
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                 */
+                id: string;
+                kind: 'profile';
+              };
+          type: 'changeId';
+        }
+      | {
+          /**
            * One edit of a model.
            */
           operations: Array<
@@ -14022,6 +14187,39 @@ export type PostApiModelsByModelIdOperationsResponses = {
                   [key: string]: unknown;
                 };
                 type: 'replaceModel';
+              }
+            | {
+                /**
+                 * The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.
+                 */
+                expected: string;
+                /**
+                 * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                 */
+                id: string;
+                /**
+                 * Gives the object back the ID that it had, as the inverse does: also an ID that no new object may have, from any ID.
+                 */
+                restore?: boolean;
+                /**
+                 * The object, by the ID that it has: an object of the model, or a profile.
+                 */
+                target:
+                  | {
+                      /**
+                       * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                       */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /**
+                       * An Archi ID as the model stores it, also one that no new object may have, of at most 10000 characters.
+                       */
+                      id: string;
+                      kind: 'profile';
+                    };
+                type: 'changeId';
               }
           >;
           type: 'compound';
@@ -15529,6 +15727,35 @@ export type GetApiModelsByModelIdValidationResponses = {
       | 'duplicateElements'
       | 'junctions'
     >;
+    /**
+     * The objects whose ID no new object may have, in the order of the model: not one of Archi's checks, so answered whatever checks are asked. A model stored before WebArchi refused such IDs can hold them; the operation changeId gives each a new ID.
+     */
+    invalidIds: Array<{
+      /**
+       * The ID as it is stored, also one of more characters.
+       */
+      id: string;
+      /**
+       * The kind of object, as the target of changeId names it.
+       */
+      kind: 'folder' | 'concept' | 'view' | 'component' | 'profile';
+      /**
+       * The name, empty when it has none.
+       */
+      name: string;
+      /**
+       * Why no new object may have the ID: WhiteSpace, UnpairedSurrogate, DotSegment (. or ..), or TooLong (more than 200 characters).
+       */
+      problem: 'WhiteSpace' | 'UnpairedSurrogate' | 'DotSegment' | 'TooLong';
+      /**
+       * The class of the object, such as BusinessActor.
+       */
+      type: string;
+      /**
+       * The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since.
+       */
+      version: string;
+    }>;
     /**
      * The errors, then the warnings, then the advice, each in the order of the checks and of the model, as Archi collects them.
      */

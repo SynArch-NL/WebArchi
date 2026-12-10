@@ -283,7 +283,8 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
           'checks (all of them by default) with the levels error, warning, and advice, as ' +
           "Archi's Validator finds them, with the relationship rules installed in OneDB. Only " +
           'reads, and answers the last change of the model it validated, so a client can tell ' +
-          'when the model changed since.',
+          'when the model changed since. Beside the issues, whatever checks are asked, it names ' +
+          'the objects whose ID no new object may have, which the operation changeId repairs.',
         tags: ['models'],
         params: ModelParams,
         querystring: ValidationQuery,
@@ -297,7 +298,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     },
     async (request, reply) => {
       try {
-        const { checks, issues, ...validation } = await deps.catalog.validate(
+        const { checks, issues, invalidIds, ...validation } = await deps.catalog.validate(
           request.params.modelId,
           request.query.checks,
         );
@@ -305,6 +306,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
           ...validation,
           checks: [...checks],
           issues: [...issues],
+          invalidIds: [...invalidIds],
         };
         return response;
       } catch (error: unknown) {

@@ -591,7 +591,7 @@ describe('a model stored with an ID that the import refuses', { timeout: 60_000 
     }
     expect(exported.statusCode, exported.body.slice(0, 300)).toBe(200);
     expect(actorIds(new Uint8Array(exported.rawPayload))).toEqual([id]);
-    // The limitation that stays: the file is refused where it comes in again (#372).
+    // The file is refused where it comes in again, until `changeId` gives the object a new ID (#372).
     const before = await modelCount();
     const again = await app().inject({
       method: 'POST',

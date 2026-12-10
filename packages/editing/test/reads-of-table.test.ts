@@ -153,6 +153,7 @@ const ROWS: readonly Row[] = [
   ['importModel', {}, everywhere(EVERYTHING)],
   ['importCsv', {}, everywhere(EVERYTHING)],
   ['replaceModel', {}, everywhere(EVERYTHING)],
+  ['changeId', {}, everywhere(NO_IMAGES)],
 ];
 
 const operationOf = (type: string, fields: Readonly<Record<string, unknown>>) =>
@@ -181,12 +182,12 @@ describe('what every operation type makes a shell read again', () => {
     expect([...new Set(ROWS.map(([type]) => type))].sort()).toEqual(Object.keys(READS_OF).sort());
   });
 
-  it('has 49 operation types, and more than one row only where the decision depends on the operation', () => {
+  it('has 50 operation types, and more than one row only where the decision depends on the operation', () => {
     const rowsOf = new Map<string, number>();
     for (const [type] of ROWS) {
       rowsOf.set(type, (rowsOf.get(type) ?? 0) + 1);
     }
-    expect(rowsOf.size).toBe(49);
+    expect(rowsOf.size).toBe(50);
     expect([...rowsOf].filter(([, count]) => count > 1).map(([type]) => type)).toEqual([
       'setContent',
       'setFormat',

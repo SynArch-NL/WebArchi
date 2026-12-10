@@ -119,6 +119,7 @@ describe('the categories (ValidatorViewer)', () => {
   const all: ValidationResponse = {
     checks: [],
     validatedAt: '2026-10-17T10:00:00.000Z',
+    invalidIds: [],
     issues: [
       ISSUES.invalidRelations,
       ISSUES.unusedElements,

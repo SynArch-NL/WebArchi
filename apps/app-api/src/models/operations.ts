@@ -158,6 +158,7 @@ import type {
   ImportModelOperation,
   ImportCsvOperation,
   ReplaceModelOperation,
+  ChangeIdOperation,
   VersionedTarget,
   Bendpoint,
   Bounds,
@@ -209,6 +210,7 @@ import {
   predicateOf,
 } from './mapping.ts';
 import { unknownClassAt } from './model-classes.ts';
+import { idChanges } from './change-id.ts';
 import { modelReplacement, type ImportProblem } from './model-import.ts';
 import { objectLeftTooDeep } from './nesting.ts';
 import { overlayClient } from './overlay.ts';
@@ -746,6 +748,7 @@ type TextOperation = Exclude<
   | ImportModelOperation
   | ImportCsvOperation
   | ReplaceModelOperation
+  | ChangeIdOperation
   | CompoundOperation
 >;
 
@@ -6228,6 +6231,16 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         new OperationError(code, message, issues === undefined ? {} : { issues }),
     });
 
+    const idChange = idChanges({
+      client,
+      actor: actorNow,
+      read,
+      isModel: (own) => classesOf(own).some((mapping) => mapping.iriKind === 'model'),
+      lastChange,
+      error: (code, message, conflicts) =>
+        new OperationError(code, message, conflicts === undefined ? {} : { conflicts }),
+    });
+
     /**
      * Builds an operation, and refuses one that gives an object an ID that no object can have
      * (`archiIdProblem` of core; ADR-0007, issue #326). Every way in which an operation makes an
@@ -6319,6 +6332,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           return replacement.buildImportCsv(model, modelId, operation, at);
         case 'replaceModel':
           return replacement.buildReplaceModel(model, modelId, operation, at);
+        case 'changeId':
+          return idChange.buildChangeId(model, modelId, operation, at);
         case 'addComponents':
           return buildAddComponents(model, modelId, operation, at);
         case 'setBounds':

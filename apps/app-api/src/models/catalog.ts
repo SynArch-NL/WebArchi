@@ -16,11 +16,16 @@ import {
   type ExchangeValidationIssue,
 } from '@webarchi/exchange';
 import {
+  ARCHI_ID_PROBLEM_TEXT,
   RDF_FEATURES,
   RDF_TERMS,
   VALIDATION_CHECKS,
+  archiIdProblem,
   relationshipsMatrix,
+  shownArchiId,
   validateModel,
+  visitModel,
+  type ArchimateModel,
   type RelationshipsMatrix,
   type ValidationCheck,
   type ValidationIssue,
@@ -29,6 +34,7 @@ import {
 import {
   ModelRdfError,
   PROVENANCE,
+  classMapping,
   XSD_STRING,
   isModelId,
   isTemplate,
@@ -36,6 +42,7 @@ import {
   modelIdOf,
   modelIri,
   provenanceObject,
+  resourceIri,
   templateObject,
   triplesToModel,
   type RdfObject,
@@ -51,7 +58,8 @@ import {
 import { METAMODEL_UNAVAILABLE_MESSAGE } from '../errors.ts';
 import { lastChangeFrom } from './last-change.ts';
 import { ModelStoreError, type ModelStore } from './model-store.ts';
-import type { LastChange } from './read-contract.ts';
+import type { InvalidIdObject, LastChange } from './read-contract.ts';
+import { objectVersions } from './versions.ts';
 
 const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
 
@@ -136,6 +144,8 @@ export interface ModelValidation {
   /** The last change of the model that was validated, when it has one. */
   readonly lastChange?: LastChange;
   readonly issues: readonly ValidationIssue[];
+  /** The objects whose ID no new object may have, with their versions (issue #372). */
+  readonly invalidIds: readonly InvalidIdObject[];
 }
 
 export interface ModelCatalog {
@@ -194,6 +204,86 @@ const ARCHI_ID = (() => {
   }
   return mapping.predicate;
 })();
+
+/** The fields of an object that name it: its own name, or the concept whose name it shows. */
+interface Named {
+  readonly id?: unknown;
+  readonly name?: unknown;
+  readonly archimateElement?: unknown;
+  readonly archimateRelationship?: unknown;
+}
+
+/**
+ * The objects of a model whose ID no new object may have (ADR-0007, issue #372), in the order of
+ * the model, each with the kind and version by which the operation `changeId` gives it a new ID.
+ * The model's own Archi ID is in no IRI and no address, so it is no such object. A diagram object
+ * or connection that shows a concept has the concept's name, as it stores none of its own.
+ */
+function invalidIdsOf(
+  iri: string,
+  model: ArchimateModel,
+  triples: readonly RdfTriple[],
+): InvalidIdObject[] {
+  const found: (Omit<InvalidIdObject, 'version' | 'name'> & { readonly named: Named })[] = [];
+  const names = new Map<string, string>();
+  visitModel(model, (object) => {
+    const named = object as Named;
+    const { id, name } = named;
+    if (typeof id === 'string' && typeof name === 'string') {
+      names.set(id, name);
+    }
+    const problem = typeof id === 'string' ? archiIdProblem(id) : undefined;
+    if (problem === undefined || typeof id !== 'string') {
+      return;
+    }
+    const { iriKind } = classMapping(object.eClass);
+    if (iriKind !== undefined && iriKind !== 'model') {
+      found.push({ kind: iriKind, id, type: object.eClass, problem, named });
+    }
+  });
+  if (found.length === 0) {
+    return [];
+  }
+  const nameOf = ({ name, archimateElement, archimateRelationship }: Named): string => {
+    const concept = archimateElement ?? archimateRelationship;
+    if (typeof concept === 'string') {
+      return names.get(concept) ?? '';
+    }
+    return typeof name === 'string' ? name : '';
+  };
+  const subjects = found.map(({ kind, id }) => resourceIri(iri, kind, id));
+  const versions = objectVersions(subjects, triples);
+  return found.map(({ named, ...object }, index) => ({
+    ...object,
+    name: nameOf(named),
+    version: versions.get(subjects[index] ?? '') ?? '',
+  }));
+}
+
+/** A sentence that names the objects whose ID no file holds, and their repair (issue #372). */
+function invalidIdsSentence(model: ArchimateModel): string {
+  const named: string[] = [];
+  visitModel(model, (object) => {
+    const { id } = object as { readonly id?: unknown };
+    const problem = typeof id === 'string' ? archiIdProblem(id) : undefined;
+    if (typeof id === 'string' && (problem === 'WhiteSpace' || problem === 'UnpairedSurrogate')) {
+      named.push(`'${shownArchiId(id)}' ${ARCHI_ID_PROBLEM_TEXT[problem]}`);
+    }
+  });
+  if (named.length === 0) {
+    return '';
+  }
+  const shown = named.slice(0, SHOWN_INVALID_IDS);
+  const more =
+    named.length > shown.length ? `, and ${String(named.length - shown.length)} more` : '';
+  return (
+    `: the ID ${shown.join(', the ID ')}${more}. The validation of the model names such objects, ` +
+    'and the operation changeId gives each a new ID'
+  );
+}
+
+/** The most IDs that the message of a refused export names. */
+const SHOWN_INVALID_IDS = 5;
 
 function unavailable(error: unknown): ModelCatalogError {
   const message = error instanceof Error ? error.message : String(error);
@@ -329,7 +419,7 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
         if (error instanceof ArchimateWriteError) {
           throw new ModelCatalogError(
             'StoredModelInvalid',
-            `The stored model ${id} has problems of Archi's model checker`,
+            `The stored model ${id} has problems of Archi's model checker${invalidIdsSentence(stored.model)}`,
           );
         }
         throw error;
@@ -371,6 +461,7 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
         validatedAt: (options.now?.() ?? new Date()).toISOString(),
         ...lastChangeOf(iri, triples),
         issues,
+        invalidIds: invalidIdsOf(iri, stored.model, triples),
       };
     },
   };
