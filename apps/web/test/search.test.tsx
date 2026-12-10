@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { SearchResponse, TreeNode } from '@webarchi/app-api-client';
 import { isFiltering, NO_FILTER, searchParams } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
 import { useEffect } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditingActions } from '../src/editing/EditingContext.tsx';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
@@ -25,9 +25,6 @@ useFixtureServer();
 afterEach(() => {
   cleanup();
 });
-
-/** The search waits for Archi's delay after the last key press. */
-const SEARCH = { timeout: 3000 };
 
 function SelectionProbe() {
   const { selected } = useWorkbench();
@@ -214,7 +211,7 @@ describe('the search of the model tree', () => {
     const before = recorded('text=customer');
     await waitFor(() => {
       expect(outline()).toEqual(expectedOutline(before));
-    }, SEARCH);
+    });
     // An edit takes a match out of the search, as a delete or a rename does.
     const gone = before.matches.find((match) => match.kind !== 'folder');
     const after: SearchResponse = {
@@ -237,7 +234,7 @@ describe('the search of the model tree', () => {
     type(await openSearch(), 'customer');
     await waitFor(() => {
       expect(outline()).toEqual(expectedOutline(recorded('text=customer')));
-    }, SEARCH);
+    });
     expect(selection()).toBe('Archisurance');
   });
 
@@ -255,6 +252,36 @@ describe('the search of the model tree', () => {
     // A folder without matches is there, without contents.
     const strategy = rows().find((row) => row.title === 'Strategy');
     expect(strategy?.getAttribute('aria-expanded')).toBeNull();
+  });
+
+  it("applies the text 600 ms after the last key press, Archi's TIMER_DELAY", async () => {
+    // A bound of the product, not a wait for the screen (#462): the delay is Archi's, so it is
+    // written here as a number rather than read from TEXT_DELAY_MS. The clock is faked only for
+    // the typing, so the check does not depend on the speed of the machine.
+    const searched: string[] = [];
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}/search`, ({ request }) => {
+        searched.push(new URL(request.url).search);
+      }),
+    );
+    renderPanel();
+    const field = await openSearch();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      type(field, 'cust');
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      // A key press within the delay starts it again.
+      type(field, 'customer');
+      await act(() => vi.advanceTimersByTimeAsync(599));
+      expect(searched).toEqual([]);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+    } finally {
+      // A timer that is still pending when the real clock comes back never fires.
+      vi.useRealTimers();
+    }
+    await waitFor(() => {
+      expect(searched).toEqual(['?text=customer']);
+    });
   });
 
   it('filters on concept types from the menus of the layers', async () => {
@@ -323,15 +350,14 @@ describe('the search of the model tree', () => {
     const field = await openSearch();
     type(field, '(x');
     expect(
-      (await screen.findByText(/^The search failed: Invalid regular expression/, {}, SEARCH))
-        .textContent,
+      (await screen.findByText(/^The search failed: Invalid regular expression/)).textContent,
     ).toBe(
       'The search failed: Invalid regular expression: error parsing regexp: missing closing ): `(x`',
     );
     type(field, 'customer');
     const total = recorded('text=customer').total;
     expect(
-      await screen.findByText(`The first 2 of ${String(total)} matches are shown.`, {}, SEARCH),
+      await screen.findByText(`The first 2 of ${String(total)} matches are shown.`),
     ).toBeTruthy();
   });
 
@@ -344,7 +370,7 @@ describe('the search of the model tree', () => {
     type(await openSearch(), 'customer');
     await waitFor(() => {
       expect(outline()).toEqual(expectedOutline(recorded('text=customer')));
-    }, SEARCH);
+    });
     expect(selection()).toBe('Other');
     const model = rows()[0];
     expect(model?.getAttribute('aria-selected')).toBe('true');
@@ -368,7 +394,7 @@ describe('the search of the model tree', () => {
     type(await openSearch(), 'customer');
     await waitFor(() => {
       expect(outline()).toEqual(expectedOutline(recorded('text=customer')));
-    }, SEARCH);
+    });
 
     // What the filter hides stays out of the tree and out of the selection.
     fireEvent.click(screen.getByRole('button', { name: `Reveal ${PROCESS.text}` }));
@@ -401,7 +427,7 @@ describe('the search of the model tree', () => {
     }
     await waitFor(() => {
       expect(rows().some((row) => row.title === chosen.text)).toBe(true);
-    }, SEARCH);
+    });
     const row = rows().find((each) => each.title === chosen.text);
     if (row === undefined) {
       throw new Error(`No row ${chosen.text}`);

@@ -25,7 +25,13 @@ import { FakeEventSource } from './fakeEventSource.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';
 import { refused } from './mocks/handlers.ts';
-import { renderWithProviders, server, useClassicShell, useFixtureServer } from './render.tsx';
+import {
+  readsSettled,
+  renderWithProviders,
+  server,
+  useClassicShell,
+  useFixtureServer,
+} from './render.tsx';
 import { useLayoutHeight } from './layoutHeight.ts';
 
 useLayoutHeight(4000);
@@ -64,12 +70,9 @@ const row = (title: string) => {
 
 async function openWorkbench() {
   renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
-  await waitFor(
-    () => {
-      expect(row('Layered View')).toBeTruthy();
-    },
-    { timeout: 5000 },
-  );
+  await waitFor(() => {
+    expect(row('Layered View')).toBeTruthy();
+  });
 }
 
 const LAYERED = '4056';
@@ -211,7 +214,7 @@ async function selected(found: HTMLElement) {
   await waitFor(() => {
     expect(heading()).toBe(`${found.title} (Business Actor)`);
   });
-  await settle();
+  await readsSettled();
   return found;
 }
 /** The Client (1337) of the Layered View, the business actor that the tests drag. */
@@ -283,7 +286,7 @@ describe("a reader's workbench", () => {
     // Delete does nothing but say why.
     fireEvent.keyDown(row('Layered View'), { key: 'Delete' });
     expect((await screen.findByText(READ_ONLY)).textContent).toBe(READ_ONLY);
-  }, 30_000);
+  });
 
   it('moves and resizes nothing in a view, by a drag or by the keys', async () => {
     withRole('reader');
@@ -311,7 +314,7 @@ describe("a reader's workbench", () => {
     expect(drawn('Client')).toBe(figure);
     expect((await screen.findByText(READ_ONLY)).textContent).toBe(READ_ONLY);
     expect(sent).toEqual([]);
-  }, 30_000);
+  });
 
   it('keeps the selection tool in a view, Ctrl and the marquee, and edits no name in place', async () => {
     withRole('reader');
@@ -365,7 +368,7 @@ describe("a reader's workbench", () => {
       expect(heading()).toBe('(Multiple Selection)');
     });
     expect(sent).toEqual([]);
-  }, 30_000);
+  });
 
   it('starts no drag from the model tree, and a view takes no drop and reads nothing for it (#357)', async () => {
     withRole('reader');
@@ -398,7 +401,7 @@ describe("a reader's workbench", () => {
     expect(reads.stop()).toEqual([]);
     // Nothing was tried, so no message says that it was refused.
     expect(screen.queryByText(READ_ONLY)).toBeNull();
-  }, 30_000);
+  });
 
   it("moves nothing in the tree by a reader's drag, also when the role changes during the drag (#357)", async () => {
     FakeEventSource.opened.length = 0;
@@ -462,7 +465,7 @@ describe("a reader's workbench", () => {
     expect(later.stop()).toEqual([]);
     expect(processes.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByText(READ_ONLY)).toBeNull();
-  }, 30_000);
+  });
 
   it('refuses the drop of a drag that the tree took before the role changed, with no drag over it since (#428)', async () => {
     FakeEventSource.opened.length = 0;
@@ -498,7 +501,7 @@ describe("a reader's workbench", () => {
     expect(sent).toEqual([]);
     expect(reads.stop()).toEqual([]);
     expect(screen.queryByText(READ_ONLY)).toBeNull();
-  }, 30_000);
+  });
 
   it('follows in a view a role that changes while it is open', async () => {
     // Without snapping, so that the drag lands where the pointer went.
@@ -546,7 +549,7 @@ describe("a reader's workbench", () => {
     drag({ x: before.x + 20, y: before.y + 20 }, 36, 12);
     expect(placeOf('Client')).toEqual(before);
     expect(sent).toHaveLength(1);
-  }, 30_000);
+  });
 
   it('selects with a press when the role becomes reader with the Format Painter in hand', async () => {
     FakeEventSource.opened.length = 0;
@@ -594,7 +597,7 @@ describe("a reader's workbench", () => {
     // Put down and emptied, for the tests after this one.
     fireEvent.doubleClick(screen.getByRole('button', { name: 'Format Painter (primed)' }));
     expect(sent).toEqual([]);
-  }, 30_000);
+  });
 
   it('offers Save As Template... to an owner and not to an editor, who edits', async () => {
     withRole('editor');
@@ -611,7 +614,7 @@ describe("a reader's workbench", () => {
     await openWorkbench();
     fireEvent.contextMenu(row('Layered View'), { clientX: 20, clientY: 20 });
     expect(menuItems()).toContain('Save As Template...');
-  }, 30_000);
+  });
 
   it('allows nothing until the access is read, and then what the role allows (#328)', async () => {
     expect([canEditWith(undefined), isOwnerWith(undefined)]).toEqual([false, false]);
@@ -665,13 +668,10 @@ describe("a reader's workbench", () => {
   it('goes back to the library with a message when the model can no longer be read', async () => {
     window.location.hash = `#/models/${fixtures.MODEL_ID}`;
     renderWithProviders(<App />);
-    await screen.findByRole('heading', { level: 1, name: 'Archisurance' }, { timeout: 10_000 });
-    await waitFor(
-      () => {
-        expect(row('Business')).toBeTruthy();
-      },
-      { timeout: 10_000 },
-    );
+    await screen.findByRole('heading', { level: 1, name: 'Archisurance' });
+    await waitFor(() => {
+      expect(row('Business')).toBeTruthy();
+    });
     server.use(
       http.get('*/api/models/:modelId', () =>
         refused(403, 'Forbidden', 'You have no access to this model'),
@@ -683,16 +683,13 @@ describe("a reader's workbench", () => {
     // A read of a folder meets the refusal, the model is read again, and the way out follows.
     fireEvent.click(row('Business'));
     fireEvent.keyDown(row('Business'), { key: 'ArrowRight' });
-    await waitFor(
-      () => {
-        expect(window.location.hash).toBe('#/');
-      },
-      { timeout: 10_000 },
-    );
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/');
+    });
     const notice = screen.queryByText('You no longer have access to Archisurance.');
     if (notice === null) {
       // Without a hashchange event in this DOM the library did not render; the mark is there.
       expect(takeLostAccess()).toEqual({ name: 'Archisurance', deleted: false });
     }
-  }, 30_000);
+  });
 });

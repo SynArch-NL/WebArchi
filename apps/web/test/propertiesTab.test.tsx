@@ -116,7 +116,7 @@ const cell = (row: number, column: number) => {
   return found;
 };
 
-describe('the Properties tab', { timeout: 20_000 }, () => {
+describe('the Properties tab', () => {
   it('edits a value inline with Enter, offering the values used with the key', async () => {
     withProperties({ ...client, properties });
     const sent = editingRoutes();
@@ -537,7 +537,7 @@ describe('the Properties tab', { timeout: 20_000 }, () => {
   });
 });
 
-describe('the Properties tab of a diagram component (iteration 15)', { timeout: 20_000 }, () => {
+describe('the Properties tab of a diagram component (iteration 15)', () => {
   it("edits the properties of a group, which has properties of its own, as Archi's tab does", async () => {
     const sent = editingRoutes();
     const group: Selected = {

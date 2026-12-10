@@ -105,7 +105,7 @@ function renderHarness(children: React.ReactNode = null) {
 
 const button = (name: string) => screen.getByRole('button', { name });
 
-describe('editing a model', { timeout: 20_000 }, () => {
+describe('editing a model', () => {
   it('sends an edit with the version read, and undoes and redoes it with the inverses', async () => {
     const sent = operationsRoute(
       HttpResponse.json(recorded.renameResult),
@@ -281,7 +281,7 @@ describe('editing a model', { timeout: 20_000 }, () => {
 
 // A dry run before an edit, as a delete's question asks it, expects what the edit will expect at
 // its turn: the versions after the user's own edits before it, once they are answered (#449).
-describe('a dry run after an own edit', { timeout: 20_000 }, () => {
+describe('a dry run after an own edit', () => {
   const remove: Operation = {
     type: 'delete',
     targets: [{ target: { kind: 'concept', id: CLIENT }, expected: client.version }],
@@ -510,7 +510,7 @@ function Reopen() {
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-describe('reading again what an edit changed, once the hand is still', { timeout: 20_000 }, () => {
+describe('reading again what an edit changed, once the hand is still', () => {
   /** Counts the reads of the model and of the Layered View. */
   function countReads() {
     const reads = { model: 0, view: 0 };

@@ -134,7 +134,7 @@ function press(target: Element, key: string) {
   fireEvent.keyUp(target, { key: 'Control', code: 'ControlLeft' });
 }
 
-describe('Cut and Paste in the model tree', { timeout: 20_000 }, () => {
+describe('Cut and Paste in the model tree', () => {
   it('moves the cut objects into the selected folder, as one edit', async () => {
     const { sent, versionReads } = movingRoutes();
     renderWithProviders(
@@ -236,12 +236,15 @@ describe('Cut and Paste in the model tree', { timeout: 20_000 }, () => {
       const labels = screen.getAllByRole('treeitem').map((each) => each.getAttribute('aria-label'));
       return labels.indexOf('Client') > labels.indexOf('Functions');
     };
-    for (let waited = 0; waited < 3000 && !inFunctions(); waited += 10) {
-      most = Math.max(most, clientRows().length);
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    // Looked at every 10 ms and at every change of the screen, until Client is in Functions.
+    await waitFor(
+      () => {
+        most = Math.max(most, clientRows().length);
+        expect(inFunctions()).toBe(true);
+      },
+      { interval: 10 },
+    );
     most = Math.max(most, clientRows().length);
-    expect(inFunctions()).toBe(true);
     expect(clientRows()).toHaveLength(1);
     expect(most).toBe(1);
   });
