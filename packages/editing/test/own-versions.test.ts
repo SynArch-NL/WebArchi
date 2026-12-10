@@ -474,9 +474,11 @@ describe("the versions of this client's own edits", () => {
           { target: relationship, version: 'rel2', previous: 'rel1' },
           { target: connection, version: 'c2', previous: 'c1' },
         ]);
-        // The view shows the turn or the reconnect only after it reads the view again: bendpoints
-        // as offsets from the ends before it, or an end named by its side before a turn, would be
-        // stored against the ends after it. They keep their version and meet the conflict.
+        // Recorded without `shown`, as in another view than the one that made it, or for a gesture
+        // that waited behind it (#448): such a view shows the turn or the reconnect only after it
+        // reads the view again, so bendpoints as offsets from the ends before it, or an end named
+        // by its side before a turn, would be stored against the ends after it. They keep their
+        // version and meet the conflict.
         for (const gesture of Object.values(gestures(connection, 'c1'))) {
           expect(versions.rebase(gesture), `${own.type}, ${gesture.type}`).toEqual(gesture);
         }
@@ -495,7 +497,8 @@ describe("the versions of this client's own edits", () => {
         });
         expect(versions.rebase(renamed('rel1'))).toEqual(renamed('rel2'));
       }
-      // The reconnected connection itself: the view shows its new end only after the read too.
+      // The reconnected connection itself, recorded without `shown`: such a view shows its new end
+      // only after the read too.
       const versions = new OwnVersions();
       versions.record(reconnect, [{ target: reconnected, version: 'o2' }]);
       for (const gesture of Object.values(gestures(reconnected, 'o1'))) {
@@ -503,6 +506,48 @@ describe("the versions of this client's own edits", () => {
       }
       for (const edit of Object.values(unrelated(reconnected, 'o1'))) {
         expect(versions.rebase(edit), edit.type).toEqual({ ...edit, expected: 'o2' });
+      }
+    });
+
+    it('moves a gesture on over the ends of the connections that the view of an own turn or reconnect shows at once (#448)', () => {
+      const relationship = { kind: 'concept', id: 'rel' } as const;
+      const elsewhere = { kind: 'component', id: 'elsewhere' } as const;
+      const reconnect: Operation = {
+        type: 'reconnect',
+        target: connection,
+        expected: 'c1',
+        end: 'source',
+        component: 'x',
+      };
+      const turn: Operation = {
+        type: 'invertRelationships',
+        targets: [{ target: relationship, expected: 'rel1' }],
+      };
+      for (const own of [reconnect, turn]) {
+        const versions = new OwnVersions();
+        // The view that made the edit shows `connection` with its new ends; `elsewhere` is in
+        // another view, which shows its new ends only after its read.
+        versions.record(
+          own,
+          [
+            own === reconnect
+              ? { target: connection, version: 'c2' }
+              : { target: connection, version: 'c2', previous: 'c1' },
+            { target: relationship, version: 'rel2', previous: 'rel1' },
+            { target: elsewhere, version: 'e2', previous: 'e1' },
+          ],
+          [connection.id],
+        );
+        for (const [name, gesture] of Object.entries(gestures(connection, 'c1'))) {
+          expect(versions.rebase(gesture), `${own.type}, ${name}`).toEqual(
+            gestures(connection, 'c2')[name as keyof ReturnType<typeof gestures>],
+          );
+        }
+        for (const gesture of Object.values(gestures(elsewhere, 'e1'))) {
+          expect(versions.rebase(gesture), `${own.type}, ${gesture.type} elsewhere`).toEqual(
+            gesture,
+          );
+        }
       }
     });
 
@@ -527,12 +572,10 @@ describe("the versions of this client's own edits", () => {
     });
 
     it('moves a gesture on over an own edit of these types, as the table decides by type', () => {
-      // The engine shows a drag at once (a move, a resize, a nesting, a bendpoint dragged), so a
-      // gesture after it is built on what it left. Order ▸ (`reorderComponents`), Align, Match
-      // Width, Height, and Size, Default Size, Reset Image Aspect Ratio, Delete from View (keep
-      // children), and Delete Bendpoints send these types too and are shown only after the view's
-      // read: a gesture built before the read is moved on over them all the same and may undo
-      // them, as the table decides by type (#448).
+      // The view shows every own edit of these types at once (#448): a drag (a move, a resize, a
+      // nesting, a bendpoint dragged), Order ▸ (`reorderComponents`), Align, Match Width, Height,
+      // and Size, Default Size, Reset Image Aspect Ratio, Delete from View (keep children), and
+      // Delete Bendpoints. So a gesture after it is built on what it left.
       const component = { kind: 'component', id: 'k' } as const;
       const before = gestures(component, 'k0');
       const after = gestures(component, 'k1');

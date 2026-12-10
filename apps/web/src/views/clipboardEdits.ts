@@ -19,6 +19,7 @@ import type { RefObject } from 'react';
 
 import { readSnapshot } from '../api/queries.ts';
 import { heldCopy, holdCopyOf, setPasteOffset, whenCopied } from './clipboard.ts';
+import { deletedScene } from './ownScene.ts';
 import type { ViewEdits } from './viewEdits.ts';
 import type { Diagram } from '@webarchi/diagram';
 
@@ -27,7 +28,10 @@ type Fields = Readonly<Record<string, unknown>>;
 export interface ClipboardInput {
   readonly modelId: string;
   readonly viewId: string;
-  readonly edits: Pick<ViewEdits, 'runEdit' | 'versionOf' | 'settled' | 'selectWhenShown'>;
+  readonly edits: Pick<
+    ViewEdits,
+    'runEdit' | 'runShown' | 'versionOf' | 'settled' | 'selectWhenShown'
+  >;
   /** The engine that shows the view, with its scene and selection. */
   readonly diagram: RefObject<Diagram | undefined>;
   /** The view as read, which decides what can be copied and pasted. */
@@ -54,7 +58,7 @@ export interface ClipboardEdits {
 /** The clipboard's edits of the view's selection (see the header). */
 export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
   const { modelId, viewId, edits, diagram, view, pressed, onCopyFailure, t } = input;
-  const { runEdit, versionOf, settled, selectWhenShown } = edits;
+  const { runEdit, runShown, versionOf, settled, selectWhenShown } = edits;
 
   /**
    * Copy (CopyAction): the app-api reads the snapshot of the selection, which the clipboard keeps.
@@ -101,13 +105,18 @@ export function clipboardEdits(input: ClipboardInput): ClipboardEdits {
       if (!(await copy())) {
         return;
       }
-      void runEdit(t('editing.labels.cut'), {
-        type: 'delete',
-        targets: ids.map((id) => ({
-          target: { kind: 'component' as const, id },
-          expected: versionOf(id),
-        })),
-      });
+      // The view shows it at once (#448), on the scene as it is after the copy.
+      void runShown(
+        t('editing.labels.cut'),
+        {
+          type: 'delete',
+          targets: ids.map((id) => ({
+            target: { kind: 'component' as const, id },
+            expected: versionOf(id),
+          })),
+        },
+        { scene: deletedScene((diagram.current ?? current).scene(), ids) },
+      );
     },
     /**
      * Paste and Paste Special (PasteAction, PasteSpecialAction): the copy held, at the point

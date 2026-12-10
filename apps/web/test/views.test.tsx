@@ -3407,3 +3407,1363 @@ describe('the connection router of a view', () => {
     });
   });
 });
+
+describe('a gesture right after an own edit of the view, before its read (#448)', () => {
+  const canvasHost = () => {
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    return host;
+  };
+  const notices = () => screen.queryAllByRole('alert').map((each) => each.textContent);
+  /** The connections of the Layered View of each relationship, as stored. */
+  const connectionsOf = (() => {
+    const found = new Map<string, string[]>();
+    const visit = (node: Record<string, unknown>) => {
+      for (const each of (node.sourceConnections as Record<string, unknown>[] | undefined) ?? []) {
+        const relationship = each.archimateRelationship;
+        if (typeof relationship === 'string') {
+          found.set(relationship, [...(found.get(relationship) ?? []), each.id as string]);
+        }
+      }
+      for (const child of (node.children as Record<string, unknown>[] | undefined) ?? []) {
+        visit(child);
+      }
+    };
+    visit(fixtures.views[LAYERED]?.view as Record<string, unknown>);
+    return (relationship: string) => found.get(relationship) ?? [];
+  })();
+  /** Every version that an operation expects, with its target, wherever it names them. */
+  const expectationsOf = (
+    operation: unknown,
+  ): (Record<string, unknown> & {
+    target: { kind: string; id: string };
+    expected: string;
+  })[] => {
+    if (Array.isArray(operation)) {
+      return operation.flatMap((each) => expectationsOf(each));
+    }
+    if (operation === null || typeof operation !== 'object') {
+      return [];
+    }
+    const record = operation as Record<string, unknown>;
+    const target = record.target as { kind: string; id: string } | undefined;
+    const own =
+      target !== undefined && typeof record.expected === 'string'
+        ? [{ ...record, target, expected: record.expected }]
+        : [];
+    return [...own, ...Object.values(record).flatMap((value) => expectationsOf(value))];
+  };
+  /**
+   * The app-api over the versions of the view's components and of the concepts: an operation that
+   * expects another version than the stored one is refused as a conflict, and an edit stores a new
+   * one of each object that it expects, and of the connections of a turned relationship, which it
+   * answers with the version they had. The answer of the first edit waits for `release`, so that
+   * the next gesture is made before it and before the view is read again. `answers` keeps the
+   * status of each answer once it is given, so that a test knows without a clock that no edit met
+   * a conflict. `refuse` refuses an edit that is not a dry run as a conflict, and `impact` is what
+   * a dry run says that a delete takes along.
+   */
+  function versionedRoute(
+    concepts: Readonly<Record<string, string>> = {},
+    {
+      holdDryRun = false,
+      refuse,
+      impact,
+    }: {
+      readonly holdDryRun?: boolean;
+      readonly refuse?: (body: OperationRequest) => boolean;
+      readonly impact?: OperationResult['impact'];
+    } = {},
+  ) {
+    const versions = new Map<string, string>([
+      [`view:${LAYERED}`, fixtures.views[LAYERED]?.version ?? ''],
+      ...Object.entries(fixtures.views[LAYERED]?.versions ?? {}).map(
+        ([id, version]) => [`component:${id}`, version] as const,
+      ),
+      ...Object.entries(fixtures.concepts).map(
+        ([id, concept]) => [`concept:${id}`, concept.version] as const,
+      ),
+      ...Object.entries(concepts).map(([id, version]) => [`concept:${id}`, version] as const),
+    ]);
+    const sent: OperationRequest[] = [];
+    const answers: { readonly type: string; readonly dryRun: boolean; readonly status: number }[] =
+      [];
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let first = true;
+    let serial = 0;
+    const keyOf = (target: { kind: string; id: string }) => `${target.kind}:${target.id}`;
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        const expected = expectationsOf(body.operation);
+        const refused = body.dryRun !== true && refuse?.(body) === true;
+        const stale = refused
+          ? expected[0]
+          : expected.find(
+              ({ target, expected: version }) => versions.get(keyOf(target)) !== version,
+            );
+        if (refused || stale !== undefined) {
+          // A refused edit is the first held when `refuse` asks for it.
+          if (refused && first) {
+            first = false;
+            await held;
+          }
+          answers.push({ type: body.operation.type, dryRun: body.dryRun === true, status: 409 });
+          return HttpResponse.json(
+            {
+              ...recorded.conflictError,
+              message: 'what it changes has changed since it was read',
+              conflicts:
+                stale === undefined
+                  ? []
+                  : [
+                      {
+                        target: stale.target,
+                        expected: stale.expected,
+                        version: versions.get(keyOf(stale.target)),
+                      },
+                    ],
+            },
+            { status: 409 },
+          );
+        }
+        const answered: OperationResult['versions'][number][] = [];
+        if (body.dryRun === true && holdDryRun && first) {
+          first = false;
+          await held;
+        }
+        if (body.dryRun !== true) {
+          const bump = (target: { kind: string; id: string }) => {
+            serial += 1;
+            const previous = versions.get(keyOf(target));
+            const version = `own-${String(serial)}`;
+            versions.set(keyOf(target), version);
+            return { previous, version };
+          };
+          for (const { target } of expected) {
+            answered.push({ target, version: bump(target).version } as never);
+          }
+          if (body.operation.type === 'invertRelationships') {
+            for (const { target } of body.operation.targets) {
+              for (const id of connectionsOf(target.id)) {
+                const connection = { kind: 'component', id } as const;
+                const { previous, version } = bump(connection);
+                answered.push({ target: connection, version, previous } as never);
+              }
+            }
+          }
+          if (first) {
+            first = false;
+            await held;
+          }
+        }
+        const result: OperationResult = {
+          dryRun: body.dryRun === true,
+          changed: true,
+          valid: true,
+          violations: [],
+          versions: answered,
+          inverse: body.operation,
+          affectedViews: [],
+          ...(body.dryRun === true && impact !== undefined ? { impact } : {}),
+          lastChange: {
+            by: 'test',
+            at: '2026-12-10T00:00:00.000Z',
+            operation: body.operation.type,
+          },
+        };
+        answers.push({ type: body.operation.type, dryRun: body.dryRun === true, status: 200 });
+        return HttpResponse.json(result);
+      }),
+    );
+    return {
+      sent,
+      answers,
+      versions,
+      release: () => {
+        release();
+      },
+    };
+  }
+  /** Opens a submenu of the view's menu for the selection at a point. */
+  const openSubmenu = async (at: { clientX: number; clientY: number }, name: RegExp) => {
+    fireEvent.contextMenu(canvas() ?? canvasHost(), at);
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name }));
+    return screen.findByRole('menu', { name: name.source.replace(/\W/g, '') });
+  };
+  /** Chooses an entry of the view's menu for the selection at a point. */
+  const choose = async (at: { clientX: number; clientY: number }, name: string | RegExp) => {
+    fireEvent.contextMenu(canvas() ?? canvasHost(), at);
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name }));
+  };
+  /** The place of a component's figure on the canvas as the view draws it now. */
+  const drawnAt = (id: string) => {
+    const figure = layer(0).find((node) => node.getAttribute('data-id') === id);
+    const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+    return match === null ? undefined : { x: Number(match[1]), y: Number(match[2]) };
+  };
+  /** Clicks a component's figure well inside it, where the view draws it now, with the keys held. */
+  const clickComponent = (id: string, init: { ctrlKey?: boolean } = {}) => {
+    const place = drawnAt(id);
+    if (place === undefined) {
+      throw new Error(`No figure ${id}`);
+    }
+    const at = { clientX: place.x + 20, clientY: place.y + 20 };
+    for (const type of ['pointerdown', 'pointerup']) {
+      canvas()?.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at, ...init }),
+      );
+    }
+    return at;
+  };
+  /** Drags a component's figure by (dx, dy) from well inside it, where the view draws it now. */
+  const dragComponent = (id: string, dx: number, dy: number) => {
+    const place = drawnAt(id);
+    if (place === undefined) {
+      throw new Error(`No figure ${id}`);
+    }
+    const from = { clientX: place.x + 20, clientY: place.y + 20 };
+    const to = { clientX: from.clientX + dx, clientY: from.clientY + dy };
+    for (const [type, at] of [
+      ['pointerdown', from],
+      ['pointermove', to],
+      ['pointerup', to],
+    ] as const) {
+      canvas()?.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at }),
+      );
+    }
+  };
+  /**
+   * Waits until the app-api has answered the edits, and says that none was refused: by the status
+   * of each answer, not by a wait for a notice that does not come (#462).
+   */
+  const allMade = async (
+    route: { readonly answers: readonly { dryRun: boolean; status: number }[] },
+    count: number,
+  ) => {
+    await waitFor(() => {
+      expect(route.answers.filter((each) => !each.dryRun)).toHaveLength(count);
+    });
+    expect(route.answers.map((each) => each.status)).not.toContain(409);
+    expect(notices().filter((text) => text.includes('was not done'))).toEqual([]);
+  };
+  beforeEach(() => {
+    // Without snapping, so that a drag lands where the pointer went.
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+  });
+
+  it("Order ▸ Bring to Front of one object and then of another gives Archi's order", async () => {
+    await openLayeredView();
+    // The children of External Business Services, in the stored order.
+    const first = componentShowing('1226');
+    const second = componentShowing('1202');
+    const third = componentShowing('1214');
+    const route = versionedRoute();
+    const { sent, release } = route;
+    let at = clickComponent(first.id);
+    fireEvent.click(
+      within(await openSubmenu(at, /^Order/)).getByRole('menuitem', { name: 'Bring to Front' }),
+    );
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // Before its answer and before the view is read again.
+    at = clickComponent(second.id);
+    fireEvent.click(
+      within(await openSubmenu(at, /^Order/)).getByRole('menuitem', { name: 'Bring to Front' }),
+    );
+    release();
+    await allMade(route, 2);
+    const positions = (
+      sent[1]?.operation as { changes: { target: { id: string }; position: number }[] }
+    ).changes.map(({ target, position }) => [target.id, position]);
+    // Archi: C, A, B after A and then B were brought to the front of A, B, C.
+    expect(positions).toEqual([
+      [third.id, 0],
+      [first.id, 1],
+      [second.id, 2],
+    ]);
+  });
+
+  it.each([
+    ['Align Left', /^Position/],
+    ['Match Size', /^Position/],
+  ])('%s, and then a drag of the object it changed', async (entry, submenu) => {
+    await openLayeredView();
+    const handleClaim = componentShowing('556');
+    const client = componentShowing('1337');
+    const route = versionedRoute();
+    const { sent, release } = route;
+    clickOn('Handle Claim');
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    fireEvent.click(within(await openSubmenu(at, submenu)).getByRole('menuitem', { name: entry }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const [change] = (sent[0]?.operation as { changes: { bounds: StoredBounds }[] }).changes;
+    // The view shows it at once.
+    expect(drawnAt(handleClaim.id)).toEqual({
+      x: (change?.bounds.x ?? 0) + handleClaim.parentBounds.x,
+      y: (change?.bounds.y ?? 0) + handleClaim.parentBounds.y,
+    });
+    dragComponent(handleClaim.id, 30, 0);
+    release();
+    await allMade(route, 2);
+    // The drag moves the whole selection; Handle Claim stays in its container.
+    const moved = expectationsOf(sent[1]?.operation).find(
+      ({ target }) => target.id === handleClaim.id,
+    ) as { bounds?: StoredBounds } | undefined;
+    // Built on the aligned or matched object: the drag keeps what the edit made.
+    expect(moved?.bounds).toEqual({ ...change?.bounds, x: (change?.bounds.x ?? 0) + 30 });
+    expect(client.bounds.width).toBe(90);
+  });
+
+  it('goes back to the scene before an edit that it showed at once when the edit is refused', async () => {
+    await openLayeredView();
+    const handleClaim = componentShowing('556');
+    const before = drawnAt(handleClaim.id);
+    // Someone else changed Handle Claim since the view was read.
+    const route = versionedRoute();
+    const { sent, release } = route;
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        return HttpResponse.json(
+          { ...recorded.conflictError, message: 'changed since it was read' },
+          { status: 409 },
+        );
+      }),
+    );
+    release();
+    clickOn('Handle Claim');
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    // The read after the refusal does not come back, so the scene shown is the engine's own.
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId', () => new Promise<never>(() => undefined)),
+    );
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Align Left' }),
+    );
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('Align Left was not done'));
+    });
+    expect(drawnAt(handleClaim.id)).toEqual(before);
+  });
+
+  it('Default Size, and then a drag of the object', async () => {
+    await openLayeredView();
+    const client = componentShowing('1337');
+    const route = versionedRoute();
+    const { sent, release } = route;
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: '/', ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    dragComponent(client.id, 30, 0);
+    release();
+    await allMade(route, 2);
+    expect(sent[1]?.operation).toEqual({
+      type: 'setBounds',
+      changes: [
+        {
+          target: { kind: 'component', id: client.id },
+          expected: 'own-1',
+          bounds: { x: client.bounds.x + 30, y: client.bounds.y, width: 120, height: 55 },
+        },
+      ],
+    });
+  });
+
+  it('Delete from View (keep children), and then a drag of a child that it kept', async () => {
+    await openLayeredView();
+    const child = componentShowing('1226');
+    const route = versionedRoute();
+    const { sent, release } = route;
+    const at = clickOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    await choose(at, /^Delete from View \(keep/);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // The group is gone at once; the child stays where it was on the canvas.
+    expect(drawnAt('4073')).toBeUndefined();
+    dragComponent(child.id, 30, 0);
+    release();
+    await allMade(route, 2);
+    // On the view now, not in the group: its place is relative to the view.
+    expect(sent[1]?.operation).toEqual({
+      type: 'setBounds',
+      changes: [
+        {
+          target: { kind: 'component', id: child.id },
+          expected: expect.stringMatching(/^own-/) as unknown,
+          bounds: {
+            x: child.bounds.x + child.parentBounds.x + 30,
+            y: child.bounds.y + child.parentBounds.y,
+            width: child.bounds.width,
+            height: child.bounds.height,
+          },
+        },
+      ],
+    });
+  });
+
+  it('Delete from View shows the object gone at once', async () => {
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'Delete' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(drawnAt(componentShowing('1337').id)).toBeUndefined();
+    release();
+    await allMade(route, 1);
+  });
+
+  // The serving relationship from Claim Registration Service to Insurant, and the triggering
+  // relationship 657 from Register to Accept in Handle Claim.
+  const SERVING = '4150';
+  const TRIGGERING = '4141';
+  const pointer = (type: string, x: number, y: number) => {
+    canvas()?.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y }),
+    );
+  };
+  const drag = (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    pointer('pointerdown', from.x, from.y);
+    pointer('pointermove', (from.x + to.x) / 2, (from.y + to.y) / 2);
+    pointer('pointermove', to.x, to.y);
+    pointer('pointerup', to.x, to.y);
+  };
+  /** The points of a connection's line as the view draws it now. */
+  const pointsOf = (id: string) =>
+    (
+      layer(1)
+        .find((node) => node.getAttribute('data-id') === id)
+        ?.querySelector('polyline')
+        ?.getAttribute('points') ?? ''
+    )
+      .split(' ')
+      .map((pair) => {
+        const [x, y] = pair.split(',').map(Number);
+        return { x: x ?? 0, y: y ?? 0 };
+      });
+  /** The middle of the first segment of a connection as drawn now, where it is selected. */
+  const middleOf = (id: string) => {
+    const [from, to] = pointsOf(id);
+    return { x: ((from?.x ?? 0) + (to?.x ?? 0)) / 2, y: ((from?.y ?? 0) + (to?.y ?? 0)) / 2 };
+  };
+  /** Selects a connection where it is drawn now, and drags the middle of its first segment. */
+  const bend = (id: string) => {
+    const middle = middleOf(id);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    drag(middle, { x: middle.x - 40, y: middle.y + 20 });
+  };
+  const bendpointsSent = (body: OperationRequest | undefined) =>
+    (body?.operation as { changes: { expected: string; bendpoints: unknown[] }[] }).changes[0];
+
+  it('Delete Bendpoints, and then a bendpoint dragged on the connection', async () => {
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    // An own bendpoint first, so that the connection has one to delete.
+    bend(SERVING);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const middle = middleOf(SERVING);
+    await choose({ clientX: middle.x, clientY: middle.y }, 'Delete Bendpoints');
+    // The connection is straight again at once: two points.
+    await waitFor(() => {
+      expect(pointsOf(SERVING)).toHaveLength(2);
+    });
+    bend(SERVING);
+    release();
+    await allMade(route, 3);
+    expect(sent.map((each) => each.operation.type)).toEqual([
+      'setBendpoints',
+      'setBendpoints',
+      'setBendpoints',
+    ]);
+    // One new bendpoint on the straight connection, not one beside the deleted one.
+    expect(bendpointsSent(sent[1])?.bendpoints).toEqual([]);
+    expect(bendpointsSent(sent[2])?.bendpoints).toHaveLength(1);
+    expect(bendpointsSent(sent[2])?.expected).toMatch(/^own-/);
+  });
+
+  it('a reconnect, and then a bendpoint dragged on the reconnected connection', async () => {
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    const [source] = pointsOf(SERVING);
+    const middle = middleOf(SERVING);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    // Its target end, Insurant, dragged onto Client.
+    const end = pointsOf(SERVING).at(-1);
+    if (end === undefined) {
+      throw new Error('The connection is not drawn');
+    }
+    drag(end, { x: 440, y: 90 });
+    await waitFor(() => {
+      expect(sent.filter((each) => each.dryRun !== true)).toHaveLength(1);
+    });
+    // The view shows the new end at once: the line now ends on Client.
+    const client = componentShowing('1337');
+    const now = pointsOf(SERVING);
+    expect(now[0]).toEqual(source);
+    const last = now.at(-1);
+    const left = client.bounds.x + client.parentBounds.x;
+    const top = client.bounds.y + client.parentBounds.y;
+    // On its outline, which the line meets half a unit outside.
+    expect(last?.x).toBeGreaterThanOrEqual(left - 1);
+    expect(last?.x).toBeLessThanOrEqual(left + client.bounds.width + 1);
+    expect(last?.y).toBeGreaterThanOrEqual(top - 1);
+    expect(last?.y).toBeLessThanOrEqual(top + client.bounds.height + 1);
+    bend(SERVING);
+    release();
+    await allMade(route, 2);
+    expect(sent.filter((each) => each.dryRun !== true).map((each) => each.operation.type)).toEqual([
+      'reconnect',
+      'setBendpoints',
+    ]);
+    expect(bendpointsSent(sent.at(-1))?.expected).toMatch(/^own-/);
+  });
+
+  it('a bendpoint dragged while a reconnect waits for its dry run still meets the reconnect as a conflict', async () => {
+    await openLayeredView();
+    const route = versionedRoute({}, { holdDryRun: true });
+    const { sent, release } = route;
+    const read = fixtures.views[LAYERED]?.versions[SERVING];
+    const middle = middleOf(SERVING);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    const end = pointsOf(SERVING).at(-1);
+    if (end === undefined) {
+      throw new Error('The connection is not drawn');
+    }
+    drag(end, { x: 440, y: 90 });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // While the dry run is not answered, on the scene before the reconnect.
+    bend(SERVING);
+    release();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    expect(sent.map((each) => [each.operation.type, each.dryRun === true])).toEqual([
+      ['reconnect', true],
+      ['reconnect', false],
+      ['setBendpoints', false],
+    ]);
+    // Built on the ends before the reconnect: it is not moved on over it.
+    expect(bendpointsSent(sent[2])?.expected).toBe(read);
+  });
+
+  it('a bendpoint drag pressed while a reconnect waits for its dry run, and released after it is shown, still meets the reconnect as a conflict', async () => {
+    await openLayeredView();
+    const route = versionedRoute({}, { holdDryRun: true });
+    const { sent, release } = route;
+    const read = fixtures.views[LAYERED]?.versions[SERVING];
+    const middle = middleOf(SERVING);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    const end = pointsOf(SERVING).at(-1);
+    if (end === undefined) {
+      throw new Error('The connection is not drawn');
+    }
+    drag(end, { x: 440, y: 90 });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // Pressed on the scene before the reconnect, and moved, while the dry run is not answered.
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointermove', middle.x - 20, middle.y + 10);
+    release();
+    // The reconnect is handed over, and so shown, while the drag is under way.
+    await waitFor(() => {
+      expect(route.answers.filter((each) => !each.dryRun)).toHaveLength(1);
+    });
+    pointer('pointermove', middle.x - 40, middle.y + 20);
+    pointer('pointerup', middle.x - 40, middle.y + 20);
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    expect(route.answers.map((each) => [each.type, each.dryRun, each.status])).toEqual([
+      ['reconnect', true, 200],
+      ['reconnect', false, 200],
+      ['setBendpoints', false, 409],
+    ]);
+    // Built on the ends before the reconnect: it is not moved on over it.
+    expect(bendpointsSent(sent[2])?.expected).toBe(read);
+  });
+
+  it('a bendpoint dragged after a reconnect shown while moves by the keys wait to rest, through an Escape, still meets the reconnect as a conflict', async () => {
+    await openLayeredView();
+    const route = versionedRoute({}, { holdDryRun: true });
+    const { sent, release } = route;
+    const read = fixtures.views[LAYERED]?.versions[SERVING];
+    const middle = middleOf(SERVING);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    const end = pointsOf(SERVING).at(-1);
+    if (end === undefined) {
+      throw new Error('The connection is not drawn');
+    }
+    drag(end, { x: 440, y: 90 });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // While the dry run is not answered: a move by the keys, and an Escape before the keys rest,
+    // which leaves the moves to be reported once they rest.
+    clickOn('Client');
+    fireEvent.keyDown(canvasHost(), { key: 'ArrowDown' });
+    fireEvent.keyDown(canvasHost(), { key: 'Escape' });
+    release();
+    // The reconnect is handed over, and so shown, while the moves still hold the scene; then
+    // the moves are reported.
+    await waitFor(() => {
+      expect(route.answers.filter((each) => !each.dryRun)).toHaveLength(2);
+    });
+    bend(SERVING);
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    expect(route.answers.map((each) => [each.type, each.dryRun, each.status])).toEqual([
+      ['reconnect', true, 200],
+      ['reconnect', false, 200],
+      ['setBounds', false, 200],
+      ['setBendpoints', false, 409],
+    ]);
+    // Built on the ends before the reconnect: it is not moved on over it.
+    expect(bendpointsSent(sent[3])?.expected).toBe(read);
+  });
+
+  it('a bendpoint drag pressed while a turn reads its relationship, and released after it is shown, still meets the turn as a conflict', async () => {
+    // The triggering relationship as the model has it, read once the test lets it through.
+    let readAsked = false;
+    let letRead: () => void = () => undefined;
+    const readHeld = new Promise<void>((resolve) => {
+      letRead = resolve;
+    });
+    server.use(
+      http.get('*/api/models/:modelId/concepts/657', async () => {
+        readAsked = true;
+        await readHeld;
+        return HttpResponse.json({
+          ...fixtures.concepts['1381'],
+          id: '657',
+          type: 'TriggeringRelationship',
+          name: '',
+          label: 'Triggering relation',
+          version: 'v-657',
+          source: {
+            id: '564',
+            kind: 'element',
+            type: 'BusinessProcess',
+            name: 'Register',
+            label: 'Register',
+          },
+          target: {
+            id: '572',
+            kind: 'element',
+            type: 'BusinessProcess',
+            name: 'Accept',
+            label: 'Accept',
+          },
+        });
+      }),
+    );
+    await openLayeredView();
+    const route = versionedRoute({ '657': 'v-657' });
+    const { sent, release } = route;
+    const read = fixtures.views[LAYERED]?.versions[TRIGGERING];
+    const middle = middleOf(TRIGGERING);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    await choose({ clientX: middle.x, clientY: middle.y }, 'Invert Connection Direction');
+    await waitFor(() => {
+      expect(readAsked).toBe(true);
+    });
+    // Pressed on the scene before the turn, and moved, while its read is not answered.
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointermove', middle.x - 20, middle.y + 10);
+    letRead();
+    // The turn is handed over, and so shown, while the drag is under way.
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    pointer('pointermove', middle.x - 40, middle.y + 20);
+    pointer('pointerup', middle.x - 40, middle.y + 20);
+    release();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    expect(route.answers.map((each) => [each.type, each.dryRun, each.status])).toEqual([
+      ['invertRelationships', false, 200],
+      ['setBendpoints', false, 409],
+    ]);
+    // Built on the ends before the turn: it is not moved on over it.
+    expect(bendpointsSent(sent[1])?.expected).toBe(read);
+  });
+
+  it('a turn of the relationship, and then a bendpoint dragged on its connection', async () => {
+    // The triggering relationship as the model has it, for the turn's read.
+    server.use(
+      http.get('*/api/models/:modelId/concepts/657', () =>
+        HttpResponse.json({
+          ...fixtures.concepts['1381'],
+          id: '657',
+          type: 'TriggeringRelationship',
+          name: '',
+          label: 'Triggering relation',
+          version: 'v-657',
+          source: {
+            id: '564',
+            kind: 'element',
+            type: 'BusinessProcess',
+            name: 'Register',
+            label: 'Register',
+          },
+          target: {
+            id: '572',
+            kind: 'element',
+            type: 'BusinessProcess',
+            name: 'Accept',
+            label: 'Accept',
+          },
+        }),
+      ),
+    );
+    await openLayeredView();
+    const route = versionedRoute({ '657': 'v-657' });
+    const { sent, release } = route;
+    const [from, to] = pointsOf(TRIGGERING);
+    const middle = middleOf(TRIGGERING);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    await choose({ clientX: middle.x, clientY: middle.y }, 'Invert Connection Direction');
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // The view shows the turn at once: the line runs from Accept to Register.
+    await waitFor(() => {
+      expect(pointsOf(TRIGGERING)).toEqual([to, from]);
+    });
+    bend(TRIGGERING);
+    release();
+    await allMade(route, 2);
+    expect(sent.map((each) => each.operation.type)).toEqual([
+      'invertRelationships',
+      'setBendpoints',
+    ]);
+    expect(bendpointsSent(sent[1])?.expected).toMatch(/^own-/);
+  });
+
+  /** The Layered View as stored with these objects at the default size of their figures (-1). */
+  const withDefaultSize = (...ids: string[]) => {
+    const content = JSON.parse(JSON.stringify(fixtures.views[LAYERED])) as {
+      view: Record<string, unknown>;
+    };
+    const visit = (node: Record<string, unknown>) => {
+      for (const child of (node.children as Record<string, unknown>[] | undefined) ?? []) {
+        if (ids.includes(child.id as string)) {
+          child.bounds = { ...(child.bounds as object), width: -1, height: -1 };
+        }
+        visit(child);
+      }
+    };
+    visit(content.view);
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => HttpResponse.json(content)),
+    );
+  };
+
+  it('Match Size of an object at its default size, and then a drag of it, keeps the matched size', async () => {
+    const handleClaim = componentShowing('556');
+    withDefaultSize(handleClaim.id);
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    clickOn('Handle Claim');
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Match Size' }),
+    );
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const [change] = (sent[0]?.operation as { changes: { bounds: StoredBounds }[] }).changes;
+    expect(change?.bounds).toMatchObject({ width: 90, height: 40 });
+    dragComponent(handleClaim.id, 30, 0);
+    release();
+    await allMade(route, 2);
+    const moved = expectationsOf(sent[1]?.operation).find(
+      ({ target }) => target.id === handleClaim.id,
+    ) as { bounds?: StoredBounds; expected: string } | undefined;
+    // Not the default size of the view as read, which would undo the Match Size.
+    expect(moved?.bounds).toEqual({ ...change?.bounds, x: (change?.bounds.x ?? 0) + 30 });
+    expect(moved?.expected).toMatch(/^own-/);
+  });
+
+  it('Match Size of a child at its default size, and then Delete from View (keep children) of its group, keeps the matched size', async () => {
+    const child = componentShowing('1226');
+    const primary = componentShowing('1202');
+    withDefaultSize(child.id);
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    // The concepts of these objects are not among the fixtures, so the properties show no name.
+    clickComponent(child.id);
+    const at = clickComponent(primary.id, { ctrlKey: true });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Match Size' }),
+    );
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const group = clickOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    await choose(group, /^Delete from View \(keep/);
+    release();
+    await allMade(route, 2);
+    const kept = (
+      sent[1]?.operation as {
+        operations: { type: string; moves?: { target: { id: string }; bounds: StoredBounds }[] }[];
+      }
+    ).operations[0]?.moves?.find(({ target }) => target.id === child.id);
+    expect(kept?.bounds).toMatchObject({
+      width: primary.bounds.width,
+      height: primary.bounds.height,
+    });
+  });
+
+  it('Cut shows the object gone at once', async () => {
+    await openLayeredView();
+    server.use(
+      http.post(`*/api/models/:modelId/views/${LAYERED}/snapshot`, () =>
+        HttpResponse.json({
+          model: fixtures.MODEL_ID,
+          viewClass: 'ArchimateDiagramModel',
+          objects: [],
+          connections: [],
+          concepts: [],
+          profiles: [],
+        }),
+      ),
+    );
+    const route = versionedRoute();
+    const { sent, release } = route;
+    const client = componentShowing('1337');
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'x', ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation.type).toBe('delete');
+    // Before its answer and before the view is read again.
+    expect(drawnAt(client.id)).toBeUndefined();
+    release();
+    await allMade(route, 1);
+    clearCopy();
+  });
+
+  it('Delete from Model shows what it takes along from the view at once', async () => {
+    await openLayeredView();
+    server.use(
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+          missing: [],
+        });
+      }),
+    );
+    const route = versionedRoute({ '1337': 'v-1337' }, { impact: recorded.deleteDryRun.impact });
+    const { sent, release } = route;
+    const client = componentShowing('1337');
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'Delete', shiftKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Delete' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes' }));
+    await waitFor(() => {
+      expect(sent.filter((each) => each.dryRun !== true)).toHaveLength(1);
+    });
+    // The object and the connection of its assignment, before the answer and the read.
+    expect(drawnAt(client.id)).toBeUndefined();
+    expect(layer(1).some((node) => node.getAttribute('data-id') === '4140')).toBe(false);
+    release();
+    await allMade(route, 1);
+  });
+
+  it('Connection Router ▸ Manhattan shows at once, and Manual right after it is sent', async () => {
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    const before = pointsOf(SERVING);
+    const openRouter = async () => {
+      fireEvent.contextMenu(canvas() ?? canvasHost(), { clientX: -50, clientY: -50 });
+      const menu = await screen.findByRole('menu', { name: 'View menu' });
+      fireEvent.click(within(menu).getByRole('menuitem', { name: /^Connection Router/ }));
+      return screen.findByRole('menu', { name: 'Connection Router' });
+    };
+    fireEvent.click(within(await openRouter()).getByRole('menuitemradio', { name: 'Manhattan' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // Routed with Manhattan before the answer: the line is no longer the straight one.
+    expect(pointsOf(SERVING)).not.toEqual(before);
+    // Manual before the read: the view shows Manhattan, so it is sent.
+    fireEvent.click(within(await openRouter()).getByRole('menuitemradio', { name: 'Manual' }));
+    release();
+    await allMade(route, 2);
+    expect(sent[1]?.operation).toMatchObject({
+      type: 'setConnectionRouter',
+      connectionRouterType: 0,
+      expected: expect.stringMatching(/^own-/) as unknown,
+    });
+  });
+
+  it('an edit shown at once that waits behind a refused edit goes back when it is dropped', async () => {
+    await openLayeredView();
+    const handleClaim = componentShowing('556');
+    const before = drawnAt(handleClaim.id);
+    // The rename of the group is refused once its answer is released.
+    const route = versionedRoute({}, { refuse: (body) => body.operation.type === 'rename' });
+    const { sent, release } = route;
+    const group = clickOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'F2' });
+    const editor = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Label"]');
+    if (editor === null) {
+      throw new Error('No label editor');
+    }
+    fireEvent.change(editor, { target: { value: 'Services' } });
+    fireEvent.keyDown(editor, { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(group).toBeTruthy();
+    // Align Left while the rename waits for its answer: shown at once, not handed over yet.
+    clickOn('Handle Claim');
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Align Left' }),
+    );
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).not.toEqual(before);
+    });
+    // The read after the refusal does not come back, so the scene shown is the engine's own.
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId', () => new Promise<never>(() => undefined)),
+    );
+    release();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('Rename was not done'));
+    });
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).toEqual(before);
+    });
+    expect(sent.map((each) => each.operation.type)).toEqual(['rename']);
+  });
+
+  it('a refused reconnect goes back to the scene before the edits shown while it waited', async () => {
+    await openLayeredView();
+    const handleClaim = componentShowing('556');
+    const before = drawnAt(handleClaim.id);
+    const route = versionedRoute(
+      {},
+      { holdDryRun: true, refuse: (body) => body.operation.type === 'reconnect' },
+    );
+    const { sent, release } = route;
+    const middle = middleOf(SERVING);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    const end = pointsOf(SERVING).at(-1);
+    if (end === undefined) {
+      throw new Error('The connection is not drawn');
+    }
+    drag(end, { x: 440, y: 90 });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // Align Left while the reconnect waits for its dry run: shown at once, behind it.
+    clickOn('Handle Claim');
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Align Left' }),
+    );
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).not.toEqual(before);
+    });
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId', () => new Promise<never>(() => undefined)),
+    );
+    release();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    // Neither the reconnect nor the Align that was dropped with it stays on the screen.
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).toEqual(before);
+    });
+    expect(sent.filter((each) => each.dryRun !== true).map((each) => each.operation.type)).toEqual([
+      'reconnect',
+    ]);
+  });
+
+  it('a turn of a relationship right after an own turn of it reads the ends that the first stored', async () => {
+    await openLayeredView();
+    const route = versionedRoute({ '657': 'v-657' });
+    const { sent, release } = route;
+    // The triggering relationship as the model stores it: turned once for each turn answered.
+    const register = { id: '564', kind: 'element', type: 'BusinessProcess', name: 'Register' };
+    const accept = { id: '572', kind: 'element', type: 'BusinessProcess', name: 'Accept' };
+    server.use(
+      http.get('*/api/models/:modelId/concepts/657', () => {
+        const turns = route.answers.filter(
+          (each) => each.type === 'invertRelationships' && !each.dryRun && each.status === 200,
+        ).length;
+        const [source, target] = turns % 2 === 0 ? [register, accept] : [accept, register];
+        return HttpResponse.json({
+          ...fixtures.concepts['1381'],
+          id: '657',
+          type: 'TriggeringRelationship',
+          name: '',
+          label: 'Triggering relation',
+          version: route.versions.get('concept:657'),
+          source: { ...source, label: source.name },
+          target: { ...target, label: target.name },
+        });
+      }),
+    );
+    const [from, to] = pointsOf(TRIGGERING);
+    const turn = async () => {
+      const middle = middleOf(TRIGGERING);
+      pointer('pointerdown', middle.x, middle.y);
+      pointer('pointerup', middle.x, middle.y);
+      await choose({ clientX: middle.x, clientY: middle.y }, 'Invert Connection Direction');
+    };
+    await turn();
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(pointsOf(TRIGGERING)).toEqual([to, from]);
+    });
+    // Again, before the first turn is answered and before the view is read again. The answer waits
+    // a task more, so that a read of the second turn that does not wait for it would come first and
+    // meet the ends before the first turn as a conflict; what passes does not depend on that wait.
+    await turn();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    await allMade(route, 2);
+    expect(sent.map((each) => each.operation.type)).toEqual([
+      'invertRelationships',
+      'invertRelationships',
+    ]);
+    expect(expectationsOf(sent[1]?.operation)[0]?.expected).toMatch(/^own-/);
+    // Shown at once again: back from Register to Accept.
+    await waitFor(() => {
+      expect(pointsOf(TRIGGERING)).toEqual([from, to]);
+    });
+  });
+
+  /** The reads of the view from now on do not come back, so the scene shown is the engine's own. */
+  const readsHang = () => {
+    server.use(
+      http.get('*/api/models/:modelId/views/:viewId', () => new Promise<never>(() => undefined)),
+    );
+  };
+  /** The bounds that an edit sent for a component, with the version it expected. */
+  const boundsSent = (body: OperationRequest | undefined, id: string) =>
+    expectationsOf(body?.operation).find(({ target }) => target.id === id) as
+      { bounds?: StoredBounds; expected: string } | undefined;
+  /** Whether the target end of the serving relationship's line is on Client's outline. */
+  const servingEndsOnClient = () => {
+    const client = componentShowing('1337');
+    const last = pointsOf(SERVING).at(-1);
+    const left = client.bounds.x + client.parentBounds.x;
+    const top = client.bounds.y + client.parentBounds.y;
+    return (
+      last !== undefined &&
+      last.x >= left - 1 &&
+      last.x <= left + client.bounds.width + 1 &&
+      last.y >= top - 1 &&
+      last.y <= top + client.bounds.height + 1
+    );
+  };
+  /** Drags the target end of the serving relationship's line, on Insurant, onto Client. */
+  const reconnectServing = () => {
+    const middle = middleOf(SERVING);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    const end = pointsOf(SERVING).at(-1);
+    if (end === undefined) {
+      throw new Error('The connection is not drawn');
+    }
+    drag(end, { x: 440, y: 90 });
+  };
+
+  it('a read after Match Size of an object at its default size takes the size that it stores', async () => {
+    const handleClaim = componentShowing('556');
+    withDefaultSize(handleClaim.id);
+    await openLayeredView();
+    const route = versionedRoute();
+    const { sent, release } = route;
+    // The read after the Match Size: Handle Claim at its default size again, as after another
+    // user's Default Size, and moved, so that the test sees when the read is shown.
+    const reread = JSON.parse(JSON.stringify(fixtures.views[LAYERED])) as {
+      view: Record<string, unknown>;
+      versions: Record<string, string>;
+    };
+    const visit = (node: Record<string, unknown>) => {
+      for (const child of (node.children as Record<string, unknown>[] | undefined) ?? []) {
+        if (child.id === handleClaim.id) {
+          child.bounds = {
+            x: handleClaim.bounds.x + 50,
+            y: handleClaim.bounds.y,
+            width: -1,
+            height: -1,
+          };
+        }
+        visit(child);
+      }
+    };
+    visit(reread.view);
+    clickOn('Handle Claim');
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () =>
+        HttpResponse.json({
+          ...reread,
+          versions: Object.fromEntries(
+            Object.keys(reread.versions).map((id) => [
+              id,
+              route.versions.get(`component:${id}`) ?? '',
+            ]),
+          ),
+        }),
+      ),
+    );
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Match Size' }),
+    );
+    release();
+    await allMade(route, 1);
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).toEqual({
+        x: handleClaim.bounds.x + 50 + handleClaim.parentBounds.x,
+        y: handleClaim.bounds.y + handleClaim.parentBounds.y,
+      });
+    });
+    dragComponent(handleClaim.id, 30, 0);
+    await allMade(route, 2);
+    // What the read stores, not the size that the Match Size stored before it.
+    expect(boundsSent(sent[1], handleClaim.id)?.bounds).toEqual({
+      x: handleClaim.bounds.x + 80,
+      y: handleClaim.bounds.y,
+      width: -1,
+      height: -1,
+    });
+  });
+
+  it('a drag after a refused Match Size of an object at its default size keeps the default size', async () => {
+    const handleClaim = componentShowing('556');
+    withDefaultSize(handleClaim.id);
+    await openLayeredView();
+    let refusedOnce = false;
+    const route = versionedRoute(
+      {},
+      {
+        refuse: () => {
+          const refuse = !refusedOnce;
+          refusedOnce = true;
+          return refuse;
+        },
+      },
+    );
+    const { sent, release } = route;
+    clickOn('Handle Claim');
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Match Size' }),
+    );
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    readsHang();
+    release();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    // Before the view is read again, on the scene before the Match Size.
+    dragComponent(handleClaim.id, 30, 0);
+    await waitFor(() => {
+      expect(route.answers).toHaveLength(2);
+    });
+    expect(route.answers.map((each) => each.status)).toEqual([409, 200]);
+    expect(boundsSent(sent[1], handleClaim.id)?.bounds).toEqual({
+      x: handleClaim.bounds.x + 30,
+      y: handleClaim.bounds.y,
+      width: -1,
+      height: -1,
+    });
+  });
+
+  it('a refused Align made while a reconnect waited for its dry run keeps the stored reconnect drawn', async () => {
+    await openLayeredView();
+    const handleClaim = componentShowing('556');
+    const before = drawnAt(handleClaim.id);
+    const route = versionedRoute(
+      {},
+      { holdDryRun: true, refuse: (body) => body.operation.type !== 'reconnect' },
+    );
+    const { sent, release } = route;
+    reconnectServing();
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // Align Left while the reconnect waits for its dry run: shown at once, behind it.
+    clickOn('Handle Claim');
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    fireEvent.click(
+      within(await openSubmenu(at, /^Position/)).getByRole('menuitem', { name: 'Align Left' }),
+    );
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).not.toEqual(before);
+    });
+    readsHang();
+    release();
+    await waitFor(() => {
+      expect(route.answers.filter((each) => !each.dryRun)).toHaveLength(2);
+    });
+    expect(route.answers.map((each) => [each.type, each.dryRun, each.status])).toEqual([
+      ['reconnect', true, 200],
+      ['reconnect', false, 200],
+      ['setBounds', false, 409],
+    ]);
+    // The Align goes back; the reconnect, which the model stored, stays on the screen.
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).toEqual(before);
+    });
+    expect(servingEndsOnClient()).toBe(true);
+  });
+
+  it('a drag made while a reconnect waited for its dry run goes back when the reconnect is refused', async () => {
+    await openLayeredView();
+    const handleClaim = componentShowing('556');
+    const before = drawnAt(handleClaim.id);
+    const route = versionedRoute(
+      {},
+      { holdDryRun: true, refuse: (body) => body.operation.type === 'reconnect' },
+    );
+    const { sent, release } = route;
+    reconnectServing();
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    dragComponent(handleClaim.id, 30, 0);
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).toEqual({ x: (before?.x ?? 0) + 30, y: before?.y });
+    });
+    readsHang();
+    release();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    // Neither the reconnect nor the drag that was dropped with it stays on the screen.
+    await waitFor(() => {
+      expect(drawnAt(handleClaim.id)).toEqual(before);
+    });
+    expect(servingEndsOnClient()).toBe(false);
+    expect(sent.filter((each) => each.dryRun !== true).map((each) => each.operation.type)).toEqual([
+      'reconnect',
+    ]);
+  });
+
+  it('a refused reconnect after a stored drag keeps the drag drawn', async () => {
+    await openLayeredView();
+    const handleClaim = componentShowing('556');
+    const before = drawnAt(handleClaim.id);
+    const route = versionedRoute({}, { refuse: (body) => body.operation.type === 'reconnect' });
+    const { sent, release } = route;
+    readsHang();
+    dragComponent(handleClaim.id, 30, 0);
+    release();
+    await allMade(route, 1);
+    // Before the view is read again.
+    reconnectServing();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    expect(sent.filter((each) => each.dryRun !== true).map((each) => each.operation.type)).toEqual([
+      'setBounds',
+      'reconnect',
+    ]);
+    // The reconnect goes back; the drag, which the model stored, stays on the screen.
+    await waitFor(() => {
+      expect(servingEndsOnClient()).toBe(false);
+    });
+    expect(drawnAt(handleClaim.id)).toEqual({ x: (before?.x ?? 0) + 30, y: before?.y });
+  });
+});

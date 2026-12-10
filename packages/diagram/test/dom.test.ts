@@ -1599,6 +1599,69 @@ describe('the own engine, editing: moving and resizing', () => {
       vi.useRealTimers();
     }
   });
+
+  it('holds the scene and the gesture through a cancel, a freeze, or a change of mode while moves by the keys wait to rest', () => {
+    vi.useFakeTimers();
+    try {
+      const host = document.createElement('div');
+      Object.defineProperty(host, 'clientWidth', { value: 800 });
+      Object.defineProperty(host, 'clientHeight', { value: 600 });
+      document.body.append(host);
+      const changes: { scene: Scene; before: Scene }[] = [];
+      const gestures: boolean[] = [];
+      mounted = mountDiagram(host, scene, {
+        onChange: (changed, before) => changes.push({ scene: changed, before }),
+        onGesture: (underWay) => gestures.push(underWay),
+        grid: { ...DEFAULT_GRID, snap: false, visible: false, guides: false },
+      });
+      const diagram = mounted;
+      diagram.select(['r2']);
+      const ends: [string, () => void][] = [
+        [
+          'cancel',
+          () => {
+            diagram.cancel();
+          },
+        ],
+        [
+          'freeze',
+          () => {
+            diagram.setFrozen(true);
+          },
+        ],
+        [
+          'mode',
+          () => {
+            diagram.setMode('connect');
+          },
+        ],
+      ];
+      for (const [name, end] of ends) {
+        const base = diagram.scene();
+        diagram.nudge(0, 12);
+        const moved = diagram.scene();
+        const outside = moveObject(base, 's', 0, 10);
+        diagram.update(outside);
+        end();
+        // The scene from outside stays held, the moves stay shown, and the gesture goes on.
+        expect(gestures.at(-1), name).toBe(true);
+        expect(diagram.scene(), name).toBe(moved);
+        vi.advanceTimersByTime(NUDGE_REST_MS + 1);
+        // Once the keys rest, the moves are reported against where they began, and only then
+        // does the gesture end; the held scene is dropped, since a newer one follows the edit.
+        expect(changes.at(-1)?.before, name).toBe(base);
+        expect(changes.at(-1)?.scene, name).toBe(moved);
+        expect(gestures.slice(-2), name).toEqual([true, false]);
+        expect(diagram.scene(), name).toBe(moved);
+        diagram.setFrozen(false);
+        diagram.setMode('select');
+      }
+      expect(changes).toHaveLength(3);
+      expect(gestures).toEqual([true, false, true, false, true, false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('the own engine, editing: nesting', () => {

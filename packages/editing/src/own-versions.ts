@@ -26,7 +26,9 @@
 // version that each had (`previous`), and the client follows its own change from it as from an
 // expected version (issue #365). A new object does not change its container: it takes its place by
 // triples of its own. A view shows such a change only after it reads the view again, so a gesture
-// on the view before that read is not moved on over it (`drawing`).
+// on the view before that read is not moved on over it (`drawing`); but the view that made a
+// reconnect or a turn shows the new ends of its own connections at once, and says so when it
+// records the edit (`shown`, issue #448), so a gesture there is moved on over them.
 //
 // Where an operation carries its versions, what it changes, and what it depends on is one table
 // over the operation types of the contract, `OWN_VERSIONS_OF`: a type that the table does not
@@ -226,16 +228,14 @@ export const OWN_VERSIONS_OF: {
   },
 
   // A view: the components changed, each with its version. What they carry (bounds, a parent, a
-  // place, bendpoints) is what the scene showed, not what an earlier read showed. The engine shows
-  // its drags at once (a move, a resize, a nesting, a bendpoint dragged), so a gesture after them
-  // is built on what they left and is moved on. An own change that the view shows only after a
-  // read (`drawing`) is not on that scene: a gesture made before the read, such as bendpoints as
-  // offsets from the ends before a turn, would be stored against what that change made, so it
-  // keeps its version and meets the conflict. Order ▸, Align, Match Width, Height, and Size,
-  // Default Size, Reset Image Aspect Ratio, Delete from View (keep children), and Delete
-  // Bendpoints are shown only after the read too, but they send these types as well, and the table
-  // decides by type: a gesture built before the read after one of them is moved on over it and may
-  // undo it (#448).
+  // place, bendpoints) is what the scene showed, not what an earlier read showed. The view shows
+  // every own edit of these types at once (#448): its drags (a move, a resize, a nesting, a
+  // bendpoint dragged), and Order ▸, Align, Match Width, Height, and Size, Default Size, Reset
+  // Image Aspect Ratio, Delete from View (keep children), and Delete Bendpoints. So a gesture after
+  // them is built on what they left and is moved on. An own change that the view shows only after
+  // a read (`drawing`) is not on that scene: a gesture made before the read, such as bendpoints as
+  // offsets from the ends before a turn in another view, would be stored against what that change
+  // made, so it keeps its version and meets the conflict.
   setBounds: {
     versions: (operation, visit) => ({ ...operation, changes: each(operation.changes, visit) }),
     changes: 'fields',
@@ -263,9 +263,10 @@ export const OWN_VERSIONS_OF: {
   // The ends of relationships and connections: the operation names the new ends. A reconnect of a
   // connection also moves the end of its relationship and of the relationship's other connections,
   // in the same view and in others, and a turned relationship turns its connections; the answer
-  // gives their versions. The view shows neither until it reads the view again (`drawing`), the
-  // reconnected connection included; and a reconnect names its end by its side, which a turn swaps,
-  // so it is a gesture on the scene as well.
+  // gives their versions. A view shows neither until it reads the view again (`drawing`); the view
+  // that made the edit shows its own connections' new ends at once, and records them as `shown`
+  // (#448). A reconnect names its end by its side, which a turn swaps, so it is a gesture on the
+  // scene as well.
   reconnect: {
     versions: (operation, visit) => ({
       ...operation,
@@ -453,7 +454,10 @@ export class OwnVersions {
   /**
    * Keeps the versions that an edit produced, as `sent` expected them and `answered` gives them,
    * and those of the objects that it changed without expecting their versions, as `answered` gives
-   * them with the version each had (`previous`).
+   * them with the version each had (`previous`). `shown` names the components whose `drawing` the
+   * view that made the edit shows at once (issue #448): the ends of the connections that it
+   * reconnected or turned there. A gesture on that view is built on them, so for those the change
+   * counts as one of their ends (`other`), which no gesture depends on.
    */
   record(
     sent: Operation,
@@ -462,19 +466,27 @@ export class OwnVersions {
       readonly version: string;
       readonly previous?: string;
     }[],
+    shown: readonly string[] = [],
   ): void {
     const expected = expectations(sent);
     const alongside = [...answeredChanges(sent)];
+    const seen = new Set(shown);
+    const changesOf = (target: Target, changes: readonly OwnChange[]): OwnChange[] =>
+      target.kind === 'component' && seen.has(target.id)
+        ? changes.map((change) => (change === 'drawing' ? 'other' : change))
+        : [...changes];
     // An object that one operation of a compound expects may be one that another changes without
     // expecting it; the answer then gives it without an earlier version, and it is followed from
     // the expected one with both changes.
     for (const { target, expected: before, type } of expected) {
       const after = answered.find((each) => keyOf(each.target) === keyOf(target))?.version;
       if (after !== undefined) {
-        this.replace(keyOf(target), before, after, [
-          decisionOf(type)?.changes ?? 'other',
-          ...alongside,
-        ]);
+        this.replace(
+          keyOf(target),
+          before,
+          after,
+          changesOf(target, [decisionOf(type)?.changes ?? 'other', ...alongside]),
+        );
       }
     }
     if (alongside.length === 0) {
@@ -483,7 +495,7 @@ export class OwnVersions {
     const named = new Set(expected.map(({ target }) => keyOf(target)));
     for (const { target, version, previous } of answered) {
       if (previous !== undefined && !named.has(keyOf(target))) {
-        this.replace(keyOf(target), previous, version, alongside);
+        this.replace(keyOf(target), previous, version, changesOf(target, alongside));
       }
     }
   }

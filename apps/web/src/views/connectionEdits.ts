@@ -20,7 +20,7 @@
 // it asks through `askExisting`, `askChoice`, and `askReconnect`.
 
 import type { QueryClient } from '@tanstack/react-query';
-import type { Operation, Relation, TreeResponse, ViewContent } from '@webarchi/app-api-client';
+import type { Operation, Relation, TreeResponse } from '@webarchi/app-api-client';
 import {
   PLAIN_CONNECTION,
   createArchiId,
@@ -43,7 +43,6 @@ import {
 } from '@webarchi/core';
 import type { ConnectionDrawn, ConnectRules, Diagram } from '@webarchi/diagram';
 import {
-  componentIn,
   conceptIn,
   connectRulesFor,
   drawnConnectionOperation,
@@ -67,6 +66,7 @@ import {
   type MagicChoice,
   type MagicLabels,
 } from './magicConnector.ts';
+import { bendpointsScene, invertedScene, reconnectedScene } from './ownScene.ts';
 import type { ViewEdits } from './viewEdits.ts';
 
 /**
@@ -141,8 +141,6 @@ export interface InvertibleRelationship {
 
 /** What a shell's view has at the moment, read at each use: it changes with every read. */
 export interface ConnectionEditsState {
-  /** The view as read, for the stored size of a component. */
-  readonly view: ViewContent['view'] | undefined;
   /** The concepts that the view shows, for their labels in the New Connection question. */
   readonly concepts: ReadonlyMap<string, { readonly label: string }>;
   /** The view's viewpoint, which limits the types that the Magic Connector offers. */
@@ -245,7 +243,8 @@ export interface ConnectionEdits {
  */
 export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits {
   const { modelId, viewId, edits, diagram, matrix, tree, editing, queries, t } = input;
-  const { runEdit, versionOf, knownRelations, appearance, newFigure, selectWhenRead } = edits;
+  const { runEdit, runShown, versionOf, knownRelations, appearance, newFigure, selectWhenRead } =
+    edits;
   // What changes with every render, and the shell's questions, as they are at each use.
   const shell = useRef({
     state: input.state,
@@ -309,11 +308,16 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     };
   };
 
-  /** The stored bounds of a component, to keep a default size (-1) when only its place changes. */
-  const storedBoundsOf = (id: string): { width?: unknown; height?: unknown } => {
-    const found = componentIn(shell.current.state().view ?? {}, id);
-    const bounds = found?.bounds;
-    return typeof bounds === 'object' && bounds !== null ? bounds : {};
+  /**
+   * The stored size of a component, -1 for a default, as a loop's bendpoints take it: after the
+   * own edits that the scene shows (#448).
+   */
+  const storedSizeOf = (id: string): { width: number; height: number } => {
+    const stored = edits.storedSizeOf(id);
+    return {
+      width: typeof stored.width === 'number' ? stored.width : -1,
+      height: typeof stored.height === 'number' ? stored.height : -1,
+    };
   };
 
   /**
@@ -334,14 +338,7 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     }
     const scene = current.scene();
     const id = createArchiId();
-    const stored = storedBoundsOf(drawn.sourceId);
-    const loop =
-      drawn.sourceId === drawn.targetId
-        ? {
-            width: typeof stored.width === 'number' ? stored.width : -1,
-            height: typeof stored.height === 'number' ? stored.height : -1,
-          }
-        : undefined;
+    const loop = drawn.sourceId === drawn.targetId ? storedSizeOf(drawn.sourceId) : undefined;
     const label = t('editing.labels.createConnection');
     let relationship:
       | { readonly create: true; readonly id: string; readonly profile?: string }
@@ -649,8 +646,9 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
    * handed over before it, moved on over the user's own edits as the edit is (#449): a reconnect
    * right after an own change of the connection, such as its format, does not meet that change as
    * a conflict. A refusal of an edit before it drops it before its dry run, or before the question
-   * when the refusal comes during the dry run. The promise ends when the edit is handed over, or
-   * not made.
+   * when the refusal comes during the dry run. The view shows the new ends at once when the edit is
+   * handed over (#448), so a gesture after it, such as a bendpoint dragged, is built on them. The
+   * promise ends when the edit is handed over, or not made.
    */
   const reconnectAt = (moved: ReconnectedEnd): Promise<void> => {
     const label = t(
@@ -687,7 +685,19 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
             editing.report(label, error);
             return;
           }
-          void edits.send(guard, label, operation);
+          // On the scene as it is now, with the edits before the reconnect that it shows already.
+          const onScene = edits.show(
+            (scene) =>
+              reconnectedScene(
+                scene,
+                moved.connectionId,
+                moved.end,
+                moved.componentId,
+                storedSizeOf,
+              ),
+            guard,
+          );
+          void edits.send(guard, label, operation, undefined, onScene);
           resolve();
         },
         () => {
@@ -728,56 +738,94 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
     return [...shown.values()];
   };
 
+  /** A relationship as the model has it now, for a turn. */
+  const readConcept = (id: string) =>
+    uncancelled(() => queries.query({ ...conceptQuery(modelId, id), staleTime: 0 }));
+
   /**
    * Invert Connection Direction (InvertConnectionCommand) of the connections `ids`. The
    * relationships are read when it runs, and turned round only while their ends are those that the
    * view shows: the direction that the user turns round is the one shown (ADR-0014). The edit
    * expects the versions of that read, so a change after it meets the conflict at the app-api. A
    * relationship that someone turned round or reconnected since the view was read is a conflict at
-   * once: nothing is done, and the model is read again.
+   * once: nothing is done, and the model is read again. It takes its place in the view's order at
+   * once and reads after the edits handed over before it are answered, as a reconnect's dry run
+   * does: a turn right after an own turn or reconnect reads the ends that those stored. The view
+   * shows the turned connections at once when it is handed over (#448), so a gesture after it is
+   * built on their new direction. The promise ends when the edit is handed over, or not made.
    */
-  const invertConnections = async (ids: readonly string[]) => {
+  const invertConnections = (ids: readonly string[]): Promise<void> => {
     const relationships = invertibleRelationships(ids);
     if (relationships.length === 0) {
-      return;
+      return Promise.resolve();
     }
     const label = t('editing.labels.invertConnection');
-    try {
-      const read = await Promise.all(
-        relationships.map(({ id }) =>
-          uncancelled(() => queries.query({ ...conceptQuery(modelId, id), staleTime: 0 })),
-        ),
+    return new Promise((resolve) => {
+      edits.guardedInOrder(
+        async (guard) => {
+          let read: Awaited<ReturnType<typeof readConcept>>[];
+          try {
+            await edits.answered();
+            if (edits.dropped(guard)) {
+              return;
+            }
+            read = await Promise.all(relationships.map(({ id }) => readConcept(id)));
+            if (edits.dropped(guard)) {
+              return;
+            }
+          } catch (error: unknown) {
+            editing.report(label, error);
+            return;
+          }
+          const changed = relationships.filter((shown, index) => {
+            const stored = read[index];
+            return stored?.source?.id !== shown.source || stored.target?.id !== shown.target;
+          });
+          if (changed.length > 0) {
+            editing.report(
+              label,
+              new OperationFailure(409, {
+                code: 'ConflictingChange',
+                message: `${changed.map(({ id }) => id).join(', ')} no longer runs as the view shows it`,
+              }),
+            );
+            invalidateModel(queries, modelId);
+            return;
+          }
+          const onScene = edits.show(
+            (scene) =>
+              invertedScene(
+                scene,
+                relationships.map(({ id }) => id),
+              ),
+            guard,
+          );
+          void edits.send(
+            guard,
+            label,
+            {
+              type: 'invertRelationships',
+              targets: relationships.map(({ id }, index) => ({
+                target: { kind: 'concept' as const, id },
+                expected: read[index]?.version ?? '',
+              })),
+            },
+            undefined,
+            onScene,
+          );
+          resolve();
+        },
+        () => {
+          resolve();
+        },
       );
-      const changed = relationships.filter((shown, index) => {
-        const stored = read[index];
-        return stored?.source?.id !== shown.source || stored.target?.id !== shown.target;
-      });
-      if (changed.length > 0) {
-        editing.report(
-          label,
-          new OperationFailure(409, {
-            code: 'ConflictingChange',
-            message: `${changed.map(({ id }) => id).join(', ')} no longer runs as the view shows it`,
-          }),
-        );
-        invalidateModel(queries, modelId);
-        return;
-      }
-      void runEdit(label, {
-        type: 'invertRelationships',
-        targets: relationships.map(({ id }, index) => ({
-          target: { kind: 'concept' as const, id },
-          expected: read[index]?.version ?? '',
-        })),
-      });
-    } catch (error: unknown) {
-      editing.report(label, error);
-    }
+    });
   };
 
   /**
    * Delete Bendpoints (Archi: DeleteBendpointsAction): every connection of `ids` with bendpoints
-   * loses them, as one setBendpoints with the versions of the view as read.
+   * loses them, as one setBendpoints with the versions of the view as read; the view shows it at
+   * once (#448).
    */
   const deleteBendpoints = (ids: readonly string[]) => {
     const current = diagram.current;
@@ -792,7 +840,16 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
         : [{ target: { kind: 'component' as const, id }, expected: versionOf(id), bendpoints: [] }];
     });
     if (changes.length > 0) {
-      void runEdit(t('editing.labels.deleteBendpoints'), { type: 'setBendpoints', changes });
+      void runShown(
+        t('editing.labels.deleteBendpoints'),
+        { type: 'setBendpoints', changes },
+        {
+          scene: bendpointsScene(
+            figure,
+            changes.map(({ target }) => ({ id: target.id, bendpoints: [] })),
+          ),
+        },
+      );
     }
   };
 

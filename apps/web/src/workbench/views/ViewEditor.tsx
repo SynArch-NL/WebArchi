@@ -480,7 +480,6 @@ function ViewEditor({
     queries,
     t,
     state: () => ({
-      view: latest.current.view,
       concepts: latest.current.concepts,
       viewpoint: latest.current.viewSelection?.viewpoint,
     }),
@@ -724,13 +723,7 @@ function ViewEditor({
 
   // Order, Align, Match, Default Size, Reset Image Aspect Ratio, and the Connection Router as both
   // shells make them (arrangeEdits.ts).
-  const arrange = arrangeEdits({
-    viewId,
-    edits,
-    diagram,
-    view: () => latest.current.view,
-    t,
-  });
+  const arrange = arrangeEdits({ viewId, edits, diagram, t });
   const setConnectionRouter = arrange.setConnectionRouter;
   const deleteKeepChildren = arrange.deleteKeepChildren;
 
