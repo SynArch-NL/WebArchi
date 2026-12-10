@@ -669,6 +669,47 @@ describe('a view that the Validator gives a new ID (#459)', () => {
     ).toEqual([newId, LAYERED, newId]);
   });
 
+  it('keeps the figures selected in the view selected in its tab under the new ID', async () => {
+    const { sent } = repairRoutes();
+    renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} viewId={LAYERED} />);
+    await waitFor(() => {
+      expect(drawn(LAYERED)).toBe(true);
+    });
+    await treeRead();
+    // The figure Client pressed; in happy-dom the view is at (0, 0) and not zoomed.
+    const layers = (id: string) =>
+      document.querySelector(`[data-view="${id}"] svg`)?.firstElementChild?.children;
+    const figure = [...(layers(LAYERED)?.[0]?.children ?? [])].find(
+      (node) => node.textContent === 'Client',
+    );
+    const at = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+    if (at === null) {
+      throw new Error('No figure Client');
+    }
+    document.querySelector(`[data-view="${LAYERED}"] svg`)?.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: Number(at[1]) + 5,
+        clientY: Number(at[2]) + 5,
+      }),
+    );
+    // The selection's layer holds the handles of the figure.
+    const handles = () => layers(LAYERED)?.[3]?.children.length ?? 0;
+    await waitFor(() => {
+      expect(handles()).toBeGreaterThan(0);
+    });
+    const selected = handles();
+    const newId = await repairInValidator(sent);
+    await waitFor(() => {
+      expect(drawn(newId)).toBe(true);
+    });
+    await waitFor(() => {
+      expect(layers(newId)?.[3]?.children.length).toBe(selected);
+    });
+  });
+
   it('keeps the view selected in the model tree under its new ID, for its properties', async () => {
     const { sent, reads } = repairRoutes();
     renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);

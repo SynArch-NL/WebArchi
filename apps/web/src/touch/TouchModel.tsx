@@ -298,10 +298,14 @@ export function TouchModel({ modelId, viewId }: { modelId: string; viewId?: stri
 
   // An ID that this client changed, by a repair in the Validator or its Undo or Redo (issue #459):
   // the open view follows it in the route, or is left when no address names its ID; the sheet of
-  // an object, and the components selected in the view, take the new ID.
+  // an object, and the components selected in the view, take the new ID; those of a view that
+  // follows its new ID stay selected in it (ADR-0007, choice 10).
   useIdChanges(modelId, (change) => {
     const { kind, from, to } = change;
     if (kind === 'view' && viewId === from) {
+      if (addressable(to) && selection.length > 0) {
+        selectInView.current = { viewId: to, ids: selection };
+      }
       navigate(
         addressable(to)
           ? { screen: 'workbench', modelId, viewId: to }

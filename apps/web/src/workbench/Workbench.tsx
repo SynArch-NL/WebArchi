@@ -137,8 +137,10 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
   // A view that this client gave a new ID, or its old one again by Undo (issue #459): its tab
   // follows, in its place, in front of its area and active as it was. A tab of the new ID that is
   // open already stays, and one ID that no address names closes the tab, as its view cannot be read.
+  // The figures selected in it (`selected`, the workbench's selection in it) stay selected in the
+  // new tab when that is in front of its area (ADR-0007, choice 10).
   const replaceView = useCallback(
-    (from: string, to: string) => {
+    (from: string, to: string, selected: readonly string[]) => {
       const api = dockview.current;
       const old = api?.getPanel(viewPanelId(from));
       if (api === undefined || old === undefined) {
@@ -151,12 +153,13 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
       const { group } = old;
       const previous = api.activePanel;
       const active = previous?.id === old.id;
+      const select = selected.length > 0 && old.api.isVisible ? selected : undefined;
       requests.current += 1;
       api.addPanel({
         id: viewPanelId(to),
         component: 'view',
         title: old.title ?? t('views.loading'),
-        params: { viewId: to, modelId, request: requests.current, select: undefined },
+        params: { viewId: to, modelId, request: requests.current, select },
         position: { referencePanel: old.id, index: group.panels.indexOf(old) },
         inactive: !active,
       });
@@ -380,11 +383,21 @@ function Handover({ shownView }: { shownView: () => string | undefined }) {
  * Follows an ID that this client changed (issue #459): the tab of a view, and the selection, which
  * Properties and Hints show, take the new ID.
  */
-function IdChanges({ replaceView }: { replaceView: (from: string, to: string) => void }) {
+function IdChanges({
+  replaceView,
+}: {
+  replaceView: (from: string, to: string, selected: readonly string[]) => void;
+}) {
   const { modelId, selection, select } = useWorkbench();
   useIdChanges(modelId, (change) => {
     if (change.kind === 'view') {
-      replaceView(change.from, change.to);
+      replaceView(
+        change.from,
+        change.to,
+        selection.flatMap(({ component }) =>
+          component?.viewId === change.from ? [component.id] : [],
+        ),
+      );
     }
     const renamed = selection.map((each) => withChangedId(each, change));
     if (renamed.some((each, index) => each !== selection[index])) {

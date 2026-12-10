@@ -65,23 +65,7 @@ export interface IdChange {
 /** What follows the changes of IDs: the shell that shows the model. */
 const idChangeListeners = new Set<(change: IdChange) => void>();
 
-/** The IDs that this client changed away from and has not given back, by model. */
-const changedAway = new Map<string, Set<string>>();
-
-/**
- * Whether this client changed the ID of an object away from this one, and did not give it back:
- * a read of it that finds nothing does not mean that the object left the model, as the shell
- * follows it to its new ID.
- */
-export function isChangedAway(modelId: string, id: string): boolean {
-  return changedAway.get(modelId)?.has(id) === true;
-}
-
 function announce(change: IdChange): void {
-  const ids = changedAway.get(change.modelId) ?? new Set<string>();
-  ids.add(change.from);
-  ids.delete(change.to);
-  changedAway.set(change.modelId, ids);
   for (const listener of [...idChangeListeners]) {
     listener(change);
   }
