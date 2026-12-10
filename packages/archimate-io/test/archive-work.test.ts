@@ -33,6 +33,11 @@ const MODEL = strToU8(`<?xml version="1.0" encoding="UTF-8"?>
 </archimate:model>`);
 const MIB = 1024 * 1024;
 const LIMIT = 32 * MIB;
+/**
+ * The processor time within which the archive of {@link MAX_ARCHIVE_ENTRIES} entries is read:
+ * five times what it was measured at, as the garbage collector's threads count in it too.
+ */
+const MAX_READ_PROCESSOR_MS = 1_500;
 
 /**
  * The work that the reader hands the inflater of `fflate`: the compressed bytes that it inflates,
@@ -181,12 +186,21 @@ describe('the number of entries of an archive is checked before its directory is
       return zipSync(entries);
     };
     const full = images(MAX_ARCHIVE_ENTRIES);
+    const before = process.cpuUsage();
     expect(readArchimateFile(full).images.size).toBe(MAX_ARCHIVE_ENTRIES - 1);
-    // Every entry inflated at once, without an inflater of pieces: setting one up for each of
-    // 10,000 small entries took half a second, where the whole archive takes a fraction of one
-    // (ADR-0010).
+    const { user, system } = process.cpuUsage(before);
+    // Every entry inflated at once and once, without an inflater of pieces: setting one up for
+    // each of 10,000 small entries took half a second, where the whole archive takes a fraction of
+    // one (ADR-0010).
     expect(inflation.inflaters).toBe(0);
     expect(inflation.compressed).toBeGreaterThan(0);
+    expect(inflation.compressed).toBeLessThanOrEqual(full.length);
+    // The work of the read alone, the archive built before it: the processor time of this process,
+    // which other processes on a loaded machine barely stretch, where they stretch the time on the
+    // clock (issue #460). Measured at some 0.3 s (0.35 s beside a process that spins on every
+    // processor, where the clock showed three times its unloaded time); a read that copies the
+    // archive for every entry took 2.6 s, and one that walks the directory once per entry more.
+    expect((user + system) / 1000).toBeLessThan(MAX_READ_PROCESSOR_MS);
     expect(refusalOf(images(MAX_ARCHIVE_ENTRIES + 1)).issues).toEqual([
       ['ArchiveTooLarge', `The archive has more than ${String(MAX_ARCHIVE_ENTRIES)} entries.`],
     ]);

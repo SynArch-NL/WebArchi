@@ -408,9 +408,10 @@ describe('the HealthyData calls of the read routes that reader.test.ts does not 
     expect(copied).toBeGreaterThan(0);
   });
 
-  // The time of these tests grows with the model, not with what they check: each reads every
-  // folder, concept, or view of Archisurance twice, and the search of the in-memory HealthyData
-  // walks every subject. The views of its 296 concepts take some 2 s alone and more than 5 s on a
+  // The time of these tests grows with the model, not with what they check: they read every
+  // folder, concept, and view of Archisurance with labels, and every concept and view and the
+  // top-level folders again without, and the search of the in-memory HealthyData walks every
+  // subject. The views of its 296 concepts take some 2 s alone and more than 5 s on a
   // loaded machine (issue #460). The timeout guards only against a read that never ends; a count
   // above its bound fails whatever the time.
   describe('what label expressions add', { timeout: 60_000 }, () => {
