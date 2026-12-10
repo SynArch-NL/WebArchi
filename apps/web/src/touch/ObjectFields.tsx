@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { ClassIcon } from '../icons.tsx';
 import { useDraft } from '../model/draft.ts';
 import { markdownQuery, savedPreview, savePreview } from '../model/markdownPreview.ts';
+import { PreviewCut } from '../model/PreviewCut.tsx';
 import { isField } from '../focusMoves.ts';
 import { cls } from './classes.ts';
 
@@ -197,13 +198,11 @@ export function TextArea<Version>({
       }
     >
       {preview ? (
-        <div
-          id={id}
-          className={cls('markdown')}
-          aria-label={label}
-          // Rendered by markdown-it and sanitised by DOMPurify (markdown.ts).
-          dangerouslySetInnerHTML={{ __html: html.data ?? '' }}
-        />
+        <div id={id} className={cls('markdown')} aria-label={label}>
+          {/* Rendered by markdown-it and sanitised by DOMPurify (markdown.ts). */}
+          <div dangerouslySetInnerHTML={{ __html: html.data ?? '' }} />
+          <PreviewCut text={draft} />
+        </div>
       ) : (
         <textarea
           id={id}

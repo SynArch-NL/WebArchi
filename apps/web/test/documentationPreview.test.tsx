@@ -16,6 +16,7 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { EditingProvider } from '../src/editing/EditingContext.tsx';
+import { characterCount, PREVIEW_LENGTH, previewedText } from '../src/model/markdownPreview.ts';
 import menuStyles from '../src/menu/ContextMenu.module.css';
 import { cls } from '../src/touch/classes.ts';
 import { TextArea } from '../src/touch/ObjectFields.tsx';
@@ -146,5 +147,77 @@ describe('the preview of hostile documentation', () => {
     await preview('Documentation:');
     fireEvent.click(screen.getByRole('button', { name: 'Text' }));
     expect(screen.getByLabelText<HTMLTextAreaElement>('Documentation:').value).toBe(HOSTILE);
+  });
+});
+
+describe('a text longer than the preview renders (issue #354)', () => {
+  // A start that the preview shows, and an end beyond its bound that only the text shows.
+  const LONG = `Start of the text. ${'x '.repeat(PREVIEW_LENGTH / 2)}End of the text.`;
+  const NOTE = `The preview shows the first ${PREVIEW_LENGTH.toLocaleString('en')} of the ${LONG.length.toLocaleString('en')} characters of the text; Text shows all of them.`;
+
+  it('renders the start of the text, up to the bound', () => {
+    expect(previewedText('short')).toBe('short');
+    const exact = 'y'.repeat(PREVIEW_LENGTH);
+    expect(previewedText(exact)).toBe(exact);
+    expect(previewedText(LONG)).toBe(LONG.slice(0, PREVIEW_LENGTH));
+    // Never half of a character outside the basic plane, which would show as a broken one.
+    const split = `${'y'.repeat(PREVIEW_LENGTH - 1)}\u{1F600}`;
+    expect(previewedText(split)).toBe('y'.repeat(PREVIEW_LENGTH - 1));
+  });
+
+  /** The preview of the field, once the start of the long text is rendered. */
+  async function longPreview(label: string): Promise<HTMLElement> {
+    const rendered = screen.getByLabelText(label);
+    await waitFor(() => {
+      expect(rendered.textContent).toContain('Start of the text.');
+    });
+    return rendered;
+  }
+
+  it('says so in the classic shell, and the text shows all of it', async () => {
+    show(<Documentation label="Documentation:" text={LONG} />);
+    const rendered = await longPreview('Documentation:');
+    expect(rendered.textContent).not.toContain('End of the text.');
+    expect(rendered.textContent).toContain(NOTE);
+    fireEvent.click(screen.getByRole('button', { name: 'Text' }));
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Documentation:').value).toBe(LONG);
+  });
+
+  it('says so in the touch shell', async () => {
+    show(
+      <TextArea
+        label="Documentation"
+        value={LONG}
+        version="1"
+        markdown
+        onCommit={() => undefined}
+      />,
+    );
+    const rendered = await longPreview('Documentation');
+    expect(rendered.textContent).not.toContain('End of the text.');
+    expect(rendered.textContent).toContain(NOTE);
+  });
+
+  it('counts the characters of the note as its reader does, a pair as one', async () => {
+    expect(characterCount('a\u{1F600}b')).toBe(3);
+    // Half of a pair stands alone, and counts as one.
+    expect(characterCount('a\uD83D')).toBe(2);
+    expect(characterCount('\uDE00\uD83D\uDE00')).toBe(2);
+    // 19 characters and 6,000 outside the basic plane: 12,019 code units. The preview renders the
+    // first 9,999 of them (not half of a pair): the 19 and 4,990 of the others.
+    const pairs = `Start of the text. ${'\u{1F600}'.repeat(6000)}`;
+    show(<Documentation label="Documentation:" text={pairs} />);
+    const rendered = await longPreview('Documentation:');
+    expect(rendered.textContent).toContain(
+      'The preview shows the first 5,009 of the 6,019 characters of the text; Text shows all of them.',
+    );
+  });
+
+  it('says nothing of a text that the preview renders whole', async () => {
+    const whole = `Start of the text. ${'x'.repeat(PREVIEW_LENGTH - 19)}`;
+    expect(whole).toHaveLength(PREVIEW_LENGTH);
+    show(<Documentation label="Documentation:" text={whole} />);
+    const rendered = await longPreview('Documentation:');
+    expect(rendered.textContent).not.toContain('The preview shows');
   });
 });

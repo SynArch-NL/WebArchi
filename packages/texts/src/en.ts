@@ -556,6 +556,8 @@ export const en = {
     text: 'Text',
     showPreview: 'Show the documentation as Markdown',
     showText: 'Show the documentation as text',
+    previewCut:
+      'The preview shows the first {{shown}} of the {{total}} characters of the text; Text shows all of them.',
     failed: 'The properties could not be read: {{message}}',
     // The texts of Archi's property sections of a diagram component (propertysections).
     component: {

@@ -29,7 +29,7 @@ A letter is the letter of a decision in the development plan and the development
 | [0019](0019-model-event-streams.md) | An event stream per open model: Server-Sent Events from the app-api's memory that name what changed, never content; the tab that made a change names its stream and is not told; ended when the model or the access to it goes (issue #145) | Accepted |
 | [0020](0020-touch-shell.md) | A touch shell beside the classic one, in the same web app: the view on the whole screen, one picker for existing and new objects, a live switch that keeps the open model's state, React with React Aria Components, and the touch gestures in the engine (issue #83) | Accepted |
 | [0021](0021-a-model-named-outside-the-path.md) | A model that a request names outside its path is authorised like the one in the path, before anything of it is read: a paste copies the images of the model that its snapshot names only for a caller with the role of a copy on it, and leaves them out otherwise (issue #289) | Accepted |
-| [0022](0022-rendered-documentation.md) | Rendered documentation: Markdown with a closed list of tags and attributes, the HTML that formats text within it, no `class`, `style`, `id`, SVG, or MathML, links to web and mail addresses only, and no image loaded: it shows as a link (issue #302) | Accepted |
+| [0022](0022-rendered-documentation.md) | Rendered documentation: Markdown with a closed list of tags and attributes, the HTML that formats text within it, no `class`, `style`, `id`, SVG, or MathML, links to web and mail addresses only, and no image loaded: it shows as a link (issue #302); the preview renders the first 10,000 characters of a text (issue #354) | Accepted |
 
 ## Other decisions
 
