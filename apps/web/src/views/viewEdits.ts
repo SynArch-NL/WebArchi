@@ -314,8 +314,9 @@ export interface ViewEdits {
    * Shows at once the scene that an edit prepared in turn under `guard` leaves (`after` of the
    * scene as it is), right before `send` hands the edit over with what this answers (`onScene`);
    * nothing when the view takes no change or the user may not change the model, and the edit is
-   * then sent without it. A gesture made while the preparation waited is built on the scene before
-   * it, so the connections that it shows moved are named only when no other edit waits behind it.
+   * then sent without it. A gesture made while the preparation waited, or under way when it is
+   * shown, is built on the scene before it, so the connections that it shows moved are named only
+   * when no other edit waits behind it and no gesture that holds the engine's scene is under way.
    * The edits shown behind it go back to a scene with its change when they are refused, and a
    * refusal of it goes back to the scene before them too, as they are dropped with it.
    */
@@ -704,6 +705,14 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
         },
       );
     });
+  /**
+   * Whether a gesture that holds the engine's scene is under way (a drag, a resize, a bendpoint
+   * dragged, moves by the keys not reported yet), as the engine reports it (`onGesture`). It was
+   * built on the scene before an edit shown meanwhile, which the engine keeps from the screen until
+   * it ends and drops when it reports a change (`Diagram.update`), and its edit comes after that
+   * edit in the view's order: so that edit names no connections as shown (`OnScene`).
+   */
+  const gestureUnderWay = useRef(false);
   /** Whether the engine may show an own edit at once: the view takes changes, and the user may. */
   const mayShow = () =>
     diagram.current !== undefined && !latest.current.readOnly && !reads.current.isBlocked();
@@ -721,7 +730,10 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const entry: WaitingShown = {
       before: current.scene(),
       stored: ownStored.current,
-      ...(after.connections === undefined ? {} : { connections: after.connections }),
+      // A gesture under way is built on the scene before it, as in `show`.
+      ...(after.connections === undefined || gestureUnderWay.current
+        ? {}
+        : { connections: after.connections }),
     };
     current.update(after.scene);
     shown.current = after.scene;
@@ -750,9 +762,13 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
     const onScene: OnScene = {
       before: first?.before ?? current.scene(),
       stored: first?.stored ?? ownStored.current,
-      // A preparation behind it is a gesture built on the scene before it: then the connections
-      // are not named, and such a gesture on them keeps meeting the conflict.
-      ...(after.connections === undefined || preparing.current - (guard.handedOver ? 0 : 1) > 0
+      // A preparation behind it, or a gesture under way, is a gesture built on the scene before
+      // it: then the connections are not named, and such a gesture on them keeps meeting the
+      // conflict. The engine does not show a gesture under way this scene: it keeps the one that
+      // the gesture started on, and drops this one when the gesture reports a change.
+      ...(after.connections === undefined ||
+      gestureUnderWay.current ||
+      preparing.current - (guard.handedOver ? 0 : 1) > 0
         ? {}
         : { connections: after.connections }),
     };
@@ -1672,6 +1688,7 @@ export function useViewEdits(input: ViewEditsInput): ViewEdits {
   /** The hold on the reads after the edits while a gesture is under way (phase C). */
   const gestureHold = useRef<(() => void) | undefined>(undefined);
   const onGesture = (underWay: boolean) => {
+    gestureUnderWay.current = underWay;
     gestureHold.current?.();
     gestureHold.current = underWay ? editing.hold() : undefined;
   };

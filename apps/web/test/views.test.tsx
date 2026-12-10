@@ -3991,6 +3991,112 @@ describe('a gesture right after an own edit of the view, before its read (#448)'
     expect(bendpointsSent(sent[2])?.expected).toBe(read);
   });
 
+  it('a bendpoint drag pressed while a reconnect waits for its dry run, and released after it is shown, still meets the reconnect as a conflict', async () => {
+    await openLayeredView();
+    const route = versionedRoute({}, { holdDryRun: true });
+    const { sent, release } = route;
+    const read = fixtures.views[LAYERED]?.versions[SERVING];
+    const middle = middleOf(SERVING);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    const end = pointsOf(SERVING).at(-1);
+    if (end === undefined) {
+      throw new Error('The connection is not drawn');
+    }
+    drag(end, { x: 440, y: 90 });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // Pressed on the scene before the reconnect, and moved, while the dry run is not answered.
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointermove', middle.x - 20, middle.y + 10);
+    release();
+    // The reconnect is handed over, and so shown, while the drag is under way.
+    await waitFor(() => {
+      expect(route.answers.filter((each) => !each.dryRun)).toHaveLength(1);
+    });
+    pointer('pointermove', middle.x - 40, middle.y + 20);
+    pointer('pointerup', middle.x - 40, middle.y + 20);
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    expect(route.answers.map((each) => [each.type, each.dryRun, each.status])).toEqual([
+      ['reconnect', true, 200],
+      ['reconnect', false, 200],
+      ['setBendpoints', false, 409],
+    ]);
+    // Built on the ends before the reconnect: it is not moved on over it.
+    expect(bendpointsSent(sent[2])?.expected).toBe(read);
+  });
+
+  it('a bendpoint drag pressed while a turn reads its relationship, and released after it is shown, still meets the turn as a conflict', async () => {
+    // The triggering relationship as the model has it, read once the test lets it through.
+    let readAsked = false;
+    let letRead: () => void = () => undefined;
+    const readHeld = new Promise<void>((resolve) => {
+      letRead = resolve;
+    });
+    server.use(
+      http.get('*/api/models/:modelId/concepts/657', async () => {
+        readAsked = true;
+        await readHeld;
+        return HttpResponse.json({
+          ...fixtures.concepts['1381'],
+          id: '657',
+          type: 'TriggeringRelationship',
+          name: '',
+          label: 'Triggering relation',
+          version: 'v-657',
+          source: {
+            id: '564',
+            kind: 'element',
+            type: 'BusinessProcess',
+            name: 'Register',
+            label: 'Register',
+          },
+          target: {
+            id: '572',
+            kind: 'element',
+            type: 'BusinessProcess',
+            name: 'Accept',
+            label: 'Accept',
+          },
+        });
+      }),
+    );
+    await openLayeredView();
+    const route = versionedRoute({ '657': 'v-657' });
+    const { sent, release } = route;
+    const read = fixtures.views[LAYERED]?.versions[TRIGGERING];
+    const middle = middleOf(TRIGGERING);
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointerup', middle.x, middle.y);
+    await choose({ clientX: middle.x, clientY: middle.y }, 'Invert Connection Direction');
+    await waitFor(() => {
+      expect(readAsked).toBe(true);
+    });
+    // Pressed on the scene before the turn, and moved, while its read is not answered.
+    pointer('pointerdown', middle.x, middle.y);
+    pointer('pointermove', middle.x - 20, middle.y + 10);
+    letRead();
+    // The turn is handed over, and so shown, while the drag is under way.
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    pointer('pointermove', middle.x - 40, middle.y + 20);
+    pointer('pointerup', middle.x - 40, middle.y + 20);
+    release();
+    await waitFor(() => {
+      expect(notices()).toContainEqual(expect.stringContaining('was not done'));
+    });
+    expect(route.answers.map((each) => [each.type, each.dryRun, each.status])).toEqual([
+      ['invertRelationships', false, 200],
+      ['setBendpoints', false, 409],
+    ]);
+    // Built on the ends before the turn: it is not moved on over it.
+    expect(bendpointsSent(sent[1])?.expected).toBe(read);
+  });
+
   it('a turn of the relationship, and then a bendpoint dragged on its connection', async () => {
     // The triggering relationship as the model has it, for the turn's read.
     server.use(
