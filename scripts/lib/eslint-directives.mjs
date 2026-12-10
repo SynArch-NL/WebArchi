@@ -43,13 +43,22 @@ const parser = new ConfigCommentParser();
 
 /**
  * The directive comments of a source text that switch rules off or configure them, as ESLint reads
- * them. The text is parsed as its file's extension says, as ESLint parses it: a `.ts` file may
- * hold a generic arrow function, which TSX reads as an element.
+ * them. A text that holds `eslint` is parsed as its file's extension says, as ESLint parses it: a
+ * `.ts` file may hold a generic arrow function, which TSX reads as an element. A text without it
+ * holds no directive and is not parsed, so it has none, also when it would not parse.
  * @param {string} text
- * @param {string} [file] the file's path, which names its language and the file in an error
+ * @param {string} [file] the file's path, which names its language and the file in the error for a
+ *   text that holds `eslint` and does not parse
  * @returns {Directive[]}
  */
 export function eslintDirectives(text, file = 'example.tsx') {
+  // Every label of a directive that switches a rule off or configures one begins with `eslint`,
+  // which ESLint matches as written: a text without it holds none, and is not parsed. Most source
+  // files are such texts, and parsing each made a test that reads them all wait on the speed of
+  // the machine (issue #460).
+  if (!text.includes('eslint')) {
+    return [];
+  }
   /** @type {import('eslint').AST.Program['comments']} */
   let comments = [];
   const collector = {

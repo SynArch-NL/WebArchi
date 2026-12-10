@@ -232,11 +232,13 @@ describe('refused imports', () => {
     expect(plain.statusCode).toBe(400);
     expect(errorOf(plain)).toMatchObject(refusal);
     // The file of the issue: a hundred thousand nested folders, some kilobytes as an archive,
-    // which kept the app-api busy for most of a minute and then answered 500.
+    // which kept the app-api busy for most of a minute and then answered 500. Refused for its
+    // nesting within the budget of the reading process (5 s, `READ_BUDGET_MS`), which counts from
+    // the moment the process is ready: a reading past it is answered `FileReadTimeout`. A clock
+    // around the request counted the start of that process too, which a loaded machine stretches
+    // (issue #460).
     const archive = zipSync({ 'model.xml': strToU8(nestedFoldersXml(100_000)) }, { level: 9 });
-    const started = performance.now();
     const archived = await postFile(archive);
-    expect(performance.now() - started).toBeLessThan(2000);
     expect(archived.statusCode).toBe(400);
     expect(errorOf(archived)).toMatchObject(refusal);
     // A file that Archi refuses too stays "no model that Archi opens", also when it nests too

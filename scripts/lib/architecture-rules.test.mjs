@@ -312,7 +312,9 @@ describe("the lint rule that keeps the browser's storage to one module of the we
     expect(sources).toHaveLength(configured.size + ignored.length);
   });
 
-  it('is switched off by no comment in any of them', () => {
+  // Its first file that holds a directive loads the TypeScript parser, which took seconds on a
+  // loaded machine; the timeout guards only against a reading that never ends (issue #460).
+  it('is switched off by no comment in any of them', { timeout: 30_000 }, () => {
     const switching = sources
       .filter((file) => !ignored.includes(file))
       .filter((file) => switchingOff(readFileSync(join(REPO_ROOT, file), 'utf8'), file).length > 0);
@@ -348,6 +350,8 @@ describe("the lint rule that keeps the browser's storage to one module of the we
       "const text = '/* eslint-disable no-restricted-syntax */';",
       // A line comment is a directive for its line or the next alone: ESLint does not read these.
       '// eslint-disable no-restricted-syntax',
+      // ESLint reads a directive's label as written, so a text without `eslint` is not parsed.
+      '/* ESLint-disable no-restricted-syntax */',
     ]) {
       expect(switchingOff(code), code).toEqual([]);
     }

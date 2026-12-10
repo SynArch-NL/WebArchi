@@ -175,12 +175,24 @@ describe('the reads that ask HealthyData at once (#248)', { timeout: 60_000 }, (
     const both = new Promise<void>((resolve) => {
       bothAsked = resolve;
     });
+    // How each read was answered: once both were asked, or alone after 2 s. Told by what answered
+    // it, not by a clock around the request, which a loaded machine stretches (issue #460).
+    const answered: string[] = [];
     const ask = async () => {
       asked += 1;
       if (asked === 2) {
         bothAsked();
       }
-      await Promise.race([both, new Promise((resolve) => setTimeout(resolve, 2_000))]);
+      answered.push(
+        await Promise.race([
+          both.then(() => 'together'),
+          new Promise<string>((resolve) =>
+            setTimeout(() => {
+              resolve('alone');
+            }, 2_000),
+          ),
+        ]),
+      );
     };
     const app = modelList(
       async () => {
@@ -192,23 +204,22 @@ describe('the reads that ask HealthyData at once (#248)', { timeout: 60_000 }, (
         return [];
       },
     );
-    const started = performance.now();
     const response = await app.inject({ url: '/api/models' });
     expect(response.statusCode).toBe(200);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(answered).toEqual(['together', 'together']);
   });
 
   it('reports a failure of the models at once, without waiting for the grants (F8)', async () => {
-    // The grants never answer: the failure of the models does not wait for them.
+    // The grants never answer: the failure of the models does not wait for them. A failure that
+    // waited would never be answered, which the timeout of the test catches; a clock around the
+    // request adds nothing but the speed of the machine (issue #460).
     const app = modelList(
       () => Promise.reject(new ModelCatalogError('StorageUnavailable', 'The models are not read')),
       () => new Promise<Grant[]>(() => undefined),
     );
-    const started = performance.now();
     const response = await app.inject({ url: '/api/models' });
     expect(response.statusCode).toBe(503);
     expect(response.json<{ code: string }>().code).toBe('StorageUnavailable');
-    expect(performance.now() - started).toBeLessThan(1_000);
   });
 
   it('reports a failure of the models before one of the grants (F8)', async () => {
