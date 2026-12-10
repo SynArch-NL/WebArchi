@@ -13,7 +13,9 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { UndoRedo } from '../src/editing/EditingControls.tsx';
+import { useEditingActions } from '../src/editing/EditingContext.tsx';
 import { prepareDelete } from '../src/editing/deletes.ts';
+import { applyOperation } from '../src/editing/operations.ts';
 import { useDuplicate } from '../src/model/removeAndDuplicate.tsx';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import {
@@ -75,6 +77,26 @@ function renderTree(openView = vi.fn<(view: OpenView) => void>()) {
     </WorkbenchProvider>,
   );
   return openView;
+}
+
+/** An own edit of Client beside the tree: a rename that expects the version that a read gives. */
+function RenameClient() {
+  const { run } = useEditingActions();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void run('Rename', {
+          type: 'rename',
+          target: { kind: 'concept', id: '1337' },
+          name: 'Client Desk',
+          expected: 'v-1337',
+        });
+      }}
+    >
+      Rename Client
+    </button>
+  );
 }
 
 const row = (name: string) => screen.getByRole('treeitem', { name });
@@ -176,6 +198,61 @@ describe('deleting in the model tree', { timeout: 20_000 }, () => {
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
 
+  it('asks its dry run after an own rename of the concept, with the version after it (#449)', async () => {
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        if (body.operation.type === 'rename') {
+          // The rename is answered after the delete was asked for.
+          await held;
+          return HttpResponse.json({
+            ...recorded.renameResult,
+            versions: [{ target: { kind: 'concept', id: '1337' }, version: 'v-renamed' }],
+          });
+        }
+        return HttpResponse.json(recorded.deleteDryRun);
+      }),
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+          missing: [],
+        });
+      }),
+    );
+    renderWithProviders(
+      <WorkbenchProvider access={OWNER} modelId={fixtures.MODEL_ID}>
+        <RenameClient />
+        <ModelTree />
+      </WorkbenchProvider>,
+    );
+    await openActors();
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Client' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // The tree's Delete before the rename is answered: its dry run waits for the answer.
+    fireEvent.click(row('Client'));
+    fireEvent.keyDown(row('Client'), { key: 'Delete', code: 'Delete' });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(sent).toHaveLength(1);
+    answer();
+    await screen.findByRole('dialog', { name: 'Delete' });
+    expect(sent[1]).toEqual({
+      operation: {
+        type: 'delete',
+        targets: [{ target: { kind: 'concept', id: '1337' }, expected: 'v-renamed' }],
+      },
+      dryRun: true,
+    });
+  });
+
   it('offers no Delete for a top-level folder, and Duplicate only for elements and views', async () => {
     routes(() => recorded.deleteDryRun);
     renderTree();
@@ -271,7 +348,10 @@ describe('an object that a selection names twice', { timeout: 20_000 }, () => {
     });
 
     // The classic workbench's selection of two figures of Client and one of its relationship.
-    const prepared = await prepareDelete(fixtures.MODEL_ID, new QueryClient(), [
+    // The dry run as it is sent, without own edits to move it on over.
+    const dryRun = (operation: Parameters<typeof applyOperation>[1]) =>
+      applyOperation(fixtures.MODEL_ID, operation, { dryRun: true });
+    const prepared = await prepareDelete(fixtures.MODEL_ID, new QueryClient(), dryRun, [
       { id: '1337', kind: 'element' },
       { id: '1337', kind: 'element' },
       { id: '1338', kind: 'relationship' },

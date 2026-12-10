@@ -57,7 +57,7 @@ import { useRef, type RefObject } from 'react';
 
 import { conceptQuery, relationsQuery, uncancelled } from '../api/queries.ts';
 import { invalidateModel, type EditingActions } from '../editing/EditingContext.tsx';
-import { applyOperation, OperationFailure } from '../editing/operations.ts';
+import { OperationFailure } from '../editing/operations.ts';
 import type { MenuEntry } from '../menu/ContextMenu.tsx';
 import {
   elementsFirstEntries,
@@ -643,9 +643,16 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
   /**
    * A reconnect (ReconnectDiagramConnectionCommand, "Change Source Connection" and "Change Target
    * Connection"): its dry run names the other views whose connections it moves or deletes, and
-   * then Archi's warning asks first; the edit expects the connection's version as read.
+   * then Archi's warning asks first; the edit expects the connection's version as read. It takes
+   * its place in the view's order at once, as the other gestures that prepare do
+   * (`guardedInOrder`), so a gesture after it waits for it. Its dry run comes after the edits
+   * handed over before it, moved on over the user's own edits as the edit is (#449): a reconnect
+   * right after an own change of the connection, such as its format, does not meet that change as
+   * a conflict. A refusal of an edit before it drops it before its dry run, or before the question
+   * when the refusal comes during the dry run. The promise ends when the edit is handed over, or
+   * not made.
    */
-  const reconnectAt = async (moved: ReconnectedEnd) => {
+  const reconnectAt = (moved: ReconnectedEnd): Promise<void> => {
     const label = t(
       moved.end === 'source' ? 'editing.labels.changeSource' : 'editing.labels.changeTarget',
     );
@@ -656,19 +663,38 @@ export function useConnectionEdits(input: ConnectionEditsInput): ConnectionEdits
       end: moved.end,
       component: moved.componentId,
     };
-    try {
-      const dryRun = await applyOperation(modelId, operation, { dryRun: true });
-      if ((dryRun.affectedViews ?? []).length > 0) {
-        const proceed = await shell.current.askReconnect();
-        if (!proceed) {
-          return;
-        }
-      }
-    } catch (error: unknown) {
-      editing.report(label, error);
-      return;
-    }
-    void runEdit(label, operation);
+    return new Promise((resolve) => {
+      edits.guardedInOrder(
+        async (guard) => {
+          try {
+            // A refusal of an edit before it, while the stack runs that edit, drops the reconnect:
+            // it then sends no dry run and asks nothing.
+            await edits.answered();
+            if (edits.dropped(guard)) {
+              return;
+            }
+            const dryRun = await editing.dryRun(operation);
+            if (edits.dropped(guard)) {
+              return;
+            }
+            if ((dryRun.affectedViews ?? []).length > 0) {
+              const proceed = await shell.current.askReconnect();
+              if (!proceed) {
+                return;
+              }
+            }
+          } catch (error: unknown) {
+            editing.report(label, error);
+            return;
+          }
+          void edits.send(guard, label, operation);
+          resolve();
+        },
+        () => {
+          resolve();
+        },
+      );
+    });
   };
 
   /**

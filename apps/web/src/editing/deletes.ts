@@ -9,7 +9,7 @@ import type { DeleteImpact, Operation, OperationResult } from '@webarchi/app-api
 import { targetOf, type Addressable } from '@webarchi/editing';
 
 import type { EditingActions } from './EditingContext.tsx';
-import { applyOperation, readExpected } from './operations.ts';
+import { readExpected } from './operations.ts';
 
 type DeleteOperation = Extract<Operation, { type: 'delete' }>;
 
@@ -49,11 +49,13 @@ export function distinctObjects<T extends Addressable>(objects: readonly T[]): T
 
 /**
  * Reads the versions that the delete of the objects expects, and the impact of its dry run; an
- * object named twice is deleted once.
+ * object named twice is deleted once. The dry run goes through the editing (`dryRun`), moved on
+ * over the user's own edits as the delete is when it runs (#449).
  */
 export async function prepareDelete(
   modelId: string,
   client: QueryClient,
+  dryRun: EditingActions['dryRun'],
   objects: readonly Addressable[],
 ): Promise<PreparedDelete> {
   const expected = await readExpected(modelId, client, distinctObjects(objects));
@@ -64,8 +66,8 @@ export async function prepareDelete(
       expected: version,
     })),
   };
-  const dryRun = await applyOperation(modelId, operation, { dryRun: true });
-  const impact = dryRun.impact ?? { concepts: [], views: [], folders: [], components: [] };
+  const checked = await dryRun(operation);
+  const impact = checked.impact ?? { concepts: [], views: [], folders: [], components: [] };
   return { operation, impact };
 }
 

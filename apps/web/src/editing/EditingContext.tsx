@@ -116,6 +116,14 @@ export interface EditingActions {
     group?: string,
   ) => Promise<OperationResult | undefined>;
   /**
+   * Checks an edit with the app-api's dry run before it runs, as a question that asks first needs
+   * (the views that a reconnect changes, what a delete takes along): once the edits handed over so
+   * far are done, it sends the operation moved on over this client's own edits as `run` moves the
+   * edit on at its turn (ADR-0014), so that the dry run meets a conflict only where the edit would
+   * (#449). It changes nothing, keeps nothing for Undo, and rejects with the app-api's error.
+   */
+  readonly dryRun: (operation: Operation) => Promise<OperationResult>;
+  /**
    * How many edits of a group were dropped behind one that failed, since the last call: when an
    * edit of a group is refused, or its outcome is not known, the edits of the group that still
    * wait were made on a state that never existed, and leave the queue before the next one starts
@@ -367,7 +375,7 @@ export function EditingProvider({
   const dropped = useRef(new Map<string, number>());
   /** When the last edit of each group was answered, in the order of events, before the reads that followed began. */
   const answered = useRef(new Map<string, number>());
-  const [{ stack, hold, tryFlush, remote, reread, takeLastChange, life }] = useState(() => {
+  const [{ stack, hold, tryFlush, remote, reread, takeLastChange, life, check }] = useState(() => {
     /** The reads marked stale by the edits since the last flush. */
     let stale: Stale | undefined;
     /** The gestures and preparations of the views that hold the reads. */
@@ -622,7 +630,13 @@ export function EditingProvider({
         throw error;
       }
     });
-    return { stack, hold, tryFlush, remote, reread, takeLastChange, life };
+    // A dry run expects what the edit will expect at its turn: the versions after the own edits
+    // before it, once they are answered.
+    const check = async (operation: Operation) => {
+      await stack.settled();
+      return applyOperation(modelId, own.rebase(operation), { dryRun: true });
+    };
+    return { stack, hold, tryFlush, remote, reread, takeLastChange, life, check };
   });
   const state = useSyncExternalStore(stack.subscribe, stack.getState);
   // The reads after the edits start once the stack has nothing under way.
@@ -756,6 +770,7 @@ export function EditingProvider({
     () => ({
       current,
       run,
+      dryRun: check,
       takeDropped,
       lastAnswerAt,
       undo,
@@ -766,7 +781,20 @@ export function EditingProvider({
       dismiss,
       report,
     }),
-    [current, run, takeDropped, lastAnswerAt, undo, redo, settled, hold, notify, dismiss, report],
+    [
+      current,
+      run,
+      check,
+      takeDropped,
+      lastAnswerAt,
+      undo,
+      redo,
+      settled,
+      hold,
+      notify,
+      dismiss,
+      report,
+    ],
   );
   const status = useMemo<EditingStatus>(() => ({ state, notices }), [state, notices]);
   const history = useMemo<HistoryLabels>(
